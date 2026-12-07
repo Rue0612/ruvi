@@ -168,29 +168,78 @@ pub fn align_diff_rows(
     rows
 }
 
+/// Returns the number of diff lines in `text` matching `gix_imara_diff::InternedInput`.
+///
+/// Returns `0` for `""` and `text.lines().count()` otherwise (a trailing `'\n'`
+/// does not add an extra empty trailing line).
+#[must_use]
+pub fn diff_line_count(text: &str) -> usize {
+    if text.is_empty() {
+        0
+    } else {
+        text.lines().count()
+    }
+}
+
 /// Returns the first [`DiffHunk`] starting strictly after `current_row` (`]c`).
 #[must_use]
 pub fn next_hunk(hunks: &[DiffHunk], current_row: usize) -> Option<&DiffHunk> {
-    hunks.iter().find(|h| h.new_start > current_row)
+    next_hunk_for_side(hunks, current_row, false)
 }
 
 /// Returns the last [`DiffHunk`] starting strictly before `current_row` (`[c`).
 #[must_use]
 pub fn prev_hunk(hunks: &[DiffHunk], current_row: usize) -> Option<&DiffHunk> {
-    hunks.iter().rfind(|h| h.new_start < current_row)
+    prev_hunk_for_side(hunks, current_row, false)
 }
 
-/// Computes inline changed byte ranges `(start, end)` between `old_line` and `new_line`.
+/// Returns the first [`DiffHunk`] starting strictly after `current_row` on the selected side.
 #[must_use]
-pub fn diff_inline_bytes(old_line: &str, new_line: &str) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+pub fn next_hunk_for_side(
+    hunks: &[DiffHunk],
+    current_row: usize,
+    is_old: bool,
+) -> Option<&DiffHunk> {
+    hunks.iter().find(|h| {
+        let start = if is_old { h.old_start } else { h.new_start };
+        start > current_row
+    })
+}
+
+/// Returns the last [`DiffHunk`] starting strictly before `current_row` on the selected side.
+#[must_use]
+pub fn prev_hunk_for_side(
+    hunks: &[DiffHunk],
+    current_row: usize,
+    is_old: bool,
+) -> Option<&DiffHunk> {
+    hunks.iter().rfind(|h| {
+        let start = if is_old { h.old_start } else { h.new_start };
+        start < current_row
+    })
+}
+
+/// Byte range `(start, end)` within a single UTF-8 line.
+pub type ByteRange = (usize, usize);
+
+/// Computes inline changed byte ranges `(start, end)` between `old_line` and `new_line`.
+///
+/// All returned byte boundaries are snapped to valid UTF-8 `char_boundary` positions
+/// with `start <= end`.
+#[must_use]
+pub fn diff_inline_bytes(old_line: &str, new_line: &str) -> (Vec<ByteRange>, Vec<ByteRange>) {
     if old_line == new_line {
         return (Vec::new(), Vec::new());
     }
-    let prefix = old_line
+    let mut prefix = old_line
         .bytes()
         .zip(new_line.bytes())
         .take_while(|(a, b)| a == b)
         .count();
+    while prefix > 0 && (!old_line.is_char_boundary(prefix) || !new_line.is_char_boundary(prefix)) {
+        prefix -= 1;
+    }
+
     let old_rem = &old_line.as_bytes()[prefix..];
     let new_rem = &new_line.as_bytes()[prefix..];
     let suffix = old_rem
@@ -200,8 +249,15 @@ pub fn diff_inline_bytes(old_line: &str, new_line: &str) -> (Vec<(usize, usize)>
         .take_while(|(a, b)| a == b)
         .count();
 
-    let old_end = old_line.len().saturating_sub(suffix);
-    let new_end = new_line.len().saturating_sub(suffix);
+    let mut old_end = old_line.len().saturating_sub(suffix).max(prefix);
+    let mut new_end = new_line.len().saturating_sub(suffix).max(prefix);
+    while old_end < old_line.len() && !old_line.is_char_boundary(old_end) {
+        old_end += 1;
+    }
+    while new_end < new_line.len() && !new_line.is_char_boundary(new_end) {
+        new_end += 1;
+    }
+
     let old_ranges = if prefix < old_end {
         vec![(prefix, old_end)]
     } else {
@@ -213,4 +269,87 @@ pub fn diff_inline_bytes(old_line: &str, new_line: &str) -> (Vec<(usize, usize)>
         Vec::new()
     };
     (old_ranges, new_ranges)
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn inline_diff_handles_multibyte_utf8_boundaries_without_panic() {
+        // "café" vs "cafè": both share leading 0xC3 byte of 'é'/'è'
+        let (old_r, new_r) = diff_inline_bytes("café", "cafè");
+        assert_eq!(old_r, vec![(3, 5)]);
+        assert_eq!(new_r, vec![(3, 5)]);
+        assert_eq!(&"café"[old_r[0].0..old_r[0].1], "é");
+        assert_eq!(&"cafè"[new_r[0].0..new_r[0].1], "è");
+
+        // 4-byte emoji sharing prefix & suffix bytes: "a🦀b" vs "a🚀b"
+        let (old_e, new_e) = diff_inline_bytes("a🦀b", "a🚀b");
+        assert_eq!(old_e, vec![(1, 5)]);
+        assert_eq!(new_e, vec![(1, 5)]);
+        assert_eq!(&"a🦀b"[old_e[0].0..old_e[0].1], "🦀");
+        assert_eq!(&"a🚀b"[new_e[0].0..new_e[0].1], "🚀");
+    }
+
+    #[test]
+    fn diff_line_count_matches_imara_interned_input() {
+        for sample in ["", "\n", "a", "a\n", "a\nb", "a\nb\n", "a\n\nb\n"] {
+            let input = InternedInput::new(sample, sample);
+            assert_eq!(
+                diff_line_count(sample),
+                input.before.len(),
+                "sample={sample:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn align_diff_rows_and_two_sided_hunk_navigation() {
+        let old = "one\ntwo\nthree\n";
+        let new = "one\nTWO\nadded\nthree\n";
+        let hunks = compute_hunks(old, new);
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].old_start, 1);
+        assert_eq!(hunks[0].old_count, 1);
+        assert_eq!(hunks[0].new_start, 1);
+        assert_eq!(hunks[0].new_count, 2);
+
+        let aligned = align_diff_rows(diff_line_count(old), diff_line_count(new), &hunks);
+        assert_eq!(aligned.len(), 4);
+        assert_eq!(aligned[0].kind, DiffRowKind::Equal);
+        assert_eq!(aligned[1].kind, DiffRowKind::Modified);
+        assert_eq!(aligned[2].kind, DiffRowKind::Added);
+        assert_eq!(aligned[2].left_row, None);
+        assert_eq!(aligned[3].kind, DiffRowKind::Equal);
+
+        assert_eq!(next_hunk_for_side(&hunks, 0, true), Some(&hunks[0]));
+        assert_eq!(next_hunk_for_side(&hunks, 1, true), None);
+        assert_eq!(prev_hunk_for_side(&hunks, 2, false), Some(&hunks[0]));
+        assert_eq!(prev_hunk_for_side(&hunks, 1, false), None);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_diff_inline_bytes_always_returns_valid_utf8_boundaries(
+            a in "\\PC{0,32}",
+            b in "\\PC{0,32}",
+        ) {
+            let (old_ranges, new_ranges) = diff_inline_bytes(&a, &b);
+            for (s, e) in old_ranges {
+                prop_assert!(s <= e);
+                prop_assert!(e <= a.len());
+                prop_assert!(a.is_char_boundary(s));
+                prop_assert!(a.is_char_boundary(e));
+            }
+            for (s, e) in new_ranges {
+                prop_assert!(s <= e);
+                prop_assert!(e <= b.len());
+                prop_assert!(b.is_char_boundary(s));
+                prop_assert!(b.is_char_boundary(e));
+            }
+        }
+    }
 }

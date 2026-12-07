@@ -3,9 +3,13 @@
 
 #[path = "oracle/editing_and_ex.rs"]
 mod editing_and_ex;
+#[path = "oracle/grammar_and_visual.rs"]
+mod grammar_and_visual;
 #[path = "oracle/harness.rs"]
 mod harness;
 #[path = "oracle/motions.rs"]
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]
 mod scopes_and_bindings;
+#[path = "oracle/splits_jumplist_diff.rs"]
+mod splits_jumplist_diff;

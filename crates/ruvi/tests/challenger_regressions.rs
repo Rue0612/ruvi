@@ -361,3 +361,169 @@ fn pty_mouse_click_breakindent_wide_graphemes_and_nowrap_horizontal_scroll() {
         scr3[8]
     );
 }
+
+/// Regression test for Wave 2A layout/diff/TUI edge cases:
+/// - Degenerate terminal sizes (`1x1`, `2x2`, `80x1`, `80x2`) keep the active `second`-leaf split visible
+/// - Diff mode with 1, 2, and 3 diff windows, edits/undos without prior viewport sync, and `]c`/`[c` across buffers
+/// - `scrollbind` clamps sibling `top_visual_row` to shorter buffer bounds
+/// - C0/C1/BiDi escape sequences in tab labels, split filenames, diff lines, and quickfix entries never reach `CellGrid`
+#[test]
+fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
+    use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
+    use ruvi_core::editor::{EditorState, QfWindowKind};
+    use ruvi_core::layout::SplitAxis;
+    use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
+    use ruvi_modal::{KeySequence, ModalEngine, ScopeContext};
+    use ruvi_tui::ui::grid::CellGrid;
+    use ruvi_tui::ui::render::{UiTheme, gutter_width, render_snapshot_to_grid, tabline_hit_test};
+
+    let press_all = |engine: &mut ModalEngine, editor: &mut EditorState, keys: &str| {
+        let seq = KeySequence::parse(keys).unwrap();
+        for &kp in seq.as_slice() {
+            let mut ctx = ScopeContext::new(editor.active_buffer_id());
+            if let Some(ft) = editor.active_buffer().filetype() {
+                ctx = ctx.with_filetype(ft);
+            }
+            for a in engine.handle_key(kp, &ctx) {
+                let _ = engine.execute_action(a, editor);
+            }
+        }
+    };
+
+    let theme = UiTheme::catppuccin_mocha_transparent();
+
+    // 1. Degenerate terminal sizes with active window in `second` leaf
+    let mut ed_deg = EditorState::new();
+    ed_deg.open_text("hello world\nsecond line\n🦀 café\n", None);
+    let _w2 = ed_deg.split_active(SplitAxis::Vertical, true);
+    let w3 = ed_deg.split_active(SplitAxis::Horizontal, true);
+    assert_eq!(ed_deg.active_window_id(), w3);
+    for (cols, rows) in [(1, 1), (2, 2), (2, 10), (10, 2), (80, 1), (80, 2), (3, 3)] {
+        ed_deg.sync_visible_viewports(cols, rows, gutter_width);
+        let snap = ed_deg.render_snapshot("NORMAL", None, None);
+        let mut grid = CellGrid::new(cols, rows);
+        render_snapshot_to_grid(&snap, &mut grid, &theme);
+        assert!(
+            snap.windows.iter().any(|w| w.window_id == w3),
+            "active second-leaf window {w3:?} dropped at {cols}x{rows}"
+        );
+    }
+
+    // 2. Diff mode: 1 vs 2 vs 3 diff windows, edits/undos without viewport sync, and ]c/[c
+    let mut engine = ModalEngine::new();
+    let mut ed_diff = EditorState::new();
+    ed_diff.open_text("café\nline2\nline3\n", None);
+    let dw1 = ed_diff.active_window_id();
+    ed_diff.set_active_diff(true);
+    ed_diff.sync_visible_viewports(80, 24, gutter_width);
+    let snap1 = ed_diff.render_snapshot("NORMAL", None, None);
+    assert!(snap1.windows[0].diff_highlights.is_empty());
+
+    let dw2 = ed_diff.split_active(SplitAxis::Vertical, true);
+    ed_diff.open_text("cafè\nline2\nadded\nline3\n", None);
+    ed_diff.enable_diff_pair(dw1, dw2);
+    ed_diff.sync_visible_viewports(80, 24, gutter_width);
+
+    let mut grid_diff = CellGrid::new(80, 24);
+    press_all(&mut engine, &mut ed_diff, "gglD");
+    let snap_shrunk_nosync = ed_diff.render_snapshot("NORMAL", None, None);
+    render_snapshot_to_grid(&snap_shrunk_nosync, &mut grid_diff, &theme);
+    press_all(&mut engine, &mut ed_diff, "u");
+    let snap_undone_nosync = ed_diff.render_snapshot("NORMAL", None, None);
+    render_snapshot_to_grid(&snap_undone_nosync, &mut grid_diff, &theme);
+
+    ed_diff.focus_window(dw1);
+    ed_diff.set_cursor(CharIdx(0));
+    assert!(ed_diff.jump_diff_hunk(true, 1));
+    assert_eq!(ed_diff.cursor_row_byte_col().0, BufferRow(2));
+    assert!(ed_diff.jump_diff_hunk(false, 1));
+    assert_eq!(ed_diff.cursor_row_byte_col().0, BufferRow(0));
+
+    let dw3 = ed_diff.split_active(SplitAxis::Vertical, true);
+    ed_diff.open_text("café\nDIFF3\nline3\n", None);
+    ed_diff.set_active_diff(true);
+    ed_diff.sync_visible_viewports(90, 24, gutter_width);
+    ed_diff.focus_window(dw3);
+    ed_diff.set_cursor(CharIdx(0));
+    assert!(ed_diff.jump_diff_hunk(true, 1));
+    ed_diff.focus_window(dw2);
+    ed_diff.sync_visible_viewports(90, 24, gutter_width);
+    let snap_3w = ed_diff.render_snapshot("NORMAL", None, None);
+    let mut grid3 = CellGrid::new(90, 24);
+    render_snapshot_to_grid(&snap_3w, &mut grid3, &theme);
+    assert!(
+        !snap_3w
+            .windows
+            .iter()
+            .find(|w| w.window_id == dw2)
+            .unwrap()
+            .diff_highlights
+            .is_empty()
+    );
+
+    // 3. scrollbind clamping on shorter sibling buffer
+    let mut ed_sb = EditorState::new();
+    let long_text: String = (0..50).map(|i| format!("left line {i}\n")).collect();
+    ed_sb.open_text(&long_text, None);
+    let sw1 = ed_sb.active_window_id();
+    let sw2 = ed_sb.split_active(SplitAxis::Vertical, true);
+    ed_sb.open_text("right 0\nright 1\n", None);
+    ed_sb.set_window_scrollbind(sw1, true);
+    ed_sb.set_window_scrollbind(sw2, true);
+    ed_sb.sync_visible_viewports(80, 20, gutter_width);
+    ed_sb.focus_window(sw1);
+    ed_sb.scroll_active_vertical(40);
+    assert!(ed_sb.window(sw2).unwrap().top_visual_row.0 <= 2);
+    ed_sb.scroll_active_vertical(-100);
+    assert_eq!(ed_sb.window(sw1).unwrap().top_visual_row, VisualRow(0));
+
+    // 4. C0/C1/BiDi escape injection across tabline, split filenames, diff lines, and quickfix
+    let dir = tempdir().unwrap();
+    let evil_path = dir.path().join("evil\x1b[31m\x07\u{009B}2J\u{202E}file.txt");
+    fs::write(&evil_path, "safe\x1b[31m\u{0085}\u{202E}line\nsecond").unwrap();
+    let mut ed_sec = EditorState::new();
+    let b1 = ed_sec.open_file(&evil_path).unwrap();
+    let t1 = ed_sec.active_tab_id();
+    let t2 = ed_sec.new_tab();
+    let wa = ed_sec.active_window_id();
+    let wb = ed_sec.split_active(SplitAxis::Vertical, true);
+    ed_sec.open_text("safe\x1b[32m\u{0090}\u{202E}changed\nsecond", None);
+    ed_sec.enable_diff_pair(wa, wb);
+    ed_sec.quickfix_mut().set_entries(vec![QuickfixEntry {
+        buffer_id: Some(b1),
+        path: evil_path,
+        row: BufferRow(0),
+        col: 0,
+        text: "qf\x1b[31m\u{009B}msg\u{202E}".to_owned(),
+        severity: DiagSeverity::Error,
+    }]);
+    let _qf_w = ed_sec.open_quickfix_window(QfWindowKind::Quickfix);
+    ed_sec.sync_visible_viewports(100, 30, gutter_width);
+    let mut snap_sec = ed_sec.render_snapshot("NORMAL", None, Some("st\x1b[33m\u{202E}msg"));
+    snap_sec.tabs[0].label = "tabA\x1b[31m\u{009B}\u{202E}🦀".to_owned();
+    snap_sec.tabs[1].label = "tabB\u{2066}\x07\u{0085}".to_owned();
+
+    let mut grid_sec = CellGrid::new(100, 30);
+    render_snapshot_to_grid(&snap_sec, &mut grid_sec, &theme);
+    for r in 0..grid_sec.height() {
+        for c in 0..grid_sec.width() {
+            let cell = grid_sec.get(r, c).unwrap();
+            let g = grid_sec.resolve_grapheme(&cell.grapheme);
+            for ch in g.chars() {
+                assert!(
+                    !('\x00'..='\x1f').contains(&ch)
+                        && ch != '\x7f'
+                        && !('\u{0080}'..='\u{009f}').contains(&ch)
+                        && !matches!(
+                            ch,
+                            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
+                        ),
+                    "unsanitized control/bidi char U+{:04X} at ({r},{c}) in {g:?}",
+                    ch as u32
+                );
+            }
+        }
+    }
+    assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 1, 0), Some(t1));
+    assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 12, 0), Some(t2));
+}

@@ -1,10 +1,16 @@
 //! Viewport renderer, theme palette, and rounded floating box primitives.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use ropey::RopeSlice;
-use ruvi_core::coords::VisualRow;
-use ruvi_core::editor::{RenderSnapshot, WindowOptions};
+use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
+use ruvi_core::diff::DiffRowKind;
+use ruvi_core::display_map::DisplayMap;
+use ruvi_core::editor::{
+    RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions,
+};
+use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -58,6 +64,30 @@ pub struct UiTheme {
     pub undercurl_info: Color,
     /// Diagnostic hint undercurl color.
     pub undercurl_hint: Color,
+    /// Active Visual selection highlight background color.
+    pub visual_bg: Color,
+    /// Split pane divider (`│` / `─`) foreground color.
+    pub divider_fg: Color,
+    /// Inactive tabline text foreground color.
+    pub tabline_fg: Color,
+    /// Inactive tabline background color (`Color::Reset` preserves terminal transparency).
+    pub tabline_bg: Color,
+    /// Active tabline tab foreground color.
+    pub tabline_active_fg: Color,
+    /// Active tabline tab background color.
+    pub tabline_active_bg: Color,
+    /// Inactive split pane statusline foreground color.
+    pub statusline_inactive_fg: Color,
+    /// Inactive split pane statusline background color.
+    pub statusline_inactive_bg: Color,
+    /// Added diff line background color.
+    pub diff_add_bg: Color,
+    /// Deleted/filler diff line background color.
+    pub diff_delete_bg: Color,
+    /// Modified diff line background color.
+    pub diff_change_bg: Color,
+    /// Inline changed byte span background color inside modified diff lines.
+    pub diff_text_bg: Color,
 }
 
 impl UiTheme {
@@ -87,6 +117,18 @@ impl UiTheme {
             undercurl_error: Color::Rgb(243, 139, 168),    // Red #F38BA8
             undercurl_info: Color::Rgb(137, 220, 235),     // Sky #89DCEB
             undercurl_hint: Color::Rgb(148, 226, 213),     // Teal #94E2D5
+            visual_bg: Color::Rgb(69, 71, 90),             // Surface1 #45475A
+            divider_fg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
+            tabline_fg: Color::Rgb(166, 173, 200),         // Subtext0 #A6ADC8
+            tabline_bg: Color::Reset,                      // Transparent terminal bg
+            tabline_active_fg: Color::Rgb(205, 214, 244),  // Text #CDD6F4
+            tabline_active_bg: Color::Rgb(49, 50, 68),     // Surface0 #313244
+            statusline_inactive_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
+            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
+            diff_add_bg: Color::Rgb(36, 56, 48),
+            diff_delete_bg: Color::Rgb(62, 35, 45),
+            diff_change_bg: Color::Rgb(42, 46, 68),
+            diff_text_bg: Color::Rgb(68, 76, 112),
         }
     }
 }
@@ -242,14 +284,40 @@ pub fn draw_rounded_box(
     }
 }
 
+/// Hit-tests terminal coordinates `(col, row)` against the rendered tabline.
+///
+/// Returns the [`TabId`] whose tab label occupies `(col, row)` on row `0` when
+/// `tabs.len() >= 2`, using the exact same column-span calculation as tabline rendering.
+#[must_use]
+pub fn tabline_hit_test(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u16) -> Option<TabId> {
+    if tabs.len() < 2 || row != 0 || col >= term_cols || term_cols == 0 {
+        return None;
+    }
+
+    let mut cur_col = 0u16;
+    for tab in tabs {
+        let next_col = visit_tab_span(tab, cur_col, term_cols, |_, _, _| {});
+        if col >= cur_col && col < next_col {
+            return Some(tab.id);
+        }
+        cur_col = next_col;
+        if cur_col >= term_cols {
+            break;
+        }
+    }
+    None
+}
+
 /// Renders an immutable [`RenderSnapshot`] into `grid` using `theme`.
 ///
 /// Renders:
+/// - Transparent tabline on row `0` when `snapshot.tabs.len() >= 2`
+/// - Single- or multi-window split panes clipped strictly to their [`Rect`] bounds
 /// - Sign column and line numbers (`number` / `relativenumber`, blank on continuation rows)
-/// - `cursorline` highlight across the active visual row
+/// - `cursorline`, Visual selection (`Char` / `Line` / `Block`), and diff row/filler/inline highlights
 /// - `DisplayMap` visual rows with `breakindent` and horizontal `left_col` slicing
 /// - `listchars` (`tab`, `trail`, `nbsp`) respecting `tabstop`
-/// - Sanitized statusline, command-line/status message, and rounded floating boxes
+/// - Split dividers (`│` / `─`), active/inactive statuslines, command-line/status message, and floats
 /// - Terminal cursor screen position and mode-dependent [`CursorShape`]
 pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
     grid.clear(theme.fg, theme.bg);
@@ -260,301 +328,100 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         return;
     }
 
-    let line_count = snapshot.rope.len_lines().max(1);
-    let (text_cols, text_rows) =
-        viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
-    let gutter = term_cols.saturating_sub(text_cols);
+    let mut active_cursor_pos: Option<(u16, u16)> = None;
 
-    let sign_cols: u16 = if snapshot.options.signcolumn {
-        2.min(gutter)
-    } else {
-        0
-    };
-    let num_cols: u16 = gutter.saturating_sub(sign_cols);
-
-    let tab_chars = TabListGlyphs::from_options(&snapshot.options);
-    let trail_char = sanitize_char(snapshot.options.listchars.trail).unwrap_or(' ');
-    let nbsp_char = sanitize_char(snapshot.options.listchars.nbsp).unwrap_or(' ');
-    let tabstop = usize::from(snapshot.options.tabstop.max(1));
-
-    let left_col = if snapshot.options.wrap {
-        0usize
-    } else {
-        snapshot.left_col.0
-    };
-    let text_cols_usize = usize::from(text_cols);
-
-    for screen_row in 0..text_rows {
-        let vrow_idx = snapshot.top_visual_row.0 + usize::from(screen_row);
-        let Some(entry) = snapshot.display_map.visual_row(VisualRow(vrow_idx)) else {
-            // Post-EOF tilde row
-            if gutter < term_cols {
-                grid.set_cell_with_char(
-                    screen_row,
-                    gutter,
-                    '~',
-                    theme.tilde_fg,
-                    theme.bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
-            continue;
-        };
-
-        let is_cursorline = snapshot.options.cursorline && vrow_idx == snapshot.cursor.2.row.0;
-        let row_bg = if is_cursorline {
-            theme.cursorline_bg
+    if snapshot.tabs.len() <= 1 && snapshot.windows.len() <= 1 {
+        let line_count = snapshot.rope.len_lines().max(1);
+        let (_, text_rows) = viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
+        let pane_height = if term_rows >= 3 {
+            text_rows.saturating_add(1)
         } else {
-            theme.bg
+            text_rows
         };
-
-        if is_cursorline {
-            for c in 0..term_cols {
-                grid.set_cell_with_char(
-                    screen_row,
-                    c,
-                    ' ',
-                    theme.fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
+        let win0 = snapshot.windows.first();
+        let pane = PaneView {
+            rect: Rect {
+                row: 0,
+                col: 0,
+                width: term_cols,
+                height: pane_height,
+            },
+            rope: &snapshot.rope,
+            display_map: &snapshot.display_map,
+            top_visual_row: snapshot.top_visual_row,
+            left_col: snapshot.left_col,
+            cursor: snapshot.cursor,
+            options: &snapshot.options,
+            dirty: snapshot.dirty,
+            readonly: snapshot.readonly,
+            file_name: snapshot.file_name.as_deref(),
+            active: true,
+            diff_highlights: win0.map(|w| &w.diff_highlights),
+            diff_inline: win0.map(|w| &w.diff_inline),
+            diff_filler_before: win0.map(|w| &w.diff_filler_before),
+            diff_filler_eof: win0.map_or(0, |w| w.diff_filler_eof),
+        };
+        active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
+    } else {
+        let show_tabline = snapshot.tabs.len() >= 2 && term_rows >= 3;
+        if show_tabline {
+            render_tabline(&snapshot.tabs, grid, theme);
         }
 
-        // Render gutter (signcolumn + line number)
-        if sign_cols > 0 {
-            for c in 0..sign_cols {
-                grid.set_cell_with_char(
-                    screen_row,
-                    c,
-                    ' ',
-                    theme.sign_fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
-        }
-
-        if num_cols > 0 && !entry.is_continuation {
-            let line_num = compute_display_line_number(
-                entry.buffer_row.0,
-                snapshot.cursor.0.0,
-                &snapshot.options,
-            );
-            let num_fg = if entry.buffer_row == snapshot.cursor.0 {
-                theme.gutter_active_fg
-            } else {
-                theme.gutter_fg
+        if snapshot.windows.is_empty() {
+            let top_row: u16 = u16::from(show_tabline);
+            let cmd_rows: u16 = u16::from(term_rows >= 2);
+            let pane_height = term_rows.saturating_sub(top_row + cmd_rows);
+            let pane = PaneView {
+                rect: Rect {
+                    row: top_row,
+                    col: 0,
+                    width: term_cols,
+                    height: pane_height,
+                },
+                rope: &snapshot.rope,
+                display_map: &snapshot.display_map,
+                top_visual_row: snapshot.top_visual_row,
+                left_col: snapshot.left_col,
+                cursor: snapshot.cursor,
+                options: &snapshot.options,
+                dirty: snapshot.dirty,
+                readonly: snapshot.readonly,
+                file_name: snapshot.file_name.as_deref(),
+                active: true,
+                diff_highlights: None,
+                diff_inline: None,
+                diff_filler_before: None,
+                diff_filler_eof: 0,
             };
-            write_gutter_number(
-                grid, screen_row, sign_cols, num_cols, line_num, num_fg, row_bg,
-            );
-        }
-
-        // Render text content
-        if entry.buffer_row.0 >= snapshot.rope.len_lines() {
-            continue;
-        }
-        let line_cow = line_content_str(snapshot.rope.line(entry.buffer_row.0));
-        let line = line_cow.as_ref();
-
-        let seg_start = entry.byte_range.start.min(line.len());
-        let seg_end = entry.byte_range.end.min(line.len());
-        if seg_start > seg_end
-            || !line.is_char_boundary(seg_start)
-            || !line.is_char_boundary(seg_end)
-        {
-            continue;
-        }
-
-        let trailing_space_start = if snapshot.options.list {
-            line.len() - line.bytes().rev().take_while(|&b| b == b' ').count()
+            active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         } else {
-            usize::MAX
-        };
-
-        let mut vis_col = 0usize;
-        // Breakindent spaces
-        for _ in 0..entry.breakindent_cols {
-            if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                let sc = gutter + u16::try_from(vis_col - left_col).unwrap_or(0);
-                grid.set_cell_with_char(
-                    screen_row,
-                    sc,
-                    ' ',
-                    theme.fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
+            for win in &snapshot.windows {
+                let pane = PaneView {
+                    rect: win.rect,
+                    rope: &win.rope,
+                    display_map: &win.display_map,
+                    top_visual_row: win.top_visual_row,
+                    left_col: win.left_col,
+                    cursor: win.cursor,
+                    options: &win.options,
+                    dirty: win.dirty,
+                    readonly: win.readonly,
+                    file_name: win.file_name.as_deref(),
+                    active: win.active,
+                    diff_highlights: Some(&win.diff_highlights),
+                    diff_inline: Some(&win.diff_inline),
+                    diff_filler_before: Some(&win.diff_filler_before),
+                    diff_filler_eof: win.diff_filler_eof,
+                };
+                let pos = render_pane(&pane, snapshot, grid, theme);
+                if win.active {
+                    active_cursor_pos = pos;
+                }
             }
-            vis_col += 1;
         }
 
-        let mut logical_col = display_width_prefix(line, seg_start, tabstop);
-        let segment = &line[seg_start..seg_end];
-
-        for (rel_byte, g) in segment.grapheme_indices(true) {
-            let abs_byte = seg_start + rel_byte;
-            if g == "\t" {
-                let tab_w = tabstop - (logical_col % tabstop);
-                for step in 0..tab_w {
-                    if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                        let sc = gutter + u16::try_from(vis_col - left_col).unwrap_or(0);
-                        let (ch, fg) = if snapshot.options.list {
-                            let ch = if step == 0 {
-                                tab_chars.first
-                            } else {
-                                tab_chars.rest
-                            };
-                            (ch, theme.whitespace_fg)
-                        } else {
-                            (' ', theme.fg)
-                        };
-                        grid.set_cell_with_char(
-                            screen_row,
-                            sc,
-                            ch,
-                            fg,
-                            row_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    }
-                    vis_col += 1;
-                }
-                logical_col += tab_w;
-                continue;
-            }
-
-            if snapshot.options.list && g == "\u{00A0}" {
-                if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                    let sc = gutter + u16::try_from(vis_col - left_col).unwrap_or(0);
-                    grid.set_cell_with_char(
-                        screen_row,
-                        sc,
-                        nbsp_char,
-                        theme.whitespace_fg,
-                        row_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                }
-                vis_col += 1;
-                logical_col += 1;
-                continue;
-            }
-
-            if snapshot.options.list && g == " " && abs_byte >= trailing_space_start {
-                if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                    let sc = gutter + u16::try_from(vis_col - left_col).unwrap_or(0);
-                    grid.set_cell_with_char(
-                        screen_row,
-                        sc,
-                        trail_char,
-                        theme.whitespace_fg,
-                        row_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                }
-                vis_col += 1;
-                logical_col += 1;
-                continue;
-            }
-
-            let cleaned = sanitize_grapheme(g);
-            if cleaned.is_empty() {
-                continue;
-            }
-
-            let gw = UnicodeWidthStr::width(cleaned.as_ref());
-            if gw == 0 {
-                continue;
-            }
-
-            if gw == 1 {
-                if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                    let sc = gutter + u16::try_from(vis_col - left_col).unwrap_or(0);
-                    grid.set_cell(
-                        screen_row,
-                        sc,
-                        cleaned.as_ref(),
-                        theme.fg,
-                        row_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                }
-            } else {
-                // Wide (2-column) grapheme
-                if vis_col + 1 == left_col {
-                    // Right half clipped into left viewport boundary -> draw blank spacer
-                    grid.set_cell_with_char(
-                        screen_row,
-                        gutter,
-                        ' ',
-                        theme.fg,
-                        row_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                } else if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                    let rel_col = vis_col - left_col;
-                    let sc = gutter + u16::try_from(rel_col).unwrap_or(0);
-                    if rel_col + 1 < text_cols_usize {
-                        grid.set_cell(
-                            screen_row,
-                            sc,
-                            cleaned.as_ref(),
-                            theme.fg,
-                            row_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                        grid.set_continuation(
-                            screen_row,
-                            sc + 1,
-                            theme.fg,
-                            row_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    } else if text_cols_usize == 1 {
-                        grid.set_cell(
-                            screen_row,
-                            sc,
-                            cleaned.as_ref(),
-                            theme.fg,
-                            row_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    } else {
-                        grid.set_cell_with_char(
-                            screen_row,
-                            sc,
-                            ' ',
-                            theme.fg,
-                            row_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    }
-                }
-            }
-
-            vis_col += gw;
-            logical_col += gw;
-        }
-    }
-
-    // Statusline on row term_rows - 2 (when term_rows >= 3)
-    if term_rows >= 3 {
-        render_statusline(snapshot, grid, term_rows - 2, theme);
+        render_dividers(&snapshot.dividers, grid, theme);
     }
 
     // Command line or status message on bottom row (when term_rows >= 2)
@@ -650,145 +517,1045 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     if let Some(pos) = cmd_cursor {
         grid.set_cursor(Some(pos), CursorShape::Bar);
     } else {
-        let vis = snapshot.cursor.2;
-        if vis.row.0 >= snapshot.top_visual_row.0 {
-            let rel_row = vis.row.0 - snapshot.top_visual_row.0;
-            if rel_row < usize::from(text_rows) && vis.col.0 >= left_col {
-                let mut rel_col = vis.col.0 - left_col;
-                if snapshot.options.wrap && rel_col >= text_cols_usize {
-                    rel_col = text_cols_usize.saturating_sub(1);
-                }
-                if rel_col < text_cols_usize {
-                    let sr = u16::try_from(rel_row).unwrap_or(0);
-                    let sc = gutter + u16::try_from(rel_col).unwrap_or(0);
-                    grid.set_cursor(Some((sr, sc)), shape);
-                    return;
-                }
-            }
-        }
-        grid.set_cursor(None, shape);
+        grid.set_cursor(active_cursor_pos, shape);
     }
 }
 
-fn render_statusline(snapshot: &RenderSnapshot, grid: &mut CellGrid, row: u16, theme: &UiTheme) {
-    let width = grid.width();
-    for c in 0..width {
+struct PaneView<'a> {
+    rect: Rect,
+    rope: &'a ropey::Rope,
+    display_map: &'a DisplayMap,
+    top_visual_row: VisualRow,
+    left_col: DisplayCol,
+    cursor: (BufferRow, CharIdx, VisualPoint),
+    options: &'a WindowOptions,
+    dirty: bool,
+    readonly: bool,
+    file_name: Option<&'a str>,
+    active: bool,
+    diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,
+    diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
+    diff_filler_before: Option<&'a BTreeMap<BufferRow, u16>>,
+    diff_filler_eof: u16,
+}
+
+enum VisualBounds {
+    Char {
+        min_row: usize,
+        max_row: usize,
+        start_byte_in_min_row: usize,
+        end_byte_in_max_row: usize,
+    },
+    Line {
+        min_row: usize,
+        max_row: usize,
+    },
+    Block {
+        min_row: usize,
+        max_row: usize,
+        min_dcol: usize,
+        max_dcol: usize,
+        block_want_eol: bool,
+    },
+}
+
+impl VisualBounds {
+    fn from_snapshot(
+        sel: &VisualSelectionSnapshot,
+        rope: &ropey::Rope,
+        tabstop: usize,
+    ) -> Option<Self> {
+        let len_chars = rope.len_chars();
+        let a_char = sel.anchor.0.min(len_chars);
+        let c_char = sel.cursor.0.min(len_chars);
+        let (start_char, end_char) = if a_char <= c_char {
+            (a_char, c_char)
+        } else {
+            (c_char, a_char)
+        };
+        let min_row = rope.char_to_line(start_char);
+        let max_row = rope.char_to_line(end_char);
+
+        match sel.kind {
+            VisualSelectionKind::Char => {
+                let start_byte_in_min_row = rope
+                    .char_to_byte(start_char)
+                    .saturating_sub(rope.line_to_byte(min_row));
+                let end_byte_in_max_row = rope
+                    .char_to_byte(end_char)
+                    .saturating_sub(rope.line_to_byte(max_row));
+                Some(Self::Char {
+                    min_row,
+                    max_row,
+                    start_byte_in_min_row,
+                    end_byte_in_max_row,
+                })
+            }
+            VisualSelectionKind::Line => Some(Self::Line { min_row, max_row }),
+            VisualSelectionKind::Block => {
+                let a_row = rope.char_to_line(a_char);
+                let a_byte = rope
+                    .char_to_byte(a_char)
+                    .saturating_sub(rope.line_to_byte(a_row));
+                let a_line = line_content_str(rope.line(a_row));
+                let a_dcol = display_width_prefix(a_line.as_ref(), a_byte, tabstop);
+
+                let c_row = rope.char_to_line(c_char);
+                let c_byte = rope
+                    .char_to_byte(c_char)
+                    .saturating_sub(rope.line_to_byte(c_row));
+                let c_line = line_content_str(rope.line(c_row));
+                let c_dcol = display_width_prefix(c_line.as_ref(), c_byte, tabstop);
+
+                Some(Self::Block {
+                    min_row,
+                    max_row,
+                    min_dcol: a_dcol.min(c_dcol),
+                    max_dcol: a_dcol.max(c_dcol),
+                    block_want_eol: sel.block_want_eol,
+                })
+            }
+        }
+    }
+
+    fn row_in_range(&self, buf_row: usize) -> bool {
+        match *self {
+            Self::Char {
+                min_row, max_row, ..
+            }
+            | Self::Line { min_row, max_row }
+            | Self::Block {
+                min_row, max_row, ..
+            } => buf_row >= min_row && buf_row <= max_row,
+        }
+    }
+
+    fn is_line_mode(&self, buf_row: usize) -> bool {
+        matches!(*self, Self::Line { min_row, max_row } if buf_row >= min_row && buf_row <= max_row)
+    }
+
+    fn char_byte_bounds(&self, buf_row: usize) -> Option<(usize, usize)> {
+        if let Self::Char {
+            min_row,
+            max_row,
+            start_byte_in_min_row,
+            end_byte_in_max_row,
+        } = *self
+        {
+            if buf_row < min_row || buf_row > max_row {
+                return None;
+            }
+            let s = if buf_row == min_row {
+                start_byte_in_min_row
+            } else {
+                0
+            };
+            let e = if buf_row == max_row {
+                end_byte_in_max_row
+            } else {
+                usize::MAX
+            };
+            Some((s, e))
+        } else {
+            None
+        }
+    }
+
+    fn cell_selected(
+        &self,
+        buf_row: usize,
+        abs_byte: usize,
+        byte_len: usize,
+        dcol_start: usize,
+        dcol_width: usize,
+    ) -> bool {
+        if !self.row_in_range(buf_row) {
+            return false;
+        }
+        match *self {
+            Self::Line { .. } => true,
+            Self::Char { .. } => {
+                if let Some((s, e)) = self.char_byte_bounds(buf_row) {
+                    abs_byte.saturating_add(byte_len) > s && abs_byte <= e
+                } else {
+                    false
+                }
+            }
+            Self::Block {
+                min_dcol,
+                max_dcol,
+                block_want_eol,
+                ..
+            } => {
+                let dcol_end = dcol_start.saturating_add(dcol_width.max(1));
+                dcol_end > min_dcol && (block_want_eol || dcol_start <= max_dcol)
+            }
+        }
+    }
+
+    fn eol_cell_selected(&self, buf_row: usize, line_len: usize) -> bool {
+        if !self.row_in_range(buf_row) {
+            return false;
+        }
+        match *self {
+            Self::Line { .. } => true,
+            Self::Char { .. } => {
+                if let Some((s, e)) = self.char_byte_bounds(buf_row) {
+                    line_len == 0 || (e >= line_len && s <= line_len)
+                } else {
+                    false
+                }
+            }
+            Self::Block { min_dcol, .. } => line_len == 0 && min_dcol == 0,
+        }
+    }
+}
+
+fn render_pane(
+    pane: &PaneView<'_>,
+    snapshot: &RenderSnapshot,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<(u16, u16)> {
+    let term_cols = grid.width();
+    let term_rows = grid.height();
+    let col_start = pane.rect.col;
+    let col_end = pane.rect.col.saturating_add(pane.rect.width).min(term_cols);
+    let row_start = pane.rect.row;
+    let row_end = pane
+        .rect
+        .row
+        .saturating_add(pane.rect.height)
+        .min(term_rows);
+
+    if col_start >= col_end || row_start >= row_end {
+        return None;
+    }
+
+    let pane_width = col_end - col_start;
+    let pane_height = row_end - row_start;
+    let has_statusline = pane.rect.height >= 2 && pane_height >= 2;
+    let text_rows = if has_statusline {
+        pane_height - 1
+    } else {
+        pane_height
+    };
+
+    let line_count = pane.rope.len_lines().max(1);
+    let gutter = gutter_width(line_count, pane.options).min(pane_width.saturating_sub(1));
+    let text_cols = pane_width.saturating_sub(gutter).max(1);
+    let text_start_col = col_start + gutter;
+
+    let sign_cols: u16 = if pane.options.signcolumn {
+        2.min(gutter)
+    } else {
+        0
+    };
+    let num_cols: u16 = gutter.saturating_sub(sign_cols);
+
+    let tab_chars = TabListGlyphs::from_options(pane.options);
+    let trail_char = sanitize_char(pane.options.listchars.trail).unwrap_or(' ');
+    let nbsp_char = sanitize_char(pane.options.listchars.nbsp).unwrap_or(' ');
+    let tabstop = usize::from(pane.options.tabstop.max(1));
+
+    let left_col = if pane.options.wrap {
+        0usize
+    } else {
+        pane.left_col.0
+    };
+    let text_cols_usize = usize::from(text_cols);
+
+    let visual_bounds = if pane.active {
+        snapshot
+            .visual_selection
+            .as_ref()
+            .and_then(|sel| VisualBounds::from_snapshot(sel, pane.rope, tabstop))
+    } else {
+        None
+    };
+
+    let mut vrow_idx = pane.top_visual_row.0;
+    let mut screen_offset: u16 = 0;
+    let mut filler_checked_row: Option<BufferRow> = None;
+    let mut pending_fillers: u16 = 0;
+    let mut eof_fillers_remaining: u16 = pane.diff_filler_eof;
+    let mut cursor_rendered_row: Option<u16> = None;
+
+    while screen_offset < text_rows {
+        let abs_row = row_start + screen_offset;
+        let Some(entry) = pane.display_map.visual_row(VisualRow(vrow_idx)) else {
+            if eof_fillers_remaining > 0 {
+                render_diff_filler_row(
+                    grid,
+                    abs_row,
+                    col_start,
+                    text_start_col,
+                    col_end,
+                    theme,
+                );
+                eof_fillers_remaining -= 1;
+                screen_offset += 1;
+                continue;
+            }
+            // Post-EOF tilde row
+            if text_start_col < col_end {
+                grid.set_cell_with_char(
+                    abs_row,
+                    text_start_col,
+                    '~',
+                    theme.tilde_fg,
+                    theme.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+            screen_offset += 1;
+            continue;
+        };
+
+        if !entry.is_continuation && filler_checked_row != Some(entry.buffer_row) {
+            filler_checked_row = Some(entry.buffer_row);
+            pending_fillers = pane
+                .diff_filler_before
+                .and_then(|m| m.get(&entry.buffer_row))
+                .copied()
+                .unwrap_or(0);
+        }
+
+        if pending_fillers > 0 {
+            render_diff_filler_row(
+                grid,
+                abs_row,
+                col_start,
+                text_start_col,
+                col_end,
+                theme,
+            );
+            pending_fillers -= 1;
+            screen_offset += 1;
+            continue;
+        }
+
+        if vrow_idx == pane.cursor.2.row.0 {
+            cursor_rendered_row = Some(abs_row);
+        }
+
+        let is_cursorline =
+            pane.active && pane.options.cursorline && vrow_idx == pane.cursor.2.row.0;
+        let row_bg = if is_cursorline {
+            theme.cursorline_bg
+        } else {
+            theme.bg
+        };
+
+        let diff_row_bg = pane
+            .diff_highlights
+            .and_then(|m| m.get(&entry.buffer_row))
+            .and_then(|kind| match kind {
+                DiffRowKind::Equal => None,
+                DiffRowKind::Added => Some(theme.diff_add_bg),
+                DiffRowKind::Deleted | DiffRowKind::Filler => Some(theme.diff_delete_bg),
+                DiffRowKind::Modified => Some(theme.diff_change_bg),
+            });
+
+        if is_cursorline {
+            for c in col_start..col_end {
+                grid.set_cell_with_char(
+                    abs_row,
+                    c,
+                    ' ',
+                    theme.fg,
+                    row_bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+
+        if let Some(dbg) = diff_row_bg {
+            for c in text_start_col..col_end {
+                grid.set_cell_with_char(
+                    abs_row,
+                    c,
+                    ' ',
+                    theme.fg,
+                    dbg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+
+        // Render gutter (signcolumn + line number)
+        if sign_cols > 0 {
+            for c in col_start..(col_start + sign_cols) {
+                grid.set_cell_with_char(
+                    abs_row,
+                    c,
+                    ' ',
+                    theme.sign_fg,
+                    row_bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+
+        if num_cols > 0 && !entry.is_continuation {
+            let line_num =
+                compute_display_line_number(entry.buffer_row.0, pane.cursor.0.0, pane.options);
+            let num_fg = if entry.buffer_row == pane.cursor.0 {
+                theme.gutter_active_fg
+            } else {
+                theme.gutter_fg
+            };
+            write_gutter_number(
+                grid,
+                abs_row,
+                col_start + sign_cols,
+                num_cols,
+                line_num,
+                num_fg,
+                row_bg,
+            );
+        }
+
+        let base_text_bg = diff_row_bg.unwrap_or(row_bg);
+
+        // Render text content
+        if entry.buffer_row.0 < pane.rope.len_lines() {
+            let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));
+            let line = line_cow.as_ref();
+
+            let seg_start = entry.byte_range.start.min(line.len());
+            let seg_end = entry.byte_range.end.min(line.len());
+            if seg_start <= seg_end
+                && line.is_char_boundary(seg_start)
+                && line.is_char_boundary(seg_end)
+            {
+                let inline_ranges = pane
+                    .diff_inline
+                    .and_then(|m| m.get(&entry.buffer_row))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+
+                let trailing_space_start = if pane.options.list {
+                    line.len() - line.bytes().rev().take_while(|&b| b == b' ').count()
+                } else {
+                    usize::MAX
+                };
+
+                let mut vis_col = 0usize;
+                let line_mode_row = visual_bounds
+                    .as_ref()
+                    .is_some_and(|vb| vb.is_line_mode(entry.buffer_row.0));
+                let breakindent_bg = if line_mode_row {
+                    theme.visual_bg
+                } else {
+                    base_text_bg
+                };
+
+                // Breakindent spaces
+                for _ in 0..entry.breakindent_cols {
+                    if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                        let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                        grid.set_cell_with_char(
+                            abs_row,
+                            sc,
+                            ' ',
+                            theme.fg,
+                            breakindent_bg,
+                            None,
+                            CellModifiers::NONE,
+                        );
+                    }
+                    vis_col += 1;
+                }
+
+                let mut logical_col = display_width_prefix(line, seg_start, tabstop);
+                let segment = &line[seg_start..seg_end];
+
+                for (rel_byte, g) in segment.grapheme_indices(true) {
+                    let abs_byte = seg_start + rel_byte;
+                    let is_inline = is_byte_in_inline_diff(line, abs_byte, g.len(), inline_ranges);
+                    let diff_or_row_bg = if is_inline {
+                        theme.diff_text_bg
+                    } else {
+                        base_text_bg
+                    };
+
+                    if g == "\t" {
+                        let tab_w = tabstop - (logical_col % tabstop);
+                        for step in 0..tab_w {
+                            let step_dcol = logical_col + step;
+                            let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
+                                vb.cell_selected(
+                                    entry.buffer_row.0,
+                                    abs_byte,
+                                    g.len(),
+                                    step_dcol,
+                                    1,
+                                )
+                            });
+                            let cell_bg = if is_vis {
+                                theme.visual_bg
+                            } else {
+                                diff_or_row_bg
+                            };
+                            if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                                let sc = text_start_col
+                                    + u16::try_from(vis_col - left_col).unwrap_or(0);
+                                let (ch, fg) = if pane.options.list {
+                                    let ch = if step == 0 {
+                                        tab_chars.first
+                                    } else {
+                                        tab_chars.rest
+                                    };
+                                    (ch, theme.whitespace_fg)
+                                } else {
+                                    (' ', theme.fg)
+                                };
+                                grid.set_cell_with_char(
+                                    abs_row,
+                                    sc,
+                                    ch,
+                                    fg,
+                                    cell_bg,
+                                    None,
+                                    CellModifiers::NONE,
+                                );
+                            }
+                            vis_col += 1;
+                        }
+                        logical_col += tab_w;
+                        continue;
+                    }
+
+                    if pane.options.list && g == "\u{00A0}" {
+                        let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
+                            vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
+                        });
+                        let cell_bg = if is_vis {
+                            theme.visual_bg
+                        } else {
+                            diff_or_row_bg
+                        };
+                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            let sc =
+                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                            grid.set_cell_with_char(
+                                abs_row,
+                                sc,
+                                nbsp_char,
+                                theme.whitespace_fg,
+                                cell_bg,
+                                None,
+                                CellModifiers::NONE,
+                            );
+                        }
+                        vis_col += 1;
+                        logical_col += 1;
+                        continue;
+                    }
+
+                    if pane.options.list && g == " " && abs_byte >= trailing_space_start {
+                        let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
+                            vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
+                        });
+                        let cell_bg = if is_vis {
+                            theme.visual_bg
+                        } else {
+                            diff_or_row_bg
+                        };
+                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            let sc =
+                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                            grid.set_cell_with_char(
+                                abs_row,
+                                sc,
+                                trail_char,
+                                theme.whitespace_fg,
+                                cell_bg,
+                                None,
+                                CellModifiers::NONE,
+                            );
+                        }
+                        vis_col += 1;
+                        logical_col += 1;
+                        continue;
+                    }
+
+                    let cleaned = sanitize_grapheme(g);
+                    if cleaned.is_empty() {
+                        continue;
+                    }
+
+                    let gw = UnicodeWidthStr::width(cleaned.as_ref());
+                    if gw == 0 {
+                        continue;
+                    }
+
+                    let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
+                        vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
+                    });
+                    let cell_bg = if is_vis {
+                        theme.visual_bg
+                    } else {
+                        diff_or_row_bg
+                    };
+
+                    if gw == 1 {
+                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            let sc =
+                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                            grid.set_cell(
+                                abs_row,
+                                sc,
+                                cleaned.as_ref(),
+                                theme.fg,
+                                cell_bg,
+                                None,
+                                CellModifiers::NONE,
+                            );
+                        }
+                    } else {
+                        // Wide (2-column) grapheme
+                        if vis_col + 1 == left_col {
+                            grid.set_cell_with_char(
+                                abs_row,
+                                text_start_col,
+                                ' ',
+                                theme.fg,
+                                cell_bg,
+                                None,
+                                CellModifiers::NONE,
+                            );
+                        } else if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            let rel_col = vis_col - left_col;
+                            let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
+                            if rel_col + 1 < text_cols_usize && sc + 1 < col_end {
+                                grid.set_cell(
+                                    abs_row,
+                                    sc,
+                                    cleaned.as_ref(),
+                                    theme.fg,
+                                    cell_bg,
+                                    None,
+                                    CellModifiers::NONE,
+                                );
+                                grid.set_continuation(
+                                    abs_row,
+                                    sc + 1,
+                                    theme.fg,
+                                    cell_bg,
+                                    None,
+                                    CellModifiers::NONE,
+                                );
+                            } else if text_cols_usize == 1 {
+                                grid.set_cell(
+                                    abs_row,
+                                    sc,
+                                    cleaned.as_ref(),
+                                    theme.fg,
+                                    cell_bg,
+                                    None,
+                                    CellModifiers::NONE,
+                                );
+                            } else {
+                                grid.set_cell_with_char(
+                                    abs_row,
+                                    sc,
+                                    ' ',
+                                    theme.fg,
+                                    cell_bg,
+                                    None,
+                                    CellModifiers::NONE,
+                                );
+                            }
+                        }
+                    }
+
+                    vis_col += gw;
+                    logical_col += gw;
+                }
+
+                // Highlight EOL / empty-line cell when covered by Visual selection
+                if seg_end == line.len()
+                    && let Some(ref vb) = visual_bounds
+                    && vb.eol_cell_selected(entry.buffer_row.0, line.len())
+                    && vis_col >= left_col
+                    && vis_col < left_col + text_cols_usize
+                {
+                    let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                    grid.set_cell_with_char(
+                        abs_row,
+                        sc,
+                        ' ',
+                        theme.fg,
+                        theme.visual_bg,
+                        None,
+                        CellModifiers::NONE,
+                    );
+                }
+            }
+        }
+
+        vrow_idx += 1;
+        screen_offset += 1;
+    }
+
+    if has_statusline {
+        let status_row = row_start + pane_height - 1;
+        render_pane_statusline(pane, &snapshot.mode, grid, status_row, col_start, col_end, theme);
+    }
+
+    if pane.active
+        && let Some(sr) = cursor_rendered_row
+    {
+        let vis_col = pane.cursor.2.col.0;
+        if vis_col >= left_col {
+            let mut rel_col = vis_col - left_col;
+            if pane.options.wrap && rel_col >= text_cols_usize {
+                rel_col = text_cols_usize.saturating_sub(1);
+            }
+            if rel_col < text_cols_usize {
+                let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
+                if sc < col_end {
+                    return Some((sr, sc));
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn is_byte_in_inline_diff(
+    line: &str,
+    abs_byte: usize,
+    byte_len: usize,
+    ranges: &[(usize, usize)],
+) -> bool {
+    let line_len = line.len();
+    let g_end = abs_byte.saturating_add(byte_len);
+    for &(raw_start, raw_end) in ranges {
+        let mut s = raw_start.min(line_len);
+        while s > 0 && !line.is_char_boundary(s) {
+            s -= 1;
+        }
+        let mut e = raw_end.min(line_len);
+        while e < line_len && !line.is_char_boundary(e) {
+            e += 1;
+        }
+        if s < e && g_end > s && abs_byte < e {
+            return true;
+        }
+    }
+    false
+}
+
+fn render_diff_filler_row(
+    grid: &mut CellGrid,
+    row: u16,
+    col_start: u16,
+    text_start_col: u16,
+    col_end: u16,
+    theme: &UiTheme,
+) {
+    for c in col_start..text_start_col {
         grid.set_cell_with_char(
             row,
             c,
             ' ',
-            theme.statusline_fg,
-            theme.statusline_bg,
+            theme.gutter_fg,
+            theme.bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    for c in text_start_col..col_end {
+        grid.set_cell_with_char(
+            row,
+            c,
+            '-',
+            theme.gutter_fg,
+            theme.diff_delete_bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+}
+
+fn render_dividers(dividers: &[ruvi_core::layout::Divider], grid: &mut CellGrid, theme: &UiTheme) {
+    let term_cols = grid.width();
+    let term_rows = grid.height();
+    for div in dividers {
+        if div.vertical {
+            if div.col >= term_cols {
+                continue;
+            }
+            for offset in 0..div.len {
+                let r = div.row.saturating_add(offset);
+                if r >= term_rows {
+                    break;
+                }
+                grid.set_cell_with_char(
+                    r,
+                    div.col,
+                    '│',
+                    theme.divider_fg,
+                    theme.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        } else {
+            if div.row >= term_rows {
+                continue;
+            }
+            for offset in 0..div.len {
+                let c = div.col.saturating_add(offset);
+                if c >= term_cols {
+                    break;
+                }
+                grid.set_cell_with_char(
+                    div.row,
+                    c,
+                    '─',
+                    theme.divider_fg,
+                    theme.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+    }
+}
+
+fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &UiTheme) {
+    let width = grid.width();
+    if width == 0 || grid.height() == 0 {
+        return;
+    }
+
+    for c in 0..width {
+        grid.set_cell_with_char(
+            0,
+            c,
+            ' ',
+            theme.tabline_fg,
+            theme.tabline_bg,
             None,
             CellModifiers::NONE,
         );
     }
 
-    let mut col = 0u16;
-    // Mode badge
-    let mode_clean = sanitize_text(&snapshot.mode);
-    col = write_span(
-        grid,
-        row,
-        col,
-        width,
-        " ",
-        theme.statusline_mode_fg,
-        theme.statusline_mode_bg,
-        CellModifiers::BOLD,
-    );
-    col = write_span(
-        grid,
-        row,
-        col,
-        width,
-        mode_clean.as_ref(),
-        theme.statusline_mode_fg,
-        theme.statusline_mode_bg,
-        CellModifiers::BOLD,
-    );
-    col = write_span(
-        grid,
-        row,
-        col,
-        width,
-        " ",
-        theme.statusline_mode_fg,
-        theme.statusline_mode_bg,
-        CellModifiers::BOLD,
-    );
+    let mut cur_col = 0u16;
+    for tab in tabs {
+        if cur_col >= width {
+            break;
+        }
+        let (fg, bg, mods) = if tab.active {
+            (
+                theme.tabline_active_fg,
+                theme.tabline_active_bg,
+                CellModifiers::BOLD,
+            )
+        } else {
+            (theme.tabline_fg, theme.tabline_bg, CellModifiers::NONE)
+        };
+        cur_col = visit_tab_span(tab, cur_col, width, |c, g, gw| {
+            grid.set_cell(0, c, g, fg, bg, None, mods);
+            if gw == 2 {
+                grid.set_continuation(0, c + 1, fg, bg, None, mods);
+            }
+        });
+    }
+}
 
-    // Filename & status flags
-    let raw_name = snapshot.file_name.as_deref().unwrap_or("[No Name]");
+fn visit_tab_span(
+    tab: &TabSnapshot,
+    start_col: u16,
+    max_col: u16,
+    mut writer: impl FnMut(u16, &str, usize),
+) -> u16 {
+    let mut col = start_col;
+    if col >= max_col {
+        return col;
+    }
+
+    writer(col, " ", 1);
+    col += 1;
+
+    let clean_label = sanitize_text(&tab.label);
+    let mut truncated = false;
+    for g in clean_label.graphemes(true) {
+        let gw = UnicodeWidthStr::width(g);
+        if gw == 0 {
+            continue;
+        }
+        let gw_u16 = u16::try_from(gw).unwrap_or(1);
+        if col.saturating_add(gw_u16) > max_col {
+            truncated = true;
+            break;
+        }
+        writer(col, g, gw);
+        col = col.saturating_add(gw_u16);
+    }
+
+    if !truncated && tab.dirty {
+        for ch in [" ", "[", "+", "]"] {
+            if col >= max_col {
+                truncated = true;
+                break;
+            }
+            writer(col, ch, 1);
+            col += 1;
+        }
+    }
+
+    if !truncated && col < max_col {
+        writer(col, " ", 1);
+        col += 1;
+    }
+
+    col
+}
+
+fn render_pane_statusline(
+    pane: &PaneView<'_>,
+    mode: &str,
+    grid: &mut CellGrid,
+    row: u16,
+    col_start: u16,
+    col_end: u16,
+    theme: &UiTheme,
+) {
+    if col_start >= col_end || row >= grid.height() {
+        return;
+    }
+    let pane_width = col_end - col_start;
+    let (fg, bg) = if pane.active {
+        (theme.statusline_fg, theme.statusline_bg)
+    } else {
+        (theme.statusline_inactive_fg, theme.statusline_inactive_bg)
+    };
+
+    for c in col_start..col_end {
+        grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+
+    // Right-aligned 1-based cursor coordinates (row:col)
+    let buf_row = pane.cursor.0.0;
+    let line_1 = buf_row + 1;
+    let line_start_char = if buf_row < pane.rope.len_lines() {
+        pane.rope.line_to_char(buf_row)
+    } else {
+        0
+    };
+    let col_1 = pane.cursor.1.0.saturating_sub(line_start_char) + 1;
+
+    let mut pos_buf = [0u8; 48];
+    let pos_str = format_cursor_pos(&mut pos_buf, line_1, col_1);
+    let pos_len = u16::try_from(pos_str.len()).unwrap_or(0);
+    let left_limit = if pos_len < pane_width {
+        col_end - pos_len
+    } else {
+        col_end
+    };
+
+    let mut col = col_start;
+    if pane.active {
+        let mode_clean = sanitize_text(mode);
+        col = write_span(
+            grid,
+            row,
+            col,
+            left_limit,
+            " ",
+            theme.statusline_mode_fg,
+            theme.statusline_mode_bg,
+            CellModifiers::BOLD,
+        );
+        col = write_span(
+            grid,
+            row,
+            col,
+            left_limit,
+            mode_clean.as_ref(),
+            theme.statusline_mode_fg,
+            theme.statusline_mode_bg,
+            CellModifiers::BOLD,
+        );
+        col = write_span(
+            grid,
+            row,
+            col,
+            left_limit,
+            " ",
+            theme.statusline_mode_fg,
+            theme.statusline_mode_bg,
+            CellModifiers::BOLD,
+        );
+    }
+
+    let raw_name = pane.file_name.unwrap_or("[No Name]");
     let clean_name = sanitize_text(raw_name);
     col = write_span(
         grid,
         row,
         col,
-        width,
+        left_limit,
         " ",
-        theme.statusline_fg,
-        theme.statusline_bg,
+        fg,
+        bg,
         CellModifiers::NONE,
     );
     col = write_span(
         grid,
         row,
         col,
-        width,
+        left_limit,
         clean_name.as_ref(),
-        theme.statusline_fg,
-        theme.statusline_bg,
+        fg,
+        bg,
         CellModifiers::NONE,
     );
-    if snapshot.dirty {
+    if pane.dirty {
         col = write_span(
             grid,
             row,
             col,
-            width,
+            left_limit,
             " [+]",
-            theme.statusline_fg,
-            theme.statusline_bg,
+            fg,
+            bg,
             CellModifiers::BOLD,
         );
     }
-    if snapshot.readonly {
+    if pane.readonly {
         let _ = write_span(
             grid,
             row,
             col,
-            width,
+            left_limit,
             " [RO]",
-            theme.statusline_fg,
-            theme.statusline_bg,
+            fg,
+            bg,
             CellModifiers::NONE,
         );
     }
 
-    // Right-aligned 1-based cursor coordinates (row:col)
-    let buf_row = snapshot.cursor.0.0;
-    let line_1 = buf_row + 1;
-    let line_start_char = if buf_row < snapshot.rope.len_lines() {
-        snapshot.rope.line_to_char(buf_row)
-    } else {
-        0
-    };
-    let col_1 = snapshot.cursor.1.0.saturating_sub(line_start_char) + 1;
-
-    let mut pos_buf = [0u8; 48];
-    let pos_str = format_cursor_pos(&mut pos_buf, line_1, col_1);
-    let pos_len = u16::try_from(pos_str.len()).unwrap_or(0);
-    if pos_len < width {
-        let start_col = width - pos_len;
+    if pos_len < pane_width {
+        let start_col = col_end - pos_len;
         let _ = write_span(
             grid,
             row,
             start_col,
-            width,
+            col_end,
             pos_str,
-            theme.statusline_fg,
-            theme.statusline_bg,
+            fg,
+            bg,
             CellModifiers::NONE,
         );
     }

@@ -3,10 +3,14 @@
 //!
 //! This crate sits on top of [`ruvi_core`] without terminal or async-runtime
 //! dependencies, providing deterministic Vim-compatible mode handling,
-//! layered keymap resolution, Ex command parsing/execution, and extensible
-//! operator hooks.
+//! composable grammar (`[count]["reg]<op>[count]<motion|textobj>`), Visual
+//! `Char`/`Line`/`Block` modes, macros, marks, layered keymap resolution,
+//! Ex command parsing/execution, and extensible operator hooks.
 
 pub mod actions;
+pub mod grammar;
+pub mod macros;
+pub mod motions;
 pub mod scopes;
 
 use std::collections::HashMap;
@@ -15,18 +19,40 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ruvi_core::buffer::Buffer;
-use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::editor::{BufferId, CmdlineSnapshot, EditorState};
+use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
+use ruvi_core::editor::{
+    BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
+    VisualSelectionSnapshot, WindowId,
+};
+use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
+use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
-use unicode_segmentation::UnicodeSegmentation;
 
 pub use actions::{
-    Action, CommandId, Direction, InsertPos, ModalError, Mode, OperatorContext, OperatorHook,
-    OperatorHookId, VisualKind,
+    Action, CommandId, Direction, ExCommand, FindCharKind, InsertPos, ModalError, Mode,
+    MotionKind, OperatorContext, OperatorHook, OperatorHookId, OperatorKind, OperatorTarget,
+    TextObjectKind, TextObjectSpec, VisualKind,
 };
+pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use scopes::{
     KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence, KeymapEntry,
     KeymapRegistry, ScopeContext,
+};
+
+use grammar::{
+    BlockInsertSession, GrammarState, LastVisualState, RepeatableEdit, VisualRepeatOp, VisualState,
+    apply_count_to_action, builtin_multi_key_sequence, builtin_normal_single_key_or_substate,
+    count_digit_for, is_builtin_prefix, longest_exact_prefix, resolve_literal_arg,
+    resolve_registry_step,
+};
+use macros::MacroRecorder;
+use motions::{
+    AlignCursorRow, LineGraphemes, MotionState, RangeShape, ResolvedRange, char_display_width,
+    char_idx_to_row_char_col, clamp_cursor_to_normal_grapheme, current_display_col,
+    cursor_row_char_col, execute_motion, is_line_all_vim_blank, leading_indent_string,
+    line_content_char_len, linewise_range, resolve_motion_range, resolve_text_object,
+    scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines,
+    set_cursor_row_char_col,
 };
 
 /// Default pending-key timeout (`timeoutlen = 300ms`).
@@ -69,33 +95,6 @@ impl DispatchOutcome {
     }
 }
 
-/// Parsed Ex (`:`) command representation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExCommand {
-    /// Empty command line (`:<CR>`), which performs no action.
-    NoOp,
-    /// Quit cleanly if no buffers have unsaved changes (`:q` / `:quit`).
-    Quit,
-    /// Force quit discarding unsaved changes (`:q!` / `:quit!`).
-    ForceQuit,
-    /// Write the active buffer to its bound path or an explicit path (`:w [path]`).
-    Write(Option<String>),
-    /// Force write the active buffer (`:w! [path]`).
-    ForceWrite(Option<String>),
-    /// Write the active buffer and quit (`:wq`).
-    WriteQuit,
-    /// Force write the active buffer and quit (`:wq!`).
-    ForceWriteQuit,
-    /// Write the active buffer only if modified, then quit (`:x` / `:xit`).
-    Exit,
-    /// Force write the active buffer only if modified, then quit (`:x!` / `:xit!`).
-    ForceExit,
-    /// Abort and quit immediately with exit code `1` (`:cq` / `:cquit`).
-    CQuit,
-    /// Clear active search highlighting (`:noh` / `:nohlsearch`).
-    NoHighlight,
-}
-
 impl ExCommand {
     /// Parses a Command-mode input string (with or without leading `':'`) into an [`ExCommand`].
     pub fn parse(raw: &str) -> Result<Self, ModalError> {
@@ -110,87 +109,186 @@ impl ExCommand {
             None => (body, ""),
         };
 
+        let no_args = |cmd_name: &str, rest_str: &str| -> Result<(), ModalError> {
+            if rest_str.is_empty() {
+                Ok(())
+            } else {
+                Err(ModalError::InvalidCommandArgs(format!(
+                    ":{cmd_name} does not accept arguments"
+                )))
+            }
+        };
+
+        let opt_path = |rest_str: &str| -> Option<String> {
+            if rest_str.is_empty() {
+                None
+            } else {
+                Some(rest_str.to_owned())
+            }
+        };
+
         match cmd {
             "q" | "quit" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::Quit)
             }
             "q!" | "quit!" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::ForceQuit)
             }
-            "w" | "write" => {
-                let path = if rest.is_empty() {
-                    None
-                } else {
-                    Some(rest.to_owned())
-                };
-                Ok(Self::Write(path))
-            }
-            "w!" | "write!" => {
-                let path = if rest.is_empty() {
-                    None
-                } else {
-                    Some(rest.to_owned())
-                };
-                Ok(Self::ForceWrite(path))
-            }
+            "w" | "write" => Ok(Self::Write(opt_path(rest))),
+            "w!" | "write!" => Ok(Self::ForceWrite(opt_path(rest))),
             "wq" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::WriteQuit)
             }
             "wq!" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::ForceWriteQuit)
             }
             "x" | "xit" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::Exit)
             }
             "x!" | "xit!" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::ForceExit)
             }
             "cq" | "cquit" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::CQuit)
             }
             "noh" | "nohlsearch" => {
-                if !rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} does not accept arguments"
-                    )));
-                }
+                no_args(cmd, rest)?;
                 Ok(Self::NoHighlight)
             }
+            "e" | "edit" => Ok(Self::Edit(opt_path(rest))),
+            "sp" | "split" => Ok(Self::Split(opt_path(rest))),
+            "vs" | "vsplit" => Ok(Self::VSplit(opt_path(rest))),
+            "clo" | "close" => {
+                no_args(cmd, rest)?;
+                Ok(Self::Close)
+            }
+            "on" | "only" => {
+                no_args(cmd, rest)?;
+                Ok(Self::Only)
+            }
+            "tabnew" | "tabe" | "tabedit" => Ok(Self::TabNew(opt_path(rest))),
+            "tabc" | "tabclose" => {
+                no_args(cmd, rest)?;
+                Ok(Self::TabClose)
+            }
+            "tabn" | "tabnext" => {
+                no_args(cmd, rest)?;
+                Ok(Self::TabNext)
+            }
+            "tabp" | "tabprev" | "tabprevious" | "tabN" => {
+                no_args(cmd, rest)?;
+                Ok(Self::TabPrev)
+            }
+            "cn" | "cnext" => {
+                no_args(cmd, rest)?;
+                Ok(Self::CNext)
+            }
+            "cp" | "cprev" | "cprevious" => {
+                no_args(cmd, rest)?;
+                Ok(Self::CPrev)
+            }
+            "cfir" | "cfirst" => {
+                no_args(cmd, rest)?;
+                Ok(Self::CFirst)
+            }
+            "cla" | "clast" => {
+                no_args(cmd, rest)?;
+                Ok(Self::CLast)
+            }
+            "cc" => {
+                let idx = if rest.is_empty() {
+                    None
+                } else {
+                    let parsed = rest.parse::<usize>().map_err(|_| {
+                        ModalError::InvalidCommandArgs(format!("invalid :cc index: {rest}"))
+                    })?;
+                    Some(parsed)
+                };
+                Ok(Self::CC(idx))
+            }
+            "cope" | "copen" => {
+                no_args(cmd, rest)?;
+                Ok(Self::COpen)
+            }
+            "ccl" | "cclose" => {
+                no_args(cmd, rest)?;
+                Ok(Self::CClose)
+            }
+            "lne" | "lnext" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LNext)
+            }
+            "lp" | "lprev" | "lprevious" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LPrev)
+            }
+            "lfir" | "lfirst" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LFirst)
+            }
+            "lla" | "llast" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LLast)
+            }
+            "ll" => {
+                let idx = if rest.is_empty() {
+                    None
+                } else {
+                    let parsed = rest.parse::<usize>().map_err(|_| {
+                        ModalError::InvalidCommandArgs(format!("invalid :ll index: {rest}"))
+                    })?;
+                    Some(parsed)
+                };
+                Ok(Self::LL(idx))
+            }
+            "lop" | "lopen" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LOpen)
+            }
+            "lcl" | "lclose" => {
+                no_args(cmd, rest)?;
+                Ok(Self::LClose)
+            }
+            "diffthis" => {
+                no_args(cmd, rest)?;
+                Ok(Self::DiffThis)
+            }
+            "diffoff" => {
+                no_args(cmd, rest)?;
+                Ok(Self::DiffOff { all: false })
+            }
+            "diffoff!" => {
+                no_args(cmd, rest)?;
+                Ok(Self::DiffOff { all: true })
+            }
+            "diffs" | "diffsplit" => {
+                if rest.is_empty() {
+                    return Err(ModalError::InvalidCommandArgs(format!(
+                        ":{cmd} requires a file path"
+                    )));
+                }
+                Ok(Self::DiffSplit(rest.to_owned()))
+            }
+            "windo" => {
+                if rest == "diffthis" {
+                    Ok(Self::WindoDiffThis)
+                } else {
+                    Err(ModalError::UnknownCommand(body.to_owned()))
+                }
+            }
+            "set" => match rest {
+                "scrollbind" | "scb" => Ok(Self::SetScrollbind(Some(true))),
+                "noscrollbind" | "noscb" => Ok(Self::SetScrollbind(Some(false))),
+                "scrollbind!" | "scb!" => Ok(Self::SetScrollbind(None)),
+                _ => Err(ModalError::UnknownCommand(body.to_owned())),
+            },
             _ => Err(ModalError::UnknownCommand(cmd.to_owned())),
         }
     }
@@ -206,7 +304,23 @@ impl ExCommand {
             Self::WriteQuit => Some(Action::WriteQuit),
             Self::CQuit => Some(Action::CQuit),
             Self::NoHighlight => Some(Action::ClearSearchHighlight),
-            Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
+            Self::Split(path) => Some(Action::SplitWindow {
+                axis: SplitAxis::Horizontal,
+                path: path.clone(),
+            }),
+            Self::VSplit(path) => Some(Action::SplitWindow {
+                axis: SplitAxis::Vertical,
+                path: path.clone(),
+            }),
+            Self::Close => Some(Action::CloseWindow),
+            Self::Only => Some(Action::OnlyWindow),
+            Self::TabNext => Some(Action::NextTab(1)),
+            Self::TabPrev => Some(Action::PrevTab(1)),
+            Self::ForceWrite(_)
+            | Self::ForceWriteQuit
+            | Self::Exit
+            | Self::ForceExit => None,
+            other => Some(Action::RunEx(other.clone())),
         }
     }
 }
@@ -228,6 +342,16 @@ pub struct ModalState {
     pub search_highlight_active: bool,
 }
 
+#[derive(Clone, Debug)]
+enum ActiveInsertKind {
+    Normal { pos: InsertPos, count: usize },
+    ChangeTarget { register: Option<RegisterName>, count: usize, target: OperatorTarget },
+    SubstituteChars { register: Option<RegisterName>, count: usize },
+    SubstituteLines { register: Option<RegisterName>, count: usize },
+    VisualChange { kind: VisualKind, row_span: usize, col_span: usize },
+    BlockInsert(BlockInsertSession),
+}
+
 /// Deterministic Vim-compatible modal state machine, keymap resolver, and action dispatcher.
 pub struct ModalEngine {
     mode: Mode,
@@ -246,7 +370,19 @@ pub struct ModalEngine {
     last_scope_ctx: Option<ScopeContext>,
     last_buffer_id: Option<BufferId>,
     last_cursor: Option<CharIdx>,
-    curswant: Option<usize>,
+    motion_state: MotionState,
+    grammar: GrammarState,
+    visual: Option<VisualState>,
+    last_visual: Option<LastVisualState>,
+    macro_recorder: MacroRecorder,
+    last_search: Option<String>,
+    last_ex: Option<String>,
+    last_inserted: Option<String>,
+    active_insert_kind: Option<ActiveInsertKind>,
+    active_insert_keys: Vec<KeyPress>,
+    active_insert_text: String,
+    last_change: Option<RepeatableEdit>,
+    replaying_dot: bool,
 }
 
 impl Default for ModalEngine {
@@ -279,7 +415,19 @@ impl ModalEngine {
             last_scope_ctx: None,
             last_buffer_id: None,
             last_cursor: None,
-            curswant: None,
+            motion_state: MotionState::default(),
+            grammar: GrammarState::default(),
+            visual: None,
+            last_visual: None,
+            macro_recorder: MacroRecorder::new(),
+            last_search: None,
+            last_ex: None,
+            last_inserted: None,
+            active_insert_kind: None,
+            active_insert_keys: Vec::new(),
+            active_insert_text: String::new(),
+            last_change: None,
+            replaying_dot: false,
         }
     }
 
@@ -338,6 +486,41 @@ impl ModalEngine {
     #[must_use]
     pub const fn insert_undo_group(&self) -> Option<UndoGroupId> {
         self.insert_undo_group
+    }
+
+    /// Returns the macro register currently being recorded (`q{reg}`), if any.
+    #[must_use]
+    pub fn recording_macro_register(&self) -> Option<char> {
+        self.macro_recorder.recording_register()
+    }
+
+    /// Returns the active Visual selection projected for `editor` rendering, if in Visual mode.
+    #[must_use]
+    pub fn visual_selection_snapshot(&self, editor: &EditorState) -> Option<VisualSelectionSnapshot> {
+        if !self.mode.is_visual() {
+            return None;
+        }
+        let vis = self.visual?;
+        let kind = match vis.kind {
+            VisualKind::Char => VisualSelectionKind::Char,
+            VisualKind::Line => VisualSelectionKind::Line,
+            VisualKind::Block => VisualSelectionKind::Block,
+        };
+        Some(VisualSelectionSnapshot {
+            kind,
+            anchor: vis.anchor,
+            cursor: editor.cursor(),
+            block_want_eol: vis.block_want_eol,
+        })
+    }
+
+    /// Exits Visual mode to Normal mode when window or tab focus changes externally (e.g. mouse click).
+    pub fn exit_visual_on_focus_change(&mut self) {
+        self.visual = None;
+        self.grammar.clear();
+        if self.mode.is_visual() || self.mode == Mode::OperatorPending {
+            self.mode = Mode::Normal;
+        }
     }
 
     /// Returns a shared reference to the [`KeymapRegistry`].
@@ -432,11 +615,25 @@ impl ModalEngine {
 
         match self.mode {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
-                if self.mode == Mode::Normal
-                    && seq.len() == 1
-                    && let Some(action) = builtin_normal_single_key(seq.as_slice()[0], count)
+                if seq.len() == 1
+                    && !is_builtin_prefix(
+                        seq.as_slice()[0],
+                        self.mode,
+                        self.grammar.pending_op.is_some(),
+                    )
                 {
-                    return vec![action];
+                    let mut c = count;
+                    return builtin_normal_single_key_or_substate(
+                        seq.as_slice()[0],
+                        &mut self.mode,
+                        &mut c,
+                        &mut self.grammar,
+                        self.macro_recorder.is_recording(),
+                    );
+                }
+                if self.mode == Mode::OperatorPending {
+                    self.grammar.clear();
+                    self.mode = Mode::Normal;
                 }
                 Vec::new()
             }
@@ -490,13 +687,23 @@ impl ModalEngine {
         let key = key.normalized();
         self.last_scope_ctx = Some(ctx.clone());
 
-        match self.mode {
+        if self.mode == Mode::Insert && !self.replaying_dot {
+            self.active_insert_keys.push(key);
+        }
+
+        let actions = match self.mode {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
                 self.handle_normal_key(key, ctx)
             }
             Mode::Insert | Mode::Select => self.handle_insert_key(key, ctx),
             Mode::Command => self.handle_command_key(key, ctx),
+        };
+
+        let is_stop_macro = actions.contains(&Action::StopMacroRecord);
+        if self.macro_recorder.is_recording() && !is_stop_macro {
+            self.macro_recorder.record_key(key);
         }
+        actions
     }
 
     /// Handles bracketed-paste text by emitting an atomic [`Action::InsertPaste`] in Insert mode,
@@ -520,13 +727,25 @@ impl ModalEngine {
     }
 
     fn handle_normal_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        // Literal-argument substates strictly bypass `KeymapRegistry` (SPEC §3.2).
+        if let Some(lit) = self.grammar.literal_arg {
+            return resolve_literal_arg(
+                lit,
+                key,
+                &mut self.mode,
+                &mut self.count,
+                &mut self.grammar,
+                &mut self.status_message,
+            );
+        }
+
         let scopes = ctx.scopes_in_order(self.mode);
 
         if self.pending_keys.is_empty() {
             // Check numeric count digit before fallback (unless a higher-priority binding exists).
             if let Some(digit) = count_digit_for(key, self.count.is_some())
                 && matches!(
-                    self.registry.resolve(&scopes, &[key]),
+                    resolve_registry_step(&self.registry, &scopes, &[key]),
                     KeyResolution::Unmatched
                 )
             {
@@ -539,9 +758,10 @@ impl ModalEngine {
                 return Vec::new();
             }
 
-            match self.registry.resolve(&scopes, &[key]) {
+            match resolve_registry_step(&self.registry, &scopes, &[key]) {
                 KeyResolution::Exact(action) => {
                     let count = self.count.take();
+                    self.grammar.clear();
                     return vec![apply_count_to_action(action, count)];
                 }
                 KeyResolution::Pending => {
@@ -550,13 +770,18 @@ impl ModalEngine {
                     return Vec::new();
                 }
                 KeyResolution::Unmatched => {
-                    if is_builtin_normal_prefix(key) {
+                    if is_builtin_prefix(key, self.mode, self.grammar.pending_op.is_some()) {
                         self.pending_keys.push(key);
                         self.pending_started_at = Some(Instant::now());
                         return Vec::new();
                     }
-                    let count = self.count.take();
-                    return builtin_normal_single_key(key, count).into_iter().collect();
+                    return builtin_normal_single_key_or_substate(
+                        key,
+                        &mut self.mode,
+                        &mut self.count,
+                        &mut self.grammar,
+                        self.macro_recorder.is_recording(),
+                    );
                 }
             }
         }
@@ -565,11 +790,12 @@ impl ModalEngine {
         let mut candidate = self.pending_keys.clone();
         candidate.push(key);
 
-        match self.registry.resolve(&scopes, candidate.as_slice()) {
+        match resolve_registry_step(&self.registry, &scopes, candidate.as_slice()) {
             KeyResolution::Exact(action) => {
                 self.pending_keys.clear();
                 self.pending_started_at = None;
                 let count = self.count.take();
+                self.grammar.clear();
                 vec![apply_count_to_action(action, count)]
             }
             KeyResolution::Pending => {
@@ -578,12 +804,15 @@ impl ModalEngine {
                 Vec::new()
             }
             KeyResolution::Unmatched => {
-                // Check built-in multi-key sequences (currently `gg`).
-                if candidate.as_slice() == [KeyPress::char('g'), KeyPress::char('g')] {
+                if let Some(actions) = builtin_multi_key_sequence(
+                    candidate.as_slice(),
+                    &mut self.mode,
+                    &mut self.count,
+                    &mut self.grammar,
+                ) {
                     self.pending_keys.clear();
                     self.pending_started_at = None;
-                    let count = self.count.take();
-                    return vec![Action::BufferStart(count)];
+                    return actions;
                 }
 
                 // Flush an exact prefix from the prior pending buffer if one exists,
@@ -604,34 +833,45 @@ impl ModalEngine {
                     return actions;
                 }
 
-                // If `prev` was a single key with a built-in fallback (e.g. a user bound `lx`),
-                // flush that built-in action before re-processing `key`.
-                if prev.len() == 1 && !is_builtin_normal_prefix(prev.as_slice()[0]) {
-                    if let Some(fallback) = builtin_normal_single_key(prev.as_slice()[0], count) {
-                        actions.push(fallback);
-                    }
+                let has_op = self.grammar.pending_op.is_some();
+                if prev.len() == 1 && !is_builtin_prefix(prev.as_slice()[0], self.mode, has_op) {
+                    let mut c = count;
+                    actions.extend(builtin_normal_single_key_or_substate(
+                        prev.as_slice()[0],
+                        &mut self.mode,
+                        &mut c,
+                        &mut self.grammar,
+                        self.macro_recorder.is_recording(),
+                    ));
                     actions.extend(self.handle_normal_key(key, ctx));
                     return actions;
                 }
 
                 // If `<Esc>` was pressed to abort a pending sequence, drop both.
                 if key == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE) {
+                    if self.mode == Mode::OperatorPending {
+                        self.grammar.clear();
+                        self.mode = Mode::Normal;
+                    }
                     return Vec::new();
                 }
 
                 // Discard unmatched multi-key sequences (e.g. `<leader>u` + `j`) and
-                // re-process `key`, while keeping Vim's `g` + unbound aborting both.
-                if !(prev.len() == 1 && is_builtin_normal_prefix(prev.as_slice()[0])) {
+                // re-process `key`, while keeping Vim's built-in prefix + unbound aborting both.
+                if !(prev.len() == 1 && is_builtin_prefix(prev.as_slice()[0], self.mode, has_op)) {
                     return self.handle_normal_key(key, ctx);
                 }
 
+                if self.mode == Mode::OperatorPending {
+                    self.grammar.clear();
+                    self.mode = Mode::Normal;
+                }
                 Vec::new()
             }
         }
     }
 
     fn handle_insert_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
-        // Allow Popup or Insert-mode scope bindings to intercept keys first.
         let scopes = ctx.scopes_in_order(self.mode);
 
         if self.pending_keys.is_empty() {
@@ -763,115 +1003,157 @@ impl ModalEngine {
         let active_buf = editor.active_buffer_id();
         let entry_cursor = editor.cursor();
         if self.last_buffer_id != Some(active_buf) || self.last_cursor != Some(entry_cursor) {
-            self.curswant = None;
+            self.motion_state.curswant = None;
+            self.motion_state.visual_curswant = None;
             if self.last_buffer_id != Some(active_buf) {
                 self.pending_autoindent_row = None;
             }
         }
-        let outcome = match action {
+
+        let res = self.dispatch_action(action, editor);
+        match res {
+            Ok(outcome) => {
+                self.last_buffer_id = Some(editor.active_buffer_id());
+                self.last_cursor = Some(editor.cursor());
+                Ok(outcome)
+            }
+            Err(err) => {
+                self.status_message = Some(err.to_string());
+                self.last_buffer_id = Some(editor.active_buffer_id());
+                self.last_cursor = Some(editor.cursor());
+                Err(err)
+            }
+        }
+    }
+
+    fn dispatch_action(
+        &mut self,
+        action: Action,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let vkind = match self.mode {
+            Mode::Visual(k) => Some(k),
+            _ => None,
+        };
+        let allow_eol = self.mode == Mode::Insert;
+
+        match action {
             // --- Motions ---
             Action::MoveLeft(count) => {
-                self.move_horizontal(editor, -(count.max(1) as isize));
+                self.apply_motion_action(MotionKind::Left, count, editor, allow_eol, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::MoveRight(count) => {
-                self.move_horizontal(editor, count.max(1) as isize);
+                self.apply_motion_action(MotionKind::Right, count, editor, allow_eol, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::MoveDown(count) => {
-                self.move_vertical(editor, count.max(1) as isize);
+                self.apply_motion_action(MotionKind::Down, count, editor, allow_eol, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::MoveUp(count) => {
-                self.move_vertical(editor, -(count.max(1) as isize));
+                self.apply_motion_action(MotionKind::Up, count, editor, allow_eol, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::WordForward(count) => {
-                self.move_word_forward(editor, count.max(1));
+                self.apply_motion_action(MotionKind::WordForward, count, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::WordBack(count) => {
-                self.move_word_back(editor, count.max(1));
+                self.apply_motion_action(MotionKind::WordBack, count, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::WordEnd(count) => {
-                self.move_word_end(editor, count.max(1));
+                self.apply_motion_action(MotionKind::WordEnd, count, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::LineStart => {
-                let (row, _) = cursor_row_char_col(editor);
-                set_cursor_row_char_col(editor, row, 0);
-                self.curswant = Some(0);
+                self.apply_motion_action(MotionKind::LineStart, 1, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::FirstNonBlank => {
-                let (row, _) = cursor_row_char_col(editor);
-                let lg = LineGraphemes::for_line(editor.active_buffer(), row);
-                let g_col = lg.first_non_blank_normal_grapheme();
-                let char_col = lg.grapheme_to_char_col(g_col, false);
-                set_cursor_row_char_col(editor, row, char_col);
-                self.curswant = Some(g_col);
+                self.apply_motion_action(MotionKind::FirstNonBlank, 1, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
             Action::LineEnd(count) => {
-                let (row, _) = cursor_row_char_col(editor);
-                let buf = editor.active_buffer();
-                let last_row = buf.len_lines().max(1) - 1;
-                let target_row = row
-                    .saturating_add(count.max(1).saturating_sub(1))
-                    .min(last_row);
-                let lg = LineGraphemes::for_line(buf, target_row);
-                let allow_eol = self.mode == Mode::Insert;
-                let g_col = if allow_eol {
-                    lg.len()
-                } else {
-                    lg.max_normal_grapheme()
-                };
-                let char_col = lg.grapheme_to_char_col(g_col, allow_eol);
-                set_cursor_row_char_col(editor, target_row, char_col);
-                self.curswant = Some(usize::MAX);
+                self.apply_motion_action(MotionKind::LineEnd, count, editor, allow_eol, vkind);
                 Ok(DispatchOutcome::Continue)
             }
-            Action::BufferStart(line_1based) => {
-                let (cur_row, cur_char_col) = cursor_row_char_col(editor);
-                let buf = editor.active_buffer();
-                let cur_g =
-                    LineGraphemes::for_line(buf, cur_row).char_col_to_grapheme(cur_char_col);
-                let last_row = buf.len_lines().max(1) - 1;
-                let target_row = match line_1based {
-                    None => 0,
-                    Some(n) => n.saturating_sub(1).min(last_row),
-                };
-                let want = self.curswant.unwrap_or(cur_g);
-                let target_lg = LineGraphemes::for_line(buf, target_row);
-                let g_col = want.min(target_lg.max_normal_grapheme());
-                let char_col = target_lg.grapheme_to_char_col(g_col, false);
-                set_cursor_row_char_col(editor, target_row, char_col);
-                self.curswant = Some(want);
+            Action::BufferStart(line) => {
+                self.apply_motion_action(MotionKind::BufferStart(line), 1, editor, false, vkind);
                 Ok(DispatchOutcome::Continue)
             }
-            Action::BufferEnd(line_1based) => {
-                let (cur_row, cur_char_col) = cursor_row_char_col(editor);
-                let buf = editor.active_buffer();
-                let cur_g =
-                    LineGraphemes::for_line(buf, cur_row).char_col_to_grapheme(cur_char_col);
-                let last_row = buf.len_lines().max(1) - 1;
-                let target_row = match line_1based {
-                    None => last_row,
-                    Some(n) => n.saturating_sub(1).min(last_row),
-                };
-                let want = self.curswant.unwrap_or(cur_g);
-                let target_lg = LineGraphemes::for_line(buf, target_row);
-                let g_col = want.min(target_lg.max_normal_grapheme());
-                let char_col = target_lg.grapheme_to_char_col(g_col, false);
-                set_cursor_row_char_col(editor, target_row, char_col);
-                self.curswant = Some(want);
+            Action::BufferEnd(line) => {
+                self.apply_motion_action(MotionKind::BufferEnd(line), 1, editor, false, vkind);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::Motion { kind, count } => {
+                self.apply_motion_action(kind, count, editor, allow_eol, vkind);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::SelectTextObject { spec, count } => {
+                self.select_visual_text_object(spec, count, editor);
+                Ok(DispatchOutcome::Continue)
+            }
+
+            // --- Scrolling & Viewport ---
+            Action::ScrollHalfDown(c) => {
+                scroll_half_page(editor, &mut self.motion_state, true, c);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollHalfUp(c) => {
+                scroll_half_page(editor, &mut self.motion_state, false, c);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollPageDown(c) => {
+                scroll_full_page(editor, &mut self.motion_state, true, c);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollPageUp(c) => {
+                scroll_full_page(editor, &mut self.motion_state, false, c);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollLineDown(c) => {
+                scroll_lines(editor, &mut self.motion_state, c.max(1) as isize);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollLineUp(c) => {
+                scroll_lines(editor, &mut self.motion_state, -(c.max(1) as isize));
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollCursorCenter => {
+                scroll_align_cursor(editor, AlignCursorRow::Center);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollCursorTop => {
+                scroll_align_cursor(editor, AlignCursorRow::Top);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ScrollCursorBottom => {
+                scroll_align_cursor(editor, AlignCursorRow::Bottom);
                 Ok(DispatchOutcome::Continue)
             }
 
             // --- Mode & Editing ---
             Action::EnterInsert(pos) => {
                 self.enter_insert(pos, editor)?;
+                if !self.replaying_dot {
+                    self.active_insert_kind = Some(ActiveInsertKind::Normal { pos, count: 1 });
+                    self.active_insert_keys.clear();
+                    self.active_insert_text.clear();
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::EnterInsertCount(pos, count) => {
+                self.enter_insert(pos, editor)?;
+                if !self.replaying_dot {
+                    self.active_insert_kind = Some(ActiveInsertKind::Normal {
+                        pos,
+                        count: count.max(1),
+                    });
+                    self.active_insert_keys.clear();
+                    self.active_insert_text.clear();
+                }
                 Ok(DispatchOutcome::Continue)
             }
             Action::ExitInsert => {
@@ -882,25 +1164,109 @@ impl ModalEngine {
                 let mut buf = [0u8; 4];
                 let text = ch.encode_utf8(&mut buf);
                 self.insert_text(text, editor)?;
+                if !self.replaying_dot {
+                    self.active_insert_text.push(ch);
+                }
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertPaste(text) => {
                 let normalized = normalize_paste_newlines(&text);
                 if !normalized.is_empty() {
                     self.insert_text(&normalized, editor)?;
+                    if !self.replaying_dot {
+                        self.active_insert_text.push_str(&normalized);
+                    }
                 }
                 Ok(DispatchOutcome::Continue)
             }
             Action::Backspace => {
                 self.insert_backspace(editor)?;
+                if !self.replaying_dot {
+                    let _ = self.active_insert_text.pop();
+                }
                 Ok(DispatchOutcome::Continue)
             }
             Action::Newline => {
                 self.insert_newline(editor)?;
+                if !self.replaying_dot {
+                    self.active_insert_text.push('\n');
+                }
                 Ok(DispatchOutcome::Continue)
             }
             Action::DeleteCharUnderCursor(count) => {
                 self.delete_chars_under_cursor(editor, count.max(1))?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::DeleteCharUnderCursor(count.max(1)));
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::DeleteCharBeforeCursor(count) => {
+                self.delete_chars_before_cursor(editor, count.max(1))?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::DeleteCharBeforeCursor(count.max(1)));
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ReplaceChar { ch, count } => {
+                self.execute_replace_char(editor, ch, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::SubstituteChars { register, count } => {
+                self.execute_substitute_chars(editor, register, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::SubstituteLines { register, count } => {
+                self.execute_substitute_lines(editor, register, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::Paste {
+                register,
+                after,
+                count,
+            } => {
+                self.execute_paste(editor, register, after, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::JoinLines {
+                count,
+                preserve_spaces,
+            } => {
+                self.execute_join_lines(editor, count.max(1), preserve_spaces)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ToggleCaseChar(count) => {
+                self.execute_toggle_case(editor, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ApplyOperator {
+                op,
+                register,
+                count,
+                target,
+            } => {
+                self.execute_apply_operator(editor, op, register, count.max(1), target)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::Undo(count) => {
+                for _ in 0..count.max(1) {
+                    if editor.undo_active()?.is_none() {
+                        break;
+                    }
+                }
+                clamp_cursor_to_normal_grapheme(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::Redo(count) => {
+                for _ in 0..count.max(1) {
+                    if editor.redo_active()?.is_none() {
+                        break;
+                    }
+                }
+                clamp_cursor_to_normal_grapheme(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::RepeatLastChange(override_count) => {
+                self.execute_repeat_last_change(editor, override_count)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::ClearSearchHighlight => {
@@ -908,6 +1274,197 @@ impl ModalEngine {
                 self.status_message = None;
                 Ok(DispatchOutcome::Continue)
             }
+
+            // --- Visual Mode ---
+            Action::EnterVisual(kind) => {
+                if self.mode == Mode::Visual(kind) {
+                    self.finish_visual_to_normal(editor);
+                } else if let Mode::Visual(_) = self.mode {
+                    self.mode = Mode::Visual(kind);
+                    if let Some(ref mut vis) = self.visual {
+                        vis.kind = kind;
+                        vis.block_want_eol = false;
+                    }
+                } else {
+                    self.mode = Mode::Visual(kind);
+                    self.visual = Some(VisualState {
+                        kind,
+                        anchor: editor.cursor(),
+                        block_want_eol: false,
+                    });
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ExitVisual => {
+                self.finish_visual_to_normal(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::VisualSwapEnd {
+                horizontal_only_in_block,
+            } => {
+                self.execute_visual_swap_end(editor, horizontal_only_in_block);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::VisualBlockInsert { after } => {
+                self.enter_visual_block_insert(editor, after)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ReselectVisual => {
+                if let Some(last) = self.last_visual {
+                    let max_char = editor.active_buffer().len_chars();
+                    let anchor = CharIdx(last.anchor.0.min(max_char));
+                    let cursor = CharIdx(last.cursor.0.min(max_char));
+                    editor.set_cursor(cursor);
+                    if last.kind != VisualKind::Line {
+                        clamp_cursor_to_normal_grapheme(editor);
+                    }
+                    self.mode = Mode::Visual(last.kind);
+                    self.visual = Some(VisualState {
+                        kind: last.kind,
+                        anchor,
+                        block_want_eol: last.block_want_eol,
+                    });
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+
+            // --- Marks, JumpList, ChangeList, Macros ---
+            Action::SetMark(name) => {
+                if !editor.set_mark(name) {
+                    self.status_message = Some(format!("invalid mark name: '{name}'"));
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::JumpBack(count) => {
+                for _ in 0..count.max(1) {
+                    if !editor.jump_back()? {
+                        break;
+                    }
+                }
+                clamp_cursor_to_normal_grapheme(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::JumpForward(count) => {
+                for _ in 0..count.max(1) {
+                    if !editor.jump_forward()? {
+                        break;
+                    }
+                }
+                clamp_cursor_to_normal_grapheme(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ChangeListOlder(count) => {
+                let bid = editor.active_buffer_id();
+                let mut target_pt = None;
+                if let Some(buf) = editor.buffer_mut(bid) {
+                    for _ in 0..count.max(1) {
+                        if let Some(pt) = buf.changelist_mut().step_older() {
+                            target_pt = Some(pt);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                if let Some(pt) = target_pt {
+                    let char_idx = editor.active_buffer().point_to_char(pt);
+                    editor.set_cursor(char_idx);
+                    clamp_cursor_to_normal_grapheme(editor);
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ChangeListNewer(count) => {
+                let bid = editor.active_buffer_id();
+                let mut target_pt = None;
+                if let Some(buf) = editor.buffer_mut(bid) {
+                    for _ in 0..count.max(1) {
+                        if let Some(pt) = buf.changelist_mut().step_newer() {
+                            target_pt = Some(pt);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                if let Some(pt) = target_pt {
+                    let char_idx = editor.active_buffer().point_to_char(pt);
+                    editor.set_cursor(char_idx);
+                    clamp_cursor_to_normal_grapheme(editor);
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::StartMacroRecord(reg) => {
+                self.macro_recorder.start_recording(reg)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::StopMacroRecord => {
+                self.macro_recorder.stop_recording(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::PlayMacro { reg, count } => self.execute_play_macro(reg, count.max(1), editor),
+
+            // --- Splits, Tabs, Quickfix, Diff ---
+            Action::SplitWindow { axis, path } => {
+                self.exit_visual_on_focus_change();
+                let place_second = match axis {
+                    SplitAxis::Horizontal => editor.splitbelow(),
+                    SplitAxis::Vertical => editor.splitright(),
+                };
+                editor.split_active(axis, place_second);
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::CloseWindow => {
+                self.exit_visual_on_focus_change();
+                editor
+                    .close_active_window()
+                    .map_err(map_layout_error)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::OnlyWindow => {
+                self.exit_visual_on_focus_change();
+                editor.only_active_window();
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::CycleWindow { forward, count } => {
+                self.exit_visual_on_focus_change();
+                for _ in 0..count.max(1) {
+                    if editor.focus_window_cycle(forward).is_none() {
+                        break;
+                    }
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ResizeWindow {
+                axis,
+                delta_permille,
+            } => {
+                editor.resize_active_window(axis, delta_permille);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::EqualizeWindows => {
+                editor.equalize_windows();
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::NextTab(count) => {
+                self.exit_visual_on_focus_change();
+                for _ in 0..count.max(1) {
+                    editor.next_tab();
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::PrevTab(count) => {
+                self.exit_visual_on_focus_change();
+                for _ in 0..count.max(1) {
+                    editor.prev_tab();
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::JumpDiffHunk { forward, count } => {
+                editor.jump_diff_hunk(forward, count.max(1));
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::QuickfixSelectCurrent => self.execute_quickfix_select_current(editor),
 
             // --- Command / Ex / Lifecycle ---
             Action::EnterCommand => {
@@ -945,13 +1502,13 @@ impl ModalEngine {
                 let raw = std::mem::take(&mut self.cmdline);
                 self.cmdline_cursor = 0;
                 self.mode = Mode::Normal;
+                if !raw.trim().is_empty() {
+                    self.last_ex = Some(raw.trim().to_owned());
+                }
 
                 match ExCommand::parse(&raw) {
                     Ok(cmd) => self.execute_ex_command(cmd, editor),
-                    Err(err) => {
-                        self.status_message = Some(err.to_string());
-                        Err(err)
-                    }
+                    Err(err) => Err(err),
                 }
             }
             Action::CancelCommand => {
@@ -974,8 +1531,20 @@ impl ModalEngine {
                 });
                 Ok(DispatchOutcome::ToggleWrap(wrapped))
             }
-            Action::FocusWindow(dir) => Ok(DispatchOutcome::FocusWindow(dir)),
+            Action::FocusWindow(dir) => {
+                self.exit_visual_on_focus_change();
+                let area = editor.last_layout_area();
+                let nav_dir = match dir {
+                    Direction::Left => NavDirection::Left,
+                    Direction::Down => NavDirection::Down,
+                    Direction::Up => NavDirection::Up,
+                    Direction::Right => NavDirection::Right,
+                };
+                editor.focus_window_direction(nav_dir, area);
+                Ok(DispatchOutcome::FocusWindow(dir))
+            }
             Action::Suspend => Ok(DispatchOutcome::Suspend),
+            Action::RunEx(cmd) => self.execute_ex_command(cmd, editor),
             Action::NoOp => Ok(DispatchOutcome::Continue),
 
             // --- Extensibility ---
@@ -997,10 +1566,2150 @@ impl ModalEngine {
                 hook.execute(&mut ctx)?;
                 Ok(DispatchOutcome::Continue)
             }
-        }?;
-        self.last_buffer_id = Some(editor.active_buffer_id());
-        self.last_cursor = Some(editor.cursor());
-        Ok(outcome)
+        }
+    }
+
+    fn apply_motion_action(
+        &mut self,
+        kind: MotionKind,
+        count: usize,
+        editor: &mut EditorState,
+        allow_eol: bool,
+        vkind: Option<VisualKind>,
+    ) {
+        let _ = execute_motion(kind, count, editor, &mut self.motion_state, allow_eol, vkind);
+        if self.mode == Mode::Insert {
+            self.pending_autoindent_row = None;
+        }
+        if vkind == Some(VisualKind::Block)
+            && let Some(ref mut vis) = self.visual
+        {
+            match kind {
+                MotionKind::LineEnd | MotionKind::VisualLineEnd => {
+                    vis.block_want_eol = true;
+                }
+                MotionKind::Down
+                | MotionKind::Up
+                | MotionKind::VisualLineDown
+                | MotionKind::VisualLineUp
+                | MotionKind::BufferStart(_)
+                | MotionKind::BufferEnd(_) => {}
+                _ => {
+                    vis.block_want_eol = false;
+                }
+            }
+        }
+    }
+
+    fn finish_visual_to_normal(&mut self, editor: &mut EditorState) {
+        if let Some(vis) = self.visual.take() {
+            let cur = editor.cursor();
+            self.last_visual = Some(LastVisualState {
+                kind: vis.kind,
+                anchor: vis.anchor,
+                cursor: cur,
+                block_want_eol: vis.block_want_eol,
+            });
+            record_visual_marks(editor, vis.anchor, cur);
+        }
+        self.mode = Mode::Normal;
+        clamp_cursor_to_normal_grapheme(editor);
+    }
+
+    fn select_visual_text_object(
+        &mut self,
+        spec: TextObjectSpec,
+        count: usize,
+        editor: &mut EditorState,
+    ) {
+        let Some(range) =
+            resolve_text_object(spec, count, editor.active_buffer(), editor.cursor())
+        else {
+            return;
+        };
+        let buf = editor.active_buffer();
+        let (start, end) = match range.shape {
+            RangeShape::Linewise => {
+                let s = CharIdx(buf.rope().line_to_char(range.start_row));
+                let e_col = line_content_char_len(buf, range.end_row);
+                let lg = LineGraphemes::for_line(buf, range.end_row);
+                let e = if e_col == 0 {
+                    CharIdx(buf.rope().line_to_char(range.end_row))
+                } else {
+                    CharIdx(
+                        buf.rope().line_to_char(range.end_row)
+                            + lg.grapheme_char_start(lg.max_normal_grapheme()),
+                    )
+                };
+                (s, e)
+            }
+            RangeShape::Charwise => {
+                let s = range.start;
+                let e = if range.end > range.start {
+                    let (r, c) = char_idx_to_row_char_col(buf, CharIdx(range.end.0 - 1));
+                    let lg = LineGraphemes::for_line(buf, r);
+                    let g = lg.char_col_to_grapheme(c).min(lg.max_normal_grapheme());
+                    CharIdx(buf.rope().line_to_char(r) + lg.grapheme_char_start(g))
+                } else {
+                    range.start
+                };
+                (s, e)
+            }
+        };
+        if let Some(ref mut vis) = self.visual {
+            vis.anchor = start;
+            vis.block_want_eol = false;
+        }
+        editor.set_cursor(end);
+    }
+
+    fn execute_visual_swap_end(&mut self, editor: &mut EditorState, horizontal_only_in_block: bool) {
+        let Some(ref mut vis) = self.visual else {
+            return;
+        };
+        let cur = editor.cursor();
+        if vis.kind == VisualKind::Block && horizontal_only_in_block {
+            let buf = editor.active_buffer();
+            let tabstop = editor.active_window().options.tabstop;
+            let (a_row, a_ccol) = char_idx_to_row_char_col(buf, vis.anchor);
+            let (c_row, c_ccol) = char_idx_to_row_char_col(buf, cur);
+            let a_lg = LineGraphemes::for_line(buf, a_row);
+            let c_lg = LineGraphemes::for_line(buf, c_row);
+            let a_g = a_lg
+                .char_col_to_grapheme(a_ccol)
+                .min(a_lg.max_normal_grapheme());
+            let c_g = c_lg
+                .char_col_to_grapheme(c_ccol)
+                .min(c_lg.max_normal_grapheme());
+            let (a_dcol, _) = a_lg.grapheme_display_bounds(a_g, tabstop);
+            let (c_dcol, _) = c_lg.grapheme_display_bounds(c_g, tabstop);
+
+            let new_a_g = a_lg.display_col_to_grapheme(c_dcol, tabstop);
+            let new_c_g = c_lg.display_col_to_grapheme(a_dcol, tabstop);
+            let new_anchor = CharIdx(
+                buf.rope().line_to_char(a_row) + a_lg.grapheme_to_char_col(new_a_g, false),
+            );
+            let new_cur = CharIdx(
+                buf.rope().line_to_char(c_row) + c_lg.grapheme_to_char_col(new_c_g, false),
+            );
+            vis.anchor = new_anchor;
+            editor.set_cursor(new_cur);
+        } else {
+            let old_anchor = vis.anchor;
+            vis.anchor = cur;
+            editor.set_cursor(old_anchor);
+        }
+    }
+
+    fn enter_visual_block_insert(
+        &mut self,
+        editor: &mut EditorState,
+        after: bool,
+    ) -> Result<(), ModalError> {
+        let Some(vis) = self.visual.take() else {
+            return Ok(());
+        };
+        let buf = editor.active_buffer();
+        let tabstop = editor.active_window().options.tabstop;
+        let geom = compute_block_geometry(buf, vis.anchor, editor.cursor(), vis.block_want_eol, tabstop);
+        record_visual_marks(editor, vis.anchor, editor.cursor());
+        self.last_visual = Some(LastVisualState {
+            kind: VisualKind::Block,
+            anchor: vis.anchor,
+            cursor: editor.cursor(),
+            block_want_eol: vis.block_want_eol,
+        });
+
+        let gid = editor.next_active_undo_group_id();
+        self.mode = Mode::Insert;
+        self.insert_undo_group = Some(gid);
+        self.pending_autoindent_row = None;
+        self.status_message = None;
+        self.motion_state.curswant = None;
+
+        // Position cursor on `geom.min_row`:
+        let orig_cursor = editor.cursor();
+        let anchor_char_on_min_row = if after {
+            if geom.want_eol {
+                let col = line_content_char_len(editor.active_buffer(), geom.min_row);
+                set_cursor_row_char_col(editor, geom.min_row, col);
+                col
+            } else {
+                let target_dcol = geom.max_dcol + 1;
+                let line_w =
+                    LineGraphemes::for_line(editor.active_buffer(), geom.min_row)
+                        .total_display_width(tabstop);
+                if line_w < target_dcol {
+                    // Pad min_row with spaces so cursor visibly sits at `max_dcol + 1`
+                    let pad = " ".repeat(target_dcol - line_w);
+                    let buf = editor.active_buffer();
+                    let line_start = buf.rope().line_to_char(geom.min_row);
+                    let content_len = line_content_char_len(buf, geom.min_row);
+                    let ins_char = line_start + content_len;
+                    let ins_byte = buf.rope().char_to_byte(ins_char);
+                    let new_cur = CharIdx(ins_char + pad.chars().count());
+                    let cs = ChangeSet::single(
+                        Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), pad),
+                        buf.rope(),
+                    )?;
+                    let tx = Transaction::new(
+                        cs,
+                        Some(orig_cursor),
+                        Some(new_cur),
+                        Some(gid),
+                        TxOrigin::InsertGroup,
+                    );
+                    editor.commit_active(tx)?;
+                    content_len + (target_dcol - line_w)
+                } else {
+                    let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+                    let col = display_col_to_insert_char_col(&lg, target_dcol, tabstop);
+                    let pos = CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
+                    editor.set_cursor(pos);
+                    col
+                }
+            }
+        } else {
+            let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+            let col = display_col_to_insert_char_col(&lg, geom.min_dcol, tabstop);
+            let pos = CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
+            editor.set_cursor(pos);
+            col
+        };
+
+        self.active_insert_keys.clear();
+        self.active_insert_text.clear();
+        self.active_insert_kind = Some(ActiveInsertKind::BlockInsert(BlockInsertSession {
+            min_row: geom.min_row,
+            max_row: geom.max_row,
+            min_dcol: geom.min_dcol,
+            max_dcol: geom.max_dcol,
+            after,
+            want_eol: geom.want_eol,
+            anchor_char_on_min_row,
+            is_change: false,
+            keys: Vec::new(),
+        }));
+        Ok(())
+    }
+
+    fn execute_apply_operator(
+        &mut self,
+        editor: &mut EditorState,
+        op: OperatorKind,
+        register: Option<RegisterName>,
+        count: usize,
+        target: OperatorTarget,
+    ) -> Result<(), ModalError> {
+        // Visual selection operator
+        if matches!(target, OperatorTarget::VisualSelection) {
+            return self.execute_visual_operator(editor, op, register, count);
+        }
+
+        let range = match &target {
+            OperatorTarget::Linewise => {
+                let (row, _) = cursor_row_char_col(editor);
+                Some(linewise_range(
+                    editor.active_buffer(),
+                    row,
+                    row.saturating_add(count.saturating_sub(1)),
+                ))
+            }
+            OperatorTarget::Motion { motion, count: mc } => {
+                resolve_motion_range(*motion, *mc, &op, editor, &mut self.motion_state)
+            }
+            OperatorTarget::TextObject { spec, count: tc } => {
+                resolve_text_object(*spec, *tc, editor.active_buffer(), editor.cursor())
+            }
+            OperatorTarget::VisualSelection => unreachable!(),
+        };
+
+        let Some(range) = range else {
+            return Ok(());
+        };
+
+        if let OperatorKind::Hook(hook_id) = &op {
+            let Some(hook) = self.operator_hooks.get(hook_id).cloned() else {
+                return Err(ModalError::HookError(format!(
+                    "unregistered operator hook: {}",
+                    hook_id.as_str()
+                )));
+            };
+            let reg_char = register.and_then(|r| match r {
+                RegisterName::Named(c) => Some(c),
+                _ => None,
+            });
+            let mut ctx = OperatorContext {
+                buffer_id: editor.active_buffer_id(),
+                editor,
+                range: Some((range.start, range.end)),
+                count,
+                register: reg_char,
+            };
+            hook.execute(&mut ctx)?;
+            return Ok(());
+        }
+
+        match op {
+            OperatorKind::Yank => {
+                self.yank_resolved_range(editor, register, range);
+                // Move cursor to start of yanked range (linewise keeps col or start_row)
+                if range.shape == RangeShape::Linewise {
+                    let row = range.start_row;
+                    let (cur_row, cur_col) = cursor_row_char_col(editor);
+                    if cur_row != row {
+                        set_cursor_row_char_col(editor, row, cur_col);
+                    }
+                } else {
+                    editor.set_cursor(range.start);
+                    clamp_cursor_to_normal_grapheme(editor);
+                }
+            }
+            OperatorKind::Delete => {
+                self.delete_resolved_range(editor, register, range)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::NormalOperator {
+                        op: OperatorKind::Delete,
+                        register,
+                        count,
+                        target,
+                    });
+                }
+            }
+            OperatorKind::Change => {
+                self.change_resolved_range(editor, register, range, target, count)?;
+            }
+            OperatorKind::Indent => {
+                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::NormalOperator {
+                        op: OperatorKind::Indent,
+                        register,
+                        count,
+                        target,
+                    });
+                }
+            }
+            OperatorKind::Dedent => {
+                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::NormalOperator {
+                        op: OperatorKind::Dedent,
+                        register,
+                        count,
+                        target,
+                    });
+                }
+            }
+            OperatorKind::Hook(_) => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn execute_visual_operator(
+        &mut self,
+        editor: &mut EditorState,
+        op: OperatorKind,
+        register: Option<RegisterName>,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let Some(vis) = self.visual.take() else {
+            return Ok(());
+        };
+        let cur = editor.cursor();
+        self.last_visual = Some(LastVisualState {
+            kind: vis.kind,
+            anchor: vis.anchor,
+            cursor: cur,
+            block_want_eol: vis.block_want_eol,
+        });
+        record_visual_marks(editor, vis.anchor, cur);
+        self.mode = Mode::Normal;
+
+        if vis.kind == VisualKind::Block {
+            return self.execute_block_visual_operator(
+                editor,
+                op,
+                register,
+                count,
+                vis.anchor,
+                cur,
+                vis.block_want_eol,
+            );
+        }
+
+        let range = visual_linear_range(editor.active_buffer(), vis.kind, vis.anchor, cur);
+        let row_span = range.end_row.saturating_sub(range.start_row);
+        let col_span = range.end.0.saturating_sub(range.start.0);
+
+        match op {
+            OperatorKind::Yank => {
+                self.yank_resolved_range(editor, register, range);
+                if vis.kind == VisualKind::Line {
+                    let lg = LineGraphemes::for_line(editor.active_buffer(), range.start_row);
+                    let col = lg.grapheme_to_char_col(lg.first_non_blank_normal_grapheme(), false);
+                    set_cursor_row_char_col(editor, range.start_row, col);
+                } else {
+                    editor.set_cursor(range.start);
+                    clamp_cursor_to_normal_grapheme(editor);
+                }
+            }
+            OperatorKind::Delete => {
+                self.delete_resolved_range(editor, register, range)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::VisualEdit {
+                        kind: vis.kind,
+                        row_span,
+                        col_span,
+                        op: VisualRepeatOp::Delete,
+                    });
+                }
+            }
+            OperatorKind::Change => {
+                self.delete_for_visual_change(editor, register, range)?;
+                if !self.replaying_dot {
+                    self.active_insert_kind = Some(ActiveInsertKind::VisualChange {
+                        kind: vis.kind,
+                        row_span,
+                        col_span,
+                    });
+                    self.active_insert_keys.clear();
+                    self.active_insert_text.clear();
+                }
+            }
+            OperatorKind::Indent => {
+                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::VisualEdit {
+                        kind: vis.kind,
+                        row_span,
+                        col_span,
+                        op: VisualRepeatOp::Indent,
+                    });
+                }
+            }
+            OperatorKind::Dedent => {
+                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::VisualEdit {
+                        kind: vis.kind,
+                        row_span,
+                        col_span,
+                        op: VisualRepeatOp::Dedent,
+                    });
+                }
+            }
+            OperatorKind::Hook(hook_id) => {
+                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
+                    return Err(ModalError::HookError(format!(
+                        "unregistered operator hook: {}",
+                        hook_id.as_str()
+                    )));
+                };
+                let mut ctx = OperatorContext {
+                    buffer_id: editor.active_buffer_id(),
+                    editor,
+                    range: Some((range.start, range.end)),
+                    count,
+                    register: None,
+                };
+                hook.execute(&mut ctx)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_block_visual_operator(
+        &mut self,
+        editor: &mut EditorState,
+        op: OperatorKind,
+        register: Option<RegisterName>,
+        count: usize,
+        anchor: CharIdx,
+        cursor: CharIdx,
+        want_eol: bool,
+    ) -> Result<(), ModalError> {
+        let tabstop = editor.active_window().options.tabstop;
+        let geom = compute_block_geometry(editor.active_buffer(), anchor, cursor, want_eol, tabstop);
+        let row_span = geom.max_row.saturating_sub(geom.min_row);
+        let col_span = geom.max_dcol.saturating_sub(geom.min_dcol) + 1;
+
+        match op {
+            OperatorKind::Yank => {
+                let entry = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+                editor.yank_to_register(register, entry);
+                let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+                let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
+                let c = lg.grapheme_to_char_col(g, false);
+                set_cursor_row_char_col(editor, geom.min_row, c);
+                self.motion_state.curswant = Some(current_display_col(editor));
+            }
+            OperatorKind::Delete => {
+                let entry = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+                self.delete_block(editor, &geom, tabstop, None)?;
+                editor.delete_to_register(register, entry, geom.min_row < geom.max_row);
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::VisualEdit {
+                        kind: VisualKind::Block,
+                        row_span,
+                        col_span,
+                        op: VisualRepeatOp::Delete,
+                    });
+                }
+            }
+            OperatorKind::Change => {
+                let entry = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+                let gid = editor.next_active_undo_group_id();
+                self.delete_block(editor, &geom, tabstop, Some(gid))?;
+                editor.delete_to_register(register, entry, geom.min_row < geom.max_row);
+                self.mode = Mode::Insert;
+                self.insert_undo_group = Some(gid);
+                self.pending_autoindent_row = None;
+                let anchor_char = cursor_row_char_col(editor).1;
+                self.active_insert_keys.clear();
+                self.active_insert_text.clear();
+                self.active_insert_kind = Some(ActiveInsertKind::BlockInsert(BlockInsertSession {
+                    min_row: geom.min_row,
+                    max_row: geom.max_row,
+                    min_dcol: geom.min_dcol,
+                    max_dcol: geom.max_dcol,
+                    after: false,
+                    want_eol: false,
+                    anchor_char_on_min_row: anchor_char,
+                    is_change: true,
+                    keys: Vec::new(),
+                }));
+            }
+            OperatorKind::Indent => {
+                self.shift_lines(editor, geom.min_row, geom.max_row, true, count)?;
+            }
+            OperatorKind::Dedent => {
+                self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
+            }
+            OperatorKind::Hook(hook_id) => {
+                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
+                    return Err(ModalError::HookError(format!(
+                        "unregistered operator hook: {}",
+                        hook_id.as_str()
+                    )));
+                };
+                let mut ctx = OperatorContext {
+                    buffer_id: editor.active_buffer_id(),
+                    editor,
+                    range: Some((anchor.min(cursor), anchor.max(cursor))),
+                    count,
+                    register: None,
+                };
+                hook.execute(&mut ctx)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn yank_resolved_range(
+        &self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        range: ResolvedRange,
+    ) {
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let mut text = rope
+            .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
+            .to_string();
+        let kind = match range.shape {
+            RangeShape::Linewise => {
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                RegisterKind::Linewise
+            }
+            RangeShape::Charwise => RegisterKind::Charwise,
+        };
+        editor.yank_to_register(
+            register,
+            RegisterEntry {
+                text,
+                kind,
+                block_width: None,
+            },
+        );
+    }
+
+    fn delete_resolved_range(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        range: ResolvedRange,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let (entry, start_byte, end_byte, new_cursor, is_multiline) = {
+            let buf = editor.active_buffer();
+            let rope = buf.rope();
+            let s_char = range.start.0.min(rope.len_chars());
+            let e_char = range.end.0.min(rope.len_chars());
+            let mut text = rope.slice(s_char..e_char).to_string();
+            let is_linewise = range.shape == RangeShape::Linewise;
+            let is_multiline = is_linewise || text.contains('\n');
+            if is_linewise && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            let entry = RegisterEntry {
+                text,
+                kind: if is_linewise {
+                    RegisterKind::Linewise
+                } else {
+                    RegisterKind::Charwise
+                },
+                block_width: None,
+            };
+
+            let (sb, eb, new_cur) = if is_linewise {
+                let total_lines = buf.len_lines().max(1);
+                let sb = rope.line_to_byte(range.start_row);
+                let eb = if range.end_row + 1 < total_lines {
+                    rope.line_to_byte(range.end_row + 1)
+                } else if range.start_row > 0 {
+                    // Deleting trailing line(s) at EOF: also remove preceding newline
+                    let prev_end = rope.line_to_char(range.start_row - 1)
+                        + line_content_char_len(buf, range.start_row - 1);
+                    let prev_end_b = rope.char_to_byte(prev_end);
+                    return self.commit_delete_raw(
+                        editor,
+                        register,
+                        entry,
+                        prev_end_b,
+                        rope.len_bytes(),
+                        orig_cursor,
+                        CharIdx(rope.line_to_char(range.start_row - 1)),
+                        true,
+                        true,
+                    );
+                } else {
+                    rope.len_bytes()
+                };
+                (sb, eb, CharIdx(rope.line_to_char(range.start_row)))
+            } else {
+                (
+                    rope.char_to_byte(s_char),
+                    rope.char_to_byte(e_char),
+                    CharIdx(s_char),
+                )
+            };
+            (entry, sb, eb, new_cur, is_multiline)
+        };
+
+        self.commit_delete_raw(
+            editor,
+            register,
+            entry,
+            start_byte,
+            end_byte,
+            orig_cursor,
+            new_cursor,
+            is_multiline,
+            range.shape == RangeShape::Linewise,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn commit_delete_raw(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        entry: RegisterEntry,
+        start_byte: usize,
+        end_byte: usize,
+        orig_cursor: CharIdx,
+        new_cursor: CharIdx,
+        is_multiline: bool,
+        move_to_first_non_blank: bool,
+    ) -> Result<(), ModalError> {
+        if start_byte < end_byte {
+            let cs = ChangeSet::single(
+                Edit::new(ByteIdx(start_byte), ByteIdx(end_byte), ""),
+                editor.active_buffer().rope(),
+            )?;
+            let tx = Transaction::new(
+                cs,
+                Some(orig_cursor),
+                Some(new_cursor),
+                None,
+                TxOrigin::User,
+            );
+            editor.commit_active(tx)?;
+        }
+        editor.delete_to_register(register, entry, is_multiline);
+        if move_to_first_non_blank {
+            let (r, _) = cursor_row_char_col(editor);
+            let lg = LineGraphemes::for_line(editor.active_buffer(), r);
+            let g = lg.first_non_blank_normal_grapheme();
+            let c = lg.grapheme_to_char_col(g, false);
+            set_cursor_row_char_col(editor, r, c);
+        } else {
+            clamp_cursor_to_normal_grapheme(editor);
+        }
+        Ok(())
+    }
+
+    fn delete_for_visual_change(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        range: ResolvedRange,
+    ) -> Result<(), ModalError> {
+        let gid = editor.next_active_undo_group_id();
+        let orig_cursor = editor.cursor();
+        let (entry, sb, eb, new_cur, is_multiline) = {
+            let buf = editor.active_buffer();
+            let rope = buf.rope();
+            let s_char = range.start.0.min(rope.len_chars());
+            let e_char = range.end.0.min(rope.len_chars());
+            let mut text = rope.slice(s_char..e_char).to_string();
+            let is_linewise = range.shape == RangeShape::Linewise;
+            if is_linewise && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            let entry = RegisterEntry {
+                text,
+                kind: if is_linewise {
+                    RegisterKind::Linewise
+                } else {
+                    RegisterKind::Charwise
+                },
+                block_width: None,
+            };
+            let (sb, eb, cur) = if is_linewise {
+                let line_start = rope.line_to_char(range.start_row);
+                let end_content = rope.line_to_char(range.end_row)
+                    + line_content_char_len(buf, range.end_row);
+                (
+                    rope.char_to_byte(line_start),
+                    rope.char_to_byte(end_content),
+                    CharIdx(line_start),
+                )
+            } else {
+                (
+                    rope.char_to_byte(s_char),
+                    rope.char_to_byte(e_char),
+                    CharIdx(s_char),
+                )
+            };
+            (entry, sb, eb, cur, is_linewise)
+        };
+
+        if sb < eb {
+            let cs = ChangeSet::single(
+                Edit::new(ByteIdx(sb), ByteIdx(eb), ""),
+                editor.active_buffer().rope(),
+            )?;
+            let tx = Transaction::new(
+                cs,
+                Some(orig_cursor),
+                Some(new_cur),
+                Some(gid),
+                TxOrigin::InsertGroup,
+            );
+            editor.commit_active(tx)?;
+        } else {
+            editor.set_cursor(new_cur);
+        }
+        editor.delete_to_register(register, entry, is_multiline);
+        self.mode = Mode::Insert;
+        self.insert_undo_group = Some(gid);
+        self.pending_autoindent_row = None;
+        self.motion_state.curswant = None;
+        Ok(())
+    }
+
+    fn change_resolved_range(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        range: ResolvedRange,
+        target: OperatorTarget,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let gid = editor.next_active_undo_group_id();
+        let orig_cursor = editor.cursor();
+
+        if range.shape == RangeShape::Linewise {
+            // `cc` / `c` + linewise motion: preserve indent on `start_row`, delete `start_row..=end_row` content
+            let (entry, sb, eb, indent, new_cur) = {
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let indent = leading_indent_string(buf, range.start_row);
+                let mut text = rope
+                    .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
+                    .to_string();
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                let entry = RegisterEntry {
+                    text,
+                    kind: RegisterKind::Linewise,
+                    block_width: None,
+                };
+                let line_start = rope.line_to_char(range.start_row);
+                let end_content = rope.line_to_char(range.end_row)
+                    + line_content_char_len(buf, range.end_row);
+                (
+                    entry,
+                    rope.char_to_byte(line_start),
+                    rope.char_to_byte(end_content),
+                    indent,
+                    CharIdx(line_start),
+                )
+            };
+            let indent_chars = indent.chars().count();
+            let cs = ChangeSet::single(
+                Edit::new(ByteIdx(sb), ByteIdx(eb), indent.clone()),
+                editor.active_buffer().rope(),
+            )?;
+            let tx = Transaction::new(
+                cs,
+                Some(orig_cursor),
+                Some(CharIdx(new_cur.0 + indent_chars)),
+                Some(gid),
+                TxOrigin::InsertGroup,
+            );
+            editor.commit_active(tx)?;
+            editor.delete_to_register(register, entry, true);
+            self.mode = Mode::Insert;
+            self.insert_undo_group = Some(gid);
+            self.pending_autoindent_row = if indent.is_empty() {
+                None
+            } else {
+                Some(range.start_row)
+            };
+        } else {
+            let (entry, sb, eb, new_cur, is_multi) = {
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let s_char = range.start.0.min(rope.len_chars());
+                let e_char = range.end.0.min(rope.len_chars());
+                let text = rope.slice(s_char..e_char).to_string();
+                let is_multi = text.contains('\n');
+                let entry = RegisterEntry {
+                    text,
+                    kind: RegisterKind::Charwise,
+                    block_width: None,
+                };
+                (
+                    entry,
+                    rope.char_to_byte(s_char),
+                    rope.char_to_byte(e_char),
+                    CharIdx(s_char),
+                    is_multi,
+                )
+            };
+            if sb < eb {
+                let cs = ChangeSet::single(
+                    Edit::new(ByteIdx(sb), ByteIdx(eb), ""),
+                    editor.active_buffer().rope(),
+                )?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(orig_cursor),
+                    Some(new_cur),
+                    Some(gid),
+                    TxOrigin::InsertGroup,
+                );
+                editor.commit_active(tx)?;
+            } else {
+                editor.set_cursor(new_cur);
+            }
+            editor.delete_to_register(register, entry, is_multi);
+            self.mode = Mode::Insert;
+            self.insert_undo_group = Some(gid);
+            self.pending_autoindent_row = None;
+        }
+
+        self.motion_state.curswant = None;
+        if !self.replaying_dot {
+            self.active_insert_keys.clear();
+            self.active_insert_text.clear();
+            self.active_insert_kind = Some(ActiveInsertKind::ChangeTarget {
+                register,
+                count,
+                target,
+            });
+        }
+        Ok(())
+    }
+
+    fn execute_substitute_chars(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let gid = editor.next_active_undo_group_id();
+        let orig_cursor = editor.cursor();
+        let (row, cur_char_col) = cursor_row_char_col(editor);
+        let buf = editor.active_buffer();
+        let lg = LineGraphemes::for_line(buf, row);
+        if !lg.is_empty() {
+            let g_col = lg.char_col_to_grapheme(cur_char_col);
+            if g_col < lg.len() {
+                let del_count = count.min(lg.len() - g_col);
+                let rope = buf.rope();
+                let line_start_byte = rope.line_to_byte(row);
+                let line_start_char = rope.line_to_char(row);
+                let (sb, _) = lg.grapheme_byte_range(g_col);
+                let (_, eb) = lg.grapheme_byte_range(g_col + del_count - 1);
+                let start_byte = line_start_byte + sb;
+                let end_byte = line_start_byte + eb;
+                let s_char = line_start_char + lg.grapheme_char_start(g_col);
+                let e_char = line_start_char + lg.grapheme_char_end(g_col + del_count - 1);
+                let deleted = rope.slice(s_char..e_char).to_string();
+                let cs = ChangeSet::single(
+                    Edit::new(ByteIdx(start_byte), ByteIdx(end_byte), ""),
+                    rope,
+                )?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(orig_cursor),
+                    Some(CharIdx(s_char)),
+                    Some(gid),
+                    TxOrigin::InsertGroup,
+                );
+                editor.commit_active(tx)?;
+                editor.delete_to_register(
+                    register,
+                    RegisterEntry {
+                        text: deleted,
+                        kind: RegisterKind::Charwise,
+                        block_width: None,
+                    },
+                    false,
+                );
+            }
+        }
+        self.mode = Mode::Insert;
+        self.insert_undo_group = Some(gid);
+        self.pending_autoindent_row = None;
+        self.motion_state.curswant = None;
+        if !self.replaying_dot {
+            self.active_insert_keys.clear();
+            self.active_insert_text.clear();
+            self.active_insert_kind = Some(ActiveInsertKind::SubstituteChars { register, count });
+        }
+        Ok(())
+    }
+
+    fn execute_substitute_lines(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let (row, _) = cursor_row_char_col(editor);
+        let range = linewise_range(
+            editor.active_buffer(),
+            row,
+            row.saturating_add(count.saturating_sub(1)),
+        );
+        self.change_resolved_range(
+            editor,
+            register,
+            range,
+            OperatorTarget::Linewise,
+            count,
+        )?;
+        if !self.replaying_dot {
+            self.active_insert_kind = Some(ActiveInsertKind::SubstituteLines { register, count });
+        }
+        Ok(())
+    }
+
+    fn execute_replace_char(
+        &mut self,
+        editor: &mut EditorState,
+        ch: char,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        if let Mode::Visual(vkind) = self.mode {
+            let Some(vis) = self.visual.take() else {
+                return Ok(());
+            };
+            let cur = editor.cursor();
+            self.last_visual = Some(LastVisualState {
+                kind: vis.kind,
+                anchor: vis.anchor,
+                cursor: cur,
+                block_want_eol: vis.block_want_eol,
+            });
+            record_visual_marks(editor, vis.anchor, cur);
+            self.mode = Mode::Normal;
+            if vkind == VisualKind::Block {
+                let tabstop = editor.active_window().options.tabstop;
+                let geom =
+                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                self.replace_block(editor, &geom, ch, tabstop)?;
+                if !self.replaying_dot {
+                    self.last_change = Some(RepeatableEdit::VisualEdit {
+                        kind: VisualKind::Block,
+                        row_span: geom.max_row.saturating_sub(geom.min_row),
+                        col_span: geom.max_dcol.saturating_sub(geom.min_dcol) + 1,
+                        op: VisualRepeatOp::ReplaceChar(ch),
+                    });
+                }
+                return Ok(());
+            }
+            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+            self.replace_linear_range(editor, range, ch)?;
+            if !self.replaying_dot {
+                self.last_change = Some(RepeatableEdit::VisualEdit {
+                    kind: vkind,
+                    row_span: range.end_row.saturating_sub(range.start_row),
+                    col_span: range.end.0.saturating_sub(range.start.0),
+                    op: VisualRepeatOp::ReplaceChar(ch),
+                });
+            }
+            return Ok(());
+        }
+
+        let (row, char_col) = cursor_row_char_col(editor);
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let lg = LineGraphemes::for_line(buf, row);
+        if lg.is_empty() {
+            return Ok(());
+        }
+        let g = lg.char_col_to_grapheme(char_col);
+        if g + count > lg.len() {
+            return Ok(());
+        }
+        let rope = buf.rope();
+        let line_start_byte = rope.line_to_byte(row);
+        let line_start_char = rope.line_to_char(row);
+        let (sb, _) = lg.grapheme_byte_range(g);
+        let (_, eb) = lg.grapheme_byte_range(g + count - 1);
+
+        let replacement = if ch == '\n' {
+            "\n".to_owned()
+        } else {
+            let mut s = String::with_capacity(ch.len_utf8() * count);
+            for _ in 0..count {
+                s.push(ch);
+            }
+            s
+        };
+        let new_cursor = if ch == '\n' {
+            CharIdx(line_start_char + lg.grapheme_char_start(g) + 1)
+        } else {
+            CharIdx(line_start_char + lg.grapheme_char_start(g) + (count - 1))
+        };
+        let cs = ChangeSet::single(
+            Edit::new(
+                ByteIdx(line_start_byte + sb),
+                ByteIdx(line_start_byte + eb),
+                replacement,
+            ),
+            rope,
+        )?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(new_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        clamp_cursor_to_normal_grapheme(editor);
+        if !self.replaying_dot {
+            self.last_change = Some(RepeatableEdit::ReplaceChar { ch, count });
+        }
+        Ok(())
+    }
+
+    fn replace_linear_range(
+        &self,
+        editor: &mut EditorState,
+        range: ResolvedRange,
+        ch: char,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let s = range.start.0.min(rope.len_chars());
+        let e = range.end.0.min(rope.len_chars());
+        if s >= e {
+            return Ok(());
+        }
+        let mut edits = Vec::new();
+        for row in range.start_row..=range.end_row {
+            let lg = LineGraphemes::for_line(buf, row);
+            if lg.is_empty() {
+                continue;
+            }
+            let line_start_char = rope.line_to_char(row);
+            let line_start_byte = rope.line_to_byte(row);
+            for g in 0..lg.len() {
+                let gs_char = line_start_char + lg.grapheme_char_start(g);
+                let ge_char = line_start_char + lg.grapheme_char_end(g);
+                if ge_char > s && gs_char < e {
+                    let (bs, be) = lg.grapheme_byte_range(g);
+                    edits.push(Edit::new(
+                        ByteIdx(line_start_byte + bs),
+                        ByteIdx(line_start_byte + be),
+                        ch.to_string(),
+                    ));
+                }
+            }
+        }
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let cs = ChangeSet::from_edits(edits, rope)?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(CharIdx(s)),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        clamp_cursor_to_normal_grapheme(editor);
+        Ok(())
+    }
+
+    fn replace_block(
+        &mut self,
+        editor: &mut EditorState,
+        geom: &BlockGeometry,
+        ch: char,
+        tabstop: u8,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let rep_w = char_display_width(ch).max(1);
+        let mut edits = Vec::new();
+        for row in geom.min_row..=geom.max_row {
+            let lg = LineGraphemes::for_line(buf, row);
+            if lg.is_empty() {
+                continue;
+            }
+            let line_start_byte = rope.line_to_byte(row);
+            let mut sb: Option<usize> = None;
+            let mut eb: usize = 0;
+            let mut span_dstart: usize = 0;
+            let mut span_dend: usize = 0;
+            for g in 0..lg.len() {
+                let (dstart, dend) = lg.grapheme_display_bounds(g, tabstop);
+                if dend > dstart && dstart <= geom.max_dcol && dend > geom.min_dcol {
+                    let (bs, be) = lg.grapheme_byte_range(g);
+                    if sb.is_none() {
+                        sb = Some(bs);
+                        span_dstart = dstart;
+                    }
+                    eb = be;
+                    span_dend = dend;
+                }
+            }
+            if let Some(start_b) = sb {
+                let span_w = span_dend.saturating_sub(span_dstart);
+                let copies = span_w / rep_w;
+                let rem = span_w % rep_w;
+                let mut rep_str = String::with_capacity(copies * ch.len_utf8() + rem);
+                for _ in 0..copies {
+                    rep_str.push(ch);
+                }
+                for _ in 0..rem {
+                    rep_str.push(' ');
+                }
+                edits.push(Edit::new(
+                    ByteIdx(line_start_byte + start_b),
+                    ByteIdx(line_start_byte + eb),
+                    rep_str,
+                ));
+            }
+        }
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let cs = ChangeSet::from_edits(edits, rope)?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(orig_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+        let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
+        let c = lg.grapheme_to_char_col(g, false);
+        set_cursor_row_char_col(editor, geom.min_row, c);
+        self.motion_state.curswant = Some(current_display_col(editor));
+        Ok(())
+    }
+
+    fn delete_block(
+        &mut self,
+        editor: &mut EditorState,
+        geom: &BlockGeometry,
+        tabstop: u8,
+        undo_group: Option<UndoGroupId>,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let mut edits = Vec::new();
+        for row in geom.min_row..=geom.max_row {
+            let lg = LineGraphemes::for_line(buf, row);
+            if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop) {
+                let line_start_byte = rope.line_to_byte(row);
+                edits.push(Edit::new(
+                    ByteIdx(line_start_byte + sb),
+                    ByteIdx(line_start_byte + eb),
+                    "",
+                ));
+            }
+        }
+        let origin = if undo_group.is_some() {
+            TxOrigin::InsertGroup
+        } else {
+            TxOrigin::User
+        };
+        if !edits.is_empty() {
+            let cs = ChangeSet::from_edits(edits, rope)?;
+            let tx = Transaction::new(cs, Some(orig_cursor), Some(orig_cursor), undo_group, origin);
+            editor.commit_active(tx)?;
+        }
+        let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+        if undo_group.is_some() {
+            let col = display_col_to_insert_char_col(&lg, geom.min_dcol, tabstop);
+            let target = CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
+            editor.set_cursor(target);
+        } else {
+            let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
+            let col = lg.grapheme_to_char_col(g, false);
+            set_cursor_row_char_col(editor, geom.min_row, col);
+        }
+        self.motion_state.curswant = Some(current_display_col(editor));
+        Ok(())
+    }
+
+    fn execute_paste(
+        &mut self,
+        editor: &mut EditorState,
+        register: Option<RegisterName>,
+        after: bool,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let reg_name = register.unwrap_or(RegisterName::Unnamed);
+        let entry = editor.read_register_with(
+            reg_name,
+            self.last_search.as_deref(),
+            self.last_ex.as_deref(),
+            self.last_inserted.as_deref(),
+        );
+        let Some(entry) = entry else {
+            if self.mode.is_visual() {
+                self.finish_visual_to_normal(editor);
+            }
+            return Ok(());
+        };
+
+        // Visual-mode paste replaces selection with register contents (saving replaced text to "")
+        if let Mode::Visual(vkind) = self.mode {
+            let Some(vis) = self.visual.take() else {
+                return Ok(());
+            };
+            let cur = editor.cursor();
+            self.last_visual = Some(LastVisualState {
+                kind: vis.kind,
+                anchor: vis.anchor,
+                cursor: cur,
+                block_want_eol: vis.block_want_eol,
+            });
+            record_visual_marks(editor, vis.anchor, cur);
+            self.mode = Mode::Normal;
+            if vkind == VisualKind::Block {
+                let tabstop = editor.active_window().options.tabstop;
+                let geom =
+                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+                self.delete_block(editor, &geom, tabstop, None)?;
+                editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
+                self.paste_entry(editor, &entry, false, count)?;
+            } else {
+                let old_total_lines = editor.active_buffer().len_lines().max(1);
+                let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+                self.delete_resolved_range(editor, None, range)?;
+                if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
+                    let deleted_all =
+                        range.start_row == 0 && range.end_row + 1 >= old_total_lines;
+                    let deleted_at_eof =
+                        range.end_row + 1 >= old_total_lines && range.start_row > 0;
+                    if deleted_all {
+                        let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
+                        let mut repeated = String::new();
+                        for i in 0..count {
+                            if i > 0 {
+                                repeated.push('\n');
+                            }
+                            repeated.push_str(single_line);
+                        }
+                        let orig_cur = editor.cursor();
+                        let len_bytes = editor.active_buffer().len_bytes();
+                        let cs = ChangeSet::single(
+                            Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
+                            editor.active_buffer().rope(),
+                        )?;
+                        let tx = Transaction::new(
+                            cs,
+                            Some(orig_cur),
+                            Some(CharIdx(0)),
+                            None,
+                            TxOrigin::User,
+                        );
+                        editor.commit_active(tx)?;
+                        let lg = LineGraphemes::for_line(editor.active_buffer(), 0);
+                        let g = lg.first_non_blank_normal_grapheme();
+                        let c = lg.grapheme_to_char_col(g, false);
+                        set_cursor_row_char_col(editor, 0, c);
+                    } else {
+                        self.paste_entry(editor, &entry, deleted_at_eof, count)?;
+                    }
+                } else {
+                    self.paste_entry(editor, &entry, false, count)?;
+                }
+            }
+            return Ok(());
+        }
+
+        self.paste_entry(editor, &entry, after, count)?;
+        if !self.replaying_dot {
+            self.last_change = Some(RepeatableEdit::Paste {
+                register,
+                after,
+                count,
+            });
+        }
+        Ok(())
+    }
+
+    fn paste_entry(
+        &self,
+        editor: &mut EditorState,
+        entry: &RegisterEntry,
+        after: bool,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        if entry.text.is_empty() && entry.kind != RegisterKind::Blockwise {
+            return Ok(());
+        }
+        let orig_cursor = editor.cursor();
+        let (row, char_col) = cursor_row_char_col(editor);
+
+        match entry.kind {
+            RegisterKind::Charwise => {
+                let repeated = entry.text.repeat(count);
+                let repeated_chars = repeated.chars().count();
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let lg = LineGraphemes::for_line(buf, row);
+                let ins_col = if lg.is_empty() {
+                    0
+                } else if after {
+                    let g = lg.char_col_to_grapheme(char_col).min(lg.max_normal_grapheme());
+                    lg.grapheme_char_end(g)
+                } else {
+                    let g = lg.char_col_to_grapheme(char_col).min(lg.max_normal_grapheme());
+                    lg.grapheme_char_start(g)
+                };
+                let ins_char = rope.line_to_char(row) + ins_col;
+                let ins_byte = rope.char_to_byte(ins_char);
+                let new_cursor = CharIdx(ins_char + repeated_chars.saturating_sub(1));
+                let cs = ChangeSet::single(
+                    Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), repeated),
+                    rope,
+                )?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(orig_cursor),
+                    Some(new_cursor),
+                    None,
+                    TxOrigin::User,
+                );
+                editor.commit_active(tx)?;
+                clamp_cursor_to_normal_grapheme(editor);
+            }
+            RegisterKind::Linewise => {
+                let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
+                let mut repeated = String::new();
+                for i in 0..count {
+                    if i > 0 {
+                        repeated.push('\n');
+                    }
+                    repeated.push_str(single_line);
+                }
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let (ins_byte, payload, target_row) = if after {
+                    let line_end_char = rope.line_to_char(row) + line_content_char_len(buf, row);
+                    let b = rope.char_to_byte(line_end_char);
+                    (b, format!("\n{repeated}"), row + 1)
+                } else {
+                    let b = rope.line_to_byte(row);
+                    (b, format!("{repeated}\n"), row)
+                };
+                let cs = ChangeSet::single(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), payload), rope)?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(orig_cursor),
+                    Some(CharIdx(0)),
+                    None,
+                    TxOrigin::User,
+                );
+                editor.commit_active(tx)?;
+                let lg = LineGraphemes::for_line(editor.active_buffer(), target_row);
+                let g = lg.first_non_blank_normal_grapheme();
+                let c = lg.grapheme_to_char_col(g, false);
+                set_cursor_row_char_col(editor, target_row, c);
+            }
+            RegisterKind::Blockwise => {
+                let tabstop = editor.active_window().options.tabstop;
+                let lines: Vec<&str> = entry.text.split('\n').collect();
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let lg0 = LineGraphemes::for_line(buf, row);
+                let target_dcol = if lg0.is_empty() {
+                    0
+                } else {
+                    let g = lg0.char_col_to_grapheme(char_col).min(lg0.max_normal_grapheme());
+                    let (ds, de) = lg0.grapheme_display_bounds(g, tabstop);
+                    if after { de } else { ds }
+                };
+
+                let total_lines = buf.len_lines().max(1);
+                let mut edits = Vec::new();
+                let mut eof_append = String::new();
+
+                for (i, piece) in lines.iter().enumerate() {
+                    let seg = piece.repeat(count);
+                    let r = row + i;
+                    if r < total_lines {
+                        let r_lg = LineGraphemes::for_line(buf, r);
+                        let line_w = r_lg.total_display_width(tabstop);
+                        if line_w < target_dcol {
+                            let content_end_byte = rope.char_to_byte(
+                                rope.line_to_char(r) + line_content_char_len(buf, r),
+                            );
+                            let pad = " ".repeat(target_dcol - line_w);
+                            edits.push(Edit::new(
+                                ByteIdx(content_end_byte),
+                                ByteIdx(content_end_byte),
+                                format!("{pad}{seg}"),
+                            ));
+                        } else {
+                            let ins_col = display_col_to_insert_char_col(&r_lg, target_dcol, tabstop);
+                            let ins_byte =
+                                rope.char_to_byte(rope.line_to_char(r) + ins_col);
+                            edits.push(Edit::new(
+                                ByteIdx(ins_byte),
+                                ByteIdx(ins_byte),
+                                seg,
+                            ));
+                        }
+                    } else {
+                        eof_append.push('\n');
+                        for _ in 0..target_dcol {
+                            eof_append.push(' ');
+                        }
+                        eof_append.push_str(&seg);
+                    }
+                }
+                if !eof_append.is_empty() {
+                    let eof_b = rope.len_bytes();
+                    edits.push(Edit::new(ByteIdx(eof_b), ByteIdx(eof_b), eof_append));
+                }
+                if !edits.is_empty() {
+                    let cs = ChangeSet::from_edits(edits, rope)?;
+                    let tx = Transaction::new(
+                        cs,
+                        Some(orig_cursor),
+                        Some(orig_cursor),
+                        None,
+                        TxOrigin::User,
+                    );
+                    editor.commit_active(tx)?;
+                }
+                let final_lg = LineGraphemes::for_line(editor.active_buffer(), row);
+                let g = final_lg.display_col_to_grapheme(target_dcol, tabstop);
+                let col = final_lg.grapheme_to_char_col(g, false);
+                set_cursor_row_char_col(editor, row, col);
+            }
+        }
+        Ok(())
+    }
+
+    fn shift_lines(
+        &self,
+        editor: &mut EditorState,
+        start_row: usize,
+        end_row: usize,
+        indent: bool,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let tabstop = usize::from(editor.active_window().options.tabstop.max(1));
+        let shift_width = tabstop * count.max(1);
+        let mut edits = Vec::new();
+        for r in start_row..=end_row.min(buf.len_lines().saturating_sub(1)) {
+            let line_start_byte = rope.line_to_byte(r);
+            let content_len = line_content_char_len(buf, r);
+            if content_len == 0 {
+                continue;
+            }
+            if indent {
+                let pad = "\t".repeat(count.max(1));
+                edits.push(Edit::new(
+                    ByteIdx(line_start_byte),
+                    ByteIdx(line_start_byte),
+                    pad,
+                ));
+            } else {
+                let line_str: String = rope.line(r).chars().take(content_len).collect();
+                let mut remove_bytes = 0usize;
+                let mut removed_cols = 0usize;
+                for ch in line_str.chars() {
+                    if removed_cols >= shift_width {
+                        break;
+                    }
+                    if ch == ' ' {
+                        remove_bytes += 1;
+                        removed_cols += 1;
+                    } else if ch == '\t' {
+                        remove_bytes += 1;
+                        removed_cols += tabstop - (removed_cols % tabstop);
+                    } else {
+                        break;
+                    }
+                }
+                if remove_bytes > 0 {
+                    edits.push(Edit::new(
+                        ByteIdx(line_start_byte),
+                        ByteIdx(line_start_byte + remove_bytes),
+                        "",
+                    ));
+                }
+            }
+        }
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let cs = ChangeSet::from_edits(edits, rope)?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(orig_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
+        let g = lg.first_non_blank_normal_grapheme();
+        let c = lg.grapheme_to_char_col(g, false);
+        set_cursor_row_char_col(editor, start_row, c);
+        Ok(())
+    }
+
+    fn execute_join_lines(
+        &mut self,
+        editor: &mut EditorState,
+        count: usize,
+        preserve_spaces: bool,
+    ) -> Result<(), ModalError> {
+        let (start_row, end_row, is_visual) = if let Mode::Visual(vkind) = self.mode {
+            let Some(vis) = self.visual.take() else {
+                return Ok(());
+            };
+            let cur = editor.cursor();
+            self.last_visual = Some(LastVisualState {
+                kind: vis.kind,
+                anchor: vis.anchor,
+                cursor: cur,
+                block_want_eol: vis.block_want_eol,
+            });
+            record_visual_marks(editor, vis.anchor, cur);
+            self.mode = Mode::Normal;
+            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+            let end_r = if range.start_row == range.end_row {
+                (range.start_row + 1).min(editor.active_buffer().len_lines().saturating_sub(1))
+            } else {
+                range.end_row
+            };
+            (range.start_row, end_r, true)
+        } else {
+            let (r, _) = cursor_row_char_col(editor);
+            let total = editor.active_buffer().len_lines().max(1);
+            let lines_to_join = count.max(2);
+            let end_r = (r + lines_to_join - 1).min(total - 1);
+            (r, end_r, false)
+        };
+
+        if end_row <= start_row {
+            return Ok(());
+        }
+
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let mut edits = Vec::new();
+        let start_content_len = line_content_char_len(buf, start_row);
+        let mut joined_len = start_content_len;
+        let mut accumulated_last_char = if start_content_len > 0 {
+            Some(rope.char(rope.line_to_char(start_row) + start_content_len - 1))
+        } else {
+            None
+        };
+        let mut final_join_col_chars = start_content_len;
+
+        for r in start_row..end_row {
+            let line_start_char = rope.line_to_char(r);
+            let content_len = line_content_char_len(buf, r);
+            let eol_char = line_start_char + content_len;
+            let eol_byte = rope.char_to_byte(eol_char);
+
+            let next_start_char = rope.line_to_char(r + 1);
+            let next_content_len = line_content_char_len(buf, r + 1);
+            let leading_ws_chars = if preserve_spaces {
+                0
+            } else {
+                rope.line(r + 1)
+                    .chars()
+                    .take(next_content_len)
+                    .take_while(|&c| c == ' ' || c == '\t')
+                    .count()
+            };
+            let next_nonblank_byte = rope.char_to_byte(next_start_char + leading_ws_chars);
+            let trimmed_next_len = next_content_len.saturating_sub(leading_ws_chars);
+
+            let sep = if preserve_spaces
+                || trimmed_next_len == 0
+                || matches!(accumulated_last_char, None | Some(' ' | '\t'))
+            {
+                ""
+            } else {
+                " "
+            };
+
+            if r + 1 == end_row {
+                final_join_col_chars = joined_len;
+            }
+            joined_len += sep.chars().count() + trimmed_next_len;
+            if trimmed_next_len > 0 {
+                accumulated_last_char =
+                    Some(rope.char(next_start_char + next_content_len - 1));
+            }
+            edits.push(Edit::new(
+                ByteIdx(eol_byte),
+                ByteIdx(next_nonblank_byte),
+                sep,
+            ));
+        }
+
+        let new_cursor = CharIdx(rope.line_to_char(start_row) + final_join_col_chars);
+        let cs = ChangeSet::from_edits(edits, rope)?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(new_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        clamp_cursor_to_normal_grapheme(editor);
+        if !self.replaying_dot {
+            if is_visual {
+                self.last_change = Some(RepeatableEdit::VisualEdit {
+                    kind: VisualKind::Line,
+                    row_span: end_row.saturating_sub(start_row),
+                    col_span: 0,
+                    op: VisualRepeatOp::Join { preserve_spaces },
+                });
+            } else {
+                self.last_change = Some(RepeatableEdit::JoinLines {
+                    count,
+                    preserve_spaces,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn execute_toggle_case(
+        &mut self,
+        editor: &mut EditorState,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        if let Mode::Visual(vkind) = self.mode {
+            let Some(vis) = self.visual.take() else {
+                return Ok(());
+            };
+            let cur = editor.cursor();
+            self.last_visual = Some(LastVisualState {
+                kind: vis.kind,
+                anchor: vis.anchor,
+                cursor: cur,
+                block_want_eol: vis.block_want_eol,
+            });
+            record_visual_marks(editor, vis.anchor, cur);
+            self.mode = Mode::Normal;
+            if vkind == VisualKind::Block {
+                let tabstop = editor.active_window().options.tabstop;
+                let geom =
+                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                let buf = editor.active_buffer();
+                let rope = buf.rope();
+                let mut edits = Vec::new();
+                for row in geom.min_row..=geom.max_row {
+                    let lg = LineGraphemes::for_line(buf, row);
+                    if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop) {
+                        let line_b = rope.line_to_byte(row);
+                        let orig_str = &lg.line_text[sb..eb];
+                        let toggled = toggle_case_str(orig_str);
+                        edits.push(Edit::new(
+                            ByteIdx(line_b + sb),
+                            ByteIdx(line_b + eb),
+                            toggled,
+                        ));
+                    }
+                }
+                if !edits.is_empty() {
+                    let cs = ChangeSet::from_edits(edits, rope)?;
+                    let tx = Transaction::new(cs, Some(cur), Some(cur), None, TxOrigin::User);
+                    editor.commit_active(tx)?;
+                }
+                let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
+                let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
+                set_cursor_row_char_col(editor, geom.min_row, lg.grapheme_to_char_col(g, false));
+                return Ok(());
+            }
+            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+            let buf = editor.active_buffer();
+            let rope = buf.rope();
+            let s_char = range.start.0.min(rope.len_chars());
+            let e_char = range.end.0.min(rope.len_chars());
+            if s_char < e_char {
+                let sb = rope.char_to_byte(s_char);
+                let eb = rope.char_to_byte(e_char);
+                let orig = rope.slice(s_char..e_char).to_string();
+                let toggled = toggle_case_str(&orig);
+                let cs = ChangeSet::single(Edit::new(ByteIdx(sb), ByteIdx(eb), toggled), rope)?;
+                let tx = Transaction::new(cs, Some(cur), Some(CharIdx(s_char)), None, TxOrigin::User);
+                editor.commit_active(tx)?;
+                clamp_cursor_to_normal_grapheme(editor);
+            }
+            if !self.replaying_dot {
+                self.last_change = Some(RepeatableEdit::VisualEdit {
+                    kind: vkind,
+                    row_span: range.end_row.saturating_sub(range.start_row),
+                    col_span: range.end.0.saturating_sub(range.start.0),
+                    op: VisualRepeatOp::ToggleCase,
+                });
+            }
+            return Ok(());
+        }
+
+        let (row, char_col) = cursor_row_char_col(editor);
+        let orig_cursor = editor.cursor();
+        let buf = editor.active_buffer();
+        let lg = LineGraphemes::for_line(buf, row);
+        if lg.is_empty() {
+            return Ok(());
+        }
+        let g = lg.char_col_to_grapheme(char_col);
+        if g >= lg.len() {
+            return Ok(());
+        }
+        let n = count.min(lg.len() - g);
+        let rope = buf.rope();
+        let line_start_byte = rope.line_to_byte(row);
+        let line_start_char = rope.line_to_char(row);
+        let (sb, _) = lg.grapheme_byte_range(g);
+        let (_, eb) = lg.grapheme_byte_range(g + n - 1);
+        let toggled = toggle_case_str(&lg.line_text[sb..eb]);
+        let end_g = (g + n).min(lg.max_normal_grapheme());
+        let new_cursor = CharIdx(line_start_char + lg.grapheme_to_char_col(end_g, false));
+        let cs = ChangeSet::single(
+            Edit::new(
+                ByteIdx(line_start_byte + sb),
+                ByteIdx(line_start_byte + eb),
+                toggled,
+            ),
+            rope,
+        )?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(new_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        if !self.replaying_dot {
+            self.last_change = Some(RepeatableEdit::ToggleCaseChar(count));
+        }
+        Ok(())
+    }
+
+    fn execute_repeat_last_change(
+        &mut self,
+        editor: &mut EditorState,
+        override_count: Option<usize>,
+    ) -> Result<(), ModalError> {
+        let Some(last) = self.last_change.clone() else {
+            return Ok(());
+        };
+        let prev_replaying = self.replaying_dot;
+        self.replaying_dot = true;
+        let res = self.run_repeatable_edit(last, editor, override_count);
+        self.replaying_dot = prev_replaying;
+        res
+    }
+
+    fn run_repeatable_edit(
+        &mut self,
+        edit: RepeatableEdit,
+        editor: &mut EditorState,
+        override_count: Option<usize>,
+    ) -> Result<(), ModalError> {
+        match edit {
+            RepeatableEdit::NormalOperator {
+                op,
+                register,
+                count,
+                target,
+            } => {
+                let effective_c = override_count.unwrap_or(count).max(1);
+                let final_target = match target {
+                    OperatorTarget::Motion { motion, count: mc } => OperatorTarget::Motion {
+                        motion,
+                        count: override_count.unwrap_or(mc).max(1),
+                    },
+                    OperatorTarget::TextObject { spec, count: tc } => OperatorTarget::TextObject {
+                        spec,
+                        count: override_count.unwrap_or(tc).max(1),
+                    },
+                    other => other,
+                };
+                self.execute_apply_operator(editor, op, register, effective_c, final_target)?;
+            }
+            RepeatableEdit::InsertSession { pos, count, keys } => {
+                let n = override_count.unwrap_or(count).max(1);
+                self.enter_insert(pos, editor)?;
+                self.active_insert_kind = Some(ActiveInsertKind::Normal { pos, count: n });
+                self.active_insert_keys = keys.clone();
+                self.active_insert_text.clear();
+                self.replay_insert_keys(&keys, editor)?;
+            }
+            RepeatableEdit::ChangeTarget {
+                register,
+                count,
+                target,
+                keys,
+            } => {
+                let effective_c = override_count.unwrap_or(count).max(1);
+                let final_target = match target {
+                    OperatorTarget::Motion { motion, count: mc } => OperatorTarget::Motion {
+                        motion,
+                        count: override_count.unwrap_or(mc).max(1),
+                    },
+                    OperatorTarget::TextObject { spec, count: tc } => OperatorTarget::TextObject {
+                        spec,
+                        count: override_count.unwrap_or(tc).max(1),
+                    },
+                    other => other,
+                };
+                self.execute_apply_operator(
+                    editor,
+                    OperatorKind::Change,
+                    register,
+                    effective_c,
+                    final_target,
+                )?;
+                self.replay_insert_keys(&keys, editor)?;
+            }
+            RepeatableEdit::SubstituteChars {
+                register,
+                count,
+                keys,
+            } => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_substitute_chars(editor, register, c)?;
+                self.replay_insert_keys(&keys, editor)?;
+            }
+            RepeatableEdit::SubstituteLines {
+                register,
+                count,
+                keys,
+            } => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_substitute_lines(editor, register, c)?;
+                self.replay_insert_keys(&keys, editor)?;
+            }
+            RepeatableEdit::ReplaceChar { ch, count } => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_replace_char(editor, ch, c)?;
+            }
+            RepeatableEdit::DeleteCharUnderCursor(count) => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.delete_chars_under_cursor(editor, c)?;
+            }
+            RepeatableEdit::DeleteCharBeforeCursor(count) => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.delete_chars_before_cursor(editor, c)?;
+            }
+            RepeatableEdit::Paste {
+                register,
+                after,
+                count,
+            } => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_paste(editor, register, after, c)?;
+            }
+            RepeatableEdit::JoinLines {
+                count,
+                preserve_spaces,
+            } => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_join_lines(editor, c, preserve_spaces)?;
+            }
+            RepeatableEdit::ToggleCaseChar(count) => {
+                let c = override_count.unwrap_or(count).max(1);
+                self.execute_toggle_case(editor, c)?;
+            }
+            RepeatableEdit::VisualEdit {
+                kind,
+                row_span,
+                col_span,
+                op,
+            } => {
+                let (cur_row, cur_col) = cursor_row_char_col(editor);
+                let total_lines = editor.active_buffer().len_lines().max(1);
+                let end_row = (cur_row + row_span).min(total_lines - 1);
+                let anchor = editor.cursor();
+                if kind == VisualKind::Block {
+                    let tabstop = editor.active_window().options.tabstop;
+                    let lg0 = LineGraphemes::for_line(editor.active_buffer(), cur_row);
+                    let g0 = lg0.char_col_to_grapheme(cur_col).min(lg0.max_normal_grapheme());
+                    let (min_dcol, _) = lg0.grapheme_display_bounds(g0, tabstop);
+                    let max_dcol = min_dcol + col_span.saturating_sub(1);
+                    let geom = BlockGeometry {
+                        min_row: cur_row,
+                        max_row: end_row,
+                        min_dcol,
+                        max_dcol,
+                        want_eol: false,
+                    };
+                    match op {
+                        VisualRepeatOp::Delete => {
+                            let entry = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+                            self.delete_block(editor, &geom, tabstop, None)?;
+                            editor.delete_to_register(None, entry, geom.min_row < geom.max_row);
+                        }
+                        VisualRepeatOp::ReplaceChar(ch) => {
+                            self.replace_block(editor, &geom, ch, tabstop)?;
+                        }
+                        VisualRepeatOp::BlockInsert { after, want_eol, keys } => {
+                            let end_lg = LineGraphemes::for_line(editor.active_buffer(), end_row);
+                            let end_g = end_lg.display_col_to_grapheme(max_dcol, tabstop);
+                            let end_c = end_lg.grapheme_to_char_col(end_g, false);
+                            let end_cursor = CharIdx(editor.active_buffer().rope().line_to_char(end_row) + end_c);
+                            self.mode = Mode::Visual(VisualKind::Block);
+                            self.visual = Some(VisualState {
+                                kind: VisualKind::Block,
+                                anchor,
+                                block_want_eol: want_eol,
+                            });
+                            editor.set_cursor(end_cursor);
+                            self.enter_visual_block_insert(editor, after)?;
+                            self.replay_insert_keys(&keys, editor)?;
+                        }
+                        VisualRepeatOp::BlockChange { keys } => {
+                            let end_lg = LineGraphemes::for_line(editor.active_buffer(), end_row);
+                            let end_g = end_lg.display_col_to_grapheme(max_dcol, tabstop);
+                            let end_c = end_lg.grapheme_to_char_col(end_g, false);
+                            let end_cursor = CharIdx(editor.active_buffer().rope().line_to_char(end_row) + end_c);
+                            self.execute_block_visual_operator(
+                                editor,
+                                OperatorKind::Change,
+                                None,
+                                1,
+                                anchor,
+                                end_cursor,
+                                false,
+                            )?;
+                            self.replay_insert_keys(&keys, editor)?;
+                        }
+                        _ => {}
+                    }
+                } else {
+                    let end_cursor = if kind == VisualKind::Line {
+                        CharIdx(editor.active_buffer().rope().line_to_char(end_row))
+                    } else {
+                        CharIdx((anchor.0 + col_span.saturating_sub(1)).min(editor.active_buffer().len_chars()))
+                    };
+                    self.mode = Mode::Visual(kind);
+                    self.visual = Some(VisualState {
+                        kind,
+                        anchor,
+                        block_want_eol: false,
+                    });
+                    editor.set_cursor(end_cursor);
+                    match op {
+                        VisualRepeatOp::Delete => {
+                            self.execute_visual_operator(editor, OperatorKind::Delete, None, 1)?;
+                        }
+                        VisualRepeatOp::Indent => {
+                            self.execute_visual_operator(editor, OperatorKind::Indent, None, 1)?;
+                        }
+                        VisualRepeatOp::Dedent => {
+                            self.execute_visual_operator(editor, OperatorKind::Dedent, None, 1)?;
+                        }
+                        VisualRepeatOp::ToggleCase => {
+                            self.execute_toggle_case(editor, 1)?;
+                        }
+                        VisualRepeatOp::Join { preserve_spaces } => {
+                            self.execute_join_lines(editor, 1, preserve_spaces)?;
+                        }
+                        VisualRepeatOp::ReplaceChar(ch) => {
+                            self.execute_replace_char(editor, ch, 1)?;
+                        }
+                        VisualRepeatOp::Change { keys } => {
+                            self.execute_visual_operator(editor, OperatorKind::Change, None, 1)?;
+                            self.replay_insert_keys(&keys, editor)?;
+                        }
+                        VisualRepeatOp::BlockInsert { .. } | VisualRepeatOp::BlockChange { .. } => {}
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn replay_insert_keys(
+        &mut self,
+        keys: &[KeyPress],
+        editor: &mut EditorState,
+    ) -> Result<(), ModalError> {
+        let mut exited = false;
+        for &kp in keys {
+            let ctx = build_scope_ctx(editor);
+            let actions = self.handle_key(kp, &ctx);
+            for a in actions {
+                if a == Action::ExitInsert {
+                    exited = true;
+                }
+                self.dispatch_action(a, editor)?;
+            }
+        }
+        if !exited && self.mode == Mode::Insert {
+            self.exit_insert(editor)?;
+        }
+        Ok(())
+    }
+
+    fn execute_play_macro(
+        &mut self,
+        reg: Option<char>,
+        count: usize,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let Some((_played_reg, keys)) = self.macro_recorder.prepare_replay(reg, editor)? else {
+            return Ok(DispatchOutcome::Continue);
+        };
+        if keys.is_empty() {
+            return Ok(DispatchOutcome::Continue);
+        }
+
+        self.macro_recorder.enter_replay()?;
+        let mut final_outcome = DispatchOutcome::Continue;
+
+        let res: Result<DispatchOutcome, ModalError> = (|| {
+            for _ in 0..count {
+                for &kp in &keys {
+                    self.macro_recorder.tick_step()?;
+                    // Rebuild fresh ScopeContext from editor before EVERY replayed key (SPEC §3.2)
+                    let ctx = build_scope_ctx(editor);
+                    let actions = self.handle_key(kp, &ctx);
+                    for action in actions {
+                        let outcome = self.execute_action(action, editor)?;
+                        if matches!(
+                            outcome,
+                            DispatchOutcome::Quit | DispatchOutcome::CQuit | DispatchOutcome::Suspend
+                        ) {
+                            return Ok(outcome);
+                        }
+                        final_outcome = outcome;
+                    }
+                }
+            }
+            Ok(final_outcome)
+        })();
+
+        self.macro_recorder.exit_replay();
+        res
+    }
+
+    fn execute_quickfix_select_current(
+        &mut self,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let qf_win = editor.active_window();
+        let qf_win_id = qf_win.id;
+        let Some(qf_kind) = qf_win.qf_kind else {
+            return Ok(DispatchOutcome::Continue);
+        };
+        let row = editor.cursor_row_byte_col().0.0;
+        let origin_opt = qf_win.qf_origin_window;
+
+        let entry = match qf_kind {
+            QfWindowKind::Quickfix => editor.quickfix_mut().select(row).cloned(),
+            QfWindowKind::Location(loc_win_id) => editor
+                .window(loc_win_id)
+                .and_then(|w| w.loclist.entries().get(row).cloned()),
+        };
+
+        let Some(entry) = entry else {
+            return Err(ModalError::NoQuickfixEntry);
+        };
+
+        self.exit_visual_on_focus_change();
+        let active_tab_wids = editor
+            .tabs()
+            .get(&editor.active_tab_id())
+            .cloned()
+            .unwrap_or_default();
+
+        let valid_target = |id: WindowId| -> bool {
+            id != qf_win_id
+                && active_tab_wids.contains(&id)
+                && editor.window(id).is_some_and(|w| w.qf_kind.is_none())
+        };
+
+        let target_win = origin_opt
+            .filter(|&id| valid_target(id))
+            .or_else(|| active_tab_wids.iter().copied().find(|&id| valid_target(id)))
+            .unwrap_or_else(|| editor.split_active(SplitAxis::Horizontal, false));
+
+        editor.focus_window(target_win);
+        if let QfWindowKind::Location(loc_win_id) = qf_kind
+            && target_win == loc_win_id
+        {
+            editor.active_loclist_mut().select(row);
+        }
+        editor.jump_to_quickfix_entry(&entry)?;
+        Ok(DispatchOutcome::Continue)
     }
 
     fn execute_ex_command(
@@ -1011,15 +3720,29 @@ impl ModalEngine {
         match cmd {
             ExCommand::NoOp => Ok(DispatchOutcome::Continue),
             ExCommand::Quit => {
-                if editor.any_dirty() {
-                    let err = ModalError::DirtyBuffer;
-                    self.status_message = Some(err.to_string());
-                    Err(err)
+                if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
+                    self.exit_visual_on_focus_change();
+                    editor
+                        .close_active_window()
+                        .map_err(map_layout_error)?;
+                    Ok(DispatchOutcome::Continue)
+                } else if editor.any_dirty() {
+                    Err(ModalError::DirtyBuffer)
                 } else {
                     Ok(DispatchOutcome::Quit)
                 }
             }
-            ExCommand::ForceQuit => Ok(DispatchOutcome::Quit),
+            ExCommand::ForceQuit => {
+                if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
+                    self.exit_visual_on_focus_change();
+                    editor
+                        .close_active_window()
+                        .map_err(map_layout_error)?;
+                    Ok(DispatchOutcome::Continue)
+                } else {
+                    Ok(DispatchOutcome::Quit)
+                }
+            }
             ExCommand::Write(path) => {
                 self.save_buffer(editor, path.as_deref(), false)?;
                 Ok(DispatchOutcome::Continue)
@@ -1041,9 +3764,7 @@ impl ModalEngine {
                     self.save_buffer(editor, None, false)?;
                 }
                 if editor.any_dirty() {
-                    let err = ModalError::DirtyBuffer;
-                    self.status_message = Some(err.to_string());
-                    Err(err)
+                    Err(ModalError::DirtyBuffer)
                 } else {
                     Ok(DispatchOutcome::Quit)
                 }
@@ -1060,7 +3781,277 @@ impl ModalEngine {
                 self.status_message = None;
                 Ok(DispatchOutcome::Continue)
             }
+            ExCommand::Edit(path) => {
+                self.exit_visual_on_focus_change();
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::Split(path) => {
+                self.exit_visual_on_focus_change();
+                editor.split_active(SplitAxis::Horizontal, editor.splitbelow());
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::VSplit(path) => {
+                self.exit_visual_on_focus_change();
+                editor.split_active(SplitAxis::Vertical, editor.splitright());
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::Close => {
+                self.exit_visual_on_focus_change();
+                editor
+                    .close_active_window()
+                    .map_err(map_layout_error)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::Only => {
+                self.exit_visual_on_focus_change();
+                editor.only_active_window();
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::TabNew(path) => {
+                self.exit_visual_on_focus_change();
+                editor.new_tab();
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::TabClose => {
+                self.exit_visual_on_focus_change();
+                editor.close_tab().map_err(map_layout_error)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::TabNext => {
+                self.exit_visual_on_focus_change();
+                editor.next_tab();
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::TabPrev => {
+                self.exit_visual_on_focus_change();
+                editor.prev_tab();
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CNext => {
+                let entry = editor
+                    .quickfix_mut()
+                    .next()
+                    .cloned()
+                    .ok_or(ModalError::NoQuickfixEntry)?;
+                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CPrev => {
+                let entry = editor
+                    .quickfix_mut()
+                    .prev()
+                    .cloned()
+                    .ok_or(ModalError::NoQuickfixEntry)?;
+                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CFirst => {
+                let entry = editor
+                    .quickfix_mut()
+                    .first()
+                    .cloned()
+                    .ok_or(ModalError::NoQuickfixEntry)?;
+                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CLast => {
+                let entry = editor
+                    .quickfix_mut()
+                    .last()
+                    .cloned()
+                    .ok_or(ModalError::NoQuickfixEntry)?;
+                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CC(idx) => {
+                let entry = match idx {
+                    Some(n) => editor
+                        .quickfix_mut()
+                        .select(n.saturating_sub(1))
+                        .cloned(),
+                    None => editor.quickfix().current().cloned(),
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::COpen => {
+                self.exit_visual_on_focus_change();
+                editor.open_quickfix_window(QfWindowKind::Quickfix);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::CClose => {
+                self.exit_visual_on_focus_change();
+                editor.close_quickfix_window(QfWindowKind::Quickfix);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LNext => {
+                let wid = self.loclist_owner_window(editor);
+                let entry = {
+                    if editor.active_window_id() != wid {
+                        editor.focus_window(wid);
+                    }
+                    editor.active_loclist_mut().next().cloned()
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                editor.jump_to_quickfix_entry(&entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LPrev => {
+                let wid = self.loclist_owner_window(editor);
+                let entry = {
+                    if editor.active_window_id() != wid {
+                        editor.focus_window(wid);
+                    }
+                    editor.active_loclist_mut().prev().cloned()
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                editor.jump_to_quickfix_entry(&entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LFirst => {
+                let wid = self.loclist_owner_window(editor);
+                let entry = {
+                    if editor.active_window_id() != wid {
+                        editor.focus_window(wid);
+                    }
+                    editor.active_loclist_mut().first().cloned()
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                editor.jump_to_quickfix_entry(&entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LLast => {
+                let wid = self.loclist_owner_window(editor);
+                let entry = {
+                    if editor.active_window_id() != wid {
+                        editor.focus_window(wid);
+                    }
+                    editor.active_loclist_mut().last().cloned()
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                editor.jump_to_quickfix_entry(&entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LL(idx) => {
+                let wid = self.loclist_owner_window(editor);
+                let entry = {
+                    if editor.active_window_id() != wid {
+                        editor.focus_window(wid);
+                    }
+                    match idx {
+                        Some(n) => editor
+                            .active_loclist_mut()
+                            .select(n.saturating_sub(1))
+                            .cloned(),
+                        None => editor.active_loclist().current().cloned(),
+                    }
+                }
+                .ok_or(ModalError::NoQuickfixEntry)?;
+                editor.jump_to_quickfix_entry(&entry)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LOpen => {
+                self.exit_visual_on_focus_change();
+                let wid = self.loclist_owner_window(editor);
+                editor.open_quickfix_window(QfWindowKind::Location(wid));
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LClose => {
+                self.exit_visual_on_focus_change();
+                let wid = self.loclist_owner_window(editor);
+                editor.close_quickfix_window(QfWindowKind::Location(wid));
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::DiffThis => {
+                editor.set_active_diff(true);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::DiffOff { all } => {
+                if all {
+                    editor.diffoff_tab();
+                } else {
+                    editor.set_active_diff(false);
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::DiffSplit(path) => {
+                self.exit_visual_on_focus_change();
+                let left = editor.active_window_id();
+                let right = editor.split_active(SplitAxis::Vertical, editor.splitright());
+                editor.open_file(Path::new(&path))?;
+                editor.enable_diff_pair(left, right);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::WindoDiffThis => {
+                let wids = editor
+                    .tabs()
+                    .get(&editor.active_tab_id())
+                    .cloned()
+                    .unwrap_or_default();
+                let orig = editor.active_window_id();
+                for wid in wids {
+                    editor.focus_window(wid);
+                    editor.set_active_diff(true);
+                }
+                editor.focus_window(orig);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::SetScrollbind(val) => {
+                let wid = editor.active_window_id();
+                let target = val.unwrap_or_else(|| !editor.active_window().scrollbind);
+                editor.set_window_scrollbind(wid, target);
+                Ok(DispatchOutcome::Continue)
+            }
         }
+    }
+
+    fn loclist_owner_window(&self, editor: &EditorState) -> WindowId {
+        match editor.active_window().qf_kind {
+            Some(QfWindowKind::Location(origin)) => origin,
+            _ => editor.active_window_id(),
+        }
+    }
+
+    fn jump_qf_from_ex(
+        &mut self,
+        editor: &mut EditorState,
+        _kind: QfWindowKind,
+        entry: &ruvi_core::quickfix::QuickfixEntry,
+    ) -> Result<(), ModalError> {
+        if editor.active_window().qf_kind.is_some() {
+            let qf_win_id = editor.active_window_id();
+            let origin = editor.active_window().qf_origin_window;
+            let active_tab_wids = editor
+                .tabs()
+                .get(&editor.active_tab_id())
+                .cloned()
+                .unwrap_or_default();
+            if let Some(target) = origin
+                .filter(|&id| id != qf_win_id && active_tab_wids.contains(&id))
+                .or_else(|| {
+                    active_tab_wids
+                        .into_iter()
+                        .find(|&id| id != qf_win_id && editor.window(id).is_some_and(|w| w.qf_kind.is_none()))
+                })
+            {
+                editor.focus_window(target);
+            }
+        }
+        editor.jump_to_quickfix_entry(entry)?;
+        Ok(())
     }
 
     fn save_buffer(
@@ -1083,121 +4074,8 @@ impl ModalEngine {
                 ));
                 Ok(())
             }
-            Err(io_err) => {
-                let err = ModalError::Io(io_err);
-                self.status_message = Some(err.to_string());
-                Err(err)
-            }
+            Err(io_err) => Err(ModalError::Io(io_err)),
         }
-    }
-
-    fn move_horizontal(&mut self, editor: &mut EditorState, delta: isize) {
-        let allow_eol = self.mode == Mode::Insert;
-        let (row, cur_char_col) = cursor_row_char_col(editor);
-        let lg = LineGraphemes::for_line(editor.active_buffer(), row);
-        let g_col = lg.char_col_to_grapheme(cur_char_col);
-        let max_g = if allow_eol {
-            lg.len()
-        } else {
-            lg.max_normal_grapheme()
-        };
-        let new_g = if delta < 0 {
-            g_col.saturating_sub(delta.unsigned_abs())
-        } else {
-            g_col.saturating_add(delta as usize).min(max_g)
-        };
-        let new_char_col = lg.grapheme_to_char_col(new_g, allow_eol);
-        set_cursor_row_char_col(editor, row, new_char_col);
-        self.curswant = Some(new_g);
-        if self.mode == Mode::Insert {
-            self.pending_autoindent_row = None;
-        }
-    }
-
-    fn move_vertical(&mut self, editor: &mut EditorState, delta: isize) {
-        let allow_eol = self.mode == Mode::Insert;
-        let (row, cur_char_col) = cursor_row_char_col(editor);
-        let buf = editor.active_buffer();
-        let cur_g = LineGraphemes::for_line(buf, row).char_col_to_grapheme(cur_char_col);
-        let last_row = buf.len_lines().max(1) - 1;
-        let want = self.curswant.unwrap_or(cur_g);
-        let target_row = if delta < 0 {
-            row.saturating_sub(delta.unsigned_abs())
-        } else {
-            row.saturating_add(delta as usize).min(last_row)
-        };
-        let target_lg = LineGraphemes::for_line(buf, target_row);
-        let max_g = if allow_eol {
-            target_lg.len()
-        } else {
-            target_lg.max_normal_grapheme()
-        };
-        let new_g = want.min(max_g);
-        let new_char_col = target_lg.grapheme_to_char_col(new_g, allow_eol);
-        set_cursor_row_char_col(editor, target_row, new_char_col);
-        self.curswant = Some(want);
-        if self.mode == Mode::Insert {
-            self.pending_autoindent_row = None;
-        }
-    }
-
-    fn move_word_forward(&mut self, editor: &mut EditorState, count: usize) {
-        let (mut row, cur_char_col) = cursor_row_char_col(editor);
-        let buf = editor.active_buffer();
-        let num_lines = buf.len_lines().max(1);
-        let mut cache = LineGraphemeCache::new();
-        let mut g_col = cache.get(buf, row).char_col_to_grapheme(cur_char_col);
-
-        for _ in 0..count {
-            let next = step_word_forward(buf, num_lines, row, g_col, &mut cache);
-            if next == (row, g_col) {
-                break;
-            }
-            (row, g_col) = next;
-        }
-
-        let char_col = cache.get(buf, row).grapheme_to_char_col(g_col, false);
-        set_cursor_row_char_col(editor, row, char_col);
-        self.curswant = Some(g_col);
-    }
-
-    fn move_word_back(&mut self, editor: &mut EditorState, count: usize) {
-        let (mut row, cur_char_col) = cursor_row_char_col(editor);
-        let buf = editor.active_buffer();
-        let mut cache = LineGraphemeCache::new();
-        let mut g_col = cache.get(buf, row).char_col_to_grapheme(cur_char_col);
-
-        for _ in 0..count {
-            let next = step_word_back(buf, row, g_col, &mut cache);
-            if next == (row, g_col) {
-                break;
-            }
-            (row, g_col) = next;
-        }
-
-        let char_col = cache.get(buf, row).grapheme_to_char_col(g_col, false);
-        set_cursor_row_char_col(editor, row, char_col);
-        self.curswant = Some(g_col);
-    }
-
-    fn move_word_end(&mut self, editor: &mut EditorState, count: usize) {
-        let (mut row, cur_char_col) = cursor_row_char_col(editor);
-        let buf = editor.active_buffer();
-        let num_lines = buf.len_lines().max(1);
-        let mut cache = LineGraphemeCache::new();
-        let mut g_col = cache.get(buf, row).char_col_to_grapheme(cur_char_col);
-
-        for _ in 0..count {
-            let next = step_word_end(buf, num_lines, row, g_col, &mut cache);
-            if next == (row, g_col) {
-                break;
-            }
-            (row, g_col) = next;
-        }
-
-        let char_col = cache.get(buf, row).grapheme_to_char_col(g_col, false);
-        set_cursor_row_char_col(editor, row, char_col);
-        self.curswant = Some(g_col);
     }
 
     fn enter_insert(&mut self, pos: InsertPos, editor: &mut EditorState) -> Result<(), ModalError> {
@@ -1209,7 +4087,8 @@ impl ModalEngine {
         self.insert_undo_group = Some(gid);
         self.pending_autoindent_row = None;
         self.status_message = None;
-        self.curswant = None;
+        self.motion_state.curswant = None;
+        self.motion_state.visual_curswant = None;
 
         match pos {
             InsertPos::Before => {
@@ -1294,9 +4173,48 @@ impl ModalEngine {
     }
 
     fn exit_insert(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
-        let ai_row = self.pending_autoindent_row.take();
         let gid = self.insert_undo_group.take();
+        let insert_kind = self.active_insert_kind.take();
+        let mut insert_keys = std::mem::take(&mut self.active_insert_keys);
+        let insert_text = std::mem::take(&mut self.active_insert_text);
+
+        if let Some(ActiveInsertKind::Normal { pos, count }) = insert_kind
+            && count > 1
+        {
+            let typed_end = insert_keys
+                .iter()
+                .rposition(|&k| {
+                    k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)
+                        || k == KeyPress::ctrl('[')
+                })
+                .unwrap_or(insert_keys.len());
+            let typed_keys = &insert_keys[..typed_end];
+            let saved_replaying = self.replaying_dot;
+            self.mode = Mode::Insert;
+            self.insert_undo_group = gid;
+            self.replaying_dot = true;
+            for _ in 1..count {
+                if matches!(pos, InsertPos::NewLineBelow | InsertPos::NewLineAbove) {
+                    self.enter_insert_newline_step(editor, gid)?;
+                }
+                for &kp in typed_keys {
+                    let ctx = build_scope_ctx(editor);
+                    let actions = self.handle_key(kp, &ctx);
+                    for a in actions {
+                        self.dispatch_action(a, editor)?;
+                    }
+                }
+            }
+            self.replaying_dot = saved_replaying;
+            self.insert_undo_group = None;
+        }
+
+        let ai_row = self.pending_autoindent_row.take();
         self.mode = Mode::Normal;
+
+        if !insert_text.is_empty() && !self.replaying_dot {
+            self.last_inserted = Some(insert_text.clone());
+        }
 
         if let Some(target_row) = ai_row {
             let (cur_row, _) = cursor_row_char_col(editor);
@@ -1324,13 +4242,243 @@ impl ModalEngine {
             }
         }
 
+        // Handle Block `I` / `A` / `c` replication across `min_row + 1 ..= max_row`
+        if let Some(ActiveInsertKind::BlockInsert(mut session)) = insert_kind {
+            self.finish_block_insert(editor, &session, &insert_text, gid)?;
+            if !self.replaying_dot {
+                if !insert_keys.iter().any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)) {
+                    insert_keys.push(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+                }
+                session.keys = insert_keys;
+                let op = if session.is_change {
+                    VisualRepeatOp::BlockChange { keys: session.keys }
+                } else {
+                    VisualRepeatOp::BlockInsert {
+                        after: session.after,
+                        want_eol: session.want_eol,
+                        keys: session.keys,
+                    }
+                };
+                self.last_change = Some(RepeatableEdit::VisualEdit {
+                    kind: VisualKind::Block,
+                    row_span: session.max_row.saturating_sub(session.min_row),
+                    col_span: session.max_dcol.saturating_sub(session.min_dcol) + 1,
+                    op,
+                });
+            }
+            return Ok(());
+        }
+
+        if !self.replaying_dot
+            && let Some(kind) = insert_kind
+        {
+            if !insert_keys.iter().any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)) {
+                insert_keys.push(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+            }
+            self.last_change = Some(match kind {
+                ActiveInsertKind::Normal { pos, count } => RepeatableEdit::InsertSession {
+                    pos,
+                    count,
+                    keys: insert_keys,
+                },
+                ActiveInsertKind::ChangeTarget {
+                    register,
+                    count,
+                    target,
+                } => RepeatableEdit::ChangeTarget {
+                    register,
+                    count,
+                    target,
+                    keys: insert_keys,
+                },
+                ActiveInsertKind::SubstituteChars { register, count } => {
+                    RepeatableEdit::SubstituteChars {
+                        register,
+                        count,
+                        keys: insert_keys,
+                    }
+                }
+                ActiveInsertKind::SubstituteLines { register, count } => {
+                    RepeatableEdit::SubstituteLines {
+                        register,
+                        count,
+                        keys: insert_keys,
+                    }
+                }
+                ActiveInsertKind::VisualChange {
+                    kind: vkind,
+                    row_span,
+                    col_span,
+                } => RepeatableEdit::VisualEdit {
+                    kind: vkind,
+                    row_span,
+                    col_span,
+                    op: VisualRepeatOp::Change { keys: insert_keys },
+                },
+                ActiveInsertKind::BlockInsert(_) => unreachable!(),
+            });
+        }
+
         let (row, cur_char_col) = cursor_row_char_col(editor);
         let lg = LineGraphemes::for_line(editor.active_buffer(), row);
         let g_col = lg.char_col_to_grapheme(cur_char_col);
         let new_g = g_col.saturating_sub(1).min(lg.max_normal_grapheme());
         let new_char_col = lg.grapheme_to_char_col(new_g, false);
         set_cursor_row_char_col(editor, row, new_char_col);
-        self.curswant = Some(new_g);
+        self.motion_state.curswant = Some(current_display_col(editor));
+        Ok(())
+    }
+
+    fn enter_insert_newline_step(
+        &mut self,
+        editor: &mut EditorState,
+        gid: Option<UndoGroupId>,
+    ) -> Result<(), ModalError> {
+        let (row, _) = cursor_row_char_col(editor);
+        if self.pending_autoindent_row == Some(row) && is_line_all_vim_blank(editor.active_buffer(), row) {
+            let buf = editor.active_buffer();
+            let line_start_char = buf.rope().line_to_char(row);
+            let content_chars = line_content_char_len(buf, row);
+            if content_chars > 0 {
+                let sb = buf.rope().char_to_byte(line_start_char);
+                let eb = buf.rope().char_to_byte(line_start_char + content_chars);
+                let cs = ChangeSet::single(Edit::new(ByteIdx(sb), ByteIdx(eb), ""), buf.rope())?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(editor.cursor()),
+                    Some(CharIdx(line_start_char)),
+                    gid,
+                    TxOrigin::InsertGroup,
+                );
+                editor.commit_active(tx)?;
+            }
+        }
+        let orig_cursor = editor.cursor();
+        let (cur_row, _) = cursor_row_char_col(editor);
+        let buf = editor.active_buffer();
+        let indent = leading_indent_string(buf, cur_row);
+        let line_start_char = buf.rope().line_to_char(cur_row);
+        let content_chars = line_content_char_len(buf, cur_row);
+        let ins_char = line_start_char + content_chars;
+        let ins_byte = buf.rope().char_to_byte(ins_char);
+        let insertion = format!("\n{indent}");
+        let new_cursor = CharIdx(ins_char + 1 + indent.chars().count());
+        let cs = ChangeSet::single(
+            Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), insertion),
+            buf.rope(),
+        )?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(new_cursor),
+            gid,
+            TxOrigin::InsertGroup,
+        );
+        editor.commit_active(tx)?;
+        self.pending_autoindent_row = if indent.is_empty() {
+            None
+        } else {
+            Some(cur_row + 1)
+        };
+        Ok(())
+    }
+
+    fn finish_block_insert(
+        &mut self,
+        editor: &mut EditorState,
+        session: &BlockInsertSession,
+        fallback_text: &str,
+        gid: Option<UndoGroupId>,
+    ) -> Result<(), ModalError> {
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let tabstop = editor.active_window().options.tabstop;
+        let min_row_content = line_content_char_len(buf, session.min_row);
+        let min_row_cur_col = cursor_row_char_col(editor).1;
+        let inserted = if min_row_cur_col >= session.anchor_char_on_min_row
+            && min_row_cur_col <= min_row_content
+        {
+            let start_c = rope.line_to_char(session.min_row) + session.anchor_char_on_min_row;
+            let end_c = rope.line_to_char(session.min_row) + min_row_cur_col;
+            rope.slice(start_c..end_c).to_string()
+        } else {
+            fallback_text.to_owned()
+        };
+
+        if !inserted.is_empty() && session.max_row > session.min_row {
+            let mut edits = Vec::new();
+            for r in (session.min_row + 1)..=session.max_row.min(buf.len_lines().saturating_sub(1)) {
+                let lg = LineGraphemes::for_line(buf, r);
+                let line_w = lg.total_display_width(tabstop);
+                if session.after {
+                    if session.want_eol {
+                        let eol_char = rope.line_to_char(r) + line_content_char_len(buf, r);
+                        let eol_byte = rope.char_to_byte(eol_char);
+                        edits.push(Edit::new(ByteIdx(eol_byte), ByteIdx(eol_byte), inserted.clone()));
+                    } else {
+                        let target_dcol = session.max_dcol + 1;
+                        if line_w < target_dcol {
+                            let eol_char = rope.line_to_char(r) + line_content_char_len(buf, r);
+                            let eol_byte = rope.char_to_byte(eol_char);
+                            let pad = " ".repeat(target_dcol - line_w);
+                            edits.push(Edit::new(
+                                ByteIdx(eol_byte),
+                                ByteIdx(eol_byte),
+                                format!("{pad}{inserted}"),
+                            ));
+                        } else {
+                            let col = display_col_to_insert_char_col(&lg, target_dcol, tabstop);
+                            let ins_byte = rope.char_to_byte(rope.line_to_char(r) + col);
+                            edits.push(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), inserted.clone()));
+                        }
+                    }
+                } else {
+                    if line_w < session.min_dcol {
+                        continue;
+                    }
+                    let col = display_col_to_insert_char_col(&lg, session.min_dcol, tabstop);
+                    let ins_byte = rope.char_to_byte(rope.line_to_char(r) + col);
+                    edits.push(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), inserted.clone()));
+                }
+            }
+            if !edits.is_empty() {
+                let orig_cur = editor.cursor();
+                let cs = ChangeSet::from_edits(edits, rope)?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(orig_cur),
+                    Some(orig_cur),
+                    gid,
+                    TxOrigin::InsertGroup,
+                );
+                editor.commit_active(tx)?;
+            }
+        }
+
+        if session.is_change {
+            let min_lg = LineGraphemes::for_line(editor.active_buffer(), session.min_row);
+            let cur_col = if inserted.is_empty() {
+                let g = min_lg.display_col_to_grapheme(session.min_dcol, tabstop);
+                min_lg.grapheme_to_char_col(g, false)
+            } else {
+                let end_col = session.anchor_char_on_min_row + inserted.chars().count();
+                let g = min_lg
+                    .char_col_to_grapheme(end_col)
+                    .saturating_sub(1)
+                    .min(min_lg.max_normal_grapheme());
+                min_lg.grapheme_to_char_col(g, false)
+            };
+            set_cursor_row_char_col(editor, session.min_row, cur_col);
+            clamp_cursor_to_normal_grapheme(editor);
+        } else {
+            // Cursor lands on `min_row` at `min_dcol` (top-left of block, matching Vim)
+            let min_lg = LineGraphemes::for_line(editor.active_buffer(), session.min_row);
+            let g = min_lg.display_col_to_grapheme(session.min_dcol, tabstop);
+            let target_col = min_lg.grapheme_to_char_col(g, false);
+            set_cursor_row_char_col(editor, session.min_row, target_col);
+            clamp_cursor_to_normal_grapheme(editor);
+        }
+        self.motion_state.curswant = Some(current_display_col(editor));
         Ok(())
     }
 
@@ -1365,7 +4513,7 @@ impl ModalEngine {
             TxOrigin::InsertGroup,
         );
         editor.commit_active(tx)?;
-        self.curswant = None;
+        self.motion_state.curswant = None;
         Ok(())
     }
 
@@ -1382,7 +4530,6 @@ impl ModalEngine {
             let buf = editor.active_buffer();
             let rope = buf.rope();
             if cur_char_col == 0 {
-                // Join with previous line by deleting its trailing newline (`\n` or `\r\n`).
                 let prev_row = row - 1;
                 let prev_start_char = rope.line_to_char(prev_row);
                 let prev_content_chars = line_content_char_len(buf, prev_row);
@@ -1400,7 +4547,6 @@ impl ModalEngine {
                 let g_idx = lg.char_col_to_grapheme(cur_char_col);
                 let (del_start_b, del_end_b, target_char_col) =
                     if g_idx < lg.len() && cur_char_col > lg.grapheme_char_start(g_idx) {
-                        // Cursor was mid-grapheme: delete the whole cluster containing it.
                         let (bs, be) = lg.grapheme_byte_range(g_idx);
                         (bs, be, lg.grapheme_char_start(g_idx))
                     } else if g_idx > 0 {
@@ -1436,7 +4582,7 @@ impl ModalEngine {
             TxOrigin::InsertGroup,
         );
         editor.commit_active(tx)?;
-        self.curswant = None;
+        self.motion_state.curswant = None;
         Ok(())
     }
 
@@ -1475,7 +4621,7 @@ impl ModalEngine {
                 .chars()
                 .take(content_len)
                 .skip(clamped_col)
-                .all(is_vim_blank);
+                .all(motions::is_vim_blank);
             let ai_next = if indent.is_empty() || has_trailing_non_blank {
                 None
             } else {
@@ -1489,8 +4635,6 @@ impl ModalEngine {
                 ai_next,
             )
         } else {
-            // Cursor sits inside leading indentation: preserve prefix before cursor
-            // and strip the remaining leading whitespace after the cursor (Vim autoindent).
             let prefix: String = indent.chars().take(clamped_col).collect();
             let end_char = line_start_char + indent_chars;
             let end_b = rope.char_to_byte(end_char);
@@ -1500,7 +4644,7 @@ impl ModalEngine {
                 .chars()
                 .take(content_len)
                 .skip(indent_chars)
-                .all(is_vim_blank);
+                .all(motions::is_vim_blank);
             let ai_next = if prefix.is_empty() || has_trailing_non_blank {
                 None
             } else {
@@ -1528,7 +4672,7 @@ impl ModalEngine {
         );
         editor.commit_active(tx)?;
         self.pending_autoindent_row = next_ai_row;
-        self.curswant = None;
+        self.motion_state.curswant = None;
         Ok(())
     }
 
@@ -1559,6 +4703,7 @@ impl ModalEngine {
         let start_byte = line_start_byte + start_b;
         let end_byte = line_start_byte + end_b;
         let start_char = line_start_char + lg.grapheme_char_start(g_col);
+        let deleted_text = lg.line_text[start_b..end_b].to_owned();
 
         let remaining = lg.len() - del_count;
         let new_g = if remaining == 0 {
@@ -1584,7 +4729,70 @@ impl ModalEngine {
             TxOrigin::User,
         );
         editor.commit_active(tx)?;
-        self.curswant = Some(new_g);
+        editor.delete_to_register(
+            None,
+            RegisterEntry {
+                text: deleted_text,
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            },
+            false,
+        );
+        self.motion_state.curswant = Some(current_display_col(editor));
+        Ok(())
+    }
+
+    fn delete_chars_before_cursor(
+        &mut self,
+        editor: &mut EditorState,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let (row, cur_char_col) = cursor_row_char_col(editor);
+        let buf = editor.active_buffer();
+        let lg = LineGraphemes::for_line(buf, row);
+        if lg.is_empty() {
+            return Ok(());
+        }
+        let g_col = lg.char_col_to_grapheme(cur_char_col);
+        if g_col == 0 {
+            return Ok(());
+        }
+        let del_count = count.min(g_col);
+        let start_g = g_col - del_count;
+        let rope = buf.rope();
+        let line_start_byte = rope.line_to_byte(row);
+        let line_start_char = rope.line_to_char(row);
+        let (sb, _) = lg.grapheme_byte_range(start_g);
+        let (_, eb) = lg.grapheme_byte_range(g_col - 1);
+        let deleted = lg.line_text[sb..eb].to_owned();
+        let new_cursor = CharIdx(line_start_char + lg.grapheme_char_start(start_g));
+
+        let cs = ChangeSet::single(
+            Edit::new(
+                ByteIdx(line_start_byte + sb),
+                ByteIdx(line_start_byte + eb),
+                "",
+            ),
+            rope,
+        )?;
+        let tx = Transaction::new(
+            cs,
+            Some(editor.cursor()),
+            Some(new_cursor),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        editor.delete_to_register(
+            None,
+            RegisterEntry {
+                text: deleted,
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            },
+            false,
+        );
+        self.motion_state.curswant = Some(current_display_col(editor));
         Ok(())
     }
 }
@@ -1626,49 +4834,46 @@ fn register_default_bindings(registry: &mut KeymapRegistry) {
             .bind_notation(normal.clone(), notation, action, desc)
             .expect("built-in default key notation must be valid");
     }
+
+    for vkind in [VisualKind::Char, VisualKind::Line, VisualKind::Block] {
+        let vis_scope = KeyScope::Global(Mode::Visual(vkind));
+        for (notation, dir, desc) in [
+            ("<C-Left>", Direction::Left, "Focus left window"),
+            ("<C-Down>", Direction::Down, "Focus lower window"),
+            ("<C-Up>", Direction::Up, "Focus upper window"),
+            ("<C-Right>", Direction::Right, "Focus right window"),
+        ] {
+            registry
+                .bind_notation(vis_scope.clone(), notation, Action::FocusWindow(dir), desc)
+                .expect("built-in default visual key notation must be valid");
+        }
+    }
+
+    registry
+        .bind_notation(
+            KeyScope::ModeFiletype {
+                mode: Mode::Normal,
+                filetype: "qf".into(),
+            },
+            "<CR>",
+            Action::QuickfixSelectCurrent,
+            "Jump to quickfix/location entry",
+        )
+        .expect("built-in qf <CR> key notation must be valid");
 }
 
-fn count_digit_for(key: KeyPress, has_pending_count: bool) -> Option<usize> {
-    if !key.modifiers.is_empty() {
-        return None;
+fn build_scope_ctx(editor: &EditorState) -> ScopeContext {
+    let mut ctx = ScopeContext::new(editor.active_buffer_id());
+    if let Some(ft) = editor.active_buffer().filetype() {
+        ctx = ctx.with_filetype(ft);
     }
-    match key.code {
-        KeyCode::Char(ch @ '1'..='9') => Some((ch as usize) - ('0' as usize)),
-        KeyCode::Char('0') if has_pending_count => Some(0),
-        _ => None,
-    }
+    ctx
 }
 
-const fn is_builtin_normal_prefix(key: KeyPress) -> bool {
-    key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('g'))
-}
-
-fn builtin_normal_single_key(key: KeyPress, count: Option<usize>) -> Option<Action> {
-    if !key.modifiers.is_empty() {
-        return None;
-    }
-    let n = count.unwrap_or(1).max(1);
-    match key.code {
-        KeyCode::Char('h') | KeyCode::Left => Some(Action::MoveLeft(n)),
-        KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown(n)),
-        KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp(n)),
-        KeyCode::Char('l') | KeyCode::Right => Some(Action::MoveRight(n)),
-        KeyCode::Char('w') => Some(Action::WordForward(n)),
-        KeyCode::Char('b') => Some(Action::WordBack(n)),
-        KeyCode::Char('e') => Some(Action::WordEnd(n)),
-        KeyCode::Char('0') | KeyCode::Home => Some(Action::LineStart),
-        KeyCode::Char('^') => Some(Action::FirstNonBlank),
-        KeyCode::Char('$') | KeyCode::End => Some(Action::LineEnd(n)),
-        KeyCode::Char('G') => Some(Action::BufferEnd(count)),
-        KeyCode::Char('i') => Some(Action::EnterInsert(InsertPos::Before)),
-        KeyCode::Char('a') => Some(Action::EnterInsert(InsertPos::After)),
-        KeyCode::Char('I') => Some(Action::EnterInsert(InsertPos::LineStart)),
-        KeyCode::Char('A') => Some(Action::EnterInsert(InsertPos::LineEnd)),
-        KeyCode::Char('o') => Some(Action::EnterInsert(InsertPos::NewLineBelow)),
-        KeyCode::Char('O') => Some(Action::EnterInsert(InsertPos::NewLineAbove)),
-        KeyCode::Char('x') => Some(Action::DeleteCharUnderCursor(n)),
-        KeyCode::Char(':') => Some(Action::EnterCommand),
-        _ => None,
+fn map_layout_error(err: LayoutError) -> ModalError {
+    match err {
+        LayoutError::CannotCloseLastWindow => ModalError::CannotCloseLastWindow,
+        other => ModalError::Layout(other),
     }
 }
 
@@ -1705,94 +4910,6 @@ fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
     }
 }
 
-fn apply_count_to_action(action: Action, count: Option<usize>) -> Action {
-    let Some(c) = count else {
-        return action;
-    };
-    let n = c.max(1);
-    match action {
-        Action::MoveLeft(_) => Action::MoveLeft(n),
-        Action::MoveDown(_) => Action::MoveDown(n),
-        Action::MoveUp(_) => Action::MoveUp(n),
-        Action::MoveRight(_) => Action::MoveRight(n),
-        Action::WordForward(_) => Action::WordForward(n),
-        Action::WordBack(_) => Action::WordBack(n),
-        Action::WordEnd(_) => Action::WordEnd(n),
-        Action::LineEnd(_) => Action::LineEnd(n),
-        Action::BufferStart(None) => Action::BufferStart(Some(c)),
-        Action::BufferEnd(None) => Action::BufferEnd(Some(c)),
-        Action::DeleteCharUnderCursor(_) => Action::DeleteCharUnderCursor(n),
-        other => other,
-    }
-}
-
-fn longest_exact_prefix(
-    registry: &KeymapRegistry,
-    scopes: &[KeyScope],
-    seq: &[KeyPress],
-) -> Option<(usize, Action)> {
-    for len in (1..=seq.len()).rev() {
-        if let Some(action) = registry.resolve_exact(scopes, &seq[..len]) {
-            return Some((len, action));
-        }
-    }
-    None
-}
-
-fn cursor_row_char_col(editor: &EditorState) -> (usize, usize) {
-    let rope = editor.active_buffer().rope();
-    let clamped = editor.cursor().0.min(rope.len_chars());
-    let row = rope.char_to_line(clamped);
-    let line_start_char = rope.line_to_char(row);
-    (row, clamped.saturating_sub(line_start_char))
-}
-
-fn set_cursor_row_char_col(editor: &mut EditorState, row: usize, char_col: usize) {
-    let char_idx = {
-        let buf = editor.active_buffer();
-        let last_row = buf.len_lines().max(1) - 1;
-        let clamped_row = row.min(last_row);
-        let max_chars = line_content_char_len(buf, clamped_row);
-        let clamped_col = char_col.min(max_chars);
-        buf.rope().line_to_char(clamped_row) + clamped_col
-    };
-    editor.set_cursor(CharIdx(char_idx));
-}
-
-fn line_content_char_len(buf: &Buffer, row: usize) -> usize {
-    let rope = buf.rope();
-    if row >= rope.len_lines() {
-        return 0;
-    }
-    let slice = rope.line(row);
-    let mut len = slice.len_chars();
-    if len > 0 && slice.char(len - 1) == '\n' {
-        len -= 1;
-    }
-    if len > 0 && slice.char(len - 1) == '\r' {
-        len -= 1;
-    }
-    len
-}
-
-fn is_line_all_vim_blank(buf: &Buffer, row: usize) -> bool {
-    let len = line_content_char_len(buf, row);
-    buf.rope().line(row).chars().take(len).all(is_vim_blank)
-}
-
-fn leading_indent_string(buf: &Buffer, row: usize) -> String {
-    let len = line_content_char_len(buf, row);
-    if len == 0 {
-        return String::new();
-    }
-    buf.rope()
-        .line(row)
-        .chars()
-        .take(len)
-        .take_while(|&ch| ch == ' ' || ch == '\t')
-        .collect()
-}
-
 fn normalize_paste_newlines(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -1809,340 +4926,199 @@ fn normalize_paste_newlines(text: &str) -> String {
     out
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CharClass {
-    Whitespace,
-    Keyword,
-    Punctuation,
-}
-
-const fn is_vim_blank(ch: char) -> bool {
-    ch == ' ' || ch == '\t'
-}
-
-fn char_class(ch: char) -> CharClass {
-    if ch.is_whitespace() {
-        CharClass::Whitespace
-    } else if ch.is_alphanumeric() || ch == '_' {
-        CharClass::Keyword
-    } else {
-        CharClass::Punctuation
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct GraphemeSpan {
-    byte_start: usize,
-    byte_end: usize,
-    char_start: usize,
-    char_end: usize,
-    class: CharClass,
-    is_blank: bool,
-}
-
-#[derive(Clone, Debug, Default)]
-struct LineGraphemes {
-    spans: Vec<GraphemeSpan>,
-    total_chars: usize,
-}
-
-impl LineGraphemes {
-    fn for_line(buf: &Buffer, row: usize) -> Self {
-        let mut out = Self::default();
-        out.populate_from(buf, row);
-        out
-    }
-
-    fn populate_from(&mut self, buf: &Buffer, row: usize) {
-        self.spans.clear();
-        self.total_chars = 0;
-
-        let content_chars = line_content_char_len(buf, row);
-        if content_chars == 0 || row >= buf.len_lines() {
-            return;
+fn toggle_case_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if ch.is_lowercase() {
+            for uc in ch.to_uppercase() {
+                out.push(uc);
+            }
+        } else if ch.is_uppercase() {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        } else {
+            out.push(ch);
         }
-
-        let mut line = String::with_capacity(content_chars);
-        line.extend(buf.rope().line(row).chars().take(content_chars));
-
-        let mut char_acc = 0usize;
-        for (byte_start, g) in line.grapheme_indices(true) {
-            let g_chars = g.chars().count();
-            let first = g.chars().next().unwrap_or(' ');
-            let byte_end = byte_start + g.len();
-            let char_start = char_acc;
-            let char_end = char_acc + g_chars;
-            self.spans.push(GraphemeSpan {
-                byte_start,
-                byte_end,
-                char_start,
-                char_end,
-                class: char_class(first),
-                is_blank: g_chars == 1 && is_vim_blank(first),
-            });
-            char_acc = char_end;
-        }
-        self.total_chars = char_acc;
     }
+    out
+}
 
-    fn len(&self) -> usize {
-        self.spans.len()
-    }
+fn record_visual_marks(editor: &mut EditorState, anchor: CharIdx, cursor: CharIdx) {
+    let bid = editor.active_buffer_id();
+    let Some(buf) = editor.buffer_mut(bid) else {
+        return;
+    };
+    let s = anchor.min(cursor);
+    let e = anchor.max(cursor);
+    let (sr, sc) = char_idx_to_row_char_col(buf, s);
+    let (er, ec) = char_idx_to_row_char_col(buf, e);
+    let sb = buf.rope().line_to_byte(sr) + {
+        let line = buf.rope().line(sr);
+        line.chars().take(sc).map(char::len_utf8).sum::<usize>()
+    };
+    let eb = buf.rope().line_to_byte(er) + {
+        let line = buf.rope().line(er);
+        line.chars().take(ec).map(char::len_utf8).sum::<usize>()
+    };
+    let ls_b = buf.rope().line_to_byte(sr);
+    let le_b = buf.rope().line_to_byte(er);
+    buf.set_mark(
+        '<',
+        ruvi_core::coords::BufferPoint::new(BufferRow(sr), sb - ls_b),
+    );
+    buf.set_mark(
+        '>',
+        ruvi_core::coords::BufferPoint::new(BufferRow(er), eb - le_b),
+    );
+}
 
-    fn is_empty(&self) -> bool {
-        self.spans.is_empty()
-    }
-
-    fn max_normal_grapheme(&self) -> usize {
-        self.spans.len().saturating_sub(1)
-    }
-
-    fn class_at(&self, g_idx: usize) -> CharClass {
-        self.spans[g_idx].class
-    }
-
-    fn grapheme_byte_range(&self, g_idx: usize) -> (usize, usize) {
-        let span = self.spans[g_idx];
-        (span.byte_start, span.byte_end)
-    }
-
-    fn grapheme_char_start(&self, g_idx: usize) -> usize {
-        self.spans[g_idx].char_start
-    }
-
-    fn char_col_to_grapheme(&self, char_col: usize) -> usize {
-        if char_col >= self.total_chars {
-            return self.spans.len();
-        }
-        for (idx, span) in self.spans.iter().enumerate() {
-            if char_col < span.char_end {
-                return idx;
+fn visual_linear_range(
+    buf: &Buffer,
+    kind: VisualKind,
+    anchor: CharIdx,
+    cursor: CharIdx,
+) -> ResolvedRange {
+    let rope = buf.rope();
+    let s = anchor.min(cursor);
+    let e = anchor.max(cursor);
+    let (sr, _) = char_idx_to_row_char_col(buf, s);
+    let (er, ec) = char_idx_to_row_char_col(buf, e);
+    match kind {
+        VisualKind::Line => linewise_range(buf, sr, er),
+        VisualKind::Char => {
+            let lg = LineGraphemes::for_line(buf, er);
+            let end_char = if lg.is_empty() {
+                // Selecting an empty line in Visual Char includes its newline if not last line
+                if er + 1 < rope.len_lines() {
+                    CharIdx(rope.line_to_char(er + 1))
+                } else {
+                    e
+                }
+            } else {
+                let g = lg.char_col_to_grapheme(ec).min(lg.max_normal_grapheme());
+                CharIdx(rope.line_to_char(er) + lg.grapheme_char_end(g))
+            };
+            ResolvedRange {
+                start: s,
+                end: end_char.max(s),
+                start_row: sr,
+                end_row: er,
+                shape: RangeShape::Charwise,
             }
         }
-        self.spans.len()
-    }
-
-    fn grapheme_to_char_col(&self, g_idx: usize, allow_eol: bool) -> usize {
-        if self.spans.is_empty() {
-            return 0;
-        }
-        if allow_eol && g_idx >= self.spans.len() {
-            return self.total_chars;
-        }
-        let clamped = g_idx.min(self.spans.len() - 1);
-        self.spans[clamped].char_start
-    }
-
-    fn first_non_blank_normal_grapheme(&self) -> usize {
-        if self.spans.is_empty() {
-            return 0;
-        }
-        for (idx, span) in self.spans.iter().enumerate() {
-            if !span.is_blank {
-                return idx;
-            }
-        }
-        self.spans.len() - 1
-    }
-
-    fn first_non_blank_insert_grapheme(&self) -> usize {
-        for (idx, span) in self.spans.iter().enumerate() {
-            if !span.is_blank {
-                return idx;
-            }
-        }
-        self.spans.len()
+        VisualKind::Block => linewise_range(buf, sr, er),
     }
 }
 
-struct LineGraphemeCache {
-    cached_row: Option<usize>,
-    line: LineGraphemes,
+#[derive(Clone, Debug)]
+struct BlockGeometry {
+    min_row: usize,
+    max_row: usize,
+    min_dcol: usize,
+    max_dcol: usize,
+    want_eol: bool,
 }
 
-impl LineGraphemeCache {
-    fn new() -> Self {
-        Self {
-            cached_row: None,
-            line: LineGraphemes::default(),
-        }
-    }
-
-    fn get(&mut self, buf: &Buffer, row: usize) -> &LineGraphemes {
-        if self.cached_row != Some(row) {
-            self.line.populate_from(buf, row);
-            self.cached_row = Some(row);
-        }
-        &self.line
-    }
-}
-
-fn step_word_forward(
+fn compute_block_geometry(
     buf: &Buffer,
-    num_lines: usize,
-    row: usize,
-    g_col: usize,
-    cache: &mut LineGraphemeCache,
-) -> (usize, usize) {
-    let line = cache.get(buf, row);
-    let len = line.len();
-
-    if len == 0 {
-        if row + 1 >= num_lines {
-            return (row, 0);
-        }
-        return advance_to_next_line_word(buf, num_lines, row + 1, cache);
-    }
-
-    let mut g = g_col.min(len - 1);
-    let c0 = line.class_at(g);
-    if c0 != CharClass::Whitespace {
-        while g < len && line.class_at(g) == c0 {
-            g += 1;
-        }
-    }
-    while g < len && line.class_at(g) == CharClass::Whitespace {
-        g += 1;
-    }
-
-    if g < len {
-        return (row, g);
-    }
-
-    if row + 1 >= num_lines {
-        return (row, len - 1);
-    }
-
-    advance_to_next_line_word(buf, num_lines, row + 1, cache)
-}
-
-fn advance_to_next_line_word(
-    buf: &Buffer,
-    num_lines: usize,
-    mut r: usize,
-    cache: &mut LineGraphemeCache,
-) -> (usize, usize) {
-    loop {
-        let line = cache.get(buf, r);
-        let len = line.len();
-        if len == 0 {
-            return (r, 0);
-        }
-        let mut g = 0usize;
-        while g < len && line.class_at(g) == CharClass::Whitespace {
-            g += 1;
-        }
-        if g < len {
-            return (r, g);
-        }
-        if r + 1 >= num_lines {
-            return (r, len - 1);
-        }
-        r += 1;
-    }
-}
-
-fn step_word_back(
-    buf: &Buffer,
-    row: usize,
-    g_col: usize,
-    cache: &mut LineGraphemeCache,
-) -> (usize, usize) {
-    let mut r = row;
-    let line_len = cache.get(buf, r).len();
-    let mut g = g_col.min(line_len.saturating_sub(1));
-
-    // Step one grapheme backward, crossing to the previous line if at col 0.
-    if g > 0 {
-        g -= 1;
+    anchor: CharIdx,
+    cursor: CharIdx,
+    want_eol: bool,
+    tabstop: u8,
+) -> BlockGeometry {
+    let (a_row, a_ccol) = char_idx_to_row_char_col(buf, anchor);
+    let (c_row, c_ccol) = char_idx_to_row_char_col(buf, cursor);
+    let a_lg = LineGraphemes::for_line(buf, a_row);
+    let c_lg = LineGraphemes::for_line(buf, c_row);
+    let (a_ds, a_de) = if a_lg.is_empty() {
+        (0, 1)
     } else {
-        if r == 0 {
-            return (0, 0);
+        let g = a_lg
+            .char_col_to_grapheme(a_ccol)
+            .min(a_lg.max_normal_grapheme());
+        a_lg.grapheme_display_bounds(g, tabstop)
+    };
+    let (c_ds, c_de) = if c_lg.is_empty() {
+        (0, 1)
+    } else {
+        let g = c_lg
+            .char_col_to_grapheme(c_ccol)
+            .min(c_lg.max_normal_grapheme());
+        c_lg.grapheme_display_bounds(g, tabstop)
+    };
+    let min_dcol = a_ds.min(c_ds);
+    let max_dcol = if want_eol {
+        let mut max_w = a_de.max(c_de).saturating_sub(1);
+        for r in a_row.min(c_row)..=a_row.max(c_row) {
+            let w = LineGraphemes::for_line(buf, r).total_display_width(tabstop);
+            max_w = max_w.max(w.saturating_sub(1));
         }
-        r -= 1;
-        let prev_len = cache.get(buf, r).len();
-        if prev_len == 0 {
-            return (r, 0);
-        }
-        g = prev_len - 1;
+        max_w.max(min_dcol)
+    } else {
+        a_de.saturating_sub(1).max(c_de.saturating_sub(1)).max(min_dcol)
+    };
+    BlockGeometry {
+        min_row: a_row.min(c_row),
+        max_row: a_row.max(c_row),
+        min_dcol,
+        max_dcol,
+        want_eol,
     }
-
-    // Skip whitespace backward across lines, stopping on an empty line or BOF.
-    loop {
-        let line = cache.get(buf, r);
-        while g > 0 && line.class_at(g) == CharClass::Whitespace {
-            g -= 1;
-        }
-        if line.class_at(g) != CharClass::Whitespace {
-            break;
-        }
-        if r == 0 {
-            return (0, 0);
-        }
-        r -= 1;
-        let prev_len = cache.get(buf, r).len();
-        if prev_len == 0 {
-            return (r, 0);
-        }
-        g = prev_len - 1;
-    }
-
-    // Move to the start of the contiguous non-whitespace token.
-    let line = cache.get(buf, r);
-    let c0 = line.class_at(g);
-    while g > 0 && line.class_at(g - 1) == c0 {
-        g -= 1;
-    }
-    (r, g)
 }
 
-fn step_word_end(
-    buf: &Buffer,
-    num_lines: usize,
-    row: usize,
-    g_col: usize,
-    cache: &mut LineGraphemeCache,
-) -> (usize, usize) {
-    let mut r = row;
-    let first_len = cache.get(buf, r).len();
-    let mut g = g_col.min(first_len.saturating_sub(1));
-
-    // Step one grapheme forward, crossing to the next line if at end of line.
-    if first_len == 0 || g + 1 >= first_len {
-        if r + 1 >= num_lines {
-            return (r, first_len.saturating_sub(1));
-        }
-        r += 1;
-        g = 0;
-    } else {
-        g += 1;
+fn block_row_byte_span(
+    lg: &LineGraphemes,
+    min_dcol: usize,
+    max_dcol: usize,
+    tabstop: u8,
+) -> Option<(usize, usize)> {
+    if lg.is_empty() {
+        return None;
     }
-
-    // Skip whitespace (and empty lines) forward until a non-whitespace grapheme or EOF.
-    loop {
-        let line = cache.get(buf, r);
-        let len = line.len();
-        while g < len && line.class_at(g) == CharClass::Whitespace {
-            g += 1;
+    let mut start_b = None;
+    let mut end_b = None;
+    for g in 0..lg.len() {
+        let (ds, de) = lg.grapheme_display_bounds(g, tabstop);
+        if de > ds && ds <= max_dcol && de > min_dcol {
+            let (bs, be) = lg.grapheme_byte_range(g);
+            if start_b.is_none() {
+                start_b = Some(bs);
+            }
+            end_b = Some(be);
         }
-        if g < len {
-            break;
-        }
-        if r + 1 >= num_lines {
-            return (r, len.saturating_sub(1));
-        }
-        r += 1;
-        g = 0;
     }
+    Some((start_b?, end_b?))
+}
 
-    // Advance to the last grapheme of the contiguous token.
-    let line = cache.get(buf, r);
-    let len = line.len();
-    let c0 = line.class_at(g);
-    while g + 1 < len && line.class_at(g + 1) == c0 {
-        g += 1;
+fn extract_block_entry(buf: &Buffer, geom: &BlockGeometry, tabstop: u8) -> RegisterEntry {
+    let mut rows_text = Vec::new();
+    for r in geom.min_row..=geom.max_row {
+        let lg = LineGraphemes::for_line(buf, r);
+        if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop) {
+            rows_text.push(lg.line_text[sb..eb].to_owned());
+        } else {
+            rows_text.push(String::new());
+        }
     }
-    (r, g)
+    RegisterEntry {
+        text: rows_text.join("\n"),
+        kind: RegisterKind::Blockwise,
+        block_width: Some(geom.max_dcol.saturating_sub(geom.min_dcol) + 1),
+    }
+}
+
+fn display_col_to_insert_char_col(lg: &LineGraphemes, target_dcol: usize, tabstop: u8) -> usize {
+    if lg.is_empty() {
+        return 0;
+    }
+    for g in 0..lg.len() {
+        let (ds, de) = lg.grapheme_display_bounds(g, tabstop);
+        if ds >= target_dcol || de > target_dcol {
+            return lg.grapheme_char_start(g);
+        }
+    }
+    lg.total_chars
 }
 
 #[cfg(test)]
@@ -2200,12 +5176,10 @@ mod tests {
         let mut editor = editor_with("hello");
         let base_ctx = ScopeContext::new(BufferId(1)).with_filetype("rust");
 
-        // <leader>uw resolves to ToggleWrap
         let actions = press_notation_collect(&mut engine, "<leader>uw", &base_ctx);
         assert_eq!(actions, vec![Action::ToggleWrap]);
         assert!(engine.pending_timeout().is_none());
 
-        // <C-Left/Down/Up/Right> and <C-z> and <Esc>
         assert_eq!(
             press_notation_collect(&mut engine, "<C-Left>", &base_ctx),
             vec![Action::FocusWindow(Direction::Left)]
@@ -2231,7 +5205,6 @@ mod tests {
             vec![Action::ClearSearchHighlight]
         );
 
-        // Layered scope precedence: Popup > Buffer > ModeFiletype > Global
         let ft_action = Action::Custom(CommandId::new("ft"));
         let buf_action = Action::Custom(CommandId::new("buf"));
         let pop_action = Action::Custom(CommandId::new("pop"));
@@ -2282,7 +5255,6 @@ mod tests {
             vec![pop_action]
         );
 
-        // Execute ToggleWrap updates EditorState
         let out = engine
             .execute_action(Action::ToggleWrap, &mut editor)
             .unwrap();
@@ -2309,7 +5281,6 @@ mod tests {
         let c = ctx();
         assert!(engine.pending_timeout().is_none());
 
-        // Bind both `a` and `ab` in Normal mode to verify pending + timeout flush.
         engine
             .registry_mut()
             .bind_notation(
@@ -2334,12 +5305,10 @@ mod tests {
         assert!(engine.handle_key(KeyPress::char('a'), &c).is_empty());
         assert!(engine.pending_timeout().is_some());
 
-        // Timeout flushes exact match `za` and disarms timer.
         let flushed = engine.on_timeout();
         assert_eq!(flushed, vec![Action::Custom(CommandId::new("short"))]);
         assert!(engine.pending_timeout().is_none());
 
-        // Unmatched continuation after `za` flushes `za` and dispatches trailing key `l`.
         assert!(engine.handle_key(KeyPress::char('z'), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('a'), &c).is_empty());
         let actions = engine.handle_key(KeyPress::char('l'), &c);
@@ -2373,7 +5342,6 @@ mod tests {
         let mut engine = ModalEngine::new();
         let mut editor = editor_with("abcdef\nx\n12345678");
 
-        // curswant across short line with j/k
         press_seq(&mut engine, &mut editor, "4l");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(0), 4));
         press_seq(&mut engine, &mut editor, "j");
@@ -2381,7 +5349,6 @@ mod tests {
         press_seq(&mut engine, &mut editor, "j");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(2), 4));
 
-        // $ sets curswant = MAX across j/k, and [count]$ moves down count-1 lines
         press_seq(&mut engine, &mut editor, "gg0$");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(0), 5));
         press_seq(&mut engine, &mut editor, "j");
@@ -2394,7 +5361,6 @@ mod tests {
         press_seq(&mut engine, &mut editor, "gg03$");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(2), 7));
 
-        // gg / [count]gg / G / [count]G preserve curswant (startofline = false)
         let mut ed2 = editor_with("  bcdef\na\n  xyz123");
         press_seq(&mut engine, &mut ed2, "5ljgg");
         assert_eq!(ed2.cursor_row_byte_col(), (BufferRow(0), 5));
@@ -2405,7 +5371,6 @@ mod tests {
         press_seq(&mut engine, &mut ed2, "99G");
         assert_eq!(ed2.cursor_row_byte_col(), (BufferRow(2), 5));
 
-        // ^ on whitespace-only line moves to last char
         let mut ed3 = editor_with("   ");
         press_seq(&mut engine, &mut ed3, "^");
         assert_eq!(ed3.cursor_row_byte_col(), (BufferRow(0), 2));
@@ -2415,20 +5380,18 @@ mod tests {
     fn word_motions_w_b_e_match_neovim() {
         let mut engine = ModalEngine::new();
 
-        // Punctuation + keyword + whitespace
         let mut ed = editor_with("foo.bar_baz + qux");
         press_seq(&mut engine, &mut ed, "w");
-        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 3)); // '.'
+        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 3));
         press_seq(&mut engine, &mut ed, "w");
-        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 4)); // 'b'
+        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 4));
         press_seq(&mut engine, &mut ed, "w");
-        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 12)); // '+'
+        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 12));
         press_seq(&mut engine, &mut ed, "w");
-        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 14)); // 'q'
+        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 14));
         press_seq(&mut engine, &mut ed, "w");
-        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 16)); // 'x' (EOF clamp)
+        assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 16));
 
-        // b backward across tokens
         press_seq(&mut engine, &mut ed, "b");
         assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 14));
         press_seq(&mut engine, &mut ed, "b");
@@ -2436,7 +5399,6 @@ mod tests {
         press_seq(&mut engine, &mut ed, "b");
         assert_eq!(ed.cursor_row_byte_col(), (BufferRow(0), 4));
 
-        // Empty lines and whitespace-only lines
         let mut ed2 = editor_with("abc\n\n   def");
         press_seq(&mut engine, &mut ed2, "w");
         assert_eq!(ed2.cursor_row_byte_col(), (BufferRow(1), 0));
@@ -2445,7 +5407,6 @@ mod tests {
         press_seq(&mut engine, &mut ed2, "b");
         assert_eq!(ed2.cursor_row_byte_col(), (BufferRow(1), 0));
 
-        // Whitespace-only line skipped by w/b/e
         let mut ed3 = editor_with("abc\n   \ndef");
         press_seq(&mut engine, &mut ed3, "w");
         assert_eq!(ed3.cursor_row_byte_col(), (BufferRow(2), 0));
@@ -2462,25 +5423,21 @@ mod tests {
         let mut engine = ModalEngine::new();
         let mut editor = editor_with("  abc");
 
-        // `o` copies indent and coalesces with subsequent typing under one UndoGroupId
         press_seq(&mut engine, &mut editor, "ohello<Esc>");
         assert_eq!(editor.active_buffer().rope().to_string(), "  abc\n  hello");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(1), 6));
         assert_eq!(editor.active_buffer().undo_depth(), 1);
         assert!(engine.insert_undo_group().is_none());
 
-        // Single undo reverts `o` + all typed chars and restores original cursor
         editor.undo_active().unwrap();
         assert_eq!(editor.active_buffer().rope().to_string(), "  abc");
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(0), 0));
 
-        // `I` on whitespace-only line inserts at end of whitespace; `O` opens above with indent
         let mut ed2 = editor_with("  abc");
         press_seq(&mut engine, &mut ed2, "Oxy<Esc>");
         assert_eq!(ed2.active_buffer().rope().to_string(), "  xy\n  abc");
         assert_eq!(ed2.cursor_row_byte_col(), (BufferRow(0), 3));
 
-        // Bracketed paste inserts atomically inside Insert mode
         press_seq(&mut engine, &mut ed2, "A");
         let paste_actions = engine.handle_paste("!\r\nline3".to_owned());
         for a in paste_actions {
@@ -2506,7 +5463,6 @@ mod tests {
         assert_eq!(editor.active_buffer().rope().to_string(), "a");
         assert_eq!(editor.cursor(), CharIdx(0));
 
-        // Dirty :q returns DirtyBuffer and sets status message
         press_seq(&mut engine, &mut editor, ":q");
         let err = engine
             .execute_action(Action::SubmitCommand, &mut editor)
@@ -2514,7 +5470,6 @@ mod tests {
         assert!(matches!(err, ModalError::DirtyBuffer));
         assert!(engine.status_message().is_some());
 
-        // :q! succeeds with Quit (exit code 0)
         press_seq(&mut engine, &mut editor, ":q!");
         assert_eq!(engine.cmdline_snapshot().unwrap().text, "q!");
         let out = engine
@@ -2523,7 +5478,6 @@ mod tests {
         assert_eq!(out, DispatchOutcome::Quit);
         assert_eq!(out.exit_code(), Some(0));
 
-        // :cq succeeds even when dirty with CQuit (exit code 1)
         press_seq(&mut engine, &mut editor, ":cq");
         let out = engine
             .execute_action(Action::SubmitCommand, &mut editor)
@@ -2531,7 +5485,6 @@ mod tests {
         assert_eq!(out, DispatchOutcome::CQuit);
         assert_eq!(out.exit_code(), Some(1));
 
-        // :w <path> and :wq write atomically to disk
         let dir = TestDir::new();
         let path = dir.0.join("out.txt");
         let cmd = format!(":w {}", path.display());
@@ -2543,7 +5496,6 @@ mod tests {
         assert!(!editor.any_dirty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a");
 
-        // Unknown Ex command returns UnknownCommand
         press_seq(&mut engine, &mut editor, ":nosuchcmd");
         let err = engine
             .execute_action(Action::SubmitCommand, &mut editor)
@@ -2587,7 +5539,6 @@ mod tests {
     fn insert_positions_cr_bs_and_multibyte_utf8() {
         let mut engine = ModalEngine::new();
 
-        // `i`, `a`, `I` (normal + ws-only), `A`, `<Esc>` at col 0 vs mid-line
         let mut ed = editor_with("   abc");
         press_seq(&mut engine, &mut ed, "IX<Esc>");
         assert_eq!(ed.active_buffer().rope().to_string(), "   Xabc");
@@ -2598,7 +5549,6 @@ mod tests {
         assert_eq!(ws_only.active_buffer().rope().to_string(), "   X");
         assert_eq!(ws_only.cursor_row_byte_col(), (BufferRow(0), 3));
 
-        // `i<Esc>` at col 0 stays at col 0; `a` on empty line works
         let mut empty = editor_with("");
         press_seq(&mut engine, &mut empty, "i<Esc>");
         assert_eq!(empty.cursor(), CharIdx(0));
@@ -2606,7 +5556,6 @@ mod tests {
         assert_eq!(empty.active_buffer().rope().to_string(), "Z");
         assert_eq!(empty.cursor(), CharIdx(0));
 
-        // `<CR>` inside leading indent strips remaining indent, `<BS>` joins lines
         let mut cr_ed = editor_with("   abc");
         press_seq(&mut engine, &mut cr_ed, "li<CR>X<Esc>");
         assert_eq!(cr_ed.active_buffer().rope().to_string(), " \n Xabc");
@@ -2618,22 +5567,21 @@ mod tests {
         assert_eq!(bs_ed.active_buffer().rope().to_string(), "abcdef");
         assert_eq!(bs_ed.cursor_row_byte_col(), (BufferRow(0), 2));
 
-        // Multi-byte UTF-8 chars (`a🦀b c`) across motions, `x`, `a`, `<Esc>`
         let mut utf_ed = editor_with("a🦀b c");
         press_seq(&mut engine, &mut utf_ed, "w");
-        assert_eq!(utf_ed.cursor(), CharIdx(1)); // '🦀'
+        assert_eq!(utf_ed.cursor(), CharIdx(1));
         press_seq(&mut engine, &mut utf_ed, "e");
-        assert_eq!(utf_ed.cursor(), CharIdx(2)); // 'b'
+        assert_eq!(utf_ed.cursor(), CharIdx(2));
         press_seq(&mut engine, &mut utf_ed, "b");
-        assert_eq!(utf_ed.cursor(), CharIdx(1)); // '🦀'
+        assert_eq!(utf_ed.cursor(), CharIdx(1));
         press_seq(&mut engine, &mut utf_ed, "w");
-        assert_eq!(utf_ed.cursor(), CharIdx(2)); // 'b'
+        assert_eq!(utf_ed.cursor(), CharIdx(2));
         press_seq(&mut engine, &mut utf_ed, "x");
         assert_eq!(utf_ed.active_buffer().rope().to_string(), "a🦀 c");
-        assert_eq!(utf_ed.cursor(), CharIdx(2)); // ' '
+        assert_eq!(utf_ed.cursor(), CharIdx(2));
         press_seq(&mut engine, &mut utf_ed, "ha!<Esc>");
         assert_eq!(utf_ed.active_buffer().rope().to_string(), "a🦀! c");
-        assert_eq!(utf_ed.cursor(), CharIdx(2)); // '!'
+        assert_eq!(utf_ed.cursor(), CharIdx(2));
     }
 
     #[test]
@@ -2643,10 +5591,8 @@ mod tests {
         engine.set_search_highlight_active(true);
         assert!(engine.search_highlight_active());
 
-        // Normal-mode paste is ignored safely
         assert!(engine.handle_paste("ignored".to_owned()).is_empty());
 
-        // `:noh` clears search highlight
         press_seq(&mut engine, &mut editor, ":noh");
         let state = engine.state();
         assert_eq!(state.mode, Mode::Command);
@@ -2658,7 +5604,6 @@ mod tests {
         assert_eq!(engine.mode(), Mode::Normal);
         assert!(!engine.search_highlight_active());
 
-        // `<BS>` on empty cmdline returns to Normal mode; `<Esc>` cancels non-empty cmdline
         press_seq(&mut engine, &mut editor, ":x");
         assert_eq!(engine.cmdline_snapshot().unwrap().text, "x");
         press_seq(&mut engine, &mut editor, "<BS>");
@@ -2671,7 +5616,6 @@ mod tests {
         assert_eq!(engine.mode(), Mode::Normal);
         assert!(engine.cmdline_snapshot().is_none());
 
-        // `:wq` fails with NoFileName on unnamed buffer, succeeds when path is bound
         press_seq(&mut engine, &mut editor, ":wq");
         assert!(matches!(
             engine.execute_action(Action::SubmitCommand, &mut editor),
@@ -2689,7 +5633,6 @@ mod tests {
         assert_eq!(out, DispatchOutcome::Quit);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "before!");
 
-        // `ExCommand::parse` edge cases
         assert_eq!(ExCommand::parse("   ").unwrap(), ExCommand::NoOp);
         assert!(matches!(
             ExCommand::parse(":q extra"),
@@ -2708,18 +5651,15 @@ mod tests {
         engine.set_timeoutlen(Duration::from_millis(300));
         assert_eq!(engine.timeoutlen(), Duration::from_millis(300));
 
-        // Pressing `5g` starts pending timeout
         assert!(engine.handle_key(KeyPress::char('5'), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
         assert_eq!(engine.count(), Some(5));
         assert!(engine.pending_timeout().is_some());
 
-        // Timeout clears single `g` and count cleanly
         assert!(engine.on_timeout().is_empty());
         assert!(engine.pending_timeout().is_none());
         assert_eq!(engine.count(), None);
 
-        // `5gg` emits BufferStart(Some(5))
         assert!(engine.handle_key(KeyPress::char('5'), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
         let actions = engine.handle_key(KeyPress::char('g'), &c);
@@ -2729,7 +5669,6 @@ mod tests {
 
     #[test]
     fn autoindent_cleanup_graphemes_and_ex_xit_regressions() {
-        // Autoindent cleanup on immediate <Esc> / <CR>, preserved after non-blank edit
         let mut eng = ModalEngine::new();
         let mut ed = editor_with("  abc");
         press_seq(&mut eng, &mut ed, "o<Esc>");
@@ -2757,7 +5696,6 @@ mod tests {
         assert_eq!(ed5.active_buffer().rope().to_string(), "  abc\n     ");
         assert_eq!(ed5.cursor_row_byte_col(), (BufferRow(1), 4));
 
-        // Grapheme-cluster atomicity across curswant, w/b/e, a/<BS>/<Esc>, and x
         let mut g_ed = editor_with("e\u{0301}xy\na\ne\u{0301}zw");
         press_seq(&mut eng, &mut g_ed, "ljj");
         assert_eq!(g_ed.cursor_row_byte_col(), (BufferRow(2), 3));
@@ -2767,7 +5705,6 @@ mod tests {
         assert_eq!(bs_comb.active_buffer().rope().to_string(), "a");
         assert_eq!(bs_comb.cursor_row_byte_col(), (BufferRow(0), 0));
 
-        // `:x` on clean unnamed succeeds, dirty unnamed errors with NoFileName, dirty named writes+quits
         let mut clean_ed = editor_with("");
         press_seq(&mut eng, &mut clean_ed, ":x");
         let out = eng
@@ -2800,8 +5737,6 @@ mod tests {
         let mut editor = editor_with("line1\nline2");
         let c = ctx();
 
-        // Shifted unshifted chars (simulating CSI u without REPORT_ALTERNATE_KEYS)
-        // `Char('g') + SHIFT` -> `G` (BufferEnd)
         let actions = engine.handle_key(KeyPress::new(KeyCode::Char('g'), KeyModifiers::SHIFT), &c);
         assert_eq!(actions, vec![Action::BufferEnd(None)]);
         for a in actions {
@@ -2809,7 +5744,6 @@ mod tests {
         }
         assert_eq!(editor.cursor_row_byte_col(), (BufferRow(1), 0));
 
-        // `Char(';') + SHIFT` -> `:` (EnterCommand)
         let actions = engine.handle_key(KeyPress::new(KeyCode::Char(';'), KeyModifiers::SHIFT), &c);
         assert_eq!(actions, vec![Action::EnterCommand]);
         for a in actions {
@@ -2817,7 +5751,6 @@ mod tests {
         }
         assert_eq!(engine.mode(), Mode::Command);
 
-        // `Char('1') + SHIFT` in Command mode -> CommandInput('!')
         assert_eq!(
             engine.handle_key(KeyPress::new(KeyCode::Char('1'), KeyModifiers::SHIFT), &c),
             vec![Action::CommandInput('!')]
@@ -2826,7 +5759,6 @@ mod tests {
             .execute_action(Action::CancelCommand, &mut editor)
             .unwrap();
 
-        // Insert mode: shifted ASCII, US punctuation, non-ASCII, and control-char rejection
         engine
             .execute_action(Action::EnterInsert(InsertPos::LineEnd), &mut editor)
             .unwrap();
@@ -2843,7 +5775,6 @@ mod tests {
             vec![Action::InsertChar('É')]
         );
 
-        // Control chars are rejected in Insert mode, while Tab/Enter still work
         for ctrl_ch in ['\x00', '\x01', '\x08', '\x1b', '\x7f', '\u{0085}'] {
             assert!(
                 engine
@@ -2861,7 +5792,6 @@ mod tests {
             vec![Action::Newline]
         );
 
-        // `<gt>` notation works in keymap bindings
         engine
             .registry_mut()
             .bind_notation(
@@ -2885,8 +5815,6 @@ mod tests {
         let mut engine = ModalEngine::new();
         let c = ctx();
 
-        // `<leader>u` (prev.len() == 2 from `<leader>uw`) followed by `j` discards `<leader>u`
-        // and dispatches `j` (MoveDown(1)).
         assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
         assert_eq!(engine.pending_keys().len(), 2);
@@ -2895,7 +5823,6 @@ mod tests {
         assert!(engine.pending_keys().is_empty());
         assert!(engine.pending_timeout().is_none());
 
-        // `<leader>u` followed by `g` discards `<leader>u` and starts `g` pending, then `g` -> BufferStart
         assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
@@ -2905,7 +5832,6 @@ mod tests {
             vec![Action::BufferStart(None)]
         );
 
-        // `<leader>u` followed by `<Esc>` aborts both without emitting ClearSearchHighlight
         assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
         assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
         assert!(
@@ -2915,9 +5841,9 @@ mod tests {
         );
         assert!(engine.pending_keys().is_empty());
 
-        // Built-in `'g'` prefix + unbound key (`j`) still aborts both per Vim
+        // Built-in `'g'` prefix + unbound key (`'y'`) aborts both per Vim
         assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
-        assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+        assert!(engine.handle_key(KeyPress::char('y'), &c).is_empty());
         assert!(engine.pending_keys().is_empty());
         assert!(engine.pending_timeout().is_none());
     }
@@ -2928,7 +5854,6 @@ mod tests {
         let mut editor = editor_with("hello");
         let c = ctx();
 
-        // Bind `jk` -> ExitInsert and `abc` -> Custom("abc") in Insert mode
         engine
             .registry_mut()
             .bind_notation(
@@ -2952,7 +5877,6 @@ mod tests {
             .execute_action(Action::EnterInsert(InsertPos::LineEnd), &mut editor)
             .unwrap();
 
-        // Exact match `jk` exits Insert mode without inserting `j` or `k`
         assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
         assert!(engine.pending_timeout().is_some());
         assert_eq!(
@@ -2961,7 +5885,6 @@ mod tests {
         );
         assert!(engine.pending_timeout().is_none());
 
-        // Unmatched continuation `jz` flushes `j` and `z` literally
         assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
         assert_eq!(
             engine.handle_key(KeyPress::char('z'), &c),
@@ -2969,8 +5892,6 @@ mod tests {
         );
         assert!(engine.pending_timeout().is_none());
 
-        // Unmatched continuation `j` followed by start of another binding `abc`:
-        // flushes `j`, keeps `a` pending, then resolves `abc`
         assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
         assert_eq!(
             engine.handle_key(KeyPress::char('a'), &c),
@@ -2984,7 +5905,6 @@ mod tests {
         );
         assert!(engine.pending_timeout().is_none());
 
-        // Repeated prefix `jjk`: first `j` flushes, second `j` stays pending, `k` matches `jk`
         assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
         assert_eq!(
             engine.handle_key(KeyPress::char('j'), &c),
@@ -2997,7 +5917,6 @@ mod tests {
         );
         assert!(engine.pending_timeout().is_none());
 
-        // Timeout flushes single pending `j` and multi-key pending `ab`
         assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
         assert_eq!(engine.on_timeout(), vec![Action::InsertChar('j')]);
         assert!(engine.pending_timeout().is_none());
@@ -3010,7 +5929,6 @@ mod tests {
         );
         assert!(engine.pending_timeout().is_none());
 
-        // Command mode pending resolution (`qq` -> CancelCommand, `qz` -> literal fallback, timeout)
         engine
             .registry_mut()
             .bind_notation(

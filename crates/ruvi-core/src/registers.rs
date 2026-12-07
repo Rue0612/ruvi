@@ -83,6 +83,22 @@ impl RegisterName {
             _ => None,
         }
     }
+
+    /// Returns `true` if this register accepts writes (`y`, `d`, `c`, `x`).
+    #[must_use]
+    pub const fn is_writable(self) -> bool {
+        match self {
+            Self::Unnamed | Self::SmallDelete | Self::BlackHole | Self::ClipboardPlus | Self::ClipboardStar => true,
+            Self::Numbered(n) => n <= 9,
+            Self::Named(c) => c.is_ascii_lowercase(),
+            Self::NamedAppend(c) => c.is_ascii_uppercase(),
+            Self::LastSearch
+            | Self::LastExCommand
+            | Self::LastInserted
+            | Self::CurrentFile
+            | Self::AlternateFile => false,
+        }
+    }
 }
 
 /// Read-only editor metadata supplied when reading special registers (`%`, `#`, `/`, `:`, `.`).
@@ -151,6 +167,39 @@ impl RegisterStore {
         }
     }
 
+    /// Appends `entry` to named lowercase register `lower` (`"A`..`"Z` semantics) and
+    /// returns the full merged [`RegisterEntry`].
+    pub fn append_named(&mut self, lower: char, entry: RegisterEntry) -> RegisterEntry {
+        if !lower.is_ascii_lowercase() {
+            return entry;
+        }
+        let Some(existing) = self.named.get_mut(&lower) else {
+            self.named.insert(lower, entry.clone());
+            return entry;
+        };
+
+        if existing.kind == RegisterKind::Charwise && entry.kind == RegisterKind::Charwise {
+            existing.text.push_str(&entry.text);
+            existing.block_width = None;
+        } else if existing.kind == RegisterKind::Linewise || entry.kind == RegisterKind::Linewise {
+            existing.kind = RegisterKind::Linewise;
+            existing.block_width = None;
+            if !existing.text.is_empty() && !existing.text.ends_with('\n') {
+                existing.text.push('\n');
+            }
+            existing.text.push_str(&entry.text);
+        } else {
+            // Blockwise combined with Charwise or Blockwise: join line-by-line with '\n'.
+            existing.kind = RegisterKind::Charwise;
+            existing.block_width = None;
+            if !existing.text.is_empty() && !existing.text.ends_with('\n') {
+                existing.text.push('\n');
+            }
+            existing.text.push_str(&entry.text);
+        }
+        existing.clone()
+    }
+
     /// Directly stores a [`RegisterEntry`] into a writable register.
     pub fn set(&mut self, name: RegisterName, entry: RegisterEntry) {
         match name {
@@ -162,7 +211,7 @@ impl RegisterStore {
             }
             RegisterName::NamedAppend(c) if c.is_ascii_uppercase() => {
                 let lower = c.to_ascii_lowercase();
-                self.named.insert(lower, entry);
+                let _ = self.append_named(lower, entry);
             }
             RegisterName::ClipboardPlus => self.clipboard_plus = Some(entry),
             RegisterName::ClipboardStar => self.clipboard_star = Some(entry),
@@ -177,27 +226,24 @@ impl RegisterStore {
         entry: RegisterEntry,
         clipboard: &mut dyn Clipboard,
     ) {
+        let explicit = explicit.filter(|&r| r != RegisterName::Unnamed);
         let target = explicit.unwrap_or(RegisterName::Unnamed);
-        if target == RegisterName::BlackHole {
+        if target == RegisterName::BlackHole || !target.is_writable() {
             return;
         }
-        self.unnamed = Some(entry.clone());
-        if explicit.is_none() {
-            self.numbered[0] = Some(entry.clone());
-        } else {
-            self.set(target, entry.clone());
-        }
-        if self.unnamedplus
-            || matches!(
-                target,
-                RegisterName::ClipboardPlus | RegisterName::ClipboardStar
-            )
-        {
-            self.clipboard_plus = Some(entry.clone());
-            self.clipboard_star = Some(entry.clone());
-            self.last_local_clipboard_text = Some(entry.text.clone());
-            if let Err(ClipboardError::Unavailable(_)) = clipboard.set_text(&entry.text) {}
-        }
+        let effective = match target {
+            RegisterName::NamedAppend(c) => self.append_named(c.to_ascii_lowercase(), entry),
+            _ => {
+                if explicit.is_none() {
+                    self.numbered[0] = Some(entry.clone());
+                } else {
+                    self.set(target, entry.clone());
+                }
+                entry
+            }
+        };
+        self.unnamed = Some(effective.clone());
+        self.sync_clipboard(target, &effective, clipboard, "yank");
     }
 
     /// Records a delete/change operation into the target register (and `"1`..`"9` / `"-` / `"`).
@@ -208,33 +254,52 @@ impl RegisterStore {
         is_linewise_or_multiline: bool,
         clipboard: &mut dyn Clipboard,
     ) {
+        let explicit = explicit.filter(|&r| r != RegisterName::Unnamed);
         let target = explicit.unwrap_or(RegisterName::Unnamed);
-        if target == RegisterName::BlackHole {
+        if target == RegisterName::BlackHole || !target.is_writable() {
             return;
         }
-        self.unnamed = Some(entry.clone());
-        if explicit.is_none() {
-            if is_linewise_or_multiline {
-                for idx in (2..=9).rev() {
-                    self.numbered[idx] = self.numbered[idx - 1].take();
+        let effective = match target {
+            RegisterName::NamedAppend(c) => self.append_named(c.to_ascii_lowercase(), entry),
+            _ => {
+                if explicit.is_none() {
+                    if is_linewise_or_multiline {
+                        for idx in (2..=9).rev() {
+                            self.numbered[idx] = self.numbered[idx - 1].take();
+                        }
+                        self.numbered[1] = Some(entry.clone());
+                    } else {
+                        self.small_delete = Some(entry.clone());
+                    }
+                } else {
+                    self.set(target, entry.clone());
                 }
-                self.numbered[1] = Some(entry.clone());
-            } else {
-                self.small_delete = Some(entry.clone());
+                entry
             }
-        } else {
-            self.set(target, entry.clone());
-        }
+        };
+        self.unnamed = Some(effective.clone());
+        self.sync_clipboard(target, &effective, clipboard, "delete");
+    }
+
+    fn sync_clipboard(
+        &mut self,
+        target: RegisterName,
+        effective: &RegisterEntry,
+        clipboard: &mut dyn Clipboard,
+        op_name: &str,
+    ) {
         if self.unnamedplus
             || matches!(
                 target,
                 RegisterName::ClipboardPlus | RegisterName::ClipboardStar
             )
         {
-            self.clipboard_plus = Some(entry.clone());
-            self.clipboard_star = Some(entry.clone());
-            self.last_local_clipboard_text = Some(entry.text.clone());
-            if let Err(ClipboardError::Unavailable(_)) = clipboard.set_text(&entry.text) {}
+            self.clipboard_plus = Some(effective.clone());
+            self.clipboard_star = Some(effective.clone());
+            self.last_local_clipboard_text = Some(effective.text.clone());
+            if let Err(ClipboardError::Failed(msg)) = clipboard.set_text(&effective.text) {
+                tracing::debug!(error = %msg, op = op_name, "clipboard write failed");
+            }
         }
     }
 

@@ -2,8 +2,21 @@
 
 use std::path::PathBuf;
 
+use thiserror::Error;
+
 use crate::coords::{BufferPoint, BufferRow};
 use crate::editor::{BufferId, TabId, WindowId};
+
+/// Errors returned by split layout tree mutations.
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum LayoutError {
+    /// Returned when attempting to close the last remaining window (`E444`).
+    #[error("E444: Cannot close last window")]
+    CannotCloseLastWindow,
+    /// Returned when a target window ID does not exist in the layout tree.
+    #[error("window {0:?} not found")]
+    WindowNotFound(WindowId),
+}
 
 /// Maximum number of entries retained in [`JumpList`].
 pub const MAX_JUMPS: usize = 100;
@@ -105,16 +118,145 @@ impl LayoutNode {
         }
     }
 
+    /// Returns `true` if `target` is contained anywhere in this layout subtree.
+    #[must_use]
+    pub fn contains_window(&self, target: WindowId) -> bool {
+        match self {
+            Self::Leaf(id) => *id == target,
+            Self::Split { first, second, .. } => {
+                first.contains_window(target) || second.contains_window(target)
+            }
+        }
+    }
+
+    fn first_leaf(&self) -> WindowId {
+        match self {
+            Self::Leaf(id) => *id,
+            Self::Split { first, .. } => first.first_leaf(),
+        }
+    }
+
+    fn last_leaf(&self) -> WindowId {
+        match self {
+            Self::Leaf(id) => *id,
+            Self::Split { second, .. } => second.last_leaf(),
+        }
+    }
+
+    /// Splits `target` into a binary [`LayoutNode::Split`] containing `target` and `new_id`.
+    ///
+    /// Places `new_id` in `second` when `place_second` is `true` (`splitright`/`splitbelow`),
+    /// or in `first` otherwise. Returns `false` if `target` was not found.
+    pub fn split_window(
+        &mut self,
+        target: WindowId,
+        new_id: WindowId,
+        axis: SplitAxis,
+        place_second: bool,
+    ) -> bool {
+        match self {
+            Self::Leaf(id) if *id == target => {
+                let (first, second) = if place_second {
+                    (Box::new(Self::Leaf(target)), Box::new(Self::Leaf(new_id)))
+                } else {
+                    (Box::new(Self::Leaf(new_id)), Box::new(Self::Leaf(target)))
+                };
+                *self = Self::Split {
+                    axis,
+                    ratio_permille: 500,
+                    first,
+                    second,
+                };
+                true
+            }
+            Self::Leaf(_) => false,
+            Self::Split { first, second, .. } => {
+                first.split_window(target, new_id, axis, place_second)
+                    || second.split_window(target, new_id, axis, place_second)
+            }
+        }
+    }
+
+    /// Removes `target` from the layout tree, collapsing its parent split, and returns
+    /// the adjacent sibling [`WindowId`] to focus next.
+    pub fn close_window(&mut self, target: WindowId) -> Result<WindowId, LayoutError> {
+        if matches!(self, Self::Leaf(_)) {
+            return Err(LayoutError::CannotCloseLastWindow);
+        }
+        if !self.contains_window(target) {
+            return Err(LayoutError::WindowNotFound(target));
+        }
+        Ok(self.remove_existing_window(target))
+    }
+
+    fn remove_existing_window(&mut self, target: WindowId) -> WindowId {
+        let Self::Split { first, second, .. } = self else {
+            unreachable!("validated non-leaf containing target");
+        };
+
+        if matches!(**first, Self::Leaf(id) if id == target) {
+            let focus = second.first_leaf();
+            let surviving = std::mem::replace(second.as_mut(), Self::Leaf(focus));
+            *self = surviving;
+            return focus;
+        }
+        if matches!(**second, Self::Leaf(id) if id == target) {
+            let focus = first.last_leaf();
+            let surviving = std::mem::replace(first.as_mut(), Self::Leaf(focus));
+            *self = surviving;
+            return focus;
+        }
+        if first.contains_window(target) {
+            first.remove_existing_window(target)
+        } else {
+            second.remove_existing_window(target)
+        }
+    }
+
+    /// Collapses the layout tree to a single leaf for `target`, returning all closed window IDs.
+    pub fn only_window(&mut self, target: WindowId) -> Vec<WindowId> {
+        if !self.contains_window(target) {
+            return Vec::new();
+        }
+        let closed = self
+            .window_ids()
+            .into_iter()
+            .filter(|&id| id != target)
+            .collect();
+        *self = Self::Leaf(target);
+        closed
+    }
+
     /// Computes screen [`WindowRect`]s and [`Divider`]s within `area`.
     #[must_use]
     pub fn compute_layout(&self, area: Rect) -> (Vec<WindowRect>, Vec<Divider>) {
         let mut rects = Vec::new();
         let mut dividers = Vec::new();
-        self.layout_into(area, &mut rects, &mut dividers);
+        self.layout_into(area, None, &mut rects, &mut dividers);
         (rects, dividers)
     }
 
-    fn layout_into(&self, area: Rect, rects: &mut Vec<WindowRect>, dividers: &mut Vec<Divider>) {
+    /// Computes screen [`WindowRect`]s and [`Divider`]s within `area`, ensuring `active`
+    /// remains visible on degenerate terminal dimensions (`width < 3` or `height < 3`).
+    #[must_use]
+    pub fn compute_layout_for_active(
+        &self,
+        area: Rect,
+        active: WindowId,
+    ) -> (Vec<WindowRect>, Vec<Divider>) {
+        let mut rects = Vec::new();
+        let mut dividers = Vec::new();
+        self.layout_into(area, Some(active), &mut rects, &mut dividers);
+        (rects, dividers)
+    }
+
+    fn layout_into(
+        &self,
+        area: Rect,
+        active: Option<WindowId>,
+        rects: &mut Vec<WindowRect>,
+        dividers: &mut Vec<Divider>,
+    ) {
         match self {
             Self::Leaf(window_id) => {
                 rects.push(WindowRect {
@@ -132,7 +274,14 @@ impl LayoutNode {
                 match axis {
                     SplitAxis::Vertical => {
                         if area.width < 3 {
-                            first.layout_into(area, rects, dividers);
+                            let child = if active.is_some_and(|id| second.contains_window(id))
+                                && !active.is_some_and(|id| first.contains_window(id))
+                            {
+                                second
+                            } else {
+                                first
+                            };
+                            child.layout_into(area, active, rects, dividers);
                             return;
                         }
                         let usable = area.width - 1;
@@ -154,6 +303,7 @@ impl LayoutNode {
                                 width: first_w,
                                 height: area.height,
                             },
+                            active,
                             rects,
                             dividers,
                         );
@@ -164,13 +314,21 @@ impl LayoutNode {
                                 width: second_w,
                                 height: area.height,
                             },
+                            active,
                             rects,
                             dividers,
                         );
                     }
                     SplitAxis::Horizontal => {
                         if area.height < 3 {
-                            first.layout_into(area, rects, dividers);
+                            let child = if active.is_some_and(|id| second.contains_window(id))
+                                && !active.is_some_and(|id| first.contains_window(id))
+                            {
+                                second
+                            } else {
+                                first
+                            };
+                            child.layout_into(area, active, rects, dividers);
                             return;
                         }
                         let usable = area.height - 1;
@@ -192,6 +350,7 @@ impl LayoutNode {
                                 width: area.width,
                                 height: first_h,
                             },
+                            active,
                             rects,
                             dividers,
                         );
@@ -202,11 +361,168 @@ impl LayoutNode {
                                 width: area.width,
                                 height: second_h,
                             },
+                            active,
                             rects,
                             dividers,
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// Finds the best neighbor window from `from` in direction `dir` within `area`.
+    #[must_use]
+    pub fn navigate(&self, from: WindowId, dir: NavDirection, area: Rect) -> Option<WindowId> {
+        let (rects, _) = self.compute_layout_for_active(area, from);
+        let cur = rects.iter().find(|r| r.window_id == from)?.rect;
+
+        let cur_right = cur.col.saturating_add(cur.width);
+        let cur_bottom = cur.row.saturating_add(cur.height);
+        let cur_cx2 = i32::from(cur.col) * 2 + i32::from(cur.width);
+        let cur_cy2 = i32::from(cur.row) * 2 + i32::from(cur.height);
+
+        rects
+            .iter()
+            .filter(|cand| cand.window_id != from)
+            .filter_map(|cand| {
+                let r = cand.rect;
+                let r_right = r.col.saturating_add(r.width);
+                let r_bottom = r.row.saturating_add(r.height);
+                let (matches, primary_dist, overlap, perp_center_dist) = match dir {
+                    NavDirection::Left => {
+                        let ok = r_right <= cur.col;
+                        let dist = cur.col.saturating_sub(r_right);
+                        let ov = cur_bottom.min(r_bottom).saturating_sub(cur.row.max(r.row));
+                        let cdist = cur_cy2.abs_diff(i32::from(r.row) * 2 + i32::from(r.height));
+                        (ok, dist, ov, cdist)
+                    }
+                    NavDirection::Right => {
+                        let ok = r.col >= cur_right;
+                        let dist = r.col.saturating_sub(cur_right);
+                        let ov = cur_bottom.min(r_bottom).saturating_sub(cur.row.max(r.row));
+                        let cdist = cur_cy2.abs_diff(i32::from(r.row) * 2 + i32::from(r.height));
+                        (ok, dist, ov, cdist)
+                    }
+                    NavDirection::Up => {
+                        let ok = r_bottom <= cur.row;
+                        let dist = cur.row.saturating_sub(r_bottom);
+                        let ov = cur_right.min(r_right).saturating_sub(cur.col.max(r.col));
+                        let cdist = cur_cx2.abs_diff(i32::from(r.col) * 2 + i32::from(r.width));
+                        (ok, dist, ov, cdist)
+                    }
+                    NavDirection::Down => {
+                        let ok = r.row >= cur_bottom;
+                        let dist = r.row.saturating_sub(cur_bottom);
+                        let ov = cur_right.min(r_right).saturating_sub(cur.col.max(r.col));
+                        let cdist = cur_cx2.abs_diff(i32::from(r.col) * 2 + i32::from(r.width));
+                        (ok, dist, ov, cdist)
+                    }
+                };
+                if !matches {
+                    return None;
+                }
+                Some((
+                    (overlap == 0, primary_dist, perp_center_dist, cand.window_id),
+                    cand.window_id,
+                ))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, id)| id)
+    }
+
+    /// Cycles through windows in DFS order (`<C-w>w` / `<C-w>W`).
+    #[must_use]
+    pub fn cycle_window(&self, from: WindowId, forward: bool) -> Option<WindowId> {
+        let ids = self.window_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        let Some(pos) = ids.iter().position(|&id| id == from) else {
+            return ids.first().copied();
+        };
+        let next_pos = if forward {
+            (pos + 1) % ids.len()
+        } else {
+            (pos + ids.len() - 1) % ids.len()
+        };
+        Some(ids[next_pos])
+    }
+
+    /// Resizes the nearest ancestor split along `axis` containing `target`.
+    ///
+    /// Positive `delta_permille` grows `target` (clamped to `100..=900`).
+    pub fn resize_split(&mut self, target: WindowId, axis: SplitAxis, delta_permille: i16) -> bool {
+        let Self::Split {
+            axis: node_axis,
+            ratio_permille,
+            first,
+            second,
+        } = self
+        else {
+            return false;
+        };
+
+        let in_first = first.contains_window(target);
+        let in_second = !in_first && second.contains_window(target);
+        if !in_first && !in_second {
+            return false;
+        }
+
+        let handled_inner = if in_first {
+            first.resize_split(target, axis, delta_permille)
+        } else {
+            second.resize_split(target, axis, delta_permille)
+        };
+        if handled_inner {
+            return true;
+        }
+
+        if *node_axis == axis {
+            let signed = if in_first {
+                i32::from(delta_permille)
+            } else {
+                -i32::from(delta_permille)
+            };
+            *ratio_permille = (i32::from(*ratio_permille) + signed).clamp(100, 900) as u16;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Recursively equalizes split ratios proportional to leaf counts along each axis (`<C-w>=`).
+    pub fn equalize(&mut self) {
+        if let Self::Split {
+            axis,
+            ratio_permille,
+            first,
+            second,
+        } = self
+        {
+            let w_first = first.axis_leaf_count(*axis);
+            let w_second = second.axis_leaf_count(*axis);
+            let total = w_first + w_second;
+            if let Some(ratio) = (w_first * 1000).checked_div(total) {
+                *ratio_permille = ratio.clamp(100, 900) as u16;
+            }
+            first.equalize();
+            second.equalize();
+        }
+    }
+
+    fn axis_leaf_count(&self, axis: SplitAxis) -> u32 {
+        match self {
+            Self::Leaf(_) => 1,
+            Self::Split {
+                axis: node_axis,
+                first,
+                second,
+                ..
+            } => {
+                let a = first.axis_leaf_count(axis);
+                let b = second.axis_leaf_count(axis);
+                if *node_axis == axis { a + b } else { a.max(b) }
             }
         }
     }
@@ -286,13 +602,17 @@ impl JumpList {
         if self.cursor == 0 {
             return None;
         }
-        if self.cursor == self.entries.len() && self.entries.last() != Some(&current) {
-            self.entries.push(current);
-            if self.entries.len() > MAX_JUMPS {
-                let overflow = self.entries.len() - MAX_JUMPS;
-                self.entries.drain(..overflow);
+        if self.cursor == self.entries.len() {
+            if self.entries.last() != Some(&current) {
+                self.entries.push(current);
+                if self.entries.len() > MAX_JUMPS {
+                    let overflow = self.entries.len() - MAX_JUMPS;
+                    self.entries.drain(..overflow);
+                }
+                self.cursor = self.entries.len().saturating_sub(1);
+            } else if self.cursor >= 2 {
+                self.cursor -= 1;
             }
-            self.cursor = self.entries.len().saturating_sub(1);
         }
         self.cursor = self.cursor.saturating_sub(1);
         self.entries.get(self.cursor).cloned()
@@ -352,6 +672,16 @@ impl ChangeList {
             self.entries.drain(..overflow);
         }
         self.cursor = self.entries.len();
+    }
+
+    /// Updates the tail entry during coalesced Insert-mode typing, or pushes if empty.
+    pub fn record_coalesced(&mut self, point: BufferPoint) {
+        if let Some(last) = self.entries.last_mut() {
+            *last = point;
+            self.cursor = self.entries.len();
+        } else {
+            self.record(point);
+        }
     }
 
     /// Steps backward to an older change position (`g;`).

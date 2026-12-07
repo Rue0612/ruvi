@@ -11,11 +11,14 @@ pub mod clipboard;
 pub mod config;
 pub mod theme;
 
+use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read};
 use std::time::Duration;
 
-use ruvi_core::coords::{CharIdx, DisplayCol, VisualRow};
-use ruvi_core::editor::{EditorState, MemoryClipboard};
+use ruvi_core::buffer::Buffer;
+use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
+use ruvi_core::editor::{EditorState, MemoryClipboard, WindowState};
+use ruvi_core::layout::Rect;
 use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyModifiers as ModalKeyModifiers, KeyPress,
     ModalEngine, Mode, ScopeContext,
@@ -24,7 +27,7 @@ use ruvi_tui::tui::{CrosstermFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    gutter_width, render_snapshot_to_grid, viewport_text_size,
+    gutter_width, render_snapshot_to_grid, tabline_hit_test,
 };
 
 use crate::cli::ParsedCli;
@@ -108,6 +111,8 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
     let mut editor =
         EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
+    editor.set_unnamedplus(config.clipboard == "unnamedplus");
+    editor.set_split_options(config.splitright, config.splitbelow);
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
 
@@ -293,7 +298,11 @@ fn execute_actions(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_)
-                | DispatchOutcome::Custom(_) => {}
+                | DispatchOutcome::Custom(_) => {
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
+                    }
+                }
             },
             Err(err) => {
                 // ModalEngine records the error message on its status_message field.
@@ -312,17 +321,34 @@ fn build_scope_context(editor: &EditorState) -> ScopeContext {
     ctx
 }
 
-fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
-    let line_count = editor.active_buffer().len_lines().max(1);
-    let (text_cols, text_rows) = viewport_text_size(
-        term_cols,
-        term_rows,
-        line_count,
-        &editor.active_window().options,
-    );
-    if editor.active_window().viewport() != (text_cols, text_rows) {
-        editor.set_viewport(text_cols, text_rows);
+fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> bool {
+    let (rects, _, content_area) = editor.compute_tab_layout(term_cols, term_rows);
+    if editor.last_layout_area() != content_area {
+        return true;
     }
+    for wr in rects {
+        let Some(win) = editor.window(wr.window_id) else {
+            return true;
+        };
+        let Some(buf) = editor.buffer(win.buffer_id) else {
+            return true;
+        };
+        let gutter = gutter_width(buf.len_lines(), &win.options);
+        let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
+        let text_rows = if wr.rect.height >= 2 {
+            wr.rect.height - 1
+        } else {
+            1
+        };
+        if win.viewport() != (text_cols, text_rows) {
+            return true;
+        }
+    }
+    false
+}
+
+fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
+    editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
 }
 
 fn render_frame<F: Frontend>(
@@ -336,7 +362,10 @@ fn render_frame<F: Frontend>(
     if term_cols != grid.width() || term_rows != grid.height() {
         grid.resize(term_cols, term_rows);
     }
-    sync_viewport(editor, term_cols, term_rows);
+    if viewports_need_sync(editor, term_cols, term_rows) {
+        sync_viewport(editor, term_cols, term_rows);
+    }
+    editor.set_visual_selection(modal.visual_selection_snapshot(editor));
     let snapshot = editor.render_snapshot(
         modal.mode().label(),
         modal.cmdline_snapshot(),
@@ -353,27 +382,88 @@ fn handle_mouse_event(
     grid: &CellGrid,
 ) -> bool {
     match mouse.kind {
-        MouseKind::ScrollDown => {
-            let _ = modal.execute_action(Action::MoveDown(MOUSE_SCROLL_LINES), editor);
-            true
-        }
-        MouseKind::ScrollUp => {
-            let _ = modal.execute_action(Action::MoveUp(MOUSE_SCROLL_LINES), editor);
-            true
+        MouseKind::ScrollDown | MouseKind::ScrollUp => {
+            let delta = if matches!(mouse.kind, MouseKind::ScrollDown) {
+                MOUSE_SCROLL_LINES as isize
+            } else {
+                -(MOUSE_SCROLL_LINES as isize)
+            };
+            let (rects, _, _) = editor.compute_tab_layout(grid.width(), grid.height());
+            let target_win = rects
+                .iter()
+                .find(|wr| rect_contains(wr.rect, mouse.column, mouse.row))
+                .map_or_else(|| editor.active_window_id(), |wr| wr.window_id);
+            editor.scroll_window_vertical(target_win, delta).is_some()
         }
         MouseKind::Down(MouseButton::Left) => {
-            if let Some(target_char) = mouse_click_to_char_idx(
-                mouse.column,
-                mouse.row,
-                grid.width(),
-                grid.height(),
-                editor,
-                modal.mode(),
-            ) {
-                editor.set_cursor(target_char);
+            let term_cols = grid.width();
+            let term_rows = grid.height();
+
+            // Row 0 displays the tabline when >= 2 tabpages are open (and term_rows >= 3).
+            if editor.tab_count() >= 2 && term_rows >= 3 && mouse.row == 0 {
+                let tabs = editor.tab_snapshots();
+                if let Some(target_tab) =
+                    tabline_hit_test(&tabs, term_cols, mouse.column, mouse.row)
+                {
+                    if target_tab != editor.active_tab_id() {
+                        modal.exit_visual_on_focus_change();
+                        editor.switch_tab(target_tab);
+                        if viewports_need_sync(editor, term_cols, term_rows) {
+                            sync_viewport(editor, term_cols, term_rows);
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+                return false;
+            }
+
+            let (rects, _, _) = editor.compute_tab_layout(term_cols, term_rows);
+            let Some(wr) = rects
+                .iter()
+                .find(|wr| rect_contains(wr.rect, mouse.column, mouse.row))
+                .copied()
+            else {
+                return false;
+            };
+
+            let focus_changed = wr.window_id != editor.active_window_id();
+            if focus_changed {
+                modal.exit_visual_on_focus_change();
+                editor.focus_window(wr.window_id);
+                if viewports_need_sync(editor, term_cols, term_rows) {
+                    sync_viewport(editor, term_cols, term_rows);
+                }
+            }
+
+            let in_diff_mode = editor.window(wr.window_id).is_some_and(|w| w.diff_mode);
+            let diff_fillers = if in_diff_mode {
+                if viewports_need_sync(editor, term_cols, term_rows) {
+                    sync_viewport(editor, term_cols, term_rows);
+                }
+                editor.window_diff_filler_before(wr.window_id)
+            } else {
+                None
+            };
+
+            let target_char = editor.window(wr.window_id).and_then(|win| {
+                let buf = editor.buffer(win.buffer_id)?;
+                window_click_to_char_idx(
+                    mouse.column,
+                    mouse.row,
+                    wr.rect,
+                    win,
+                    buf,
+                    modal.mode(),
+                    diff_fillers.as_ref(),
+                )
+            });
+
+            if let Some(ch) = target_char {
+                editor.set_cursor(ch);
                 true
             } else {
-                false
+                focus_changed
             }
         }
         _ => false,
@@ -521,37 +611,82 @@ pub fn apply_initial_cursor(
     editor.set_cursor(CharIdx(char_idx));
 }
 
-/// Maps a 0-based terminal mouse `(col, row)` click to a buffer [`CharIdx`]
-/// through [`ruvi_core::display_map::DisplayMap::visual_to_buffer`], respecting gutter width,
-/// horizontal `left_col`, `breakindent`, tabs, wide graphemes, and Normal/Insert
-/// end-of-line clamping.
-#[must_use]
-pub fn mouse_click_to_char_idx(
+const fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
+    col >= rect.col
+        && col < rect.col.saturating_add(rect.width)
+        && row >= rect.row
+        && row < rect.row.saturating_add(rect.height)
+}
+
+fn window_click_to_char_idx(
     mouse_col: u16,
     mouse_row: u16,
-    term_cols: u16,
-    term_rows: u16,
-    editor: &EditorState,
+    win_rect: Rect,
+    win: &WindowState,
+    buf: &Buffer,
     mode: Mode,
+    diff_filler_before: Option<&BTreeMap<BufferRow, u16>>,
 ) -> Option<CharIdx> {
-    let line_count = editor.active_buffer().len_lines().max(1);
-    let win = editor.active_window();
-    let (_, text_rows) = viewport_text_size(term_cols, term_rows, line_count, &win.options);
-    if mouse_row >= text_rows {
+    if !rect_contains(win_rect, mouse_col, mouse_row) {
         return None;
     }
 
-    let gutter = gutter_width(line_count, &win.options).min(term_cols.saturating_sub(1));
-    let vrow_idx = win.top_visual_row.0 + usize::from(mouse_row);
-    win.display_map().visual_row(VisualRow(vrow_idx))?;
+    let rel_row = mouse_row - win_rect.row;
+    let rel_col = mouse_col - win_rect.col;
+    let text_rows = if win_rect.height >= 2 {
+        win_rect.height - 1
+    } else {
+        win_rect.height
+    };
+    if rel_row >= text_rows {
+        return None;
+    }
+
+    let line_count = buf.len_lines().max(1);
+    let gutter = gutter_width(line_count, &win.options).min(win_rect.width.saturating_sub(1));
+    let dm = win.display_map();
+
+    let vrow_idx = if let Some(fillers) = diff_filler_before.filter(|m| !m.is_empty()) {
+        let mut cur_vrow = win.top_visual_row.0;
+        let mut screen_offset: u16 = 0;
+        let mut filler_checked_row: Option<BufferRow> = None;
+        let mut pending_fillers: u16 = 0;
+        let mut resolved: Option<usize> = None;
+
+        while screen_offset < text_rows {
+            let Some(entry) = dm.visual_row(VisualRow(cur_vrow)) else {
+                break;
+            };
+            if !entry.is_continuation && filler_checked_row != Some(entry.buffer_row) {
+                filler_checked_row = Some(entry.buffer_row);
+                pending_fillers = fillers.get(&entry.buffer_row).copied().unwrap_or(0);
+            }
+            if pending_fillers > 0 {
+                pending_fillers -= 1;
+                if screen_offset == rel_row {
+                    return None;
+                }
+                screen_offset += 1;
+                continue;
+            }
+            if screen_offset == rel_row {
+                resolved = Some(cur_vrow);
+                break;
+            }
+            cur_vrow += 1;
+            screen_offset += 1;
+        }
+        resolved?
+    } else {
+        let idx = win.top_visual_row.0 + usize::from(rel_row);
+        dm.visual_row(VisualRow(idx))?;
+        idx
+    };
 
     let left_col = if win.options.wrap { 0 } else { win.left_col.0 };
-    let vcol = left_col + usize::from(mouse_col.saturating_sub(gutter));
-    let buf = editor.active_buffer();
+    let vcol = left_col + usize::from(rel_col.saturating_sub(gutter));
     let rope = buf.rope();
-    let bp = win
-        .display_map()
-        .visual_to_buffer(VisualRow(vrow_idx), DisplayCol(vcol), rope);
+    let bp = dm.visual_to_buffer(VisualRow(vrow_idx), DisplayCol(vcol), rope);
 
     if bp.row.0 >= buf.len_lines() {
         return None;
@@ -576,6 +711,44 @@ pub fn mouse_click_to_char_idx(
         content_chars.saturating_sub(1)
     };
     Some(CharIdx(line_start_char + rel_char.min(max_rel_char)))
+}
+
+/// Maps a 0-based terminal mouse `(col, row)` click to a buffer [`CharIdx`]
+/// through [`ruvi_core::display_map::DisplayMap::visual_to_buffer`], respecting split-pane
+/// rectangles, tabline row `0`, diff filler lines, gutter width, horizontal `left_col`,
+/// `breakindent`, tabs, wide graphemes, and Normal/Insert/Visual end-of-line clamping.
+#[must_use]
+pub fn mouse_click_to_char_idx(
+    mouse_col: u16,
+    mouse_row: u16,
+    term_cols: u16,
+    term_rows: u16,
+    editor: &EditorState,
+    mode: Mode,
+) -> Option<CharIdx> {
+    if editor.tab_count() >= 2 && term_rows >= 3 && mouse_row == 0 {
+        return None;
+    }
+    let (rects, _, _) = editor.compute_tab_layout(term_cols, term_rows);
+    let wr = rects
+        .iter()
+        .find(|wr| rect_contains(wr.rect, mouse_col, mouse_row))?;
+    let win = editor.window(wr.window_id)?;
+    let buf = editor.buffer(win.buffer_id)?;
+    let diff_fillers = if win.diff_mode {
+        editor.window_diff_filler_before(wr.window_id)
+    } else {
+        None
+    };
+    window_click_to_char_idx(
+        mouse_col,
+        mouse_row,
+        wr.rect,
+        win,
+        buf,
+        mode,
+        diff_fillers.as_ref(),
+    )
 }
 
 #[cfg(test)]
@@ -765,6 +938,266 @@ mod tests {
         assert_eq!(
             mouse_click_to_char_idx(14, 0, 40, 10, &tab_editor, Mode::Normal),
             Some(CharIdx(1))
+        );
+    }
+
+    #[derive(Default)]
+    struct MockFrontend {
+        cols: u16,
+        rows: u16,
+        renders: usize,
+    }
+
+    impl Frontend for MockFrontend {
+        fn size(&self) -> Result<(u16, u16), UiError> {
+            Ok((self.cols, self.rows))
+        }
+
+        fn poll_event(&mut self, _timeout: Duration) -> Result<Option<InputEvent>, UiError> {
+            Ok(None)
+        }
+
+        fn render(&mut self, _grid: &CellGrid) -> Result<(), UiError> {
+            self.renders += 1;
+            Ok(())
+        }
+
+        fn invalidate_all(&mut self) {}
+
+        fn suspend_prepare(&mut self) -> Result<(), UiError> {
+            Ok(())
+        }
+
+        fn resume_rearm(&mut self) -> Result<(), UiError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn sync_viewport_updates_all_visible_split_panes() {
+        let mut editor = EditorState::new();
+        editor.open_text("left pane line\n", None);
+        let left_id = editor.active_window_id();
+        let right_id = editor.split_active(ruvi_core::layout::SplitAxis::Vertical, true);
+        let bottom_id = editor.split_active(ruvi_core::layout::SplitAxis::Horizontal, true);
+
+        sync_viewport(&mut editor, 80, 24);
+        assert_eq!(
+            editor.last_layout_area(),
+            Rect {
+                row: 0,
+                col: 0,
+                width: 80,
+                height: 23,
+            }
+        );
+
+        let left_vp = editor.window(left_id).unwrap().viewport();
+        let right_vp = editor.window(right_id).unwrap().viewport();
+        let bottom_vp = editor.window(bottom_id).unwrap().viewport();
+        assert!(left_vp.0 < 40 && right_vp.0 < 40);
+        assert_eq!(left_vp.1, 22);
+        assert_eq!(right_vp.1, 10);
+        assert_eq!(bottom_vp.1, 10);
+    }
+
+    #[test]
+    fn render_frame_projects_visual_selection_highlight_and_clears_on_exit() {
+        let mut editor = EditorState::new();
+        editor.open_text("hello world\n", None);
+        let mut modal = ModalEngine::new();
+        let ctx = build_scope_context(&editor);
+        let theme = builtin_catppuccin_mocha(true);
+        let mut grid = CellGrid::new(40, 10);
+        let mut frontend = MockFrontend {
+            cols: 40,
+            rows: 10,
+            renders: 0,
+        };
+
+        // Enter Visual Char mode and select "hel".
+        for kp in [KeyPress::char('v'), KeyPress::char('l'), KeyPress::char('l')] {
+            for act in modal.handle_key(kp, &ctx) {
+                modal.execute_action(act, &mut editor).unwrap();
+            }
+        }
+        render_frame(&mut editor, &modal, &theme, &mut grid, &mut frontend).unwrap();
+        assert_eq!(frontend.renders, 1);
+        assert!(editor.visual_selection().is_some());
+        // Gutter is 6 columns (`2 sign + 4 number`), so row 0 cols 6..9 hold "hel".
+        assert_eq!(grid.get(0, 6).unwrap().bg, theme.visual_bg);
+        assert_eq!(grid.get(0, 8).unwrap().bg, theme.visual_bg);
+        assert_ne!(grid.get(0, 9).unwrap().bg, theme.visual_bg);
+
+        // Exit Visual mode -> snapshot visual_selection clears on next render.
+        for act in modal.handle_key(KeyPress::new(ModalKeyCode::Esc, ModalKeyModifiers::NONE), &ctx) {
+            modal.execute_action(act, &mut editor).unwrap();
+        }
+        render_frame(&mut editor, &modal, &theme, &mut grid, &mut frontend).unwrap();
+        assert!(editor.visual_selection().is_none());
+        assert_ne!(grid.get(0, 6).unwrap().bg, theme.visual_bg);
+    }
+
+    #[test]
+    fn mouse_click_switches_splits_exits_visual_and_maps_coordinates() {
+        let mut editor = EditorState::new();
+        editor.open_text("left_alpha\nleft_beta\n", None);
+        let left_win = editor.active_window_id();
+        let right_win = editor.split_active(ruvi_core::layout::SplitAxis::Vertical, true);
+        editor.open_text("right_one\nright_two\n", None);
+
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+
+        // Start Visual mode in right split (`right_win`).
+        let ctx = build_scope_context(&editor);
+        for act in modal.handle_key(KeyPress::char('v'), &ctx) {
+            modal.execute_action(act, &mut editor).unwrap();
+        }
+        assert!(modal.mode().is_visual());
+
+        // Left pane is col 0..19 (gutter 6 -> text starts at col 6).
+        // Click row 1, col 8 in left pane -> focuses left_win, exits Visual mode, lands on "left_beta"[2] = 'f'.
+        let changed = handle_mouse_event(
+            MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                column: 8,
+                row: 1,
+                modifiers: UiKeyModifiers::NONE,
+            },
+            &mut editor,
+            &mut modal,
+            &grid,
+        );
+        assert!(changed);
+        assert_eq!(editor.active_window_id(), left_win);
+        assert_eq!(modal.mode(), Mode::Normal);
+        // "left_alpha\n" = 11 chars + 2 = CharIdx(13)
+        assert_eq!(editor.cursor(), CharIdx(13));
+        assert_ne!(left_win, right_win);
+    }
+
+    #[test]
+    fn mouse_click_switches_tabs_and_exits_visual_mode() {
+        let mut editor = EditorState::new();
+        editor.open_text("tab1_text\n", None);
+        let tab1 = editor.active_tab_id();
+        let tab2 = editor.new_tab();
+        editor.open_text("tab2_text\n", None);
+        assert_eq!(editor.active_tab_id(), tab2);
+
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+
+        let ctx = build_scope_context(&editor);
+        for act in modal.handle_key(KeyPress::char('v'), &ctx) {
+            modal.execute_action(act, &mut editor).unwrap();
+        }
+        assert!(modal.mode().is_visual());
+
+        // Click on Tab 1 label at row 0, col 1.
+        let switched = handle_mouse_event(
+            MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                column: 1,
+                row: 0,
+                modifiers: UiKeyModifiers::NONE,
+            },
+            &mut editor,
+            &mut modal,
+            &grid,
+        );
+        assert!(switched);
+        assert_eq!(editor.active_tab_id(), tab1);
+        assert_eq!(modal.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn mouse_click_respects_diff_filler_rows() {
+        let mut editor = EditorState::new();
+        editor.open_text("same\nbottom\n", None);
+        let left_win = editor.active_window_id();
+        let right_win = editor.split_active(ruvi_core::layout::SplitAxis::Vertical, true);
+        editor.open_text("same\ninserted1\ninserted2\nbottom\n", None);
+        editor.enable_diff_pair(left_win, right_win);
+
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+
+        // Left pane renders:
+        // row 0: "same" (buffer row 0)
+        // row 1: filler "---"
+        // row 2: filler "---"
+        // row 3: "bottom" (buffer row 1)
+        // Clicking filler row 1 focuses left_win without moving cursor to "bottom".
+        editor.focus_window(left_win);
+        editor.set_cursor(CharIdx(0));
+        let filler_click = handle_mouse_event(
+            MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                column: 7,
+                row: 1,
+                modifiers: UiKeyModifiers::NONE,
+            },
+            &mut editor,
+            &mut modal,
+            &grid,
+        );
+        assert!(!filler_click);
+        assert_eq!(editor.cursor(), CharIdx(0));
+
+        // Clicking row 3 col 7 lands on "bottom"[1] = 'o' (char idx 5 + 1 = 6).
+        let bottom_click = handle_mouse_event(
+            MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                column: 7,
+                row: 3,
+                modifiers: UiKeyModifiers::NONE,
+            },
+            &mut editor,
+            &mut modal,
+            &grid,
+        );
+        assert!(bottom_click);
+        assert_eq!(editor.cursor(), CharIdx(6));
+    }
+
+    #[test]
+    fn mouse_wheel_scrolls_hovered_window_and_syncs_scrollbind() {
+        let mut editor = EditorState::new();
+        let lines: String = (0..30).map(|i| format!("line {i}\n")).collect();
+        editor.open_text(&lines, None);
+        let left_win = editor.active_window_id();
+        let right_win = editor.split_active(ruvi_core::layout::SplitAxis::Vertical, true);
+        editor.open_text(&lines, None);
+        editor.set_window_scrollbind(left_win, true);
+        editor.set_window_scrollbind(right_win, true);
+
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+
+        // Active window is right_win, but mouse wheel is over left_win (col=2, row=2).
+        let scrolled = handle_mouse_event(
+            MouseEvent {
+                kind: MouseKind::ScrollDown,
+                column: 2,
+                row: 2,
+                modifiers: UiKeyModifiers::NONE,
+            },
+            &mut editor,
+            &mut modal,
+            &grid,
+        );
+        assert!(scrolled);
+        assert_eq!(editor.active_window_id(), right_win);
+        assert_eq!(editor.window(left_win).unwrap().top_visual_row, VisualRow(3));
+        assert_eq!(
+            editor.window(right_win).unwrap().top_visual_row,
+            VisualRow(3)
         );
     }
 }

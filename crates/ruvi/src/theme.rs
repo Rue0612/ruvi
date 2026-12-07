@@ -108,18 +108,43 @@ pub struct ThemeFile {
     pub undercurl_info: Option<String>,
     /// Hint undercurl color.
     pub undercurl_hint: Option<String>,
+    /// Active Visual selection highlight background color.
+    pub visual_bg: Option<String>,
+    /// Split pane divider (`│` / `─`) foreground color.
+    pub divider_fg: Option<String>,
+    /// Inactive tabline text foreground color.
+    pub tabline_fg: Option<String>,
+    /// Inactive tabline background color.
+    pub tabline_bg: Option<String>,
+    /// Active tabline tab foreground color.
+    pub tabline_active_fg: Option<String>,
+    /// Active tabline tab background color.
+    pub tabline_active_bg: Option<String>,
+    /// Inactive split pane statusline foreground color.
+    pub statusline_inactive_fg: Option<String>,
+    /// Inactive split pane statusline background color.
+    pub statusline_inactive_bg: Option<String>,
+    /// Added diff line background color.
+    pub diff_add_bg: Option<String>,
+    /// Deleted/filler diff line background color.
+    pub diff_delete_bg: Option<String>,
+    /// Modified diff line background color.
+    pub diff_change_bg: Option<String>,
+    /// Inline changed byte span background color inside modified diff lines.
+    pub diff_text_bg: Option<String>,
 }
 
 /// Returns the built-in `catppuccin-mocha` [`UiTheme`].
 ///
-/// When `transparent_background` is `true`, `bg` and `cmdline_bg` are [`Color::Reset`];
-/// when `false`, both use Mocha Base (`#1E1E2E`).
+/// When `transparent_background` is `true`, `bg`, `cmdline_bg`, and `tabline_bg` are
+/// [`Color::Reset`]; when `false`, all three use Mocha Base (`#1E1E2E`).
 #[must_use]
 pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
     let mut theme = UiTheme::catppuccin_mocha_transparent();
     if !transparent_background {
         theme.bg = CATPPUCCIN_MOCHA_BASE;
         theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
+        theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
     }
     theme
 }
@@ -209,12 +234,16 @@ fn load_theme_recursive(
         if t {
             theme.bg = Color::Reset;
             theme.cmdline_bg = Color::Reset;
+            theme.tabline_bg = Color::Reset;
         } else {
             if theme.bg == Color::Reset {
                 theme.bg = CATPPUCCIN_MOCHA_BASE;
             }
             if theme.cmdline_bg == Color::Reset {
                 theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
+            }
+            if theme.tabline_bg == Color::Reset {
+                theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
             }
         }
     }
@@ -318,6 +347,62 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.undercurl_hint,
         file.undercurl_hint.as_deref(),
         "undercurl_hint",
+    )?;
+    apply_color(&mut theme.visual_bg, file.visual_bg.as_deref(), "visual_bg")?;
+    apply_color(
+        &mut theme.divider_fg,
+        file.divider_fg.as_deref(),
+        "divider_fg",
+    )?;
+    apply_color(
+        &mut theme.tabline_fg,
+        file.tabline_fg.as_deref(),
+        "tabline_fg",
+    )?;
+    apply_color(
+        &mut theme.tabline_bg,
+        file.tabline_bg.as_deref(),
+        "tabline_bg",
+    )?;
+    apply_color(
+        &mut theme.tabline_active_fg,
+        file.tabline_active_fg.as_deref(),
+        "tabline_active_fg",
+    )?;
+    apply_color(
+        &mut theme.tabline_active_bg,
+        file.tabline_active_bg.as_deref(),
+        "tabline_active_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_inactive_fg,
+        file.statusline_inactive_fg.as_deref(),
+        "statusline_inactive_fg",
+    )?;
+    apply_color(
+        &mut theme.statusline_inactive_bg,
+        file.statusline_inactive_bg.as_deref(),
+        "statusline_inactive_bg",
+    )?;
+    apply_color(
+        &mut theme.diff_add_bg,
+        file.diff_add_bg.as_deref(),
+        "diff_add_bg",
+    )?;
+    apply_color(
+        &mut theme.diff_delete_bg,
+        file.diff_delete_bg.as_deref(),
+        "diff_delete_bg",
+    )?;
+    apply_color(
+        &mut theme.diff_change_bg,
+        file.diff_change_bg.as_deref(),
+        "diff_change_bg",
+    )?;
+    apply_color(
+        &mut theme.diff_text_bg,
+        file.diff_text_bg.as_deref(),
+        "diff_text_bg",
     )?;
     Ok(())
 }
@@ -441,6 +526,75 @@ cursorline_bg = "#2E3440"
         assert!(matches!(
             load_theme("bad", dir.path(), true),
             Err(ThemeError::InvalidColor { field: "fg", .. })
+        ));
+    }
+
+    #[test]
+    fn loads_wave2a_extended_fields_and_preserves_m1_compatibility() {
+        let dir = tempdir().unwrap();
+        // M1-only theme file must still load cleanly with default Wave 2A palette fields.
+        fs::write(
+            dir.path().join("m1_only.toml"),
+            r##"
+inherits = "catppuccin-mocha"
+fg = "#E0E0E0"
+"##,
+        )
+        .unwrap();
+        let m1 = load_theme("m1_only", dir.path(), true).unwrap();
+        let defaults = builtin_catppuccin_mocha(true);
+        assert_eq!(m1.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
+        assert_eq!(m1.visual_bg, defaults.visual_bg);
+        assert_eq!(m1.divider_fg, defaults.divider_fg);
+        assert_eq!(m1.tabline_bg, Color::Reset);
+        assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
+
+        // Extended Wave 2A fields override and inherit properly.
+        fs::write(
+            dir.path().join("wave2a.toml"),
+            r##"
+inherits = "m1_only"
+visual_bg = "#112233"
+divider_fg = "#223344"
+tabline_fg = "#334455"
+tabline_bg = "#445566"
+tabline_active_fg = "#556677"
+tabline_active_bg = "#667788"
+statusline_inactive_fg = "#778899"
+statusline_inactive_bg = "#8899AA"
+diff_add_bg = "#102010"
+diff_delete_bg = "#201010"
+diff_change_bg = "#101020"
+diff_text_bg = "#303050"
+"##,
+        )
+        .unwrap();
+        let ext = load_theme("wave2a", dir.path(), true).unwrap();
+        assert_eq!(ext.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
+        assert_eq!(ext.visual_bg, Color::Rgb(0x11, 0x22, 0x33));
+        assert_eq!(ext.divider_fg, Color::Rgb(0x22, 0x33, 0x44));
+        assert_eq!(ext.tabline_fg, Color::Rgb(0x33, 0x44, 0x55));
+        assert_eq!(ext.tabline_bg, Color::Rgb(0x44, 0x55, 0x66));
+        assert_eq!(ext.tabline_active_fg, Color::Rgb(0x55, 0x66, 0x77));
+        assert_eq!(ext.tabline_active_bg, Color::Rgb(0x66, 0x77, 0x88));
+        assert_eq!(ext.statusline_inactive_fg, Color::Rgb(0x77, 0x88, 0x99));
+        assert_eq!(ext.statusline_inactive_bg, Color::Rgb(0x88, 0x99, 0xAA));
+        assert_eq!(ext.diff_add_bg, Color::Rgb(0x10, 0x20, 0x10));
+        assert_eq!(ext.diff_delete_bg, Color::Rgb(0x20, 0x10, 0x10));
+        assert_eq!(ext.diff_change_bg, Color::Rgb(0x10, 0x10, 0x20));
+        assert_eq!(ext.diff_text_bg, Color::Rgb(0x30, 0x30, 0x50));
+
+        fs::write(
+            dir.path().join("bad_diff.toml"),
+            "diff_add_bg = \"not-hex\"\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            load_theme("bad_diff", dir.path(), true),
+            Err(ThemeError::InvalidColor {
+                field: "diff_add_bg",
+                ..
+            })
         ));
     }
 }

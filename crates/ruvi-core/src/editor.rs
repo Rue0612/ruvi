@@ -1,6 +1,7 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,9 +9,18 @@ use compact_str::CompactString;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, UndoOutcome};
-use crate::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
+use crate::coords::{BufferPoint, BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
+use crate::diff::{
+    AlignedDiffRow, DiffHunk, DiffRowKind, align_diff_rows, compute_hunks, diff_inline_bytes,
+    diff_line_count, next_hunk_for_side, prev_hunk_for_side,
+};
 use crate::display_map::DisplayMap;
 use crate::io::{self, IoError};
+use crate::layout::{
+    Divider, JumpEntry, JumpList, LayoutError, NavDirection, Rect, SplitAxis, TabPage, WindowRect,
+};
+use crate::quickfix::{QuickfixEntry, QuickfixList};
+use crate::registers::{RegisterEntry, RegisterName, RegisterReadContext, RegisterStore};
 use crate::tx::{BufferVersion, InputEdit, Transaction, TxError};
 
 /// Unique identifier for an open [`Buffer`].
@@ -169,6 +179,106 @@ pub struct FloatSnapshot {
     pub height: u16,
 }
 
+/// Visual selection shape rendered for the active window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VisualSelectionKind {
+    /// Character-wise visual selection (`v`).
+    Char,
+    /// Line-wise visual selection (`V`).
+    Line,
+    /// Rectangular block-wise visual selection (`<C-v>`).
+    Block,
+}
+
+/// Active visual selection state projected into [`RenderSnapshot`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VisualSelectionSnapshot {
+    /// Visual mode kind (`Char`, `Line`, or `Block`).
+    pub kind: VisualSelectionKind,
+    /// Visual anchor position in buffer character coordinates.
+    pub anchor: CharIdx,
+    /// Visual cursor position in buffer character coordinates.
+    pub cursor: CharIdx,
+    /// Whether `$` was pressed in Block mode to extend to end-of-line per row.
+    pub block_want_eol: bool,
+}
+
+/// Summary of an open tabpage for tabline rendering and hit-testing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabSnapshot {
+    /// Tabpage identifier.
+    pub id: TabId,
+    /// Display label for the tab.
+    pub label: String,
+    /// `true` if this is the active tabpage.
+    pub active: bool,
+    /// `true` if any window in this tabpage displays a modified buffer.
+    pub dirty: bool,
+}
+
+/// Distinguishes global quickfix windows from per-window location list windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum QfWindowKind {
+    /// Global quickfix list (`:copen`).
+    Quickfix,
+    /// Location list belonging to a specific origin [`WindowId`] (`:lopen`).
+    Location(WindowId),
+}
+
+/// Global mark (`'A'..='Z'` or `'0'..='9'`) storing buffer ID, optional path, and position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalMark {
+    /// Target buffer ID if currently loaded.
+    pub buffer_id: Option<BufferId>,
+    /// File path for reopening closed buffers.
+    pub path: Option<PathBuf>,
+    /// 0-based buffer row.
+    pub row: BufferRow,
+    /// 0-based UTF-8 byte column within `row`.
+    pub byte_col: usize,
+}
+
+/// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.
+#[derive(Clone, Debug)]
+pub struct WindowRenderSnapshot {
+    /// Window identifier.
+    pub window_id: WindowId,
+    /// Displayed buffer identifier.
+    pub buffer_id: BufferId,
+    /// Outer terminal-cell rectangle allocated to this window (including statusline row).
+    pub rect: Rect,
+    /// `O(1)` shared snapshot of the buffer's [`ropey::Rope`].
+    pub rope: ropey::Rope,
+    /// Buffer version at snapshot time.
+    pub version: BufferVersion,
+    /// Soft-wrapped display map matching this window's viewport and options.
+    pub display_map: Arc<DisplayMap>,
+    /// Topmost visible visual row.
+    pub top_visual_row: VisualRow,
+    /// Leftmost visible display column.
+    pub left_col: DisplayCol,
+    /// Cursor position as `(buffer_row, buffer_char_idx, visual_point)`.
+    pub cursor: (BufferRow, CharIdx, VisualPoint),
+    /// Window-local display options.
+    pub options: WindowOptions,
+    /// Whether the displayed buffer has unsaved changes.
+    pub dirty: bool,
+    /// Whether the displayed buffer is read-only.
+    pub readonly: bool,
+    /// Display path/name of the buffer, if bound to a file.
+    pub file_name: Option<String>,
+    /// Whether this window is the currently focused window.
+    pub active: bool,
+    /// Per-row diff classification when paired in diff mode.
+    pub diff_highlights: BTreeMap<BufferRow, DiffRowKind>,
+    /// Per-row inline changed byte ranges `(start, end)` when paired in diff mode.
+    pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Number of virtual filler rows inserted immediately before each buffer row.
+    pub diff_filler_before: BTreeMap<BufferRow, u16>,
+    /// Number of virtual filler rows appended after the last buffer row.
+    pub diff_filler_eof: u16,
+}
+
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
 #[derive(Clone, Debug)]
 pub struct RenderSnapshot {
@@ -204,6 +314,14 @@ pub struct RenderSnapshot {
     pub floats: Vec<FloatSnapshot>,
     /// Current modal mode label (e.g., `"NORMAL"`, `"INSERT"`, `"COMMAND"`).
     pub mode: String,
+    /// Open tabpages in display order.
+    pub tabs: Vec<TabSnapshot>,
+    /// Visible windows in the active tabpage.
+    pub windows: Vec<WindowRenderSnapshot>,
+    /// Split dividers in the active tabpage.
+    pub dividers: Vec<Divider>,
+    /// Active visual selection in the focused window, if any.
+    pub visual_selection: Option<VisualSelectionSnapshot>,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -213,6 +331,8 @@ pub struct WindowState {
     pub id: WindowId,
     /// Currently displayed buffer ID.
     pub buffer_id: BufferId,
+    /// Previously displayed buffer ID in this window (`"#`).
+    pub alternate_buffer: Option<BufferId>,
     /// Cursor offset in characters within the buffer.
     pub cursor: CharIdx,
     /// Topmost visible visual row.
@@ -221,6 +341,18 @@ pub struct WindowState {
     pub left_col: DisplayCol,
     /// Window-local display options.
     pub options: WindowOptions,
+    /// Per-window jump history (`<C-o>` / `<C-i>`).
+    pub jumplist: JumpList,
+    /// Per-window location list (`:lopen` / `:lnext`).
+    pub loclist: QuickfixList,
+    /// Synchronize vertical scrolling with sibling `scrollbind` windows.
+    pub scrollbind: bool,
+    /// Enable side-by-side structural diff highlights in this window.
+    pub diff_mode: bool,
+    /// Quickfix or location-list window classification, if this is a `"qf"` window.
+    pub qf_kind: Option<QfWindowKind>,
+    /// Origin window ID to jump back into from a `"qf"` window.
+    pub qf_origin_window: Option<WindowId>,
     /// Text viewport dimensions `(cols, rows)`.
     viewport: (u16, u16),
     display_map: Arc<DisplayMap>,
@@ -239,10 +371,17 @@ impl WindowState {
         Self {
             id,
             buffer_id,
+            alternate_buffer: None,
             cursor: CharIdx(0),
             top_visual_row: VisualRow(0),
             left_col: DisplayCol(0),
             options,
+            jumplist: JumpList::new(),
+            loclist: QuickfixList::new(),
+            scrollbind: false,
+            diff_mode: false,
+            qf_kind: None,
+            qf_origin_window: None,
             viewport,
             display_map: Arc::new(DisplayMap::new()),
             cached_buffer_id: BufferId(0),
@@ -264,16 +403,48 @@ impl WindowState {
     }
 }
 
-/// Central headless editor state owning buffers, windows, tabs, and clipboard.
+#[derive(Clone, Debug)]
+struct DiffPairCache {
+    left_win: WindowId,
+    left_buf: BufferId,
+    left_ver: BufferVersion,
+    right_win: WindowId,
+    right_buf: BufferId,
+    right_ver: BufferVersion,
+    hunks: Vec<DiffHunk>,
+    aligned_rows: Vec<AlignedDiffRow>,
+    left_highlights: BTreeMap<BufferRow, DiffRowKind>,
+    right_highlights: BTreeMap<BufferRow, DiffRowKind>,
+    left_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    right_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    left_filler_before: BTreeMap<BufferRow, u16>,
+    right_filler_before: BTreeMap<BufferRow, u16>,
+    left_filler_eof: u16,
+    right_filler_eof: u16,
+}
+
+/// Central headless editor state owning buffers, windows, tabs, registers, and clipboard.
 pub struct EditorState {
     buffers: BTreeMap<BufferId, Buffer>,
     windows: BTreeMap<WindowId, WindowState>,
     tabs: BTreeMap<TabId, Vec<WindowId>>,
+    tab_pages: BTreeMap<TabId, TabPage>,
+    tab_order: Vec<TabId>,
     active_window: WindowId,
     active_tab: TabId,
     next_buffer_id: u64,
+    next_window_id: u64,
+    next_tab_id: u64,
+    splitright: bool,
+    splitbelow: bool,
     clipboard: Box<dyn Clipboard>,
+    registers: RegisterStore,
+    global_marks: BTreeMap<char, GlobalMark>,
+    quickfix: QuickfixList,
     floats: Vec<FloatSnapshot>,
+    visual_selection: Option<VisualSelectionSnapshot>,
+    last_layout_area: Rect,
+    diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
 }
 
@@ -310,16 +481,35 @@ impl EditorState {
         let tab_id = TabId(1);
         let mut tabs = BTreeMap::new();
         tabs.insert(tab_id, vec![win_id]);
+        let mut tab_pages = BTreeMap::new();
+        tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
 
         Self {
             buffers,
             windows,
             tabs,
+            tab_pages,
+            tab_order: vec![tab_id],
             active_window: win_id,
             active_tab: tab_id,
             next_buffer_id: 2,
+            next_window_id: 2,
+            next_tab_id: 2,
+            splitright: true,
+            splitbelow: true,
             clipboard,
+            registers: RegisterStore::new(),
+            global_marks: BTreeMap::new(),
+            quickfix: QuickfixList::new(),
             floats: Vec::new(),
+            visual_selection: None,
+            last_layout_area: Rect {
+                row: 0,
+                col: 0,
+                width: 80,
+                height: 24,
+            },
+            diff_cache: None,
             default_options: options,
         }
     }
@@ -369,6 +559,12 @@ impl EditorState {
         &self.windows[&self.active_window]
     }
 
+    /// Returns a shared reference to a [`WindowState`] by ID.
+    #[must_use]
+    pub fn window(&self, id: WindowId) -> Option<&WindowState> {
+        self.windows.get(&id)
+    }
+
     /// Returns all open buffer IDs.
     pub fn buffer_ids(&self) -> impl Iterator<Item = BufferId> + '_ {
         self.buffers.keys().copied()
@@ -378,6 +574,221 @@ impl EditorState {
     #[must_use]
     pub const fn tabs(&self) -> &BTreeMap<TabId, Vec<WindowId>> {
         &self.tabs
+    }
+
+    /// Returns whether vertical splits place the new window to the right (`splitright`).
+    #[must_use]
+    pub const fn splitright(&self) -> bool {
+        self.splitright
+    }
+
+    /// Returns whether horizontal splits place the new window below (`splitbelow`).
+    #[must_use]
+    pub const fn splitbelow(&self) -> bool {
+        self.splitbelow
+    }
+
+    /// Configures `splitright` and `splitbelow` defaults.
+    pub const fn set_split_options(&mut self, splitright: bool, splitbelow: bool) {
+        self.splitright = splitright;
+        self.splitbelow = splitbelow;
+    }
+
+    /// Returns a shared reference to the editor's [`RegisterStore`].
+    #[must_use]
+    pub const fn registers(&self) -> &RegisterStore {
+        &self.registers
+    }
+
+    /// Returns a mutable reference to the editor's [`RegisterStore`].
+    pub const fn registers_mut(&mut self) -> &mut RegisterStore {
+        &mut self.registers
+    }
+
+    /// Returns simultaneous mutable references to [`RegisterStore`] and [`Clipboard`].
+    pub fn registers_and_clipboard(&mut self) -> (&mut RegisterStore, &mut dyn Clipboard) {
+        (&mut self.registers, &mut *self.clipboard)
+    }
+
+    /// Enables or disables `unnamedplus` synchronization with the system clipboard.
+    pub const fn set_unnamedplus(&mut self, enabled: bool) {
+        self.registers.set_unnamedplus(enabled);
+    }
+
+    /// Builds a [`RegisterReadContext`] populated with current/alternate file names
+    /// and caller-supplied modal register metadata.
+    #[must_use]
+    pub fn register_read_context<'a>(
+        &'a self,
+        last_search: Option<&'a str>,
+        last_ex: Option<&'a str>,
+        last_inserted: Option<&'a str>,
+    ) -> RegisterReadContext<'a> {
+        let current_file = self.active_buffer().path().and_then(|p| p.to_str());
+        let alternate_file = self
+            .active_window()
+            .alternate_buffer
+            .and_then(|id| self.buffers.get(&id))
+            .and_then(|b| b.path())
+            .and_then(|p| p.to_str());
+        RegisterReadContext {
+            current_file,
+            alternate_file,
+            last_search,
+            last_ex,
+            last_inserted,
+        }
+    }
+
+    /// Writes a yank entry to [`RegisterStore`], syncing clipboard if configured.
+    pub fn yank_to_register(&mut self, explicit: Option<RegisterName>, entry: RegisterEntry) {
+        self.registers
+            .write_yank(explicit, entry, &mut *self.clipboard);
+    }
+
+    /// Writes a delete/change entry to [`RegisterStore`], syncing clipboard if configured.
+    pub fn delete_to_register(
+        &mut self,
+        explicit: Option<RegisterName>,
+        entry: RegisterEntry,
+        is_linewise_or_multiline: bool,
+    ) {
+        self.registers.write_delete(
+            explicit,
+            entry,
+            is_linewise_or_multiline,
+            &mut *self.clipboard,
+        );
+    }
+
+    /// Reads a register entry, consulting the system clipboard when appropriate.
+    pub fn read_register(
+        &mut self,
+        name: RegisterName,
+        ctx: &RegisterReadContext<'_>,
+    ) -> Option<RegisterEntry> {
+        self.registers.read(name, &mut *self.clipboard, ctx)
+    }
+
+    /// Reads a register entry using automatically populated current/alternate file names
+    /// from the editor alongside caller-supplied modal register metadata.
+    pub fn read_register_with(
+        &mut self,
+        name: RegisterName,
+        last_search: Option<&str>,
+        last_ex: Option<&str>,
+        last_inserted: Option<&str>,
+    ) -> Option<RegisterEntry> {
+        let current_file = self
+            .buffers
+            .get(&self.windows[&self.active_window].buffer_id)
+            .and_then(|b| b.path())
+            .and_then(|p| p.to_str());
+        let alternate_file = self
+            .windows
+            .get(&self.active_window)
+            .and_then(|w| w.alternate_buffer)
+            .and_then(|id| self.buffers.get(&id))
+            .and_then(|b| b.path())
+            .and_then(|p| p.to_str());
+        let ctx = RegisterReadContext {
+            current_file,
+            alternate_file,
+            last_search,
+            last_ex,
+            last_inserted,
+        };
+        self.registers.read(name, &mut *self.clipboard, &ctx)
+    }
+
+    /// Sets a local (`'a'..='z'`, special) or global (`'A'..='Z'`, `'0'..='9'`) mark at the
+    /// active cursor position.
+    pub fn set_mark(&mut self, name: char) -> bool {
+        let (row, byte_col) = self.cursor_row_byte_col();
+        let bid = self.active_buffer_id();
+        if name.is_ascii_uppercase() || name.is_ascii_digit() {
+            let path = self.buffers[&bid].path().cloned();
+            self.global_marks.insert(
+                name,
+                GlobalMark {
+                    buffer_id: Some(bid),
+                    path,
+                    row,
+                    byte_col,
+                },
+            );
+            true
+        } else {
+            self.buffers
+                .get_mut(&bid)
+                .is_some_and(|buf| buf.set_mark(name, BufferPoint::new(row, byte_col)))
+        }
+    }
+
+    /// Returns a global mark by name (`'A'..='Z'` or `'0'..='9'`), if set.
+    #[must_use]
+    pub fn global_mark(&self, name: char) -> Option<&GlobalMark> {
+        self.global_marks.get(&name)
+    }
+
+    /// Jumps to a local, special, or global mark, switching or reopening files as needed.
+    pub fn jump_to_mark(&mut self, name: char) -> Result<Option<BufferPoint>, IoError> {
+        if name.is_ascii_uppercase() || name.is_ascii_digit() {
+            let Some(gm) = self.global_marks.get(&name).cloned() else {
+                return Ok(None);
+            };
+            self.record_jump();
+            if let Some(bid) = gm.buffer_id
+                && self.buffers.contains_key(&bid)
+            {
+                if bid != self.active_buffer_id() {
+                    self.focus_buffer_in_active_window(bid);
+                }
+            } else if let Some(ref path) = gm.path {
+                let opened_id = self.open_file(path)?;
+                if let Some(stored) = self.global_marks.get_mut(&name) {
+                    stored.buffer_id = Some(opened_id);
+                }
+            } else {
+                return Ok(None);
+            }
+            let target_pt = BufferPoint::new(gm.row, gm.byte_col);
+            let char_pos = self.active_buffer().point_to_char(target_pt);
+            self.set_cursor(char_pos);
+            let (actual_row, actual_col) = self.cursor_row_byte_col();
+            return Ok(Some(BufferPoint::new(actual_row, actual_col)));
+        }
+
+        let bid = self.active_buffer_id();
+        let Some(target_pt) = self.buffers[&bid].mark(name) else {
+            return Ok(None);
+        };
+        self.record_jump();
+        let char_pos = self.buffers[&bid].point_to_char(target_pt);
+        self.set_cursor(char_pos);
+        Ok(Some(target_pt))
+    }
+
+    /// Sets the active visual selection projected into [`RenderSnapshot`].
+    pub fn set_visual_selection(&mut self, sel: Option<VisualSelectionSnapshot>) {
+        self.visual_selection = sel;
+    }
+
+    /// Returns the active visual selection snapshot, if any.
+    #[must_use]
+    pub const fn visual_selection(&self) -> Option<&VisualSelectionSnapshot> {
+        self.visual_selection.as_ref()
+    }
+
+    /// Returns the most recently computed or set layout content [`Rect`].
+    #[must_use]
+    pub const fn last_layout_area(&self) -> Rect {
+        self.last_layout_area
+    }
+
+    /// Sets the layout content [`Rect`] used for window navigation and snapshots.
+    pub const fn set_last_layout_area(&mut self, area: Rect) {
+        self.last_layout_area = area;
     }
 
     /// Returns `true` if any open buffer has unsaved changes.
@@ -486,6 +897,7 @@ impl EditorState {
             buf.commit(tx)?
         };
 
+        let old_top = self.windows[&self.active_window].top_visual_row;
         let active_wid = self.active_window;
         let max_char = self.buffers[&buffer_id].len_chars();
         if let Some(win) = self.windows.get_mut(&active_wid)
@@ -496,11 +908,16 @@ impl EditorState {
         }
 
         self.sync_windows_for_buffer(buffer_id);
+        if self.windows[&self.active_window].buffer_id == buffer_id {
+            self.sync_scrollbind_from_active(old_top);
+        }
+        self.refresh_diff_cache();
         Ok(edits)
     }
 
     /// Undoes the latest entry on the active buffer and updates cursor/display map.
     pub fn undo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
+        let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
         let outcome = {
             let buf = self
@@ -517,12 +934,15 @@ impl EditorState {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
             self.sync_windows_for_buffer(bid);
+            self.sync_scrollbind_from_active(old_top);
+            self.refresh_diff_cache();
         }
         Ok(outcome)
     }
 
     /// Redoes the latest undone entry on the active buffer and updates cursor/display map.
     pub fn redo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
+        let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
         let outcome = {
             let buf = self
@@ -539,6 +959,8 @@ impl EditorState {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
             self.sync_windows_for_buffer(bid);
+            self.sync_scrollbind_from_active(old_top);
+            self.refresh_diff_cache();
         }
         Ok(outcome)
     }
@@ -564,10 +986,12 @@ impl EditorState {
         let max_char = self.buffers[&bid].len_chars();
         let clamped = CharIdx(pos.0.min(max_char));
         let win = self.windows.get_mut(&self.active_window).unwrap();
+        let old_top = win.top_visual_row;
         win.cursor = clamped;
         let buf = &self.buffers[&bid];
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
+        self.sync_scrollbind_from_active(old_top);
     }
 
     /// Returns the active cursor as `(BufferRow, byte_col_within_line)`.
@@ -583,21 +1007,25 @@ impl EditorState {
     pub fn set_viewport(&mut self, cols: u16, rows: u16) {
         let bid = self.active_buffer_id();
         let win = self.windows.get_mut(&self.active_window).unwrap();
+        let old_top = win.top_visual_row;
         win.viewport = (cols, rows);
         let buf = &self.buffers[&bid];
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
+        self.sync_scrollbind_from_active(old_top);
     }
 
     /// Toggles soft-wrap on the active window and returns the new `wrap` value.
     pub fn toggle_wrap(&mut self) -> bool {
         let bid = self.active_buffer_id();
         let win = self.windows.get_mut(&self.active_window).unwrap();
+        let old_top = win.top_visual_row;
         win.options.wrap = !win.options.wrap;
         let new_val = win.options.wrap;
         let buf = &self.buffers[&bid];
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
+        self.sync_scrollbind_from_active(old_top);
         new_val
     }
 
@@ -605,10 +1033,12 @@ impl EditorState {
     pub fn set_window_options(&mut self, options: WindowOptions) {
         let bid = self.active_buffer_id();
         let win = self.windows.get_mut(&self.active_window).unwrap();
+        let old_top = win.top_visual_row;
         win.options = options;
         let buf = &self.buffers[&bid];
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
+        self.sync_scrollbind_from_active(old_top);
     }
 
     /// Updates default [`WindowOptions`] used for newly created windows and applies them
@@ -618,7 +1048,716 @@ impl EditorState {
         self.set_window_options(options);
     }
 
-    /// Produces an immutable [`RenderSnapshot`] of the active window and buffer.
+    /// Splits the active window along `axis`, cloning buffer/cursor/options into the new window
+    /// and focusing the new window.
+    pub fn split_active(&mut self, axis: SplitAxis, place_second: bool) -> WindowId {
+        let new_id = WindowId(self.next_window_id);
+        self.next_window_id = self.next_window_id.saturating_add(1);
+
+        let cur = &self.windows[&self.active_window];
+        let mut new_win = WindowState::new(new_id, cur.buffer_id, cur.options.clone(), cur.viewport);
+        new_win.alternate_buffer = cur.alternate_buffer;
+        new_win.cursor = cur.cursor;
+        new_win.top_visual_row = cur.top_visual_row;
+        new_win.left_col = cur.left_col;
+        new_win.jumplist = cur.jumplist.clone();
+        if let Some(buf) = self.buffers.get(&new_win.buffer_id) {
+            rebuild_window_display_map(&mut new_win, buf);
+        }
+        self.windows.insert(new_id, new_win);
+
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        let _ = tab
+            .root
+            .split_window(self.active_window, new_id, axis, place_second);
+        tab.active_window = new_id;
+        self.active_window = new_id;
+        self.sync_tabs_cache_for(self.active_tab);
+        self.refresh_diff_cache();
+        new_id
+    }
+
+    /// Closes the active window (or active tab if it has 1 window and other tabs remain).
+    ///
+    /// Returns `Err(LayoutError::CannotCloseLastWindow)` when closing the last window of the
+    /// last tabpage (`E444`).
+    pub fn close_active_window(&mut self) -> Result<WindowId, LayoutError> {
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        match tab.root.close_window(self.active_window) {
+            Ok(next_focus) => {
+                let closed_id = self.active_window;
+                tab.active_window = next_focus;
+                self.active_window = next_focus;
+                self.windows.remove(&closed_id);
+                self.sync_tabs_cache_for(self.active_tab);
+                self.refresh_diff_cache();
+                Ok(next_focus)
+            }
+            Err(LayoutError::CannotCloseLastWindow) => {
+                if self.tab_order.len() > 1 {
+                    let _ = self.close_tab()?;
+                    Ok(self.active_window)
+                } else {
+                    Err(LayoutError::CannotCloseLastWindow)
+                }
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Closes all other windows in the active tabpage (`<C-w>o` / `:only`), returning closed IDs.
+    pub fn only_active_window(&mut self) -> Vec<WindowId> {
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        let closed = tab.root.only_window(self.active_window);
+        for wid in &closed {
+            self.windows.remove(wid);
+        }
+        self.sync_tabs_cache_for(self.active_tab);
+        self.refresh_diff_cache();
+        closed
+    }
+
+    /// Moves focus to the nearest neighbor window in `dir` within `area`.
+    pub fn focus_window_direction(&mut self, dir: NavDirection, area: Rect) -> Option<WindowId> {
+        let tab = &self.tab_pages[&self.active_tab];
+        let target = tab.root.navigate(self.active_window, dir, area)?;
+        self.focus_window(target);
+        Some(target)
+    }
+
+    /// Cycles focus across windows in the active tabpage (`<C-w>w` / `<C-w>W`).
+    pub fn focus_window_cycle(&mut self, forward: bool) -> Option<WindowId> {
+        let tab = &self.tab_pages[&self.active_tab];
+        let target = tab.root.cycle_window(self.active_window, forward)?;
+        self.focus_window(target);
+        Some(target)
+    }
+
+    /// Focuses `id` (switching tabpages if `id` belongs to another tab).
+    pub fn focus_window(&mut self, id: WindowId) -> bool {
+        if !self.windows.contains_key(&id) {
+            return false;
+        }
+        if let Some((&tab_id, _)) = self
+            .tab_pages
+            .iter()
+            .find(|(_, tp)| tp.root.contains_window(id))
+        {
+            self.active_tab = tab_id;
+            if let Some(tp) = self.tab_pages.get_mut(&tab_id) {
+                tp.active_window = id;
+            }
+            self.active_window = id;
+            self.refresh_diff_cache();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Resizes the nearest ancestor split along `axis` containing the active window.
+    pub fn resize_active_window(&mut self, axis: SplitAxis, delta_permille: i16) -> bool {
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        tab.root.resize_split(self.active_window, axis, delta_permille)
+    }
+
+    /// Equalizes all split ratios in the active tabpage (`<C-w>=`).
+    pub fn equalize_windows(&mut self) {
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        tab.root.equalize();
+    }
+
+    /// Opens a new tabpage containing a fresh empty buffer and focuses it.
+    pub fn new_tab(&mut self) -> TabId {
+        let buf_id = BufferId(self.next_buffer_id);
+        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        self.buffers.insert(buf_id, Buffer::new());
+
+        let win_id = WindowId(self.next_window_id);
+        self.next_window_id = self.next_window_id.saturating_add(1);
+        let mut win = WindowState::new(win_id, buf_id, self.default_options.clone(), (80, 24));
+        rebuild_window_display_map(&mut win, &self.buffers[&buf_id]);
+        self.windows.insert(win_id, win);
+
+        let tab_id = TabId(self.next_tab_id);
+        self.next_tab_id = self.next_tab_id.saturating_add(1);
+        self.tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
+        if let Some(pos) = self.tab_order.iter().position(|&id| id == self.active_tab) {
+            self.tab_order.insert(pos + 1, tab_id);
+        } else {
+            self.tab_order.push(tab_id);
+        }
+        self.tabs.insert(tab_id, vec![win_id]);
+
+        self.active_tab = tab_id;
+        self.active_window = win_id;
+        self.refresh_diff_cache();
+        tab_id
+    }
+
+    /// Closes the active tabpage and switches to an adjacent tabpage.
+    ///
+    /// Returns `Err(LayoutError::CannotCloseLastWindow)` if only one tabpage remains.
+    pub fn close_tab(&mut self) -> Result<TabId, LayoutError> {
+        if self.tab_order.len() <= 1 {
+            return Err(LayoutError::CannotCloseLastWindow);
+        }
+        let pos = self
+            .tab_order
+            .iter()
+            .position(|&id| id == self.active_tab)
+            .unwrap_or(0);
+        let old_tab_id = self.tab_order.remove(pos);
+        self.tabs.remove(&old_tab_id);
+        if let Some(old_tab) = self.tab_pages.remove(&old_tab_id) {
+            for wid in old_tab.root.window_ids() {
+                self.windows.remove(&wid);
+            }
+        }
+        let new_pos = pos.min(self.tab_order.len() - 1);
+        let next_tab_id = self.tab_order[new_pos];
+        self.active_tab = next_tab_id;
+        self.active_window = self.tab_pages[&next_tab_id].active_window;
+        self.refresh_diff_cache();
+        Ok(next_tab_id)
+    }
+
+    /// Switches to the next tabpage (`gt`), wrapping around.
+    pub fn next_tab(&mut self) -> TabId {
+        if self.tab_order.is_empty() {
+            return self.active_tab;
+        }
+        let pos = self
+            .tab_order
+            .iter()
+            .position(|&id| id == self.active_tab)
+            .unwrap_or(0);
+        let next_id = self.tab_order[(pos + 1) % self.tab_order.len()];
+        let _ = self.switch_tab(next_id);
+        next_id
+    }
+
+    /// Switches to the previous tabpage (`gT`), wrapping around.
+    pub fn prev_tab(&mut self) -> TabId {
+        if self.tab_order.is_empty() {
+            return self.active_tab;
+        }
+        let pos = self
+            .tab_order
+            .iter()
+            .position(|&id| id == self.active_tab)
+            .unwrap_or(0);
+        let prev_id = self.tab_order[(pos + self.tab_order.len() - 1) % self.tab_order.len()];
+        let _ = self.switch_tab(prev_id);
+        prev_id
+    }
+
+    /// Switches focus to `id` if that tabpage exists.
+    pub fn switch_tab(&mut self, id: TabId) -> bool {
+        let Some(tp) = self.tab_pages.get(&id) else {
+            return false;
+        };
+        self.active_tab = id;
+        self.active_window = tp.active_window;
+        self.refresh_diff_cache();
+        true
+    }
+
+    /// Returns the number of open tabpages.
+    #[must_use]
+    pub fn tab_count(&self) -> usize {
+        self.tab_order.len()
+    }
+
+    /// Returns the number of windows in the active tabpage.
+    #[must_use]
+    pub fn active_tab_window_count(&self) -> usize {
+        self.tab_pages[&self.active_tab].root.window_ids().len()
+    }
+
+    /// Returns a shared reference to the global [`QuickfixList`].
+    #[must_use]
+    pub const fn quickfix(&self) -> &QuickfixList {
+        &self.quickfix
+    }
+
+    /// Returns a mutable reference to the global [`QuickfixList`].
+    pub const fn quickfix_mut(&mut self) -> &mut QuickfixList {
+        &mut self.quickfix
+    }
+
+    /// Returns a shared reference to the active window's location list.
+    #[must_use]
+    pub fn active_loclist(&self) -> &QuickfixList {
+        &self.windows[&self.active_window].loclist
+    }
+
+    /// Returns a mutable reference to the active window's location list.
+    pub fn active_loclist_mut(&mut self) -> &mut QuickfixList {
+        &mut self
+            .windows
+            .get_mut(&self.active_window)
+            .expect("active window must exist")
+            .loclist
+    }
+
+    /// Opens or refreshes a bottom horizontal quickfix/location-list split (`:copen` / `:lopen`).
+    pub fn open_quickfix_window(&mut self, kind: QfWindowKind) -> WindowId {
+        let origin_win = match kind {
+            QfWindowKind::Quickfix => self.active_window,
+            QfWindowKind::Location(w) if self.windows.contains_key(&w) => w,
+            QfWindowKind::Location(_) => self.active_window,
+        };
+        let entries: Vec<QuickfixEntry> = match kind {
+            QfWindowKind::Quickfix => self.quickfix.entries().to_vec(),
+            QfWindowKind::Location(_) => self
+                .windows
+                .get(&origin_win)
+                .map_or_else(Vec::new, |w| w.loclist.entries().to_vec()),
+        };
+
+        let qf_buf = format_quickfix_buffer(&entries);
+        let qf_buf_id = BufferId(self.next_buffer_id);
+        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        self.buffers.insert(qf_buf_id, qf_buf);
+
+        let existing_qf = self.tab_pages[&self.active_tab]
+            .root
+            .window_ids()
+            .into_iter()
+            .find(|wid| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind));
+
+        if let Some(qf_win_id) = existing_qf {
+            let old_buf_id = self.windows[&qf_win_id].buffer_id;
+            let preserved_origin = if origin_win == qf_win_id {
+                self.windows[&qf_win_id].qf_origin_window
+            } else {
+                Some(origin_win)
+            };
+            self.focus_window(qf_win_id);
+            if let Some(win) = self.windows.get_mut(&qf_win_id) {
+                win.buffer_id = qf_buf_id;
+                win.cursor = CharIdx(0);
+                win.top_visual_row = VisualRow(0);
+                win.left_col = DisplayCol(0);
+                win.qf_origin_window = preserved_origin;
+                rebuild_window_display_map(win, &self.buffers[&qf_buf_id]);
+            }
+            if !self.windows.values().any(|w| w.buffer_id == old_buf_id) {
+                self.buffers.remove(&old_buf_id);
+            }
+            return qf_win_id;
+        }
+
+        let qf_win_id = self.split_active(SplitAxis::Horizontal, true);
+        if let Some(win) = self.windows.get_mut(&qf_win_id) {
+            win.buffer_id = qf_buf_id;
+            win.alternate_buffer = None;
+            win.cursor = CharIdx(0);
+            win.top_visual_row = VisualRow(0);
+            win.left_col = DisplayCol(0);
+            win.qf_kind = Some(kind);
+            win.qf_origin_window = Some(origin_win);
+            rebuild_window_display_map(win, &self.buffers[&qf_buf_id]);
+        }
+        qf_win_id
+    }
+
+    /// Closes an open quickfix or location-list window in the active tab (`:cclose` / `:lclose`).
+    pub fn close_quickfix_window(&mut self, kind: QfWindowKind) -> bool {
+        let existing_qf = self.tab_pages[&self.active_tab]
+            .root
+            .window_ids()
+            .into_iter()
+            .find(|wid| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind));
+        let Some(qf_win_id) = existing_qf else {
+            return false;
+        };
+        let origin = self.windows[&qf_win_id].qf_origin_window;
+        let qf_buf_id = self.windows[&qf_win_id].buffer_id;
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        let Ok(fallback) = tab.root.close_window(qf_win_id) else {
+            return false;
+        };
+        let next_focus = origin
+            .filter(|&id| id != qf_win_id && tab.root.contains_window(id))
+            .unwrap_or(fallback);
+        tab.active_window = next_focus;
+        self.active_window = next_focus;
+        self.windows.remove(&qf_win_id);
+        if !self.windows.values().any(|w| w.buffer_id == qf_buf_id) {
+            self.buffers.remove(&qf_buf_id);
+        }
+        self.sync_tabs_cache_for(self.active_tab);
+        self.refresh_diff_cache();
+        true
+    }
+
+    /// Jumps to `entry` in the active window, recording the origin in the jump list.
+    pub fn jump_to_quickfix_entry(&mut self, entry: &QuickfixEntry) -> Result<(), IoError> {
+        self.record_jump();
+        if let Some(bid) = entry.buffer_id
+            && self.buffers.contains_key(&bid)
+        {
+            if bid != self.active_buffer_id() {
+                self.focus_buffer_in_active_window(bid);
+            }
+        } else if !entry.path.as_os_str().is_empty() {
+            let _ = self.open_file(&entry.path)?;
+        }
+        let target_pt = BufferPoint::new(entry.row, entry.col);
+        let char_pos = self.active_buffer().point_to_char(target_pt);
+        self.set_cursor(char_pos);
+        Ok(())
+    }
+
+    /// Records the active window's current position in its [`JumpList`] and updates
+    /// the `'\''` and `` '`' `` marks on the active buffer.
+    pub fn record_jump(&mut self) {
+        let win_id = self.active_window;
+        let (row, byte_col) = self.cursor_row_byte_col();
+        let bid = self.windows[&win_id].buffer_id;
+        let path = self.buffers[&bid].path().cloned();
+        if let Some(win) = self.windows.get_mut(&win_id) {
+            win.jumplist.push(JumpEntry {
+                buffer_id: bid,
+                path,
+                row,
+                byte_col,
+            });
+        }
+        if let Some(buf) = self.buffers.get_mut(&bid) {
+            let pt = BufferPoint::new(row, byte_col);
+            buf.set_mark('\'', pt);
+            buf.set_mark('`', pt);
+        }
+    }
+
+    /// Steps backward in the active window's [`JumpList`] (`<C-o>`).
+    pub fn jump_back(&mut self) -> Result<bool, IoError> {
+        let win_id = self.active_window;
+        let (row, byte_col) = self.cursor_row_byte_col();
+        let bid = self.windows[&win_id].buffer_id;
+        let path = self.buffers[&bid].path().cloned();
+        let current = JumpEntry {
+            buffer_id: bid,
+            path,
+            row,
+            byte_col,
+        };
+        let target = self
+            .windows
+            .get_mut(&win_id)
+            .and_then(|w| w.jumplist.jump_back(current));
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        self.apply_jump_target(&target)?;
+        Ok(true)
+    }
+
+    /// Steps forward in the active window's [`JumpList`] (`<C-i>`).
+    pub fn jump_forward(&mut self) -> Result<bool, IoError> {
+        let target = self
+            .windows
+            .get_mut(&self.active_window)
+            .and_then(|w| w.jumplist.jump_forward());
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        self.apply_jump_target(&target)?;
+        Ok(true)
+    }
+
+    fn apply_jump_target(&mut self, target: &JumpEntry) -> Result<(), IoError> {
+        if self.buffers.contains_key(&target.buffer_id) {
+            if target.buffer_id != self.active_buffer_id() {
+                self.focus_buffer_in_active_window(target.buffer_id);
+            }
+        } else if let Some(ref path) = target.path {
+            let _ = self.open_file(path)?;
+        }
+        let target_pt = BufferPoint::new(target.row, target.byte_col);
+        let char_pos = self.active_buffer().point_to_char(target_pt);
+        self.set_cursor(char_pos);
+        Ok(())
+    }
+
+    /// Enables or disables `scrollbind` on `win_id`.
+    pub fn set_window_scrollbind(&mut self, win_id: WindowId, enabled: bool) {
+        if let Some(win) = self.windows.get_mut(&win_id) {
+            win.scrollbind = enabled;
+        }
+    }
+
+    /// Scrolls the active window vertically by `delta` visual rows and propagates
+    /// to sibling `scrollbind` windows.
+    pub fn scroll_active_vertical(&mut self, delta: isize) -> VisualRow {
+        let win = self
+            .windows
+            .get_mut(&self.active_window)
+            .expect("active window must exist");
+        let old_top = win.top_visual_row;
+        let max_top = win.display_map.visual_line_count().saturating_sub(1);
+        let next_top = (old_top.0 as isize + delta).clamp(0, max_top as isize) as usize;
+        win.top_visual_row = VisualRow(next_top);
+        self.sync_scrollbind_from_active(old_top);
+        VisualRow(next_top)
+    }
+
+    /// Sets the active window's `top_visual_row` (clamped) and propagates `scrollbind`.
+    pub fn set_active_top_visual_row(&mut self, top: VisualRow) -> VisualRow {
+        let win = self
+            .windows
+            .get_mut(&self.active_window)
+            .expect("active window must exist");
+        let old_top = win.top_visual_row;
+        let max_top = win.display_map.visual_line_count().saturating_sub(1);
+        let clamped = VisualRow(top.0.min(max_top));
+        win.top_visual_row = clamped;
+        self.sync_scrollbind_from_active(old_top);
+        clamped
+    }
+
+    /// Scrolls `win_id` vertically by `delta` visual rows and propagates `scrollbind` if enabled.
+    pub fn scroll_window_vertical(&mut self, win_id: WindowId, delta: isize) -> Option<VisualRow> {
+        let win = self.windows.get_mut(&win_id)?;
+        let old_top = win.top_visual_row;
+        let max_top = win.display_map.visual_line_count().saturating_sub(1);
+        let next_top = (old_top.0 as isize + delta).clamp(0, max_top as isize) as usize;
+        win.top_visual_row = VisualRow(next_top);
+        self.sync_scrollbind_from_window(win_id, old_top);
+        Some(VisualRow(next_top))
+    }
+
+    /// Enables `diff_mode` and `scrollbind` on `left` and `right` windows and refreshes diff cache.
+    pub fn enable_diff_pair(&mut self, left: WindowId, right: WindowId) {
+        if let Some(w) = self.windows.get_mut(&left) {
+            w.diff_mode = true;
+            w.scrollbind = true;
+        }
+        if let Some(w) = self.windows.get_mut(&right) {
+            w.diff_mode = true;
+            w.scrollbind = true;
+        }
+        self.refresh_diff_cache();
+    }
+
+    /// Enables or disables `diff_mode` (and `scrollbind`) on the active window (`:diffthis` / `:diffoff`).
+    pub fn set_active_diff(&mut self, enabled: bool) {
+        if let Some(win) = self.windows.get_mut(&self.active_window) {
+            win.diff_mode = enabled;
+            win.scrollbind = enabled;
+        }
+        self.refresh_diff_cache();
+    }
+
+    /// Disables `diff_mode` and `scrollbind` across all windows in the active tab (`:diffoff!`).
+    pub fn diffoff_tab(&mut self) {
+        let wids = self.tab_pages[&self.active_tab].root.window_ids();
+        for wid in wids {
+            if let Some(win) = self.windows.get_mut(&wid) {
+                win.diff_mode = false;
+                win.scrollbind = false;
+            }
+        }
+        self.diff_cache = None;
+    }
+
+    /// Jumps `count` diff hunks forward (`]c`) or backward (`[c`) in the active diff window.
+    pub fn jump_diff_hunk(&mut self, forward: bool, count: usize) -> bool {
+        self.refresh_diff_cache();
+        let Some(ref cache) = self.diff_cache else {
+            return false;
+        };
+        let is_old = if self.active_window == cache.left_win {
+            true
+        } else if self.active_window == cache.right_win {
+            false
+        } else {
+            return false;
+        };
+        let hunks = &cache.hunks;
+        if hunks.is_empty() {
+            return false;
+        }
+
+        let (cur_row, _) = self.cursor_row_byte_col();
+        let mut row = cur_row.0;
+        let mut target_row = None;
+        for _ in 0..count.max(1) {
+            let found = if forward {
+                next_hunk_for_side(hunks, row, is_old)
+            } else {
+                prev_hunk_for_side(hunks, row, is_old)
+            };
+            let Some(h) = found else {
+                break;
+            };
+            let next_row = if is_old { h.old_start } else { h.new_start };
+            row = next_row;
+            target_row = Some(next_row);
+        }
+
+        let Some(dest_row) = target_row else {
+            return false;
+        };
+        let rope = self.active_buffer().rope();
+        let clamped_row = dest_row.min(rope.len_lines().saturating_sub(1));
+        let char_idx = CharIdx(rope.line_to_char(clamped_row));
+        self.set_cursor(char_idx);
+        true
+    }
+
+    /// Computes window rectangles, dividers, and the content rectangle for the active tabpage.
+    #[must_use]
+    pub fn compute_tab_layout(
+        &self,
+        term_cols: u16,
+        term_rows: u16,
+    ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
+        let cmdline_rows: u16 = if term_rows >= 2 { 1 } else { 0 };
+        let tabline_rows: u16 = if self.tab_order.len() >= 2 && term_rows >= 3 {
+            1
+        } else {
+            0
+        };
+        let content_area = Rect {
+            row: tabline_rows,
+            col: 0,
+            width: term_cols,
+            height: term_rows.saturating_sub(tabline_rows + cmdline_rows),
+        };
+        let active_tab = &self.tab_pages[&self.active_tab];
+        let (rects, dividers) = active_tab
+            .root
+            .compute_layout_for_active(content_area, active_tab.active_window);
+        (rects, dividers, content_area)
+    }
+
+    /// Synchronizes viewports, [`DisplayMap`]s, cursor visibility, and `scrollbind` for all
+    /// visible windows in the active tabpage.
+    pub fn sync_visible_viewports(
+        &mut self,
+        term_cols: u16,
+        term_rows: u16,
+        gutter_fn: impl Fn(usize, &WindowOptions) -> u16,
+    ) {
+        let (rects, _, content_area) = self.compute_tab_layout(term_cols, term_rows);
+        self.last_layout_area = content_area;
+        let old_active_top = self.windows[&self.active_window].top_visual_row;
+
+        for wr in rects {
+            let Some(win) = self.windows.get_mut(&wr.window_id) else {
+                continue;
+            };
+            let Some(buf) = self.buffers.get(&win.buffer_id) else {
+                continue;
+            };
+            let gutter = gutter_fn(buf.len_lines(), &win.options);
+            let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
+            let text_rows = if wr.rect.height >= 2 {
+                wr.rect.height - 1
+            } else {
+                1
+            };
+            win.viewport = (text_cols, text_rows);
+            rebuild_window_display_map(win, buf);
+            ensure_cursor_visible_in_window(win, buf);
+        }
+
+        self.sync_scrollbind_from_active(old_active_top);
+        self.refresh_diff_cache();
+    }
+
+    /// Returns immutable tabpage summaries in display order for tabline rendering and hit-testing.
+    #[must_use]
+    pub fn tab_snapshots(&self) -> Vec<TabSnapshot> {
+        self.tab_order
+            .iter()
+            .map(|tid| {
+                let tp = &self.tab_pages[tid];
+                let dirty = tp.root.window_ids().into_iter().any(|wid| {
+                    self.windows
+                        .get(&wid)
+                        .and_then(|w| self.buffers.get(&w.buffer_id))
+                        .is_some_and(Buffer::is_dirty)
+                });
+                let label = tp.label.clone().unwrap_or_else(|| {
+                    self.windows
+                        .get(&tp.active_window)
+                        .and_then(|w| self.buffers.get(&w.buffer_id))
+                        .and_then(|b| b.path())
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "[No Name]".to_owned())
+                });
+                TabSnapshot {
+                    id: *tid,
+                    label,
+                    active: *tid == self.active_tab,
+                    dirty,
+                }
+            })
+            .collect()
+    }
+
+    /// Returns the diff virtual filler-row counts before each buffer row for `window_id`,
+    /// if `window_id` is part of the active tab's diff pair.
+    #[must_use]
+    pub fn window_diff_filler_before(
+        &self,
+        window_id: WindowId,
+    ) -> Option<BTreeMap<BufferRow, u16>> {
+        let dc = self.active_diff_cache()?;
+        if window_id == dc.left_win {
+            Some(dc.left_filler_before.clone())
+        } else if window_id == dc.right_win {
+            Some(dc.right_filler_before.clone())
+        } else {
+            None
+        }
+    }
+
+    fn active_diff_cache(&self) -> Option<Arc<DiffPairCache>> {
+        let (lw, rw) = self.active_diff_pair_ids()?;
+        let lb = self.windows.get(&lw)?.buffer_id;
+        let rb = self.windows.get(&rw)?.buffer_id;
+        let lv = self.buffers.get(&lb)?.version();
+        let rv = self.buffers.get(&rb)?.version();
+        if let Some(ref c) = self.diff_cache
+            && c.left_win == lw
+            && c.left_buf == lb
+            && c.left_ver == lv
+            && c.right_win == rw
+            && c.right_buf == rb
+            && c.right_ver == rv
+        {
+            Some(Arc::clone(c))
+        } else {
+            self.compute_diff_pair(lw, rw)
+        }
+    }
+
+    /// Produces an immutable [`RenderSnapshot`] of the active window, buffer, tabs, and splits.
     #[must_use]
     pub fn render_snapshot(
         &self,
@@ -632,6 +1771,69 @@ impl EditorState {
         let vis_pt = win
             .display_map
             .buffer_to_visual(buf_row, byte_col, buf.rope());
+
+        let tabs = self.tab_snapshots();
+
+        let active_tab = &self.tab_pages[&self.active_tab];
+        let (rects, dividers) = active_tab
+            .root
+            .compute_layout_for_active(self.last_layout_area, active_tab.active_window);
+
+        let diff_cache = self.active_diff_cache();
+        let diff_ref = diff_cache.as_deref();
+
+        let windows = rects
+            .into_iter()
+            .filter_map(|wr| {
+                let w = self.windows.get(&wr.window_id)?;
+                let b = self.buffers.get(&w.buffer_id)?;
+                let (w_row, w_col) = cursor_row_byte_col_for(w.cursor, b);
+                let w_vis = w.display_map.buffer_to_visual(w_row, w_col, b.rope());
+                let (diff_highlights, diff_inline, diff_filler_before, diff_filler_eof) =
+                    if let Some(dc) = diff_ref {
+                        if wr.window_id == dc.left_win {
+                            (
+                                dc.left_highlights.clone(),
+                                dc.left_inline.clone(),
+                                dc.left_filler_before.clone(),
+                                dc.left_filler_eof,
+                            )
+                        } else if wr.window_id == dc.right_win {
+                            (
+                                dc.right_highlights.clone(),
+                                dc.right_inline.clone(),
+                                dc.right_filler_before.clone(),
+                                dc.right_filler_eof,
+                            )
+                        } else {
+                            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
+                        }
+                    } else {
+                        (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
+                    };
+
+                Some(WindowRenderSnapshot {
+                    window_id: wr.window_id,
+                    buffer_id: w.buffer_id,
+                    rect: wr.rect,
+                    rope: b.rope().clone(),
+                    version: b.version(),
+                    display_map: Arc::clone(&w.display_map),
+                    top_visual_row: w.top_visual_row,
+                    left_col: w.left_col,
+                    cursor: (w_row, w.cursor, w_vis),
+                    options: w.options.clone(),
+                    dirty: b.is_dirty(),
+                    readonly: b.readonly(),
+                    file_name: b.path().map(|p| p.display().to_string()),
+                    active: wr.window_id == self.active_window,
+                    diff_highlights,
+                    diff_inline,
+                    diff_filler_before,
+                    diff_filler_eof,
+                })
+            })
+            .collect();
 
         RenderSnapshot {
             rope: buf.rope().clone(),
@@ -650,6 +1852,10 @@ impl EditorState {
             status_msg: status_msg.map(str::to_owned),
             floats: self.floats.clone(),
             mode: mode.to_owned(),
+            tabs,
+            windows,
+            dividers,
+            visual_selection: self.visual_selection.clone(),
         }
     }
 
@@ -678,6 +1884,11 @@ impl EditorState {
             let referenced_elsewhere = self.windows.values().any(|w| w.buffer_id == old_id);
             if !referenced_elsewhere {
                 self.buffers.remove(&old_id);
+                for win in self.windows.values_mut() {
+                    if win.alternate_buffer == Some(old_id) {
+                        win.alternate_buffer = None;
+                    }
+                }
             }
         }
 
@@ -685,9 +1896,13 @@ impl EditorState {
     }
 
     fn focus_buffer_in_active_window(&mut self, buffer_id: BufferId) {
+        let old_top = self.windows[&self.active_window].top_visual_row;
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let buf = &self.buffers[&buffer_id];
         if win.buffer_id != buffer_id {
+            if self.buffers.contains_key(&win.buffer_id) {
+                win.alternate_buffer = Some(win.buffer_id);
+            }
             win.buffer_id = buffer_id;
             win.cursor = CharIdx(0);
             win.top_visual_row = VisualRow(0);
@@ -697,6 +1912,8 @@ impl EditorState {
         }
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
+        self.sync_scrollbind_from_active(old_top);
+        self.refresh_diff_cache();
     }
 
     fn sync_windows_for_buffer(&mut self, buffer_id: BufferId) {
@@ -712,6 +1929,303 @@ impl EditorState {
             }
         }
     }
+
+    fn sync_tabs_cache_for(&mut self, tab_id: TabId) {
+        if let Some(tp) = self.tab_pages.get(&tab_id) {
+            self.tabs.insert(tab_id, tp.root.window_ids());
+        }
+    }
+
+    fn active_diff_pair_ids(&self) -> Option<(WindowId, WindowId)> {
+        let tab = self.tab_pages.get(&self.active_tab)?;
+        let diff_wins: Vec<WindowId> = tab
+            .root
+            .window_ids()
+            .into_iter()
+            .filter(|wid| self.windows.get(wid).is_some_and(|w| w.diff_mode))
+            .collect();
+        if diff_wins.len() <= 1 {
+            return None;
+        }
+        if diff_wins.len() == 2 {
+            return Some((diff_wins[0], diff_wins[1]));
+        }
+        if let Some(active_pos) = diff_wins.iter().position(|&id| id == self.active_window) {
+            let other_pos = if active_pos == 0 { 1 } else { 0 };
+            if active_pos < other_pos {
+                Some((diff_wins[active_pos], diff_wins[other_pos]))
+            } else {
+                Some((diff_wins[other_pos], diff_wins[active_pos]))
+            }
+        } else {
+            Some((diff_wins[0], diff_wins[1]))
+        }
+    }
+
+    fn refresh_diff_cache(&mut self) {
+        let Some((lw, rw)) = self.active_diff_pair_ids() else {
+            self.diff_cache = None;
+            return;
+        };
+        let lb = self.windows[&lw].buffer_id;
+        let rb = self.windows[&rw].buffer_id;
+        let lv = self.buffers[&lb].version();
+        let rv = self.buffers[&rb].version();
+
+        if let Some(ref c) = self.diff_cache
+            && c.left_win == lw
+            && c.left_buf == lb
+            && c.left_ver == lv
+            && c.right_win == rw
+            && c.right_buf == rb
+            && c.right_ver == rv
+        {
+            return;
+        }
+        self.diff_cache = self.compute_diff_pair(lw, rw);
+    }
+
+    fn compute_diff_pair(
+        &self,
+        left_win: WindowId,
+        right_win: WindowId,
+    ) -> Option<Arc<DiffPairCache>> {
+        let lw = self.windows.get(&left_win)?;
+        let rw = self.windows.get(&right_win)?;
+        let lb = self.buffers.get(&lw.buffer_id)?;
+        let rb = self.buffers.get(&rw.buffer_id)?;
+
+        let old_text = lb.rope().to_string();
+        let new_text = rb.rope().to_string();
+        let old_lines = diff_line_count(&old_text);
+        let new_lines = diff_line_count(&new_text);
+        let hunks = compute_hunks(&old_text, &new_text);
+        let aligned_rows = align_diff_rows(old_lines, new_lines, &hunks);
+
+        let mut left_highlights = BTreeMap::new();
+        let mut right_highlights = BTreeMap::new();
+        let mut left_inline = BTreeMap::new();
+        let mut right_inline = BTreeMap::new();
+        let mut left_filler_before = BTreeMap::new();
+        let mut right_filler_before = BTreeMap::new();
+        let mut pending_left_filler: u16 = 0;
+        let mut pending_right_filler: u16 = 0;
+
+        for ar in &aligned_rows {
+            match (ar.left_row, ar.right_row, ar.kind) {
+                (Some(lr), Some(rr), DiffRowKind::Equal) => {
+                    if pending_left_filler > 0 {
+                        left_filler_before.insert(lr, pending_left_filler);
+                        pending_left_filler = 0;
+                    }
+                    if pending_right_filler > 0 {
+                        right_filler_before.insert(rr, pending_right_filler);
+                        pending_right_filler = 0;
+                    }
+                }
+                (Some(lr), Some(rr), DiffRowKind::Modified) => {
+                    if pending_left_filler > 0 {
+                        left_filler_before.insert(lr, pending_left_filler);
+                        pending_left_filler = 0;
+                    }
+                    if pending_right_filler > 0 {
+                        right_filler_before.insert(rr, pending_right_filler);
+                        pending_right_filler = 0;
+                    }
+                    left_highlights.insert(lr, DiffRowKind::Modified);
+                    right_highlights.insert(rr, DiffRowKind::Modified);
+                    let old_line = lb.line(lr).map(|s| s.to_string()).unwrap_or_default();
+                    let new_line = rb.line(rr).map(|s| s.to_string()).unwrap_or_default();
+                    let (old_ranges, new_ranges) = diff_inline_bytes(
+                        old_line.trim_end_matches(['\n', '\r']),
+                        new_line.trim_end_matches(['\n', '\r']),
+                    );
+                    if !old_ranges.is_empty() {
+                        left_inline.insert(lr, old_ranges);
+                    }
+                    if !new_ranges.is_empty() {
+                        right_inline.insert(rr, new_ranges);
+                    }
+                }
+                (Some(lr), None, DiffRowKind::Deleted) => {
+                    if pending_left_filler > 0 {
+                        left_filler_before.insert(lr, pending_left_filler);
+                        pending_left_filler = 0;
+                    }
+                    left_highlights.insert(lr, DiffRowKind::Deleted);
+                    pending_right_filler = pending_right_filler.saturating_add(1);
+                }
+                (None, Some(rr), DiffRowKind::Added) => {
+                    if pending_right_filler > 0 {
+                        right_filler_before.insert(rr, pending_right_filler);
+                        pending_right_filler = 0;
+                    }
+                    right_highlights.insert(rr, DiffRowKind::Added);
+                    pending_left_filler = pending_left_filler.saturating_add(1);
+                }
+                _ => {}
+            }
+        }
+
+        Some(Arc::new(DiffPairCache {
+            left_win,
+            left_buf: lw.buffer_id,
+            left_ver: lb.version(),
+            right_win,
+            right_buf: rw.buffer_id,
+            right_ver: rb.version(),
+            hunks,
+            aligned_rows,
+            left_highlights,
+            right_highlights,
+            left_inline,
+            right_inline,
+            left_filler_before,
+            right_filler_before,
+            left_filler_eof: pending_left_filler,
+            right_filler_eof: pending_right_filler,
+        }))
+    }
+
+    fn sync_scrollbind_from_active(&mut self, old_top: VisualRow) {
+        self.sync_scrollbind_from_window(self.active_window, old_top);
+    }
+
+    fn sync_scrollbind_from_window(&mut self, source_id: WindowId, old_top: VisualRow) {
+        let Some(source_win) = self.windows.get(&source_id) else {
+            return;
+        };
+        if !source_win.scrollbind {
+            return;
+        }
+        let new_top = source_win.top_visual_row;
+        if new_top == old_top {
+            return;
+        }
+        let delta = new_top.0 as isize - old_top.0 as isize;
+        let source_diff_mode = source_win.diff_mode;
+        let source_buf_id = source_win.buffer_id;
+        let source_dm = Arc::clone(&source_win.display_map);
+
+        let sibling_ids: Vec<WindowId> = self.tab_pages[&self.active_tab]
+            .root
+            .window_ids()
+            .into_iter()
+            .filter(|&wid| {
+                wid != source_id && self.windows.get(&wid).is_some_and(|w| w.scrollbind)
+            })
+            .collect();
+        if sibling_ids.is_empty() {
+            return;
+        }
+
+        if source_diff_mode {
+            self.refresh_diff_cache();
+        }
+
+        let diff_cache = self.diff_cache.clone();
+
+        let Some(source_buf) = self.buffers.get(&source_buf_id) else {
+            return;
+        };
+        let source_rope = source_buf.rope().clone();
+        let source_bp = source_dm.visual_to_buffer(new_top, DisplayCol(0), &source_rope);
+        let source_row_start_vrow = source_dm
+            .buffer_to_visual(source_bp.row, 0, &source_rope)
+            .row
+            .0;
+        let sub_wrap = new_top.0.saturating_sub(source_row_start_vrow);
+
+        for sib_id in sibling_ids {
+            let Some(sib_buf_id) = self.windows.get(&sib_id).map(|w| w.buffer_id) else {
+                continue;
+            };
+            let Some(sib_buf) = self.buffers.get(&sib_buf_id) else {
+                continue;
+            };
+
+            let target_top = if source_diff_mode
+                && self.windows[&sib_id].diff_mode
+                && let Some(ref dc) = diff_cache
+                && ((source_id == dc.left_win && sib_id == dc.right_win)
+                    || (source_id == dc.right_win && sib_id == dc.left_win))
+            {
+                let source_is_left = source_id == dc.left_win;
+                let sib_row = map_diff_row(&dc.aligned_rows, source_bp.row, source_is_left)
+                    .unwrap_or(source_bp.row)
+                    .min(BufferRow(sib_buf.len_lines().saturating_sub(1)));
+                let sib_win = self.windows.get_mut(&sib_id).unwrap();
+                rebuild_window_display_map(sib_win, sib_buf);
+                let sib_vrow = sib_win
+                    .display_map
+                    .buffer_to_visual(sib_row, 0, sib_buf.rope())
+                    .row
+                    .0
+                    + sub_wrap;
+                let max_vrow = sib_win.display_map.visual_line_count().saturating_sub(1);
+                VisualRow(sib_vrow.min(max_vrow))
+            } else {
+                let sib_win = self.windows.get_mut(&sib_id).unwrap();
+                rebuild_window_display_map(sib_win, sib_buf);
+                let max_vrow = sib_win.display_map.visual_line_count().saturating_sub(1);
+                let shifted =
+                    (sib_win.top_visual_row.0 as isize + delta).clamp(0, max_vrow as isize) as usize;
+                VisualRow(shifted)
+            };
+
+            if let Some(sib_win) = self.windows.get_mut(&sib_id) {
+                sib_win.top_visual_row = target_top;
+            }
+        }
+    }
+}
+
+fn map_diff_row(
+    aligned: &[AlignedDiffRow],
+    source_row: BufferRow,
+    source_is_left: bool,
+) -> Option<BufferRow> {
+    let idx = aligned.iter().position(|r| {
+        if source_is_left {
+            r.left_row == Some(source_row)
+        } else {
+            r.right_row == Some(source_row)
+        }
+    })?;
+    let get_sib = |r: &AlignedDiffRow| {
+        if source_is_left {
+            r.right_row
+        } else {
+            r.left_row
+        }
+    };
+    if let Some(exact) = get_sib(&aligned[idx]) {
+        return Some(exact);
+    }
+    if let Some(forward) = aligned[idx + 1..].iter().find_map(get_sib) {
+        return Some(forward);
+    }
+    aligned[..idx].iter().rev().find_map(get_sib)
+}
+
+fn format_quickfix_buffer(entries: &[QuickfixEntry]) -> Buffer {
+    let mut text = String::new();
+    for (idx, e) in entries.iter().enumerate() {
+        if idx > 0 {
+            text.push('\n');
+        }
+        let path = if e.path.as_os_str().is_empty() {
+            "[No Name]".to_owned()
+        } else {
+            e.path.display().to_string()
+        };
+        let _ = write!(text, "{path}:{}:{}: {}", e.row.0 + 1, e.col + 1, e.text);
+    }
+    let mut buf = Buffer::from_text(&text);
+    buf.set_readonly(true);
+    buf.set_filetype(Some(CompactString::const_new("qf")));
+    buf.mark_saved();
+    buf
 }
 
 fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) {

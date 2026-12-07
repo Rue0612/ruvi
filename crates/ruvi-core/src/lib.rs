@@ -7,10 +7,14 @@
 
 pub mod buffer;
 pub mod coords;
+pub mod diff;
 pub mod display_map;
 pub mod editor;
 pub mod extmarks;
 pub mod io;
+pub mod layout;
+pub mod quickfix;
+pub mod registers;
 pub mod tx;
 
 /// Returns the crate version string for `ruvi-core`.

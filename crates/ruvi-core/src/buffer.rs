@@ -1,14 +1,18 @@
 //! Text buffer wrapping `ropey::Rope` with versioning, undo/redo coalescing, and safety flags.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
-use crate::coords::{BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte};
+use crate::coords::{
+    BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
+};
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::layout::ChangeList;
 use crate::tx::{
-    BufferVersion, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
+    BufferVersion, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
 
@@ -31,6 +35,15 @@ pub struct FileIdentity {
     pub ino: u64,
 }
 
+/// Position of a buffer-local or special mark in `(row, byte_col)` coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BufferMark {
+    /// 0-based buffer row.
+    pub row: BufferRow,
+    /// 0-based UTF-8 byte column within `row`.
+    pub byte_col: usize,
+}
+
 /// Result returned from [`Buffer::undo`] or [`Buffer::redo`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndoOutcome {
@@ -47,6 +60,8 @@ struct UndoEntry {
     inverses: Vec<Transaction>,
     /// Extmark positions before the first step of this entry.
     extmarks_before: ExtmarkSnapshot,
+    /// Local mark (`'a'..='z'`) byte positions before the first step of this entry.
+    marks_before: BTreeMap<char, ByteIdx>,
     /// Group ID if created by Insert-mode typing.
     group_id: Option<UndoGroupId>,
     /// Origin of the entry.
@@ -68,6 +83,9 @@ pub struct Buffer {
     rope: Rope,
     version: BufferVersion,
     extmarks: ExtmarkStore,
+    local_marks: BTreeMap<char, ByteIdx>,
+    special_marks: BTreeMap<char, ByteIdx>,
+    changelist: ChangeList,
     path: Option<PathBuf>,
     line_ending: LineEnding,
     encoding_lossy: bool,
@@ -111,6 +129,9 @@ impl Buffer {
             rope,
             version: BufferVersion(0),
             extmarks: ExtmarkStore::new(),
+            local_marks: BTreeMap::new(),
+            special_marks: BTreeMap::new(),
+            changelist: ChangeList::new(),
             path: None,
             line_ending: LineEnding::Lf,
             encoding_lossy: false,
@@ -152,6 +173,73 @@ impl Buffer {
     /// Returns a mutable reference to the buffer's [`ExtmarkStore`].
     pub const fn extmarks_mut(&mut self) -> &mut ExtmarkStore {
         &mut self.extmarks
+    }
+
+    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`) mark.
+    ///
+    /// Returns `false` if `name` is not a valid buffer mark name.
+    pub fn set_mark(&mut self, name: char, point: BufferPoint) -> bool {
+        if !is_valid_buffer_mark(name) {
+            return false;
+        }
+        let byte = self.buffer_point_to_byte(point);
+        if name.is_ascii_lowercase() {
+            self.local_marks.insert(name, byte);
+        } else {
+            self.special_marks.insert(name, byte);
+        }
+        true
+    }
+
+    /// Returns the resolved [`BufferPoint`] of a local or special mark, if set.
+    #[must_use]
+    pub fn mark(&self, name: char) -> Option<BufferPoint> {
+        let byte = if name.is_ascii_lowercase() {
+            self.local_marks.get(&name).copied()?
+        } else {
+            self.special_marks.get(&name).copied()?
+        };
+        Some(self.byte_to_buffer_point(byte))
+    }
+
+    /// Converts a [`BufferPoint`] into a clamped [`CharIdx`].
+    #[must_use]
+    pub fn point_to_char(&self, point: BufferPoint) -> CharIdx {
+        let byte = self.buffer_point_to_byte(point);
+        CharIdx(self.rope.byte_to_char(byte.0.min(self.rope.len_bytes())))
+    }
+
+    /// Returns a shared reference to the buffer's [`ChangeList`].
+    #[must_use]
+    pub const fn changelist(&self) -> &ChangeList {
+        &self.changelist
+    }
+
+    /// Returns a mutable reference to the buffer's [`ChangeList`].
+    pub const fn changelist_mut(&mut self) -> &mut ChangeList {
+        &mut self.changelist
+    }
+
+    fn buffer_point_to_byte(&self, point: BufferPoint) -> ByteIdx {
+        let total_lines = self.rope.len_lines().max(1);
+        let row = point.row.0.min(total_lines - 1);
+        let line_start = self.rope.line_to_byte(row);
+        let line_len = self.rope.line(row).len_bytes();
+        let raw = (line_start + point.byte_col.min(line_len)).min(self.rope.len_bytes());
+        ByteIdx(self.snap_char_boundary_down(raw))
+    }
+
+    fn byte_to_buffer_point(&self, byte: ByteIdx) -> BufferPoint {
+        let aligned = self.snap_char_boundary_down(byte.0.min(self.rope.len_bytes()));
+        let row = self.rope.byte_to_line(aligned);
+        let line_start = self.rope.line_to_byte(row);
+        BufferPoint::new(BufferRow(row), aligned.saturating_sub(line_start))
+    }
+
+    fn snap_char_boundary_down(&self, byte: usize) -> usize {
+        let clamped = byte.min(self.rope.len_bytes());
+        let ch = self.rope.byte_to_char(clamped);
+        self.rope.char_to_byte(ch)
     }
 
     /// Returns the bound file path, if any.
@@ -355,9 +443,24 @@ impl Buffer {
         let pre_image = self.rope.clone();
         let inverse = tx.invert(&pre_image)?;
         let input_edits = tx.compute_input_edits(&pre_image);
+        let marks_before = self.local_marks.clone();
 
         apply_changeset_unchecked(&mut self.rope, &tx.changes);
         let extmarks_before = self.extmarks.apply_changes(&tx.changes);
+        let max_bytes = self.rope.len_bytes();
+        for edit in tx.changes.edits().iter().rev() {
+            if edit.is_no_op() {
+                continue;
+            }
+            for pos in self.local_marks.values_mut() {
+                pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+            }
+            for (&name, pos) in &mut self.special_marks {
+                if matches!(name, '\'' | '`' | '<' | '>') {
+                    pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+                }
+            }
+        }
         self.version = self.version.next();
 
         // Any redo history whose state_id matches saved_state_id is no longer reachable.
@@ -383,6 +486,33 @@ impl Buffer {
                 top.origin == TxOrigin::InsertGroup && top.group_id == tx.group_id
             });
 
+        if matches!(tx.origin, TxOrigin::User | TxOrigin::InsertGroup)
+            && let (Some(first_edit), Some(last_edit)) = (input_edits.first(), input_edits.last())
+        {
+            let change_start = ByteIdx(self.snap_char_boundary_down(first_edit.start_byte));
+            let last_start = self.snap_char_boundary_down(last_edit.start_byte);
+            let change_end_raw = last_edit.new_end_byte.min(max_bytes);
+            let change_end = if change_end_raw > last_start {
+                ByteIdx(self.snap_char_boundary_down(change_end_raw - 1).max(last_start))
+            } else {
+                ByteIdx(last_start)
+            };
+            let dot_byte = if can_coalesce {
+                ByteIdx(last_start)
+            } else {
+                change_start
+            };
+            let change_pt = self.byte_to_buffer_point(dot_byte);
+            self.special_marks.insert('.', dot_byte);
+            self.special_marks.insert(']', change_end);
+            if can_coalesce {
+                self.changelist.record_coalesced(change_pt);
+            } else {
+                self.special_marks.insert('[', change_start);
+                self.changelist.record(change_pt);
+            }
+        }
+
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
             top.cursor_after = tx.cursor_after;
@@ -391,6 +521,7 @@ impl Buffer {
             self.undo_stack.push(UndoEntry {
                 inverses: vec![inverse],
                 extmarks_before,
+                marks_before,
                 group_id: tx.group_id,
                 origin: tx.origin,
                 cursor_before: tx.cursor_before,
@@ -404,13 +535,14 @@ impl Buffer {
     }
 
     /// Undoes the most recent undo entry atomically (including coalesced Insert-mode groups)
-    /// and restores exact extmark positions.
+    /// and restores exact extmark and local mark positions.
     pub fn undo(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let Some(entry) = self.undo_stack.pop() else {
             return Ok(None);
         };
 
         let extmarks_before_undo = self.extmarks.capture_snapshot();
+        let marks_before_undo = self.local_marks.clone();
         let mut all_edits = Vec::new();
         let mut redo_inverses = Vec::with_capacity(entry.inverses.len());
 
@@ -423,12 +555,14 @@ impl Buffer {
         }
 
         self.extmarks.restore(&entry.extmarks_before);
+        self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
         self.current_state_id = entry.state_before;
 
         self.redo_stack.push(UndoEntry {
             inverses: redo_inverses,
             extmarks_before: extmarks_before_undo,
+            marks_before: marks_before_undo,
             group_id: entry.group_id,
             origin: entry.origin,
             cursor_before: entry.cursor_after,
@@ -443,13 +577,15 @@ impl Buffer {
         }))
     }
 
-    /// Redoes the most recently undone undo entry atomically and restores exact extmark positions.
+    /// Redoes the most recently undone undo entry atomically and restores exact extmark
+    /// and local mark positions.
     pub fn redo(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let Some(entry) = self.redo_stack.pop() else {
             return Ok(None);
         };
 
         let extmarks_before_redo = self.extmarks.capture_snapshot();
+        let marks_before_redo = self.local_marks.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
 
@@ -462,12 +598,14 @@ impl Buffer {
         }
 
         self.extmarks.restore(&entry.extmarks_before);
+        self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
         self.current_state_id = entry.state_before;
 
         self.undo_stack.push(UndoEntry {
             inverses: undo_inverses,
             extmarks_before: extmarks_before_redo,
+            marks_before: marks_before_redo,
             group_id: entry.group_id,
             origin: entry.origin,
             cursor_before: entry.cursor_after,
@@ -480,6 +618,45 @@ impl Buffer {
             input_edits: all_edits,
             cursor: entry.cursor_before,
         }))
+    }
+
+    fn restore_local_marks(&mut self, snapshot: &BTreeMap<char, ByteIdx>) {
+        let max_bytes = self.rope.len_bytes();
+        for pos in self.local_marks.values_mut() {
+            pos.0 = pos.0.min(max_bytes);
+        }
+        for (&name, &pos) in snapshot {
+            if self.local_marks.contains_key(&name) {
+                self.local_marks.insert(name, ByteIdx(pos.0.min(max_bytes)));
+            }
+        }
+        for pos in self.special_marks.values_mut() {
+            pos.0 = pos.0.min(max_bytes);
+        }
+    }
+}
+
+const fn is_valid_buffer_mark(name: char) -> bool {
+    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>')
+}
+
+fn shift_byte_left(pos: usize, edit: &Edit) -> usize {
+    let s = edit.start.0;
+    let e = edit.old_end.0;
+    let new_len = edit.replacement.len();
+    let old_len = e - s;
+    let delta = new_len as isize - old_len as isize;
+
+    if pos < s {
+        pos
+    } else if pos > e {
+        (pos as isize + delta) as usize
+    } else if s == e || pos == s {
+        s
+    } else if pos == e {
+        s + new_len
+    } else {
+        s
     }
 }
 

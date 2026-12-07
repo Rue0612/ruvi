@@ -1,9 +1,11 @@
-//! Typed modal editing modes, actions, errors, and extensible operator hooks.
+//! Typed modal editing modes, actions, Ex commands, errors, and extensible operator hooks.
 
 use compact_str::CompactString;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io::IoError;
+use ruvi_core::layout::{LayoutError, SplitAxis};
+use ruvi_core::registers::RegisterName;
 use ruvi_core::tx::TxError;
 use thiserror::Error;
 
@@ -22,6 +24,12 @@ pub enum ModalError {
     /// Refused to quit because one or more buffers have unsaved modifications.
     #[error("E37: No write since last change (add ! to override)")]
     DirtyBuffer,
+    /// Refused to close the final remaining window (`E444`).
+    #[error("E444: Cannot close last window")]
+    CannotCloseLastWindow,
+    /// Layout operation error.
+    #[error("{0}")]
+    Layout(#[from] LayoutError),
     /// Underlying transaction error while mutating a buffer.
     #[error("transaction failed: {0}")]
     Tx(#[from] TxError),
@@ -31,6 +39,15 @@ pub enum ModalError {
     /// Error returned by a custom [`OperatorHook`].
     #[error("operator hook error: {0}")]
     HookError(String),
+    /// Invalid register name (`E354`).
+    #[error("E354: Invalid register name: '{0}'")]
+    InvalidRegister(char),
+    /// Macro recursion depth or step limit exceeded.
+    #[error("macro execution limit exceeded")]
+    MacroLimitExceeded,
+    /// Quickfix or location list has no matching entry (`E42` / `E553`).
+    #[error("E42: No Errors")]
+    NoQuickfixEntry,
 }
 
 /// Visual selection sub-mode.
@@ -151,6 +168,281 @@ pub enum Direction {
     Right,
 }
 
+/// Single-line character search mode (`f`, `F`, `t`, `T`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FindCharKind {
+    /// Search forward onto target character (`f`).
+    Forward,
+    /// Search backward onto target character (`F`).
+    Backward,
+    /// Search forward till before target character (`t`).
+    TillForward,
+    /// Search backward till after target character (`T`).
+    TillBackward,
+}
+
+/// Built-in or extensible operator kind (`d`, `c`, `y`, `>`, `<`, or hook).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum OperatorKind {
+    /// Delete (`d`).
+    Delete,
+    /// Change (`c`).
+    Change,
+    /// Yank (`y`).
+    Yank,
+    /// Shift right (`>`).
+    Indent,
+    /// Shift left (`<`).
+    Dedent,
+    /// Host/plugin-defined [`OperatorHook`].
+    Hook(OperatorHookId),
+}
+
+/// Text object family (`w`, `W`, `p`, `s`, delimiters, quotes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextObjectKind {
+    /// Keyword/punctuation word (`iw` / `aw`).
+    Word,
+    /// Whitespace-delimited WORD (`iW` / `aW`).
+    BigWord,
+    /// Paragraph (`ip` / `ap`).
+    Paragraph,
+    /// Sentence (`is` / `as`).
+    Sentence,
+    /// Parentheses `(...)` (`i(` / `a(` / `i)` / `a)` / `ib` / `ab`).
+    Paren,
+    /// Square brackets `[...]` (`i[` / `a[` / `i]` / `a]`).
+    Bracket,
+    /// Curly braces `{...}` (`i{` / `a{` / `i}` / `a}` / `iB` / `aB`).
+    Brace,
+    /// Angle brackets `<...>` (`i<` / `a<` / `i>` / `a>`).
+    Angle,
+    /// Double quotes `"..."` (`i"` / `a"`).
+    DoubleQuote,
+    /// Single quotes `'...'` (`i'` / `a'`).
+    SingleQuote,
+    /// Backticks `` `...` `` (`` i` `` / `` a` ``).
+    Backtick,
+}
+
+/// Specification of a text object (`inner` vs `around` and kind).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TextObjectSpec {
+    /// `true` for `i{obj}` (inner), `false` for `a{obj}` (around).
+    pub inner: bool,
+    /// Text object kind.
+    pub kind: TextObjectKind,
+}
+
+/// Unified motion descriptor for standalone cursor movement and operator targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MotionKind {
+    /// Left (`h`, `<Left>`).
+    Left,
+    /// Right (`l`, `<Right>`).
+    Right,
+    /// Down (`j`, `<Down>`).
+    Down,
+    /// Up (`k`, `<Up>`).
+    Up,
+    /// Forward character wrapping lines (`<Space>`).
+    SpaceForward,
+    /// Backward character wrapping lines (`<BS>`).
+    BackspaceBackward,
+    /// Word forward (`w`).
+    WordForward,
+    /// Word backward (`b`).
+    WordBack,
+    /// End of word forward (`e`).
+    WordEnd,
+    /// End of previous word (`ge`).
+    WordEndBack,
+    /// WORD forward (`W`).
+    BigWordForward,
+    /// WORD backward (`B`).
+    BigWordBack,
+    /// End of WORD forward (`E`).
+    BigWordEnd,
+    /// End of previous WORD (`gE`).
+    BigWordEndBack,
+    /// Column 0 (`0`, `<Home>`).
+    LineStart,
+    /// First non-blank on current line (`^`).
+    FirstNonBlank,
+    /// End of line (`$`, `<End>`).
+    LineEnd,
+    /// Last non-blank on current line (`g_`).
+    LineLastNonBlank,
+    /// 1-based screen display column (`|`).
+    ScreenCol,
+    /// First non-blank `count` lines down (`+`, `<CR>`).
+    FirstNonBlankDown,
+    /// First non-blank `count` lines up (`-`).
+    FirstNonBlankUp,
+    /// First non-blank `count - 1` lines down (`_`).
+    FirstNonBlankLine,
+    /// Visual display line down (`gj`).
+    VisualLineDown,
+    /// Visual display line up (`gk`).
+    VisualLineUp,
+    /// Start of current visual display row (`g0`).
+    VisualLineStart,
+    /// First non-blank of current visual display row (`g^`).
+    VisualFirstNonBlank,
+    /// End of current visual display row (`g$`).
+    VisualLineEnd,
+    /// Buffer start or 1-based line (`gg` / `[count]gg`).
+    BufferStart(Option<usize>),
+    /// Buffer end or 1-based line (`G` / `[count]G`).
+    BufferEnd(Option<usize>),
+    /// Paired delimiter match (`%`).
+    MatchBracket,
+    /// Jump to `count`% of the buffer (`{count}%`).
+    PercentFile,
+    /// Character search on current line (`f`/`F`/`t`/`T`).
+    FindChar {
+        /// Search variant.
+        kind: FindCharKind,
+        /// Target character.
+        ch: char,
+    },
+    /// Repeat last character search (`;` / `,`).
+    RepeatFindChar {
+        /// `true` for `,` (reverse direction), `false` for `;` (same direction).
+        reverse: bool,
+    },
+    /// Paragraph forward (`}`).
+    ParagraphForward,
+    /// Paragraph backward (`{`).
+    ParagraphBack,
+    /// Sentence forward (`)`).
+    SentenceForward,
+    /// Sentence backward (`(`).
+    SentenceBack,
+    /// Top line of window (`H`).
+    WindowTop,
+    /// Middle line of window (`M`).
+    WindowMiddle,
+    /// Bottom line of window (`L`).
+    WindowBottom,
+    /// Jump to mark (`'{mark}` or `` `{mark} ``).
+    JumpMark {
+        /// Mark name (`a..z`, `A..Z`, `0..9`, `'`, `` ` ``, `.`, `[`, `]`, `<`, `>`).
+        name: char,
+        /// `true` for `'` (linewise to first non-blank), `false` for `` ` `` (exact column).
+        linewise: bool,
+    },
+}
+
+/// Target range specification for [`Action::ApplyOperator`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum OperatorTarget {
+    /// Linewise doubled operator (`dd`, `cc`, `yy`, `>>`, `<<`).
+    Linewise,
+    /// Motion target with its resolved count (`d2w`, `y$`, etc.).
+    Motion {
+        /// Motion kind.
+        motion: MotionKind,
+        /// Motion count (before multiplying by operator count, or combined count).
+        count: usize,
+    },
+    /// Text object target (`diw`, `va"`, etc.).
+    TextObject {
+        /// Text object spec.
+        spec: TextObjectSpec,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Active Visual mode selection (`v`/`V`/`<C-v>` + operator).
+    VisualSelection,
+}
+
+/// Parsed Ex (`:`) command representation.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ExCommand {
+    /// Empty command line (`:<CR>`), which performs no action.
+    NoOp,
+    /// Quit cleanly or close active split/tab (`:q` / `:quit`).
+    Quit,
+    /// Force quit or force close active split/tab (`:q!` / `:quit!`).
+    ForceQuit,
+    /// Write the active buffer to its bound path or an explicit path (`:w [path]`).
+    Write(Option<String>),
+    /// Force write the active buffer (`:w! [path]`).
+    ForceWrite(Option<String>),
+    /// Write the active buffer and quit (`:wq`).
+    WriteQuit,
+    /// Force write the active buffer and quit (`:wq!`).
+    ForceWriteQuit,
+    /// Write the active buffer only if modified, then quit (`:x` / `:xit`).
+    Exit,
+    /// Force write the active buffer only if modified, then quit (`:x!` / `:xit!`).
+    ForceExit,
+    /// Abort and quit immediately with exit code `1` (`:cq` / `:cquit`).
+    CQuit,
+    /// Clear active search highlighting (`:noh` / `:nohlsearch`).
+    NoHighlight,
+    /// Open or edit a file in the active window (`:e [file]`).
+    Edit(Option<String>),
+    /// Horizontal split (`:split` / `:sp [file]`).
+    Split(Option<String>),
+    /// Vertical split (`:vsplit` / `:vs [file]`).
+    VSplit(Option<String>),
+    /// Close active window (`:close` / `:clo`).
+    Close,
+    /// Close all other windows in active tab (`:only` / `:on`).
+    Only,
+    /// Open new tabpage (`:tabnew` / `:tabe [file]`).
+    TabNew(Option<String>),
+    /// Close active tabpage (`:tabclose` / `:tabc`).
+    TabClose,
+    /// Switch to next tabpage (`:tabnext` / `:tabn`).
+    TabNext,
+    /// Switch to previous tabpage (`:tabprev` / `:tabp` / `:tabN`).
+    TabPrev,
+    /// Next quickfix entry (`:cnext` / `:cn`).
+    CNext,
+    /// Previous quickfix entry (`:cprev` / `:cp`).
+    CPrev,
+    /// First quickfix entry (`:cfirst` / `:cfir`).
+    CFirst,
+    /// Last quickfix entry (`:clast` / `:cla`).
+    CLast,
+    /// Jump to 1-based quickfix entry (`:cc [n]`).
+    CC(Option<usize>),
+    /// Open quickfix split (`:copen` / `:cope`).
+    COpen,
+    /// Close quickfix split (`:cclose` / `:ccl`).
+    CClose,
+    /// Next location list entry (`:lnext` / `:lne`).
+    LNext,
+    /// Previous location list entry (`:lprev` / `:lp`).
+    LPrev,
+    /// First location list entry (`:lfirst` / `:lfir`).
+    LFirst,
+    /// Last location list entry (`:llast` / `:lla`).
+    LLast,
+    /// Jump to 1-based location list entry (`:ll [n]`).
+    LL(Option<usize>),
+    /// Open location list split (`:lopen` / `:lop`).
+    LOpen,
+    /// Close location list split (`:lclose` / `:lcl`).
+    LClose,
+    /// Enable diff mode on active window (`:diffthis`).
+    DiffThis,
+    /// Disable diff mode on active window or active tab (`:diffoff` / `:diffoff!`).
+    DiffOff {
+        /// `true` for `:diffoff!` (disable across all windows in active tab).
+        all: bool,
+    },
+    /// Open `file` in a vertical split and diff against active window (`:diffsplit` / `:diffs <file>`).
+    DiffSplit(String),
+    /// Enable diff mode on all windows in the active tab (`:windo diffthis`).
+    WindoDiffThis,
+    /// Configure `scrollbind` on active window (`Some(true)` set, `Some(false)` unset, `None` toggle).
+    SetScrollbind(Option<bool>),
+}
+
 /// Typed editor actions dispatched by [`crate::ModalEngine`] and [`crate::scopes::KeymapRegistry`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -179,10 +471,46 @@ pub enum Action {
     BufferStart(Option<usize>),
     /// Jump to buffer end or 1-based line `n` (`G` / `[count]G`).
     BufferEnd(Option<usize>),
+    /// Generalized Wave 2A motion with repeat count.
+    Motion {
+        /// Motion kind.
+        kind: MotionKind,
+        /// Repeat count (`>= 1`).
+        count: usize,
+    },
+    /// Select a text object while in Visual mode.
+    SelectTextObject {
+        /// Text object specification.
+        spec: TextObjectSpec,
+        /// Repeat count (`>= 1`).
+        count: usize,
+    },
+
+    // --- Scrolling & Viewport ---
+    /// Scroll half screen down (`<C-d>`).
+    ScrollHalfDown(Option<usize>),
+    /// Scroll half screen up (`<C-u>`).
+    ScrollHalfUp(Option<usize>),
+    /// Scroll full page down (`<C-f>`).
+    ScrollPageDown(usize),
+    /// Scroll full page up (`<C-b>`).
+    ScrollPageUp(usize),
+    /// Scroll viewport down by `count` lines without moving cursor unless needed (`<C-e>`).
+    ScrollLineDown(usize),
+    /// Scroll viewport up by `count` lines without moving cursor unless needed (`<C-y>`).
+    ScrollLineUp(usize),
+    /// Center cursor line in viewport (`zz`).
+    ScrollCursorCenter,
+    /// Move cursor line to top of viewport (`zt`).
+    ScrollCursorTop,
+    /// Move cursor line to bottom of viewport (`zb`).
+    ScrollCursorBottom,
 
     // --- Mode & Editing ---
     /// Transition from Normal mode to Insert mode at the given [`InsertPos`].
     EnterInsert(InsertPos),
+    /// Transition from Normal mode to Insert mode at [`InsertPos`] repeating typed text `count` times.
+    EnterInsertCount(InsertPos, usize),
     /// Exit Insert mode back to Normal mode (`<Esc>`).
     ExitInsert,
     /// Insert a single character at the cursor in Insert mode.
@@ -195,8 +523,149 @@ pub enum Action {
     Newline,
     /// Delete `count` characters under/after the cursor on the current line (`x`).
     DeleteCharUnderCursor(usize),
+    /// Delete `count` characters before the cursor on the current line (`X`).
+    DeleteCharBeforeCursor(usize),
+    /// Replace `count` characters under/after the cursor with `ch` (`r{char}`).
+    ReplaceChar {
+        /// Replacement character.
+        ch: char,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Substitute `count` characters (`s`).
+    SubstituteChars {
+        /// Explicit target register, if any.
+        register: Option<RegisterName>,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Substitute `count` lines (`S`).
+    SubstituteLines {
+        /// Explicit target register, if any.
+        register: Option<RegisterName>,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Paste from `register` (`p` if `after`, `P` otherwise).
+    Paste {
+        /// Explicit target register, if any.
+        register: Option<RegisterName>,
+        /// `true` for `p`, `false` for `P`.
+        after: bool,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Join `count` lines (`J` / `gJ`).
+    JoinLines {
+        /// Repeat count.
+        count: usize,
+        /// `true` for `gJ` (no space normalization), `false` for `J`.
+        preserve_spaces: bool,
+    },
+    /// Toggle case of `count` graphemes under the cursor (`~`).
+    ToggleCaseChar(usize),
+    /// Apply a composable operator (`d`, `c`, `y`, `>`, `<`, or hook) to a target.
+    ApplyOperator {
+        /// Operator kind.
+        op: OperatorKind,
+        /// Explicit register prefix, if any.
+        register: Option<RegisterName>,
+        /// Total effective count (`op_count * motion_count`).
+        count: usize,
+        /// Target range specification.
+        target: OperatorTarget,
+    },
+    /// Undo `count` entries (`u`).
+    Undo(usize),
+    /// Redo `count` entries (`<C-r>`).
+    Redo(usize),
+    /// Repeat the last repeatable change (`.`), optionally overriding count.
+    RepeatLastChange(Option<usize>),
     /// Clear active search highlighting (`<Esc>` / `:noh`).
     ClearSearchHighlight,
+
+    // --- Visual Mode ---
+    /// Enter or switch Visual mode (`v`, `V`, `<C-v>`).
+    EnterVisual(VisualKind),
+    /// Exit Visual mode back to Normal mode (`<Esc>` / `<C-c>`).
+    ExitVisual,
+    /// Swap Visual anchor and cursor (`o` / `O`).
+    VisualSwapEnd {
+        /// `true` for `O` (horizontal swap only in `VisualKind::Block`).
+        horizontal_only_in_block: bool,
+    },
+    /// Enter multi-row Block Insert (`I`) or Append (`A`) from Visual mode.
+    VisualBlockInsert {
+        /// `true` for `A` (append), `false` for `I` (insert).
+        after: bool,
+    },
+    /// Re-select the previous Visual selection (`gv`).
+    ReselectVisual,
+
+    // --- Marks, JumpList, ChangeList, Macros ---
+    /// Set local or global mark (`m{mark}`).
+    SetMark(char),
+    /// Step backward in jump list (`<C-o>`).
+    JumpBack(usize),
+    /// Step forward in jump list (`<C-i>`).
+    JumpForward(usize),
+    /// Step older in change list (`g;`).
+    ChangeListOlder(usize),
+    /// Step newer in change list (`g,`).
+    ChangeListNewer(usize),
+    /// Start recording macro into register `reg` (`q{reg}`).
+    StartMacroRecord(char),
+    /// Stop active macro recording (`q`).
+    StopMacroRecord,
+    /// Replay macro from `reg` (or last replayed register for `@@`) `count` times.
+    PlayMacro {
+        /// Register character (`a..z`, `0..9`), or `None` for `@@`.
+        reg: Option<char>,
+        /// Replay count.
+        count: usize,
+    },
+
+    // --- Splits, Tabs, Quickfix, Diff ---
+    /// Split active window (`<C-w>s`, `<C-w>v`).
+    SplitWindow {
+        /// Split orientation.
+        axis: SplitAxis,
+        /// Optional file path to open in the new split.
+        path: Option<String>,
+    },
+    /// Close active window (`<C-w>c`, `<C-w>q`).
+    CloseWindow,
+    /// Close all other windows in active tab (`<C-w>o`).
+    OnlyWindow,
+    /// Cycle window focus (`<C-w>w`, `<C-w>W`).
+    CycleWindow {
+        /// `true` for forward (`w`), `false` for backward (`W`).
+        forward: bool,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Resize active split (`<C-w><`, `>`, `+`, `-`).
+    ResizeWindow {
+        /// Axis to resize.
+        axis: SplitAxis,
+        /// Relative permille delta.
+        delta_permille: i16,
+    },
+    /// Equalize split sizes (`<C-w>=`).
+    EqualizeWindows,
+    /// Switch to next tabpage (`gt`).
+    NextTab(usize),
+    /// Switch to previous tabpage (`gT`).
+    PrevTab(usize),
+    /// Jump `count` diff hunks forward (`]c`) or backward (`[c`).
+    JumpDiffHunk {
+        /// `true` for `]c`, `false` for `[c`.
+        forward: bool,
+        /// Repeat count.
+        count: usize,
+    },
+    /// Select the quickfix/location-list entry under the cursor (`<CR>` in `"qf"`).
+    QuickfixSelectCurrent,
 
     // --- Command / Ex / Lifecycle ---
     /// Enter Ex Command mode (`:`).
@@ -221,10 +690,12 @@ pub enum Action {
     CQuit,
     /// Toggle line wrapping in the active window (`<leader>uw`).
     ToggleWrap,
-    /// Focus an adjacent split window (`<C-Left/Down/Up/Right>`).
+    /// Focus an adjacent split window (`<C-Left/Down/Up/Right>` / `<C-w>h/j/k/l`).
     FocusWindow(Direction),
     /// Suspend the terminal process (`<C-z>` / `SIGTSTP`).
     Suspend,
+    /// Execute a parsed Ex command directly.
+    RunEx(ExCommand),
     /// Explicit no-op action.
     NoOp,
 

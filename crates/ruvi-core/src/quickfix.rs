@@ -44,6 +44,9 @@ pub struct QuickfixList {
     title: Option<String>,
 }
 
+/// Per-window location list backed by [`QuickfixList`].
+pub type LocationList = QuickfixList;
+
 impl QuickfixList {
     /// Creates an empty [`QuickfixList`].
     #[must_use]
@@ -106,6 +109,7 @@ impl QuickfixList {
     }
 
     /// Advances to the next entry (`:cnext` / `:lnext`) if available.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<&QuickfixEntry> {
         if self.current + 1 >= self.entries.len() {
             return None;
@@ -120,6 +124,29 @@ impl QuickfixList {
             return None;
         }
         self.current -= 1;
+        self.entries.get(self.current)
+    }
+
+    /// Appends a single [`QuickfixEntry`] to the list.
+    pub fn push(&mut self, entry: QuickfixEntry) {
+        self.entries.push(entry);
+    }
+
+    /// Selects the first entry (`:cfirst` / `:lfirst`) if non-empty.
+    pub fn first(&mut self) -> Option<&QuickfixEntry> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        self.current = 0;
+        self.entries.first()
+    }
+
+    /// Selects the last entry (`:clast` / `:llast`) if non-empty.
+    pub fn last(&mut self) -> Option<&QuickfixEntry> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        self.current = self.entries.len() - 1;
         self.entries.get(self.current)
     }
 

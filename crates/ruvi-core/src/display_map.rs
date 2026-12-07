@@ -6,7 +6,7 @@ use std::ops::Range;
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::coords::{BufferPoint, BufferRow, ByteIdx, DisplayCol, VisualPoint, VisualRow};
 
@@ -359,12 +359,25 @@ fn trim_line_ending(s: &str) -> &str {
     s.strip_suffix('\r').unwrap_or(s)
 }
 
-fn grapheme_width(g: &str, logical_col: usize, tabstop: usize) -> usize {
+/// Computes the terminal display width of grapheme `g` at `logical_col` using `tabstop`.
+#[must_use]
+pub fn grapheme_display_width(g: &str, logical_col: usize, tabstop: usize) -> usize {
+    let ts = tabstop.max(1);
     if g == "\t" {
-        tabstop - (logical_col % tabstop)
+        ts - (logical_col % ts)
     } else {
         UnicodeWidthStr::width(g)
     }
+}
+
+/// Computes the terminal display width of a single Unicode scalar `ch`.
+#[must_use]
+pub fn char_display_width(ch: char) -> usize {
+    UnicodeWidthChar::width(ch).unwrap_or(0)
+}
+
+fn grapheme_width(g: &str, logical_col: usize, tabstop: usize) -> usize {
+    grapheme_display_width(g, logical_col, tabstop)
 }
 
 fn compute_leading_indent_cols(line: &str, tabstop: usize) -> usize {
