@@ -1,0 +1,19 @@
+//! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
+
+pub mod frontend;
+pub mod grid;
+pub mod render;
+pub mod sanitize;
+
+pub use frontend::{
+    Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseKind, UiError,
+};
+pub use grid::{
+    Cell, CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, GraphemeInterner,
+    InternedGraphemeId,
+};
+pub use render::{
+    UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, viewport_text_size,
+};
+pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};

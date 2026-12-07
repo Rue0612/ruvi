@@ -1,0 +1,91 @@
+# Ruvi (`ruvi`) — Architecture Specification
+
+## 1. Identity, Paths & Core Stack
+
+- **Name & License:** **Ruvi** (`ruvi`), Rust **2024 edition**, dual-licensed **MIT / Apache-2.0**, `#![forbid(unsafe_code)]` workspace-wide, zero Lua, zero Vimscript.
+- **XDG Paths (via `etcetera`):**
+  - Config: `~/.config/ruvi/` (`config.toml`, `themes/*.toml`, v1 `src/main.rs`)
+  - Data: `~/.local/share/ruvi/` (`undo/`, `recovery/`, `state.bin`, `trusted_roots.toml`, `plugins/`, `plugins.lock`)
+  - Logs: `~/.local/state/ruvi/ruvi.log` (`tracing`, controlled by `RUVI_LOG`; never writes to `stderr` while TUI is active)
+  - Runtime Socket: `$XDG_RUNTIME_DIR/ruvi/<pid>.sock` (fallback `/tmp/ruvi-<uid>/<pid>.sock`, `0700` dir created *before* bind + UID/mode verified)
+- **Adopted Pure-Rust & Mature Crates (Zero Wheel-Reinventing):**
+  - **Text / Diff / Unicode:** `ropey`, `regex`, `imara-diff`, `compact_str`, `unicode-segmentation`, `unicode-width`
+  - **Search / FS / Git:** `grep-searcher`, `grep-regex`, `ignore` (ripgrep), `nucleo`, `gix` (pure-Rust reads/in-memory diffs; `Command::new("git")` for `.git/index` & `worktree add/remove`), `notify`, `tempfile`, `trash`, `ec4rs`, `etcetera`
+  - **State / Clipboard / Sys:** `postcard`, `lz4_flex`, `arboard` (`wayland-data-control`, long-lived handle in `crates/ruvi/src/clipboard.rs`), `serde`, `toml`, `sha2`, `tracing`, `tracing-subscriber`, `rustix` (`features = ["process"]` for safe `SIGTSTP` & `getuid()`), `rlimit` (v1)
+  - **UI / Async / Syntax / Protocols:** `crossterm` (`features = ["use-dev-tty"]`), `tokio`, `tree-sitter` (13 official crates.io static grammars: `bash`, `c`, `cpp`, `diff`, `html`, `json`, `lua`, `luadoc`, `markdown`/`markdown_inline` via `tree-sitter-md`, `query`, `rust`, `toml` via `tree-sitter-toml-ng`, with vendored `crates/ruvi-core/queries/<lang>/{highlights,folds,indents,injections}.scm`), `lsp-types` (`features = ["proposed"]`), `rmcp` + `schemars`, `reqwest` (`rustls`), v1 `rmp-serde` + `landlock`
+
+---
+
+## 2. Five-Crate Workspace Architecture
+
+A synchronous, headless core (`ruvi-core` + `ruvi-modal`) keeps editing deterministic (< 1 ms) and free of terminal or `tokio` dependencies; `tokio` async tasks run strictly at I/O edges inside `ruvi-protocols` and `ruvi`.
+
+```mermaid
+flowchart TD
+    BIN["ruvi (Sync fn main, CLI, Config, Clipboard, Plugin Scheduler, First-Party Plugins)"]
+    CORE["ruvi-core (Rope, Transactions+InputEdit, Extmarks, DisplayMap, Tree-sitter, Diff, Persist, Watcher)"]
+    MODAL["ruvi-modal (Vim Grammar, KeymapRegistry, Search/Ex, Oracle Harness)"]
+    TUI["ruvi-tui (No Tokio | ui: Frontend, CellGrid, Anim | tui: crossterm, DEC 2026, Kitty)"]
+    PROTO["ruvi-protocols (Shared Content-Length Codec + NDJSON: LSP, DAP, RPC, MCP, Tools)"]
+
+    BIN --> CORE
+    BIN --> MODAL
+    BIN --> TUI
+    BIN --> PROTO
+    MODAL --> CORE
+    TUI --> CORE
+    PROTO --> CORE
+```
+
+| Crate | Modules & Responsibility |
+| :--- | :--- |
+| **`ruvi-core`** | `ropey::Rope` w/ O(1) `Rope::clone()`, atomic `Transaction`/`ChangeSet` (emitting `tree_sitter::InputEdit` deltas + `BufferVersion(u64)` + Insert undo grouping + `Transaction::invert()`), typed coords (`ByteIdx`, `CharIdx`, `Utf16Col`, `GraphemeIdx`, `DisplayCol`, `BufferRow`, `VisualRow`), `ExtmarkStore` (`Gravity::Left`/`Right`), **`DisplayMap`** (`BufferRow → Fold → Inlay → SoftWrap(breakindent) → VisualRow`), `EditorState` IDs (`BufferId`, `WindowId`, `TabId`, `FloatId`) & `RenderSnapshot`, `RegisterStore` + pure `Clipboard` trait, `imara-diff`, feature-gated `treesitter` (13 static grammars, viewport-only `QueryCursor::{matches,captures}_with_options`, `ParseOptions::progress_callback` timeout guard, vendored `.scm` queries, Rue's colored `foldtext` covering all 9 `fold_summary_check.lua` cases + semantic-token provider interface + `MAX_CACHED_FOLDS = 256` + `ColorScheme`/`LspTokenUpdate` O(1) `by_row` invalidation), `QuickfixList`/`LocationList`, `tempfile` atomic saves (CRLF/BOM, non-UTF-8 read-only/lossy guard), `(dev, ino)` symlink dedup, binary/NUL & large-file guard (> 10 MB or > 10 KB line), `postcard`+`lz4_flex` `undofile`/`recovery`/`state.bin`, ignore-safe `notify` watcher (open files + `.git/HEAD`/`.git/index` only, 250 ms `autoread`), root detection, `ec4rs`. |
+| **`ruvi-modal`** | Composable Vim grammar (`[count]["reg]<op>[count]<motion\|textobj>`), `Normal`/`Insert`/`Visual(Char\|Line\|Block)`/`OperatorPending`/`Command`/`Select`, `gj`/`gk` soft-wrap motion, `KeymapRegistry` + typed `Action`/`CommandId` + custom operator hooks (`sa`/`sd`/`sr`, `go`/`goo`), layered scopes (`Popup > Buffer > Mode/FT > Global`), dot-repeat, macros `q`/`@`, marks, registers, Rust `regex` (`ignorecase`/`smartcase`), `:ex` + `inccommand=split`, `:confirm` (`[S]ave/[D]iscard/[C]ancel`), `:cq`, `RUVI_VIM_ORACLE=1` (always `nvim --headless --clean -u NONE`). |
+| **`ruvi-tui`** | **Zero `tokio` dependency.** **`ui` module:** `Frontend` trait (future `ruvi-gui` target), zero-alloc `CellGrid` (`CompactString` + rare grapheme interning), rounded floats, transparent `tabline` (`<leader>bd/bo/tn/tc`, `[b`/`]b`), `anim.rs` interruptible 60–120 Hz animations (0% idle CPU: smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator). **`tui` module:** `crossterm` (`use-dev-tty`) single-`Vec<u8>` flush, `Color::Reset` transparent bg, colored undercurls, DEC 2026, Kitty `CSI u`, Bracketed Paste (atomic commit bypassing `autopairs`), Focus Events, `EnableMouseCapture` (`mouse = "a"`), `listchars` (`» `/`·`/`␣`), C0/C1/BiDi escape sanitizer, panic hook & `rustix` `SIGTSTP`. |
+| **`ruvi-protocols`** | Shared `Content-Length` byte-framing codec over `AsyncRead + AsyncWrite` (LSP stdio, TCP `codelldb --port`, JSON-RPC `ruvi.sock`), plus NDJSON (`rmcp` + `schemars`) and v1 MessagePack child IPC (`rmp-serde`): **`lsp`** (`lsp-types` `proposed`, Workspace Trust, `BufferVersion`, `$/cancelRequest`, `positionEncoding`, multi-server routing, semantic tokens, diagnostics, inlay hints, `CursorHold`); **`dap`** (lean custom `serde` `codelldb` schema in `dap/types.rs`, logpoints, breakpoints); **`rpc`** (`$XDG_RUNTIME_DIR/ruvi/<pid>.sock`, `SO_PEERCRED`, 8 MB cap, allowlist, `ruvi.info`, `ruvi rpc reload`, gated `debug.*`); **`mcp`** (`rmcp` stdio bridge w/ `ruvi.info` multi-instance discovery & `--socket`/`list_instances`); **`tools`** (Beta `:Tools`/`:CheckHealth` scanning `$PATH` + `tools.extra_paths` incl. optional `~/.local/share/nvim/mason/bin`, 1-command native install hints — never inline `sudo pacman`; `codelldb` GitHub/AUR recipe; full Mason Registry in v1). |
+| **`ruvi`** | Sync `fn main()` (First-Frame-First boot < 15 ms before Tokio reactor boots) + `AppEvent` coalescing + `SIGCONT` raw-mode/Kitty/mouse re-arm & full `CellGrid` invalidation, CLI `$EDITOR` (`file:line:col`, `+line`, `stdin` drained via `IsTerminal` + `/dev/tty`, non-TTY stdout error, `:cq`), `clipboard.rs` (long-lived lazy `arboard`), `help.rs` (`include_str!` embedded Markdown), 3-layer `config` + `themes/*.toml` (`inherits` + hot-reload) + `trusted_roots.toml`, `plugin` trait & lifecycle hooks, first-party `plugins/*` (`lsp.rs`, `tools_ui.rs`, `dap.rs`, `agent_debug.rs`, `rust_workflow.rs`, etc.), v1 `ruvi --sandbox-exec` safe self-re-exec trampoline (`landlock` RO+EXEC on plugin bin & dynamic linker `/lib`/`/usr/lib`/`/etc/ld.so.cache` + `rlimit::setrlimit` + `CommandExt::exec()`), `:WhySlow`/`:FlightRecorder`. |
+
+---
+
+## 3. Frozen Contracts, Security, Performance & Testing
+
+### 3.1 Six Foundational Contracts (Frozen Before Wave 1B/1C)
+1. **Sync `fn main()` + `AppEvent`:** No `#[tokio::main]`; Frame 1 renders before Tokio spawns; `AppEvent` drains and coalesces bursts per frame with an idle-disarmed animation tick.
+2. **`Transaction` & Safety Invariants:** Every buffer change carries `BufferVersion(u64)`, Insert-mode undo grouping, `Transaction::invert()` (including extmarks), `Transaction -> InputEdit` deltas, and non-UTF-8 read-only/lossy save protection.
+3. **`EditorState` & `RenderSnapshot`:** Explicit `BufferId`, `WindowId`, `TabId`, `FloatId`, and viewport scroll state in `ruvi-core`, read immutably by `ruvi-tui`.
+4. **`KeymapRegistry`, `Action` & `OperatorHook`:** Typed `Action`/`CommandId` + scope registry in `ruvi-modal` serving `which_key`, `<leader>sk`, `sa`/`sd`/`sr`, and `go`/`goo` without cyclic crate dependencies.
+5. **`Plugin` Trait & Lifecycle Events:** Declarative lazy spec + hooks (`BufReadPost`, `BufWritePre/Post`, `InsertEnter/Leave`, `TextYankPost`, `CursorHold`, `LspAttach/Detach`, `LspTokenUpdate`, `ColorScheme`, `FileWillRename`), picker source registry, and `FileRenameHook`.
+6. **OS Boundary Hygiene:** Create socket dir with `DirBuilderExt::mode(0o700)` *before* `UnixListener::bind()` (+ UID/`0o077` check on `/tmp/ruvi-<uid>/`); v1 sandboxing uses `ruvi --sandbox-exec` trampoline (zero `unsafe`).
+
+### 3.2 Security & Performance Invariants
+- **Security:** `#![forbid(unsafe_code)]`; pure-Rust `gix`/`rustls`; zero `sh -c` (`Command::new` only); `cargo deny`/`audit` in CI; `CellGrid` C0/C1/BiDi escape sanitizer; Workspace Trust Restricted Mode (`trusted_roots.toml`); `0700`/`0600` local data/socket perms; `SO_PEERCRED` + 8 MB cap + method allowlist; `debug.*` default-deny until session approval, distinguishing read-only `stackTrace`/`scopes`/`variables` from confirmed `dap.eval`; v1 Landlock + `PR_SET_NO_NEW_PRIVS` + `RLIMIT_*` + HTTPS/SHA-256 Zip-Slip-safe binary downloads.
+- **Performance:** `--release` cold startup `< 15 ms` to Frame 1 (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, deferred Tokio/`arboard`, viewport-bounded initial Tree-sitter parse); `< 4 ms` p99 key-to-frame (sync core, zero-alloc `CellGrid` + single `write_all` syscall, O(1) `Rope::clone()`, viewport `QueryCursor`); `0.0%` idle CPU; `:WhySlow` / `:FlightRecorder`.
+- **Testing:** `RUVI_VIM_ORACLE=1` (`nvim --headless --clean -u NONE`), `proptest` (`Transaction`/extmarks/`foldtext`), golden `CellGrid` snapshots, mock LSP/DAP/MCP/OpenCode tests.
+
+---
+
+## 4. Rue's Baked-In Config & Beta Feature Parity
+
+- **Options:** `leader`/`localleader = <Space>`, `have_nerd_font = true`, `number = true`, `relativenumber = false`, `mouse = "a"`, `showmode = false`, `clipboard = "unnamedplus"`, `wrap = true`, `breakindent = true` (toggle `<leader>uw`), `undofile = true`, `ignorecase = true`, `smartcase = true`, `signcolumn = "yes"`, `updatetime = 250`, `timeoutlen = 300`, `splitright = true`, `splitbelow = true`, `list = true` (`tab: "» ", trail: "·", nbsp: "␣"`), `foldlevel = 99`, `foldlevelstart = 99`, `fold` fillchar = `' '`, Rue's colored Tree-sitter/LSP `foldtext`, `inccommand = "split"`, `cursorline = true`, `scrolloff = 10`, `confirm = true`, `autoread = true`.
+- **Theme & Diagnostics:** `catppuccin-mocha` (`transparent_background = true`), custom `~/.config/ruvi/themes/*.toml` (`inherits`, `<leader>sT` live preview, hot-reload). Diagnostics: `update_in_insert = false`, `severity_sort = true`, rounded float (`source = "if_many"`), `virtual_text = true`, colored undercurl `>= WARN`, `[d`/`]d` auto-float, `<leader>q` diagnostic `LocationList`.
+- **`which-key` Groups (`delay = 0ms`, Nerd Font):** `<leader>s` Search (`n,v`), `<leader>t` Terminal/Tabs, `<leader>o` OpenCode, `<leader>a` Antigravity (`n,x`), `<leader>u` UI toggle, `<leader>h` Git Hunk (`n,v`), `<leader>g` Git branches/worktrees, `<leader>d` Debug, `gr` LSP Actions (`n`).
+
+| Category | Keymaps | Action |
+| :--- | :--- | :--- |
+| **Core / Colemak** | `<Esc>` / `<C-Arrows>` / `<leader>z,Z,O` / `<leader>q` / `<leader>uw` / `<leader>tt` | Clear hlsearch / Split focus / Folds / Diag loclist / Wrap toggle / External Alacritty (`%:p:h`, no PTY in Beta) |
+| **Tabs / Buffers** | `[b` `]b` (`<S-Left>` `<S-Right>`) / `<leader>bd,bo` / `<leader>tn,tc` | Cycle buffers in transparent tabline / Close buffer preserving splits / Workspace tabs |
+| **Snacks Picker** | `<leader>sf,sg,sw(n,v),sh,sk,sc,ss,sd,sr,s.,sT,sn,<leader>,/,s/` | Ripgrep+`nucleo`, embedded `:help`, live themes (`sT`), `git_status` picker, `ui_select`, auto-wrap `ui_input` (max 60x10) |
+| **File Manager** | `\` (`\` close, `a/r/d/c/x/p/y/H//`) & `ruvi <dir>` | Floating CRUD (`trash`, LSP `willRenameFiles`) + optional `oil` editable dir buffer |
+| **Editing Kit** | `va)`/`yinq`, `sa/sd/sr` (keeps core `s`), autopairs, `ibl`, `todo-comments` | `mini.ai` (`n_lines=500`), `mini.surround`, `guess-indent`, `signs=false`, `TextYankPost` fade |
+| **LSP** | `K` / `grd,grr,gri,grt,grD,grn,gra(n,x),gO,gW,<leader>uh` | Markdown hover / Picker nav, rename, code action, symbols, inlay hints (`rust_analyzer`, `clangd`, `jsonls`, `taplo`, `lua_ls`) |
+| **Git & Worktrees** | `]c` `[c`, `<leader>hs,hr(n,v),hS,hu,hR,hp,hb,hd,hD,ub,uD`, `<leader>gb,gw` | `gitsigns` (`gix` + `git` index stage), `scrollbind` `<leader>hd/hD` + diff `]c/[c`, in-memory Multi-Branch/Worktree Inspector |
+| **Completion / Format** | `Tab` / `<S-Tab>` / `<C-y>` / `<C-Space>` / `<leader>f(n,v)` | `blink.cmp` (`super-tab`, `Select` snippet tabstops, signature help) / `conform` (`500ms`, `fallback`, `:ConformInfo`, C/C++ save off) + `markdownlint` (`modifiable` only) |
+| **DAP & Agent Debug** | `<F5>,<leader>dd,dr` / `<F1>–<F3>,<F7>` / `<leader>b,B,dl,dp` / `K` | Zero-config Cargo launch, **Re-run last debug (`<leader>dr`)**, Inline Virtual Values, Logpoints, variable tree (`K`), `<F7>`, `ruvi mcp` + `<leader>dp` |
+| **OpenCode & Antigravity** | `<leader>oa,os,ot` (`cwd`), `go,goo` / `<leader>aa,ac,at` (`cwd`), `ad,ar` | Pure-Rust in-memory diff review (`a/r/c/q/]c/[c`, `.patch` fallback) + v2 daemon discovery / `@file#lines`, `agy`, `git_status`, `notify` + `ruvi rpc reload` |
+
+---
+
+## 5. Brief Decision Log
+
+- **Why built from scratch (vs. Nevi / Duat / Helix / Zed / Lapce / Xi-Editor):** No existing editor combines a decoupled 5-crate Rust TUI, `#![forbid(unsafe_code)]`, full Vim grammar validated against `nvim --headless`, and Rue's workflow. Adopted Nevi's headless oracle & `:WhySlow`, Helix/Zed's atomic `Transaction` + `DisplayMap` + UTF-16 safety, Neovim's `ExtmarkStore` + keymap scopes, and Xi-Editor's sync-core without CRDTs.
+- **Why Rust RPC + Landlock over WASM for v1:** Avoids `wasmtime`/Cranelift binary bloat (+20–30 MB), `wasm32-wasip2` crate incompatibilities (`tokio`/`git2`/threads), and WIT UI/async friction reported by Helix, Zed, Lapce, and Zellij.

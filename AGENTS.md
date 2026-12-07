@@ -1,0 +1,14 @@
+# Ruvi Agent Guidelines
+
+Canonical project specifications live in `ARCHITECTURE.md`, `TASKS.md`, and `deny.toml`.
+
+## Communication & Language
+
+- Communicate with the user (Rue) in **Portuguese**.
+- Write all code, comments, identifiers, `rustdoc`, and repository documentation in **English**.
+
+## Operational Rules
+
+1. **Explain Before Any Permission Prompt:** Before invoking any action that triggers a user permission prompt (especially `BypassSandbox: true`, network access, `cargo fetch`, or dependency updates/installations), explain clearly in Portuguese *what* command is needed and *why*, and wait for Rue's explicit go-ahead. Stay inside the sandbox by default.
+2. **Zero Known CVEs:** Do not introduce or update dependencies with known CVEs or security advisories. Keep `[advisories] ignore = []` in `deny.toml`. Whenever adding or updating crates (after an approved fetch), verify advisories cleanly (`cargo deny check advisories` / `cargo audit` using a writable `CARGO_HOME` or approved advisory check) alongside `cargo deny --offline check licenses bans sources`, and report any advisory immediately instead of ignoring it.
+3. **Architecture & Gates:** Preserve Rust 2024 edition, `#![forbid(unsafe_code)]` workspace-wide, zero `tokio` in `ruvi-core`/`ruvi-modal`/`ruvi-tui`, and the `--release` cold-start `< 15 ms` budget.

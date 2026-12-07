@@ -1,0 +1,446 @@
+//! Theme loading, `catppuccin-mocha` built-in palette, and `inherits` chain resolution.
+//!
+//! Custom themes live under `~/.config/ruvi/themes/<name>.toml` and may inherit
+//! from another theme via `inherits = "<parent>"`. Cycles in the inheritance
+//! graph are detected and reported gracefully without unbounded recursion.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use ruvi_tui::ui::{Color, UiTheme};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+const MAX_INHERIT_DEPTH: usize = 32;
+const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
+
+/// Errors produced while loading or resolving a theme file.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ThemeError {
+    /// Theme name is empty or contains path traversal characters.
+    #[error("invalid theme name: {0:?}")]
+    InvalidName(String),
+    /// Theme file does not exist and is not a built-in theme.
+    #[error("theme not found: {0:?}")]
+    NotFound(String),
+    /// Inheritance cycle detected while resolving `inherits`.
+    #[error("theme inheritance cycle detected: {}", .0.join(" -> "))]
+    CycleDetected(Vec<String>),
+    /// Inheritance chain exceeded [`MAX_INHERIT_DEPTH`].
+    #[error("theme inheritance depth exceeded limit ({MAX_INHERIT_DEPTH})")]
+    DepthExceeded,
+    /// Invalid color specification in TOML.
+    #[error("invalid color value for `{field}`: {value:?}")]
+    InvalidColor {
+        /// Theme field name.
+        field: &'static str,
+        /// Offending raw value.
+        value: String,
+    },
+    /// Filesystem read error.
+    #[error("failed to read theme {name:?}: {reason}")]
+    Io {
+        /// Theme name.
+        name: String,
+        /// Error description.
+        reason: String,
+    },
+    /// TOML parse error.
+    #[error("failed to parse theme {name:?}: {reason}")]
+    Parse {
+        /// Theme name.
+        name: String,
+        /// Error description.
+        reason: String,
+    },
+}
+
+/// Deserialized TOML representation of `~/.config/ruvi/themes/<name>.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeFile {
+    /// Optional parent theme name to inherit from.
+    pub inherits: Option<String>,
+    /// Optional override for transparent terminal background (`Color::Reset`).
+    pub transparent_background: Option<bool>,
+    /// Normal text foreground color.
+    pub fg: Option<String>,
+    /// Normal buffer background color.
+    pub bg: Option<String>,
+    /// Cursorline background color.
+    pub cursorline_bg: Option<String>,
+    /// Inactive gutter line-number foreground color.
+    pub gutter_fg: Option<String>,
+    /// Active gutter line-number foreground color.
+    pub gutter_active_fg: Option<String>,
+    /// Signcolumn glyph foreground color.
+    pub sign_fg: Option<String>,
+    /// Statusline foreground color.
+    pub statusline_fg: Option<String>,
+    /// Statusline background color.
+    pub statusline_bg: Option<String>,
+    /// Statusline mode badge foreground color.
+    pub statusline_mode_fg: Option<String>,
+    /// Statusline mode badge background color.
+    pub statusline_mode_bg: Option<String>,
+    /// Command-line foreground color.
+    pub cmdline_fg: Option<String>,
+    /// Command-line background color.
+    pub cmdline_bg: Option<String>,
+    /// Floating window border color.
+    pub float_border_fg: Option<String>,
+    /// Floating window title color.
+    pub float_title_fg: Option<String>,
+    /// Floating window interior foreground color.
+    pub float_fg: Option<String>,
+    /// Floating window interior background color.
+    pub float_bg: Option<String>,
+    /// Visible `listchars` whitespace glyph color.
+    pub whitespace_fg: Option<String>,
+    /// Post-EOF `~` filler glyph color.
+    pub tilde_fg: Option<String>,
+    /// Warning undercurl color.
+    pub undercurl_warn: Option<String>,
+    /// Error undercurl color.
+    pub undercurl_error: Option<String>,
+    /// Info undercurl color.
+    pub undercurl_info: Option<String>,
+    /// Hint undercurl color.
+    pub undercurl_hint: Option<String>,
+}
+
+/// Returns the built-in `catppuccin-mocha` [`UiTheme`].
+///
+/// When `transparent_background` is `true`, `bg` and `cmdline_bg` are [`Color::Reset`];
+/// when `false`, both use Mocha Base (`#1E1E2E`).
+#[must_use]
+pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
+    let mut theme = UiTheme::catppuccin_mocha_transparent();
+    if !transparent_background {
+        theme.bg = CATPPUCCIN_MOCHA_BASE;
+        theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
+    }
+    theme
+}
+
+/// Loads `name` from `themes_dir` (or built-in `catppuccin-mocha`), resolving `inherits` chains
+/// with cycle detection.
+pub fn load_theme(
+    name: &str,
+    themes_dir: &Path,
+    transparent_background: bool,
+) -> Result<UiTheme, ThemeError> {
+    let mut visited = Vec::new();
+    load_theme_recursive(name, themes_dir, transparent_background, &mut visited)
+}
+
+/// Loads `name` from `themes_dir`, logging a warning and falling back to built-in
+/// `catppuccin-mocha` on error.
+#[must_use]
+pub fn load_theme_or_default(
+    name: &str,
+    themes_dir: &Path,
+    transparent_background: bool,
+) -> UiTheme {
+    match load_theme(name, themes_dir, transparent_background) {
+        Ok(theme) => theme,
+        Err(err) => {
+            tracing::warn!(theme = %name, "failed to load theme (falling back to catppuccin-mocha): {err}");
+            builtin_catppuccin_mocha(transparent_background)
+        }
+    }
+}
+
+fn load_theme_recursive(
+    name: &str,
+    themes_dir: &Path,
+    transparent_background: bool,
+    visited: &mut Vec<String>,
+) -> Result<UiTheme, ThemeError> {
+    validate_theme_name(name)?;
+
+    if visited.iter().any(|seen| seen == name) {
+        let mut cycle = visited.clone();
+        cycle.push(name.to_owned());
+        return Err(ThemeError::CycleDetected(cycle));
+    }
+    if visited.len() >= MAX_INHERIT_DEPTH {
+        return Err(ThemeError::DepthExceeded);
+    }
+
+    visited.push(name.to_owned());
+
+    let path = themes_dir.join(format!("{name}.toml"));
+    let parsed = match fs::read_to_string(&path) {
+        Ok(raw) => toml::from_str::<ThemeFile>(&raw).map_err(|err| ThemeError::Parse {
+            name: name.to_owned(),
+            reason: err.to_string(),
+        })?,
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            visited.pop();
+            if name == "catppuccin-mocha" {
+                return Ok(builtin_catppuccin_mocha(transparent_background));
+            }
+            return Err(ThemeError::NotFound(name.to_owned()));
+        }
+        Err(err) => {
+            visited.pop();
+            return Err(ThemeError::Io {
+                name: name.to_owned(),
+                reason: err.to_string(),
+            });
+        }
+    };
+
+    let effective_transparent = parsed
+        .transparent_background
+        .unwrap_or(transparent_background);
+
+    let mut theme = if let Some(parent) = parsed.inherits.as_deref() {
+        load_theme_recursive(parent, themes_dir, effective_transparent, visited)?
+    } else {
+        builtin_catppuccin_mocha(effective_transparent)
+    };
+
+    visited.pop();
+
+    if let Some(t) = parsed.transparent_background {
+        if t {
+            theme.bg = Color::Reset;
+            theme.cmdline_bg = Color::Reset;
+        } else {
+            if theme.bg == Color::Reset {
+                theme.bg = CATPPUCCIN_MOCHA_BASE;
+            }
+            if theme.cmdline_bg == Color::Reset {
+                theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
+            }
+        }
+    }
+
+    apply_theme_file(&mut theme, &parsed)?;
+    Ok(theme)
+}
+
+fn validate_theme_name(name: &str) -> Result<(), ThemeError> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(ThemeError::InvalidName(name.to_owned()));
+    }
+    Ok(())
+}
+
+fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
+    apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
+    apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
+    apply_color(
+        &mut theme.cursorline_bg,
+        file.cursorline_bg.as_deref(),
+        "cursorline_bg",
+    )?;
+    apply_color(&mut theme.gutter_fg, file.gutter_fg.as_deref(), "gutter_fg")?;
+    apply_color(
+        &mut theme.gutter_active_fg,
+        file.gutter_active_fg.as_deref(),
+        "gutter_active_fg",
+    )?;
+    apply_color(&mut theme.sign_fg, file.sign_fg.as_deref(), "sign_fg")?;
+    apply_color(
+        &mut theme.statusline_fg,
+        file.statusline_fg.as_deref(),
+        "statusline_fg",
+    )?;
+    apply_color(
+        &mut theme.statusline_bg,
+        file.statusline_bg.as_deref(),
+        "statusline_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_mode_fg,
+        file.statusline_mode_fg.as_deref(),
+        "statusline_mode_fg",
+    )?;
+    apply_color(
+        &mut theme.statusline_mode_bg,
+        file.statusline_mode_bg.as_deref(),
+        "statusline_mode_bg",
+    )?;
+    apply_color(
+        &mut theme.cmdline_fg,
+        file.cmdline_fg.as_deref(),
+        "cmdline_fg",
+    )?;
+    apply_color(
+        &mut theme.cmdline_bg,
+        file.cmdline_bg.as_deref(),
+        "cmdline_bg",
+    )?;
+    apply_color(
+        &mut theme.float_border_fg,
+        file.float_border_fg.as_deref(),
+        "float_border_fg",
+    )?;
+    apply_color(
+        &mut theme.float_title_fg,
+        file.float_title_fg.as_deref(),
+        "float_title_fg",
+    )?;
+    apply_color(&mut theme.float_fg, file.float_fg.as_deref(), "float_fg")?;
+    apply_color(&mut theme.float_bg, file.float_bg.as_deref(), "float_bg")?;
+    apply_color(
+        &mut theme.whitespace_fg,
+        file.whitespace_fg.as_deref(),
+        "whitespace_fg",
+    )?;
+    apply_color(&mut theme.tilde_fg, file.tilde_fg.as_deref(), "tilde_fg")?;
+    apply_color(
+        &mut theme.undercurl_warn,
+        file.undercurl_warn.as_deref(),
+        "undercurl_warn",
+    )?;
+    apply_color(
+        &mut theme.undercurl_error,
+        file.undercurl_error.as_deref(),
+        "undercurl_error",
+    )?;
+    apply_color(
+        &mut theme.undercurl_info,
+        file.undercurl_info.as_deref(),
+        "undercurl_info",
+    )?;
+    apply_color(
+        &mut theme.undercurl_hint,
+        file.undercurl_hint.as_deref(),
+        "undercurl_hint",
+    )?;
+    Ok(())
+}
+
+fn apply_color(
+    target: &mut Color,
+    raw: Option<&str>,
+    field: &'static str,
+) -> Result<(), ThemeError> {
+    if let Some(value) = raw {
+        *target = parse_color(value, field)?;
+    }
+    Ok(())
+}
+
+/// Parses a color string (`"#RRGGBB"`, `"reset"`, or `"transparent"`) into [`Color`].
+pub fn parse_color(raw: &str, field: &'static str) -> Result<Color, ThemeError> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("reset") || trimmed.eq_ignore_ascii_case("transparent") {
+        return Ok(Color::Reset);
+    }
+    let hex = trimmed
+        .strip_prefix('#')
+        .ok_or_else(|| ThemeError::InvalidColor {
+            field,
+            value: raw.to_owned(),
+        })?;
+    if hex.len() != 6 || !hex.is_ascii() {
+        return Err(ThemeError::InvalidColor {
+            field,
+            value: raw.to_owned(),
+        });
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| ThemeError::InvalidColor {
+        field,
+        value: raw.to_owned(),
+    })?;
+    let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| ThemeError::InvalidColor {
+        field,
+        value: raw.to_owned(),
+    })?;
+    let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| ThemeError::InvalidColor {
+        field,
+        value: raw.to_owned(),
+    })?;
+    Ok(Color::Rgb(r, g, b))
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn builtin_catppuccin_mocha_respects_transparent_background() {
+        let transparent = builtin_catppuccin_mocha(true);
+        assert_eq!(transparent.bg, Color::Reset);
+        assert_eq!(transparent.cmdline_bg, Color::Reset);
+
+        let opaque = builtin_catppuccin_mocha(false);
+        assert_eq!(opaque.bg, Color::Rgb(0x1E, 0x1E, 0x2E));
+        assert_eq!(opaque.cmdline_bg, Color::Rgb(0x1E, 0x1E, 0x2E));
+        assert_eq!(opaque.fg, transparent.fg);
+    }
+
+    #[test]
+    fn resolves_inherits_chain_from_toml() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("base.toml"),
+            r##"
+inherits = "catppuccin-mocha"
+fg = "#ECEFF4"
+statusline_mode_bg = "#A3BE8C"
+"##,
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("child.toml"),
+            r##"
+inherits = "base"
+cursorline_bg = "#2E3440"
+"##,
+        )
+        .unwrap();
+
+        let theme = load_theme("child", dir.path(), true).unwrap();
+        assert_eq!(theme.fg, Color::Rgb(0xEC, 0xEF, 0xF4));
+        assert_eq!(theme.statusline_mode_bg, Color::Rgb(0xA3, 0xBE, 0x8C));
+        assert_eq!(theme.cursorline_bg, Color::Rgb(0x2E, 0x34, 0x40));
+        assert_eq!(theme.bg, Color::Reset);
+    }
+
+    #[test]
+    fn detects_inheritance_cycles_without_recursing_infinitely() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("a.toml"), "inherits = \"b\"\n").unwrap();
+        fs::write(dir.path().join("b.toml"), "inherits = \"a\"\n").unwrap();
+
+        let err = load_theme("a", dir.path(), true).unwrap_err();
+        assert_eq!(
+            err,
+            ThemeError::CycleDetected(vec!["a".to_owned(), "b".to_owned(), "a".to_owned()])
+        );
+
+        // Graceful fallback never panics
+        let fallback = load_theme_or_default("a", dir.path(), true);
+        assert_eq!(fallback, builtin_catppuccin_mocha(true));
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_invalid_hex() {
+        let dir = tempdir().unwrap();
+        assert!(matches!(
+            load_theme("../evil", dir.path(), true),
+            Err(ThemeError::InvalidName(_))
+        ));
+
+        fs::write(dir.path().join("bad.toml"), "fg = \"#GGGGGG\"\n").unwrap();
+        assert!(matches!(
+            load_theme("bad", dir.path(), true),
+            Err(ThemeError::InvalidColor { field: "fg", .. })
+        ));
+    }
+}

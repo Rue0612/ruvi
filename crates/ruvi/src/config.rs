@@ -1,0 +1,575 @@
+//! XDG path resolution, 2-layer configuration, `trusted_roots.toml`, and `tracing` setup.
+//!
+//! - **Layer 1:** Baked-in defaults matching Rue's Neovim configuration.
+//! - **Layer 2:** Optional TOML overrides from `~/.config/ruvi/config.toml`.
+//! - **OS Boundary Hygiene:** XDG directories created with `0o700`; sensitive state
+//!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
+
+use std::collections::BTreeSet;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use compact_str::CompactString;
+use etcetera::{BaseStrategy, choose_base_strategy};
+use ruvi_core::editor::{ListChars, WindowOptions};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tracing_subscriber::EnvFilter;
+
+/// Errors returned while resolving paths, reading/writing trusted roots, or initializing logs.
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    /// Failed to determine XDG base directories.
+    #[error("failed to resolve XDG base directories: {0}")]
+    Xdg(String),
+    /// Filesystem I/O failure.
+    #[error("configuration I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    /// TOML serialization failure.
+    #[error("TOML serialization error: {0}")]
+    TomlSerialize(#[from] toml::ser::Error),
+    /// TOML deserialization failure.
+    #[error("TOML parse error: {0}")]
+    TomlDeserialize(#[from] toml::de::Error),
+}
+
+/// Resolved XDG directories used by Ruvi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XdgPaths {
+    /// `~/.config/ruvi`
+    pub config_dir: PathBuf,
+    /// `~/.local/share/ruvi`
+    pub data_dir: PathBuf,
+    /// `~/.local/state/ruvi`
+    pub state_dir: PathBuf,
+}
+
+impl XdgPaths {
+    /// Resolves XDG directories for Ruvi via [`etcetera::choose_base_strategy`].
+    pub fn resolve() -> Result<Self, ConfigError> {
+        let strategy = choose_base_strategy().map_err(|e| ConfigError::Xdg(e.to_string()))?;
+        let config_dir = strategy.config_dir().join("ruvi");
+        let data_dir = strategy.data_dir().join("ruvi");
+        let state_dir = strategy
+            .state_dir()
+            .unwrap_or_else(|| strategy.data_dir())
+            .join("ruvi");
+        Ok(Self {
+            config_dir,
+            data_dir,
+            state_dir,
+        })
+    }
+
+    /// Constructs [`XdgPaths`] from explicit root directories (useful for tests).
+    #[must_use]
+    pub const fn from_dirs(config_dir: PathBuf, data_dir: PathBuf, state_dir: PathBuf) -> Self {
+        Self {
+            config_dir,
+            data_dir,
+            state_dir,
+        }
+    }
+
+    /// Path to `~/.config/ruvi/config.toml`.
+    #[must_use]
+    pub fn config_file(&self) -> PathBuf {
+        self.config_dir.join("config.toml")
+    }
+
+    /// Path to `~/.config/ruvi/themes`.
+    #[must_use]
+    pub fn themes_dir(&self) -> PathBuf {
+        self.config_dir.join("themes")
+    }
+
+    /// Path to `~/.local/share/ruvi/trusted_roots.toml`.
+    #[must_use]
+    pub fn trusted_roots_file(&self) -> PathBuf {
+        self.data_dir.join("trusted_roots.toml")
+    }
+
+    /// Path to `~/.local/state/ruvi/ruvi.log`.
+    #[must_use]
+    pub fn log_file(&self) -> PathBuf {
+        self.state_dir.join("ruvi.log")
+    }
+}
+
+/// Invisible-whitespace glyphs rendered when `list = true`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListCharsConfig {
+    /// Tab representation (`"» "`).
+    pub tab: String,
+    /// Trailing space glyph (`'·'`).
+    pub trail: char,
+    /// Non-breaking space glyph (`'␣'`).
+    pub nbsp: char,
+}
+
+impl Default for ListCharsConfig {
+    fn default() -> Self {
+        Self {
+            tab: "» ".to_owned(),
+            trail: '·',
+            nbsp: '␣',
+        }
+    }
+}
+
+/// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RuviConfig {
+    /// Leader key notation (`" "`).
+    pub leader: String,
+    /// Local leader key notation (`" "`).
+    pub localleader: String,
+    /// Enable Nerd Font icons (`true`).
+    pub have_nerd_font: bool,
+    /// Show absolute line numbers (`true`).
+    pub number: bool,
+    /// Show relative line numbers (`false`).
+    pub relativenumber: bool,
+    /// Enable mouse support (`true`, matching `mouse = "a"`).
+    pub mouse: bool,
+    /// Show mode indicator in command line (`false`).
+    pub showmode: bool,
+    /// Clipboard synchronization mode (`"unnamedplus"`).
+    pub clipboard: String,
+    /// Soft-wrap long lines (`true`).
+    pub wrap: bool,
+    /// Preserve indentation on wrapped continuation lines (`true`).
+    pub breakindent: bool,
+    /// Tabstop column width (`8`).
+    pub tabstop: u8,
+    /// Persist undo history across restarts (`true`).
+    pub undofile: bool,
+    /// Case-insensitive search by default (`true`).
+    pub ignorecase: bool,
+    /// Case-sensitive search when pattern contains uppercase (`true`).
+    pub smartcase: bool,
+    /// Signcolumn policy (`"yes"`).
+    pub signcolumn: String,
+    /// Idle update delay in milliseconds (`250`).
+    pub updatetime: u64,
+    /// Mapped key-sequence timeout in milliseconds (`300`).
+    pub timeoutlen: u64,
+    /// Open vertical splits to the right (`true`).
+    pub splitright: bool,
+    /// Open horizontal splits below (`true`).
+    pub splitbelow: bool,
+    /// Render invisible whitespace characters (`true`).
+    pub list: bool,
+    /// Glyphs used when `list = true`.
+    pub listchars: ListCharsConfig,
+    /// Initial fold level (`99`).
+    pub foldlevel: u16,
+    /// Initial fold level when opening a buffer (`99`).
+    pub foldlevelstart: u16,
+    /// Live `:s` preview mode (`"split"`).
+    pub inccommand: String,
+    /// Highlight the visual row containing the cursor (`true`).
+    pub cursorline: bool,
+    /// Minimum screen lines kept above/below cursor (`10`).
+    pub scrolloff: u16,
+    /// Prompt before discarding dirty buffers (`true`).
+    pub confirm: bool,
+    /// Automatically reload externally modified clean buffers (`true`).
+    pub autoread: bool,
+    /// Active theme name (`"catppuccin-mocha"`).
+    pub theme: String,
+    /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
+    pub transparent_background: bool,
+}
+
+impl Default for RuviConfig {
+    fn default() -> Self {
+        Self {
+            leader: " ".to_owned(),
+            localleader: " ".to_owned(),
+            have_nerd_font: true,
+            number: true,
+            relativenumber: false,
+            mouse: true,
+            showmode: false,
+            clipboard: "unnamedplus".to_owned(),
+            wrap: true,
+            breakindent: true,
+            tabstop: 8,
+            undofile: true,
+            ignorecase: true,
+            smartcase: true,
+            signcolumn: "yes".to_owned(),
+            updatetime: 250,
+            timeoutlen: 300,
+            splitright: true,
+            splitbelow: true,
+            list: true,
+            listchars: ListCharsConfig::default(),
+            foldlevel: 99,
+            foldlevelstart: 99,
+            inccommand: "split".to_owned(),
+            cursorline: true,
+            scrolloff: 10,
+            confirm: true,
+            autoread: true,
+            theme: "catppuccin-mocha".to_owned(),
+            transparent_background: true,
+        }
+    }
+}
+
+impl RuviConfig {
+    /// Loads configuration from `paths.config_file()`, falling back safely to Layer 1
+    /// defaults when missing or malformed.
+    #[must_use]
+    pub fn load(paths: &XdgPaths) -> Self {
+        let path = paths.config_file();
+        let (cfg, warning) = Self::load_from_path(&path);
+        if let Some(msg) = warning {
+            tracing::warn!(path = %path.display(), "{msg}");
+        }
+        cfg
+    }
+
+    /// Loads configuration from `path`, returning `(config, optional_warning)`.
+    ///
+    /// A missing file produces `(RuviConfig::default(), None)`. Malformed TOML or I/O
+    /// errors return `(RuviConfig::default(), Some(reason))`.
+    #[must_use]
+    pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
+        let raw = match fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return (Self::default(), None);
+            }
+            Err(err) => {
+                return (
+                    Self::default(),
+                    Some(format!("failed to read config.toml: {err}")),
+                );
+            }
+        };
+
+        match toml::from_str::<Self>(&raw) {
+            Ok(cfg) => (cfg, None),
+            Err(err) => (
+                Self::default(),
+                Some(format!("malformed config.toml (using defaults): {err}")),
+            ),
+        }
+    }
+
+    /// Converts editor display options into [`WindowOptions`].
+    #[must_use]
+    pub fn to_window_options(&self) -> WindowOptions {
+        WindowOptions {
+            number: self.number,
+            relativenumber: self.relativenumber,
+            wrap: self.wrap,
+            breakindent: self.breakindent,
+            tabstop: self.tabstop.max(1),
+            list: self.list,
+            listchars: ListChars {
+                tab: CompactString::new(&self.listchars.tab),
+                trail: self.listchars.trail,
+                nbsp: self.listchars.nbsp,
+            },
+            cursorline: self.cursorline,
+            signcolumn: !self.signcolumn.eq_ignore_ascii_case("no"),
+            scrolloff: self.scrolloff,
+        }
+    }
+
+    /// Returns `timeoutlen` as a [`Duration`].
+    #[must_use]
+    pub const fn timeoutlen_duration(&self) -> Duration {
+        Duration::from_millis(self.timeoutlen)
+    }
+}
+
+/// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TrustedRoots {
+    /// Canonicalized or normalized directory roots marked as trusted.
+    pub roots: BTreeSet<PathBuf>,
+}
+
+impl TrustedRoots {
+    /// Loads `trusted_roots.toml` from `path`, returning an empty set if missing.
+    pub fn load_from_path(path: &Path) -> Result<Self, ConfigError> {
+        match fs::read_to_string(path) {
+            Ok(raw) => Ok(toml::from_str(&raw)?),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(ConfigError::Io(err)),
+        }
+    }
+
+    /// Loads `trusted_roots.toml` using [`XdgPaths::trusted_roots_file`], logging and
+    /// falling back to empty on parse/read errors.
+    #[must_use]
+    pub fn load_or_default(paths: &XdgPaths) -> Self {
+        let path = paths.trusted_roots_file();
+        match Self::load_from_path(&path) {
+            Ok(roots) => roots,
+            Err(err) => {
+                tracing::warn!(path = %path.display(), "failed to load trusted_roots.toml: {err}");
+                Self::default()
+            }
+        }
+    }
+
+    /// Saves `self` atomically/securely to `path` with `0o700` parent dir and `0o600` file mode.
+    pub fn save_to_path(&self, path: &Path) -> Result<(), ConfigError> {
+        let serialized = toml::to_string_pretty(self)?;
+        write_secure_file(path, serialized.as_bytes())?;
+        Ok(())
+    }
+
+    /// Marks `root` as trusted (canonicalizing when the path exists).
+    pub fn trust(&mut self, root: &Path) {
+        self.roots.insert(normalize_trust_path(root));
+    }
+
+    /// Returns `true` if `candidate` equals or lies beneath a trusted root.
+    #[must_use]
+    pub fn is_trusted(&self, candidate: &Path) -> bool {
+        let target = normalize_trust_path(candidate);
+        self.roots.iter().any(|root| target.starts_with(root))
+    }
+}
+
+/// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
+pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Writes `bytes` to `path`, creating parent dirs (`0o700`) and file mode (`0o600`).
+pub fn write_secure_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure_secure_dir(parent)?;
+    }
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let mut file = opts.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(bytes)?;
+    file.flush()?;
+    Ok(())
+}
+
+/// Initializes `tracing` logging to `paths.log_file()` (`~/.local/state/ruvi/ruvi.log`).
+///
+/// Logs never write to `stderr` so the active TUI terminal surface is never corrupted.
+pub fn init_tracing(paths: &XdgPaths) -> Result<(), ConfigError> {
+    init_tracing_to_path(&paths.log_file())
+}
+
+/// Initializes `tracing` logging to a specific `log_path` (`0o700` dir, `0o600` file).
+///
+/// Controlled by `RUVI_LOG` (defaulting to `warn`). Safe to call repeatedly: if a global
+/// subscriber is already installed, returns `Ok(())`.
+pub fn init_tracing_to_path(log_path: &Path) -> Result<(), ConfigError> {
+    if let Some(parent) = log_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure_secure_dir(parent)?;
+    }
+
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = opts.open(log_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+
+    let filter = EnvFilter::try_from_env("RUVI_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
+
+    let _ = tracing_subscriber::fmt()
+        .with_writer(Mutex::new(file))
+        .with_ansi(false)
+        .with_env_filter(filter)
+        .try_init();
+
+    Ok(())
+}
+
+fn normalize_trust_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return canon;
+    }
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn layer1_defaults_match_rue_nvim_config() {
+        let cfg = RuviConfig::default();
+        assert_eq!(cfg.leader, " ");
+        assert_eq!(cfg.localleader, " ");
+        assert!(cfg.have_nerd_font);
+        assert!(cfg.number);
+        assert!(!cfg.relativenumber);
+        assert!(cfg.mouse);
+        assert!(!cfg.showmode);
+        assert_eq!(cfg.clipboard, "unnamedplus");
+        assert!(cfg.wrap);
+        assert!(cfg.breakindent);
+        assert_eq!(cfg.tabstop, 8);
+        assert!(cfg.undofile);
+        assert!(cfg.ignorecase);
+        assert!(cfg.smartcase);
+        assert_eq!(cfg.signcolumn, "yes");
+        assert_eq!(cfg.updatetime, 250);
+        assert_eq!(cfg.timeoutlen, 300);
+        assert!(cfg.splitright);
+        assert!(cfg.splitbelow);
+        assert!(cfg.list);
+        assert_eq!(cfg.listchars.tab, "» ");
+        assert_eq!(cfg.listchars.trail, '·');
+        assert_eq!(cfg.listchars.nbsp, '␣');
+        assert_eq!(cfg.foldlevel, 99);
+        assert_eq!(cfg.foldlevelstart, 99);
+        assert_eq!(cfg.inccommand, "split");
+        assert!(cfg.cursorline);
+        assert_eq!(cfg.scrolloff, 10);
+        assert!(cfg.confirm);
+        assert!(cfg.autoread);
+        assert_eq!(cfg.theme, "catppuccin-mocha");
+        assert!(cfg.transparent_background);
+
+        let wopts = cfg.to_window_options();
+        assert_eq!(wopts, WindowOptions::default());
+    }
+
+    #[test]
+    fn layer2_partial_override_and_malformed_fallback() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("missing.toml");
+        let (cfg_missing, warn_missing) = RuviConfig::load_from_path(&missing);
+        assert_eq!(cfg_missing, RuviConfig::default());
+        assert!(warn_missing.is_none());
+
+        let partial = dir.path().join("config.toml");
+        fs::write(
+            &partial,
+            r#"
+relativenumber = true
+timeoutlen = 450
+transparent_background = false
+"#,
+        )
+        .unwrap();
+        let (cfg_override, warn_ok) = RuviConfig::load_from_path(&partial);
+        assert!(warn_ok.is_none());
+        assert!(cfg_override.relativenumber);
+        assert_eq!(cfg_override.timeoutlen, 450);
+        assert!(!cfg_override.transparent_background);
+        assert!(cfg_override.number);
+        assert_eq!(cfg_override.scrolloff, 10);
+
+        let broken = dir.path().join("broken.toml");
+        fs::write(&broken, "number = [unclosed").unwrap();
+        let (cfg_broken, warn_broken) = RuviConfig::load_from_path(&broken);
+        assert_eq!(cfg_broken, RuviConfig::default());
+        assert!(warn_broken.is_some());
+    }
+
+    #[test]
+    fn trusted_roots_roundtrip_and_permissions() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("ruvi_data");
+        let trust_file = data_dir.join("trusted_roots.toml");
+
+        let workspace = dir.path().join("repo");
+        let nested = workspace.join("crates/ruvi");
+        fs::create_dir_all(&nested).unwrap();
+
+        let mut roots = TrustedRoots::default();
+        assert!(!roots.is_trusted(&nested));
+        roots.trust(&workspace);
+        assert!(roots.is_trusted(&workspace));
+        assert!(roots.is_trusted(&nested));
+
+        roots.save_to_path(&trust_file).unwrap();
+        let reloaded = TrustedRoots::load_from_path(&trust_file).unwrap();
+        assert!(reloaded.is_trusted(&nested));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = fs::metadata(&data_dir).unwrap().permissions().mode() & 0o777;
+            let file_mode = fs::metadata(&trust_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(dir_mode, 0o700);
+            assert_eq!(file_mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn tracing_log_file_permissions() {
+        let dir = tempdir().unwrap();
+        let state_dir = dir.path().join("state");
+        let log_file = state_dir.join("ruvi.log");
+
+        init_tracing_to_path(&log_file).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = fs::metadata(&state_dir).unwrap().permissions().mode() & 0o777;
+            let file_mode = fs::metadata(&log_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(dir_mode, 0o700);
+            assert_eq!(file_mode, 0o600);
+        }
+    }
+}

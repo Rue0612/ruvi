@@ -1,0 +1,312 @@
+//! Vim-compatible register storage and clipboard synchronization.
+
+use std::collections::BTreeMap;
+
+use crate::editor::{Clipboard, ClipboardError};
+
+/// Classification of register contents controlling paste (`p`/`P`) behavior.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RegisterKind {
+    /// Character-wise text inserted inline at the cursor.
+    #[default]
+    Charwise,
+    /// Line-wise text inserted on a new line above or below the cursor.
+    Linewise,
+    /// Rectangular block-wise text with a target display width per row.
+    Blockwise,
+}
+
+/// Stored register payload.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RegisterEntry {
+    /// Raw text contents of the register.
+    pub text: String,
+    /// Selection shape recorded when the text was yanked or deleted.
+    pub kind: RegisterKind,
+    /// Display width per row for [`RegisterKind::Blockwise`] entries.
+    pub block_width: Option<usize>,
+}
+
+/// Named or special Vim register identifier.
+///
+/// Note: Ruvi intentionally excludes the `=` expression register (zero Vimscript invariant).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RegisterName {
+    /// Unnamed default register (`"`).
+    Unnamed,
+    /// Numbered yank/delete history registers (`0`..=`9`).
+    Numbered(u8),
+    /// Small-delete register (`-`).
+    SmallDelete,
+    /// Named lowercase register (`a`..=`z`), overwriting on write.
+    Named(char),
+    /// Named uppercase register (`A`..=`Z`), appending to lowercase `a`..=`z`.
+    NamedAppend(char),
+    /// Black-hole register (`_`), discarding writes.
+    BlackHole,
+    /// System clipboard (`+`).
+    ClipboardPlus,
+    /// Primary/selection clipboard (`*`).
+    ClipboardStar,
+    /// Read-only last search pattern (`/`).
+    LastSearch,
+    /// Read-only last Ex command (`:`).
+    LastExCommand,
+    /// Read-only last inserted text (`.`).
+    LastInserted,
+    /// Read-only current buffer path (`%`).
+    CurrentFile,
+    /// Read-only alternate buffer path (`#`).
+    AlternateFile,
+}
+
+impl RegisterName {
+    /// Parses a single register designator character into a [`RegisterName`].
+    ///
+    /// Returns `None` for unsupported or non-existent registers (including `'='`).
+    #[must_use]
+    pub const fn parse(ch: char) -> Option<Self> {
+        match ch {
+            '"' => Some(Self::Unnamed),
+            '0'..='9' => Some(Self::Numbered(ch as u8 - b'0')),
+            '-' => Some(Self::SmallDelete),
+            'a'..='z' => Some(Self::Named(ch)),
+            'A'..='Z' => Some(Self::NamedAppend(ch)),
+            '_' => Some(Self::BlackHole),
+            '+' => Some(Self::ClipboardPlus),
+            '*' => Some(Self::ClipboardStar),
+            '/' => Some(Self::LastSearch),
+            ':' => Some(Self::LastExCommand),
+            '.' => Some(Self::LastInserted),
+            '%' => Some(Self::CurrentFile),
+            '#' => Some(Self::AlternateFile),
+            _ => None,
+        }
+    }
+}
+
+/// Read-only editor metadata supplied when reading special registers (`%`, `#`, `/`, `:`, `.`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RegisterReadContext<'a> {
+    /// Path or display name of the current buffer (`"%`).
+    pub current_file: Option<&'a str>,
+    /// Path or display name of the alternate buffer (`"#`).
+    pub alternate_file: Option<&'a str>,
+    /// Most recent search pattern (`"/`).
+    pub last_search: Option<&'a str>,
+    /// Most recent Ex command (`":`).
+    pub last_ex: Option<&'a str>,
+    /// Most recent inserted text (`".`).
+    pub last_inserted: Option<&'a str>,
+}
+
+/// Per-editor register bank managing `"`, `0`..`9`, `-`, `a`..`z`, `+`/`*`, and `unnamedplus`.
+#[derive(Clone, Debug, Default)]
+pub struct RegisterStore {
+    unnamed: Option<RegisterEntry>,
+    numbered: [Option<RegisterEntry>; 10],
+    small_delete: Option<RegisterEntry>,
+    named: BTreeMap<char, RegisterEntry>,
+    clipboard_plus: Option<RegisterEntry>,
+    clipboard_star: Option<RegisterEntry>,
+    last_local_clipboard_text: Option<String>,
+    unnamedplus: bool,
+}
+
+impl RegisterStore {
+    /// Creates an empty [`RegisterStore`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns whether `unnamedplus` synchronization with the system clipboard is enabled.
+    #[must_use]
+    pub const fn unnamedplus(&self) -> bool {
+        self.unnamedplus
+    }
+
+    /// Enables or disables `unnamedplus` synchronization.
+    pub const fn set_unnamedplus(&mut self, enabled: bool) {
+        self.unnamedplus = enabled;
+    }
+
+    /// Returns a stored entry for direct inspection without querying external clipboards.
+    #[must_use]
+    pub fn get(&self, name: RegisterName) -> Option<&RegisterEntry> {
+        match name {
+            RegisterName::Unnamed => self.unnamed.as_ref(),
+            RegisterName::Numbered(n) => self.numbered.get(usize::from(n))?.as_ref(),
+            RegisterName::SmallDelete => self.small_delete.as_ref(),
+            RegisterName::Named(c) => self.named.get(&c),
+            RegisterName::NamedAppend(c) => self.named.get(&c.to_ascii_lowercase()),
+            RegisterName::ClipboardPlus => self.clipboard_plus.as_ref(),
+            RegisterName::ClipboardStar => self.clipboard_star.as_ref(),
+            RegisterName::BlackHole
+            | RegisterName::LastSearch
+            | RegisterName::LastExCommand
+            | RegisterName::LastInserted
+            | RegisterName::CurrentFile
+            | RegisterName::AlternateFile => None,
+        }
+    }
+
+    /// Directly stores a [`RegisterEntry`] into a writable register.
+    pub fn set(&mut self, name: RegisterName, entry: RegisterEntry) {
+        match name {
+            RegisterName::Unnamed => self.unnamed = Some(entry),
+            RegisterName::Numbered(n) if n <= 9 => self.numbered[usize::from(n)] = Some(entry),
+            RegisterName::SmallDelete => self.small_delete = Some(entry),
+            RegisterName::Named(c) if c.is_ascii_lowercase() => {
+                self.named.insert(c, entry);
+            }
+            RegisterName::NamedAppend(c) if c.is_ascii_uppercase() => {
+                let lower = c.to_ascii_lowercase();
+                self.named.insert(lower, entry);
+            }
+            RegisterName::ClipboardPlus => self.clipboard_plus = Some(entry),
+            RegisterName::ClipboardStar => self.clipboard_star = Some(entry),
+            _ => {}
+        }
+    }
+
+    /// Records a yank operation into the target register (and `"0` / `"` / clipboard).
+    pub fn write_yank(
+        &mut self,
+        explicit: Option<RegisterName>,
+        entry: RegisterEntry,
+        clipboard: &mut dyn Clipboard,
+    ) {
+        let target = explicit.unwrap_or(RegisterName::Unnamed);
+        if target == RegisterName::BlackHole {
+            return;
+        }
+        self.unnamed = Some(entry.clone());
+        if explicit.is_none() {
+            self.numbered[0] = Some(entry.clone());
+        } else {
+            self.set(target, entry.clone());
+        }
+        if self.unnamedplus
+            || matches!(
+                target,
+                RegisterName::ClipboardPlus | RegisterName::ClipboardStar
+            )
+        {
+            self.clipboard_plus = Some(entry.clone());
+            self.clipboard_star = Some(entry.clone());
+            self.last_local_clipboard_text = Some(entry.text.clone());
+            if let Err(ClipboardError::Unavailable(_)) = clipboard.set_text(&entry.text) {}
+        }
+    }
+
+    /// Records a delete/change operation into the target register (and `"1`..`"9` / `"-` / `"`).
+    pub fn write_delete(
+        &mut self,
+        explicit: Option<RegisterName>,
+        entry: RegisterEntry,
+        is_linewise_or_multiline: bool,
+        clipboard: &mut dyn Clipboard,
+    ) {
+        let target = explicit.unwrap_or(RegisterName::Unnamed);
+        if target == RegisterName::BlackHole {
+            return;
+        }
+        self.unnamed = Some(entry.clone());
+        if explicit.is_none() {
+            if is_linewise_or_multiline {
+                for idx in (2..=9).rev() {
+                    self.numbered[idx] = self.numbered[idx - 1].take();
+                }
+                self.numbered[1] = Some(entry.clone());
+            } else {
+                self.small_delete = Some(entry.clone());
+            }
+        } else {
+            self.set(target, entry.clone());
+        }
+        if self.unnamedplus
+            || matches!(
+                target,
+                RegisterName::ClipboardPlus | RegisterName::ClipboardStar
+            )
+        {
+            self.clipboard_plus = Some(entry.clone());
+            self.clipboard_star = Some(entry.clone());
+            self.last_local_clipboard_text = Some(entry.text.clone());
+            if let Err(ClipboardError::Unavailable(_)) = clipboard.set_text(&entry.text) {}
+        }
+    }
+
+    /// Reads a register, falling back to `clipboard` when appropriate.
+    pub fn read(
+        &mut self,
+        name: RegisterName,
+        clipboard: &mut dyn Clipboard,
+        ctx: &RegisterReadContext<'_>,
+    ) -> Option<RegisterEntry> {
+        match name {
+            RegisterName::CurrentFile => ctx.current_file.map(|s| RegisterEntry {
+                text: s.to_owned(),
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            }),
+            RegisterName::AlternateFile => ctx.alternate_file.map(|s| RegisterEntry {
+                text: s.to_owned(),
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            }),
+            RegisterName::LastSearch => ctx.last_search.map(|s| RegisterEntry {
+                text: s.to_owned(),
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            }),
+            RegisterName::LastExCommand => ctx.last_ex.map(|s| RegisterEntry {
+                text: s.to_owned(),
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            }),
+            RegisterName::LastInserted => ctx.last_inserted.map(|s| RegisterEntry {
+                text: s.to_owned(),
+                kind: RegisterKind::Charwise,
+                block_width: None,
+            }),
+            RegisterName::ClipboardPlus | RegisterName::ClipboardStar => {
+                if let Ok(text) = clipboard.get_text() {
+                    let cached = self.clipboard_plus.as_ref().or(self.clipboard_star.as_ref());
+                    if self.last_local_clipboard_text.as_deref() == Some(text.as_str())
+                        && let Some(entry) = cached
+                    {
+                        return Some(entry.clone());
+                    }
+                    if !text.is_empty() {
+                        return Some(RegisterEntry {
+                            text,
+                            kind: RegisterKind::Charwise,
+                            block_width: None,
+                        });
+                    }
+                }
+                self.get(name).cloned()
+            }
+            RegisterName::Unnamed if self.unnamedplus => {
+                if let Ok(text) = clipboard.get_text() {
+                    if self.last_local_clipboard_text.as_deref() == Some(text.as_str())
+                        && let Some(entry) = &self.unnamed
+                    {
+                        return Some(entry.clone());
+                    }
+                    if !text.is_empty() {
+                        return Some(RegisterEntry {
+                            text,
+                            kind: RegisterKind::Charwise,
+                            block_width: None,
+                        });
+                    }
+                }
+                self.unnamed.clone()
+            }
+            _ => self.get(name).cloned(),
+        }
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "ruvi-protocols"
+description = "Protocol codecs and clients (LSP, DAP, RPC, MCP, and tool discovery) for Ruvi."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ruvi-core = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

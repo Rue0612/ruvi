@@ -1,0 +1,20 @@
+#![forbid(unsafe_code)]
+//! Headless synchronous core for the Ruvi text editor.
+//!
+//! This crate provides buffer storage, atomic transactions, coordinate
+//! conversions, extmarks, display mapping, editor state, and safe file I/O
+//! without any terminal or async-runtime dependencies.
+
+pub mod buffer;
+pub mod coords;
+pub mod display_map;
+pub mod editor;
+pub mod extmarks;
+pub mod io;
+pub mod tx;
+
+/// Returns the crate version string for `ruvi-core`.
+#[must_use]
+pub const fn core_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}

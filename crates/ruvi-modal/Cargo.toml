@@ -1,0 +1,20 @@
+[package]
+name = "ruvi-modal"
+description = "Modal editing engine, layered keymap scopes, typed actions, and Vim oracle harness for Ruvi."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+compact_str = { workspace = true }
+ruvi-core = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+unicode-segmentation = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,136 @@
+#![forbid(unsafe_code)]
+//! Cold-start latency verification for `--release` `ruvi` binary (< 15 ms to Frame 1).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::tempdir;
+
+fn find_release_binary() -> Option<PathBuf> {
+    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let candidate = PathBuf::from(target_dir).join("release").join("ruvi");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = manifest_dir.parent()?.parent()?;
+    let candidate = workspace_root.join("target").join("release").join("ruvi");
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn release_cold_start_to_frame1_under_15ms() {
+    let Some(release_bin) = find_release_binary() else {
+        eprintln!(
+            "skipping release_cold_start_to_frame1_under_15ms: target/release/ruvi not built yet (run `cargo build --release`)"
+        );
+        return;
+    };
+
+    let xdg = tempdir().unwrap();
+    let work = tempdir().unwrap();
+    let sample = work.path().join("bench.rs");
+    std::fs::write(&sample, "fn main() {\n    println!(\"hello\");\n}\n").unwrap();
+
+    let script = r#"
+import fcntl, os, pty, select, struct, subprocess, sys, termios, time
+
+bin_path = sys.argv[1]
+file_path = sys.argv[2]
+
+durations_ms = []
+for _ in range(5):
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+
+    def setup_ctty():
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+    t0 = time.perf_counter_ns()
+    proc = subprocess.Popen(
+        [bin_path, file_path],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        preexec_fn=setup_ctty,
+        close_fds=True,
+    )
+    os.close(slave)
+
+    buf = bytearray()
+    deadline = time.monotonic() + 5.0
+    frame1_ns = None
+    while time.monotonic() < deadline:
+        r, _, _ = select.select([master], [], [], 1.0)
+        if not r:
+            continue
+        chunk = os.read(master, 65536)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if b"\x1b[?2026l" in buf:
+            frame1_ns = time.perf_counter_ns()
+            break
+
+    assert frame1_ns is not None, f"never saw DEC 2026 Frame 1 end; got {bytes(buf)!r}"
+    durations_ms.append((frame1_ns - t0) / 1_000_000.0)
+
+    os.write(master, b":q\r")
+    rc = proc.wait(timeout=5.0)
+    assert rc == 0, f"expected clean exit 0, got {rc}"
+    try:
+        os.close(master)
+    except OSError:
+        pass
+
+for ms in durations_ms:
+    print(f"{ms:.3f}")
+"#;
+
+    let out = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .arg(&release_bin)
+        .arg(&sample)
+        .env("XDG_CONFIG_HOME", xdg.path().join("config"))
+        .env("XDG_DATA_HOME", xdg.path().join("data"))
+        .env("XDG_STATE_HOME", xdg.path().join("state"))
+        .output()
+        .expect("run python3 cold-start benchmark");
+
+    assert!(
+        out.status.success(),
+        "cold-start harness failed ({}): stderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut times: Vec<f64> = stdout
+        .lines()
+        .map(|l| l.trim().parse::<f64>().expect("parse ms float"))
+        .collect();
+    assert_eq!(times.len(), 5);
+    eprintln!(
+        "release cold-start to Frame 1 (ms): {:?}",
+        times
+            .iter()
+            .map(|t| format!("{t:.2}ms"))
+            .collect::<Vec<_>>()
+    );
+
+    times.sort_by(f64::total_cmp);
+    let median_ms = times[times.len() / 2];
+    eprintln!("median cold-start to Frame 1: {median_ms:.2} ms (budget < 15.00 ms)");
+    assert!(
+        median_ms < 15.0,
+        "median cold-start {median_ms:.2} ms exceeded 15 ms budget (samples: {times:?})"
+    );
+}

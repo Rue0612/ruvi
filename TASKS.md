@@ -1,0 +1,96 @@
+# Ruvi (`ruvi`) — Orchestrator Task Plan
+
+## Orchestrator Protocol
+
+1. **Disjoint Path Ownership:** Never edit outside a task's `Owned Paths` without coordinator approval; tasks in the same `Parallel Wave` touch disjoint modules so agents run conflict-free.
+2. **Coordinator Shared Ownership:** The Coordinator (or wave-boundary integration step) exclusively owns shared manifest/barrel/wiring files (`Cargo.toml` root & crates, `lib.rs`, `crates/ruvi/src/plugins/mod.rs`, `main.rs` wiring). `T1.1` pre-declares `[workspace.dependencies]`.
+3. **Contract Freeze Before Fan-Out:** Foundation waves (`1A`–`1D`, `2A`) freeze the 6 architectural contracts before parallel waves fan out.
+4. **Mandatory Gate:** Every task must satisfy `#![forbid(unsafe_code)]`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, and its `Verify` check.
+5. **Explain Before Any Permission Prompt:** Never trigger an unsandboxed command (`BypassSandbox: true`), network call, or dependency fetch/update without first explaining to Rue in Portuguese why it is needed and receiving explicit approval.
+6. **Zero Known CVEs:** Keep `[advisories] ignore = []` in `deny.toml`; never add or upgrade a crate with known CVEs, and run an advisory check whenever dependencies change.
+
+```mermaid
+flowchart LR
+    W1A["1A: T1.1 Workspace+DryRun"] --> W1B["1B: T1.2 Core+DisplayMap+InputEdit"]
+    W1B --> W1C["1C (Parallel): T1.3 TUI | T1.4 Modal"]
+    W1C --> W1D["1D: T1.5 Binary+Config+Clipboard"]
+    W1D --> W2A["2A (Parallel): T2.1 SingleBuf Vim+Oracle | T2.2 Splits+QF+Diff"]
+    W2A --> W2B["2B (Parallel): T2.3 Persist | T2.4 Search+Ex+Confirm+Help | T2.5 Watch+EC"]
+    W2B --> W3A["3A (Parallel): T3.1 TS(13)+Foldtext | T3.2a PluginTrait+Chrome"]
+    W3A --> W3B["3B (Parallel): T3.2b EditKit+Term | T3.3 Picker | T3.4 FileTree | T3.5 Gitsigns"]
+    W3B --> W4A["4A: T4.1 Protocols+LSP+Tools"]
+    W4A --> W4B["4B (Parallel): T4.2a LSP+ToolsUI | T4.2b Comp+Format+Lint [Beta 0.1]"]
+    W4B --> W5A["5A: T5.1 DAP"]
+    W4B --> W5P["5P (Parallel w/ M5): T6.1 Worktrees | T6.3 Oil+Anim"]
+    W5A --> W5B["5B: T5.2 DAP UI+Runner"]
+    W5B --> W5C["5C: T5.3 RPC+MCP AgentDebug"]
+    W5C --> W6A["6A: T6.2 OpenCode+Antigravity"]
+    W6A --> W6B["6B: T6.4 Telemetry+Audit"]
+    W5P --> W6B
+    W6B --> V1["v1: T7.1-T7.5 RPC Plugins + Landlock + Lazy + Registry"]
+```
+
+---
+
+## Stage 1 — Beta 0.1: Daily Driver (M1–M4)
+
+### M1: Workspace & Vertical Slice
+| ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `T1.1` | `Cargo.toml`, `rust-toolchain.toml`, `deny.toml`, crate stubs | — | `1A` | 5-crate workspace (Rust 2024), `unsafe_code = "forbid"`, `[profile.release]` (`lto="thin"`, `codegen-units=1`, `strip="symbols"`), pre-declared `[workspace.dependencies]` (`tree-sitter`, 13 grammars, `lsp-types` `proposed`, `rmcp`+`schemars`, `gix`, `crossterm` `use-dev-tty`, `arboard` `wayland-data-control`, `rustix`, `rlimit`), `deny.toml`. | `cargo check --workspace && cargo deny check` passes cleanly. |
+| `T1.2` | `crates/ruvi-core/src/{buffer,coords,tx,extmarks,display_map,editor,io}.rs` | `T1.1` | `1B` | Typed coords, `ropey::Rope` w/ O(1) `Rope::clone()`, `Transaction`/`ChangeSet` (`BufferVersion(u64)`, Insert undo group, `Transaction::invert()`, `InputEdit` deltas), `ExtmarkStore`, **`DisplayMap`** (`wrap=true`+`breakindent`), `EditorState` IDs/`RenderSnapshot`, `Clipboard` trait, `tempfile` atomic save (CRLF/BOM, non-UTF-8 guard), `(dev, ino)` dedup, binary/large-file guard. | `proptest` invariants on `Transaction`/`InputEdit`/UTF-8/UTF-16/`DisplayMap`. |
+| `T1.3` | `crates/ruvi-tui/**` | `T1.2` | `1C` | **No `tokio`:** `ui` (`Frontend` trait, zero-alloc `CellGrid`) + `tui` (`crossterm` `use-dev-tty`, single-`Vec<u8>` flush, `Color::Reset`, undercurls, DEC 2026, Kitty `CSI u`, Bracketed Paste, Focus Events, `EnableMouseCapture` `mouse="a"`, `listchars` `» `/`·`/`␣`, C0/C1/BiDi sanitizer, panic & `rustix` `SIGTSTP`). | Golden `CellGrid` snapshots + escape-injection + mouse tests pass. |
+| `T1.4` | `crates/ruvi-modal/src/{lib,scopes,actions}.rs`, `tests/oracle/**` | `T1.2` | `1C` | Core `Normal`/`Insert`/`Command`, `KeymapRegistry` + typed `Action`/`CommandId` + `OperatorHook`, layered scopes (`Popup > Buffer > Mode/FT > Global`), `RUVI_VIM_ORACLE=1` harness (`nvim --headless --clean -u NONE`). | `RUVI_VIM_ORACLE=1 cargo test -p ruvi-modal` passes base motions. |
+| `T1.5` | `crates/ruvi/src/{main,config,theme,cli,clipboard}.rs` | `T1.3`, `T1.4` | `1D` | Sync `fn main()` First-Frame-First boot, `AppEvent` coalescing, `SIGCONT` re-arm, `clipboard.rs` (long-lived lazy `arboard`), piped `stdin` (`IsTerminal` + `/dev/tty`) & non-TTY `stdout` guard, CLI `file:line:col`/`+line`, `<leader>uw`, Layer 1+2 `config.toml` + `themes/*.toml` (`inherits`), `trusted_roots.toml`, `tracing` → `ruvi.log`. | `--release` cold-start `< 15 ms` + theme inheritance + CLI tests pass. |
+
+### M2: Full Vim Grammar & Core Editing
+| ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `T2.1` | `crates/ruvi-modal/src/{grammar,motions,macros}.rs`, `crates/ruvi-core/src/registers.rs` | `T1.5` | `2A` | Single-buffer Vim grammar (`[count]["reg]<op>[count]<motion\|textobj>`), `gj`/`gk`, Visual char/line/block, dot-repeat, macros `q`/`@`, marks, registers + `unnamedplus`. | Single-buffer `RUVI_VIM_ORACLE=1` suite (`--clean -u NONE`) passes 100%. |
+| `T2.2` | `crates/ruvi-core/src/{layout,quickfix,diff}.rs` | `T1.5` | `2A` | Binary-tree splits & tabpages, `<C-Arrows>`, `scrollbind` diff splits, `QuickfixList`/`LocationList`, jump/change lists, shared `imara-diff` engine. | Split/quickfix/`scrollbind` + diff hunk + oracle split/jumplist tests pass. |
+| `T2.3` | `crates/ruvi-core/src/persistence/**` | `T2.1`, `T2.2` | `2B` | `postcard`+`lz4_flex` `undofile`, centralized `recovery/`, `state.bin` (MRU, history, global marks, last cursor), `0700`/`0600` perms. | Round-trip persistence & file-perm tests pass. |
+| `T2.4` | `crates/ruvi-modal/src/{search,ex}.rs`, `crates/ruvi/src/help.rs`, `crates/ruvi/docs/**` | `T2.1`, `T2.2` | `2B` | Rust `regex` search (`/`/`?`/`n`/`N`/`*`/`#`, `ignorecase`/`smartcase`), `:s` w/ `inccommand=split`, `:ex` + `:confirm` + `:cq`, embedded Markdown `:help` (`include_str!`). | Search/`:s`/`:ex` oracle + `:confirm` + `:cq` exit-code tests pass. |
+| `T2.5` | `crates/ruvi-core/src/{watcher,project}.rs` | `T2.2` | `2B` | Ignore-safe `notify` watcher (open files + `.git/HEAD`/`.git/index` + theme dir events, 250 ms debounce, dirty `WARN`), root detection, `ec4rs` `.editorconfig` (theme hot-reload wired at wave integration). | Core watcher reload/dirty-warn + `.editorconfig` tests pass. |
+
+### M3: Tree-sitter, Navigation & Git
+| ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `T3.1` | `crates/ruvi-core/src/treesitter/**`, `crates/ruvi-core/src/foldtext.rs`, `crates/ruvi-core/queries/**` | `T2.3`–`T2.5` | `3A` | 13 crates.io static grammars (feature-gated) + vendored `.scm` queries, `ParseOptions::progress_callback` + viewport-only `QueryCursor::*_with_options`, folds (`<leader>z/Z/O`) + indent, Rue's `foldtext` (all 9 `fold_summary_check.lua` cases, semantic-token provider trait, `MAX_CACHED_FOLDS=256`) + fold oracle tests. | Highlight, 9 `fold_summary` cases, `progress_callback` timeout & fold oracle pass. |
+| `T3.2a` | `crates/ruvi/src/plugin.rs`, `crates/ruvi/src/plugins/{which_key,statusline,tabline,statuscolumn}.rs` | `T2.3`–`T2.5` | `3A` | `Plugin` trait, lifecycle event bus, `which_key` (0 ms, 9 groups), `statusline`, transparent `tabline` (`<leader>bd/bo/tn/tc`, `[b`/`]b`/`<S-Left>`/`<S-Right>`), `statuscolumn`. | Scheduler + snapshot + non-destructive `<leader>bd` tests pass. |
+| `T3.2b` | `crates/ruvi/src/plugins/editing_kit/**`, `crates/ruvi/src/plugins/external_term.rs` | `T3.2a` | `3B` | Modular `editing_kit` (`ai` `n_lines=500`, `surround` `sa/sd/sr` keeping core `s`, `autopairs`, `guess_indent`, `ibl`, `todo_comments` `signs=false`, `yank_hl`) + `external_term` (`<leader>tt` in `% :p:h` via `Command::new`). | Textobject, surround `sa/sd/sr` & `% :p:h` launcher tests pass. |
+| `T3.3` | `crates/ruvi/src/plugins/snacks_picker.rs` | `T3.1`, `T3.2a` | `3B` | `grep-searcher`+`grep-regex`+`ignore`+`nucleo` picker (`<leader>sf/sg/sw(n,v)/sh/sk/sc/ss/sd/sr/s./sT/sn/<leader>//s/`, `git_status` picker, live theme preview, `:help`), `ui_select`, auto-wrap `ui_input` (max 60x10). | Ranking, `ui_input` wrap, live theme preview & `Popup` scope tests pass. |
+| `T3.4` | `crates/ruvi/src/plugins/file_tree.rs` | `T3.1`, `T3.2a` | `3B` | Floating rounded explorer (`\` toggle/close + git/diag badges) with CRUD (`a/r/d/c/x/p/y/H//`), `trash` XDG delete, LSP `willRenameFiles` hook. | CRUD + Trash + rename hook + float snapshot tests pass. |
+| `T3.5` | `crates/ruvi/src/plugins/gitsigns.rs` | `T3.1`, `T3.2a` | `3B` | `gix` reads + `imara-diff` + `Command::new("git")` for safe `.git/index` partial hunk staging, Visual `<leader>hs/hr`, `scrollbind` `<leader>hd/hD` + diff `]c/[c`, `ub/uD`. | Temp git repo integration test passes. |
+
+### M4: LSP, Completion, Format & Tools (Daily Driver Gate)
+| ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `T4.1` | `crates/ruvi-protocols/src/{lib,codec,lsp,tools}.rs` | `T3.2b`–`T3.5` | `4A` | Shared `Content-Length` codec (`AsyncRead+AsyncWrite`), `lsp` (`lsp-types` `proposed`, `rust-analyzer`/`clangd`/`jsonls`/`taplo`/`lua_ls`, Trust gate, `BufferVersion`, `$/cancelRequest`, `positionEncoding`, multi-server), `tools` (`$PATH` + `tools.extra_paths` incl. optional Mason bin, 1-cmd hints — never inline `sudo`, `codelldb` GitHub/AUR recipe). | Mock stdio LSP + stale-response drop + UTF-16 + Trust gate + `extra_paths` tests pass. |
+| `T4.2a` | `crates/ruvi/src/plugins/{lsp,tools_ui}.rs` | `T4.1` | `4B` | LSP attach/Trust prompt, `gr*` + `gra` (`n,x`), `K` hover Markdown float, diagnostics (`update_in_insert=false`, rounded `if_many` float, `virtual_text`, undercurl `>= WARN`, `[d`/`]d` auto-float, `<leader>q` `LocationList`), `CursorHold`, `<leader>uh`, `LspTokenUpdate` `foldtext` invalidation, `:Tools`/`:CheckHealth` UI. | Hover, diagnostic loclist, `foldtext` invalidation & Trust UI tests pass. |
+| `T4.2b` | `crates/ruvi/src/plugins/{completion,snippets,fidget,formatting_lint}.rs` | `T4.1` | `4B` | `Select` mode + snippet tabstops, `blink.cmp` (`lsp`/`path`/`snippets`, `nucleo`, `super-tab`+`<C-y>`, `<C-space>` docs, signature help, Nerd Font icons), `fidget`, `conform` (`timeout_ms=500`, `lsp_format="fallback"`, `:ConformInfo`, Visual `<leader>f`, C/C++ save off), `markdownlint` (`modifiable` only). | Snippet jump, C/C++ save exclusion, `modifiable` lint & `fidget` snapshots pass. |
+
+---
+
+## Stage 2 — Beta 0.2: Power & AI Features (M5–M6)
+
+| ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `T5.1` | `crates/ruvi-protocols/src/dap/**` | `T4.2a`, `T4.2b` | `5A` | Lean custom `serde` `codelldb` schema over `Content-Length` TCP (`dap/types.rs`), Workspace Trust gate, breakpoints/logpoints, stepping, read-only inspect vs confirmed `eval`. | Mock DAP TCP + logpoint + eval-guard tests pass. |
+| `T5.2` | `crates/ruvi/src/plugins/{dap,dap_ui,rust_workflow}.rs` | `T5.1` | `5B` | Unified Cargo+Tree-sitter target discovery (`<F5>`/`<leader>dd`/`<leader>dr` Re-run last debug + runnables/tests), non-destructive `<F7>`, Inline Virtual Values (`ExtmarkStore`), `K` debug variable tree, persistent breakpoints (`state.bin`). | Target discovery, Inline Virtual Values & split-restore snapshots pass. |
+| `T5.3` | `crates/ruvi-protocols/src/{rpc,mcp}.rs`, `crates/ruvi/src/plugins/agent_debug.rs` | `T5.2` | `5C` | Unix socket RPC (`0700` dir-before-bind, `/tmp` UID/mode check, `SO_PEERCRED`, 8 MB cap, `ruvi.info`, `ruvi rpc reload`, gated `debug.*`), `rmcp` (`schemars`) `ruvi mcp` multi-instance bridge, `󰚩●` badges, `<leader>dp`. | UID/oversized-frame rejection, default-deny `debug.*`, multi-instance & live step sync pass. |
+| `T6.1` | `crates/ruvi/src/plugins/git_worktrees.rs` | `T4.2a`, `T4.2b` | `5P` | Multi-Branch & Worktree Inspector (`<leader>gb`/`<leader>gw`) via `gix`+`imara-diff` in-memory cross-branch diffs + `Command::new("git")` for `worktree add/remove`, statusline badge (runs in parallel w/ M5!). | Multi-branch/worktree temp repo verifies zero working-tree mutation. |
+| `T6.3` | `crates/ruvi/src/plugins/oil.rs`, `crates/ruvi-tui/src/ui/anim.rs` | `T4.2a`, `T4.2b` | `5P` | `oil` editable directory buffer (`ruvi <dir>`) w/ batch diff preview + interruptible 60–120 Hz animations (smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator — runs in parallel w/ M5!). | `oil` batch rename + keypress-interruption/idle-disarm tests pass. |
+| `T6.2` | `crates/ruvi/src/plugins/{opencode,antigravity}.rs` | `T5.3` | `6A` | `opencode` (`reqwest`+`rustls` HTTP/SSE, v2 daemon discovery, `cwd` filter, `<leader>ot` in `cwd`, pure-Rust in-memory diff w/ `.patch` fallback, `a/r/c/q/]c/[c`, permission UI, `go`/`goo`) + `antigravity` (`@file#lines`, `agy` in `cwd`, `git_status`, `notify` + `ruvi rpc reload` + instance registry). | Mock OpenCode SSE + in-memory diff + Antigravity RPC reload tests pass. |
+| `T6.4` | `crates/ruvi/src/telemetry.rs`, `benches/**` | `T6.1`–`T6.3` | `6B` | `:WhySlow` / `:FlightRecorder`, `cargo deny`/`audit`, escape-injection fuzz, `--release` startup (`<15 ms`) & key-to-frame (`<4 ms` p99) benchmarks, Rue parity sign-off. | Benchmarks meet budgets; zero audit/clippy issues. |
+
+---
+
+## Stage 3 — v1: Dynamic Rust RPC Plugin Ecosystem (M7)
+
+| ID | Owned Scope | Depends On | Wave | High-Level Deliverable |
+| :--- | :--- | :--- | :---: | :--- |
+| `T7.1` | `ruvi-protocols::rpc` | `T6.4` | `7A` | MessagePack (`rmp-serde`) plugin RPC protocol (`Snapshot` queries, atomic `Transaction` commits, declarative UI ops). |
+| `T7.2` | `ruvi::plugin`, `ruvi::cli` | `T7.1` | `7B` | Out-of-process Rust plugin supervisor/watchdog w/ rollback & quarantine + zero-`unsafe` `ruvi --sandbox-exec` trampoline (`landlock` w/ RO+EXEC on plugin bin & dynamic linker + `PR_SET_NO_NEW_PRIVS` + `rlimit::setrlimit` + `CommandExt::exec()`). |
+| `T7.3` | `ruvi::plugin`, `ruvi::plugins` | `T7.2` | `7C` | Hybrid `lazy.nvim` installer (HTTPS/`rustls` + SHA-256 pre-extract + Zip-Slip guard or `cargo build --release`), `plugins.lock`, `:Plugins`/`:Lazy` UI. |
+| `T7.4` | `ruvi::config` | `T7.2` | `7C` | Layer 3 programmable Rust user config (`~/.config/ruvi/src/main.rs`) running as a managed local RPC plugin. |
+| `T7.5` | `ruvi-core`, `ruvi-protocols`, `ruvi-tui` | `T7.3` | `7D` | Expanded Tree-sitter grammar packs, full `mason-org/mason-registry` downloader, optional `ruvi-gui` PoC over `ruvi-tui::ui::Frontend`. |

@@ -1,0 +1,246 @@
+//! Command-line argument parsing for Ruvi (`$EDITOR` compatible).
+//!
+//! Handles `--version`, `--help`, `+line`, and `file[:line[:col]]` positional
+//! specifications. Existing paths on disk (including filenames containing `:`)
+//! are checked via `Path::exists()` *before* splitting on `:` so literal
+//! colon-bearing filenames always open cleanly.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use clap::Parser;
+
+/// Raw CLI arguments parsed by `clap` before TTY checks.
+#[derive(Parser, Debug, Clone, PartialEq, Eq)]
+#[command(
+    name = "ruvi",
+    version,
+    about = "Ruvi terminal text editor",
+    long_about = None
+)]
+pub struct CliArgs {
+    /// Positional file targets (`file`, `file:line`, `file:line:col`) and `+line` jumps.
+    #[arg(value_name = "FILE[:LINE[:COL]]")]
+    pub specs: Vec<String>,
+}
+
+/// A parsed file target with optional 1-based line and column coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileTarget {
+    /// Target filesystem path.
+    pub path: PathBuf,
+    /// Optional 1-based initial line number.
+    pub line: Option<usize>,
+    /// Optional 1-based initial column number (1-based char column).
+    pub col: Option<usize>,
+}
+
+/// Fully resolved CLI invocation ready for editor initialization.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ParsedCli {
+    /// Ordered list of file targets to open.
+    pub files: Vec<FileTarget>,
+    /// Optional `+line` jump supplied as a standalone argument.
+    pub initial_line: Option<usize>,
+}
+
+impl ParsedCli {
+    /// Returns the initial `(line, col)` 1-based jump for the primary buffer, if any.
+    #[must_use]
+    pub fn primary_cursor(&self) -> (Option<usize>, Option<usize>) {
+        if let Some(first) = self.files.first() {
+            (first.line.or(self.initial_line), first.col)
+        } else {
+            (self.initial_line, None)
+        }
+    }
+}
+
+/// Parses process arguments from `std::env::args_os()`.
+///
+/// Handles `--help` and `--version` immediately (exiting cleanly with status `0`
+/// even when `stdout` is piped) before any terminal checks run.
+#[must_use]
+pub fn parse_cli() -> ParsedCli {
+    let args = CliArgs::parse();
+    resolve_cli_args(&args)
+}
+
+/// Parses CLI arguments from an arbitrary iterator without touching process globals.
+///
+/// Useful for unit and integration tests covering `--help`, `--version`, `+line`,
+/// and `file:line:col` parsing.
+pub fn parse_cli_from<I, T>(args: I) -> Result<ParsedCli, clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let parsed = CliArgs::try_parse_from(args)?;
+    Ok(resolve_cli_args(&parsed))
+}
+
+/// Converts raw [`CliArgs`] into a [`ParsedCli`].
+#[must_use]
+pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
+    let mut files = Vec::new();
+    let mut initial_line = None;
+
+    for spec in &args.specs {
+        if let Some(line) = parse_plus_line(spec)
+            && !Path::new(spec).exists()
+        {
+            initial_line = Some(line);
+            continue;
+        }
+        files.push(parse_file_spec(spec));
+    }
+
+    if let Some(jump_line) = initial_line
+        && let Some(first) = files.first_mut()
+        && first.line.is_none()
+    {
+        first.line = Some(jump_line);
+    }
+
+    ParsedCli {
+        files,
+        initial_line,
+    }
+}
+
+/// Parses a `+line` argument (e.g. `"+42"` -> `Some(42)`).
+#[must_use]
+pub fn parse_plus_line(arg: &str) -> Option<usize> {
+    let rest = arg.strip_prefix('+')?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    rest.parse::<usize>().ok()
+}
+
+/// Parses a single positional target into a [`FileTarget`].
+///
+/// Checks `Path::new(spec).exists()` **before** splitting on `:` so existing
+/// files whose names contain colons (e.g. `foo:12` or `a:b:c.txt`) open directly.
+#[must_use]
+pub fn parse_file_spec(spec: &str) -> FileTarget {
+    if Path::new(spec).exists() {
+        return FileTarget {
+            path: PathBuf::from(spec),
+            line: None,
+            col: None,
+        };
+    }
+
+    if let Some((prefix, last)) = spec.rsplit_once(':')
+        && !prefix.is_empty()
+        && is_ascii_digits(last)
+        && let Ok(last_num) = last.parse::<usize>()
+    {
+        if let Some((file_part, mid)) = prefix.rsplit_once(':')
+            && !file_part.is_empty()
+            && is_ascii_digits(mid)
+            && let Ok(line_num) = mid.parse::<usize>()
+        {
+            return FileTarget {
+                path: PathBuf::from(file_part),
+                line: Some(line_num),
+                col: Some(last_num),
+            };
+        }
+
+        return FileTarget {
+            path: PathBuf::from(prefix),
+            line: Some(last_num),
+            col: None,
+        };
+    }
+
+    FileTarget {
+        path: PathBuf::from(spec),
+        line: None,
+        col: None,
+    }
+}
+
+fn is_ascii_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use clap::error::ErrorKind;
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn parses_plain_file_and_plus_line() {
+        let parsed = parse_cli_from(["ruvi", "+42", "src/main.rs"]).unwrap();
+        assert_eq!(parsed.initial_line, Some(42));
+        assert_eq!(parsed.files.len(), 1);
+        assert_eq!(parsed.files[0].path, PathBuf::from("src/main.rs"));
+        assert_eq!(parsed.files[0].line, Some(42));
+        assert_eq!(parsed.files[0].col, None);
+    }
+
+    #[test]
+    fn parses_file_line_and_file_line_col() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("example.rs");
+        fs::write(&target, "fn main() {}\n").unwrap();
+
+        let spec_line = format!("{}:15", target.display());
+        let parsed_line = parse_file_spec(&spec_line);
+        assert_eq!(parsed_line.path, target);
+        assert_eq!(parsed_line.line, Some(15));
+        assert_eq!(parsed_line.col, None);
+
+        let spec_line_col = format!("{}:15:8", target.display());
+        let parsed_lc = parse_file_spec(&spec_line_col);
+        assert_eq!(parsed_lc.path, target);
+        assert_eq!(parsed_lc.line, Some(15));
+        assert_eq!(parsed_lc.col, Some(8));
+    }
+
+    #[test]
+    fn existing_file_with_colon_is_not_split() {
+        let dir = tempdir().unwrap();
+        let colon_file = dir.path().join("report:12:34");
+        fs::write(&colon_file, "literal colon filename\n").unwrap();
+
+        let raw = colon_file.to_string_lossy().into_owned();
+        let parsed = parse_file_spec(&raw);
+        assert_eq!(parsed.path, colon_file);
+        assert_eq!(parsed.line, None);
+        assert_eq!(parsed.col, None);
+    }
+
+    #[test]
+    fn non_numeric_colon_suffix_is_preserved_as_path() {
+        let parsed = parse_file_spec("notes:draft.md");
+        assert_eq!(parsed.path, PathBuf::from("notes:draft.md"));
+        assert_eq!(parsed.line, None);
+        assert_eq!(parsed.col, None);
+    }
+
+    #[test]
+    fn help_and_version_parse_before_tty_checks() {
+        let help_err = parse_cli_from(["ruvi", "--help"]).unwrap_err();
+        assert_eq!(help_err.kind(), ErrorKind::DisplayHelp);
+
+        let ver_err = parse_cli_from(["ruvi", "--version"]).unwrap_err();
+        assert_eq!(ver_err.kind(), ErrorKind::DisplayVersion);
+    }
+
+    #[test]
+    fn explicit_file_line_takes_precedence_over_plus_line() {
+        let parsed = parse_cli_from(["ruvi", "+10", "lib.rs:99:4"]).unwrap();
+        assert_eq!(parsed.initial_line, Some(10));
+        assert_eq!(parsed.files[0].path, PathBuf::from("lib.rs"));
+        assert_eq!(parsed.files[0].line, Some(99));
+        assert_eq!(parsed.files[0].col, Some(4));
+    }
+}
