@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    name: Build, Test & Lints
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Instalar Neovim (para os testes oracle do ruvi-modal)
+        run: sudo apt-get update && sudo apt-get install -y neovim
+
+      - name: Garantir componente Clippy na toolchain do projeto
+        run: rustup component add clippy
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Rodar testes do workspace
+        run: cargo test --workspace
+
+      - name: Rodar validação oracle (ruvi-modal)
+        env:
+          RUVI_VIM_ORACLE: "1"
+        run: cargo test -p ruvi-modal
+
+      - name: Verificar lints (Clippy)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Verificar documentação
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps
+
+      - name: Build de release
+        run: cargo build --release
+
+  cargo-deny:
+    name: Cargo Deny (Licenças e Dependências)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Rodar cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
