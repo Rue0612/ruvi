@@ -1,3 +1,5 @@
+ATENTION: extreme early stages. Expect things breaking. Also AI disclosure.
+
 # Ruvi
 
 A terminal text editor written in Rust (2024 edition), dual-licensed under **MIT OR Apache-2.0**, with `#![forbid(unsafe_code)]` enforced workspace-wide.
