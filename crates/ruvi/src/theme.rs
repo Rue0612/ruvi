@@ -132,6 +132,14 @@ pub struct ThemeFile {
     pub diff_change_bg: Option<String>,
     /// Inline changed byte span background color inside modified diff lines.
     pub diff_text_bg: Option<String>,
+    /// Search match foreground color (`Search`).
+    pub search_fg: Option<String>,
+    /// Search match background color (`Search`).
+    pub search_bg: Option<String>,
+    /// Current focused search match foreground color (`CurSearch`).
+    pub cursearch_fg: Option<String>,
+    /// Current focused search match background color (`CurSearch`).
+    pub cursearch_bg: Option<String>,
 }
 
 /// Returns the built-in `catppuccin-mocha` [`UiTheme`].
@@ -403,6 +411,18 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.diff_text_bg,
         file.diff_text_bg.as_deref(),
         "diff_text_bg",
+    )?;
+    apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
+    apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;
+    apply_color(
+        &mut theme.cursearch_fg,
+        file.cursearch_fg.as_deref(),
+        "cursearch_fg",
+    )?;
+    apply_color(
+        &mut theme.cursearch_bg,
+        file.cursearch_bg.as_deref(),
+        "cursearch_bg",
     )?;
     Ok(())
 }

@@ -564,3 +564,86 @@ fn wave2a_audit_fixes_parity() {
     assert_oracle("reg_blackhole_big_X", "abc", "yiwl\"_Xp", "babcc", 0, 3);
     assert_oracle("reg_named_big_X", "xyz", "l\"aX\"ap", "yxz", 0, 1);
 }
+
+/// Reproducible bug (`T2.4`): zero-width end-of-line search `/$` places the cursor on `\n`,
+/// which `clamp_cursor_to_normal_grapheme` clamps back to the last character of the line
+/// (`byte = line_end - 1`). Pressing `n` then searches `start_byte > clamped_byte` and matches
+/// the exact same line's `$` forever instead of advancing to the next line.
+#[test]
+fn bug_wave2b_eol_dollar_search_n_stuck_on_same_line() {
+    assert_oracle(
+        "eol_dollar_search_n",
+        "abc\ndef\nghi",
+        "/$<CR>n",
+        "abc\ndef\nghi",
+        1,
+        2,
+    );
+    assert_oracle(
+        "eol_dollar_search_twice",
+        "abc\ndef\nghi",
+        "/$<CR>/<CR>",
+        "abc\ndef\nghi",
+        1,
+        2,
+    );
+}
+
+/// Reproducible bug (`T2.4`): numeric count prefixes on `/` (`2/foo<CR>`), `?` (`2?foo<CR>`),
+/// and operator-pending repeat search (`2dn`) are discarded (`*count = None` in `grammar.rs`
+/// and hardcoded `count = 1` in `submit_command_mode` / `finish_search_jump`).
+#[test]
+fn bug_wave2b_search_count_prefix_and_operator_count() {
+    assert_oracle(
+        "2_slash_count",
+        "foo 1 foo 2 foo 3",
+        "2/foo<CR>",
+        "foo 1 foo 2 foo 3",
+        0,
+        12,
+    );
+    assert_oracle(
+        "2_qmark_count",
+        "foo 1 foo 2 foo 3",
+        "G$2?foo<CR>",
+        "foo 1 foo 2 foo 3",
+        0,
+        6,
+    );
+    assert_oracle(
+        "2dn_operator_count",
+        "a foo b foo c",
+        "/foo<CR>02dn",
+        "foo c",
+        0,
+        0,
+    );
+}
+
+/// Reproducible bug (`T2.4`): pressing `:` in Visual mode (`Vj:s/a/b/g<CR>`) does not
+/// prefill `'<,'>` in the command-line, so `:s` only mutates the cursor line instead of
+/// the Visual selection.
+#[test]
+fn bug_wave2b_visual_colon_prefills_range() {
+    assert_oracle(
+        "visual_line_colon_sub",
+        "aaa\naaa\naaa",
+        "Vj:s/a/b/g<CR>",
+        "bbb\nbbb\naaa",
+        1,
+        0,
+    );
+}
+
+/// Reproducible bug (`T2.4`): `translate_vim_replacement` translates `\$1` into `$1`
+/// instead of `$$1`, causing `regex::Captures::expand` to substitute capture group 1
+/// instead of literal `$1`.
+#[test]
+fn bug_wave2b_substitute_escaped_dollar_in_replacement() {
+    let spec = ruvi_modal::parse_substitute(r":%s/(foo)/\$1/g").unwrap();
+    let mut editor = EditorState::new();
+    editor.open_text("foo", None);
+    ruvi_modal::execute_substitute(&mut editor, &spec, None, ruvi_modal::SearchOptions::default())
+        .unwrap();
+    assert_eq!(editor.active_buffer().rope().to_string(), "$1");
+}

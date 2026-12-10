@@ -54,7 +54,7 @@ ec4rs = "1.2"
 etcetera = "0.8"
 
 # State / Clipboard / Sys / Errors / CLI
-postcard = "1.2"
+postcard = { version = "1.2", features = ["use-std"] }
 lz4_flex = "0.13"
 arboard = { version = "3.5", features = ["wayland-data-control"] }
 serde = { version = "1.0", features = ["derive"] }

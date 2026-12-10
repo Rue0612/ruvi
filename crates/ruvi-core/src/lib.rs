@@ -13,9 +13,12 @@ pub mod editor;
 pub mod extmarks;
 pub mod io;
 pub mod layout;
+pub mod persistence;
+pub mod project;
 pub mod quickfix;
 pub mod registers;
 pub mod tx;
+pub mod watcher;
 
 /// Returns the crate version string for `ruvi-core`.
 #[must_use]

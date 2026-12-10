@@ -6,8 +6,9 @@
 2. **Coordinator Shared Ownership:** The Coordinator (or wave-boundary integration step) exclusively owns shared manifest/barrel/wiring files (`Cargo.toml` root & crates, `lib.rs`, `crates/ruvi/src/plugins/mod.rs`, `main.rs` wiring). `T1.1` pre-declares `[workspace.dependencies]`.
 3. **Contract Freeze Before Fan-Out:** Foundation waves (`1A`–`1D`, `2A`) freeze the 6 architectural contracts before parallel waves fan out.
 4. **Mandatory Gate:** Every task must satisfy `#![forbid(unsafe_code)]`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, and its `Verify` check.
-5. **Explain Before Any Permission Prompt:** Never trigger an unsandboxed command (`BypassSandbox: true`), network call, or dependency fetch/update without first explaining to Rue in Portuguese why it is needed and receiving explicit approval.
-6. **Zero Known CVEs:** Keep `[advisories] ignore = []` in `deny.toml`; never add or upgrade a crate with known CVEs, and run an advisory check whenever dependencies change.
+5. **Cross-Platform Compatibility:** Maintain compatibility across **Linux**, **macOS**, and **Windows** (primary focus: **Linux — CachyOS / Niri**); gate Unix/Linux-only APIs (`0700`/`0600` file modes, signals, Unix sockets, `landlock`) behind `#[cfg(unix)]` / `#[cfg(target_os = "linux")]` with safe cross-platform fallbacks.
+6. **Explain Before Any Permission Prompt:** Never trigger an unsandboxed command (`BypassSandbox: true`), network call, or dependency fetch/update without first explaining to Rue in Portuguese why it is needed and receiving explicit approval.
+7. **Zero Known CVEs:** Keep `[advisories] ignore = []` in `deny.toml`; never add or upgrade a crate with known CVEs, and run an advisory check whenever dependencies change.
 
 ```mermaid
 flowchart LR

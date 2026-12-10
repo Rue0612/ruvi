@@ -53,6 +53,73 @@ pub struct UndoOutcome {
     pub cursor: Option<CharIdx>,
 }
 
+/// Public serializable/transferable snapshot of a single undo/redo stack entry.
+#[derive(Clone, Debug)]
+pub struct UndoEntrySnapshot {
+    /// Inverse transactions in chronological commit order.
+    pub inverses: Vec<Transaction>,
+    /// Extmark positions before the first step of this entry.
+    pub extmarks_before: ExtmarkSnapshot,
+    /// Local mark (`'a'..='z'`) byte positions before the first step of this entry.
+    pub marks_before: BTreeMap<char, ByteIdx>,
+    /// Group ID if created by Insert-mode typing.
+    pub group_id: Option<UndoGroupId>,
+    /// Origin of the entry.
+    pub origin: TxOrigin,
+    /// Cursor position prior to the first step of this entry.
+    pub cursor_before: Option<CharIdx>,
+    /// Cursor position after the last step of this entry.
+    pub cursor_after: Option<CharIdx>,
+    /// Clean/dirty state ID before this entry.
+    pub state_before: u64,
+    /// Clean/dirty state ID after this entry.
+    pub state_after: u64,
+}
+
+/// Complete undo/redo history state exported from or restored into a [`Buffer`].
+#[derive(Clone, Debug, Default)]
+pub struct UndoHistorySnapshot {
+    /// Stack of undo entries (oldest to newest).
+    pub undo_stack: Vec<UndoEntrySnapshot>,
+    /// Stack of redo entries (oldest to newest).
+    pub redo_stack: Vec<UndoEntrySnapshot>,
+    /// Current state ID.
+    pub current_state_id: u64,
+    /// Saved/clean state ID, if reachable.
+    pub saved_state_id: Option<u64>,
+    /// Next state ID allocator value.
+    pub next_state_id: u64,
+    /// Next Insert-mode undo group ID allocator value.
+    pub next_undo_group: u64,
+}
+
+/// Buffer-local editing and formatting options (populated by `.editorconfig` and `:set`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferOptions {
+    /// Expand inserted tabs into spaces (`true`).
+    pub expandtab: bool,
+    /// Number of columns for auto-indent / shift operators (`4`, `0` = follow `tabstop`).
+    pub shiftwidth: u8,
+    /// Optional buffer-local tabstop override.
+    pub tab_width: Option<u8>,
+    /// Strip trailing whitespace before saving (`false`).
+    pub trim_trailing_whitespace: bool,
+    /// Ensure a final newline on save (`false`).
+    pub insert_final_newline: bool,
+}
+
+impl Default for BufferOptions {
+    fn default() -> Self {
+        Self {
+            expandtab: true,
+            shiftwidth: 4,
+            tab_width: None,
+            trim_trailing_whitespace: false,
+            insert_final_newline: false,
+        }
+    }
+}
+
 /// Single entry on the undo or redo stack (potentially coalescing multiple Insert-mode commits).
 #[derive(Clone, Debug)]
 struct UndoEntry {
@@ -95,6 +162,7 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     filetype: Option<CompactString>,
+    options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
     current_state_id: u64,
@@ -141,6 +209,7 @@ impl Buffer {
             binary_guard: false,
             file_identity: None,
             filetype: None,
+            options: BufferOptions::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             current_state_id: 0,
@@ -339,6 +408,117 @@ impl Buffer {
     /// Sets the buffer's filetype.
     pub fn set_filetype(&mut self, filetype: Option<CompactString>) {
         self.filetype = filetype;
+    }
+
+    /// Returns a shared reference to the buffer-local [`BufferOptions`].
+    #[must_use]
+    pub const fn options(&self) -> &BufferOptions {
+        &self.options
+    }
+
+    /// Returns a mutable reference to the buffer-local [`BufferOptions`].
+    pub const fn options_mut(&mut self) -> &mut BufferOptions {
+        &mut self.options
+    }
+
+    /// Returns a shared reference to the buffer's local marks (`'a'..='z'`).
+    #[must_use]
+    pub const fn local_marks(&self) -> &BTreeMap<char, ByteIdx> {
+        &self.local_marks
+    }
+
+    /// Replaces the buffer's disk-backed contents and guards from a freshly loaded [`Buffer`],
+    /// clearing stale undo history, marks, and change list while bumping [`BufferVersion`].
+    pub fn replace_from_disk(&mut self, reloaded: Buffer) {
+        self.rope = reloaded.rope;
+        self.line_ending = reloaded.line_ending;
+        self.has_bom = reloaded.has_bom;
+        self.encoding_lossy = reloaded.encoding_lossy;
+        self.large_file_guard = reloaded.large_file_guard;
+        self.binary_guard = reloaded.binary_guard;
+        self.readonly = reloaded.readonly;
+        self.file_identity = reloaded.file_identity;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.local_marks.clear();
+        self.special_marks.clear();
+        self.changelist = ChangeList::new();
+        self.saved_state_id = Some(self.current_state_id);
+        self.version = self.version.next();
+    }
+
+    /// Exports the buffer's complete undo/redo history for persistence (`undofile`).
+    #[must_use]
+    pub fn export_undo_history(&self) -> UndoHistorySnapshot {
+        let map_entry = |e: &UndoEntry| UndoEntrySnapshot {
+            inverses: e.inverses.clone(),
+            extmarks_before: e.extmarks_before.clone(),
+            marks_before: e.marks_before.clone(),
+            group_id: e.group_id,
+            origin: e.origin,
+            cursor_before: e.cursor_before,
+            cursor_after: e.cursor_after,
+            state_before: e.state_before,
+            state_after: e.state_after,
+        };
+        UndoHistorySnapshot {
+            undo_stack: self.undo_stack.iter().map(map_entry).collect(),
+            redo_stack: self.redo_stack.iter().map(map_entry).collect(),
+            current_state_id: self.current_state_id,
+            saved_state_id: self.saved_state_id,
+            next_state_id: self.next_state_id,
+            next_undo_group: self.next_undo_group,
+        }
+    }
+
+    /// Validates and restores a previously exported [`UndoHistorySnapshot`] into this buffer.
+    pub fn restore_undo_history(&mut self, history: UndoHistorySnapshot) -> Result<(), TxError> {
+        let mut undo_rope = self.rope.clone();
+        for entry in history.undo_stack.iter().rev() {
+            for inv in entry.inverses.iter().rev() {
+                inv.apply(&mut undo_rope)?;
+            }
+        }
+        let mut redo_rope = self.rope.clone();
+        for entry in history.redo_stack.iter().rev() {
+            for inv in entry.inverses.iter().rev() {
+                inv.apply(&mut redo_rope)?;
+            }
+        }
+
+        let mut max_state = history
+            .current_state_id
+            .max(history.saved_state_id.unwrap_or(0));
+        let mut max_group = 0u64;
+
+        let map_entry = |e: UndoEntrySnapshot| -> UndoEntry {
+            UndoEntry {
+                inverses: e.inverses,
+                extmarks_before: e.extmarks_before,
+                marks_before: e.marks_before,
+                group_id: e.group_id,
+                origin: e.origin,
+                cursor_before: e.cursor_before,
+                cursor_after: e.cursor_after,
+                state_before: e.state_before,
+                state_after: e.state_after,
+            }
+        };
+
+        for e in history.undo_stack.iter().chain(history.redo_stack.iter()) {
+            max_state = max_state.max(e.state_before).max(e.state_after);
+            if let Some(gid) = e.group_id {
+                max_group = max_group.max(gid.0);
+            }
+        }
+
+        self.undo_stack = history.undo_stack.into_iter().map(map_entry).collect();
+        self.redo_stack = history.redo_stack.into_iter().map(map_entry).collect();
+        self.current_state_id = history.current_state_id;
+        self.saved_state_id = history.saved_state_id;
+        self.next_state_id = history.next_state_id.max(max_state.saturating_add(1));
+        self.next_undo_group = history.next_undo_group.max(max_group.saturating_add(1)).max(1);
+        Ok(())
     }
 
     /// Returns `true` if the buffer has unsaved modifications relative to its last save/load point.

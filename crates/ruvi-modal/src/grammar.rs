@@ -7,6 +7,7 @@ use crate::actions::{
     OperatorTarget, TextObjectKind, TextObjectSpec, VisualKind,
 };
 use crate::scopes::{KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
+use crate::search::SearchDirection;
 use ruvi_core::layout::SplitAxis;
 
 /// Single-key literal-argument substate that bypasses `KeymapRegistry`.
@@ -809,6 +810,44 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                     grammar.clear();
                     return vec![Action::ExitVisual, Action::EnterCommand];
                 }
+                KeyCode::Char('/') => {
+                    *count = None;
+                    grammar.clear();
+                    return vec![Action::EnterSearch(SearchDirection::Forward)];
+                }
+                KeyCode::Char('?') => {
+                    *count = None;
+                    grammar.clear();
+                    return vec![Action::EnterSearch(SearchDirection::Backward)];
+                }
+                KeyCode::Char('n') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::RepeatSearch {
+                        reverse: false,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('N') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::RepeatSearch {
+                        reverse: true,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('*') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::SearchWordUnderCursor {
+                        forward: true,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('#') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::SearchWordUnderCursor {
+                        forward: false,
+                        count: n,
+                    }];
+                }
                 _ => {}
             }
         } else if key == KeyPress::ctrl('v') {
@@ -885,6 +924,40 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                 KeyCode::Char('`') => {
                     grammar.literal_arg = Some(LiteralArg::JumpMark { linewise: false });
                     return Vec::new();
+                }
+                KeyCode::Char('/') => {
+                    return vec![Action::EnterSearch(SearchDirection::Forward)];
+                }
+                KeyCode::Char('?') => {
+                    return vec![Action::EnterSearch(SearchDirection::Backward)];
+                }
+                KeyCode::Char('n') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::RepeatSearch {
+                        reverse: false,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('N') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::RepeatSearch {
+                        reverse: true,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('*') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::SearchWordUnderCursor {
+                        forward: true,
+                        count: n,
+                    }];
+                }
+                KeyCode::Char('#') => {
+                    let n = count.take().unwrap_or(1).max(1);
+                    return vec![Action::SearchWordUnderCursor {
+                        forward: false,
+                        count: n,
+                    }];
                 }
                 _ => {}
             }
@@ -1167,6 +1240,48 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                 *count = None;
                 grammar.clear();
                 return vec![Action::EnterCommand];
+            }
+            KeyCode::Char('/') => {
+                *count = None;
+                grammar.clear();
+                return vec![Action::EnterSearch(SearchDirection::Forward)];
+            }
+            KeyCode::Char('?') => {
+                *count = None;
+                grammar.clear();
+                return vec![Action::EnterSearch(SearchDirection::Backward)];
+            }
+            KeyCode::Char('n') => {
+                let n = count.take().unwrap_or(1).max(1);
+                grammar.clear();
+                return vec![Action::RepeatSearch {
+                    reverse: false,
+                    count: n,
+                }];
+            }
+            KeyCode::Char('N') => {
+                let n = count.take().unwrap_or(1).max(1);
+                grammar.clear();
+                return vec![Action::RepeatSearch {
+                    reverse: true,
+                    count: n,
+                }];
+            }
+            KeyCode::Char('*') => {
+                let n = count.take().unwrap_or(1).max(1);
+                grammar.clear();
+                return vec![Action::SearchWordUnderCursor {
+                    forward: true,
+                    count: n,
+                }];
+            }
+            KeyCode::Char('#') => {
+                let n = count.take().unwrap_or(1).max(1);
+                grammar.clear();
+                return vec![Action::SearchWordUnderCursor {
+                    forward: false,
+                    count: n,
+                }];
             }
             _ => {}
         }

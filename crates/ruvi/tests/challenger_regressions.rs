@@ -527,3 +527,52 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 1, 0), Some(t1));
     assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 12, 0), Some(t2));
 }
+
+#[path = "../src/plugins/file_tree.rs"]
+mod file_tree;
+
+/// Reproducible bug (`T2.6`): `FileTree::render_into_grid` (`write_sanitized_chars`)
+/// writes each character with `off += 1` without checking grapheme display width or
+/// calling `grid.set_continuation`, overwriting the trailing half of 2-column wide
+/// characters (emoji/CJK) in filenames with the following character.
+#[test]
+fn bug_wave2b_file_tree_wide_grapheme_cell_continuation() {
+    use file_tree::FileTree;
+    use ruvi_core::editor::FloatId;
+    use ruvi_tui::ui::{CellGrid, UiTheme};
+
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("🦀a.rs"), "").unwrap();
+
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(77), false);
+    tree.open(None);
+
+    let mut grid = CellGrid::new(80, 24);
+    let theme = UiTheme::default();
+    tree.render_into_grid(&mut grid, &theme);
+
+    let mut found = None;
+    for r in 0..grid.height() {
+        for c in 0..grid.width() {
+            if let Some(cell) = grid.get(r, c)
+                && grid.resolve_grapheme(&cell.grapheme) == "🦀"
+            {
+                found = Some((r, c));
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+
+    let (row, crab_col) = found.expect("🦀 should be rendered in FileTree grid");
+    let cont_cell = grid.get(row, crab_col + 1).expect("continuation cell");
+    assert!(
+        cont_cell.is_continuation,
+        "cell immediately following 2-column '🦀' must be marked is_continuation, found {:?}",
+        grid.resolve_grapheme(&cont_cell.grapheme)
+    );
+    let next_cell = grid.get(row, crab_col + 2).expect("following 'a' cell");
+    assert_eq!(grid.resolve_grapheme(&next_cell.grapheme), "a");
+}

@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 compact_str = { workspace = true }
+regex = { workspace = true }
 ruvi-core = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

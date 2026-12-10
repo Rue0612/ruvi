@@ -64,6 +64,18 @@ impl ExtmarkSnapshot {
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty()
     }
+
+    /// Returns the raw `(ExtmarkId, start, end)` tuples recorded in this snapshot.
+    #[must_use]
+    pub fn positions(&self) -> &[(ExtmarkId, ByteIdx, Option<ByteIdx>)] {
+        &self.positions
+    }
+
+    /// Reconstructs an [`ExtmarkSnapshot`] from persisted position tuples.
+    #[must_use]
+    pub fn from_positions(positions: Vec<(ExtmarkId, ByteIdx, Option<ByteIdx>)>) -> Self {
+        Self { positions }
+    }
 }
 
 /// Storage and adjustment engine for all extmarks in a [`crate::buffer::Buffer`].

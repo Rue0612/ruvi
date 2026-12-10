@@ -1,6 +1,5 @@
 //! Crossterm terminal frontend, DEC 2026 single-buffer serializer, panic hook, and `SIGTSTP`.
 
-use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -135,9 +134,16 @@ const fn map_mouse_kind(kind: CtMouseEventKind) -> MouseKind {
 }
 
 /// Sends `SIGTSTP` to the current process group safely without `unsafe` code.
+#[cfg(unix)]
 pub fn send_sigtstp() -> Result<(), UiError> {
     rustix::process::kill_current_process_group(rustix::process::Signal::TSTP)
         .map_err(|err| UiError::Io(std::io::Error::from_raw_os_error(err.raw_os_error())))
+}
+
+/// Returns an unsupported error on non-Unix platforms where `SIGTSTP` does not exist.
+#[cfg(not(unix))]
+pub fn send_sigtstp() -> Result<(), UiError> {
+    Err(UiError::Other("SIGTSTP unsupported on this platform".to_owned()))
 }
 
 /// Single-buffer ANSI frame serializer with DEC 2026 synchronized output and minimal SGR diffing.
@@ -438,26 +444,79 @@ fn push_u16(buf: &mut Vec<u8>, mut n: u16) {
     }
 }
 
-/// Interactive terminal [`Frontend`] backed by `crossterm` (`use-dev-tty`) and `/dev/tty`.
+enum TtyWriter {
+    #[cfg(unix)]
+    DevTty(std::fs::File),
+    #[cfg_attr(unix, allow(dead_code))]
+    Stdout(std::io::Stdout),
+}
+
+impl TtyWriter {
+    fn open() -> Result<Self, UiError> {
+        #[cfg(unix)]
+        {
+            let tty = std::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/tty")
+                .map_err(|e| UiError::TerminalUnavailable(format!("failed to open /dev/tty: {e}")))?;
+            Ok(Self::DevTty(tty))
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self::Stdout(std::io::stdout()))
+        }
+    }
+
+    fn open_best_effort() -> Result<Self, UiError> {
+        #[cfg(unix)]
+        {
+            let tty = std::fs::OpenOptions::new().write(true).open("/dev/tty")?;
+            Ok(Self::DevTty(tty))
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self::Stdout(std::io::stdout()))
+        }
+    }
+}
+
+impl Write for TtyWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            #[cfg(unix)]
+            Self::DevTty(f) => f.write(buf),
+            Self::Stdout(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            #[cfg(unix)]
+            Self::DevTty(f) => f.flush(),
+            Self::Stdout(s) => s.flush(),
+        }
+    }
+}
+
+/// Interactive terminal [`Frontend`] backed by `crossterm` (`use-dev-tty`) and `/dev/tty` on Unix
+/// (falling back to `stdout` on non-Unix targets).
 ///
 /// Arms raw mode, alternate screen, Kitty keyboard enhancement (fire-and-forget without
 /// blocking capability probes), bracketed paste, focus events, and mouse capture, and
 /// cleanly restores all terminal state on [`Drop`], `suspend_prepare`, and panics.
 pub struct CrosstermFrontend {
-    tty: File,
+    tty: TtyWriter,
     serializer: FrameSerializer,
     armed: bool,
 }
 
 impl CrosstermFrontend {
-    /// Opens `/dev/tty`, installs the terminal-restoring panic hook, and arms TUI modes.
+    /// Opens `/dev/tty` (or `stdout` on non-Unix platforms), installs the terminal-restoring
+    /// panic hook, and arms TUI modes.
     ///
     /// Does **not** perform blocking terminal capability probes before Frame 1.
     pub fn new() -> Result<Self, UiError> {
-        let tty = OpenOptions::new()
-            .write(true)
-            .open("/dev/tty")
-            .map_err(|e| UiError::TerminalUnavailable(format!("failed to open /dev/tty: {e}")))?;
+        let tty = TtyWriter::open()?;
 
         install_panic_hook();
 
@@ -520,7 +579,7 @@ impl Frontend for CrosstermFrontend {
     }
 
     fn poll_event(&mut self, timeout: Duration) -> Result<Option<InputEvent>, UiError> {
-        poll_event_with(timeout, event::poll, event::read)
+        poll_crossterm_event(timeout)
     }
 
     fn render(&mut self, grid: &CellGrid) -> Result<(), UiError> {
@@ -543,6 +602,11 @@ impl Frontend for CrosstermFrontend {
         self.invalidate_all();
         Ok(())
     }
+}
+
+/// Polls `crossterm::event` up to `timeout` and returns the next mapped [`InputEvent`], if any.
+pub fn poll_crossterm_event(timeout: Duration) -> Result<Option<InputEvent>, UiError> {
+    poll_event_with(timeout, event::poll, event::read)
 }
 
 fn poll_event_with<P, R>(
@@ -584,7 +648,7 @@ fn install_panic_hook() {
 }
 
 fn restore_terminal_best_effort() -> Result<(), UiError> {
-    let mut tty = OpenOptions::new().write(true).open("/dev/tty")?;
+    let mut tty = TtyWriter::open_best_effort()?;
     restore_terminal_with_writer(&mut tty)
 }
 

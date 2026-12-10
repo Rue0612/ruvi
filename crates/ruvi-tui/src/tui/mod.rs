@@ -2,4 +2,6 @@
 
 pub mod terminal;
 
-pub use terminal::{CrosstermFrontend, FrameSerializer, map_crossterm_event, send_sigtstp};
+pub use terminal::{
+    CrosstermFrontend, FrameSerializer, map_crossterm_event, poll_crossterm_event, send_sigtstp,
+};

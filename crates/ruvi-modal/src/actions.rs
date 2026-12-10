@@ -7,6 +7,9 @@ use ruvi_core::io::IoError;
 use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::registers::RegisterName;
 use ruvi_core::tx::TxError;
+use crate::ex::SubstituteSpec;
+use crate::scopes::KeyPress;
+use crate::search::SearchDirection;
 use thiserror::Error;
 
 /// Errors produced by keymap parsing, command execution, or modal operations.
@@ -48,6 +51,18 @@ pub enum ModalError {
     /// Quickfix or location list has no matching entry (`E42` / `E553`).
     #[error("E42: No Errors")]
     NoQuickfixEntry,
+    /// Invalid regular expression in search or `:substitute`.
+    #[error("invalid regex pattern: {0}")]
+    InvalidRegex(String),
+    /// Search pattern was not found in the buffer (`E486`).
+    #[error("E486: Pattern not found: {0}")]
+    PatternNotFound(String),
+    /// Backward search hit the top of the buffer with `nowrapscan` (`E384`).
+    #[error("E384: search hit TOP without match")]
+    HitTop,
+    /// Forward search hit the bottom of the buffer with `nowrapscan` (`E385`).
+    #[error("E385: search hit BOTTOM without match")]
+    HitBottom,
 }
 
 /// Visual selection sub-mode.
@@ -357,6 +372,78 @@ pub enum OperatorTarget {
     VisualSelection,
 }
 
+/// Boolean option names supported by `:set`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BoolOption {
+    /// Soft line wrapping (`wrap`).
+    Wrap,
+    /// Absolute line numbers (`number` / `nu`).
+    Number,
+    /// Relative line numbers (`relativenumber` / `rnu`).
+    Relativenumber,
+    /// Case-insensitive search (`ignorecase` / `ic`).
+    IgnoreCase,
+    /// Case-sensitive search when pattern has uppercase (`smartcase` / `scs`).
+    SmartCase,
+    /// Highlight all search matches (`hlsearch` / `hls`).
+    HlSearch,
+    /// Wrap search around EOF/BOF (`wrapscan` / `ws`).
+    WrapScan,
+    /// Visible whitespace characters (`list`).
+    List,
+    /// Highlight cursor line (`cursorline` / `cul`).
+    CursorLine,
+    /// Synchronized scrolling (`scrollbind` / `scb`).
+    ScrollBind,
+    /// Expand inserted tabs to spaces (`expandtab` / `et`).
+    ExpandTab,
+    /// Interactive dirty-buffer confirmation prompt (`confirm` / `cf`).
+    Confirm,
+    /// Automatic reload of externally modified clean buffers (`autoread` / `ar`).
+    AutoRead,
+}
+
+/// Numeric option names supported by `:set`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NumberOption {
+    /// Tab width in columns (`tabstop` / `ts`).
+    TabStop,
+    /// Indent shift width (`shiftwidth` / `sw`).
+    ShiftWidth,
+    /// Minimum vertical scroll margin (`scrolloff` / `so`).
+    ScrollOff,
+}
+
+/// Preview mode for `:set inccommand`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IncCommandMode {
+    /// Live bottom split preview (`inccommand=split`).
+    Split,
+    /// Disable live split preview (`inccommand=nosplit` / empty).
+    NoSplit,
+}
+
+/// Parsed `:set` option mutation operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SetOptionOp {
+    /// Set, unset, or toggle (`None`) a boolean option.
+    Bool {
+        /// Target boolean option.
+        option: BoolOption,
+        /// `Some(true/false)` to set/unset, `None` to toggle (`!`).
+        value: Option<bool>,
+    },
+    /// Set a numeric option value.
+    Number {
+        /// Target numeric option.
+        option: NumberOption,
+        /// New numeric value.
+        value: usize,
+    },
+    /// Configure `inccommand` preview mode.
+    IncCommand(IncCommandMode),
+}
+
 /// Parsed Ex (`:`) command representation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ExCommand {
@@ -441,6 +528,33 @@ pub enum ExCommand {
     WindoDiffThis,
     /// Configure `scrollbind` on active window (`Some(true)` set, `Some(false)` unset, `None` toggle).
     SetScrollbind(Option<bool>),
+    /// Force-reload active buffer or edit `file` discarding unsaved changes (`:e!` / `:edit!`).
+    EditForce(Option<String>),
+    /// Quit all windows/tabs if no buffer is dirty (`:qa` / `:qall`).
+    QuitAll,
+    /// Force quit all windows/tabs discarding unsaved changes (`:qa!` / `:qall!`).
+    ForceQuitAll,
+    /// Write all dirty buffers and quit all (`:wqa` / `:wqall`).
+    WriteQuitAll,
+    /// Switch active window to next open buffer (`:bn` / `:bnext`).
+    BufNext,
+    /// Switch active window to previous open buffer (`:bp` / `:bprev`).
+    BufPrev,
+    /// Delete active buffer (`:bd` / `:bd!`).
+    BufDelete {
+        /// `true` for `:bd!` (discard unsaved changes).
+        force: bool,
+    },
+    /// List open buffers (`:ls` / `:buffers`).
+    BufList,
+    /// Search-and-replace command (`:[range]s/.../.../[flags]`).
+    Substitute(SubstituteSpec),
+    /// Execute an Ex command with interactive confirmation for dirty buffers (`:confirm <cmd>`).
+    Confirm(Box<ExCommand>),
+    /// Open embedded documentation for optional topic (`:h` / `:help [topic]`).
+    Help(Option<String>),
+    /// Configure a window/buffer/search option (`:set ...`).
+    SetOption(SetOptionOp),
 }
 
 /// Typed editor actions dispatched by [`crate::ModalEngine`] and [`crate::scopes::KeymapRegistry`].
@@ -583,6 +697,22 @@ pub enum Action {
     RepeatLastChange(Option<usize>),
     /// Clear active search highlighting (`<Esc>` / `:noh`).
     ClearSearchHighlight,
+    /// Enter search command-line mode (`/` or `?`).
+    EnterSearch(SearchDirection),
+    /// Repeat last search (`n` / `N`).
+    RepeatSearch {
+        /// `true` for `N` (reverse of last search direction), `false` for `n`.
+        reverse: bool,
+        /// Repeat count (`>= 1`).
+        count: usize,
+    },
+    /// Search for the keyword under cursor (`*` / `#`).
+    SearchWordUnderCursor {
+        /// `true` for `*` (forward), `false` for `#` (backward).
+        forward: bool,
+        /// Repeat count (`>= 1`).
+        count: usize,
+    },
 
     // --- Visual Mode ---
     /// Enter or switch Visual mode (`v`, `V`, `<C-v>`).
@@ -678,6 +808,13 @@ pub enum Action {
     SubmitCommand,
     /// Cancel Command mode and return to Normal mode (`<Esc>`).
     CancelCommand,
+    /// Step older/newer in command or search history (`<Up>` / `<Down>`).
+    CommandHistory {
+        /// `true` for older (`<Up>`), `false` for newer (`<Down>`).
+        older: bool,
+    },
+    /// Handle a single key press while an interactive `:confirm` or `:s/.../c` prompt is active.
+    ConfirmKey(KeyPress),
     /// Quit cleanly if no buffers are dirty (`:q`).
     Quit,
     /// Force quit discarding unsaved changes (`:q!`).

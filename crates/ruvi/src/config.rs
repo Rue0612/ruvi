@@ -291,6 +291,27 @@ impl RuviConfig {
     pub const fn timeoutlen_duration(&self) -> Duration {
         Duration::from_millis(self.timeoutlen)
     }
+
+    /// Converts search-related config fields into [`ruvi_modal::SearchOptions`].
+    #[must_use]
+    pub const fn to_search_options(&self) -> ruvi_modal::SearchOptions {
+        ruvi_modal::SearchOptions {
+            ignorecase: self.ignorecase,
+            smartcase: self.smartcase,
+            wrapscan: true,
+            hlsearch: true,
+        }
+    }
+
+    /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].
+    #[must_use]
+    pub fn inccommand_mode(&self) -> ruvi_modal::IncCommandMode {
+        if self.inccommand.eq_ignore_ascii_case("nosplit") || self.inccommand.is_empty() {
+            ruvi_modal::IncCommandMode::NoSplit
+        } else {
+            ruvi_modal::IncCommandMode::Split
+        }
+    }
 }
 
 /// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).

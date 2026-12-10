@@ -238,6 +238,28 @@ pub struct GlobalMark {
     pub byte_col: usize,
 }
 
+/// Single line diff row for `inccommand=split` live `:substitute` preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubstitutePreviewRow {
+    /// 0-based buffer row index.
+    pub row: BufferRow,
+    /// Original line text.
+    pub before: String,
+    /// Proposed line text after substitution.
+    pub after: String,
+}
+
+/// Live preview snapshot for `inccommand=split` (`:substitute`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubstitutePreviewSnapshot {
+    /// Preview rows (capped for display).
+    pub lines: Vec<SubstitutePreviewRow>,
+    /// Total number of matches across the targeted range.
+    pub total_matches: usize,
+    /// Total number of lines modified by the substitution.
+    pub affected_lines: usize,
+}
+
 /// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.
 #[derive(Clone, Debug)]
 pub struct WindowRenderSnapshot {
@@ -277,6 +299,10 @@ pub struct WindowRenderSnapshot {
     pub diff_filler_before: BTreeMap<BufferRow, u16>,
     /// Number of virtual filler rows appended after the last buffer row.
     pub diff_filler_eof: u16,
+    /// Search match byte ranges `(start, end)` per buffer row.
+    pub search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
+    pub current_search_match: Option<(BufferRow, usize, usize)>,
 }
 
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
@@ -322,6 +348,10 @@ pub struct RenderSnapshot {
     pub dividers: Vec<Divider>,
     /// Active visual selection in the focused window, if any.
     pub visual_selection: Option<VisualSelectionSnapshot>,
+    /// Live `:substitute` preview (`inccommand=split`), if active.
+    pub substitute_preview: Option<SubstitutePreviewSnapshot>,
+    /// Active `:confirm` prompt text displayed on the command-line row, if any.
+    pub confirm_prompt: Option<String>,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -435,6 +465,7 @@ pub struct EditorState {
     next_buffer_id: u64,
     next_window_id: u64,
     next_tab_id: u64,
+    next_float_id: u64,
     splitright: bool,
     splitbelow: bool,
     clipboard: Box<dyn Clipboard>,
@@ -443,6 +474,10 @@ pub struct EditorState {
     quickfix: QuickfixList,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
+    search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    current_search_match: Option<(BufferRow, usize, usize)>,
+    substitute_preview: Option<SubstitutePreviewSnapshot>,
+    confirm_prompt: Option<String>,
     last_layout_area: Rect,
     diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
@@ -495,6 +530,7 @@ impl EditorState {
             next_buffer_id: 2,
             next_window_id: 2,
             next_tab_id: 2,
+            next_float_id: 1,
             splitright: true,
             splitbelow: true,
             clipboard,
@@ -503,6 +539,10 @@ impl EditorState {
             quickfix: QuickfixList::new(),
             floats: Vec::new(),
             visual_selection: None,
+            search_highlights: BTreeMap::new(),
+            current_search_match: None,
+            substitute_preview: None,
+            confirm_prompt: None,
             last_layout_area: Rect {
                 row: 0,
                 col: 0,
@@ -731,6 +771,16 @@ impl EditorState {
         self.global_marks.get(&name)
     }
 
+    /// Iterates over all recorded global marks in name order.
+    pub fn iter_global_marks(&self) -> impl Iterator<Item = (char, &GlobalMark)> {
+        self.global_marks.iter().map(|(&name, mark)| (name, mark))
+    }
+
+    /// Inserts or updates a global mark directly (e.g. when restoring persisted state).
+    pub fn set_global_mark(&mut self, name: char, mark: GlobalMark) {
+        self.global_marks.insert(name, mark);
+    }
+
     /// Jumps to a local, special, or global mark, switching or reopening files as needed.
     pub fn jump_to_mark(&mut self, name: char) -> Result<Option<BufferPoint>, IoError> {
         if name.is_ascii_uppercase() || name.is_ascii_digit() {
@@ -824,6 +874,39 @@ impl EditorState {
         &self.floats
     }
 
+    /// Allocates a unique [`FloatId`] for a plugin or overlay float.
+    pub const fn alloc_float_id(&mut self) -> FloatId {
+        let id = FloatId(self.next_float_id);
+        self.next_float_id = self.next_float_id.saturating_add(1);
+        id
+    }
+
+    /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
+    pub fn set_search_highlights(
+        &mut self,
+        highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+        current_match: Option<(BufferRow, usize, usize)>,
+    ) {
+        self.search_highlights = highlights;
+        self.current_search_match = current_match;
+    }
+
+    /// Clears all search match highlights from [`RenderSnapshot`].
+    pub fn clear_search_highlights(&mut self) {
+        self.search_highlights.clear();
+        self.current_search_match = None;
+    }
+
+    /// Sets or clears the `inccommand=split` live `:substitute` preview projected into [`RenderSnapshot`].
+    pub fn set_substitute_preview(&mut self, preview: Option<SubstitutePreviewSnapshot>) {
+        self.substitute_preview = preview;
+    }
+
+    /// Sets or clears the interactive `:confirm` prompt projected into [`RenderSnapshot`].
+    pub fn set_confirm_prompt(&mut self, prompt: Option<String>) {
+        self.confirm_prompt = prompt;
+    }
+
     /// Opens `path` (deduplicating symlinks/hardlinks via `(dev, ino)` when the file exists)
     /// and focuses it in the active window.
     pub fn open_file(&mut self, path: &Path) -> Result<BufferId, IoError> {
@@ -863,6 +946,115 @@ impl EditorState {
         }
         self.focus_buffer_in_active_window(id);
         true
+    }
+
+    /// Cycles the active window to the next open buffer in ID order (`:bnext`).
+    pub fn next_buffer(&mut self) -> BufferId {
+        let cur = self.active_buffer_id();
+        let ids: Vec<BufferId> = self.buffers.keys().copied().collect();
+        if ids.is_empty() {
+            return cur;
+        }
+        let pos = ids.iter().position(|&id| id == cur).unwrap_or(0);
+        let next_id = ids[(pos + 1) % ids.len()];
+        self.focus_buffer_in_active_window(next_id);
+        next_id
+    }
+
+    /// Cycles the active window to the previous open buffer in ID order (`:bprev`).
+    pub fn prev_buffer(&mut self) -> BufferId {
+        let cur = self.active_buffer_id();
+        let ids: Vec<BufferId> = self.buffers.keys().copied().collect();
+        if ids.is_empty() {
+            return cur;
+        }
+        let pos = ids.iter().position(|&id| id == cur).unwrap_or(0);
+        let prev_id = ids[(pos + ids.len() - 1) % ids.len()];
+        self.focus_buffer_in_active_window(prev_id);
+        prev_id
+    }
+
+    /// Deletes buffer `id` while preserving open splits and tabs (`:bdelete`).
+    ///
+    /// Refuses dirty buffers unless `force` is `true`. Any windows displaying `id`
+    /// switch to another open buffer (or a fresh scratch buffer if `id` was the last buffer).
+    pub fn delete_buffer(&mut self, id: BufferId, force: bool) -> Result<(), IoError> {
+        let Some(buf) = self.buffers.get(&id) else {
+            return Err(IoError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "E516: No buffers were deleted",
+            )));
+        };
+        if !force && buf.is_dirty() {
+            return Err(IoError::Io(std::io::Error::other(
+                "E89: No write since last change for buffer (add ! to override)",
+            )));
+        }
+
+        let fallback_id = if let Some(&other_id) = self.buffers.keys().find(|&&bid| bid != id) {
+            other_id
+        } else {
+            let new_id = BufferId(self.next_buffer_id);
+            self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+            self.buffers.insert(new_id, Buffer::new());
+            new_id
+        };
+
+        for win in self.windows.values_mut() {
+            if win.alternate_buffer == Some(id) {
+                win.alternate_buffer = None;
+            }
+            if win.buffer_id == id {
+                let replacement = win
+                    .alternate_buffer
+                    .filter(|&alt| alt != id && self.buffers.contains_key(&alt))
+                    .unwrap_or(fallback_id);
+                win.buffer_id = replacement;
+                win.cursor = CharIdx(0);
+                win.top_visual_row = VisualRow(0);
+                win.left_col = DisplayCol(0);
+                if let Some(target_buf) = self.buffers.get(&replacement) {
+                    rebuild_window_display_map(win, target_buf);
+                    ensure_cursor_visible_in_window(win, target_buf);
+                }
+            }
+        }
+
+        self.buffers.remove(&id);
+        self.refresh_diff_cache();
+        Ok(())
+    }
+
+    /// Reloads buffer `id` from its bound disk path (`:e!` / `autoread`).
+    ///
+    /// Returns `Ok(false)` if `id` does not exist or has no bound path.
+    pub fn reload_buffer_from_disk(&mut self, id: BufferId) -> Result<bool, IoError> {
+        let Some(path) = self.buffers.get(&id).and_then(|b| b.path()).cloned() else {
+            return Ok(false);
+        };
+        let reloaded = io::load_file(&path)?;
+        if let Some(buf) = self.buffers.get_mut(&id) {
+            buf.replace_from_disk(reloaded);
+        }
+        self.sync_windows_for_buffer(id);
+        self.refresh_diff_cache();
+        Ok(true)
+    }
+
+    /// Updates open buffer path and file identity when a file is renamed on disk.
+    pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
+        let new_identity = io::file_identity(new_path).ok();
+        for buf in self.buffers.values_mut() {
+            if buf.path().is_some_and(|p| p == old_path) {
+                buf.set_path(Some(new_path.to_path_buf()));
+                buf.set_file_identity(new_identity);
+            }
+        }
+        for gm in self.global_marks.values_mut() {
+            if gm.path.as_deref() == Some(old_path) {
+                gm.path = Some(new_path.to_path_buf());
+            }
+        }
     }
 
     /// Saves the active buffer atomically to `path` (or its bound path if `None`).
@@ -1039,6 +1231,17 @@ impl EditorState {
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);
         self.sync_scrollbind_from_active(old_top);
+    }
+
+    /// Returns a mutable reference to the active window's [`WindowOptions`].
+    ///
+    /// Callers should synchronize viewports afterward if wrapping or `tabstop` changed.
+    pub fn window_options_mut(&mut self) -> &mut WindowOptions {
+        &mut self
+            .windows
+            .get_mut(&self.active_window)
+            .expect("active window must exist")
+            .options
     }
 
     /// Updates default [`WindowOptions`] used for newly created windows and applies them
@@ -1812,6 +2015,13 @@ impl EditorState {
                         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
                     };
 
+                let is_active_win = wr.window_id == self.active_window;
+                let (search_highlights, current_search_match) = if is_active_win {
+                    (self.search_highlights.clone(), self.current_search_match)
+                } else {
+                    (BTreeMap::new(), None)
+                };
+
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
                     buffer_id: w.buffer_id,
@@ -1826,11 +2036,13 @@ impl EditorState {
                     dirty: b.is_dirty(),
                     readonly: b.readonly(),
                     file_name: b.path().map(|p| p.display().to_string()),
-                    active: wr.window_id == self.active_window,
+                    active: is_active_win,
                     diff_highlights,
                     diff_inline,
                     diff_filler_before,
                     diff_filler_eof,
+                    search_highlights,
+                    current_search_match,
                 })
             })
             .collect();
@@ -1856,6 +2068,8 @@ impl EditorState {
             windows,
             dividers,
             visual_selection: self.visual_selection.clone(),
+            substitute_preview: self.substitute_preview.clone(),
+            confirm_prompt: self.confirm_prompt.clone(),
         }
     }
 

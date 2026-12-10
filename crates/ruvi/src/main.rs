@@ -9,21 +9,40 @@
 pub mod cli;
 pub mod clipboard;
 pub mod config;
+pub mod help;
+pub mod plugins;
 pub mod theme;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{IsTerminal, Read};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
-use ruvi_core::editor::{EditorState, MemoryClipboard, WindowState};
-use ruvi_core::layout::Rect;
+use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
+use ruvi_core::layout::{Rect, SplitAxis};
+use ruvi_core::persistence::{
+    PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
+    read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
+};
+use ruvi_core::project::{
+    apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
+};
+use ruvi_core::registers::{RegisterEntry, RegisterKind};
+use ruvi_core::watcher::{
+    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
+    evaluate_external_change, normalize_watch_path,
+};
 use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyModifiers as ModalKeyModifiers, KeyPress,
     ModalEngine, Mode, ScopeContext,
 };
-use ruvi_tui::tui::{CrosstermFrontend, send_sigtstp};
+use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
@@ -33,6 +52,7 @@ use ruvi_tui::ui::{
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
+use crate::plugins::{FileTree, FileTreeOutcome};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -55,6 +75,8 @@ pub enum AppEvent {
     Tick,
     /// Explicit full-frame redraw request.
     Redraw,
+    /// Filesystem watcher wakeup notification.
+    WatcherWake,
 }
 
 fn main() {
@@ -91,20 +113,31 @@ fn main() {
     }
 }
 
+struct RuntimeServices {
+    xdg_paths: Option<XdgPaths>,
+    persistence: Option<PersistencePaths>,
+    persistent_state: PersistentState,
+    watcher: Option<FileWatcher>,
+    file_tree: FileTree,
+    theme: UiTheme,
+    known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
+    ec_applied: BTreeSet<BufferId>,
+}
+
 fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (config, ui_theme, _trusted_roots) = match XdgPaths::resolve() {
+    let (xdg_paths, config, ui_theme, _trusted_roots) = match XdgPaths::resolve() {
         Ok(paths) => {
             let _ = init_tracing(&paths);
             let cfg = RuviConfig::load(&paths);
             let theme =
                 load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
             let trust = TrustedRoots::load_or_default(&paths);
-            (cfg, theme, trust)
+            (Some(paths), cfg, theme, trust)
         }
         Err(_) => {
             let cfg = RuviConfig::default();
             let theme = builtin_catppuccin_mocha(cfg.transparent_background);
-            (cfg, theme, TrustedRoots::default())
+            (None, cfg, theme, TrustedRoots::default())
         }
     };
 
@@ -115,6 +148,9 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     editor.set_split_options(config.splitright, config.splitbelow);
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
+    modal.set_search_options(config.to_search_options());
+    modal.set_inccommand(config.inccommand_mode());
+    modal.set_autoread(config.autoread);
 
     let mut startup_error: Option<String> = None;
     if let Some(bytes) = stdin_bytes {
@@ -141,79 +177,287 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
 
-    if let Some(err_msg) = startup_error {
-        modal.set_status_message(Some(err_msg));
+    if let Some(ref err_msg) = startup_error {
+        modal.set_status_message(Some(err_msg.clone()));
     }
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;
     let mut grid = CellGrid::new(term_cols, term_rows);
 
-    // Render Frame 1 immediately before touching arboard or deferred resources.
-    render_frame(&mut editor, &modal, &ui_theme, &mut grid, &mut frontend)?;
+    // Render Frame 1 immediately before touching arboard, persistence, watcher, or file tree.
+    render_frame_with_tree(&mut editor, &modal, &ui_theme, &mut grid, &mut frontend, None)?;
 
     // Install lazy long-lived OS clipboard after Frame 1.
     if config.clipboard == "unnamedplus" {
         editor.set_clipboard(Box::new(OsClipboard::new()));
     }
 
+    let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
+    let (permit_tx, permit_rx) = mpsc::sync_channel::<()>(1);
+    let tty_stop = Arc::new(AtomicBool::new(false));
+
+    let mut services = init_post_frame1_services(
+        &parsed_cli,
+        xdg_paths,
+        ui_theme,
+        &config,
+        &mut editor,
+        &mut modal,
+        event_tx.clone(),
+        startup_error.is_none(),
+    );
+
+    if services.file_tree.is_open() || viewports_need_sync(&editor, grid.width(), grid.height()) {
+        render_frame_with_tree(
+            &mut editor,
+            &modal,
+            &services.theme,
+            &mut grid,
+            &mut frontend,
+            Some(&services.file_tree),
+        )?;
+    }
+
+    let tty_tx = event_tx;
+    let tty_stop_flag = Arc::clone(&tty_stop);
+    let _tty_handle = std::thread::Builder::new()
+        .name("ruvi-tty-input".to_owned())
+        .spawn(move || {
+            while !tty_stop_flag.load(Ordering::Relaxed) {
+                if permit_rx.recv().is_err() || tty_stop_flag.load(Ordering::Relaxed) {
+                    break;
+                }
+                loop {
+                    if tty_stop_flag.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    match poll_crossterm_event(IDLE_POLL_TIMEOUT) {
+                        Ok(Some(ev)) => {
+                            let app_ev = input_to_app_event(ev);
+                            if tty_tx.try_send(app_ev.clone()).is_err()
+                                && tty_tx.send(app_ev).is_err()
+                            {
+                                return;
+                            }
+                            break;
+                        }
+                        Ok(None) => continue,
+                        Err(_) => return,
+                    }
+                }
+            }
+        });
+
     let exit_code = event_loop(
         &mut editor,
         &mut modal,
-        &ui_theme,
         &config,
         &mut grid,
         &mut frontend,
+        &mut services,
+        &event_rx,
+        &permit_tx,
     )?;
 
+    tty_stop.store(true, Ordering::SeqCst);
+    drop(permit_tx);
     drop(frontend);
     Ok(exit_code)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn init_post_frame1_services(
+    parsed_cli: &ParsedCli,
+    xdg_paths: Option<XdgPaths>,
+    theme: UiTheme,
+    config: &RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    wake_tx: mpsc::SyncSender<AppEvent>,
+    can_show_recovery_notice: bool,
+) -> RuntimeServices {
+    let persistence = xdg_paths
+        .as_ref()
+        .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
+    let persistent_state = persistence
+        .as_ref()
+        .and_then(|pp| PersistentState::load(&pp.state_file).ok())
+        .unwrap_or_default();
+
+    if !persistent_state.command_history.is_empty() {
+        modal.set_command_history(persistent_state.command_history.clone());
+    }
+    if !persistent_state.search_history.is_empty() {
+        modal.set_search_history(persistent_state.search_history.clone());
+    }
+    for (&name, gm) in &persistent_state.global_marks {
+        editor.set_global_mark(
+            name,
+            GlobalMark {
+                buffer_id: None,
+                path: Some(gm.path.clone()),
+                row: BufferRow(gm.row),
+                byte_col: gm.byte_col,
+            },
+        );
+    }
+
+    let tree_start = parsed_cli
+        .pending_tree_dir
+        .clone()
+        .or_else(|| parsed_cli.files.first().map(|f| f.path.clone()))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let project_root = if parsed_cli.pending_tree_dir.is_some() {
+        tree_start.clone()
+    } else {
+        detect_project_root(&tree_start)
+    };
+
+    let tree_float_id = editor.alloc_float_id();
+    let mut file_tree = FileTree::new(project_root.clone(), tree_float_id, config.have_nerd_font);
+    FileTree::register_keymaps(modal.registry_mut(), tree_float_id);
+    if let Some(ref dir) = parsed_cli.pending_tree_dir {
+        file_tree.open(Some(dir.clone()));
+    }
+
+    let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = wake_tx.try_send(AppEvent::WatcherWake);
+    });
+    let mut watcher = FileWatcher::new(DEFAULT_DEBOUNCE, Some(wake_cb)).ok();
+    if let Some(ref mut w) = watcher {
+        if let Some(git_dir) = find_git_dir(&project_root) {
+            let _ = w.watch_git_dir(&git_dir);
+        }
+        if let Some(ref xp) = xdg_paths {
+            let _ = w.watch_themes_dir(&xp.themes_dir());
+        }
+    }
+
+    let mut services = RuntimeServices {
+        xdg_paths,
+        persistence,
+        persistent_state,
+        watcher,
+        file_tree,
+        theme,
+        known_buffers: BTreeMap::new(),
+        ec_applied: BTreeSet::new(),
+    };
+
+    sync_buffer_services(editor, modal, &mut services, config, can_show_recovery_notice);
+
+    if parsed_cli.primary_cursor() == (None, None) {
+        let active_path = editor.active_buffer().path().cloned();
+        if let Some(path) = active_path {
+            let norm = normalize_watch_path(&path);
+            if let Some(pos) = services.persistent_state.last_cursor(&norm) {
+                let target_char = editor
+                    .active_buffer()
+                    .point_to_char(ruvi_core::coords::BufferPoint::new(
+                        BufferRow(pos.row),
+                        pos.byte_col,
+                    ));
+                editor.set_cursor(target_char);
+            }
+        }
+    }
+
+    services
+}
+
+#[allow(clippy::too_many_arguments)]
 fn event_loop(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    theme: &UiTheme,
     config: &RuviConfig,
     grid: &mut CellGrid,
     frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
+    event_rx: &mpsc::Receiver<AppEvent>,
+    permit_tx: &mpsc::SyncSender<()>,
 ) -> Result<i32, UiError> {
     let mut raw_burst: Vec<AppEvent> = Vec::with_capacity(32);
     let mut coalesced: Vec<AppEvent> = Vec::with_capacity(32);
+    let mut tty_permit_held = permit_tx.try_send(()).is_ok();
 
     loop {
         raw_burst.clear();
         coalesced.clear();
 
+        let now = Instant::now();
         let pending_wait = modal.pending_timeout();
-        let wait_timeout = pending_wait.unwrap_or(IDLE_POLL_TIMEOUT);
+        let watcher_wait = services
+            .watcher
+            .as_ref()
+            .and_then(|w| w.next_debounce_deadline())
+            .map(|dl| dl.saturating_duration_since(now));
+        let wait_timeout = match (pending_wait, watcher_wait) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
 
-        match frontend.poll_event(wait_timeout)? {
-            Some(ev) => {
-                raw_burst.push(input_to_app_event(ev));
-                while raw_burst.len() < MAX_BURST_EVENTS {
-                    match frontend.poll_event(Duration::ZERO)? {
-                        Some(next) => raw_burst.push(input_to_app_event(next)),
-                        None => break,
+        let first_event = match wait_timeout {
+            Some(dur) => match event_rx.recv_timeout(dur) {
+                Ok(ev) => Some(ev),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+            },
+            None => match event_rx.recv() {
+                Ok(ev) => Some(ev),
+                Err(_) => return Ok(0),
+            },
+        };
+
+        let mut needs_redraw = false;
+
+        if let Some(ev) = first_event {
+            if matches!(ev, AppEvent::Input(_) | AppEvent::Resize { .. }) {
+                tty_permit_held = false;
+            }
+            raw_burst.push(ev);
+            while raw_burst.len() < MAX_BURST_EVENTS {
+                match event_rx.try_recv() {
+                    Ok(next) => {
+                        if matches!(next, AppEvent::Input(_) | AppEvent::Resize { .. }) {
+                            tty_permit_held = false;
+                        }
+                        raw_burst.push(next);
                     }
+                    Err(_) => break,
                 }
             }
-            None => {
-                if pending_wait.is_some() {
-                    let actions = modal.on_timeout();
-                    if let Some(exit_code) =
-                        execute_actions(actions, editor, modal, theme, grid, frontend)?
-                    {
-                        return Ok(exit_code);
-                    }
-                    render_frame(editor, modal, theme, grid, frontend)?;
+        } else {
+            if modal.pending_timeout().is_some_and(|d| d.is_zero()) {
+                let actions = modal.on_timeout();
+                if let Some(exit_code) =
+                    execute_actions(actions, editor, modal, config, grid, frontend, services)?
+                {
+                    return Ok(exit_code);
                 }
-                continue;
+                needs_redraw = true;
             }
+            if process_watcher_events(editor, modal, config, frontend, services) {
+                needs_redraw = true;
+            }
+            if needs_redraw {
+                render_frame_with_tree(
+                    editor,
+                    modal,
+                    &services.theme,
+                    grid,
+                    frontend,
+                    Some(&services.file_tree),
+                )?;
+            }
+            if !tty_permit_held && permit_tx.try_send(()).is_ok() {
+                tty_permit_held = true;
+            }
+            continue;
         }
 
         coalesce_events(&raw_burst, &mut coalesced);
-        let mut needs_redraw = false;
 
         for event in coalesced.drain(..) {
             match event {
@@ -226,30 +470,57 @@ fn event_loop(
                 AppEvent::Redraw | AppEvent::Tick => {
                     needs_redraw = true;
                 }
+                AppEvent::WatcherWake => {
+                    if process_watcher_events(editor, modal, config, frontend, services) {
+                        needs_redraw = true;
+                    }
+                }
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {
                         if let Some(kp) = map_ui_key_event(key_ev) {
-                            let ctx = build_scope_context(editor);
-                            let actions = modal.handle_key(kp, &ctx);
-                            if let Some(exit_code) =
-                                execute_actions(actions, editor, modal, theme, grid, frontend)?
-                            {
+                            if services.file_tree.is_open() {
+                                let outcome = if services.file_tree.is_prompt_active() {
+                                    services.file_tree.handle_prompt_key(kp)
+                                } else {
+                                    services.file_tree.handle_popup_key(kp, modal.registry())
+                                };
+                                handle_file_tree_outcome(
+                                    outcome,
+                                    editor,
+                                    modal,
+                                    config,
+                                    grid,
+                                    services,
+                                );
+                                needs_redraw = true;
+                            } else {
+                                let ctx = build_scope_context(editor);
+                                let actions = modal.handle_key(kp, &ctx);
+                                if let Some(exit_code) = execute_actions(
+                                    actions, editor, modal, config, grid, frontend, services,
+                                )? {
+                                    return Ok(exit_code);
+                                }
+                                needs_redraw = true;
+                            }
+                        }
+                    }
+                    InputEvent::Paste(text) => {
+                        if !services.file_tree.is_open() {
+                            let actions = modal.handle_paste(text);
+                            if let Some(exit_code) = execute_actions(
+                                actions, editor, modal, config, grid, frontend, services,
+                            )? {
                                 return Ok(exit_code);
                             }
                             needs_redraw = true;
                         }
                     }
-                    InputEvent::Paste(text) => {
-                        let actions = modal.handle_paste(text);
-                        if let Some(exit_code) =
-                            execute_actions(actions, editor, modal, theme, grid, frontend)?
-                        {
-                            return Ok(exit_code);
-                        }
-                        needs_redraw = true;
-                    }
                     InputEvent::Mouse(mouse) => {
-                        if config.mouse && handle_mouse_event(mouse, editor, modal, grid) {
+                        if !services.file_tree.is_open()
+                            && config.mouse
+                            && handle_mouse_event(mouse, editor, modal, grid)
+                        {
                             needs_redraw = true;
                         }
                     }
@@ -264,46 +535,145 @@ fn event_loop(
             }
         }
 
+        if process_watcher_events(editor, modal, config, frontend, services) {
+            needs_redraw = true;
+        }
+
         if needs_redraw {
-            render_frame(editor, modal, theme, grid, frontend)?;
+            render_frame_with_tree(
+                editor,
+                modal,
+                &services.theme,
+                grid,
+                frontend,
+                Some(&services.file_tree),
+            )?;
+        }
+
+        if !tty_permit_held && permit_tx.try_send(()).is_ok() {
+            tty_permit_held = true;
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_actions(
     actions: Vec<Action>,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    theme: &UiTheme,
+    config: &RuviConfig,
     grid: &mut CellGrid,
     frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
+        let could_save = matches!(
+            &action,
+            Action::Write(_)
+                | Action::WriteQuit
+                | Action::SubmitCommand
+                | Action::ConfirmKey(_)
+                | Action::RunEx(_)
+        );
+        let dirty_before: BTreeMap<BufferId, bool> = if could_save {
+            editor
+                .buffer_ids()
+                .filter_map(|id| editor.buffer(id).map(|b| (id, b.is_dirty())))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+
         match modal.execute_action(action, editor) {
-            Ok(outcome) => match outcome {
-                DispatchOutcome::Quit => return Ok(Some(0)),
-                DispatchOutcome::CQuit => return Ok(Some(1)),
-                DispatchOutcome::Suspend => {
-                    frontend.suspend_prepare()?;
-                    let _ = send_sigtstp();
-                    let rearm_res = frontend.resume_rearm();
-                    frontend.invalidate_all();
-                    rearm_res?;
-                    if let Ok((cols, rows)) = frontend.size() {
-                        grid.resize(cols, rows);
-                        sync_viewport(editor, cols, rows);
-                    }
-                    render_frame(editor, modal, theme, grid, frontend)?;
-                }
-                DispatchOutcome::Continue
-                | DispatchOutcome::ToggleWrap(_)
-                | DispatchOutcome::FocusWindow(_)
-                | DispatchOutcome::Custom(_) => {
-                    if viewports_need_sync(editor, grid.width(), grid.height()) {
-                        sync_viewport(editor, grid.width(), grid.height());
+            Ok(outcome) => {
+                if could_save && !matches!(outcome, DispatchOutcome::CQuit) {
+                    let msg_is_written = modal
+                        .status_message()
+                        .is_some_and(|m| m.ends_with("written"));
+                    let active_id = editor.active_buffer_id();
+                    let ids: Vec<BufferId> = editor.buffer_ids().collect();
+                    for bid in ids {
+                        let is_clean_named = editor
+                            .buffer(bid)
+                            .is_some_and(|b| !b.is_dirty() && b.path().is_some());
+                        if is_clean_named
+                            && (dirty_before.get(&bid) == Some(&true)
+                                || (bid == active_id && msg_is_written))
+                        {
+                            on_buffer_saved(bid, editor, services, config);
+                        }
                     }
                 }
-            },
+                sync_buffer_services(editor, modal, services, config, false);
+
+                match outcome {
+                    DispatchOutcome::Quit => {
+                        persist_state_on_exit(editor, modal, services, config);
+                        return Ok(Some(0));
+                    }
+                    DispatchOutcome::CQuit => return Ok(Some(1)),
+                    DispatchOutcome::Suspend => {
+                        #[cfg(unix)]
+                        {
+                            frontend.suspend_prepare()?;
+                            let _ = send_sigtstp();
+                            let rearm_res = frontend.resume_rearm();
+                            frontend.invalidate_all();
+                            rearm_res?;
+                            if let Ok((cols, rows)) = frontend.size() {
+                                grid.resize(cols, rows);
+                                sync_viewport(editor, cols, rows);
+                            }
+                            render_frame_with_tree(
+                                editor,
+                                modal,
+                                &services.theme,
+                                grid,
+                                frontend,
+                                Some(&services.file_tree),
+                            )?;
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            modal.set_status_message(Some(
+                                "suspend unsupported on this platform".to_owned(),
+                            ));
+                            render_frame_with_tree(
+                                editor,
+                                modal,
+                                &services.theme,
+                                grid,
+                                frontend,
+                                Some(&services.file_tree),
+                            )?;
+                        }
+                    }
+                    DispatchOutcome::OpenHelp(topic) => {
+                        open_help_topic(topic.as_deref(), editor, modal);
+                        if viewports_need_sync(editor, grid.width(), grid.height()) {
+                            sync_viewport(editor, grid.width(), grid.height());
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id) => {
+                        if cmd_id.as_str().starts_with("file_tree.") {
+                            let ft_outcome = services.file_tree.handle_command(&cmd_id);
+                            handle_file_tree_outcome(
+                                ft_outcome, editor, modal, config, grid, services,
+                            );
+                        }
+                        if viewports_need_sync(editor, grid.width(), grid.height()) {
+                            sync_viewport(editor, grid.width(), grid.height());
+                        }
+                    }
+                    DispatchOutcome::Continue
+                    | DispatchOutcome::ToggleWrap(_)
+                    | DispatchOutcome::FocusWindow(_) => {
+                        if viewports_need_sync(editor, grid.width(), grid.height()) {
+                            sync_viewport(editor, grid.width(), grid.height());
+                        }
+                    }
+                }
+            }
             Err(err) => {
                 // ModalEngine records the error message on its status_message field.
                 tracing::debug!(error = %err, "action returned modal error");
@@ -311,6 +681,375 @@ fn execute_actions(
         }
     }
     Ok(None)
+}
+
+fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut ModalEngine) {
+    let topic = match help::lookup_help(query) {
+        Ok(t) => t,
+        Err(err_msg) => {
+            modal.set_status_message(Some(err_msg));
+            return;
+        }
+    };
+
+    let active_tab_wids = editor
+        .tabs()
+        .get(&editor.active_tab_id())
+        .cloned()
+        .unwrap_or_default();
+    let existing_help_win = active_tab_wids.into_iter().find(|wid| {
+        editor
+            .window(*wid)
+            .and_then(|w| editor.buffer(w.buffer_id))
+            .is_some_and(|b| b.filetype() == Some("help"))
+    });
+
+    if let Some(wid) = existing_help_win {
+        editor.focus_window(wid);
+    } else {
+        editor.split_active(SplitAxis::Horizontal, false);
+    }
+
+    let buf_id = editor.open_text(topic.markdown, None);
+    if let Some(buf) = editor.buffer_mut(buf_id) {
+        buf.set_readonly(true);
+        buf.set_filetype(Some(CompactString::const_new("help")));
+        buf.mark_saved();
+    }
+    modal.set_status_message(Some(format!("Help: {} ({})", topic.title, topic.name)));
+}
+
+fn handle_file_tree_outcome(
+    outcome: FileTreeOutcome,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) {
+    match outcome {
+        FileTreeOutcome::None | FileTreeOutcome::Close => {}
+        FileTreeOutcome::OpenFile(path) => {
+            services.file_tree.close();
+            match editor.open_file(&path) {
+                Ok(_) => {
+                    sync_buffer_services(editor, modal, services, config, false);
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
+                    }
+                }
+                Err(err) => modal.set_status_message(Some(err.to_string())),
+            }
+        }
+        FileTreeOutcome::YankPath(path_str) => {
+            editor.yank_to_register(
+                None,
+                RegisterEntry {
+                    text: path_str.clone(),
+                    kind: RegisterKind::Charwise,
+                    block_width: None,
+                },
+            );
+            modal.set_status_message(Some(format!("Yanked {path_str}")));
+        }
+        FileTreeOutcome::Renamed { old_path, new_path } => {
+            editor.rename_open_buffer_path(&old_path, &new_path);
+            if let Some(ref mut w) = services.watcher {
+                let _ = w.unwatch_buffer_file(&old_path);
+                let _ = w.watch_buffer_file(&new_path);
+            }
+            sync_buffer_services(editor, modal, services, config, false);
+        }
+        FileTreeOutcome::Deleted(path) => {
+            if let Some(ref mut w) = services.watcher {
+                let _ = w.unwatch_buffer_file(&path);
+            }
+            modal.set_status_message(Some(format!("Trashed {}", path.display())));
+        }
+        FileTreeOutcome::Message(msg) => {
+            modal.set_status_message(Some(msg));
+        }
+    }
+}
+
+fn sync_buffer_services(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+    can_show_recovery_notice: bool,
+) {
+    let active_bid = editor.active_buffer_id();
+    let current_ids: BTreeMap<BufferId, Option<PathBuf>> = editor
+        .buffer_ids()
+        .filter_map(|id| editor.buffer(id).map(|b| (id, b.path().cloned())))
+        .collect();
+
+    let removed_paths: Vec<PathBuf> = services
+        .known_buffers
+        .iter()
+        .filter(|(id, _)| !current_ids.contains_key(id))
+        .filter_map(|(_, p)| p.clone())
+        .collect();
+
+    for old_path in removed_paths {
+        let still_open = current_ids
+            .values()
+            .any(|p| p.as_ref() == Some(&old_path));
+        if !still_open && let Some(ref mut w) = services.watcher {
+            let _ = w.unwatch_buffer_file(&old_path);
+        }
+    }
+
+    for (&bid, maybe_path) in &current_ids {
+        let prev_path = services.known_buffers.get(&bid).cloned().flatten();
+        let Some(ref path) = *maybe_path else {
+            continue;
+        };
+
+        if prev_path.as_ref() != Some(path) {
+            if let Some(ref mut w) = services.watcher {
+                if let Some(ref old) = prev_path {
+                    let _ = w.unwatch_buffer_file(old);
+                }
+                let _ = w.watch_buffer_file(path);
+            }
+
+            if !services.ec_applied.contains(&bid)
+                && let Ok(ec) = resolve_editorconfig(path)
+            {
+                let mut win_opts = if bid == active_bid {
+                    editor.active_window().options.clone()
+                } else {
+                    config.to_window_options()
+                };
+                if let Some(buf) = editor.buffer_mut(bid) {
+                    apply_editorconfig(&ec, &mut win_opts, buf);
+                }
+                if bid == active_bid {
+                    editor.set_window_options(win_opts);
+                }
+                services.ec_applied.insert(bid);
+            }
+
+            if config.undofile
+                && let Some(ref pp) = services.persistence
+                && let Some(buf) = editor.buffer_mut(bid)
+                && buf.undo_depth() == 0
+                && !buf.is_dirty()
+            {
+                let _ = load_undo_file(&pp.undo_dir, path, buf);
+            }
+
+            if can_show_recovery_notice
+                && bid == active_bid
+                && modal.status_message().is_none()
+                && let Some(ref pp) = services.persistence
+                && let Some(buf) = editor.buffer(bid)
+                && let Ok(Some((rec, RecoveryLiveness::Stale))) =
+                    read_recovery_snapshot(&pp.recovery_dir, path)
+                && rec.modified
+                && rec.base_sha256 == rope_sha256(buf.rope())
+            {
+                modal.set_status_message(Some(format!(
+                    "Recovery snapshot exists for {}",
+                    path.display()
+                )));
+            }
+
+            services
+                .persistent_state
+                .record_mru(normalize_watch_path(path));
+        }
+    }
+
+    services.known_buffers = current_ids;
+}
+
+fn on_buffer_saved(
+    bid: BufferId,
+    editor: &EditorState,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+) {
+    let Some(buf) = editor.buffer(bid) else {
+        return;
+    };
+    let Some(path) = buf.path() else {
+        return;
+    };
+
+    if let Some(ref mut w) = services.watcher {
+        w.suppress_self_save(path, DEFAULT_SELF_SAVE_SUPPRESS);
+        let _ = w.watch_buffer_file(path);
+    }
+
+    if config.undofile
+        && let Some(ref pp) = services.persistence
+    {
+        let _ = save_undo_file(&pp.undo_dir, path, buf);
+    }
+    if let Some(ref pp) = services.persistence {
+        let _ = remove_recovery_snapshot(&pp.recovery_dir, path);
+    }
+
+    let norm = normalize_watch_path(path);
+    services.persistent_state.record_mru(norm.clone());
+    if bid == editor.active_buffer_id() {
+        let (row, byte_col) = editor.cursor_row_byte_col();
+        services
+            .persistent_state
+            .set_last_cursor(norm, row.0, byte_col);
+    }
+}
+
+fn persist_state_on_exit(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+) {
+    let Some(ref pp) = services.persistence else {
+        return;
+    };
+
+    let active_bid = editor.active_buffer_id();
+    for bid in editor.buffer_ids() {
+        let Some(buf) = editor.buffer(bid) else {
+            continue;
+        };
+        let Some(path) = buf.path() else {
+            continue;
+        };
+        if !buf.is_dirty() {
+            if config.undofile {
+                let _ = save_undo_file(&pp.undo_dir, path, buf);
+            }
+            let _ = remove_recovery_snapshot(&pp.recovery_dir, path);
+        }
+        let norm = normalize_watch_path(path);
+        services.persistent_state.record_mru(norm.clone());
+        if bid == active_bid {
+            let (row, byte_col) = editor.cursor_row_byte_col();
+            services
+                .persistent_state
+                .set_last_cursor(norm, row.0, byte_col);
+        }
+    }
+
+    for cmd in modal.command_history() {
+        services
+            .persistent_state
+            .push_command_history(cmd.clone());
+    }
+    for pat in modal.search_history() {
+        services
+            .persistent_state
+            .push_search_history(pat.clone());
+    }
+    for (name, gm) in editor.iter_global_marks() {
+        if let Some(ref p) = gm.path {
+            services.persistent_state.set_global_mark(
+                name,
+                PersistedGlobalMark {
+                    path: normalize_watch_path(p),
+                    row: gm.row.0,
+                    byte_col: gm.byte_col,
+                },
+            );
+        }
+    }
+
+    let _ = services.persistent_state.save(&pp.state_file);
+}
+
+fn process_watcher_events(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(ref mut watcher) = services.watcher else {
+        return false;
+    };
+    let now = Instant::now();
+    let events = watcher.poll_events(now);
+    if events.is_empty() {
+        return false;
+    }
+
+    let mut changed = false;
+    for ev in events {
+        match ev {
+            WatchEvent::ThemeChanged(_) => {
+                if let Some(ref xp) = services.xdg_paths {
+                    services.theme = load_theme_or_default(
+                        &config.theme,
+                        &xp.themes_dir(),
+                        config.transparent_background,
+                    );
+                    frontend.invalidate_all();
+                    changed = true;
+                }
+            }
+            WatchEvent::BufferFileChanged(changed_path) => {
+                let matching_ids: Vec<BufferId> = editor
+                    .buffer_ids()
+                    .filter(|&bid| {
+                        editor
+                            .buffer(bid)
+                            .and_then(|b| b.path())
+                            .is_some_and(|p| normalize_watch_path(p) == changed_path)
+                    })
+                    .collect();
+
+                for bid in matching_ids {
+                    let is_dirty = editor.buffer(bid).is_some_and(Buffer::is_dirty);
+                    let suppressed = watcher.is_suppressed(&changed_path, now);
+                    match evaluate_external_change(
+                        &changed_path,
+                        is_dirty,
+                        modal.autoread(),
+                        suppressed,
+                    ) {
+                        FileChangeDecision::IgnoreSelfSave => {}
+                        FileChangeDecision::Reload => {
+                            if editor.reload_buffer_from_disk(bid).is_ok() {
+                                modal.set_status_message(Some(format!(
+                                    "Reloaded {}",
+                                    changed_path.display()
+                                )));
+                                changed = true;
+                            }
+                        }
+                        FileChangeDecision::WarnDirty(msg) => {
+                            modal.set_status_message(Some(msg));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            WatchEvent::BufferFileRemoved(removed_path) => {
+                let has_open = editor.buffer_ids().any(|bid| {
+                    editor
+                        .buffer(bid)
+                        .and_then(|b| b.path())
+                        .is_some_and(|p| normalize_watch_path(p) == removed_path)
+                });
+                if has_open {
+                    modal.set_status_message(Some(format!(
+                        "WARN: {} changed/removed on disk",
+                        removed_path.display()
+                    )));
+                    changed = true;
+                }
+            }
+            WatchEvent::GitStateChanged(_) => {}
+        }
+    }
+
+    changed
 }
 
 fn build_scope_context(editor: &EditorState) -> ScopeContext {
@@ -351,12 +1090,24 @@ fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn render_frame<F: Frontend>(
     editor: &mut EditorState,
     modal: &ModalEngine,
     theme: &UiTheme,
     grid: &mut CellGrid,
     frontend: &mut F,
+) -> Result<(), UiError> {
+    render_frame_with_tree(editor, modal, theme, grid, frontend, None)
+}
+
+fn render_frame_with_tree<F: Frontend>(
+    editor: &mut EditorState,
+    modal: &ModalEngine,
+    theme: &UiTheme,
+    grid: &mut CellGrid,
+    frontend: &mut F,
+    file_tree: Option<&FileTree>,
 ) -> Result<(), UiError> {
     let (term_cols, term_rows) = frontend.size().unwrap_or((grid.width(), grid.height()));
     if term_cols != grid.width() || term_rows != grid.height() {
@@ -372,6 +1123,9 @@ fn render_frame<F: Frontend>(
         modal.status_message(),
     );
     render_snapshot_to_grid(&snapshot, grid, theme);
+    if let Some(tree) = file_tree.filter(|t| t.is_open()) {
+        tree.render_into_grid(grid, theme);
+    }
     frontend.render(grid)
 }
 
@@ -503,6 +1257,11 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
             AppEvent::Redraw => {
                 if !matches!(out.last(), Some(AppEvent::Redraw)) {
                     out.push(AppEvent::Redraw);
+                }
+            }
+            AppEvent::WatcherWake => {
+                if !matches!(out.last(), Some(AppEvent::WatcherWake)) {
+                    out.push(AppEvent::WatcherWake);
                 }
             }
             AppEvent::Tick => {

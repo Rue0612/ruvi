@@ -88,6 +88,14 @@ pub struct UiTheme {
     pub diff_change_bg: Color,
     /// Inline changed byte span background color inside modified diff lines.
     pub diff_text_bg: Color,
+    /// Search match foreground color (`Search`).
+    pub search_fg: Color,
+    /// Search match background color (`Search`).
+    pub search_bg: Color,
+    /// Current focused search match foreground color (`CurSearch`).
+    pub cursearch_fg: Color,
+    /// Current focused search match background color (`CurSearch`).
+    pub cursearch_bg: Color,
 }
 
 impl UiTheme {
@@ -129,6 +137,10 @@ impl UiTheme {
             diff_delete_bg: Color::Rgb(62, 35, 45),
             diff_change_bg: Color::Rgb(42, 46, 68),
             diff_text_bg: Color::Rgb(68, 76, 112),
+            search_fg: Color::Rgb(205, 214, 244),           // Text #CDD6F4
+            search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
+            cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
+            cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
         }
     }
 }
@@ -360,6 +372,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             diff_inline: win0.map(|w| &w.diff_inline),
             diff_filler_before: win0.map(|w| &w.diff_filler_before),
             diff_filler_eof: win0.map_or(0, |w| w.diff_filler_eof),
+            search_highlights: win0.map(|w| &w.search_highlights),
+            current_search_match: win0.and_then(|w| w.current_search_match),
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
@@ -393,6 +407,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 diff_inline: None,
                 diff_filler_before: None,
                 diff_filler_eof: 0,
+                search_highlights: None,
+                current_search_match: None,
             };
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         } else {
@@ -413,6 +429,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     diff_inline: Some(&win.diff_inline),
                     diff_filler_before: Some(&win.diff_filler_before),
                     diff_filler_eof: win.diff_filler_eof,
+                    search_highlights: Some(&win.search_highlights),
+                    current_search_match: win.current_search_match,
                 };
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
@@ -424,17 +442,26 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         render_dividers(&snapshot.dividers, grid, theme);
     }
 
-    // Command line or status message on bottom row (when term_rows >= 2)
+    // Command line, confirm prompt, or status message on bottom row (when term_rows >= 2)
     let cmd_row = if term_rows >= 2 {
         Some(term_rows - 1)
     } else {
         None
     };
+
+    if let (Some(preview), Some(bottom_row)) = (&snapshot.substitute_preview, cmd_row)
+        && term_rows >= 3
+    {
+        render_substitute_preview(preview, grid, bottom_row, theme);
+    }
+
     let mut cmd_cursor: Option<(u16, u16)> = None;
 
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = render_cmdline(cmd, grid, row, theme);
+        } else if let Some(prompt) = &snapshot.confirm_prompt {
+            render_status_message(prompt, grid, row, theme);
         } else if let Some(msg) = &snapshot.status_msg {
             render_status_message(msg, grid, row, theme);
         }
@@ -537,6 +564,8 @@ struct PaneView<'a> {
     diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     diff_filler_before: Option<&'a BTreeMap<BufferRow, u16>>,
     diff_filler_eof: u16,
+    search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
+    current_search_match: Option<(BufferRow, usize, usize)>,
 }
 
 enum VisualBounds {
@@ -938,6 +967,14 @@ fn render_pane(
                     .and_then(|m| m.get(&entry.buffer_row))
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
+                let search_ranges = pane
+                    .search_highlights
+                    .and_then(|m| m.get(&entry.buffer_row))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let cur_search_range = pane
+                    .current_search_match
+                    .and_then(|(r, s, e)| (r == entry.buffer_row).then_some((s, e)));
 
                 let trailing_space_start = if pane.options.list {
                     line.len() - line.bytes().rev().take_while(|&b| b == b' ').count()
@@ -978,11 +1015,9 @@ fn render_pane(
                 for (rel_byte, g) in segment.grapheme_indices(true) {
                     let abs_byte = seg_start + rel_byte;
                     let is_inline = is_byte_in_inline_diff(line, abs_byte, g.len(), inline_ranges);
-                    let diff_or_row_bg = if is_inline {
-                        theme.diff_text_bg
-                    } else {
-                        base_text_bg
-                    };
+                    let is_search = is_byte_in_inline_diff(line, abs_byte, g.len(), search_ranges);
+                    let is_cur_search = cur_search_range
+                        .is_some_and(|rng| is_byte_in_inline_diff(line, abs_byte, g.len(), &[rng]));
 
                     if g == "\t" {
                         let tab_w = tabstop - (logical_col % tabstop);
@@ -997,29 +1032,37 @@ fn render_pane(
                                     1,
                                 )
                             });
-                            let cell_bg = if is_vis {
-                                theme.visual_bg
+                            let base_fg = if pane.options.list {
+                                theme.whitespace_fg
                             } else {
-                                diff_or_row_bg
+                                theme.fg
                             };
+                            let (cell_fg, cell_bg) = resolve_highlight_colors(
+                                is_vis,
+                                is_cur_search,
+                                is_search,
+                                is_inline,
+                                base_fg,
+                                base_text_bg,
+                                theme,
+                            );
                             if vis_col >= left_col && vis_col < left_col + text_cols_usize {
                                 let sc = text_start_col
                                     + u16::try_from(vis_col - left_col).unwrap_or(0);
-                                let (ch, fg) = if pane.options.list {
-                                    let ch = if step == 0 {
+                                let ch = if pane.options.list {
+                                    if step == 0 {
                                         tab_chars.first
                                     } else {
                                         tab_chars.rest
-                                    };
-                                    (ch, theme.whitespace_fg)
+                                    }
                                 } else {
-                                    (' ', theme.fg)
+                                    ' '
                                 };
                                 grid.set_cell_with_char(
                                     abs_row,
                                     sc,
                                     ch,
-                                    fg,
+                                    cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
@@ -1035,11 +1078,15 @@ fn render_pane(
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
-                        let cell_bg = if is_vis {
-                            theme.visual_bg
-                        } else {
-                            diff_or_row_bg
-                        };
+                        let (cell_fg, cell_bg) = resolve_highlight_colors(
+                            is_vis,
+                            is_cur_search,
+                            is_search,
+                            is_inline,
+                            theme.whitespace_fg,
+                            base_text_bg,
+                            theme,
+                        );
                         if vis_col >= left_col && vis_col < left_col + text_cols_usize {
                             let sc =
                                 text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
@@ -1047,7 +1094,7 @@ fn render_pane(
                                 abs_row,
                                 sc,
                                 nbsp_char,
-                                theme.whitespace_fg,
+                                cell_fg,
                                 cell_bg,
                                 None,
                                 CellModifiers::NONE,
@@ -1062,11 +1109,15 @@ fn render_pane(
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
-                        let cell_bg = if is_vis {
-                            theme.visual_bg
-                        } else {
-                            diff_or_row_bg
-                        };
+                        let (cell_fg, cell_bg) = resolve_highlight_colors(
+                            is_vis,
+                            is_cur_search,
+                            is_search,
+                            is_inline,
+                            theme.whitespace_fg,
+                            base_text_bg,
+                            theme,
+                        );
                         if vis_col >= left_col && vis_col < left_col + text_cols_usize {
                             let sc =
                                 text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
@@ -1074,7 +1125,7 @@ fn render_pane(
                                 abs_row,
                                 sc,
                                 trail_char,
-                                theme.whitespace_fg,
+                                cell_fg,
                                 cell_bg,
                                 None,
                                 CellModifiers::NONE,
@@ -1098,11 +1149,15 @@ fn render_pane(
                     let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                         vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
                     });
-                    let cell_bg = if is_vis {
-                        theme.visual_bg
-                    } else {
-                        diff_or_row_bg
-                    };
+                    let (cell_fg, cell_bg) = resolve_highlight_colors(
+                        is_vis,
+                        is_cur_search,
+                        is_search,
+                        is_inline,
+                        theme.fg,
+                        base_text_bg,
+                        theme,
+                    );
 
                     if gw == 1 {
                         if vis_col >= left_col && vis_col < left_col + text_cols_usize {
@@ -1112,7 +1167,7 @@ fn render_pane(
                                 abs_row,
                                 sc,
                                 cleaned.as_ref(),
-                                theme.fg,
+                                cell_fg,
                                 cell_bg,
                                 None,
                                 CellModifiers::NONE,
@@ -1125,7 +1180,7 @@ fn render_pane(
                                 abs_row,
                                 text_start_col,
                                 ' ',
-                                theme.fg,
+                                cell_fg,
                                 cell_bg,
                                 None,
                                 CellModifiers::NONE,
@@ -1138,7 +1193,7 @@ fn render_pane(
                                     abs_row,
                                     sc,
                                     cleaned.as_ref(),
-                                    theme.fg,
+                                    cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
@@ -1146,7 +1201,7 @@ fn render_pane(
                                 grid.set_continuation(
                                     abs_row,
                                     sc + 1,
-                                    theme.fg,
+                                    cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
@@ -1156,7 +1211,7 @@ fn render_pane(
                                     abs_row,
                                     sc,
                                     cleaned.as_ref(),
-                                    theme.fg,
+                                    cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
@@ -1166,7 +1221,7 @@ fn render_pane(
                                     abs_row,
                                     sc,
                                     ' ',
-                                    theme.fg,
+                                    cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
@@ -1228,6 +1283,105 @@ fn render_pane(
     }
 
     None
+}
+
+fn resolve_highlight_colors(
+    is_vis: bool,
+    is_cur_search: bool,
+    is_search: bool,
+    is_inline_diff: bool,
+    base_fg: Color,
+    base_bg: Color,
+    theme: &UiTheme,
+) -> (Color, Color) {
+    if is_vis {
+        (base_fg, theme.visual_bg)
+    } else if is_cur_search {
+        (theme.cursearch_fg, theme.cursearch_bg)
+    } else if is_search {
+        (theme.search_fg, theme.search_bg)
+    } else if is_inline_diff {
+        (base_fg, theme.diff_text_bg)
+    } else {
+        (base_fg, base_bg)
+    }
+}
+
+fn render_substitute_preview(
+    preview: &ruvi_core::editor::SubstitutePreviewSnapshot,
+    grid: &mut CellGrid,
+    cmd_row: u16,
+    theme: &UiTheme,
+) {
+    let width = grid.width();
+    if width == 0 || cmd_row < 2 {
+        return;
+    }
+    let max_panel_height = (grid.height() / 3).max(2).min(cmd_row);
+    let desired_height = u16::try_from(preview.lines.len().saturating_add(1)).unwrap_or(u16::MAX);
+    let panel_height = desired_height.min(max_panel_height);
+    let panel_top = cmd_row.saturating_sub(panel_height);
+
+    for r in panel_top..cmd_row {
+        for c in 0..width {
+            grid.set_cell_with_char(
+                r,
+                c,
+                ' ',
+                theme.float_fg,
+                theme.float_bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
+    }
+
+    let raw_header = format!(
+        "─ :substitute preview ({} matches, {} lines) ─",
+        preview.total_matches, preview.affected_lines
+    );
+    let header = sanitize_text(&raw_header);
+    let header_end = write_span(
+        grid,
+        panel_top,
+        0,
+        width,
+        header.as_ref(),
+        theme.float_title_fg,
+        theme.float_bg,
+        CellModifiers::BOLD,
+    );
+    for c in header_end..width {
+        grid.set_cell_with_char(
+            panel_top,
+            c,
+            '─',
+            theme.float_border_fg,
+            theme.float_bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+
+    let max_rows = usize::from(panel_height.saturating_sub(1));
+    for (idx, line) in preview.lines.iter().take(max_rows).enumerate() {
+        let r = panel_top + 1 + u16::try_from(idx).unwrap_or(0);
+        if r >= cmd_row {
+            break;
+        }
+        let raw_line = format!("{}: {}", line.row.0 + 1, line.after);
+        let clean = sanitize_text(&raw_line);
+        let _ = write_span(
+            grid,
+            r,
+            0,
+            width,
+            clean.as_ref(),
+            theme.float_fg,
+            theme.float_bg,
+            CellModifiers::NONE,
+        );
+    }
 }
 
 fn is_byte_in_inline_diff(

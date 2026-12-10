@@ -11,5 +11,7 @@ mod harness;
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]
 mod scopes_and_bindings;
+#[path = "oracle/search_and_ex.rs"]
+mod search_and_ex;
 #[path = "oracle/splits_jumplist_diff.rs"]
 mod splits_jumplist_diff;

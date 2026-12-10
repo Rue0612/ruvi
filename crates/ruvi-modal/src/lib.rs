@@ -8,12 +8,14 @@
 //! Ex command parsing/execution, and extensible operator hooks.
 
 pub mod actions;
+pub mod ex;
 pub mod grammar;
 pub mod macros;
 pub mod motions;
 pub mod scopes;
+pub mod search;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,19 +26,32 @@ use ruvi_core::editor::{
     BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId,
 };
+use ruvi_core::io;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
 pub use actions::{
-    Action, CommandId, Direction, ExCommand, FindCharKind, InsertPos, ModalError, Mode,
-    MotionKind, OperatorContext, OperatorHook, OperatorHookId, OperatorKind, OperatorTarget,
-    TextObjectKind, TextObjectSpec, VisualKind,
+    Action, BoolOption, CommandId, Direction, ExCommand, FindCharKind, IncCommandMode, InsertPos,
+    ModalError, Mode, MotionKind, NumberOption, OperatorContext, OperatorHook, OperatorHookId,
+    OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec, VisualKind,
+};
+pub use ex::{
+    ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
+    SubstituteFlags, SubstituteOutcome, SubstitutePreview, SubstitutePreviewLine, SubstituteSpec,
+    compute_substitute_preview, compute_substitute_preview_at, execute_substitute,
+    parse_ex_command, parse_live_substitute, parse_set_option, parse_substitute,
+    resolve_line_range, translate_vim_replacement,
 };
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use scopes::{
     KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence, KeymapEntry,
     KeymapRegistry, ScopeContext,
+};
+pub use search::{
+    MAX_SEARCH_HISTORY, ProjectedSearchHighlights, SearchDirection, SearchEngine, SearchError,
+    SearchJump, SearchMatch, SearchOptions, compile_search_regex, find_all_matches, find_next,
+    project_matches_to_highlights, strip_case_flags, whole_word_pattern, word_under_cursor,
 };
 
 use grammar::{
@@ -79,6 +94,8 @@ pub enum DispatchOutcome {
     FocusWindow(Direction),
     /// Host should suspend the terminal process (`<C-z>` / `SIGTSTP`).
     Suspend,
+    /// Host should open embedded `:help` for an optional topic.
+    OpenHelp(Option<String>),
     /// Host-handled custom command identifier emitted by a keybinding.
     Custom(CommandId),
 }
@@ -98,199 +115,7 @@ impl DispatchOutcome {
 impl ExCommand {
     /// Parses a Command-mode input string (with or without leading `':'`) into an [`ExCommand`].
     pub fn parse(raw: &str) -> Result<Self, ModalError> {
-        let trimmed = raw.trim();
-        let body = trimmed.strip_prefix(':').unwrap_or(trimmed).trim();
-        if body.is_empty() {
-            return Ok(Self::NoOp);
-        }
-
-        let (cmd, rest) = match body.find(char::is_whitespace) {
-            Some(idx) => (&body[..idx], body[idx..].trim()),
-            None => (body, ""),
-        };
-
-        let no_args = |cmd_name: &str, rest_str: &str| -> Result<(), ModalError> {
-            if rest_str.is_empty() {
-                Ok(())
-            } else {
-                Err(ModalError::InvalidCommandArgs(format!(
-                    ":{cmd_name} does not accept arguments"
-                )))
-            }
-        };
-
-        let opt_path = |rest_str: &str| -> Option<String> {
-            if rest_str.is_empty() {
-                None
-            } else {
-                Some(rest_str.to_owned())
-            }
-        };
-
-        match cmd {
-            "q" | "quit" => {
-                no_args(cmd, rest)?;
-                Ok(Self::Quit)
-            }
-            "q!" | "quit!" => {
-                no_args(cmd, rest)?;
-                Ok(Self::ForceQuit)
-            }
-            "w" | "write" => Ok(Self::Write(opt_path(rest))),
-            "w!" | "write!" => Ok(Self::ForceWrite(opt_path(rest))),
-            "wq" => {
-                no_args(cmd, rest)?;
-                Ok(Self::WriteQuit)
-            }
-            "wq!" => {
-                no_args(cmd, rest)?;
-                Ok(Self::ForceWriteQuit)
-            }
-            "x" | "xit" => {
-                no_args(cmd, rest)?;
-                Ok(Self::Exit)
-            }
-            "x!" | "xit!" => {
-                no_args(cmd, rest)?;
-                Ok(Self::ForceExit)
-            }
-            "cq" | "cquit" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CQuit)
-            }
-            "noh" | "nohlsearch" => {
-                no_args(cmd, rest)?;
-                Ok(Self::NoHighlight)
-            }
-            "e" | "edit" => Ok(Self::Edit(opt_path(rest))),
-            "sp" | "split" => Ok(Self::Split(opt_path(rest))),
-            "vs" | "vsplit" => Ok(Self::VSplit(opt_path(rest))),
-            "clo" | "close" => {
-                no_args(cmd, rest)?;
-                Ok(Self::Close)
-            }
-            "on" | "only" => {
-                no_args(cmd, rest)?;
-                Ok(Self::Only)
-            }
-            "tabnew" | "tabe" | "tabedit" => Ok(Self::TabNew(opt_path(rest))),
-            "tabc" | "tabclose" => {
-                no_args(cmd, rest)?;
-                Ok(Self::TabClose)
-            }
-            "tabn" | "tabnext" => {
-                no_args(cmd, rest)?;
-                Ok(Self::TabNext)
-            }
-            "tabp" | "tabprev" | "tabprevious" | "tabN" => {
-                no_args(cmd, rest)?;
-                Ok(Self::TabPrev)
-            }
-            "cn" | "cnext" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CNext)
-            }
-            "cp" | "cprev" | "cprevious" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CPrev)
-            }
-            "cfir" | "cfirst" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CFirst)
-            }
-            "cla" | "clast" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CLast)
-            }
-            "cc" => {
-                let idx = if rest.is_empty() {
-                    None
-                } else {
-                    let parsed = rest.parse::<usize>().map_err(|_| {
-                        ModalError::InvalidCommandArgs(format!("invalid :cc index: {rest}"))
-                    })?;
-                    Some(parsed)
-                };
-                Ok(Self::CC(idx))
-            }
-            "cope" | "copen" => {
-                no_args(cmd, rest)?;
-                Ok(Self::COpen)
-            }
-            "ccl" | "cclose" => {
-                no_args(cmd, rest)?;
-                Ok(Self::CClose)
-            }
-            "lne" | "lnext" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LNext)
-            }
-            "lp" | "lprev" | "lprevious" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LPrev)
-            }
-            "lfir" | "lfirst" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LFirst)
-            }
-            "lla" | "llast" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LLast)
-            }
-            "ll" => {
-                let idx = if rest.is_empty() {
-                    None
-                } else {
-                    let parsed = rest.parse::<usize>().map_err(|_| {
-                        ModalError::InvalidCommandArgs(format!("invalid :ll index: {rest}"))
-                    })?;
-                    Some(parsed)
-                };
-                Ok(Self::LL(idx))
-            }
-            "lop" | "lopen" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LOpen)
-            }
-            "lcl" | "lclose" => {
-                no_args(cmd, rest)?;
-                Ok(Self::LClose)
-            }
-            "diffthis" => {
-                no_args(cmd, rest)?;
-                Ok(Self::DiffThis)
-            }
-            "diffoff" => {
-                no_args(cmd, rest)?;
-                Ok(Self::DiffOff { all: false })
-            }
-            "diffoff!" => {
-                no_args(cmd, rest)?;
-                Ok(Self::DiffOff { all: true })
-            }
-            "diffs" | "diffsplit" => {
-                if rest.is_empty() {
-                    return Err(ModalError::InvalidCommandArgs(format!(
-                        ":{cmd} requires a file path"
-                    )));
-                }
-                Ok(Self::DiffSplit(rest.to_owned()))
-            }
-            "windo" => {
-                if rest == "diffthis" {
-                    Ok(Self::WindoDiffThis)
-                } else {
-                    Err(ModalError::UnknownCommand(body.to_owned()))
-                }
-            }
-            "set" => match rest {
-                "scrollbind" | "scb" => Ok(Self::SetScrollbind(Some(true))),
-                "noscrollbind" | "noscb" => Ok(Self::SetScrollbind(Some(false))),
-                "scrollbind!" | "scb!" => Ok(Self::SetScrollbind(None)),
-                _ => Err(ModalError::UnknownCommand(body.to_owned())),
-            },
-            _ => Err(ModalError::UnknownCommand(cmd.to_owned())),
-        }
+        ex::parse_ex_command(raw)
     }
 
     /// Converts this [`ExCommand`] into its corresponding [`Action`], if one exists.
@@ -342,6 +167,13 @@ pub struct ModalState {
     pub search_highlight_active: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CmdlineKind {
+    Ex,
+    SearchForward,
+    SearchBackward,
+}
+
 #[derive(Clone, Debug)]
 enum ActiveInsertKind {
     Normal { pos: InsertPos, count: usize },
@@ -361,8 +193,20 @@ pub struct ModalEngine {
     timeoutlen: Duration,
     cmdline: String,
     cmdline_cursor: usize,
+    cmdline_kind: CmdlineKind,
+    saved_visual_for_search: Option<VisualState>,
     status_message: Option<String>,
     search_highlight_active: bool,
+    search_engine: SearchEngine,
+    last_current_match: Option<SearchMatch>,
+    ex_history: Vec<String>,
+    history_cursor: Option<usize>,
+    history_draft: String,
+    inccommand: IncCommandMode,
+    confirm_on_ex: bool,
+    autoread: bool,
+    pending_confirm: Option<ConfirmPrompt>,
+    pending_sub_confirm: Option<ConfirmSubstituteSession>,
     insert_undo_group: Option<UndoGroupId>,
     pending_autoindent_row: Option<usize>,
     registry: KeymapRegistry,
@@ -406,8 +250,20 @@ impl ModalEngine {
             timeoutlen: DEFAULT_TIMEOUTLEN,
             cmdline: String::new(),
             cmdline_cursor: 0,
+            cmdline_kind: CmdlineKind::Ex,
+            saved_visual_for_search: None,
             status_message: None,
             search_highlight_active: false,
+            search_engine: SearchEngine::new(),
+            last_current_match: None,
+            ex_history: Vec::new(),
+            history_cursor: None,
+            history_draft: String::new(),
+            inccommand: IncCommandMode::Split,
+            confirm_on_ex: false,
+            autoread: true,
+            pending_confirm: None,
+            pending_sub_confirm: None,
             insert_undo_group: None,
             pending_autoindent_row: None,
             registry,
@@ -480,6 +336,90 @@ impl ModalEngine {
     /// Sets whether search match highlighting is active.
     pub const fn set_search_highlight_active(&mut self, active: bool) {
         self.search_highlight_active = active;
+        self.search_engine.set_highlight_active(active);
+    }
+
+    /// Returns the active [`SearchOptions`].
+    #[must_use]
+    pub const fn search_options(&self) -> SearchOptions {
+        self.search_engine.options()
+    }
+
+    /// Updates [`SearchOptions`] on the internal search engine.
+    pub const fn set_search_options(&mut self, opts: SearchOptions) {
+        self.search_engine.set_options(opts);
+        self.search_highlight_active = self.search_engine.highlight_active();
+    }
+
+    /// Returns recorded search history (oldest to newest).
+    #[must_use]
+    pub fn search_history(&self) -> &[String] {
+        self.search_engine.history()
+    }
+
+    /// Restores recorded search history (e.g. from `state.bin`).
+    pub fn set_search_history(&mut self, history: Vec<String>) {
+        self.search_engine.set_history(history);
+    }
+
+    /// Returns recorded Ex command history (oldest to newest).
+    #[must_use]
+    pub fn command_history(&self) -> &[String] {
+        &self.ex_history
+    }
+
+    /// Restores recorded Ex command history (e.g. from `state.bin`).
+    pub fn set_command_history(&mut self, mut history: Vec<String>) {
+        if history.len() > MAX_SEARCH_HISTORY {
+            let drain = history.len() - MAX_SEARCH_HISTORY;
+            history.drain(..drain);
+        }
+        self.ex_history = history;
+    }
+
+    /// Returns whether dirty-buffer operations prompt interactively (`:set confirm`).
+    #[must_use]
+    pub const fn confirm_on_ex(&self) -> bool {
+        self.confirm_on_ex
+    }
+
+    /// Enables or disables interactive dirty-buffer confirmation on `:q`/`:qa`/`:bd`/`:e`.
+    pub const fn set_confirm_on_ex(&mut self, confirm: bool) {
+        self.confirm_on_ex = confirm;
+    }
+
+    /// Returns the configured `inccommand` preview mode.
+    #[must_use]
+    pub const fn inccommand(&self) -> IncCommandMode {
+        self.inccommand
+    }
+
+    /// Sets the `inccommand` preview mode (`split` / `nosplit`).
+    pub const fn set_inccommand(&mut self, mode: IncCommandMode) {
+        self.inccommand = mode;
+    }
+
+    /// Returns the configured `autoread` flag.
+    #[must_use]
+    pub const fn autoread(&self) -> bool {
+        self.autoread
+    }
+
+    /// Sets the `autoread` flag.
+    pub const fn set_autoread(&mut self, autoread: bool) {
+        self.autoread = autoread;
+    }
+
+    /// Returns the most recent search pattern, if any.
+    #[must_use]
+    pub fn last_search(&self) -> Option<&str> {
+        self.search_engine.last_pattern()
+    }
+
+    /// Returns `true` if an interactive `:confirm` or `:s/.../c` prompt is awaiting a key.
+    #[must_use]
+    pub const fn has_pending_confirm(&self) -> bool {
+        self.pending_confirm.is_some() || self.pending_sub_confirm.is_some()
     }
 
     /// Returns the active [`UndoGroupId`] for the current Insert session, if in Insert mode.
@@ -557,8 +497,13 @@ impl ModalEngine {
     #[must_use]
     pub fn cmdline_snapshot(&self) -> Option<CmdlineSnapshot> {
         if self.mode == Mode::Command {
+            let prompt = match self.cmdline_kind {
+                CmdlineKind::Ex => ':',
+                CmdlineKind::SearchForward => '/',
+                CmdlineKind::SearchBackward => '?',
+            };
             Some(CmdlineSnapshot {
-                prompt: ':',
+                prompt,
                 text: self.cmdline.clone(),
                 cursor_byte: self.cmdline_cursor,
             })
@@ -727,6 +672,10 @@ impl ModalEngine {
     }
 
     fn handle_normal_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        if self.pending_confirm.is_some() || self.pending_sub_confirm.is_some() {
+            return vec![Action::ConfirmKey(key)];
+        }
+
         // Literal-argument substates strictly bypass `KeymapRegistry` (SPEC §3.2).
         if let Some(lit) = self.grammar.literal_arg {
             return resolve_literal_arg(
@@ -1270,8 +1219,37 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::ClearSearchHighlight => {
+                self.search_engine.clear_highlight();
                 self.search_highlight_active = false;
+                self.last_current_match = None;
+                editor.clear_search_highlights();
                 self.status_message = None;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::EnterSearch(dir) => {
+                if let Mode::Visual(_) = self.mode {
+                    self.saved_visual_for_search = self.visual.take();
+                }
+                let origin = (editor.cursor(), editor.active_window().top_visual_row);
+                self.search_engine.set_incsearch_origin(Some(origin));
+                self.mode = Mode::Command;
+                self.cmdline_kind = match dir {
+                    SearchDirection::Forward => CmdlineKind::SearchForward,
+                    SearchDirection::Backward => CmdlineKind::SearchBackward,
+                };
+                self.cmdline.clear();
+                self.cmdline_cursor = 0;
+                self.history_cursor = None;
+                self.history_draft.clear();
+                self.status_message = None;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::RepeatSearch { reverse, count } => {
+                self.execute_repeat_search(editor, reverse, count.max(1))?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::SearchWordUnderCursor { forward, count } => {
+                self.execute_word_search(editor, forward, count.max(1))?;
                 Ok(DispatchOutcome::Continue)
             }
 
@@ -1469,9 +1447,13 @@ impl ModalEngine {
             // --- Command / Ex / Lifecycle ---
             Action::EnterCommand => {
                 self.mode = Mode::Command;
+                self.cmdline_kind = CmdlineKind::Ex;
                 self.cmdline.clear();
                 self.cmdline_cursor = 0;
+                self.history_cursor = None;
+                self.history_draft.clear();
                 self.status_message = None;
+                editor.set_substitute_preview(None);
                 Ok(DispatchOutcome::Continue)
             }
             Action::CommandInput(ch) => {
@@ -1479,13 +1461,15 @@ impl ModalEngine {
                     let pos = self.cmdline_cursor.min(self.cmdline.len());
                     self.cmdline.insert(pos, ch);
                     self.cmdline_cursor = pos + ch.len_utf8();
+                    self.history_cursor = None;
+                    self.on_cmdline_changed(editor);
                 }
                 Ok(DispatchOutcome::Continue)
             }
             Action::CommandBackspace => {
                 if self.mode == Mode::Command {
                     if self.cmdline.is_empty() && self.cmdline_cursor == 0 {
-                        self.mode = Mode::Normal;
+                        self.cancel_command_mode(editor);
                     } else if self.cmdline_cursor > 0 {
                         let cursor = self.cmdline_cursor.min(self.cmdline.len());
                         if let Some((prev_idx, _)) =
@@ -1493,30 +1477,25 @@ impl ModalEngine {
                         {
                             self.cmdline.remove(prev_idx);
                             self.cmdline_cursor = prev_idx;
+                            self.history_cursor = None;
+                            self.on_cmdline_changed(editor);
                         }
                     }
                 }
                 Ok(DispatchOutcome::Continue)
             }
-            Action::SubmitCommand => {
-                let raw = std::mem::take(&mut self.cmdline);
-                self.cmdline_cursor = 0;
-                self.mode = Mode::Normal;
-                if !raw.trim().is_empty() {
-                    self.last_ex = Some(raw.trim().to_owned());
+            Action::CommandHistory { older } => {
+                if self.mode == Mode::Command {
+                    self.step_cmdline_history(older, editor);
                 }
-
-                match ExCommand::parse(&raw) {
-                    Ok(cmd) => self.execute_ex_command(cmd, editor),
-                    Err(err) => Err(err),
-                }
-            }
-            Action::CancelCommand => {
-                self.cmdline.clear();
-                self.cmdline_cursor = 0;
-                self.mode = Mode::Normal;
                 Ok(DispatchOutcome::Continue)
             }
+            Action::SubmitCommand => self.submit_command_mode(editor),
+            Action::CancelCommand => {
+                self.cancel_command_mode(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::ConfirmKey(key) => self.handle_confirm_key_action(key, editor),
             Action::Quit => self.execute_ex_command(ExCommand::Quit, editor),
             Action::ForceQuit => self.execute_ex_command(ExCommand::ForceQuit, editor),
             Action::Write(path) => self.execute_ex_command(ExCommand::Write(path), editor),
@@ -1828,6 +1807,18 @@ impl ModalEngine {
             return Ok(());
         };
 
+        self.apply_resolved_range_operator(editor, op, register, count, Some(target), range)
+    }
+
+    fn apply_resolved_range_operator(
+        &mut self,
+        editor: &mut EditorState,
+        op: OperatorKind,
+        register: Option<RegisterName>,
+        count: usize,
+        target: Option<OperatorTarget>,
+        range: ResolvedRange,
+    ) -> Result<(), ModalError> {
         if let OperatorKind::Hook(hook_id) = &op {
             let Some(hook) = self.operator_hooks.get(hook_id).cloned() else {
                 return Err(ModalError::HookError(format!(
@@ -1853,7 +1844,6 @@ impl ModalEngine {
         match op {
             OperatorKind::Yank => {
                 self.yank_resolved_range(editor, register, range);
-                // Move cursor to start of yanked range (linewise keeps col or start_row)
                 if range.shape == RangeShape::Linewise {
                     let row = range.start_row;
                     let (cur_row, cur_col) = cursor_row_char_col(editor);
@@ -1867,41 +1857,68 @@ impl ModalEngine {
             }
             OperatorKind::Delete => {
                 self.delete_resolved_range(editor, register, range)?;
-                if !self.replaying_dot {
+                if !self.replaying_dot
+                    && let Some(t) = target
+                {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
                         op: OperatorKind::Delete,
                         register,
                         count,
-                        target,
+                        target: t,
                     });
                 }
             }
             OperatorKind::Change => {
-                self.change_resolved_range(editor, register, range, target, count)?;
+                if let Some(t) = target {
+                    self.change_resolved_range(editor, register, range, t, count)?;
+                } else {
+                    self.delete_resolved_range(editor, register, range)?;
+                    self.enter_insert_after_change(editor)?;
+                }
             }
             OperatorKind::Indent => {
                 self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
-                if !self.replaying_dot {
+                if !self.replaying_dot
+                    && let Some(t) = target
+                {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
                         op: OperatorKind::Indent,
                         register,
                         count,
-                        target,
+                        target: t,
                     });
                 }
             }
             OperatorKind::Dedent => {
                 self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
-                if !self.replaying_dot {
+                if !self.replaying_dot
+                    && let Some(t) = target
+                {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
                         op: OperatorKind::Dedent,
                         register,
                         count,
-                        target,
+                        target: t,
                     });
                 }
             }
             OperatorKind::Hook(_) => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn enter_insert_after_change(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
+        let gid = editor.next_active_undo_group_id();
+        self.mode = Mode::Insert;
+        self.insert_undo_group = Some(gid);
+        self.pending_autoindent_row = None;
+        self.status_message = None;
+        self.motion_state.curswant = None;
+        self.motion_state.visual_curswant = None;
+        if !self.replaying_dot {
+            self.active_insert_kind = None;
+            self.active_insert_keys.clear();
+            self.active_insert_text.clear();
         }
         Ok(())
     }
@@ -3727,7 +3744,12 @@ impl ModalEngine {
                         .map_err(map_layout_error)?;
                     Ok(DispatchOutcome::Continue)
                 } else if editor.any_dirty() {
-                    Err(ModalError::DirtyBuffer)
+                    if self.confirm_on_ex {
+                        self.start_confirm_prompt(ExCommand::Quit, editor);
+                        Ok(DispatchOutcome::Continue)
+                    } else {
+                        Err(ModalError::DirtyBuffer)
+                    }
                 } else {
                     Ok(DispatchOutcome::Quit)
                 }
@@ -3777,15 +3799,23 @@ impl ModalEngine {
             }
             ExCommand::CQuit => Ok(DispatchOutcome::CQuit),
             ExCommand::NoHighlight => {
+                self.search_engine.clear_highlight();
                 self.search_highlight_active = false;
+                self.last_current_match = None;
+                editor.clear_search_highlights();
                 self.status_message = None;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Edit(path) => {
+                if self.confirm_on_ex && editor.active_buffer().is_dirty() {
+                    self.start_confirm_prompt(ExCommand::Edit(path), editor);
+                    return Ok(DispatchOutcome::Continue);
+                }
                 self.exit_visual_on_focus_change();
                 if let Some(p) = path {
                     editor.open_file(Path::new(&p))?;
                 }
+                self.sync_search_highlights(editor, None);
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Split(path) => {
@@ -4015,7 +4045,731 @@ impl ModalEngine {
                 editor.set_window_scrollbind(wid, target);
                 Ok(DispatchOutcome::Continue)
             }
+            ExCommand::EditForce(path) => {
+                self.exit_visual_on_focus_change();
+                if let Some(p) = path {
+                    editor.open_file(Path::new(&p))?;
+                } else {
+                    let bid = editor.active_buffer_id();
+                    editor.reload_buffer_from_disk(bid)?;
+                }
+                self.sync_search_highlights(editor, None);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::QuitAll => {
+                if editor.any_dirty() {
+                    if self.confirm_on_ex {
+                        self.start_confirm_prompt(ExCommand::QuitAll, editor);
+                        Ok(DispatchOutcome::Continue)
+                    } else {
+                        Err(ModalError::DirtyBuffer)
+                    }
+                } else {
+                    Ok(DispatchOutcome::Quit)
+                }
+            }
+            ExCommand::ForceQuitAll => Ok(DispatchOutcome::Quit),
+            ExCommand::WriteQuitAll => {
+                let ids: Vec<BufferId> = editor.buffer_ids().collect();
+                for bid in ids {
+                    if editor.buffer(bid).is_some_and(Buffer::is_dirty)
+                        && let Some(buf) = editor.buffer_mut(bid)
+                    {
+                        io::save_file(buf, None, false)?;
+                    }
+                }
+                Ok(DispatchOutcome::Quit)
+            }
+            ExCommand::BufNext => {
+                self.exit_visual_on_focus_change();
+                editor.next_buffer();
+                self.sync_search_highlights(editor, None);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::BufPrev => {
+                self.exit_visual_on_focus_change();
+                editor.prev_buffer();
+                self.sync_search_highlights(editor, None);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::BufDelete { force } => {
+                self.exit_visual_on_focus_change();
+                let bid = editor.active_buffer_id();
+                if !force && editor.active_buffer().is_dirty() {
+                    if self.confirm_on_ex {
+                        self.start_confirm_prompt(ExCommand::BufDelete { force: false }, editor);
+                        return Ok(DispatchOutcome::Continue);
+                    }
+                    return Err(ModalError::DirtyBuffer);
+                }
+                editor.delete_buffer(bid, force)?;
+                self.sync_search_highlights(editor, None);
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::BufList => {
+                let active_id = editor.active_buffer_id();
+                let mut entries = Vec::new();
+                for bid in editor.buffer_ids() {
+                    if let Some(buf) = editor.buffer(bid) {
+                        let marker = if bid == active_id { "%a" } else { "  " };
+                        let dirty = if buf.is_dirty() { "+" } else { " " };
+                        let ro = if buf.readonly() { "RO" } else { "  " };
+                        let name = buf
+                            .path()
+                            .map_or_else(|| "[No Name]".to_owned(), |p| p.display().to_string());
+                        entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
+                    }
+                }
+                self.status_message = Some(entries.join(" | "));
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
+            ExCommand::Confirm(inner) => {
+                if needs_confirm_prompt(&inner, editor) {
+                    self.start_confirm_prompt(*inner, editor);
+                    Ok(DispatchOutcome::Continue)
+                } else {
+                    self.execute_ex_command(*inner, editor)
+                }
+            }
+            ExCommand::Help(topic) => Ok(DispatchOutcome::OpenHelp(topic)),
+            ExCommand::SetOption(op) => {
+                self.apply_set_option(op, editor);
+                Ok(DispatchOutcome::Continue)
+            }
         }
+    }
+
+    fn execute_substitute_ex(
+        &mut self,
+        spec: SubstituteSpec,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let outcome = ex::execute_substitute(
+            editor,
+            &spec,
+            self.search_engine.last_pattern(),
+            self.search_engine.options(),
+        )?;
+        if !spec.pattern.is_empty() {
+            self.search_engine
+                .set_last_pattern(spec.pattern.clone(), SearchDirection::Forward);
+            self.last_search = Some(spec.pattern);
+        }
+
+        match outcome {
+            SubstituteOutcome::Applied { message, .. }
+            | SubstituteOutcome::CountOnly { message, .. } => {
+                self.status_message = Some(message);
+                clamp_cursor_to_normal_grapheme(editor);
+                self.sync_search_highlights(editor, None);
+                Ok(DispatchOutcome::Continue)
+            }
+            SubstituteOutcome::NeedsConfirm(session) => {
+                if session.is_finished() {
+                    return Ok(DispatchOutcome::Continue);
+                }
+                let prompt = session.prompt_message();
+                let highlight = session.current_highlight();
+                if let Some(cand) = session.current_candidate() {
+                    let char_pos = CharIdx(
+                        editor
+                            .active_buffer()
+                            .rope()
+                            .byte_to_char(cand.abs_start.0),
+                    );
+                    editor.set_cursor(char_pos);
+                }
+                editor.set_confirm_prompt(Some(prompt.clone()));
+                editor.set_search_highlights(BTreeMap::new(), highlight);
+                self.status_message = Some(prompt);
+                self.pending_sub_confirm = Some(session);
+                Ok(DispatchOutcome::Continue)
+            }
+        }
+    }
+
+    fn apply_set_option(&mut self, op: SetOptionOp, editor: &mut EditorState) {
+        match op {
+            SetOptionOp::Bool { option, value } => match option {
+                BoolOption::Wrap => {
+                    let next = value.unwrap_or_else(|| !editor.active_window().options.wrap);
+                    editor.window_options_mut().wrap = next;
+                    let opts = editor.active_window().options.clone();
+                    editor.set_window_options(opts);
+                }
+                BoolOption::Number => {
+                    let next = value.unwrap_or_else(|| !editor.active_window().options.number);
+                    editor.window_options_mut().number = next;
+                }
+                BoolOption::Relativenumber => {
+                    let next =
+                        value.unwrap_or_else(|| !editor.active_window().options.relativenumber);
+                    editor.window_options_mut().relativenumber = next;
+                }
+                BoolOption::IgnoreCase => {
+                    let opts = self.search_engine.options_mut();
+                    opts.ignorecase = value.unwrap_or(!opts.ignorecase);
+                }
+                BoolOption::SmartCase => {
+                    let opts = self.search_engine.options_mut();
+                    opts.smartcase = value.unwrap_or(!opts.smartcase);
+                }
+                BoolOption::HlSearch => {
+                    let next = {
+                        let opts = self.search_engine.options_mut();
+                        let v = value.unwrap_or(!opts.hlsearch);
+                        opts.hlsearch = v;
+                        v
+                    };
+                    if !next {
+                        self.search_engine.clear_highlight();
+                        self.search_highlight_active = false;
+                        self.last_current_match = None;
+                        editor.clear_search_highlights();
+                    } else {
+                        self.search_engine.set_highlight_active(true);
+                        self.search_highlight_active = self.search_engine.highlight_active();
+                        self.sync_search_highlights(editor, self.last_current_match);
+                    }
+                }
+                BoolOption::WrapScan => {
+                    let opts = self.search_engine.options_mut();
+                    opts.wrapscan = value.unwrap_or(!opts.wrapscan);
+                }
+                BoolOption::List => {
+                    let next = value.unwrap_or_else(|| !editor.active_window().options.list);
+                    editor.window_options_mut().list = next;
+                }
+                BoolOption::CursorLine => {
+                    let next = value.unwrap_or_else(|| !editor.active_window().options.cursorline);
+                    editor.window_options_mut().cursorline = next;
+                }
+                BoolOption::ScrollBind => {
+                    let wid = editor.active_window_id();
+                    let next = value.unwrap_or_else(|| !editor.active_window().scrollbind);
+                    editor.set_window_scrollbind(wid, next);
+                }
+                BoolOption::ExpandTab => {
+                    let bid = editor.active_buffer_id();
+                    if let Some(buf) = editor.buffer_mut(bid) {
+                        let next = value.unwrap_or(!buf.options().expandtab);
+                        buf.options_mut().expandtab = next;
+                    }
+                }
+                BoolOption::Confirm => {
+                    self.confirm_on_ex = value.unwrap_or(!self.confirm_on_ex);
+                }
+                BoolOption::AutoRead => {
+                    self.autoread = value.unwrap_or(!self.autoread);
+                }
+            },
+            SetOptionOp::Number { option, value } => match option {
+                NumberOption::TabStop => {
+                    let clamped = u8::try_from(value).unwrap_or(64).clamp(1, 64);
+                    editor.window_options_mut().tabstop = clamped;
+                    let opts = editor.active_window().options.clone();
+                    editor.set_window_options(opts);
+                    let bid = editor.active_buffer_id();
+                    if let Some(buf) = editor.buffer_mut(bid) {
+                        buf.options_mut().tab_width = Some(clamped);
+                    }
+                }
+                NumberOption::ShiftWidth => {
+                    let clamped = u8::try_from(value).unwrap_or(64).clamp(1, 64);
+                    let bid = editor.active_buffer_id();
+                    if let Some(buf) = editor.buffer_mut(bid) {
+                        buf.options_mut().shiftwidth = clamped;
+                    }
+                }
+                NumberOption::ScrollOff => {
+                    let clamped = u16::try_from(value).unwrap_or(u16::MAX);
+                    editor.window_options_mut().scrolloff = clamped;
+                    let opts = editor.active_window().options.clone();
+                    editor.set_window_options(opts);
+                }
+            },
+            SetOptionOp::IncCommand(mode) => {
+                self.inccommand = mode;
+            }
+        }
+    }
+
+    fn start_confirm_prompt(&mut self, pending: ExCommand, editor: &mut EditorState) {
+        let name = match &pending {
+            ExCommand::Quit | ExCommand::QuitAll => editor
+                .buffer_ids()
+                .filter_map(|id| editor.buffer(id))
+                .find(|b| b.is_dirty())
+                .and_then(|b| b.path())
+                .map(|p| p.display().to_string()),
+            _ => editor
+                .active_buffer()
+                .path()
+                .map(|p| p.display().to_string()),
+        };
+        let prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
+        editor.set_confirm_prompt(Some(prompt.message.clone()));
+        self.status_message = Some(prompt.message.clone());
+        self.pending_confirm = Some(prompt);
+    }
+
+    fn handle_confirm_key_action(
+        &mut self,
+        key: KeyPress,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        if let Some(prompt) = self.pending_confirm.take() {
+            match ConfirmPrompt::handle_key(key) {
+                Some(ConfirmChoice::Save) => {
+                    editor.set_confirm_prompt(None);
+                    match &prompt.pending {
+                        ExCommand::Quit | ExCommand::QuitAll => {
+                            let active_id = editor.active_buffer_id();
+                            if editor.active_buffer().is_dirty() {
+                                self.save_buffer(editor, None, false)?;
+                            }
+                            let ids: Vec<BufferId> = editor.buffer_ids().collect();
+                            for bid in ids {
+                                if bid != active_id
+                                    && editor.buffer(bid).is_some_and(Buffer::is_dirty)
+                                    && let Some(buf) = editor.buffer_mut(bid)
+                                {
+                                    io::save_file(buf, None, false)?;
+                                }
+                            }
+                        }
+                        _ => {
+                            if editor.active_buffer().is_dirty() {
+                                self.save_buffer(editor, None, false)?;
+                            }
+                        }
+                    }
+                    return self.execute_ex_command(prompt.pending, editor);
+                }
+                Some(ConfirmChoice::Discard) => {
+                    editor.set_confirm_prompt(None);
+                    let forced = ConfirmPrompt::discard_variant(&prompt.pending);
+                    return self.execute_ex_command(forced, editor);
+                }
+                Some(ConfirmChoice::Cancel) => {
+                    editor.set_confirm_prompt(None);
+                    self.status_message = None;
+                    return Ok(DispatchOutcome::Continue);
+                }
+                None => {
+                    editor.set_confirm_prompt(Some(prompt.message.clone()));
+                    self.pending_confirm = Some(prompt);
+                    return Ok(DispatchOutcome::Continue);
+                }
+            }
+        }
+
+        if let Some(mut session) = self.pending_sub_confirm.take() {
+            match session.handle_key(key) {
+                ConfirmSubStep::Continue => {
+                    let prompt = session.prompt_message();
+                    let highlight = session.current_highlight();
+                    if let Some(cand) = session.current_candidate() {
+                        let char_pos = CharIdx(
+                            editor
+                                .active_buffer()
+                                .rope()
+                                .byte_to_char(cand.abs_start.0),
+                        );
+                        editor.set_cursor(char_pos);
+                    }
+                    editor.set_confirm_prompt(Some(prompt.clone()));
+                    editor.set_search_highlights(BTreeMap::new(), highlight);
+                    self.status_message = Some(prompt);
+                    self.pending_sub_confirm = Some(session);
+                    return Ok(DispatchOutcome::Continue);
+                }
+                ConfirmSubStep::Done | ConfirmSubStep::Quit => {
+                    editor.set_confirm_prompt(None);
+                    editor.clear_search_highlights();
+                    let outcome = session.commit(editor)?;
+                    if let SubstituteOutcome::Applied { message, .. } = outcome {
+                        self.status_message = Some(message);
+                    }
+                    clamp_cursor_to_normal_grapheme(editor);
+                    self.sync_search_highlights(editor, None);
+                    return Ok(DispatchOutcome::Continue);
+                }
+            }
+        }
+
+        Ok(DispatchOutcome::Continue)
+    }
+
+    fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
+        match self.cmdline_kind {
+            CmdlineKind::Ex => {
+                if self.inccommand == IncCommandMode::Split
+                    && let Some(spec) = ex::parse_live_substitute(&self.cmdline)
+                {
+                    let (cur_row, _) = editor.cursor_row_byte_col();
+                    let preview = ex::compute_substitute_preview_at(
+                        editor.active_buffer(),
+                        cur_row.0,
+                        &spec,
+                        self.search_engine.last_pattern(),
+                        self.search_engine.options(),
+                        32,
+                    );
+                    editor.set_substitute_preview(preview.map(|p| p.to_snapshot()));
+                } else {
+                    editor.set_substitute_preview(None);
+                }
+            }
+            CmdlineKind::SearchForward | CmdlineKind::SearchBackward => {
+                editor.set_substitute_preview(None);
+                let dir = match self.cmdline_kind {
+                    CmdlineKind::SearchForward => SearchDirection::Forward,
+                    CmdlineKind::SearchBackward => SearchDirection::Backward,
+                    CmdlineKind::Ex => unreachable!(),
+                };
+                if self.cmdline.is_empty() {
+                    if let Some((orig_cursor, orig_top)) = self.search_engine.incsearch_origin() {
+                        editor.set_cursor(orig_cursor);
+                        editor.set_active_top_visual_row(orig_top);
+                    }
+                    editor.clear_search_highlights();
+                    return;
+                }
+                let origin_byte = self.incsearch_origin_byte(editor);
+                if let Ok(jump) = self.search_engine.preview_incsearch(
+                    editor.active_buffer(),
+                    origin_byte,
+                    &self.cmdline,
+                    dir,
+                ) {
+                    editor.set_cursor(jump.match_info.start_char);
+                    if let Ok(regex) =
+                        search::compile_search_regex(&self.cmdline, self.search_engine.options(), false)
+                    {
+                        let matches = search::find_all_matches(editor.active_buffer(), &regex);
+                        let (hl, cur) = search::project_matches_to_highlights(
+                            editor.active_buffer(),
+                            &matches,
+                            Some(jump.match_info),
+                        );
+                        editor.set_search_highlights(hl, cur);
+                    }
+                } else {
+                    if let Some((orig_cursor, orig_top)) = self.search_engine.incsearch_origin() {
+                        editor.set_cursor(orig_cursor);
+                        editor.set_active_top_visual_row(orig_top);
+                    }
+                    editor.clear_search_highlights();
+                }
+            }
+        }
+    }
+
+    fn incsearch_origin_byte(&self, editor: &EditorState) -> usize {
+        let rope = editor.active_buffer().rope();
+        let origin_char = self
+            .search_engine
+            .incsearch_origin()
+            .map_or_else(|| editor.cursor(), |(c, _)| c);
+        rope.char_to_byte(origin_char.0.min(rope.len_chars()))
+    }
+
+    fn step_cmdline_history(&mut self, older: bool, editor: &mut EditorState) {
+        let history = match self.cmdline_kind {
+            CmdlineKind::Ex => &self.ex_history,
+            CmdlineKind::SearchForward | CmdlineKind::SearchBackward => {
+                self.search_engine.history()
+            }
+        };
+        if history.is_empty() {
+            return;
+        }
+        if older {
+            let next_idx = match self.history_cursor {
+                None => {
+                    self.history_draft = self.cmdline.clone();
+                    history.len() - 1
+                }
+                Some(0) => 0,
+                Some(idx) => idx - 1,
+            };
+            self.history_cursor = Some(next_idx);
+            self.cmdline = history[next_idx].clone();
+            self.cmdline_cursor = self.cmdline.len();
+        } else {
+            let Some(idx) = self.history_cursor else {
+                return;
+            };
+            if idx + 1 < history.len() {
+                let next_idx = idx + 1;
+                self.history_cursor = Some(next_idx);
+                self.cmdline = history[next_idx].clone();
+                self.cmdline_cursor = self.cmdline.len();
+            } else {
+                self.history_cursor = None;
+                self.cmdline = std::mem::take(&mut self.history_draft);
+                self.cmdline_cursor = self.cmdline.len();
+            }
+        }
+        self.on_cmdline_changed(editor);
+    }
+
+    fn cancel_command_mode(&mut self, editor: &mut EditorState) {
+        self.cmdline.clear();
+        self.cmdline_cursor = 0;
+        self.history_cursor = None;
+        self.history_draft.clear();
+        editor.set_substitute_preview(None);
+
+        if self.cmdline_kind == CmdlineKind::Ex {
+            self.mode = Mode::Normal;
+            return;
+        }
+
+        if let Some((orig_cursor, orig_top)) = self.search_engine.take_incsearch_origin() {
+            editor.set_cursor(orig_cursor);
+            editor.set_active_top_visual_row(orig_top);
+        }
+        if self.grammar.pending_op.is_some() {
+            self.grammar.clear();
+        }
+        if let Some(vis) = self.saved_visual_for_search.take() {
+            self.mode = Mode::Visual(vis.kind);
+            self.visual = Some(vis);
+        } else {
+            self.mode = Mode::Normal;
+        }
+        self.cmdline_kind = CmdlineKind::Ex;
+        self.sync_search_highlights(editor, self.last_current_match);
+    }
+
+    fn submit_command_mode(&mut self, editor: &mut EditorState) -> Result<DispatchOutcome, ModalError> {
+        let raw = std::mem::take(&mut self.cmdline);
+        self.cmdline_cursor = 0;
+        self.history_cursor = None;
+        self.history_draft.clear();
+        editor.set_substitute_preview(None);
+
+        let kind = self.cmdline_kind;
+        self.cmdline_kind = CmdlineKind::Ex;
+
+        if kind == CmdlineKind::Ex {
+            self.mode = Mode::Normal;
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                self.last_ex = Some(trimmed.to_owned());
+                if self.ex_history.last().is_none_or(|last| last != trimmed) {
+                    self.ex_history.push(trimmed.to_owned());
+                    if self.ex_history.len() > MAX_SEARCH_HISTORY {
+                        let excess = self.ex_history.len() - MAX_SEARCH_HISTORY;
+                        self.ex_history.drain(..excess);
+                    }
+                }
+            }
+            return match ExCommand::parse(&raw) {
+                Ok(cmd) => self.execute_ex_command(cmd, editor),
+                Err(err) => Err(err),
+            };
+        }
+
+        let dir = match kind {
+            CmdlineKind::SearchForward => SearchDirection::Forward,
+            CmdlineKind::SearchBackward => SearchDirection::Backward,
+            CmdlineKind::Ex => unreachable!(),
+        };
+
+        let origin = self.search_engine.take_incsearch_origin();
+        if let Some((orig_cursor, _)) = origin {
+            editor.set_cursor(orig_cursor);
+        }
+        let rope_len = editor.active_buffer().len_chars();
+        let orig_cursor = origin.map_or_else(|| editor.cursor(), |(c, _)| CharIdx(c.0.min(rope_len)));
+        let from_byte = editor
+            .active_buffer()
+            .rope()
+            .char_to_byte(orig_cursor.0.min(rope_len));
+
+        let search_res = self
+            .search_engine
+            .execute_search(editor.active_buffer(), from_byte, &raw, dir, 1);
+
+        match search_res {
+            Ok(jump) => {
+                self.last_search = self.search_engine.last_pattern().map(str::to_owned);
+                self.search_highlight_active = self.search_engine.highlight_active();
+                self.last_current_match = Some(jump.match_info);
+                self.finish_search_jump(editor, orig_cursor, jump, dir)
+            }
+            Err(err) => {
+                if let Some((oc, orig_top)) = origin {
+                    editor.set_cursor(oc);
+                    editor.set_active_top_visual_row(orig_top);
+                }
+                if self.grammar.pending_op.is_some() {
+                    self.grammar.clear();
+                }
+                if let Some(vis) = self.saved_visual_for_search.take() {
+                    self.mode = Mode::Visual(vis.kind);
+                    self.visual = Some(vis);
+                } else {
+                    self.mode = Mode::Normal;
+                }
+                self.search_highlight_active = self.search_engine.highlight_active();
+                self.sync_search_highlights(editor, self.last_current_match);
+                Err(err)
+            }
+        }
+    }
+
+    fn execute_repeat_search(
+        &mut self,
+        editor: &mut EditorState,
+        reverse: bool,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let rope = editor.active_buffer().rope();
+        let from_byte = rope.char_to_byte(orig_cursor.0.min(rope.len_chars()));
+        let dir = if reverse {
+            self.search_engine.last_dir().reversed()
+        } else {
+            self.search_engine.last_dir()
+        };
+
+        let res = self
+            .search_engine
+            .repeat_last(editor.active_buffer(), from_byte, reverse, count);
+
+        match res {
+            Ok(jump) => {
+                self.last_search = self.search_engine.last_pattern().map(str::to_owned);
+                self.search_highlight_active = self.search_engine.highlight_active();
+                self.last_current_match = Some(jump.match_info);
+                let _ = self.finish_search_jump(editor, orig_cursor, jump, dir)?;
+                Ok(())
+            }
+            Err(err) => {
+                if self.grammar.pending_op.is_some() {
+                    self.grammar.clear();
+                    self.mode = Mode::Normal;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn execute_word_search(
+        &mut self,
+        editor: &mut EditorState,
+        forward: bool,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let dir = if forward {
+            SearchDirection::Forward
+        } else {
+            SearchDirection::Backward
+        };
+        let res = self.search_engine.search_word_under_cursor(
+            editor.active_buffer(),
+            orig_cursor,
+            forward,
+            count,
+        );
+
+        match res {
+            Ok(jump) => {
+                self.last_search = self.search_engine.last_pattern().map(str::to_owned);
+                self.search_highlight_active = self.search_engine.highlight_active();
+                self.last_current_match = Some(jump.match_info);
+                let _ = self.finish_search_jump(editor, orig_cursor, jump, dir)?;
+                Ok(())
+            }
+            Err(err) => {
+                if self.grammar.pending_op.is_some() {
+                    self.grammar.clear();
+                    self.mode = Mode::Normal;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn finish_search_jump(
+        &mut self,
+        editor: &mut EditorState,
+        orig_cursor: CharIdx,
+        jump: SearchJump,
+        dir: SearchDirection,
+    ) -> Result<DispatchOutcome, ModalError> {
+        if let Some(op) = self.grammar.pending_op.take() {
+            let op_c = self.grammar.op_count.take().unwrap_or(1);
+            let reg = self.grammar.pending_register.take();
+            self.grammar.clear();
+            self.saved_visual_for_search = None;
+            self.mode = Mode::Normal;
+
+            let target = jump.match_info.start_char;
+            let (start, end) = if target >= orig_cursor {
+                (orig_cursor, target)
+            } else {
+                (target, orig_cursor)
+            };
+            if start < end {
+                let buf = editor.active_buffer();
+                let (start_row, _) = char_idx_to_row_char_col(buf, start);
+                let (end_row, _) = char_idx_to_row_char_col(buf, end);
+                let range = ResolvedRange {
+                    start,
+                    end,
+                    start_row,
+                    end_row,
+                    shape: RangeShape::Charwise,
+                };
+                self.apply_resolved_range_operator(editor, op, reg, op_c, None, range)?;
+            }
+            self.sync_search_highlights(editor, None);
+            return Ok(DispatchOutcome::Continue);
+        }
+
+        if let Some(vis) = self.saved_visual_for_search.take() {
+            self.mode = Mode::Visual(vis.kind);
+            self.visual = Some(vis);
+        } else if !self.mode.is_visual() {
+            self.mode = Mode::Normal;
+        }
+
+        editor.set_cursor(jump.match_info.start_char);
+        if !self.mode.is_visual() {
+            clamp_cursor_to_normal_grapheme(editor);
+        }
+        if jump.wrapped {
+            self.status_message = Some(match dir {
+                SearchDirection::Forward => "search hit BOTTOM, continuing at TOP".to_owned(),
+                SearchDirection::Backward => "search hit TOP, continuing at BOTTOM".to_owned(),
+            });
+        } else {
+            self.status_message = None;
+        }
+        self.sync_search_highlights(editor, Some(jump.match_info));
+        Ok(DispatchOutcome::Continue)
+    }
+
+    fn sync_search_highlights(
+        &self,
+        editor: &mut EditorState,
+        current_match: Option<SearchMatch>,
+    ) {
+        if !self.search_engine.highlight_active() {
+            editor.clear_search_highlights();
+            return;
+        }
+        let (hl, cur) = self
+            .search_engine
+            .project_highlights(editor.active_buffer(), current_match);
+        editor.set_search_highlights(hl, cur);
     }
 
     fn loclist_owner_window(&self, editor: &EditorState) -> WindowId {
@@ -4895,6 +5649,20 @@ fn builtin_insert_single_key(key: KeyPress) -> Option<Action> {
     }
 }
 
+fn needs_confirm_prompt(cmd: &ExCommand, editor: &EditorState) -> bool {
+    match cmd {
+        ExCommand::Quit => {
+            editor.active_tab_window_count() <= 1 && editor.tab_count() <= 1 && editor.any_dirty()
+        }
+        ExCommand::QuitAll => editor.any_dirty(),
+        ExCommand::BufDelete { force: false } | ExCommand::Edit(_) => {
+            editor.active_buffer().is_dirty()
+        }
+        ExCommand::Confirm(inner) => needs_confirm_prompt(inner, editor),
+        _ => false,
+    }
+}
+
 fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
     match key.code {
         KeyCode::Esc => Some(Action::CancelCommand),
@@ -4902,6 +5670,12 @@ fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
         KeyCode::Enter if !key.modifiers.ctrl && !key.modifiers.alt => Some(Action::SubmitCommand),
         KeyCode::Backspace if !key.modifiers.ctrl && !key.modifiers.alt => {
             Some(Action::CommandBackspace)
+        }
+        KeyCode::Up if !key.modifiers.ctrl && !key.modifiers.alt => {
+            Some(Action::CommandHistory { older: true })
+        }
+        KeyCode::Down if !key.modifiers.ctrl && !key.modifiers.alt => {
+            Some(Action::CommandHistory { older: false })
         }
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt && !ch.is_control() => {
             Some(Action::CommandInput(ch))

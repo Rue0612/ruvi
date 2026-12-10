@@ -3,6 +3,7 @@
 ## 1. Identity, Paths & Core Stack
 
 - **Name & License:** **Ruvi** (`ruvi`), Rust **2024 edition**, dual-licensed **MIT / Apache-2.0**, `#![forbid(unsafe_code)]` workspace-wide, zero Lua, zero Vimscript.
+- **Target Platforms:** Cross-platform compatibility across **Linux**, **macOS**, and **Windows**, with **Linux (CachyOS / Niri)** as the primary target/focus; Unix/Linux-specific syscalls, file modes (`0700`/`0600`), signals, sockets, and sandboxing must be cleanly gated behind `#[cfg(unix)]` / `#[cfg(target_os = "linux")]` with safe cross-platform fallbacks.
 - **XDG Paths (via `etcetera`):**
   - Config: `~/.config/ruvi/` (`config.toml`, `themes/*.toml`, v1 `src/main.rs`)
   - Data: `~/.local/share/ruvi/` (`undo/`, `recovery/`, `state.bin`, `trusted_roots.toml`, `plugins/`, `plugins.lock`)
@@ -11,8 +12,8 @@
 - **Adopted Pure-Rust & Mature Crates (Zero Wheel-Reinventing):**
   - **Text / Diff / Unicode:** `ropey`, `regex`, `imara-diff`, `compact_str`, `unicode-segmentation`, `unicode-width`
   - **Search / FS / Git:** `grep-searcher`, `grep-regex`, `ignore` (ripgrep), `nucleo`, `gix` (pure-Rust reads/in-memory diffs; `Command::new("git")` for `.git/index` & `worktree add/remove`), `notify`, `tempfile`, `trash`, `ec4rs`, `etcetera`
-  - **State / Clipboard / Sys:** `postcard`, `lz4_flex`, `arboard` (`wayland-data-control`, long-lived handle in `crates/ruvi/src/clipboard.rs`), `serde`, `toml`, `sha2`, `tracing`, `tracing-subscriber`, `rustix` (`features = ["process"]` for safe `SIGTSTP` & `getuid()`), `rlimit` (v1)
-  - **UI / Async / Syntax / Protocols:** `crossterm` (`features = ["use-dev-tty"]`), `tokio`, `tree-sitter` (13 official crates.io static grammars: `bash`, `c`, `cpp`, `diff`, `html`, `json`, `lua`, `luadoc`, `markdown`/`markdown_inline` via `tree-sitter-md`, `query`, `rust`, `toml` via `tree-sitter-toml-ng`, with vendored `crates/ruvi-core/queries/<lang>/{highlights,folds,indents,injections}.scm`), `lsp-types` (`features = ["proposed"]`), `rmcp` + `schemars`, v1 `reqwest` (`rustls`, plugin installer & external AI plugins only), v1 `rmp-serde` + `landlock`
+  - **State / Clipboard / Sys:** `postcard`, `lz4_flex`, `arboard` (`wayland-data-control` on Linux, long-lived handle in `crates/ruvi/src/clipboard.rs`), `serde`, `toml`, `sha2`, `tracing`, `tracing-subscriber`, `rustix` (`#[cfg(unix)]`, `features = ["process"]` for safe `SIGTSTP` & `getuid()`), `rlimit` (`#[cfg(unix)]`, v1)
+  - **UI / Async / Syntax / Protocols:** `crossterm` (`features = ["use-dev-tty"]`), `tokio`, `tree-sitter` (13 official crates.io static grammars: `bash`, `c`, `cpp`, `diff`, `html`, `json`, `lua`, `luadoc`, `markdown`/`markdown_inline` via `tree-sitter-md`, `query`, `rust`, `toml` via `tree-sitter-toml-ng`, with vendored `crates/ruvi-core/queries/<lang>/{highlights,folds,indents,injections}.scm`), `lsp-types` (`features = ["proposed"]`), `rmcp` + `schemars`, v1 `reqwest` (`rustls`, plugin installer & external AI plugins only), v1 `rmp-serde` + `landlock` (`#[cfg(target_os = "linux")]`)
 
 ---
 

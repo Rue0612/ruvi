@@ -40,6 +40,8 @@ pub struct FileTarget {
 pub struct ParsedCli {
     /// Ordered list of file targets to open.
     pub files: Vec<FileTarget>,
+    /// Optional directory passed on the CLI to open in the File Tree explorer.
+    pub pending_tree_dir: Option<PathBuf>,
     /// Optional `+line` jump supplied as a standalone argument.
     pub initial_line: Option<usize>,
 }
@@ -83,6 +85,7 @@ where
 #[must_use]
 pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
     let mut files = Vec::new();
+    let mut pending_tree_dir = None;
     let mut initial_line = None;
 
     for spec in &args.specs {
@@ -90,6 +93,13 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
             && !Path::new(spec).exists()
         {
             initial_line = Some(line);
+            continue;
+        }
+        let candidate = Path::new(spec);
+        if candidate.is_dir() {
+            if pending_tree_dir.is_none() {
+                pending_tree_dir = Some(candidate.to_path_buf());
+            }
             continue;
         }
         files.push(parse_file_spec(spec));
@@ -104,6 +114,7 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
 
     ParsedCli {
         files,
+        pending_tree_dir,
         initial_line,
     }
 }
