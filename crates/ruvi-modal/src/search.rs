@@ -240,6 +240,24 @@ fn line_content_byte_len(buf: &Buffer, row: usize) -> usize {
     len
 }
 
+/// Position used to decide whether a forward match lies after the cursor.
+///
+/// Like Vim's `searchit()` (`matchpos.col - (ptr[matchpos.col] == NUL)`), a match that
+/// starts at the end of a non-empty line counts as starting on the line's last character,
+/// where the Normal-mode cursor sits after jumping to it. Without this, `/$` followed by
+/// `n` keeps finding the same end-of-line match.
+fn forward_effective_start(buf: &Buffer, m: &SearchMatch) -> usize {
+    let row = m.row.0;
+    let content_len = line_content_byte_len(buf, row);
+    let row_start = buf.rope().line_to_byte(row);
+    if content_len > 0 && m.start_byte == row_start + content_len {
+        let rope = buf.rope();
+        rope.char_to_byte(rope.byte_to_char(m.start_byte) - 1)
+    } else {
+        m.start_byte
+    }
+}
+
 /// Finds all non-overlapping matches of `regex` in `buf` (zero-width match safe).
 #[must_use]
 pub fn find_all_matches(buf: &Buffer, regex: &Regex) -> Vec<SearchMatch> {
@@ -324,7 +342,7 @@ pub fn find_next_with_mode(
                 if inclusive {
                     m.start_byte >= from_byte
                 } else {
-                    m.start_byte > from_byte
+                    forward_effective_start(buf, m) > from_byte
                 }
             });
 
