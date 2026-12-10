@@ -129,6 +129,9 @@ pub(crate) struct GrammarState {
     pub pending_op: Option<OperatorKind>,
     pub op_count: Option<usize>,
     pub pending_register: Option<RegisterName>,
+    /// Count typed before `/` or `?` (`2/foo<CR>`), consumed when the search is submitted.
+    /// Kept outside [`GrammarState::clear`] because it must survive Command mode.
+    pub search_count: Option<usize>,
 }
 
 impl GrammarState {
@@ -808,16 +811,21 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                 KeyCode::Char(':') => {
                     *count = None;
                     grammar.clear();
-                    return vec![Action::ExitVisual, Action::EnterCommand];
+                    // Vim prefills the Visual range: `:'<,'>`.
+                    let mut actions = vec![Action::ExitVisual, Action::EnterCommand];
+                    actions.extend("'<,'>".chars().map(Action::CommandInput));
+                    return actions;
                 }
                 KeyCode::Char('/') => {
-                    *count = None;
+                    let n = count.take();
                     grammar.clear();
+                    grammar.search_count = n;
                     return vec![Action::EnterSearch(SearchDirection::Forward)];
                 }
                 KeyCode::Char('?') => {
-                    *count = None;
+                    let n = count.take();
                     grammar.clear();
+                    grammar.search_count = n;
                     return vec![Action::EnterSearch(SearchDirection::Backward)];
                 }
                 KeyCode::Char('n') => {
@@ -926,9 +934,11 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                     return Vec::new();
                 }
                 KeyCode::Char('/') => {
+                    grammar.search_count = count.take();
                     return vec![Action::EnterSearch(SearchDirection::Forward)];
                 }
                 KeyCode::Char('?') => {
+                    grammar.search_count = count.take();
                     return vec![Action::EnterSearch(SearchDirection::Backward)];
                 }
                 KeyCode::Char('n') => {
@@ -1242,13 +1252,15 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                 return vec![Action::EnterCommand];
             }
             KeyCode::Char('/') => {
-                *count = None;
+                let n = count.take();
                 grammar.clear();
+                grammar.search_count = n;
                 return vec![Action::EnterSearch(SearchDirection::Forward)];
             }
             KeyCode::Char('?') => {
-                *count = None;
+                let n = count.take();
                 grammar.clear();
+                grammar.search_count = n;
                 return vec![Action::EnterSearch(SearchDirection::Backward)];
             }
             KeyCode::Char('n') => {

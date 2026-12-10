@@ -4517,6 +4517,7 @@ impl ModalEngine {
     }
 
     fn cancel_command_mode(&mut self, editor: &mut EditorState) {
+        self.grammar.search_count = None;
         self.cmdline.clear();
         self.cmdline_cursor = 0;
         self.history_cursor = None;
@@ -4554,6 +4555,7 @@ impl ModalEngine {
 
         let kind = self.cmdline_kind;
         self.cmdline_kind = CmdlineKind::Ex;
+        let search_count = self.grammar.search_count.take().unwrap_or(1).max(1);
 
         if kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
@@ -4591,9 +4593,14 @@ impl ModalEngine {
             .rope()
             .char_to_byte(orig_cursor.0.min(rope_len));
 
-        let search_res = self
-            .search_engine
-            .execute_search(editor.active_buffer(), from_byte, &raw, dir, 1);
+        let search_count = self.take_operator_search_count(search_count);
+        let search_res = self.search_engine.execute_search(
+            editor.active_buffer(),
+            from_byte,
+            &raw,
+            dir,
+            search_count,
+        );
 
         match search_res {
             Ok(jump) => {
@@ -4638,6 +4645,7 @@ impl ModalEngine {
             self.search_engine.last_dir()
         };
 
+        let count = self.take_operator_search_count(count);
         let res = self
             .search_engine
             .repeat_last(editor.active_buffer(), from_byte, reverse, count);
@@ -4672,6 +4680,7 @@ impl ModalEngine {
         } else {
             SearchDirection::Backward
         };
+        let count = self.take_operator_search_count(count);
         let res = self.search_engine.search_word_under_cursor(
             editor.active_buffer(),
             orig_cursor,
@@ -4694,6 +4703,17 @@ impl ModalEngine {
                 }
                 Err(err)
             }
+        }
+    }
+
+    /// With a pending operator, folds the operator count into the search count
+    /// (`2dn` == `d2n`), as Vim multiplies operator and motion counts.
+    fn take_operator_search_count(&mut self, count: usize) -> usize {
+        if self.grammar.pending_op.is_some() {
+            let op_count = self.grammar.op_count.take().unwrap_or(1).max(1);
+            count.max(1).saturating_mul(op_count)
+        } else {
+            count.max(1)
         }
     }
 
