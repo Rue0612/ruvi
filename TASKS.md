@@ -24,11 +24,9 @@ flowchart LR
     W4B --> W5P["5P (Parallel w/ M5): T6.1 Worktrees | T6.3 Oil+Anim"]
     W5A --> W5B["5B: T5.2 DAP UI+Runner"]
     W5B --> W5C["5C: T5.3 RPC+MCP AgentDebug"]
-    W5C --> W6A["6A: T6.2a LiveStream Harness"]
-    W6A --> W6B["6B: T6.2b OpenCode+Antigravity"]
-    W6B --> W6C["6C: T6.4 Telemetry+Audit"]
-    W5P --> W6C
-    W6C --> V1["v1: T7.1-T7.5 RPC Plugins + Landlock + Lazy + Registry"]
+    W5C --> W6A["6A: T6.4 Telemetry+Audit [Beta 0.2]"]
+    W5P --> W6A
+    W6A --> V1["v1: T7.1-T7.6 RPC+LiveStream, Landlock, Lazy, AI Plugins"]
 ```
 
 ---
@@ -72,7 +70,7 @@ flowchart LR
 
 ---
 
-## Stage 2 — Beta 0.2: Power & AI Features (M5–M6)
+## Stage 2 — Beta 0.2: Power Features & Debug Bridge (M5–M6)
 
 | ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
 | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -81,18 +79,17 @@ flowchart LR
 | `T5.3` | `crates/ruvi-protocols/src/{rpc,mcp}.rs`, `crates/ruvi/src/plugins/agent_debug.rs` | `T5.2` | `5C` | Unix socket RPC (`0700` dir-before-bind, `/tmp` UID/mode check, `SO_PEERCRED`, 8 MB cap, `ruvi.info`, `ruvi rpc reload`, gated `debug.*`), `rmcp` (`schemars`) `ruvi mcp` multi-instance bridge, `󰚩●` badges, `<leader>dp`. | UID/oversized-frame rejection, default-deny `debug.*`, multi-instance & live step sync pass. |
 | `T6.1` | `crates/ruvi/src/plugins/git_worktrees.rs` | `T4.2a`, `T4.2b` | `5P` | Multi-Branch & Worktree Inspector (`<leader>gb`/`<leader>gw`) via `gix`+`imara-diff` in-memory cross-branch diffs + `Command::new("git")` for `worktree add/remove`, statusline badge (runs in parallel w/ M5!). | Multi-branch/worktree temp repo verifies zero working-tree mutation. |
 | `T6.3` | `crates/ruvi/src/plugins/oil.rs`, `crates/ruvi-tui/src/ui/anim.rs` | `T4.2a`, `T4.2b` | `5P` | `oil` editable directory buffer (`ruvi <dir>`) w/ batch diff preview + interruptible 60–120 Hz animations (smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator — runs in parallel w/ M5!). | `oil` batch rename + keypress-interruption/idle-disarm tests pass. |
-| `T6.2a` | `crates/ruvi-core/src/agent_stream.rs`, `crates/ruvi-protocols/src/agent_stream.rs`, `crates/ruvi/src/plugins/agent_harness.rs` | `T5.3` | `6A` | Agnostic Live-Stream Harness: typed stream protocol (`StreamStart`/`EditStreamChunk`/`StreamEnd`/`StreamCancel` keyed by `agent_id` + `BufferVersion(u64)`), non-destructive virtual-line projection via `ExtmarkStore`/`DisplayMap` (zero `Rope` mutation mid-stream), instant cancel + steering prompt, configurable commit policy (`auto_commit` w/ atomic `Transaction::invert()` checkpoint vs `staged` diff hunks), and non-stealing Follow Mode split. | Mock chunked stream updates virtual lines in order; mid-stream `StreamCancel` leaves `Rope` untouched w/ zero residual extmarks; concurrent user edit (`BufferVersion` mismatch) aborts/rebases w/o panic; `auto_commit` rolls back atomically. |
-| `T6.2b` | `crates/ruvi/src/plugins/{opencode,antigravity}.rs` | `T6.2a` | `6B` | `opencode` (`reqwest`+`rustls` HTTP/SSE w/ incremental tool-call JSON parser feeding `EditStreamChunk`, v2 daemon discovery, `cwd` filter, `<leader>ot` in `cwd`, pure-Rust in-memory diff w/ `.patch` fallback, `a/r/c/q/]c/[c`, permission UI, `go`/`goo`) + `antigravity` (`@file#lines`, `agy` in `cwd`, `git_status`, `notify` + `ruvi rpc reload` + instance registry). | Mock OpenCode incremental SSE -> live virtual-line stream + in-memory diff + Antigravity RPC reload tests pass. |
-| `T6.4` | `crates/ruvi/src/telemetry.rs`, `benches/**` | `T6.1`, `T6.2b`, `T6.3` | `6C` | `:WhySlow` / `:FlightRecorder`, `cargo deny`/`audit`, escape-injection fuzz, `--release` startup (`<15 ms`) & key-to-frame (`<4 ms` p99) benchmarks, Rue parity sign-off. | Benchmarks meet budgets; zero audit/clippy issues. |
+| `T6.4` | `crates/ruvi/src/telemetry.rs`, `benches/**` | `T5.3`, `T6.1`, `T6.3` | `6A` | `:WhySlow` / `:FlightRecorder`, `cargo deny`/`audit`, escape-injection fuzz, `--release` startup (`<15 ms`) & key-to-frame (`<4 ms` p99) benchmarks, Rue parity sign-off. | Benchmarks meet budgets; zero audit/clippy issues. |
 
 ---
 
-## Stage 3 — v1: Dynamic Rust RPC Plugin Ecosystem (M7)
+## Stage 3 — v1: Dynamic Rust RPC Plugin Ecosystem & AI Harness (M7)
 
 | ID | Owned Scope | Depends On | Wave | High-Level Deliverable |
 | :--- | :--- | :--- | :---: | :--- |
-| `T7.1` | `ruvi-protocols::rpc` | `T6.4` | `7A` | MessagePack (`rmp-serde`) plugin RPC protocol (`Snapshot` queries, atomic `Transaction` commits, declarative UI ops). |
+| `T7.1` | `ruvi-core::agent_stream`, `ruvi-protocols::{rpc,agent_stream}`, `ruvi::plugins::agent_harness` | `T6.4` | `7A` | MessagePack (`rmp-serde`) plugin RPC protocol (`Snapshot` queries, atomic `Transaction` commits, declarative UI ops) + Agnostic Live-Stream Harness primitives (`StreamStart`/`EditStreamChunk`/`StreamEnd`/`StreamCancel` keyed by `agent_id` + `BufferVersion(u64)`, non-destructive virtual lines via `ExtmarkStore`/`DisplayMap`, instant cancel + steering prompt, `auto_commit` w/ `Transaction::invert()` checkpoint vs `staged` diff hunks, non-stealing Follow Mode split). |
 | `T7.2` | `ruvi::plugin`, `ruvi::cli` | `T7.1` | `7B` | Out-of-process Rust plugin supervisor/watchdog w/ rollback & quarantine + zero-`unsafe` `ruvi --sandbox-exec` trampoline (`landlock` w/ RO+EXEC on plugin bin & dynamic linker + `PR_SET_NO_NEW_PRIVS` + `rlimit::setrlimit` + `CommandExt::exec()`). |
 | `T7.3` | `ruvi::plugin`, `ruvi::plugins` | `T7.2` | `7C` | Hybrid `lazy.nvim` installer (HTTPS/`rustls` + SHA-256 pre-extract + Zip-Slip guard or `cargo build --release`), `plugins.lock`, `:Plugins`/`:Lazy` UI. |
 | `T7.4` | `ruvi::config` | `T7.2` | `7C` | Layer 3 programmable Rust user config (`~/.config/ruvi/src/main.rs`) running as a managed local RPC plugin. |
 | `T7.5` | `ruvi-core`, `ruvi-protocols`, `ruvi-tui` | `T7.3` | `7D` | Expanded Tree-sitter grammar packs, full `mason-org/mason-registry` downloader, optional `ruvi-gui` PoC over `ruvi-tui::ui::Frontend`. |
+| `T7.6` | External RPC plugins (`plugins/opencode`, `plugins/antigravity`) | `T7.3` | `7D` | First-party out-of-process AI harness plugins over `T7.1` RPC + `T7.2` sandbox: `opencode` (HTTP/SSE incremental tool-call JSON parser feeding `EditStreamChunk`, v2 daemon discovery, `cwd` filter, `<leader>ot`, pure-Rust in-memory diff w/ `.patch` fallback, `a/r/c/q/]c/[c`, permission UI, `go`/`goo`) + `antigravity` (`@file#lines`, `agy` in `cwd`, `git_status`, `notify` + `ruvi rpc reload` + instance registry). |
