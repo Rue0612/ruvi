@@ -20,12 +20,18 @@ use ruvi_modal::{
     Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry, Mode,
 };
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box, sanitize_text,
+    CellGrid, CellModifiers, Color, CursorShape, MouseButton, MouseEvent, MouseKind, UiTheme,
+    draw_rounded_box, sanitize_text,
 };
 
 const MAX_RENDER_WIDTH: u16 = 64;
 const MIN_RENDER_WIDTH: u16 = 30;
 const MIN_RENDER_HEIGHT: u16 = 10;
+/// Entries moved per mouse wheel notch inside the tree.
+const MOUSE_WHEEL_ENTRIES: usize = 3;
+/// Status hint shown on right click (the tree has no context menu yet).
+const RIGHT_CLICK_HINT: &str =
+    "a:new r:rename d:trash c:copy x:cut p:paste y:yank-path H:hidden /:filter";
 
 /// Semantic kind for a [`FileBadge`] displayed next to a tree entry.
 #[allow(dead_code)]
@@ -620,6 +626,112 @@ impl FileTree {
             }
             _ => FileTreeOutcome::None,
         }
+    }
+
+    /// Handles a mouse event while the tree is open, using the same geometry as
+    /// [`Self::render_into_grid`] for a `term_cols` x `term_rows` screen.
+    ///
+    /// - Left click on an entry selects it and activates it (open file / toggle folder).
+    /// - Right click on an entry selects it and shows the entry actions as a status hint.
+    /// - Wheel inside the popup moves the selection.
+    /// - Left click outside the popup closes the tree.
+    ///
+    /// Returns `None` when the event changed nothing (no redraw needed).
+    pub fn handle_mouse(
+        &mut self,
+        mouse: MouseEvent,
+        term_cols: u16,
+        term_rows: u16,
+    ) -> Option<FileTreeOutcome> {
+        if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
+            return None;
+        }
+        let geom = compute_float_geometry(term_cols, term_rows);
+        let inside = mouse.column >= geom.col
+            && mouse.column < geom.col.saturating_add(geom.width)
+            && mouse.row >= geom.row
+            && mouse.row < geom.row.saturating_add(geom.height);
+
+        match mouse.kind {
+            MouseKind::Down(MouseButton::Left) if !inside => {
+                self.close();
+                Some(FileTreeOutcome::Close)
+            }
+            MouseKind::Down(MouseButton::Left) => {
+                let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
+                self.pending_keys.clear();
+                self.selected = idx;
+                let outcome = self.activate_selected();
+                Some(outcome)
+            }
+            MouseKind::Down(MouseButton::Right) => {
+                let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
+                self.pending_keys.clear();
+                self.selected = idx;
+                self.status_message = Some(RIGHT_CLICK_HINT.to_owned());
+                Some(FileTreeOutcome::Message(RIGHT_CLICK_HINT.to_owned()))
+            }
+            MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
+                if self.entries.is_empty() {
+                    return None;
+                }
+                let before = self.selected;
+                self.selected = if matches!(mouse.kind, MouseKind::ScrollDown) {
+                    (self.selected + MOUSE_WHEEL_ENTRIES).min(self.entries.len() - 1)
+                } else {
+                    self.selected.saturating_sub(MOUSE_WHEEL_ENTRIES)
+                };
+                let list_rows = self.list_rows(term_cols, term_rows);
+                self.scroll_offset = effective_scroll(
+                    self.scroll_offset,
+                    self.selected,
+                    self.entries.len(),
+                    list_rows,
+                );
+                (self.selected != before).then_some(FileTreeOutcome::None)
+            }
+            _ => None,
+        }
+    }
+
+    /// Number of entry rows the popup shows on a `term_cols` x `term_rows` screen.
+    fn list_rows(&self, term_cols: u16, term_rows: u16) -> usize {
+        let geom = compute_float_geometry(term_cols, term_rows);
+        let inner_rows = usize::from(geom.height.saturating_sub(2));
+        if self.has_bottom_bar() && inner_rows >= 2 {
+            inner_rows - 1
+        } else {
+            inner_rows
+        }
+    }
+
+    /// Maps a screen cell to the index of the entry drawn there, if any. Also pins the
+    /// current scroll so selecting a visible entry never makes the list jump.
+    fn entry_at(&mut self, col: u16, row: u16, term_cols: u16, term_rows: u16) -> Option<usize> {
+        let geom = compute_float_geometry(term_cols, term_rows);
+        let inner_left = geom.col.saturating_add(1);
+        let inner_right = geom.col.saturating_add(geom.width).saturating_sub(1);
+        let first_row = geom.row.saturating_add(1);
+        if col < inner_left || col >= inner_right || row < first_row {
+            return None;
+        }
+        let list_rows = self.list_rows(term_cols, term_rows);
+        let rel = usize::from(row - first_row);
+        if rel >= list_rows {
+            return None;
+        }
+        let scroll = effective_scroll(
+            self.scroll_offset,
+            self.selected,
+            self.entries.len(),
+            list_rows,
+        );
+        let idx = scroll + rel;
+        if idx >= self.entries.len() {
+            return None;
+        }
+        self.scroll_offset = scroll;
+        Some(idx)
     }
 
     /// Computes a [`FloatSnapshot`] compatible with `EditorState::set_floats` and

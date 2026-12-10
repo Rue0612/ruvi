@@ -16,7 +16,8 @@ use file_tree::{
 use ruvi_core::editor::{EditorState, FloatId};
 use ruvi_modal::{Action, CommandId, KeyCode, KeyModifiers, KeyPress, KeyScope, ModalEngine, Mode};
 use ruvi_tui::ui::{
-    CellGrid, CursorShape, UiTheme, is_unsafe_control, render_snapshot_to_grid,
+    CellGrid, CursorShape, KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind,
+    UiTheme, is_unsafe_control, render_snapshot_to_grid,
 };
 use tempfile::tempdir;
 
@@ -761,4 +762,139 @@ fn wide_graphemes_combining_marks_and_prompt_cursor_display_width() {
     let snap = tree.to_float_snapshot(80, 24);
     let crab_line = snap.lines.iter().find(|l| l.contains("🦀a.rs")).unwrap();
     assert!(crab_line.ends_with(" M"));
+}
+
+fn mouse(kind: MouseKind, column: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: UiKeyModifiers::NONE,
+    }
+}
+
+/// Screen row of the entry named `name` in an 80x24 grid, found from the rendered popup
+/// so the test follows the real drawing geometry.
+fn rendered_row_of(tree: &FileTree, name: &str) -> u16 {
+    let mut grid = CellGrid::new(80, 24);
+    tree.render_into_grid(&mut grid, &UiTheme::default());
+    for row in 0..24u16 {
+        let line: String = (0..80u16)
+            .filter_map(|c| {
+                grid.get(row, c)
+                    .map(|cell| grid.resolve_grapheme(&cell.grapheme).to_string())
+            })
+            .collect();
+        if line.contains(name) {
+            return row;
+        }
+    }
+    panic!("entry {name:?} not rendered");
+}
+
+#[test]
+fn mouse_left_click_opens_files_and_toggles_folders() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("subdir")).unwrap();
+    fs::write(dir.path().join("subdir/inner.rs"), "").unwrap();
+    fs::write(dir.path().join("alpha.rs"), "").unwrap();
+
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    tree.open(None);
+
+    // Popup on 80x24 spans cols 12..68; entry text starts at col 13.
+    let row = rendered_row_of(&tree, "subdir");
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 20, row), 80, 24),
+        Some(FileTreeOutcome::None)
+    );
+    assert!(
+        tree.visible_paths()
+            .contains(&dir.path().join("subdir/inner.rs"))
+    );
+
+    // Clicking the folder again collapses it.
+    let _ = tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 20, row), 80, 24);
+    assert!(
+        !tree
+            .visible_paths()
+            .contains(&dir.path().join("subdir/inner.rs"))
+    );
+
+    let row = rendered_row_of(&tree, "alpha.rs");
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 20, row), 80, 24),
+        Some(FileTreeOutcome::OpenFile(dir.path().join("alpha.rs")))
+    );
+}
+
+#[test]
+fn mouse_right_click_selects_and_shows_actions_and_outside_click_closes() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("alpha.rs"), "").unwrap();
+    fs::write(dir.path().join("beta.rs"), "").unwrap();
+
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    tree.open(None);
+    assert_eq!(
+        tree.selected_path(),
+        Some(dir.path().join("alpha.rs").as_path())
+    );
+
+    let row = rendered_row_of(&tree, "beta.rs");
+    let outcome = tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Right), 20, row), 80, 24);
+    assert!(matches!(outcome, Some(FileTreeOutcome::Message(ref m)) if m.contains("r:rename")));
+    assert_eq!(
+        tree.selected_path(),
+        Some(dir.path().join("beta.rs").as_path())
+    );
+    assert!(tree.is_open());
+
+    // Clicking the border or an empty row does nothing.
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 12, row), 80, 24),
+        None
+    );
+    assert_eq!(
+        tree.handle_mouse(
+            mouse(MouseKind::Down(MouseButton::Left), 20, row + 5),
+            80,
+            24
+        ),
+        None
+    );
+
+    // Wheel moves the selection; a click outside the popup closes the tree.
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::ScrollUp, 20, row), 80, 24),
+        Some(FileTreeOutcome::None)
+    );
+    assert_eq!(
+        tree.selected_path(),
+        Some(dir.path().join("alpha.rs").as_path())
+    );
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 2, 1), 80, 24),
+        Some(FileTreeOutcome::Close)
+    );
+    assert!(!tree.is_open());
+}
+
+#[test]
+fn mouse_click_on_scrolled_list_hits_the_drawn_entry() {
+    let dir = tempdir().unwrap();
+    for i in 0..40 {
+        fs::write(dir.path().join(format!("file_{i:02}.rs")), "").unwrap();
+    }
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    tree.open(None);
+    let _ = tree.handle_command(&CommandId::new("file_tree.bottom"));
+
+    let row = rendered_row_of(&tree, "file_30.rs");
+    assert_eq!(
+        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 20, row), 80, 24),
+        Some(FileTreeOutcome::OpenFile(dir.path().join("file_30.rs")))
+    );
+    // The list did not jump: the same entry is still drawn on the same row.
+    assert_eq!(rendered_row_of(&tree, "file_30.rs"), row);
 }
