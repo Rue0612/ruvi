@@ -5,14 +5,22 @@
 //!   document versions with stale-result dropping, shutdown.
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
+//! - [`edits`]: positions, `TextEdit` application, format-on-save.
+//! - [`diagnostics`]: published diagnostics per file and server.
+//! - [`hover`]: hover contents as Markdown.
+//! - [`completion`]: menu entries, accepting items, snippet text.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
 //!
 //! `lsp_types` is re-exported so callers use the same version.
 
 pub mod client;
+pub mod completion;
 pub mod connection;
+pub mod diagnostics;
+pub mod edits;
 pub mod encoding;
+pub mod hover;
 pub mod manager;
 pub mod uri;
 
