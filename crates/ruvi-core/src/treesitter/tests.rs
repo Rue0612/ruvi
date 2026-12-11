@@ -350,3 +350,323 @@ fn grammars_without_folds_have_no_ranges() {
     syntax.parse(&rope, BUDGET).unwrap();
     assert!(syntax.fold_ranges(&rope).is_empty());
 }
+
+/// indent-blankline scope cases recorded from Neovim 0.9.5 + ibl (master
+/// 241f445, default setup) with this JSON grammar compiled as its parser:
+/// (name, text, shiftwidth, cursor, virtual text rows as (row, chars,
+/// colors `I`/`S`/`w`, underline `u`/`-`), underlined text (row, start, end)).
+type ScopeVt = (usize, &'static str, &'static str, &'static str);
+type ScopeCase = (
+    &'static str,
+    &'static str,
+    u8,
+    (usize, usize),
+    &'static [ScopeVt],
+    &'static [(usize, usize, usize)],
+);
+const IBL_SCOPE_CASES: &[ScopeCase] = &[
+    (
+        "top_object",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (1, 4),
+        &[
+            (1, "▎   ", "Swww", "----"),
+            (2, "▎   ", "Swww", "----"),
+            (3, "▎   ▎   ", "SwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (5, "▎   ▎   ▎", "SwwwIwwwI", "---------"),
+            (6, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (7, "▎   ▎   ", "SwwwIwww", "--------"),
+            (8, "▎   ▎   ", "SwwwIwww", "--------"),
+            (9, "▎   ", "Swww", "----"),
+            (10, "▎   ", "Swww", "----"),
+        ],
+        &[(0, 0, 1)],
+    ),
+    (
+        "inner_object",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (3, 8),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ", "Iwww", "----"),
+            (3, "▎   ▎   ", "IwwwSwww", "--------"),
+            (4, "▎   ▎   ▎   ", "IwwwSwwwIwww", "------------"),
+            (5, "▎   ▎   ▎", "IwwwSwwwI", "---------"),
+            (6, "▎   ▎   ▎   ", "IwwwSwwwIwww", "------------"),
+            (7, "▎   ▎   ", "IwwwSwww", "--------"),
+            (8, "▎   ▎   ", "IwwwSwww", "--------"),
+            (9, "▎   ", "Iwww", "----"),
+            (10, "▎   ", "Iwww", "----"),
+        ],
+        &[(2, 4, 10)],
+    ),
+    (
+        "array",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (4, 12),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ", "Iwww", "----"),
+            (3, "▎   ▎   ", "IwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (5, "▎   ▎   ▎", "IwwwIwwwS", "---------"),
+            (6, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (7, "▎   ▎   ", "IwwwIwww", "--------"),
+            (8, "▎   ▎   ", "IwwwIwww", "--------"),
+            (9, "▎   ", "Iwww", "----"),
+            (10, "▎   ", "Iwww", "----"),
+        ],
+        &[(3, 8, 14)],
+    ),
+    (
+        "array_blank",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (5, 0),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ", "Iwww", "----"),
+            (3, "▎   ▎   ", "IwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (5, "▎   ▎   ▎", "IwwwIwwwS", "---------"),
+            (6, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (7, "▎   ▎   ", "IwwwIwww", "--------"),
+            (8, "▎   ▎   ", "IwwwIwww", "--------"),
+            (9, "▎   ", "Iwww", "----"),
+            (10, "▎   ", "Iwww", "----"),
+        ],
+        &[(3, 8, 14)],
+    ),
+    (
+        "closing_brace",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (9, 4),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ", "Iwww", "----"),
+            (3, "▎   ▎   ", "IwwwSwww", "--------"),
+            (4, "▎   ▎   ▎   ", "IwwwSwwwIwww", "------------"),
+            (5, "▎   ▎   ▎", "IwwwSwwwI", "---------"),
+            (6, "▎   ▎   ▎   ", "IwwwSwwwIwww", "------------"),
+            (7, "▎   ▎   ", "IwwwSwww", "--------"),
+            (8, "▎   ▎   ", "IwwwSwww", "--------"),
+            (9, "▎   ", "Iwww", "----"),
+            (10, "▎   ", "Iwww", "----"),
+        ],
+        &[(2, 4, 10)],
+    ),
+    (
+        "first_line",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (0, 0),
+        &[
+            (1, "▎   ", "Swww", "----"),
+            (2, "▎   ", "Swww", "----"),
+            (3, "▎   ▎   ", "SwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (5, "▎   ▎   ▎", "SwwwIwwwI", "---------"),
+            (6, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (7, "▎   ▎   ", "SwwwIwww", "--------"),
+            (8, "▎   ▎   ", "SwwwIwww", "--------"),
+            (9, "▎   ", "Swww", "----"),
+            (10, "▎   ", "Swww", "----"),
+        ],
+        &[(0, 0, 1)],
+    ),
+    (
+        "last_line",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (11, 0),
+        &[
+            (1, "▎   ", "Swww", "----"),
+            (2, "▎   ", "Swww", "----"),
+            (3, "▎   ▎   ", "SwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (5, "▎   ▎   ▎", "SwwwIwwwI", "---------"),
+            (6, "▎   ▎   ▎   ", "SwwwIwwwIwww", "------------"),
+            (7, "▎   ▎   ", "SwwwIwww", "--------"),
+            (8, "▎   ▎   ", "SwwwIwww", "--------"),
+            (9, "▎   ", "Swww", "----"),
+            (10, "▎   ", "Swww", "----"),
+        ],
+        &[(0, 0, 1)],
+    ),
+    (
+        "value_in_array",
+        "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            1,\n\n            2\n        ],\n        \"d\": 3\n    },\n    \"e\": 4\n}",
+        4,
+        (6, 12),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ", "Iwww", "----"),
+            (3, "▎   ▎   ", "IwwwIwww", "--------"),
+            (4, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (5, "▎   ▎   ▎", "IwwwIwwwS", "---------"),
+            (6, "▎   ▎   ▎   ", "IwwwIwwwSwww", "------------"),
+            (7, "▎   ▎   ", "IwwwIwww", "--------"),
+            (8, "▎   ▎   ", "IwwwIwww", "--------"),
+            (9, "▎   ", "Iwww", "----"),
+            (10, "▎   ", "Iwww", "----"),
+        ],
+        &[(3, 8, 14)],
+    ),
+    (
+        "sw2_outer",
+        "[\n  {\n    \"x\": 1\n  },\n\n  {\n    \"y\": [1, 2]\n  }\n]",
+        2,
+        (2, 4),
+        &[
+            (1, "▎ ", "Iw", "--"),
+            (2, "▎ ▎ ", "IwSw", "----"),
+            (3, "▎ ", "Iw", "--"),
+            (4, "▎", "I", "-"),
+            (5, "▎ ", "Iw", "--"),
+            (6, "▎ ▎ ", "IwIw", "----"),
+            (7, "▎ ", "Iw", "--"),
+        ],
+        &[(1, 2, 3)],
+    ),
+    (
+        "sw2_blank",
+        "[\n  {\n    \"x\": 1\n  },\n\n  {\n    \"y\": [1, 2]\n  }\n]",
+        2,
+        (4, 0),
+        &[
+            (1, "▎ ", "Sw", "--"),
+            (2, "▎ ▎ ", "SwIw", "----"),
+            (3, "▎ ", "Sw", "--"),
+            (4, "▎", "S", "-"),
+            (5, "▎ ", "Sw", "--"),
+            (6, "▎ ▎ ", "SwIw", "----"),
+            (7, "▎ ", "Sw", "--"),
+        ],
+        &[(0, 0, 1)],
+    ),
+    (
+        "sw2_second",
+        "[\n  {\n    \"x\": 1\n  },\n\n  {\n    \"y\": [1, 2]\n  }\n]",
+        2,
+        (6, 9),
+        &[
+            (1, "▎ ", "Iw", "--"),
+            (2, "▎ ▎ ", "IwIw", "----"),
+            (3, "▎ ", "Iw", "--"),
+            (4, "▎", "I", "-"),
+            (5, "▎ ", "Iw", "--"),
+            (6, "▎ ▎ ", "IwSw", "----"),
+            (7, "▎ ", "Iw", "--"),
+        ],
+        &[(5, 2, 3)],
+    ),
+    (
+        "inline_array",
+        "[\n  {\n    \"x\": 1\n  },\n\n  {\n    \"y\": [1, 2]\n  }\n]",
+        2,
+        (6, 11),
+        &[
+            (1, "▎ ", "Iw", "--"),
+            (2, "▎ ▎ ", "IwIw", "----"),
+            (3, "▎ ", "Iw", "--"),
+            (4, "▎", "I", "-"),
+            (5, "▎ ", "Iw", "--"),
+            (6, "▎ ▎ ", "IwSw", "----"),
+            (7, "▎ ", "Iw", "--"),
+        ],
+        &[(5, 2, 3)],
+    ),
+    (
+        "inline_object",
+        "{\n    \"a\": {\"b\": 1,\n          \"c\": 2},\n    \"d\": 3\n}",
+        4,
+        (1, 12),
+        &[
+            (1, "▎   ", "Swww", "----"),
+            (2, "▎   ▎     ", "SwwwIwwwww", "----------"),
+            (3, "▎   ", "Swww", "----"),
+        ],
+        &[(0, 0, 1)],
+    ),
+    (
+        "inline_object_cont",
+        "{\n    \"a\": {\"b\": 1,\n          \"c\": 2},\n    \"d\": 3\n}",
+        4,
+        (2, 12),
+        &[
+            (1, "▎   ", "Iwww", "----"),
+            (2, "▎   ▎     ", "IwwwSwwwww", "----uuuuuu"),
+            (3, "▎   ", "Iwww", "----"),
+        ],
+        &[(1, 4, 17), (2, 4, 17)],
+    ),
+];
+
+#[test]
+fn indent_scope_matches_neovim() {
+    use crate::editor::EditorState;
+    use crate::indent_guides::GuideColor;
+
+    let (_tmp, packages) = packages_with_json();
+    let registry = Arc::new(GrammarRegistry::new(Some(packages)));
+    let mut failures = Vec::new();
+    for &(name, text, sw, (row, col), want_vt, want_ul) in IBL_SCOPE_CASES {
+        let mut ed = EditorState::new();
+        ed.set_grammar_registry(Arc::clone(&registry));
+        let id = ed.open_text(text, Some(PathBuf::from("/nonexistent/x.json")));
+        if let Some(buf) = ed.buffer_mut(id) {
+            buf.options_mut().shiftwidth = sw;
+        }
+        let mut opts = ed.active_window().options.clone();
+        opts.indent_guides = true;
+        opts.indent_scope = true;
+        ed.set_window_options(opts);
+        ed.sync_visible_viewports(80, 30, |_, _| 0);
+        while ed.sync_syntax(BUDGET) {}
+        let rope = ed.active_buffer().rope().clone();
+        let char_idx = rope.line_to_char(row) + col;
+        ed.set_cursor(CharIdx(char_idx));
+        let snap = ed.render_snapshot("NORMAL", None, None);
+        let guides = &snap.windows[0].indent_guides;
+        let mut got_vt = Vec::new();
+        let mut got_ul = Vec::new();
+        for (r, g) in guides {
+            if !g.cells.is_empty() {
+                let s: String = g.cells.iter().map(|c| c.ch).collect();
+                let h: String = g
+                    .cells
+                    .iter()
+                    .map(|c| match c.color {
+                        GuideColor::Indent => 'I',
+                        GuideColor::Scope => 'S',
+                        GuideColor::Whitespace => 'w',
+                    })
+                    .collect();
+                let u: String = g
+                    .cells
+                    .iter()
+                    .map(|c| if c.underline { 'u' } else { '-' })
+                    .collect();
+                got_vt.push((r.0, s, h, u));
+            }
+            for &(a, b) in &g.underlines {
+                got_ul.push((r.0, a, b));
+            }
+        }
+        let want_vt: Vec<_> = want_vt
+            .iter()
+            .map(|&(r, s, h, u)| (r, s.to_owned(), h.to_owned(), u.to_owned()))
+            .collect();
+        if got_vt != want_vt || got_ul != want_ul {
+            failures.push(format!(
+                "[{name}]\n  got  {got_vt:?} {got_ul:?}\n  want {want_vt:?} {want_ul:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

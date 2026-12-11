@@ -723,3 +723,54 @@ fn indent_guides_draw_on_levels_and_blank_lines() {
     );
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.indent_guide_fg);
 }
+
+#[test]
+fn indent_scope_draws_its_guide_and_underlines_in_the_scope_color() {
+    use ruvi_core::indent_guides::{GuideCell, GuideColor, GuideRow};
+    let mut editor = EditorState::new();
+    editor.open_text("ab {\n    x\n}\n", None);
+    let mut opts = editor.active_window().options.clone();
+    opts.number = false;
+    opts.signcolumn = false;
+    opts.foldcolumn = false;
+    editor.set_window_options(opts);
+    editor.sync_visible_viewports(30, 6, gutter_width);
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    let guides = &mut snap.windows[0].indent_guides;
+    guides.insert(
+        BufferRow(0),
+        GuideRow {
+            cells: Vec::new(),
+            underlines: vec![(0, 4)],
+        },
+    );
+    let scope_cell = GuideCell {
+        ch: '\u{258e}',
+        color: GuideColor::Scope,
+        underline: false,
+    };
+    guides.insert(
+        BufferRow(1),
+        GuideRow {
+            cells: vec![scope_cell],
+            underlines: Vec::new(),
+        },
+    );
+    let mut grid = CellGrid::new(30, 6);
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    for col in 0..4 {
+        let cell = grid.get(0, col).unwrap();
+        assert!(cell.modifiers.contains(CellModifiers::UNDERLINE));
+        assert_eq!(cell.underline_color, Some(theme.indent_scope_fg));
+    }
+    assert!(
+        !grid
+            .get(0, 4)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::UNDERLINE)
+    );
+    assert_eq!(grid.row_text(1).trim_end(), "\u{258e}   x");
+    assert_eq!(grid.get(1, 0).unwrap().fg, theme.indent_scope_fg);
+}

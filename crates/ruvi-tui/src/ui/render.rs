@@ -13,7 +13,7 @@ use ruvi_core::editor::{
     tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
-use ruvi_core::indent_guides::GuideCell;
+use ruvi_core::indent_guides::{GuideColor, GuideRow};
 use ruvi_core::layout::Rect;
 use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
 use unicode_segmentation::UnicodeSegmentation;
@@ -393,6 +393,8 @@ pub struct UiTheme {
     pub yank_bg: Color,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
+    /// Guide and underline color of the scope around the cursor (`IblScope`).
+    pub indent_scope_fg: Color,
     /// Fold marker (`▾` / `▸`) color in the fold column (`FoldColumn`).
     pub foldcolumn_fg: Color,
     /// Closed fold line foreground color (`Folded`).
@@ -474,6 +476,7 @@ impl UiTheme {
             yank_fg: Color::Rgb(24, 24, 37),               // Mantle #181825 (IncSearch)
             yank_bg: Color::Rgb(126, 201, 216),            // Sky 90% over Base (IncSearch)
             indent_guide_fg: Color::Rgb(49, 50, 68),       // Surface0 #313244 (IblIndent)
+            indent_scope_fg: Color::Rgb(147, 153, 178),    // Overlay2 #9399B2 (IblScope)
             foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             folded_bg: Color::Reset,                       // Transparent terminal bg
@@ -1004,7 +1007,7 @@ struct PaneView<'a> {
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
-    indent_guides: Option<&'a BTreeMap<BufferRow, Vec<GuideCell>>>,
+    indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -1762,7 +1765,35 @@ fn render_pane(
         // Indent guides (indent-blankline.nvim): an overlay from display
         // column 0 that keeps each cell's background. Wrapped rows repeat it
         // over their breakindent, like `virt_text_repeat_linebreak`.
-        if let Some(guide_cells) = pane.indent_guides.and_then(|m| m.get(&entry.buffer_row)) {
+        if let Some(guide) = pane.indent_guides.and_then(|m| m.get(&entry.buffer_row)) {
+            // Scope start / end lines: their text is underlined in the scope color.
+            if entry.fold_end.is_none()
+                && !guide.underlines.is_empty()
+                && entry.buffer_row.0 < pane.rope.len_lines()
+            {
+                let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));
+                let line = line_cow.as_ref();
+                let seg_start = entry.byte_range.start.min(line.len());
+                let seg_end = entry.byte_range.end.min(line.len());
+                let seg_dcol = display_width_prefix(line, seg_start, tabstop);
+                for &(from, to) in &guide.underlines {
+                    let (from, to) = (from.max(seg_start), to.min(seg_end));
+                    if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
+                        continue;
+                    }
+                    let d0 = display_width_prefix(line, from, tabstop) - seg_dcol;
+                    let d1 = display_width_prefix(line, to, tabstop) - seg_dcol;
+                    for d in d0..d1 {
+                        let vcol = entry.breakindent_cols + d;
+                        if vcol < left_col || vcol - left_col >= text_cols_usize {
+                            continue;
+                        }
+                        let sc = text_start_col + u16::try_from(vcol - left_col).unwrap_or(0);
+                        underline_cell(grid, abs_row, sc, theme.indent_scope_fg);
+                    }
+                }
+            }
+            let guide_cells = &guide.cells;
             let limit = if entry.is_continuation {
                 entry.breakindent_cols.min(guide_cells.len())
             } else {
@@ -1778,13 +1809,18 @@ fn render_pane(
                 let Some(existing) = grid.get(abs_row, sc) else {
                     continue;
                 };
-                let (bg, mods) = (existing.bg, existing.modifiers);
-                let fg = if cell.indent {
-                    theme.indent_guide_fg
-                } else {
-                    theme.whitespace_fg
+                let (bg, mut mods, mut ul) =
+                    (existing.bg, existing.modifiers, existing.underline_color);
+                let fg = match cell.color {
+                    GuideColor::Indent => theme.indent_guide_fg,
+                    GuideColor::Scope => theme.indent_scope_fg,
+                    GuideColor::Whitespace => theme.whitespace_fg,
                 };
-                grid.set_cell_with_char(abs_row, sc, cell.ch, fg, bg, None, mods);
+                if cell.underline {
+                    mods |= CellModifiers::UNDERLINE;
+                    ul = Some(theme.indent_scope_fg);
+                }
+                grid.set_cell_with_char(abs_row, sc, cell.ch, fg, bg, ul, mods);
             }
         }
 
@@ -2620,6 +2656,20 @@ fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
 fn trim_line_ending(s: &str) -> &str {
     let s = s.strip_suffix('\n').unwrap_or(s);
     s.strip_suffix('\r').unwrap_or(s)
+}
+
+/// Adds an underline in `color` to the cell at (`row`, `col`), keeping the rest.
+fn underline_cell(grid: &mut CellGrid, row: u16, col: u16, color: Color) {
+    let Some(cell) = grid.get(row, col).cloned() else {
+        return;
+    };
+    let mods = cell.modifiers | CellModifiers::UNDERLINE;
+    if cell.is_continuation {
+        grid.set_continuation(row, col, cell.fg, cell.bg, Some(color), mods);
+    } else {
+        let text = grid.resolve_grapheme(&cell.grapheme).to_owned();
+        grid.set_cell(row, col, &text, cell.fg, cell.bg, Some(color), mods);
+    }
 }
 
 fn display_width_prefix(line: &str, byte_end: usize, tabstop: usize) -> usize {

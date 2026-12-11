@@ -3,10 +3,17 @@
 //! `listchars=tab:» ,trail:·,nbsp:␣`. Each row lists the drawn characters
 //! and, per character, `I` (guide color) or `w` (whitespace color).
 
-use ruvi_core::indent_guides::{GuideChars, IndentOptions, cells, compute};
+use ruvi_core::indent_guides::{GuideChars, GuideColor, IndentOptions, compute};
 
 type Row = (usize, &'static str, &'static str);
-type Case = (&'static str, usize, usize, bool, &'static str, &'static [Row]);
+type Case = (
+    &'static str,
+    usize,
+    usize,
+    bool,
+    &'static str,
+    &'static [Row],
+);
 
 /// (name, shiftwidth, tabstop, list, text, rows with an overlay)
 const CASES: &[Case] = &[
@@ -284,19 +291,24 @@ fn indent_guides_match_neovim() {
             tab: list.then_some(('»', ' ', None)),
             trail: list.then_some('·'),
         };
-        let got: Vec<(usize, String, String)> = compute(&lines, opts)
+        let got: Vec<(usize, String, String)> = compute(&lines, 0, opts, chars, None)
             .iter()
             .enumerate()
-            .filter_map(|(row, line)| {
-                let drawn = cells(line, chars);
-                (!drawn.is_empty()).then(|| {
-                    let s = drawn.iter().map(|c| c.ch).collect();
-                    let h = drawn
-                        .iter()
-                        .map(|c| if c.indent { 'I' } else { 'w' })
-                        .collect();
-                    (row, s, h)
-                })
+            .filter(|(_, drawn)| !drawn.cells.is_empty())
+            .map(|(row, drawn)| {
+                let s = drawn.cells.iter().map(|c| c.ch).collect();
+                let h = drawn
+                    .cells
+                    .iter()
+                    .map(|c| {
+                        if c.color == GuideColor::Indent {
+                            'I'
+                        } else {
+                            'w'
+                        }
+                    })
+                    .collect();
+                (row, s, h)
             })
             .collect();
         let want: Vec<(usize, String, String)> = want
