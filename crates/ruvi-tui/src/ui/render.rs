@@ -1715,7 +1715,15 @@ fn render_pane(
                 theme,
             );
         } else {
-            render_pane_statusline(pane, &snapshot.mode, grid, status_row, col_start, col_end, theme);
+            render_pane_statusline(
+                pane,
+                &snapshot.mode,
+                grid,
+                status_row,
+                col_start,
+                col_end,
+                theme,
+            );
         }
     }
 
