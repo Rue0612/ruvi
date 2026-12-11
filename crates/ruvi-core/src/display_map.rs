@@ -17,8 +17,8 @@ pub struct FoldRegion {
     pub start_row: BufferRow,
     /// Last folded buffer line (inclusive).
     pub end_row: BufferRow,
-    /// Summary label rendered when the fold is closed.
-    pub summary: CompactString,
+    /// Text shown on the line when the fold is closed.
+    pub text: crate::foldtext::FoldText,
 }
 
 /// Inline virtual annotation span (Stage 2 hook for M4 LSP inlay hints).
@@ -606,7 +606,7 @@ mod tests {
         FoldRegion {
             start_row: BufferRow(start),
             end_row: BufferRow(end),
-            summary: CompactString::default(),
+            text: crate::foldtext::FoldText::default(),
         }
     }
 

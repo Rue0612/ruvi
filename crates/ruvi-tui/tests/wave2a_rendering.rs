@@ -571,7 +571,9 @@ fn syntax_highlights_color_text_and_yield_to_visual_selection() {
 }
 
 #[test]
-fn closed_fold_renders_as_one_summary_line() {
+fn closed_fold_renders_as_rues_foldtext_with_marker() {
+    use ruvi_core::highlight::HighlightGroup;
+
     let mut editor = EditorState::new();
     editor.set_window_options(WindowOptions {
         signcolumn: false,
@@ -579,22 +581,40 @@ fn closed_fold_renders_as_one_summary_line() {
         cursorline: false,
         relativenumber: false,
         number: true,
+        foldcolumn: true,
         ..WindowOptions::default()
     });
-    editor.open_text("a\n  b {\n    c\n  }\nd\n", None);
+    editor.open_text("a\n  fn b() {\n    c\n  }\nd\n", None);
     editor.close_fold_range(1, 3);
     let theme = UiTheme::default();
-    let snap = editor.render_snapshot("NORMAL", None, None);
+    let keyword = theme.syntax.get(HighlightGroup::Keyword).unwrap();
+    let comment = theme.syntax.get(HighlightGroup::Comment).unwrap();
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    // `fn` keyword on the fold's first line.
+    snap.windows[0]
+        .syntax_highlights
+        .insert(BufferRow(1), vec![(2, 4, HighlightGroup::Keyword)]);
+    assert_eq!(
+        snap.windows[0].fold_markers.get(&BufferRow(1)),
+        Some(&true),
+        "closed fold marker"
+    );
     let mut grid = CellGrid::new(30, 6);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    assert_eq!(grid.row_text(0).trim_end(), "  1 a");
+    // Fold column, then line numbers.
+    assert_eq!(grid.row_text(0).trim_end(), "   1 a");
+    assert_eq!(grid.row_text(1).trim_end(), "\u{25b8}  2   fn b() {...}");
+    assert_eq!(grid.row_text(2).trim_end(), "   5 d");
+    let cell = |col| grid.get(1, col).unwrap().clone();
+    assert_eq!(cell(0).fg, theme.foldcolumn_fg);
+    assert_eq!(cell(7).fg, keyword.fg.unwrap(), "syntax color kept");
+    assert_eq!(cell(10).fg, theme.folded_fg, "plain text in Folded");
+    assert_eq!(cell(14).fg, comment.fg.unwrap(), "summary in Comment");
+    assert_eq!(cell(14).modifiers, comment.modifiers);
     assert_eq!(
-        grid.row_text(1),
-        "  2 +--  3 lines: b {\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}"
+        grid.resolve_grapheme(&cell(29).grapheme),
+        " ",
+        "blank filler"
     );
-    assert_eq!(grid.row_text(2).trim_end(), "  5 d");
-    let cell = grid.get(1, 4).unwrap();
-    assert_eq!((cell.fg, cell.bg), (theme.folded_fg, theme.folded_bg));
-    assert_eq!(grid.get(1, 29).unwrap().bg, theme.folded_bg);
 }

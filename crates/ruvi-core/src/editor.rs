@@ -128,6 +128,9 @@ pub struct WindowOptions {
     pub cursorline: bool,
     /// Always reserve the sign column (`true`, matching `signcolumn = "yes"`).
     pub signcolumn: bool,
+    /// Show a one-column fold marker gutter (`▾` open / `▸` closed on lines
+    /// where a fold starts), clickable to toggle the fold.
+    pub foldcolumn: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
 }
@@ -144,6 +147,7 @@ impl Default for WindowOptions {
             listchars: ListChars::default(),
             cursorline: true,
             signcolumn: true,
+            foldcolumn: false,
             scrolloff: 10,
         }
     }
@@ -305,6 +309,8 @@ pub struct WindowRenderSnapshot {
     pub current_search_match: Option<(BufferRow, usize, usize)>,
     /// Tree-sitter highlight spans for the visible rows.
     pub syntax_highlights: BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    /// Visible rows where a fold starts: `true` when that fold is closed.
+    pub fold_markers: BTreeMap<BufferRow, bool>,
 }
 
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
@@ -582,9 +588,7 @@ impl EditorState {
     #[cfg(feature = "treesitter")]
     #[must_use]
     pub fn fold_ranges(&self, id: BufferId) -> Vec<crate::treesitter::FoldRange> {
-        self.buffers
-            .get(&id)
-            .map_or_else(Vec::new, |b| self.syntax_map.fold_ranges(id, b.rope()))
+        self.syntax_map.fold_ranges(id).to_vec()
     }
 
     /// Grammar name highlighting buffer `id`, if any.
@@ -792,19 +796,72 @@ impl EditorState {
     ) -> BTreeMap<BufferRow, crate::highlight::RowHighlights> {
         #[cfg(feature = "treesitter")]
         {
-            let first = win
-                .display_map
-                .visual_row(win.top_visual_row)
-                .map_or(0, |e| e.buffer_row.0);
-            let last = first + usize::from(height) + 1;
-            self.syntax_map
-                .row_highlights(win.buffer_id, buf.rope(), first..last)
+            self.syntax_map.row_highlights(
+                win.buffer_id,
+                buf.rope(),
+                visible_buffer_rows(win, height),
+            )
         }
         #[cfg(not(feature = "treesitter"))]
         {
             let _ = (win, buf, height);
             BTreeMap::new()
         }
+    }
+
+    /// Fold markers for the rows a window shows: rows where a fold starts,
+    /// `true` when that fold is closed. Empty unless `foldcolumn` is on.
+    fn window_fold_markers(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, bool> {
+        if !win.options.foldcolumn {
+            return BTreeMap::new();
+        }
+        let rows = visible_buffer_rows(win, height);
+        let closed = live_closed_folds(win, buf);
+        let mut markers: BTreeMap<BufferRow, bool> = closed
+            .iter()
+            .filter(|(s, _)| rows.contains(s))
+            .map(|&(s, _)| (BufferRow(s), true))
+            .collect();
+        #[cfg(feature = "treesitter")]
+        for f in self.syntax_map.fold_ranges(win.buffer_id) {
+            if rows.contains(&f.start_row) {
+                markers.entry(BufferRow(f.start_row)).or_insert(false);
+            }
+        }
+        // A closed fold hides the markers of the folds inside it.
+        markers
+            .retain(|row, _| outermost_closed_fold(closed, row.0).is_none_or(|(s, _)| s == row.0));
+        markers
+    }
+
+    /// Clicking the fold marker on `row` of the active window: opens the
+    /// closed fold starting there, or closes the fold starting there.
+    /// Returns `false` when no fold starts on `row`.
+    pub fn toggle_fold_starting_at(&mut self, row: usize) -> bool {
+        if let Some(fold) = self.closed_fold_at(row).filter(|&(s, _)| s == row) {
+            return self.edit_closed_folds(|closed| {
+                closed.retain(|&f| f != fold);
+                true
+            });
+        }
+        let start_here = self
+            .active_fold_ranges()
+            .into_iter()
+            .filter(|&(s, _)| s == row)
+            .max_by_key(|&(s, e)| e - s);
+        let Some(fold) = start_here else {
+            return false;
+        };
+        self.edit_closed_folds(|closed| {
+            closed.push(fold);
+            closed.sort_unstable();
+            true
+        })
     }
 
     /// Returns the active [`WindowId`].
@@ -2276,6 +2333,7 @@ impl EditorState {
                 };
 
                 let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
+                let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2299,6 +2357,7 @@ impl EditorState {
                     search_highlights,
                     current_search_match,
                     syntax_highlights,
+                    fold_markers,
                 })
             })
             .collect();
@@ -2707,6 +2766,21 @@ fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) 
     (BufferRow(row), cursor_byte.saturating_sub(line_start_byte))
 }
 
+/// Buffer rows `win` shows on a screen of `height` rows (closed folds count
+/// as all their rows).
+fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize> {
+    let dm = &win.display_map;
+    let first = dm
+        .visual_row(win.top_visual_row)
+        .map_or(0, |e| e.buffer_row.0);
+    let last_vrow = VisualRow(win.top_visual_row.0 + usize::from(height));
+    let last = (win.top_visual_row.0..=last_vrow.0)
+        .rev()
+        .find_map(|v| dm.visual_row(VisualRow(v)))
+        .map_or(first, |e| e.fold_end.unwrap_or(e.buffer_row).0);
+    first..last + 2
+}
+
 /// `win`'s closed folds, or none while they lag behind an edit of `buf`.
 fn live_closed_folds<'a>(win: &'a WindowState, buf: &Buffer) -> &'a [(usize, usize)] {
     if win.folds_buffer_version == buf.version() {
@@ -2777,15 +2851,15 @@ fn shift_closed_folds(
     closed.dedup();
 }
 
-/// Vim's default `foldtext`: `+--  N lines: <first line, trimmed>`.
-fn default_fold_text(buf: &Buffer, start: usize, end: usize) -> compact_str::CompactString {
-    let first = buf
-        .rope()
-        .get_line(start)
-        .map(|l| l.to_string())
-        .unwrap_or_default();
-    let text = first.trim().replace('\t', " ");
-    compact_str::format_compact!("+--{:>3} lines: {text}", end - start + 1)
+/// The closed fold line for rows `start..=end` (see [`crate::foldtext`]).
+fn fold_text(buf: &Buffer, start: usize, end: usize) -> crate::foldtext::FoldText {
+    let line = |row: usize| {
+        buf.rope()
+            .get_line(row)
+            .map(|l| l.to_string())
+            .unwrap_or_default()
+    };
+    crate::foldtext::FoldText::new(&line(start), &line(end))
 }
 
 fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
@@ -2815,7 +2889,7 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
             .map(|&(start, end)| crate::display_map::FoldRegion {
                 start_row: BufferRow(start),
                 end_row: BufferRow(end),
-                summary: default_fold_text(buf, start, end),
+                text: fold_text(buf, start, end),
             })
             .collect(),
     );

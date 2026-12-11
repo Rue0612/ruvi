@@ -15,7 +15,7 @@ use crate::buffer::{Buffer, SyntaxEdits};
 use crate::coords::BufferRow;
 use crate::editor::BufferId;
 use crate::highlight::{HighlightGroup, RowHighlights};
-use crate::treesitter::{GrammarRegistry, Syntax, SyntaxError};
+use crate::treesitter::{FoldRange, GrammarRegistry, Syntax, SyntaxError};
 
 struct Entry {
     /// Path the grammar was detected from (re-detected when it changes).
@@ -24,6 +24,10 @@ struct Entry {
     syntax: Option<Syntax>,
     /// Capture index → highlight group for this grammar's query.
     groups: Vec<Option<HighlightGroup>>,
+    /// Fold ranges of the current tree.
+    folds: Vec<FoldRange>,
+    /// `folds` lags behind the tree.
+    folds_dirty: bool,
 }
 
 /// Syntax state for every buffer, driven by a [`GrammarRegistry`].
@@ -92,10 +96,16 @@ impl SyntaxMap {
             record(&mut self.drained, id, edits);
             let needs_parse = syntax.tree().is_none() || syntax.is_paused() || stale_tree(syntax);
             if needs_parse {
+                entry.folds_dirty = true;
                 let left = budget.saturating_sub(start.elapsed());
                 if matches!(syntax.parse(buf.rope(), left), Err(SyntaxError::Timeout)) {
                     pending = true;
                 }
+            }
+            // Fold ranges are re-read once per finished parse, not per frame.
+            if entry.folds_dirty && !syntax.is_paused() {
+                entry.folds = syntax.fold_ranges(buf.rope());
+                entry.folds_dirty = false;
             }
         }
         pending
@@ -157,11 +167,8 @@ impl SyntaxMap {
 
     /// Foldable row ranges of buffer `id` (empty without a grammar or `folds.scm`).
     #[must_use]
-    pub fn fold_ranges(&self, id: BufferId, rope: &Rope) -> Vec<crate::treesitter::FoldRange> {
-        self.entries
-            .get(&id)
-            .and_then(|e| e.syntax.as_ref())
-            .map_or_else(Vec::new, |s| s.fold_ranges(rope))
+    pub fn fold_ranges(&self, id: BufferId) -> &[FoldRange] {
+        self.entries.get(&id).map_or(&[], |e| &e.folds)
     }
 
     /// Grammar name attached to buffer `id`, if any.
@@ -211,6 +218,8 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>) -> Entry {
         path,
         syntax,
         groups,
+        folds: Vec::new(),
+        folds_dirty: true,
     }
 }
 
@@ -352,7 +361,11 @@ mod tests {
             dm.closed_fold_at(BufferRow(6)),
             Some((BufferRow(4), BufferRow(6)))
         );
-        assert_eq!(dm.folds()[0].summary.as_str(), "+--  3 lines: \"a\": [");
+        let text = &dm.folds()[0].text;
+        assert_eq!(
+            (text.head.as_str(), text.summary.as_str()),
+            ("  \"a\": ", "[...]")
+        );
 
         // A second `zc` closes the enclosing fold; `zo` opens one level.
         assert!(editor.fold_close(1));
@@ -374,6 +387,37 @@ mod tests {
         editor.set_cursor(crate::coords::CharIdx(last));
         assert!(!editor.fold_close(1));
         assert!(!editor.fold_toggle(1));
+    }
+
+    #[test]
+    fn fold_markers_and_clicks_toggle_folds() {
+        let (_tmp, registry) = registry();
+        let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+        let (mut editor, _id) = editor_with(text, "/x/a.json");
+        let mut opts = editor.active_window().options.clone();
+        opts.foldcolumn = true;
+        editor.set_window_options(opts);
+        editor.set_grammar_registry(registry);
+        editor.sync_syntax(BUDGET);
+        let markers = |editor: &EditorState| -> Vec<(usize, bool)> {
+            let snap = editor.render_snapshot("NORMAL", None, None);
+            snap.windows[0]
+                .fold_markers
+                .iter()
+                .map(|(r, &c)| (r.0, c))
+                .collect()
+        };
+        assert_eq!(markers(&editor), [(0, false), (3, false), (4, false)]);
+
+        // Clicking an open fold's marker closes it; inner markers hide.
+        assert!(editor.toggle_fold_starting_at(3));
+        assert_eq!(editor.closed_folds(), [(3, 7)]);
+        assert_eq!(markers(&editor), [(0, false), (3, true)]);
+        // Clicking it again opens it.
+        assert!(editor.toggle_fold_starting_at(3));
+        assert!(editor.closed_folds().is_empty());
+        // No fold starts on row 1.
+        assert!(!editor.toggle_fold_starting_at(1));
     }
 
     #[test]
