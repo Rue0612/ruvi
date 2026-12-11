@@ -58,6 +58,12 @@ followed by a summary of what is hidden in the comment color:
 `local function add(a, b)...`. Theme keys: `folded_fg`, `folded_bg`
 (rest of the line), `foldcolumn_fg` (markers).
 
+## File Tree
+
+The built-in file tree opens with `\` and with `ruvi <dir>`. Set
+`file_tree = false` to turn it off: the `\` key is left unmapped and
+`ruvi <dir>` opens no tree.
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a
