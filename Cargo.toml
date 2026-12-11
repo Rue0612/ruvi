@@ -35,7 +35,6 @@ ruvi-protocols = { version = "0.1.0", path = "crates/ruvi-protocols" }
 # Text / Diff / Unicode
 ropey = "1.6"
 regex = "1.12"
-imara-diff = "0.2"
 gix-imara-diff = { version = "0.3", default-features = false }
 compact_str = "0.10"
 unicode-segmentation = "1.13"
