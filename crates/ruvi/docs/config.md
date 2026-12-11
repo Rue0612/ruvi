@@ -28,6 +28,7 @@ signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 yank_highlight = 150 # flash yanked text for 150 ms (0 = off)
 autopairs = true     # close brackets and quotes as you type
+external_terminal = ["alacritty", "--working-directory={dir}"] # <leader>tt
 guess_indent = true  # detect tabs/spaces and indent width on open (:help files)
 updatetime = 250
 timeoutlen = 300
@@ -109,6 +110,27 @@ enabled = true
 scope = true
 ```
 
+## Todo Comments
+
+Like todo-comments.nvim in Rue's Neovim (`signs = false`, other options at
+their defaults). A keyword followed by a colon inside a comment (needs the
+language's tree-sitter grammar) gets a bold badge in the keyword's color, one
+cell wider on each side, and the rest of the line takes that color. The next
+comment lines continue the color from the keyword's column (multiline todos).
+Keywords are case-sensitive and must start a word; lines longer than 400
+bytes are ignored. Groups: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`,
+`HACK`, `WARN` (`WARNING`, `XXX`), `PERF` (`OPTIM`, `PERFORMANCE`,
+`OPTIMIZE`), `NOTE` (`INFO`), `TEST` (`TESTING`, `PASSED`, `FAILED`).
+Theme keys (Catppuccin Mocha defaults): `todo_fix_fg` (Red), `todo_todo_fg`
+(Sky), `todo_hack_fg` and `todo_warn_fg` (Yellow), `todo_perf_fg` and
+`todo_test_fg` (Flamingo), `todo_note_fg` (Teal), and `todo_keyword_fg`
+(black text on the badge).
+
+```toml
+[todo_comments]
+enabled = true
+```
+
 ## Auto Pairs
 
 `autopairs = true` (the default) closes brackets and quotes in Insert mode
@@ -144,6 +166,20 @@ n_lines = 20
 The built-in file tree opens with `\` and with `ruvi <dir>`. Set
 `file_tree = false` to turn it off: the `\` key is left unmapped and
 `ruvi <dir>` opens no tree.
+
+## External terminal
+
+`<leader>tt` opens a separate terminal window in the directory of the
+current file (the working directory for an unnamed buffer). The window is
+detached, so it stays open when Ruvi quits. The command is
+`external_terminal` in `config.toml`; `{dir}` stands for the directory:
+
+```toml
+external_terminal = ["alacritty", "--working-directory={dir}"] # default
+```
+
+An empty list (`external_terminal = []`) leaves `<leader>tt` unmapped. When
+the program cannot start, the command line shows a `WARN` message.
 
 ## Statusline
 

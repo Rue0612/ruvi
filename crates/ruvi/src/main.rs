@@ -434,6 +434,12 @@ fn init_post_frame1_services(
             config.have_nerd_font,
         ));
     }
+    if !config.external_terminal.is_empty() {
+        plugins::external_term::register_keymaps(modal.registry_mut());
+        plugins.register(plugins::external_term::plugin_spec(
+            config.external_terminal.clone(),
+        ));
+    }
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }

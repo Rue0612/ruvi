@@ -140,6 +140,8 @@ pub struct WindowOptions {
     pub indent_guides: bool,
     /// With `indent_guides`, highlight the tree-sitter scope around the cursor (`false`).
     pub indent_scope: bool,
+    /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
+    pub todo_comments: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
 }
@@ -161,6 +163,7 @@ impl Default for WindowOptions {
             mark_signs: false,
             indent_guides: false,
             indent_scope: false,
+            todo_comments: false,
             scrolloff: 10,
         }
     }
@@ -383,6 +386,8 @@ pub struct WindowRenderSnapshot {
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
+    /// Todo comment highlights per visible row (`todo_comments`).
+    pub todo_comments: BTreeMap<BufferRow, crate::todo_comments::TodoRow>,
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -1052,6 +1057,72 @@ impl EditorState {
             }
         }
         guides
+    }
+
+    /// Todo comment highlights for the rows `win` shows. Like
+    /// todo-comments.nvim, keywords count only inside tree-sitter comments;
+    /// scanning starts 10 rows above the view so multiline todos that begin
+    /// above it still color their visible lines.
+    #[cfg(feature = "treesitter")]
+    fn window_todo_comments(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+        visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
+        use crate::highlight::{HighlightGroup, RowHighlights};
+        const CONTEXT: usize = 10;
+        let mut out = BTreeMap::new();
+        if !win.options.todo_comments || self.syntax_map.language(win.buffer_id).is_none() {
+            return out;
+        }
+        let rope = buf.rope();
+        let rows = visible_buffer_rows(win, height);
+        let end = rows.end.min(rope.len_lines());
+        let start = rows.start.saturating_sub(CONTEXT);
+        if start >= end {
+            return out;
+        }
+        let above = self
+            .syntax_map
+            .row_highlights(win.buffer_id, rope, start..rows.start);
+        let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let spans = |row: usize| -> Option<&RowHighlights> {
+            let key = BufferRow(row);
+            if row < rows.start {
+                above.get(&key)
+            } else {
+                visible.get(&key)
+            }
+        };
+        let todos = crate::todo_comments::compute(&refs, |i, col| {
+            spans(start + i).is_some_and(|s| {
+                s.iter()
+                    .any(|&(a, b, g)| g == HighlightGroup::Comment && a <= col && col < b)
+            })
+        });
+        for (i, todo) in todos.into_iter().enumerate() {
+            if let Some(todo) = todo
+                && start + i >= rows.start
+            {
+                out.insert(BufferRow(start + i), todo);
+            }
+        }
+        out
+    }
+
+    #[cfg(not(feature = "treesitter"))]
+    fn window_todo_comments(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+        visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
+        let _ = (win, buf, height, visible);
+        BTreeMap::new()
     }
 
     /// The tree-sitter scope around `win`'s cursor (indent-blankline).
@@ -2685,6 +2756,8 @@ impl EditorState {
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
+                let todo_comments =
+                    self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2712,6 +2785,7 @@ impl EditorState {
                     fold_markers,
                     mark_signs,
                     indent_guides,
+                    todo_comments,
                     filetype: self.buffer_filetype(w.buffer_id, b),
                     line_ending: b.line_ending(),
                 })
