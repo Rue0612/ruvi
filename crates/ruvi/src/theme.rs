@@ -182,6 +182,10 @@ pub struct ThemeFile {
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// Just-yanked text foreground (`IncSearch`).
+    pub yank_fg: Option<String>,
+    /// Just-yanked text background (`IncSearch`).
+    pub yank_bg: Option<String>,
     /// Syntax colors by highlight group (`[syntax]` table, e.g. `keyword = "#CBA6F7"`;
     /// `"none"` keeps the normal text color).
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
@@ -545,6 +549,8 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.cursearch_bg.as_deref(),
         "cursearch_bg",
     )?;
+    apply_color(&mut theme.yank_fg, file.yank_fg.as_deref(), "yank_fg")?;
+    apply_color(&mut theme.yank_bg, file.yank_bg.as_deref(), "yank_bg")?;
     for (name, value) in file.syntax.iter().flatten() {
         let group = HighlightGroup::from_name(name)
             .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;

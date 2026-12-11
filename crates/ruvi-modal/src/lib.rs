@@ -2566,6 +2566,17 @@ impl ModalEngine {
             OperatorKind::Yank => {
                 let entry = extract_block_entry(editor.active_buffer(), &geom, tabstop);
                 editor.yank_to_register(register, entry);
+                if !self.macro_recorder.is_replaying() {
+                    let buf = editor.active_buffer();
+                    let rows = (geom.min_row..=geom.max_row)
+                        .filter_map(|r| {
+                            let lg = LineGraphemes::for_line(buf, r);
+                            block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop)
+                                .map(|span| (BufferRow(r), vec![span]))
+                        })
+                        .collect();
+                    editor.flash_yank(rows);
+                }
                 let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
                 let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
                 let c = lg.grapheme_to_char_col(g, false);
@@ -2662,6 +2673,10 @@ impl ModalEngine {
                 block_width: None,
             },
         );
+        // `vim.hl.on_yank()`: flash the yanked text, not during macros.
+        if !self.macro_recorder.is_replaying() {
+            editor.flash_yank_chars(range.start, range.end);
+        }
     }
 
     fn delete_resolved_range(

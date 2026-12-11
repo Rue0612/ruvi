@@ -142,6 +142,11 @@ impl MacroRecorder {
         Ok(())
     }
 
+    /// Whether a macro is being replayed (`@q`).
+    pub(crate) const fn is_replaying(&self) -> bool {
+        self.replay_depth > 0
+    }
+
     pub(crate) fn exit_replay(&mut self) {
         self.replay_depth = self.replay_depth.saturating_sub(1);
         if self.replay_depth == 0 {

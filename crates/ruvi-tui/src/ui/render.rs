@@ -386,6 +386,10 @@ pub struct UiTheme {
     pub cursearch_fg: Color,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// Just-yanked text foreground (`IncSearch`, like `vim.hl.on_yank()`).
+    pub yank_fg: Color,
+    /// Just-yanked text background (`IncSearch`).
+    pub yank_bg: Color,
     /// Fold marker (`▾` / `▸`) color in the fold column (`FoldColumn`).
     pub foldcolumn_fg: Color,
     /// Closed fold line foreground color (`Folded`).
@@ -464,6 +468,8 @@ impl UiTheme {
             search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
+            yank_fg: Color::Rgb(24, 24, 37),               // Mantle #181825 (IncSearch)
+            yank_bg: Color::Rgb(126, 201, 216),            // Sky 90% over Base (IncSearch)
             foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             folded_bg: Color::Reset,                       // Transparent terminal bg
@@ -777,6 +783,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             diff_filler_before: win0.map(|w| &w.diff_filler_before),
             diff_filler_eof: win0.map_or(0, |w| w.diff_filler_eof),
             search_highlights: win0.map(|w| &w.search_highlights),
+            yank_highlights: win0.map(|w| &w.yank_highlights),
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
@@ -816,6 +823,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 diff_filler_before: None,
                 diff_filler_eof: 0,
                 search_highlights: None,
+                yank_highlights: None,
                 current_search_match: None,
                 syntax_highlights: None,
                 fold_markers: None,
@@ -843,6 +851,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     diff_filler_before: Some(&win.diff_filler_before),
                     diff_filler_eof: win.diff_filler_eof,
                     search_highlights: Some(&win.search_highlights),
+                    yank_highlights: Some(&win.yank_highlights),
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
@@ -983,6 +992,7 @@ struct PaneView<'a> {
     diff_filler_before: Option<&'a BTreeMap<BufferRow, u16>>,
     diff_filler_eof: u16,
     search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
+    yank_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
@@ -1440,6 +1450,11 @@ fn render_pane(
                     .and_then(|m| m.get(&entry.buffer_row))
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
+                let yank_ranges = pane
+                    .yank_highlights
+                    .and_then(|m| m.get(&entry.buffer_row))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
                 let cur_search_range = pane
                     .current_search_match
                     .and_then(|(r, s, e)| (r == entry.buffer_row).then_some((s, e)));
@@ -1489,6 +1504,7 @@ fn render_pane(
                     let abs_byte = seg_start + rel_byte;
                     let is_inline = is_byte_in_inline_diff(line, abs_byte, g.len(), inline_ranges);
                     let is_search = is_byte_in_inline_diff(line, abs_byte, g.len(), search_ranges);
+                    let is_yank = is_byte_in_inline_diff(line, abs_byte, g.len(), yank_ranges);
                     let is_cur_search = cur_search_range
                         .is_some_and(|rng| is_byte_in_inline_diff(line, abs_byte, g.len(), &[rng]));
 
@@ -1512,6 +1528,7 @@ fn render_pane(
                             };
                             let (cell_fg, cell_bg) = resolve_highlight_colors(
                                 is_vis,
+                                is_yank,
                                 is_cur_search,
                                 is_search,
                                 is_inline,
@@ -1553,6 +1570,7 @@ fn render_pane(
                         });
                         let (cell_fg, cell_bg) = resolve_highlight_colors(
                             is_vis,
+                            is_yank,
                             is_cur_search,
                             is_search,
                             is_inline,
@@ -1584,6 +1602,7 @@ fn render_pane(
                         });
                         let (cell_fg, cell_bg) = resolve_highlight_colors(
                             is_vis,
+                            is_yank,
                             is_cur_search,
                             is_search,
                             is_inline,
@@ -1627,6 +1646,7 @@ fn render_pane(
                     let text_mods = syntax.map_or(CellModifiers::NONE, |st| st.modifiers);
                     let (cell_fg, cell_bg) = resolve_highlight_colors(
                         is_vis,
+                        is_yank,
                         is_cur_search,
                         is_search,
                         is_inline,
@@ -1782,8 +1802,10 @@ fn render_pane(
     None
 }
 
+#[allow(clippy::fn_params_excessive_bools, clippy::too_many_arguments)]
 fn resolve_highlight_colors(
     is_vis: bool,
+    is_yank: bool,
     is_cur_search: bool,
     is_search: bool,
     is_inline_diff: bool,
@@ -1793,6 +1815,8 @@ fn resolve_highlight_colors(
 ) -> (Color, Color) {
     if is_vis {
         (base_fg, theme.visual_bg)
+    } else if is_yank {
+        (theme.yank_fg, theme.yank_bg)
     } else if is_cur_search {
         (theme.cursearch_fg, theme.cursearch_bg)
     } else if is_search {
