@@ -93,6 +93,12 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),
 `statusline_bg` (file name and fill), `statusline_inactive_fg`,
 `statusline_inactive_bg`.
 
+## Tabline
+
+`showtabline = 1` (default) shows a Neovim-style tabline only when two or
+more tabpages are open; `0` hides it, `2` always shows it. See `:help
+splits` for what it shows.
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a

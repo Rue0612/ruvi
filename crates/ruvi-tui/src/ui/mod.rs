@@ -6,6 +6,7 @@ pub mod icons;
 pub mod render;
 pub mod sanitize;
 mod statusline;
+mod tabline;
 
 pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
@@ -17,7 +18,7 @@ pub use grid::{
 };
 pub use icons::file_icon;
 pub use render::{
-    FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
     viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};

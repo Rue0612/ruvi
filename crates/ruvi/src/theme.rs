@@ -15,6 +15,7 @@ use thiserror::Error;
 
 const MAX_INHERIT_DEPTH: usize = 32;
 const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
+const CATPPUCCIN_MOCHA_MANTLE: Color = Color::Rgb(0x18, 0x18, 0x25);
 /// Catppuccin Mocha Surface1 (`#45475A`), the `Folded` background when not transparent.
 const CATPPUCCIN_MOCHA_SURFACE1: Color = Color::Rgb(0x45, 0x47, 0x5A);
 
@@ -121,6 +122,10 @@ pub struct ThemeFile {
     pub which_key_desc_fg: Option<String>,
     /// Key hint popup separator and value color.
     pub which_key_separator_fg: Option<String>,
+    /// Tabline background after the last tab.
+    pub tabline_fill_bg: Option<String>,
+    /// Tabline window-count color.
+    pub tabline_count_fg: Option<String>,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Option<String>,
     /// Statusline mode color in Visual modes.
@@ -192,7 +197,8 @@ pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
     if !transparent_background {
         theme.bg = CATPPUCCIN_MOCHA_BASE;
         theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
-        theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
+        theme.tabline_active_bg = CATPPUCCIN_MOCHA_BASE;
+        theme.tabline_fill_bg = CATPPUCCIN_MOCHA_MANTLE;
         theme.folded_bg = CATPPUCCIN_MOCHA_SURFACE1;
     }
     theme
@@ -398,6 +404,16 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.which_key_separator_fg,
         file.which_key_separator_fg.as_deref(),
         "which_key_separator_fg",
+    )?;
+    apply_color(
+        &mut theme.tabline_fill_bg,
+        file.tabline_fill_bg.as_deref(),
+        "tabline_fill_bg",
+    )?;
+    apply_color(
+        &mut theme.tabline_count_fg,
+        file.tabline_count_fg.as_deref(),
+        "tabline_count_fg",
     )?;
     apply_color(
         &mut theme.statusline_insert_bg,
@@ -685,7 +701,8 @@ fg = "#E0E0E0"
         assert_eq!(m1.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
         assert_eq!(m1.visual_bg, defaults.visual_bg);
         assert_eq!(m1.divider_fg, defaults.divider_fg);
-        assert_eq!(m1.tabline_bg, Color::Reset);
+        assert_eq!(m1.tabline_bg, defaults.tabline_bg);
+        assert_eq!(m1.tabline_fill_bg, Color::Reset);
         assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
 
         // Extended Wave 2A fields override and inherit properly.

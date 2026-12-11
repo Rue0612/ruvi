@@ -218,6 +218,50 @@ pub struct TabSnapshot {
     pub active: bool,
     /// `true` if any window in this tabpage displays a modified buffer.
     pub dirty: bool,
+    /// Number of windows in this tabpage (shown before the label when above 1).
+    pub window_count: usize,
+}
+
+/// Whether the tabline row is shown, like Vim's `showtabline`: `0` never,
+/// `1` only with two or more tabpages, `2` always. Needs at least 3 rows.
+#[must_use]
+pub const fn tabline_visible(showtabline: u8, tab_count: usize, term_rows: u16) -> bool {
+    term_rows >= 3
+        && match showtabline {
+            0 => false,
+            1 => tab_count >= 2,
+            _ => true,
+        }
+}
+
+/// Shortens every directory of `path` to its first character, like Vim's
+/// tabline labels: `crates/ruvi/src/main.rs` becomes `c/r/s/main.rs`.
+#[must_use]
+pub fn shorten_dirs(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').collect();
+    let last = parts.len().saturating_sub(1);
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| {
+            if i == last || part.is_empty() {
+                (*part).to_owned()
+            } else {
+                let mut chars = part.chars();
+                let first = chars.next().unwrap_or_default();
+                if first == '.' {
+                    chars
+                        .next()
+                        .map_or_else(|| ".".to_owned(), |c| format!(".{c}"))
+                } else if first == '~' {
+                    "~".to_owned()
+                } else {
+                    first.to_string()
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Distinguishes global quickfix windows from per-window location list windows.
@@ -366,6 +410,8 @@ pub struct RenderSnapshot {
     pub confirm_prompt: Option<String>,
     /// Statusline style and data set by the host.
     pub statusline: crate::statusline::StatuslineSettings,
+    /// Tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
+    pub showtabline: u8,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -511,6 +557,7 @@ pub struct EditorState {
     syntax_map: crate::syntax_map::SyntaxMap,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
+    showtabline: u8,
 }
 
 impl Default for EditorState {
@@ -586,6 +633,7 @@ impl EditorState {
             syntax_map: crate::syntax_map::SyntaxMap::default(),
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
+            showtabline: 1,
         }
     }
 
@@ -2175,11 +2223,7 @@ impl EditorState {
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
         let cmdline_rows: u16 = if term_rows >= 2 { 1 } else { 0 };
-        let tabline_rows: u16 = if self.tab_order.len() >= 2 && term_rows >= 3 {
-            1
-        } else {
-            0
-        };
+        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
         let content_area = Rect {
             row: tabline_rows,
             col: 0,
@@ -2246,18 +2290,29 @@ impl EditorState {
                         .get(&tp.active_window)
                         .and_then(|w| self.buffers.get(&w.buffer_id))
                         .and_then(|b| b.path())
-                        .and_then(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "[No Name]".to_owned())
+                        .map_or_else(|| "[No Name]".to_owned(), |p| self.tab_path_label(p))
                 });
                 TabSnapshot {
                     id: *tid,
                     label,
                     active: *tid == self.active_tab,
                     dirty,
+                    window_count: tp.root.window_ids().len(),
                 }
             })
             .collect()
+    }
+
+    /// Tab label for a file: relative to the working directory when inside it,
+    /// directories shortened to one letter (`c/r/s/main.rs`).
+    fn tab_path_label(&self, path: &std::path::Path) -> String {
+        let shown = self
+            .statusline
+            .cwd
+            .as_deref()
+            .and_then(|cwd| path.strip_prefix(cwd).ok())
+            .unwrap_or(path);
+        shorten_dirs(&shown.to_string_lossy())
     }
 
     /// Returns the diff virtual filler-row counts before each buffer row for `window_id`,
@@ -2415,6 +2470,7 @@ impl EditorState {
             substitute_preview: self.substitute_preview.clone(),
             confirm_prompt: self.confirm_prompt.clone(),
             statusline: self.statusline.clone(),
+            showtabline: self.showtabline,
         }
     }
 
@@ -2443,6 +2499,17 @@ impl EditorState {
     /// Replaces the statusline settings (style, icons, git branch).
     pub fn set_statusline_settings(&mut self, settings: crate::statusline::StatuslineSettings) {
         self.statusline = settings;
+    }
+
+    /// Sets the tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
+    pub const fn set_showtabline(&mut self, value: u8) {
+        self.showtabline = value;
+    }
+
+    /// Whether the tabline row is shown on a terminal `term_rows` tall.
+    #[must_use]
+    pub fn tabline_shown(&self, term_rows: u16) -> bool {
+        tabline_visible(self.showtabline, self.tab_order.len(), term_rows)
     }
 
     /// Updates only the git branch shown in the statusline.
@@ -3069,6 +3136,38 @@ mod tests {
         let id2 = editor.open_file(&link).unwrap();
         assert_eq!(id1, id2);
         assert_eq!(editor.buffer_ids().count(), 1);
+    }
+
+    #[test]
+    fn tab_labels_shorten_dirs_and_count_windows() {
+        assert_eq!(shorten_dirs("crates/ruvi/src/main.rs"), "c/r/s/main.rs");
+        assert_eq!(
+            shorten_dirs("/home/.config/nvim/init.lua"),
+            "/h/.c/n/init.lua"
+        );
+        assert_eq!(shorten_dirs("main.rs"), "main.rs");
+
+        assert!(!tabline_visible(1, 1, 24));
+        assert!(tabline_visible(1, 2, 24));
+        assert!(tabline_visible(2, 1, 24));
+        assert!(!tabline_visible(0, 3, 24));
+        assert!(!tabline_visible(2, 3, 2));
+
+        let mut ed = EditorState::new();
+        let mut settings = ed.statusline_settings().clone();
+        settings.cwd = Some(PathBuf::from("/work/ruvi"));
+        ed.set_statusline_settings(settings);
+        ed.open_text("x", Some(PathBuf::from("/work/ruvi/crates/core/lib.rs")));
+        ed.split_active(SplitAxis::Vertical, true);
+        let tabs = ed.tab_snapshots();
+        assert_eq!(tabs[0].label, "c/c/lib.rs");
+        assert_eq!(tabs[0].window_count, 2);
+
+        assert!(!ed.tabline_shown(24));
+        ed.set_showtabline(2);
+        assert!(ed.tabline_shown(24));
+        let (_, _, area) = ed.compute_tab_layout(80, 24);
+        assert_eq!(area.row, 1);
     }
 
     #[test]
