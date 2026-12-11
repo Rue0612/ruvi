@@ -26,6 +26,12 @@ fn run_ruvi_in_pty(
     interactions: &[(&[u8], &[u8])],
 ) -> PtyRunOutput {
     let config_home = xdg_root.join("config");
+    // These tests pin screen columns from before the fold marker column.
+    let config_file = config_home.join("ruvi").join("config.toml");
+    if !config_file.exists() {
+        std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+        std::fs::write(&config_file, "foldcolumn = false\n").unwrap();
+    }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
 

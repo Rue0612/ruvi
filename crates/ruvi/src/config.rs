@@ -186,6 +186,8 @@ pub struct RuviConfig {
     pub smartcase: bool,
     /// Signcolumn policy (`"yes"`).
     pub signcolumn: String,
+    /// Show clickable fold markers (`▾` / `▸`) in the gutter (`true`).
+    pub foldcolumn: bool,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -238,6 +240,7 @@ impl Default for RuviConfig {
             ignorecase: true,
             smartcase: true,
             signcolumn: "yes".to_owned(),
+            foldcolumn: true,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -316,6 +319,7 @@ impl RuviConfig {
             },
             cursorline: self.cursorline,
             signcolumn: !self.signcolumn.eq_ignore_ascii_case("no"),
+            foldcolumn: self.foldcolumn,
             scrolloff: self.scrolloff,
         }
     }
@@ -544,7 +548,14 @@ mod tests {
         assert!(cfg.transparent_background);
 
         let wopts = cfg.to_window_options();
-        assert_eq!(wopts, WindowOptions::default());
+        // Ruvi's own addition: clickable fold markers (core default is off).
+        assert_eq!(
+            wopts,
+            WindowOptions {
+                foldcolumn: true,
+                ..WindowOptions::default()
+            }
+        );
     }
 
     #[test]

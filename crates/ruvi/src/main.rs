@@ -1288,6 +1288,12 @@ fn handle_mouse_event(
                 }
             }
 
+            if let Some(row) = fold_marker_hit(editor, wr.rect, mouse.column, mouse.row)
+                && editor.toggle_fold_starting_at(row)
+            {
+                return true;
+            }
+
             modal.mouse_press(editor);
 
             let in_diff_mode = editor.window(wr.window_id).is_some_and(|w| w.diff_mode);
@@ -1517,6 +1523,24 @@ const fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
         && col < rect.col.saturating_add(rect.width)
         && row >= rect.row
         && row < rect.row.saturating_add(rect.height)
+}
+
+/// The buffer row whose fold marker (first gutter column, `foldcolumn`)
+/// the active window shows at screen `(col, row)`.
+fn fold_marker_hit(editor: &EditorState, rect: Rect, col: u16, row: u16) -> Option<usize> {
+    let win = editor.active_window();
+    if !win.options.foldcolumn || win.diff_mode || col != rect.col || row < rect.row {
+        return None;
+    }
+    let rel_row = usize::from(row - rect.row);
+    let text_rows = if rect.height >= 2 { rect.height - 1 } else { rect.height };
+    if rel_row >= usize::from(text_rows) {
+        return None;
+    }
+    let entry = win
+        .display_map()
+        .visual_row(VisualRow(win.top_visual_row.0 + rel_row))?;
+    (!entry.is_continuation).then_some(entry.buffer_row.0)
 }
 
 fn window_click_to_char_idx(
@@ -2009,6 +2033,44 @@ mod tests {
             run_mouse_steps("", &[(PRESS, 8, 0), (DRAG, 8, 0), (RELEASE, 8, 0)]),
             (Mode::Normal, None, 2)
         );
+    }
+
+    #[test]
+    fn clicking_the_fold_marker_toggles_the_fold() {
+        let mut editor = EditorState::new();
+        let mut opts = editor.active_window().options.clone();
+        opts.foldcolumn = true;
+        editor.set_window_options(opts);
+        editor.open_text("a\n  b {\n    c\n  }\nd\n", None);
+        editor.close_fold_range(1, 3);
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+        let click = |editor: &mut EditorState, modal: &mut ModalEngine, column, row| {
+            handle_mouse_event(
+                MouseEvent {
+                    kind: PRESS,
+                    column,
+                    row,
+                    modifiers: UiKeyModifiers::NONE,
+                },
+                editor,
+                modal,
+                &grid,
+            )
+        };
+        // The fold line is screen row 1; its marker is column 0.
+        assert!(click(&mut editor, &mut modal, 0, 1));
+        assert!(editor.closed_folds().is_empty());
+        assert_eq!(
+            editor.cursor().0,
+            0,
+            "a marker click does not move the cursor"
+        );
+        // Without a grammar the opened fold can't be closed again by click,
+        // so a click on a row without a fold start just places the cursor.
+        click(&mut editor, &mut modal, 0, 2);
+        assert_eq!(editor.cursor_row_byte_col().0.0, 2);
     }
 
     #[test]

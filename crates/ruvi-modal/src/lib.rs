@@ -5673,6 +5673,9 @@ fn register_default_bindings(registry: &mut KeymapRegistry) {
             "Clear search highlight",
         ),
         ("<leader>uw", Action::ToggleWrap, "Toggle line wrap"),
+        ("<leader>z", Action::FoldToggle(1), "Toggle fold"),
+        ("<leader>Z", Action::FoldCloseAll, "Close all folds"),
+        ("<leader>O", Action::FoldOpenAll, "Open all folds"),
         (
             "<C-Left>",
             Action::FocusWindow(Direction::Left),
@@ -6074,6 +6077,16 @@ mod tests {
 
         let actions = press_notation_collect(&mut engine, "<leader>uw", &base_ctx);
         assert_eq!(actions, vec![Action::ToggleWrap]);
+        for (keys, action) in [
+            ("<leader>z", Action::FoldToggle(1)),
+            ("<leader>Z", Action::FoldCloseAll),
+            ("<leader>O", Action::FoldOpenAll),
+        ] {
+            assert_eq!(
+                press_notation_collect(&mut engine, keys, &base_ctx),
+                vec![action]
+            );
+        }
         assert!(engine.pending_timeout().is_none());
 
         assert_eq!(

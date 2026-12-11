@@ -375,6 +375,8 @@ pub struct UiTheme {
     pub cursearch_fg: Color,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// Fold marker (`▾` / `▸`) color in the fold column (`FoldColumn`).
+    pub foldcolumn_fg: Color,
     /// Closed fold line foreground color (`Folded`).
     pub folded_fg: Color,
     /// Closed fold line background color (`Folded`).
@@ -428,8 +430,9 @@ impl UiTheme {
             search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
+            foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
-            folded_bg: Color::Rgb(49, 50, 68),             // Surface0 #313244
+            folded_bg: Color::Reset,                       // Transparent terminal bg
             syntax: SyntaxPalette::catppuccin_mocha(),
             file_icons: FileIconPalette::catppuccin_mocha(),
         }
@@ -442,18 +445,35 @@ impl Default for UiTheme {
     }
 }
 
-/// Draws a closed fold's line: its summary, then `·` filler to the edge.
+/// Draws a closed fold's line: its first line in syntax colors (others in
+/// `folded_fg`), the summary in the comment color, then blanks to the edge.
+#[allow(clippy::too_many_arguments)]
 fn render_fold_row(
     grid: &mut CellGrid,
     row: u16,
-    start_col: u16,
-    end_col: u16,
-    summary: &str,
+    (start_col, end_col): (u16, u16),
+    text: &ruvi_core::foldtext::FoldText,
+    spans: &[(usize, usize, HighlightGroup)],
+    bg: Color,
     theme: &UiTheme,
 ) {
-    let (fg, bg) = (theme.folded_fg, theme.folded_bg);
+    let comment = theme.syntax.get(HighlightGroup::Comment);
+    let summary_fg = comment.and_then(|st| st.fg).unwrap_or(theme.folded_fg);
+    let summary_mods = comment.map_or(CellModifiers::NONE, |st| st.modifiers);
+    let head = text
+        .head
+        .grapheme_indices(true)
+        .map(|(byte, g)| {
+            let style = syntax_style_at(spans, byte, &theme.syntax);
+            let fg = style.and_then(|st| st.fg).unwrap_or(theme.folded_fg);
+            (g, fg, style.map_or(CellModifiers::NONE, |st| st.modifiers))
+        });
+    let summary = text
+        .summary
+        .graphemes(true)
+        .map(|g| (g, summary_fg, summary_mods));
     let mut col = start_col;
-    for g in summary.graphemes(true) {
+    for (g, fg, mods) in head.chain(summary) {
         let width = u16::try_from(g.width()).unwrap_or(1);
         if width == 0 {
             continue;
@@ -461,14 +481,14 @@ fn render_fold_row(
         if col + width > end_col {
             break;
         }
-        grid.set_cell(row, col, g, fg, bg, None, CellModifiers::NONE);
+        grid.set_cell(row, col, g, fg, bg, None, mods);
         if width == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
+            grid.set_continuation(row, col + 1, fg, bg, None, mods);
         }
         col += width;
     }
     for c in col..end_col {
-        grid.set_cell_with_char(row, c, '\u{b7}', fg, bg, None, CellModifiers::NONE);
+        grid.set_cell_with_char(row, c, ' ', theme.folded_fg, bg, None, CellModifiers::NONE);
     }
 }
 
@@ -476,13 +496,14 @@ fn render_fold_row(
 #[must_use]
 pub fn gutter_width(line_count: usize, options: &WindowOptions) -> u16 {
     let sign_cols: u16 = if options.signcolumn { 2 } else { 0 };
+    let fold_cols = u16::from(options.foldcolumn);
     let num_cols: u16 = if options.number || options.relativenumber {
         let digits = u16::try_from(line_count.max(1).ilog10() + 1).unwrap_or(6);
         digits.max(3) + 1
     } else {
         0
     };
-    sign_cols.saturating_add(num_cols)
+    fold_cols.saturating_add(sign_cols).saturating_add(num_cols)
 }
 
 /// Computes the editable text viewport `(cols, rows)` inside a terminal of `(term_cols, term_rows)`.
@@ -696,6 +717,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             search_highlights: win0.map(|w| &w.search_highlights),
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
+            fold_markers: win0.map(|w| &w.fold_markers),
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
@@ -732,6 +754,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 search_highlights: None,
                 current_search_match: None,
                 syntax_highlights: None,
+                fold_markers: None,
             };
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         } else {
@@ -755,6 +778,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     search_highlights: Some(&win.search_highlights),
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
+                    fold_markers: Some(&win.fold_markers),
                 };
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
@@ -891,6 +915,7 @@ struct PaneView<'a> {
     search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
+    fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
 }
 
 enum VisualBounds {
@@ -1100,12 +1125,13 @@ fn render_pane(
     let text_cols = pane_width.saturating_sub(gutter).max(1);
     let text_start_col = col_start + gutter;
 
+    let fold_cols = u16::from(pane.options.foldcolumn).min(gutter);
     let sign_cols: u16 = if pane.options.signcolumn {
-        2.min(gutter)
+        2.min(gutter - fold_cols)
     } else {
         0
     };
-    let num_cols: u16 = gutter.saturating_sub(sign_cols);
+    let num_cols: u16 = gutter.saturating_sub(fold_cols + sign_cols);
 
     let tab_chars = TabListGlyphs::from_options(pane.options);
     let trail_char = sanitize_char(pane.options.listchars.trail).unwrap_or(' ');
@@ -1240,9 +1266,25 @@ fn render_pane(
             }
         }
 
-        // Render gutter (signcolumn + line number)
+        // Render gutter (foldcolumn + signcolumn + line number)
+        if fold_cols > 0 {
+            let marker = pane
+                .fold_markers
+                .and_then(|m| m.get(&entry.buffer_row))
+                .filter(|_| !entry.is_continuation)
+                .map_or(' ', |&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
+            grid.set_cell_with_char(
+                abs_row,
+                col_start,
+                marker,
+                theme.foldcolumn_fg,
+                row_bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
         if sign_cols > 0 {
-            for c in col_start..(col_start + sign_cols) {
+            for c in (col_start + fold_cols)..(col_start + fold_cols + sign_cols) {
                 grid.set_cell_with_char(
                     abs_row,
                     c,
@@ -1266,7 +1308,7 @@ fn render_pane(
             write_gutter_number(
                 grid,
                 abs_row,
-                col_start + sign_cols,
+                col_start + fold_cols + sign_cols,
                 num_cols,
                 line_num,
                 num_fg,
@@ -1277,13 +1319,31 @@ fn render_pane(
         let base_text_bg = diff_row_bg.unwrap_or(row_bg);
 
         if entry.fold_end.is_some() {
-            let summary = pane
+            let empty = ruvi_core::foldtext::FoldText::default();
+            let text = pane
                 .display_map
                 .folds()
                 .iter()
                 .find(|f| f.start_row == entry.buffer_row)
-                .map_or("", |f| f.summary.as_str());
-            render_fold_row(grid, abs_row, text_start_col, col_end, summary, theme);
+                .map_or(&empty, |f| &f.text);
+            let spans = pane
+                .syntax_highlights
+                .and_then(|m| m.get(&entry.buffer_row))
+                .map_or(&[][..], Vec::as_slice);
+            let bg = if theme.folded_bg == Color::Reset {
+                row_bg
+            } else {
+                theme.folded_bg
+            };
+            render_fold_row(
+                grid,
+                abs_row,
+                (text_start_col, col_end),
+                text,
+                spans,
+                bg,
+                theme,
+            );
         } else if entry.buffer_row.0 < pane.rope.len_lines() {
             // Render text content
             let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));

@@ -15,6 +15,8 @@ use thiserror::Error;
 
 const MAX_INHERIT_DEPTH: usize = 32;
 const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
+/// Catppuccin Mocha Surface1 (`#45475A`), the `Folded` background when not transparent.
+const CATPPUCCIN_MOCHA_SURFACE1: Color = Color::Rgb(0x45, 0x47, 0x5A);
 
 /// Errors produced while loading or resolving a theme file.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -107,6 +109,8 @@ pub struct ThemeFile {
     pub whitespace_fg: Option<String>,
     /// Post-EOF `~` filler glyph color.
     pub tilde_fg: Option<String>,
+    /// Fold marker color in the fold column.
+    pub foldcolumn_fg: Option<String>,
     /// Closed fold line foreground color.
     pub folded_fg: Option<String>,
     /// Closed fold line background color.
@@ -169,6 +173,7 @@ pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
         theme.bg = CATPPUCCIN_MOCHA_BASE;
         theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
         theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
+        theme.folded_bg = CATPPUCCIN_MOCHA_SURFACE1;
     }
     theme
 }
@@ -352,6 +357,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "whitespace_fg",
     )?;
     apply_color(&mut theme.tilde_fg, file.tilde_fg.as_deref(), "tilde_fg")?;
+    apply_color(
+        &mut theme.foldcolumn_fg,
+        file.foldcolumn_fg.as_deref(),
+        "foldcolumn_fg",
+    )?;
     apply_color(&mut theme.folded_fg, file.folded_fg.as_deref(), "folded_fg")?;
     apply_color(&mut theme.folded_bg, file.folded_bg.as_deref(), "folded_bg")?;
     apply_color(

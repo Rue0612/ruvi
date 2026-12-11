@@ -25,6 +25,7 @@ undofile = true
 ignorecase = true
 smartcase = true
 signcolumn = "yes"
+foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 updatetime = 250
 timeoutlen = 300
 splitright = true
@@ -43,6 +44,19 @@ transparent_background = true
 
 Ruvi ships with a built-in **Catppuccin Mocha** theme (`transparent_background = true` emits `Color::Reset` for terminal transparency).
 Custom TOML themes in `~/.config/ruvi/themes/<name>.toml` support `inherits = "<parent>"` and hot-reload automatically when saved.
+
+## Folds
+
+Folds come from the language's tree-sitter `folds.scm` and start open.
+`zc` / `zo` / `za` / `zR` / `zM` work as in Vim, plus `<leader>z` (toggle),
+`<leader>Z` (close all) and `<leader>O` (open all). Clicking a fold marker
+in the fold column toggles that fold.
+
+A closed fold shows its first line, indentation and syntax colors kept,
+followed by a summary of what is hidden in the comment color:
+`fn login(user: &str) {...}`, `let token = login(...);`,
+`local function add(a, b)...`. Theme keys: `folded_fg`, `folded_bg`
+(rest of the line), `foldcolumn_fg` (markers).
 
 ## Keymap Scopes
 
