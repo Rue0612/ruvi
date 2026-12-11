@@ -588,6 +588,9 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    /// Cursor before the user command that is in progress, used as the undo
+    /// cursor of its changes. See [`EditorState::set_undo_origin`].
+    undo_origin: Option<(BufferId, CharIdx)>,
 }
 
 impl Default for EditorState {
@@ -666,6 +669,7 @@ impl EditorState {
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
+            undo_origin: None,
         }
     }
 
@@ -1695,6 +1699,16 @@ impl EditorState {
         buffer_id: BufferId,
         tx: Transaction,
     ) -> Result<Vec<InputEdit>, TxError> {
+        let mut tx = tx;
+        if let Some((origin_buffer, origin)) = self.undo_origin
+            && origin_buffer == buffer_id
+        {
+            // Only the command's first change starts where the command
+            // started; later undo blocks (e.g. after a cursor move in Insert
+            // mode) keep their own starting cursor, as in Neovim.
+            tx.cursor_before = Some(origin);
+            self.undo_origin = None;
+        }
         let cursor_after = tx.cursor_after;
         let edits = {
             let buf = self
@@ -1720,6 +1734,21 @@ impl EditorState {
         }
         self.refresh_diff_cache();
         Ok(edits)
+    }
+
+    /// Marks the active window's cursor as the start of a user command.
+    ///
+    /// The next change committed to the active buffer before
+    /// [`EditorState::clear_undo_origin`] records this position as its undo
+    /// cursor, so undo returns the cursor to where the command started
+    /// (Neovim 0.13 `undo`), not to where the change happened.
+    pub fn set_undo_origin(&mut self) {
+        self.undo_origin = Some((self.active_buffer_id(), self.cursor()));
+    }
+
+    /// Ends the command started by [`EditorState::set_undo_origin`].
+    pub const fn clear_undo_origin(&mut self) {
+        self.undo_origin = None;
     }
 
     /// Undoes the latest entry on the active buffer and updates cursor/display map.

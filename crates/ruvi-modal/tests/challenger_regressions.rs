@@ -177,6 +177,29 @@ fn assert_oracle(
     );
 }
 
+/// Checks ruvi against a fixed expectation without asking Neovim, for cases
+/// where ruvi intentionally differs from the pinned Neovim version.
+fn assert_ruvi_only(
+    case: &str,
+    init: &str,
+    keys: &str,
+    exp_text: &str,
+    exp_row: usize,
+    exp_col: usize,
+) {
+    let expected = Snap {
+        text: exp_text.to_owned(),
+        row: exp_row,
+        byte_col: exp_col,
+        mode: "NORMAL",
+    };
+    let (ruvi, _) = run_ruvi(init, keys);
+    assert_eq!(
+        ruvi, expected,
+        "[{case}] ruvi-modal mismatch for keys={keys:?} on {init:?}"
+    );
+}
+
 #[test]
 fn passing_edge_motions_trailing_ws_blank_lines_and_large_counts() {
     assert_oracle("w_trailing_ws_single", "abc   ", "w", "abc   ", 0, 5);
@@ -377,9 +400,28 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     );
 
     // u after InsertGroup EOL, gv $, changelist g;/g,, marks across dd+u
-    assert_oracle("u_after_A", "abc", "Adef<Esc>u", "abc", 0, 2);
+    // Since Neovim 0.13, undo returns the cursor to where it was before the change.
+    assert_oracle("u_after_A", "abc", "Adef<Esc>u", "abc", 0, 0);
+    assert_oracle(
+        "u_after_diw_mid_word",
+        "foo bar baz",
+        "5|diwu",
+        "foo bar baz",
+        0,
+        4,
+    );
+    assert_oracle("u_after_d_caret", "  abc def", "$d^u", "  abc def", 0, 8);
+    assert_oracle("u_after_a", "abc", "latest<Esc>u", "abc", 0, 1);
+    assert_oracle(
+        "u_after_dot_A",
+        "abc\nxyz",
+        "A!<Esc>j0.u",
+        "abc!\nxyz",
+        1,
+        0,
+    );
     assert_oracle("u_after_o", "abc", "oXYZ<Esc>u", "abc", 0, 0);
-    assert_oracle("u_after_CR", "abc", "A<CR>def<Esc>u", "abc", 0, 2);
+    assert_oracle("u_after_CR", "abc", "A<CR>def<Esc>u", "abc", 0, 0);
     assert_oracle(
         "vblock_gv_dollar",
         "ab\ncdef",
@@ -629,7 +671,10 @@ fn followup_counted_insert_vblock_cjk_and_wide_r() {
         0,
         1,
     );
-    assert_oracle(
+    // Known difference: since Neovim 0.13, a count on "." is prepended to the
+    // replayed Visual keys ("semantic" visual-repeat), so "2." re-selects a
+    // different block and inserts nothing. ruvi keeps Vim's fixed-size repeat.
+    assert_ruvi_only(
         "vblock_I_2dot",
         "aa\nbb\ncc\ndd\nee",
         "<C-v>jI><Esc>2j2.",
@@ -637,7 +682,8 @@ fn followup_counted_insert_vblock_cjk_and_wide_r() {
         2,
         0,
     );
-    assert_oracle(
+    // Same known difference as "vblock_I_2dot".
+    assert_ruvi_only(
         "vblock_A_2dot",
         "aa\nbb\ncc\ndd\nee",
         "<C-v>jA!<Esc>2j2.",

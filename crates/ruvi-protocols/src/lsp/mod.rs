@@ -1,11 +1,14 @@
 //! Built-in LSP client (T4.1).
 //!
+//! - [`capabilities`]: static and dynamically registered server features.
 //! - [`connection`]: JSON-RPC request routing, `$/cancelRequest` on drop.
 //! - [`client`]: spawning a server, `initialize`, typed requests,
 //!   document versions with stale-result dropping, shutdown.
+//! - [`mailbox`]: server messages queued so the newest replaces stale ones.
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
-//! - [`edits`]: positions, `TextEdit` application, format-on-save.
+//! - [`position`]: LSP positions to rope byte offsets and back.
+//! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
 //! - [`hover`]: hover contents as Markdown.
 //! - [`completion`]: menu entries, accepting items, snippet text.
@@ -14,6 +17,7 @@
 //!
 //! `lsp_types` is re-exported so callers use the same version.
 
+pub mod capabilities;
 pub mod client;
 pub mod completion;
 pub mod connection;
@@ -21,7 +25,9 @@ pub mod diagnostics;
 pub mod edits;
 pub mod encoding;
 pub mod hover;
+pub mod mailbox;
 pub mod manager;
+pub mod position;
 pub mod uri;
 
 #[cfg(test)]
@@ -31,4 +37,7 @@ pub use client::{ClientOptions, LspClient, ServerCommand, StartError};
 pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
-pub use manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
+pub use mailbox::IncomingReceiver;
+pub use manager::{
+    AttachOutcome, LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust,
+};
