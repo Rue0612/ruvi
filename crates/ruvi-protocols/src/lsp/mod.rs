@@ -3,6 +3,7 @@
 //! - [`connection`]: JSON-RPC request routing, `$/cancelRequest` on drop.
 //! - [`client`]: spawning a server, `initialize`, typed requests,
 //!   document versions with stale-result dropping, shutdown.
+//! - [`mailbox`]: server messages queued so the newest replaces stale ones.
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
 //! - [`position`]: LSP positions to rope byte offsets and back.
@@ -22,6 +23,7 @@ pub mod diagnostics;
 pub mod edits;
 pub mod encoding;
 pub mod hover;
+pub mod mailbox;
 pub mod manager;
 pub mod position;
 pub mod uri;
@@ -33,4 +35,7 @@ pub use client::{ClientOptions, LspClient, ServerCommand, StartError};
 pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
-pub use manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
+pub use mailbox::IncomingReceiver;
+pub use manager::{
+    AttachOutcome, LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust,
+};

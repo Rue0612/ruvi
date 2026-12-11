@@ -66,14 +66,7 @@ fn options() -> ClientOptions {
 
 /// Starts a client against a mock server answering `initialize` with
 /// `capabilities`, and returns both ends after the handshake.
-async fn connect(
-    capabilities: Value,
-) -> (
-    LspClient,
-    tokio::sync::mpsc::UnboundedReceiver<Incoming>,
-    MockServer,
-    Value,
-) {
+async fn connect(capabilities: Value) -> (LspClient, IncomingReceiver, MockServer, Value) {
     let (client_end, server_end) = tokio::io::duplex(1024);
     let (client_read, client_write) = tokio::io::split(client_end);
     let (server_read, server_write) = tokio::io::split(server_end);
@@ -297,7 +290,7 @@ async fn document_requests_drop_results_for_old_versions() {
 }
 
 #[tokio::test]
-async fn server_requests_and_notifications_reach_the_incoming_channel() {
+async fn server_requests_and_notifications_reach_the_incoming_mailbox() {
     let (client, mut incoming, mut server, _) = connect(json!({})).await;
     server
         .send(Message::notification(
@@ -327,6 +320,44 @@ async fn server_requests_and_notifications_reach_the_incoming_channel() {
         server.recv().await,
         Message::response_ok(RequestId::String("cfg-1".into()), json!([]))
     );
+}
+
+#[tokio::test]
+async fn a_progress_flood_leaves_one_report_per_token() {
+    let (_client, mut incoming, mut server, _) = connect(json!({})).await;
+    for n in 0..10_000 {
+        server
+            .send(Message::notification(
+                "$/progress",
+                Some(json!({"token": "rustAnalyzer/Indexing", "value": {"kind": "report", "percentage": n}})),
+            ))
+            .await;
+    }
+    // A request is never coalesced, so it marks the end of the flood.
+    server
+        .send(Message::request(
+            RequestId::Number(1),
+            "workspace/applyEdit",
+            Some(json!({"edit": {}})),
+        ))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while incoming.len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the client never read the flood");
+
+    assert_eq!(incoming.len(), 2);
+    let Some(Incoming::Notification(note)) = incoming.recv().await else {
+        panic!("expected the progress report");
+    };
+    assert_eq!(note.params.unwrap()["value"]["percentage"], 9_999);
+    let Some(Incoming::Request(req)) = incoming.recv().await else {
+        panic!("expected the request");
+    };
+    assert_eq!(req.method, "workspace/applyEdit");
 }
 
 #[tokio::test]

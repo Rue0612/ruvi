@@ -3,7 +3,7 @@
 //! [`Connection::start`] spawns two tokio tasks: a reader that routes
 //! responses to the request that is waiting for them and forwards everything
 //! else (server-to-client requests and notifications) to an [`Incoming`]
-//! channel, and a writer that serializes outgoing messages so frames never
+//! [`mailbox`], and a writer that serializes outgoing messages so frames never
 //! interleave. Dropping an unfinished [`Connection::request`] future sends
 //! `$/cancelRequest` for it, so abandoned work (a hover the cursor already
 //! left) does not keep the server busy.
@@ -22,6 +22,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use super::mailbox::{self, IncomingReceiver};
 use crate::codec::{FrameReader, FrameWriter};
 use crate::jsonrpc::{Message, Notification, Request, RequestId, ResponseError, error_codes};
 
@@ -95,15 +96,15 @@ pub struct Connection {
 impl Connection {
     /// Starts the reader and writer tasks. Must run inside a tokio runtime.
     ///
-    /// Returns the connection and the channel of [`Incoming`] messages; the
-    /// channel closes when the server's output ends.
-    pub fn start<R, W>(reader: R, writer: W) -> (Self, mpsc::UnboundedReceiver<Incoming>)
+    /// Returns the connection and the mailbox of [`Incoming`] messages; the
+    /// mailbox ends when the server's output ends.
+    pub fn start<R, W>(reader: R, writer: W) -> (Self, IncomingReceiver)
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
-        let (in_tx, in_rx) = mpsc::unbounded_channel();
+        let (in_tx, in_rx) = mailbox::mailbox();
         let waiters: Shared = Arc::default();
 
         let reader_waiters = Arc::clone(&waiters);
@@ -132,11 +133,9 @@ impl Connection {
                             None => tracing::debug!("lsp: response for unknown id {:?}", resp.id),
                         }
                     }
-                    Ok(Message::Request(req)) => {
-                        let _ = in_tx.send(Incoming::Request(req));
-                    }
+                    Ok(Message::Request(req)) => deliver(&in_tx, Incoming::Request(req)),
                     Ok(Message::Notification(note)) => {
-                        let _ = in_tx.send(Incoming::Notification(note));
+                        deliver(&in_tx, Incoming::Notification(note));
                     }
                     Err(err) => {
                         tracing::warn!("lsp: bad message from server: {err}");
@@ -269,6 +268,11 @@ impl Connection {
     pub fn is_closed(&self) -> bool {
         lock(&self.waiters).closed
     }
+}
+
+/// Queues a server message; nobody listening is not an error.
+fn deliver(to: &mailbox::Sender<mailbox::IncomingKey, Incoming>, message: Incoming) {
+    let _ = to.send(mailbox::delivery(&message), message);
 }
 
 impl Drop for Connection {

@@ -26,10 +26,10 @@ use serde_json::Value;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
 
-use super::connection::{Connection, Incoming, RequestError};
+use super::connection::{Connection, RequestError};
 use super::encoding::PositionEncoding;
+use super::mailbox::IncomingReceiver;
 use super::uri::path_to_uri;
 use crate::jsonrpc::{RequestId, ResponseError};
 
@@ -110,7 +110,7 @@ impl LspClient {
     pub async fn spawn(
         command: &ServerCommand,
         options: ClientOptions,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Incoming>), StartError> {
+    ) -> Result<(Self, IncomingReceiver), StartError> {
         if !options.root.is_absolute() {
             return Err(StartError::BadRoot(options.root));
         }
@@ -154,7 +154,7 @@ impl LspClient {
         reader: R,
         writer: W,
         options: ClientOptions,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Incoming>), StartError>
+    ) -> Result<(Self, IncomingReceiver), StartError>
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -264,7 +264,7 @@ impl LspClient {
         self.conn.notify(N::METHOD, Some(to_value(&params)))
     }
 
-    /// Answers a server-to-client request from the [`Incoming`] channel.
+    /// Answers a server-to-client request from the [`IncomingReceiver`] mailbox.
     ///
     /// # Errors
     ///

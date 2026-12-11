@@ -5,8 +5,8 @@
 //! for that language, finds each server's workspace root from its root
 //! markers, checks the Workspace Trust gate, and starts the server once per
 //! `(server, root)` pair, reusing it for every later file in that root.
-//! Messages from all servers arrive on one channel tagged with a
-//! [`ServerKey`]; the routine server-to-client requests that need no UI
+//! Messages from all servers arrive in one [`mailbox`]
+//! tagged with a [`ServerKey`]; the routine server-to-client requests that need no UI
 //! (`workspace/configuration`, `window/workDoneProgress/create`,
 //! `client/registerCapability`, ...) are answered automatically.
 
@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use super::client::{ClientOptions, LspClient, ServerCommand, StartError};
 use super::connection::Incoming;
+use super::mailbox::{self, IncomingKey, IncomingReceiver};
 use crate::jsonrpc::{Request, ResponseError, error_codes};
 
 /// How to start one kind of server (built from Ruvi's server catalog).
@@ -64,6 +64,11 @@ impl<F: Fn(&Path) -> bool + Send + Sync> WorkspaceTrust for F {
     }
 }
 
+/// Messages from every running server, tagged with the server they came from.
+pub type ServerEvents = mailbox::Receiver<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
+
+type EventSender = mailbox::Sender<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
+
 /// What [`LspManager::attach`] did for one server.
 #[derive(Debug)]
 pub enum AttachOutcome {
@@ -82,7 +87,7 @@ pub struct LspManager {
     trust: Arc<dyn WorkspaceTrust>,
     clients: HashMap<ServerKey, Arc<LspClient>>,
     failed: HashMap<ServerKey, String>,
-    events: mpsc::UnboundedSender<(ServerKey, Incoming)>,
+    events: EventSender,
 }
 
 impl std::fmt::Debug for LspManager {
@@ -101,8 +106,8 @@ impl LspManager {
     pub fn new(
         definitions: Vec<ServerDefinition>,
         trust: Arc<dyn WorkspaceTrust>,
-    ) -> (Self, mpsc::UnboundedReceiver<(ServerKey, Incoming)>) {
-        let (events, rx) = mpsc::unbounded_channel();
+    ) -> (Self, ServerEvents) {
+        let (events, rx) = mailbox::mailbox();
         let manager = Self {
             definitions,
             trust,
@@ -199,7 +204,7 @@ impl LspManager {
         &mut self,
         key: ServerKey,
         client: LspClient,
-        incoming: mpsc::UnboundedReceiver<Incoming>,
+        incoming: IncomingReceiver,
         settings: Option<Value>,
     ) -> Arc<LspClient> {
         if let Some(settings) = &settings {
@@ -219,7 +224,7 @@ impl LspManager {
         &self,
         key: ServerKey,
         client: Arc<LspClient>,
-        mut incoming: mpsc::UnboundedReceiver<Incoming>,
+        mut incoming: IncomingReceiver,
         settings: Option<Value>,
     ) {
         let events = self.events.clone();
@@ -236,7 +241,8 @@ impl LspManager {
                     }
                     continue;
                 }
-                if events.send((key.clone(), message)).is_err() {
+                let delivery = mailbox::delivery(&message).map(|k| (key.clone(), k));
+                if events.send(delivery, (key.clone(), message)).is_err() {
                     break;
                 }
             }
