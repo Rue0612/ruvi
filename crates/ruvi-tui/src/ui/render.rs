@@ -10,8 +10,8 @@ use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
-    RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot,
-    WindowOptions, tabline_visible,
+    CursorFloatSnapshot, RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind,
+    VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
@@ -904,6 +904,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             indent_guides: win0.map(|w| &w.indent_guides),
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
+            diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -947,6 +948,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 indent_guides: None,
                 todo_comments: None,
                 diagnostics: None,
+                diagnostic_counts: [0; 4],
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -978,6 +980,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     indent_guides: Some(&win.indent_guides),
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
+                    diagnostic_counts: win.diagnostic_counts,
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -1079,6 +1082,10 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         }
     }
 
+    if let (Some(float), Some(anchor)) = (&snapshot.cursor_float, active_cursor_pos) {
+        render_cursor_float(float, anchor, grid, theme);
+    }
+
     // Terminal cursor position and mode-appropriate shape
     let mode_upper = snapshot.mode.trim();
     let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
@@ -1094,6 +1101,95 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         grid.set_cursor(Some(pos), CursorShape::Bar);
     } else {
         grid.set_cursor(active_cursor_pos, shape);
+    }
+}
+
+/// Draws the float anchored at the cursor: below it when it fits there,
+/// above it otherwise, and shifted left to stay on screen.
+fn render_cursor_float(
+    float: &CursorFloatSnapshot,
+    (cursor_row, cursor_col): (u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    const MAX_WIDTH: usize = 80;
+    let (cols, rows) = (grid.width(), grid.height());
+    if cols < 5 || rows < 5 {
+        return;
+    }
+    let lines: Vec<String> = float
+        .lines
+        .iter()
+        .map(|(_, l)| sanitize_text(l).into_owned())
+        .collect();
+    let text_width = lines
+        .iter()
+        .map(|l| UnicodeWidthStr::width(l.as_str()))
+        .chain(std::iter::once(
+            UnicodeWidthStr::width(float.title.as_str()) + 2,
+        ))
+        .max()
+        .unwrap_or(0)
+        .min(MAX_WIDTH.min(usize::from(cols) - 2));
+    let width = u16::try_from(text_width + 2).unwrap_or(cols);
+    // Rows between the editor text and the bottom two lines (status, command).
+    let below = rows.saturating_sub(cursor_row.saturating_add(3));
+    let above = cursor_row;
+    let wanted = u16::try_from(lines.len() + 2).unwrap_or(u16::MAX);
+    let (top, height) = if wanted <= below || below >= above {
+        (cursor_row + 1, wanted.min(below))
+    } else {
+        let h = wanted.min(above);
+        (cursor_row - h, h)
+    };
+    if height < 3 {
+        return;
+    }
+    let col = cursor_col.min(cols.saturating_sub(width));
+    draw_rounded_box(
+        grid,
+        top,
+        col,
+        width,
+        height,
+        Some(&float.title),
+        theme.float_border_fg,
+        theme.float_bg,
+    );
+    let max_lines = usize::from(height - 2);
+    for (idx, ((severity, _), line)) in float.lines.iter().zip(&lines).take(max_lines).enumerate() {
+        let r = top + 1 + u16::try_from(idx).unwrap_or(0);
+        let mut offset = 0usize;
+        for g in line.graphemes(true) {
+            let gw = UnicodeWidthStr::width(g);
+            if gw == 0 {
+                continue;
+            }
+            if offset + gw > text_width {
+                break;
+            }
+            let c = col + 1 + u16::try_from(offset).unwrap_or(0);
+            grid.set_cell(
+                r,
+                c,
+                g,
+                diagnostic_fg(*severity, theme),
+                theme.float_bg,
+                None,
+                CellModifiers::NONE,
+            );
+            if gw == 2 {
+                grid.set_continuation(
+                    r,
+                    c + 1,
+                    diagnostic_fg(*severity, theme),
+                    theme.float_bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+            offset += gw;
+        }
     }
 }
 
@@ -1122,6 +1218,7 @@ struct PaneView<'a> {
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,
+    diagnostic_counts: [usize; 4],
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -2496,6 +2593,7 @@ fn render_modern_statusline(
         mode,
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
+        diagnostics: pane.diagnostic_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
         dirty: pane.dirty,

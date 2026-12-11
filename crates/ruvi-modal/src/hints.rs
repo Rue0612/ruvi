@@ -474,6 +474,7 @@ mod tests {
             keys(&hints),
             vec![
                 ("O".into(), "Open all folds".into(), false),
+                ("q".into(), "Open diagnostic [Q]uickfix list".into(), false),
                 ("z".into(), "Toggle [Z]fold".into(), false),
                 ("Z".into(), "Close all folds".into(), false),
                 ("u".into(), "[U]I toggle".into(), true),

@@ -149,4 +149,77 @@ mod tests {
         assert!(!apply(&mut ed, &update));
         assert!(ed.active_diagnostics().is_empty());
     }
+
+    fn editor_with_two_diagnostics() -> (EditorState, BufferId) {
+        let mut ed =
+            EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()));
+        let path = PathBuf::from("/work/a.rs");
+        let id = ed.open_text("let a = 1;\nlet b = 2;\n", Some(path.clone()));
+        let update = DiagnosticsUpdate {
+            path,
+            server: "ls".to_owned(),
+            version: ed.buffer(id).unwrap().version(),
+            encoding: PositionEncoding::Utf8,
+            items: vec![
+                lsp_diag(0, 4, 5, Lsp::WARNING, "unused a"),
+                lsp_diag(1, 4, 5, Lsp::ERROR, "bad b\nsecond line"),
+            ],
+        };
+        assert!(apply(&mut ed, &update));
+        (ed, id)
+    }
+
+    #[test]
+    fn jumping_opens_a_float_that_closes_when_the_cursor_moves() {
+        let (mut ed, _) = editor_with_two_diagnostics();
+        ed.jump_diagnostic(true, 2).unwrap();
+        let snap = ed.render_snapshot("NORMAL", None, None);
+        let float = snap.cursor_float.expect("float after ]d");
+        assert_eq!(float.lines.len(), 2, "message lines: {float:?}");
+        assert_eq!(float.lines[0].1, "bad b");
+        assert_eq!(float.lines[1].1, "second line");
+        ed.prune_cursor_float(true);
+        assert!(
+            ed.render_snapshot("NORMAL", None, None)
+                .cursor_float
+                .is_some()
+        );
+        ed.set_cursor(ruvi_core::coords::CharIdx(0));
+        ed.prune_cursor_float(true);
+        assert!(
+            ed.render_snapshot("NORMAL", None, None)
+                .cursor_float
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_float_closes_outside_normal_mode_and_line_scope_lists_the_line() {
+        let (mut ed, _) = editor_with_two_diagnostics();
+        assert!(ed.open_diagnostic_float(true));
+        ed.prune_cursor_float(false);
+        assert!(
+            ed.render_snapshot("INSERT", None, None)
+                .cursor_float
+                .is_none()
+        );
+        assert!(!{
+            ed.set_cursor(ruvi_core::coords::CharIdx(10)); // newline of line 0 has no cover
+            ed.open_diagnostic_float(false)
+        });
+    }
+
+    #[test]
+    fn the_location_list_holds_every_diagnostic_and_counts_reach_the_snapshot() {
+        let (mut ed, _) = editor_with_two_diagnostics();
+        assert_eq!(ed.diagnostics_to_loclist(), 2);
+        let snap = ed.render_snapshot("NORMAL", None, None);
+        assert!(
+            snap.windows
+                .iter()
+                .any(|w| w.diagnostic_counts == [1, 1, 0, 0])
+        );
+        // The location list window is open and the list is titled.
+        assert!(snap.windows.len() >= 2);
+    }
 }

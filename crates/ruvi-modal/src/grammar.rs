@@ -805,6 +805,7 @@ pub(crate) fn builtin_multi_key_sequence(
                 forward: false,
                 count: n,
             }),
+            k if k == KeyPress::char('d') => Some(Action::OpenDiagnosticFloat),
             k if k == KeyPress::char('=') => Some(Action::EqualizeWindows),
             k if k == KeyPress::char('<') => Some(Action::ResizeWindow {
                 axis: SplitAxis::Vertical,

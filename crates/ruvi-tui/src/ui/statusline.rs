@@ -12,6 +12,7 @@ use crate::ui::icons::file_icon;
 const MODE_TRUNC: u16 = 120;
 const GIT_TRUNC: u16 = 40;
 const SEARCH_TRUNC: u16 = 75;
+const DIAGNOSTICS_TRUNC: u16 = 75;
 const FILENAME_TRUNC: u16 = 140;
 const FILEINFO_TRUNC: u16 = 120;
 /// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
@@ -59,6 +60,8 @@ pub(crate) struct ModernInput<'a> {
     pub mode: &'a str,
     pub icons: bool,
     pub git_head: Option<&'a str>,
+    /// Diagnostics of the buffer by severity (`E`, `W`, `I`, `H`).
+    pub diagnostics: [usize; 4],
     /// Absolute path (`%F`), `None` for an unnamed buffer.
     pub full_path: Option<&'a str>,
     /// Path relative to the working directory (`%f`).
@@ -197,7 +200,23 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
         }
         _ => String::new(),
     };
-    let devinfo = group(&[git]);
+    let diagnostics = if input.width >= DIAGNOSTICS_TRUNC {
+        let parts: Vec<String> = ['E', 'W', 'I', 'H']
+            .iter()
+            .zip(input.diagnostics)
+            .filter(|&(_, n)| n > 0)
+            .map(|(sign, n)| format!("{sign}{n}"))
+            .collect();
+        if parts.is_empty() {
+            String::new()
+        } else {
+            let icon = if input.icons { "\u{f0536}" } else { "Diag" };
+            format!("{icon} {}", parts.join(" "))
+        }
+    } else {
+        String::new()
+    };
+    let devinfo = group(&[git, diagnostics]);
 
     let path = if input.width < FILENAME_TRUNC {
         input.relative_path.or(input.full_path)
@@ -307,6 +326,7 @@ mod tests {
             mode: "NORMAL",
             icons: false,
             git_head: Some("main"),
+            diagnostics: [0; 4],
             full_path: Some("/home/rue/ruvi/src/main.rs"),
             relative_path: Some("src/main.rs"),
             dirty: false,
@@ -322,6 +342,18 @@ mod tests {
 
     fn line(pieces: &[Piece]) -> String {
         pieces.iter().map(|p| p.text.as_str()).collect()
+    }
+
+    #[test]
+    fn diagnostics_counts_show_after_git_when_there_is_room() {
+        let mut i = input(150);
+        i.diagnostics = [2, 0, 1, 0];
+        assert!(line(&modern_pieces(&i)).contains(" Git main Diag E2 I1 "));
+        i.diagnostics = [0; 4];
+        assert!(!line(&modern_pieces(&i)).contains("Diag"));
+        i.diagnostics = [1, 0, 0, 0];
+        i.width = 60;
+        assert!(!line(&modern_pieces(&i)).contains("Diag"));
     }
 
     #[test]
