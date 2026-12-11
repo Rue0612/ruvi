@@ -412,9 +412,9 @@ const Z_KEYS: &[(&str, &str)] = &[
     ("R", "Open all folds"),
 ];
 
-const NEXT_KEYS: &[(&str, &str)] = &[("c", "Next diff hunk")];
+const NEXT_KEYS: &[(&str, &str)] = &[("c", "Next diff hunk"), ("d", "Next diagnostic")];
 
-const PREV_KEYS: &[(&str, &str)] = &[("c", "Previous diff hunk")];
+const PREV_KEYS: &[(&str, &str)] = &[("c", "Previous diff hunk"), ("d", "Previous diagnostic")];
 
 const WINDOW_KEYS: &[(&str, &str)] = &[
     ("s", "Split window"),

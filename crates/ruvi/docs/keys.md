@@ -17,6 +17,7 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
 - `]c` / `[c` — Next / previous diff hunk
+- `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)
 - `u` / `<C-r>` / `.` — Undo / redo / repeat

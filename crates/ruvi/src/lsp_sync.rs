@@ -23,10 +23,13 @@ use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
-use ruvi_protocols::lsp::sync::{DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice};
+use ruvi_protocols::lsp::sync::{
+    DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice,
+};
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use crate::config::{TrustedRoots, XdgPaths};
+use crate::lsp_diagnostics;
 use crate::servers::load_catalog;
 
 /// What the servers last heard about one buffer.
@@ -217,6 +220,9 @@ pub struct LspSync {
     prompts: TrustPrompts,
     /// Whether the current prompt is on the screen.
     shown: bool,
+    /// Diagnostics that arrived while typing in Insert mode: the newest per
+    /// file and server, shown when Insert mode ends (`update_in_insert = false`).
+    pending_diagnostics: Vec<DiagnosticsUpdate>,
 }
 
 impl LspSync {
@@ -239,18 +245,33 @@ impl LspSync {
             trusted_file,
             prompts: TrustPrompts::default(),
             shown: false,
+            pending_diagnostics: Vec::new(),
         })
     }
 
-    /// Sends what changed in the buffers since the last call and collects
-    /// the roots that need a trust decision.
-    pub fn sync(&mut self, editor: &EditorState) {
+    /// Sends what changed in the buffers since the last call, collects the
+    /// roots that need a trust decision and shows the diagnostics servers
+    /// published. While `typing` (Insert mode) new diagnostics wait.
+    pub fn sync(&mut self, editor: &mut EditorState, typing: bool) {
         for command in self.tracker.poll(editor) {
             self.handle.send(command);
         }
-        while let Some(SyncNotice::Untrusted { server, root }) = self.handle.try_notice() {
-            self.prompts.push(server, root);
+        while let Some(notice) = self.handle.try_notice() {
+            match notice {
+                SyncNotice::Untrusted { server, root } => self.prompts.push(server, root),
+                SyncNotice::Diagnostics(update) => {
+                    self.pending_diagnostics
+                        .retain(|old| old.path != update.path || old.server != update.server);
+                    self.pending_diagnostics.push(update);
+                }
+            }
         }
+        if !typing {
+            for update in std::mem::take(&mut self.pending_diagnostics) {
+                lsp_diagnostics::apply(editor, &update);
+            }
+        }
+        editor.rebase_diagnostics();
     }
 
     /// The trust question to show now, once; `None` when nothing is new.

@@ -7,6 +7,7 @@
 
 pub mod buffer;
 pub mod coords;
+pub mod diagnostics;
 pub mod diff;
 pub mod display_map;
 pub mod editor;
