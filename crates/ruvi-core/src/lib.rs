@@ -15,7 +15,6 @@ pub mod foldtext;
 pub mod guess_indent;
 pub mod highlight;
 pub mod indent_guides;
-pub mod todo_comments;
 pub mod io;
 pub mod layout;
 #[cfg(feature = "treesitter")]
@@ -27,6 +26,7 @@ pub mod registers;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
+pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;

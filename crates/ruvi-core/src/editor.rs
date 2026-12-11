@@ -1091,7 +1091,11 @@ impl EditorState {
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let spans = |row: usize| -> Option<&RowHighlights> {
             let key = BufferRow(row);
-            if row < rows.start { above.get(&key) } else { visible.get(&key) }
+            if row < rows.start {
+                above.get(&key)
+            } else {
+                visible.get(&key)
+            }
         };
         let todos = crate::todo_comments::compute(&refs, |i, col| {
             spans(start + i).is_some_and(|s| {

@@ -14,9 +14,9 @@ use ruvi_core::editor::{
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
-use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use ruvi_core::layout::Rect;
 use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
+use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 

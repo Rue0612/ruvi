@@ -581,14 +581,46 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.indent_scope_fg.as_deref(),
         "indent_scope_fg",
     )?;
-    apply_color(&mut theme.todo_fix_fg, file.todo_fix_fg.as_deref(), "todo_fix_fg")?;
-    apply_color(&mut theme.todo_todo_fg, file.todo_todo_fg.as_deref(), "todo_todo_fg")?;
-    apply_color(&mut theme.todo_hack_fg, file.todo_hack_fg.as_deref(), "todo_hack_fg")?;
-    apply_color(&mut theme.todo_warn_fg, file.todo_warn_fg.as_deref(), "todo_warn_fg")?;
-    apply_color(&mut theme.todo_perf_fg, file.todo_perf_fg.as_deref(), "todo_perf_fg")?;
-    apply_color(&mut theme.todo_note_fg, file.todo_note_fg.as_deref(), "todo_note_fg")?;
-    apply_color(&mut theme.todo_test_fg, file.todo_test_fg.as_deref(), "todo_test_fg")?;
-    apply_color(&mut theme.todo_keyword_fg, file.todo_keyword_fg.as_deref(), "todo_keyword_fg")?;
+    apply_color(
+        &mut theme.todo_fix_fg,
+        file.todo_fix_fg.as_deref(),
+        "todo_fix_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_todo_fg,
+        file.todo_todo_fg.as_deref(),
+        "todo_todo_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_hack_fg,
+        file.todo_hack_fg.as_deref(),
+        "todo_hack_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_warn_fg,
+        file.todo_warn_fg.as_deref(),
+        "todo_warn_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_perf_fg,
+        file.todo_perf_fg.as_deref(),
+        "todo_perf_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_note_fg,
+        file.todo_note_fg.as_deref(),
+        "todo_note_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_test_fg,
+        file.todo_test_fg.as_deref(),
+        "todo_test_fg",
+    )?;
+    apply_color(
+        &mut theme.todo_keyword_fg,
+        file.todo_keyword_fg.as_deref(),
+        "todo_keyword_fg",
+    )?;
     for (name, value) in file.syntax.iter().flatten() {
         let group = HighlightGroup::from_name(name)
             .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;
