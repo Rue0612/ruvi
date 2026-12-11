@@ -33,10 +33,11 @@ env:
   CARGO_NET_RETRY: 10
   RUST_BACKTRACE: short
   # The oracle compares against real Neovim behavior, so the version is pinned
-  # and bumped on purpose. 0.13.0 changes two baselines (vblock_I_2dot and
-  # u_after_A in ruvi-modal's challenger_regressions).
-  NVIM_VERSION: "0.12.7"
-  NVIM_SHA256: bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+  # and bumped on purpose. Baselines follow 0.13 (undo returns the cursor to
+  # where the command started); ruvi keeps Vim's fixed-size Visual dot-repeat,
+  # so those cases are checked with `assert_ruvi_only`.
+  NVIM_VERSION: "0.13.0"
+  NVIM_SHA256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
   CARGO_DENY_VERSION: "0.22.3"
 
 jobs:
