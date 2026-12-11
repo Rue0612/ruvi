@@ -13,6 +13,7 @@ use ruvi_core::editor::{
     tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
+use ruvi_core::indent_guides::GuideCell;
 use ruvi_core::layout::Rect;
 use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
 use unicode_segmentation::UnicodeSegmentation;
@@ -390,6 +391,8 @@ pub struct UiTheme {
     pub yank_fg: Color,
     /// Just-yanked text background (`IncSearch`).
     pub yank_bg: Color,
+    /// Indent guide color (`IblIndent`, indent-blankline.nvim).
+    pub indent_guide_fg: Color,
     /// Fold marker (`▾` / `▸`) color in the fold column (`FoldColumn`).
     pub foldcolumn_fg: Color,
     /// Closed fold line foreground color (`Folded`).
@@ -470,6 +473,7 @@ impl UiTheme {
             cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
             yank_fg: Color::Rgb(24, 24, 37),               // Mantle #181825 (IncSearch)
             yank_bg: Color::Rgb(126, 201, 216),            // Sky 90% over Base (IncSearch)
+            indent_guide_fg: Color::Rgb(49, 50, 68),       // Surface0 #313244 (IblIndent)
             foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             folded_bg: Color::Reset,                       // Transparent terminal bg
@@ -788,6 +792,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
             mark_signs: win0.map(|w| &w.mark_signs),
+            indent_guides: win0.map(|w| &w.indent_guides),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -828,6 +833,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 syntax_highlights: None,
                 fold_markers: None,
                 mark_signs: None,
+                indent_guides: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -856,6 +862,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
                     mark_signs: Some(&win.mark_signs),
+                    indent_guides: Some(&win.indent_guides),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -997,6 +1004,7 @@ struct PaneView<'a> {
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
+    indent_guides: Option<&'a BTreeMap<BufferRow, Vec<GuideCell>>>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -1748,6 +1756,35 @@ fn render_pane(
                         CellModifiers::NONE,
                     );
                 }
+            }
+        }
+
+        // Indent guides (indent-blankline.nvim): an overlay from display
+        // column 0 that keeps each cell's background. Wrapped rows repeat it
+        // over their breakindent, like `virt_text_repeat_linebreak`.
+        if let Some(guide_cells) = pane.indent_guides.and_then(|m| m.get(&entry.buffer_row)) {
+            let limit = if entry.is_continuation {
+                entry.breakindent_cols.min(guide_cells.len())
+            } else {
+                guide_cells.len()
+            };
+            let shift = if entry.is_continuation { 0 } else { left_col };
+            for (dcol, cell) in guide_cells.iter().enumerate().take(limit).skip(shift) {
+                let rel = dcol - shift;
+                if rel >= text_cols_usize {
+                    break;
+                }
+                let sc = text_start_col + u16::try_from(rel).unwrap_or(0);
+                let Some(existing) = grid.get(abs_row, sc) else {
+                    continue;
+                };
+                let (bg, mods) = (existing.bg, existing.modifiers);
+                let fg = if cell.indent {
+                    theme.indent_guide_fg
+                } else {
+                    theme.whitespace_fg
+                };
+                grid.set_cell_with_char(abs_row, sc, cell.ch, fg, bg, None, mods);
             }
         }
 

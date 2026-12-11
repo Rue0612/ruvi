@@ -85,6 +85,22 @@ Like `vim.hl.on_yank()` in Rue's Neovim, yanked text flashes for
 yank, but not while a macro runs. Theme keys: `yank_fg`, `yank_bg`
 (Catppuccin's `IncSearch`).
 
+## Indent Guides
+
+Like indent-blankline.nvim (ibl, default setup) in Rue's Neovim: a `▎` on
+every indent level (`shiftwidth`), also across blank lines, which take the
+indentation of the next line (plus one more guide before a `}`, `]`, `)` or
+`end` line). Alignment spaces deeper than the previous level get no guide
+(ibl's smart indent cap). With `list`, tab indents show the `listchars` tab
+character in the guide color. Wrapped lines repeat the guides over their
+`breakindent`. Buffers without a filetype, `help` and `gitcommit` show none.
+Theme key: `indent_guide_fg` (Catppuccin's `IblIndent`, Surface0).
+
+```toml
+[indent_guides]
+enabled = true
+```
+
 ## Auto Pairs
 
 `autopairs = true` (the default) closes brackets and quotes in Insert mode
