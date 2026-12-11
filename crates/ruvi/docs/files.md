@@ -41,6 +41,22 @@ tree, the picker's `<C-t>` jumps into it. The picker colors come from the
 theme's `float_*`, `cursorline_bg`, `gutter_fg` and `statusline_mode_bg` keys
 (`:help theme`). See `:help picker`.
 
+## Project Text Search (`<leader>sg`)
+
+`<leader>sg` opens the same floating window as a live text search over the
+project. Type any text and every keystroke searches the files, listing each
+matching line as `path:line  text` with the match highlighted. `<CR>` opens the
+file with the cursor on the match.
+
+The search uses the picker's file list, so `.gitignore`, `.ignore` and hidden
+files are handled the same way. The text is literal, not a regex, and smart-case:
+an uppercase letter makes it case-sensitive, otherwise ASCII letters match in
+either case. Files over 1 MiB, binary files and files that are not UTF-8 are
+skipped, and the list stops at 1000 lines (the count shows `1000+`). Typing more
+characters only searches the files that matched before. Keys are the same as in
+the file picker, including `<C-t>` to reveal the file in the tree. See
+`:help picker`.
+
 ## Persistent Undo, Recovery & Session State
 
 All persistence files live under XDG data/state directories (`0700` dirs / `0600` files on Unix)

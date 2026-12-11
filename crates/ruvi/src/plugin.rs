@@ -106,6 +106,15 @@ impl PluginEvent {
 pub enum HostRequest {
     /// Open this file in the active window.
     OpenFile(PathBuf),
+    /// Open this file and put the cursor at a 0-based row and byte column.
+    OpenFileAt {
+        /// File to open.
+        path: PathBuf,
+        /// 0-based row.
+        row: usize,
+        /// 0-based byte column.
+        col: usize,
+    },
     /// Open the file tree with this file selected.
     RevealInTree(PathBuf),
     /// Put this text in the unnamed register (and clipboard).
