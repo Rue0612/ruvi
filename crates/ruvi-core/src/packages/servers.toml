@@ -6,6 +6,8 @@
 # "binary", and `bin` is the executable inside the unpacked package.
 # `[server.npm]` installs an exact npm package version instead (needs npm and
 # node). A server that is not installed by Ruvi is still found in $PATH.
+# `[server.init_options]` is sent as `initializationOptions` and
+# `[server.settings]` answers `workspace/configuration`.
 # Users can add or override entries in `$XDG_CONFIG_HOME/ruvi/servers.toml`.
 
 [[server]]
@@ -80,6 +82,10 @@ version = "4.10.0"
 package = "vscode-langservers-extracted"
 version = "4.10.0"
 
+# Lets jsonls format JSON (Rue's format-on-save falls back to it).
+[server.init_options]
+provideFormatter = true
+
 [[server]]
 name = "taplo"
 languages = ["toml"]
@@ -123,6 +129,10 @@ languages = ["lua"]
 command = ["lua-language-server"]
 root_markers = [".luarc.json", ".luarc.jsonc", ".stylua.toml", "stylua.toml"]
 version = "3.19.2"
+
+# As in Rue's Neovim: never ask about third-party libraries.
+[server.settings.Lua.workspace]
+checkThirdParty = false
 
 [server.download.x86_64-linux]
 url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-linux-x64.tar.gz"
