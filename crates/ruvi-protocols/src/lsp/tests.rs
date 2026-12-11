@@ -361,6 +361,36 @@ async fn a_progress_flood_leaves_one_report_per_token() {
 }
 
 #[tokio::test]
+async fn did_save_follows_the_static_save_option() {
+    let text = ropey::Rope::from_str("fn main() {}\n");
+
+    // No save option: nothing is sent, so the next message is the marker.
+    let (client, _incoming, mut server, _) = connect(json!({"textDocumentSync": 2})).await;
+    client.did_save(uri(), &text).unwrap();
+    client.notify::<lsp_types::notification::Exit>(()).unwrap();
+    server.expect_notification("exit").await;
+
+    let (client, _incoming, mut server, _) =
+        connect(json!({"textDocumentSync": {"save": {"includeText": true}}})).await;
+    client.did_save(uri(), &text).unwrap();
+    let params = server
+        .expect_notification("textDocument/didSave")
+        .await
+        .unwrap();
+    assert_eq!(params["textDocument"]["uri"], uri().as_str());
+    assert_eq!(params["text"], "fn main() {}\n");
+
+    let (client, _incoming, mut server, _) =
+        connect(json!({"textDocumentSync": {"save": true}})).await;
+    client.did_save(uri(), &text).unwrap();
+    let params = server
+        .expect_notification("textDocument/didSave")
+        .await
+        .unwrap();
+    assert!(params.get("text").is_none());
+}
+
+#[tokio::test]
 async fn server_exit_fails_pending_requests() {
     let (client, mut incoming, mut server, _) = connect(json!({})).await;
     let request = client.connection().request("custom/slow", None);
@@ -594,6 +624,39 @@ mod manager_tests {
             server.recv().await,
             Message::response_ok(RequestId::Number(40), json!([settings["rust-analyzer"]]))
         );
+        // Registrations are applied to the client before they are answered.
+        assert_eq!(shared.save_policy(), None);
+        server
+            .send(Message::request(
+                RequestId::Number(41),
+                "client/registerCapability",
+                Some(json!({"registrations": [{
+                    "id": "save-1",
+                    "method": "textDocument/didSave",
+                    "registerOptions": {"includeText": false, "documentSelector": null},
+                }]})),
+            ))
+            .await;
+        assert_eq!(
+            server.recv().await,
+            Message::response_ok(RequestId::Number(41), Value::Null)
+        );
+        assert!(shared.is_registered("textDocument/didSave"));
+        shared.did_save(uri(), &ropey::Rope::from_str("x")).unwrap();
+        server.expect_notification("textDocument/didSave").await;
+        server
+            .send(Message::request(
+                RequestId::Number(42),
+                "client/unregisterCapability",
+                Some(json!({"unregisterations": [{"id": "save-1", "method": "textDocument/didSave"}]})),
+            ))
+            .await;
+        assert_eq!(
+            server.recv().await,
+            Message::response_ok(RequestId::Number(42), Value::Null)
+        );
+        assert!(!shared.is_registered("textDocument/didSave"));
+
         // ...everything else reaches the editor tagged with its server.
         server
             .send(Message::notification(

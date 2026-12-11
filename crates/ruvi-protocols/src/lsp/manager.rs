@@ -5,10 +5,11 @@
 //! for that language, finds each server's workspace root from its root
 //! markers, checks the Workspace Trust gate, and starts the server once per
 //! `(server, root)` pair, reusing it for every later file in that root.
-//! Messages from all servers arrive in one [`mailbox`]
-//! tagged with a [`ServerKey`]; the routine server-to-client requests that need no UI
+//! Messages from all servers arrive in one [`mailbox`] tagged with a
+//! [`ServerKey`]; the routine server-to-client requests that need no UI
 //! (`workspace/configuration`, `window/workDoneProgress/create`,
-//! `client/registerCapability`, ...) are answered automatically.
+//! `client/registerCapability`, ...) are answered automatically, and
+//! capability registrations are applied to the server's client.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -233,13 +234,18 @@ impl LspManager {
         drop(client);
         tokio::spawn(async move {
             while let Some(message) = incoming.recv().await {
-                if let Incoming::Request(req) = &message
-                    && let Some(answer) = default_response(req, settings.as_ref())
-                {
-                    if let Some(client) = weak.upgrade() {
-                        let _ = client.respond(req.id.clone(), answer);
+                if let Incoming::Request(req) = &message {
+                    let client = weak.upgrade();
+                    let answer = client
+                        .as_ref()
+                        .and_then(|c| c.handle_registration(&req.method, req.params.as_ref()))
+                        .or_else(|| default_response(req, settings.as_ref()));
+                    if let Some(answer) = answer {
+                        if let Some(client) = client {
+                            let _ = client.respond(req.id.clone(), answer);
+                        }
+                        continue;
                     }
-                    continue;
                 }
                 let delivery = mailbox::delivery(&message).map(|k| (key.clone(), k));
                 if events.send(delivery, (key.clone(), message)).is_err() {

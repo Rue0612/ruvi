@@ -1,5 +1,6 @@
 //! Built-in LSP client (T4.1).
 //!
+//! - [`capabilities`]: static and dynamically registered server features.
 //! - [`connection`]: JSON-RPC request routing, `$/cancelRequest` on drop.
 //! - [`client`]: spawning a server, `initialize`, typed requests,
 //!   document versions with stale-result dropping, shutdown.
@@ -16,6 +17,7 @@
 //!
 //! `lsp_types` is re-exported so callers use the same version.
 
+pub mod capabilities;
 pub mod client;
 pub mod completion;
 pub mod connection;
