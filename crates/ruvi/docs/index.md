@@ -14,6 +14,14 @@ Run `:help <topic>` (or `:h <topic>`) to open any topic below:
 - `splits` (`windows`, `tabs`, `quickfix`, `diff`) — Windows, tabpages, quickfix/loclist, and diff mode
 - `files` (`file_tree`, `persistence`, `editorconfig`, `watcher`) — File Tree (`\`), undofile, recovery, and `.editorconfig`
 - `config` (`themes`, `keymaps`, `lsp`, `servers`) — `config.toml`, XDG directories, themes, keybindings, and language servers
+- `options` (`config.toml`) — Every config option with type, default and example
+- `theme` (`colors`, `syntax-groups`) — Theme file keys, syntax groups and file icon kinds
+- `keys` (`keymap`, `mappings`) — Every default key by mode
+- `cli` (`flags`, `install-grammar`) — Command-line flags
+
+`:help <name>` also jumps straight to any option (`:help scrolloff`,
+`:help statusline.style`), theme key (`:help folded_bg`), key (`:help <C-w>s`),
+Ex command (`:help :sp`) or flag (`:help --list-grammars`).
 
 ## Quick Keybindings
 

@@ -37,3 +37,20 @@ Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` canc
 - Numeric options: `tabstop=<N>` (`ts`), `shiftwidth=<N>` (`sw`), `scrolloff=<N>` (`so`)
 - Preview option: `inccommand=split` / `inccommand=nosplit`
 - `:h [topic]` / `:help [topic]` — Open embedded documentation
+
+## Full Command List
+
+Every Ex command with its accepted aliases. A leading range works on `:s`.
+
+- `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
+- `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`)
+- `:conf` (`:confirm`) — Prompt instead of failing on unsaved changes
+- `:noh` (`:nohlsearch`) — Clear search highlight
+- `:s` (`:substitute`) — `:help search`
+- `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
+- `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
+- `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)
+- `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
+- `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo`
+- `:h` (`:help`) — Open a topic, option, key or command: `:help scrolloff`, `:help dd`, `:help :s`
+- `:se` (`:set`) — Options listed above; `:set wrap?`-style queries are not supported

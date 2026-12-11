@@ -695,3 +695,48 @@ fn indent_scope_matches_neovim() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn todo_comments_only_inside_comments() {
+    use crate::editor::EditorState;
+    use crate::todo_comments::{TodoKind, TodoRow};
+
+    let (_tmp, packages) = packages_with_json();
+    let registry = Arc::new(GrammarRegistry::new(Some(packages)));
+    let mut ed = EditorState::new();
+    ed.set_grammar_registry(registry);
+    let text = "{\n  // TODO: first\n  //       more\n  \"k\": \"FIX: no\"\n}";
+    ed.open_text(text, Some(PathBuf::from("/nonexistent/x.json")));
+    let mut opts = ed.active_window().options.clone();
+    opts.todo_comments = true;
+    ed.set_window_options(opts);
+    ed.sync_visible_viewports(80, 30, |_, _| 0);
+    while ed.sync_syntax(BUDGET) {}
+    let snap = ed.render_snapshot("NORMAL", None, None);
+    let got: Vec<_> = snap.windows[0]
+        .todo_comments
+        .iter()
+        .map(|(r, t)| (r.0, *t))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                1,
+                TodoRow {
+                    kind: TodoKind::Todo,
+                    badge: Some((4, 10)),
+                    text: (9, 16),
+                }
+            ),
+            (
+                2,
+                TodoRow {
+                    kind: TodoKind::Todo,
+                    badge: None,
+                    text: (5, 15),
+                }
+            ),
+        ]
+    );
+}

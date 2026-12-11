@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod grammars;
 pub mod help;
+pub mod lsp_sync;
 pub mod plugin;
 pub mod plugins;
 pub mod servers;
@@ -161,6 +162,26 @@ fn main() {
     }
 }
 
+/// Sends buffer changes to the language servers and shows a pending trust
+/// question (only in Normal mode and when no other prompt is open).
+/// Returns `true` when the screen needs a redraw.
+fn lsp_tick(editor: &mut EditorState, modal: &ModalEngine, services: &mut RuntimeServices) -> bool {
+    let Some(lsp) = services.lsp.as_mut() else {
+        return false;
+    };
+    lsp.sync(editor);
+    if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
+        return false;
+    }
+    match lsp.take_prompt() {
+        Some(message) => {
+            editor.set_confirm_prompt(Some(message));
+            true
+        }
+        None => false,
+    }
+}
+
 struct RuntimeServices {
     xdg_paths: Option<XdgPaths>,
     persistence: Option<PersistencePaths>,
@@ -174,10 +195,12 @@ struct RuntimeServices {
     theme: UiTheme,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
+    /// Keeps language servers in step with the open files (`lsp = false` turns it off).
+    lsp: Option<lsp_sync::LspSync>,
 }
 
 fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, config, ui_theme, _trusted_roots) = match XdgPaths::resolve() {
+    let (xdg_paths, config, ui_theme, trusted_roots) = match XdgPaths::resolve() {
         Ok(paths) => {
             let _ = init_tracing(&paths);
             let cfg = RuviConfig::load(&paths);
@@ -279,6 +302,14 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         event_tx.clone(),
         startup_error.is_none(),
     );
+    if config.lsp
+        && let Some(paths) = services.xdg_paths.clone()
+    {
+        services.lsp = lsp_sync::LspSync::start(paths, trusted_roots);
+        if let Some(lsp) = services.lsp.as_mut() {
+            lsp.sync(&editor);
+        }
+    }
 
     // `BufReadPost` for the files opened on the command line.
     flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);
@@ -423,6 +454,12 @@ fn init_post_frame1_services(
             config.have_nerd_font,
         ));
     }
+    if !config.external_terminal.is_empty() {
+        plugins::external_term::register_keymaps(modal.registry_mut());
+        plugins.register(plugins::external_term::plugin_spec(
+            config.external_terminal.clone(),
+        ));
+    }
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
@@ -459,6 +496,7 @@ fn init_post_frame1_services(
         theme,
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
+        lsp: None,
     };
 
     sync_buffer_services(
@@ -597,6 +635,9 @@ fn event_loop(
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
             }
+            if lsp_tick(editor, modal, services) {
+                needs_redraw = true;
+            }
             if needs_redraw {
                 render_frame_with_tree(
                     editor,
@@ -643,7 +684,16 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if services
+                            if let Some(message) =
+                                services.lsp.as_mut().and_then(|lsp| lsp.trust_key(kp))
+                            {
+                                // An empty message means the prompt is still open.
+                                if !message.is_empty() {
+                                    editor.set_confirm_prompt(None);
+                                    modal.set_status_message(Some(message));
+                                }
+                                needs_redraw = true;
+                            } else if services
                                 .plugins
                                 .get_mut::<WhichKey>()
                                 .is_some_and(|wk| wk.scroll_key(kp, term))
@@ -719,6 +769,9 @@ fn event_loop(
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
         }
+        if lsp_tick(editor, modal, services) {
+            needs_redraw = true;
+        }
 
         if needs_redraw {
             render_frame_with_tree(
@@ -790,6 +843,9 @@ fn execute_actions(
                 match outcome {
                     DispatchOutcome::Quit => {
                         persist_state_on_exit(editor, modal, services, config);
+                        if let Some(lsp) = services.lsp.take() {
+                            lsp.shutdown();
+                        }
                         return Ok(Some(0));
                     }
                     DispatchOutcome::CQuit => return Ok(Some(1)),
@@ -868,7 +924,7 @@ fn execute_actions(
 }
 
 fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut ModalEngine) {
-    let topic = match help::lookup_help(query) {
+    let target = match help::resolve_help(query) {
         Ok(t) => t,
         Err(err_msg) => {
             modal.set_status_message(Some(err_msg));
@@ -894,11 +950,15 @@ fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut Mo
         editor.split_active(SplitAxis::Horizontal, false);
     }
 
+    let topic = target.topic;
     let buf_id = editor.open_text(topic.markdown, None);
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
         buf.set_filetype(Some(CompactString::const_new("help")));
         buf.mark_saved();
+    }
+    if target.line > 0 {
+        editor.set_cursor(CharIdx(target.char_offset()));
     }
     modal.set_status_message(Some(format!("Help: {} ({})", topic.title, topic.name)));
 }
@@ -1163,6 +1223,9 @@ fn on_buffer_saved(
         buffer: bid,
         path: path.clone(),
     });
+    if let Some(lsp) = services.lsp.as_mut() {
+        lsp.saved(editor, bid);
+    }
 
     let norm = normalize_watch_path(path);
     services.persistent_state.record_mru(norm.clone());
@@ -1966,6 +2029,7 @@ mod tests {
             theme: UiTheme::default(),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
+            lsp: None,
         };
         let mut editor = EditorState::new();
         editor.open_text("hello\n", None);

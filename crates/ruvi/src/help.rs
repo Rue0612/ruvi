@@ -100,11 +100,38 @@ const TOPICS: &[HelpTopic] = &[
             "options",
             "indent_guides",
             "ibl",
+            "todo_comments",
+            "todo-comments",
+            "todo",
             "lsp",
             "servers",
             "install-server",
         ],
         markdown: include_str!("../docs/config.md"),
+    },
+    HelpTopic {
+        name: "options",
+        title: "Options Reference (config.toml)",
+        aliases: &["options-reference", "config.toml", "option"],
+        markdown: include_str!("../docs/options.md"),
+    },
+    HelpTopic {
+        name: "theme",
+        title: "Themes & Theme Keys",
+        aliases: &["theme-keys", "colors", "highlights", "syntax-groups"],
+        markdown: include_str!("../docs/theme.md"),
+    },
+    HelpTopic {
+        name: "keys",
+        title: "Key Reference",
+        aliases: &["keymap", "key-reference", "mappings", "bindings"],
+        markdown: include_str!("../docs/keys.md"),
+    },
+    HelpTopic {
+        name: "cli",
+        title: "Command Line",
+        aliases: &["command-line", "flags", "install-grammar", "grammars"],
+        markdown: include_str!("../docs/cli.md"),
     },
 ];
 
@@ -129,18 +156,117 @@ pub fn lookup_help(query: Option<&str>) -> Result<&'static HelpTopic, String> {
         return Ok(&TOPICS[0]);
     }
 
+    // Topic names win over aliases of earlier topics.
+    if let Some(topic) = TOPICS
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(normalized))
+    {
+        return Ok(topic);
+    }
     for topic in TOPICS {
-        if topic.name.eq_ignore_ascii_case(normalized)
-            || topic
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(normalized))
+        if topic
+            .aliases
+            .iter()
+            .any(|alias| alias.eq_ignore_ascii_case(normalized))
         {
             return Ok(topic);
         }
     }
 
     Err(format!("E149: Sorry, no help for {raw}"))
+}
+
+/// A help tag: a topic plus the 0-based line it points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelpTarget {
+    /// Topic holding the tag.
+    pub topic: &'static HelpTopic,
+    /// 0-based line of the heading or list item that defines the tag.
+    pub line: usize,
+}
+
+impl HelpTarget {
+    /// Character offset of the start of [`Self::line`] in the topic text.
+    #[must_use]
+    pub fn char_offset(&self) -> usize {
+        self.topic
+            .markdown
+            .split_inclusive('\n')
+            .take(self.line)
+            .map(|l| l.chars().count())
+            .sum()
+    }
+}
+
+/// Tags defined by one Markdown line: all backticked names of a heading, or
+/// those before the ` — ` of a list item. `:w [file]` also defines `w`.
+fn line_tags(line: &str) -> Vec<String> {
+    let head = if line.starts_with('#') {
+        line
+    } else if let Some(item) = line.strip_prefix("- ") {
+        item.split(" — ").next().unwrap_or(item)
+    } else {
+        return Vec::new();
+    };
+    let mut tags = Vec::new();
+    for (i, part) in head.split('`').enumerate() {
+        if i % 2 == 0 || part.is_empty() {
+            continue;
+        }
+        tags.push(part.to_owned());
+        if let Some(cmd) = part.strip_prefix(':') {
+            let word = cmd.split_whitespace().next().unwrap_or(cmd);
+            tags.push(word.to_owned());
+            tags.push(cmd.to_owned());
+        }
+        if let Some((first, _)) = part.split_once(' ')
+            && !first.is_empty()
+        {
+            tags.push(first.to_owned());
+        }
+    }
+    tags
+}
+
+/// Finds the topic and line defining `query` as an option, key or command tag.
+///
+/// Exact matches win over case-insensitive ones; a leading `:` and `'` quotes
+/// are ignored (`:help :s`, `:help 'scrolloff'`).
+#[must_use]
+pub fn lookup_tag(query: &str) -> Option<HelpTarget> {
+    let q = query.trim().trim_matches('\'');
+    if q.is_empty() {
+        return None;
+    }
+    let candidates = [q, q.strip_prefix(':').unwrap_or(q)];
+    for exact in [true, false] {
+        for topic in TOPICS.iter().filter(|t| t.name != "index") {
+            for (line, text) in topic.markdown.lines().enumerate() {
+                let hit = line_tags(text).iter().any(|tag| {
+                    candidates.iter().any(|c| {
+                        if exact {
+                            tag == c
+                        } else {
+                            tag.eq_ignore_ascii_case(c)
+                        }
+                    })
+                });
+                if hit {
+                    return Some(HelpTarget { topic, line });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolves a `:help` query to a topic (see [`lookup_help`]) or else to a tag
+/// (see [`lookup_tag`]).
+pub fn resolve_help(query: Option<&str>) -> Result<HelpTarget, String> {
+    match lookup_help(query) {
+        Ok(topic) => Ok(HelpTarget { topic, line: 0 }),
+        Err(err) => lookup_tag(query.unwrap_or("")).ok_or(err),
+    }
 }
 
 /// Searches all embedded help lines case-insensitively for `query`.
@@ -173,7 +299,7 @@ mod tests {
     #[test]
     fn all_topics_are_embedded_and_non_empty() {
         let topics = all_topics();
-        assert_eq!(topics.len(), 8);
+        assert_eq!(topics.len(), 12);
         for topic in topics {
             assert!(!topic.name.is_empty());
             assert!(!topic.title.is_empty());
@@ -212,5 +338,149 @@ mod tests {
 
         let tree_hits = search_help_lines("File Tree");
         assert!(tree_hits.iter().any(|(topic, _, _)| *topic == "files"));
+    }
+
+    /// Every documented name must be reachable with `:help <name>`.
+    fn assert_documented(kind: &str, names: &[String]) {
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|n| resolve_help(Some(n)).is_err())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{kind} without :help entry: {missing:?}"
+        );
+    }
+
+    fn collect_keys(prefix: &str, value: &toml::Value, out: &mut Vec<String>) {
+        if let toml::Value::Table(table) = value {
+            for (key, inner) in table {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                if inner.is_table() {
+                    collect_keys(&path, inner, out);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_config_option_has_a_help_entry() {
+        let value = toml::Value::try_from(crate::config::RuviConfig::default()).unwrap();
+        let mut keys = Vec::new();
+        collect_keys("", &value, &mut keys);
+        assert!(keys.len() > 30);
+        assert_documented("config option", &keys);
+    }
+
+    #[test]
+    fn every_theme_key_has_a_help_entry() {
+        let src = include_str!("theme.rs");
+        let body = &src[src.find("pub struct ThemeFile").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let keys: Vec<String> = body
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("pub "))
+            .filter(|l| !l.starts_with("struct"))
+            .filter_map(|l| l.split(':').next())
+            .map(str::to_owned)
+            .collect();
+        assert!(keys.len() > 60);
+        assert_documented("theme key", &keys);
+    }
+
+    #[test]
+    fn every_ex_command_has_a_help_entry() {
+        let src = include_str!("../../ruvi-modal/src/ex.rs");
+        let start = src.find("    match cmd {").unwrap();
+        let end = start
+            + src[start..]
+                .find("_ => Err(ModalError::UnknownCommand")
+                .unwrap();
+        let mut names = Vec::new();
+        for line in src[start..end].lines() {
+            let line = line.trim();
+            if let Some((pat, _)) = line.split_once("=>")
+                && pat.starts_with('"')
+            {
+                names.extend(
+                    pat.split('|')
+                        .map(|p| format!(":{}", p.trim().trim_matches('"')))
+                        .filter(|n| !n.ends_with('!')),
+                );
+            }
+        }
+        assert!(names.len() > 40, "{names:?}");
+        assert_documented("ex command", &names);
+    }
+
+    #[test]
+    fn every_default_key_and_cli_flag_has_a_help_entry() {
+        let src = include_str!("../../ruvi-modal/src/lib.rs");
+        let start = src.find("fn register_default_bindings").unwrap();
+        let end = start + src[start..].find("// Rue's which-key groups").unwrap();
+        let mut keys = Vec::new();
+        for line in src[start..end].lines() {
+            let line = line.trim();
+            if let Some(rest) = line
+                .strip_prefix("(\"<")
+                .or_else(|| line.strip_prefix("\"<"))
+            {
+                let notation = format!("<{}", rest.split('"').next().unwrap());
+                keys.push(notation);
+            }
+        }
+        assert!(keys.len() >= 8, "{keys:?}");
+        for key in &keys {
+            assert!(
+                search_help_lines(&format!("`{key}`"))
+                    .iter()
+                    .any(|(t, _, _)| *t == "keys"),
+                "key {key} missing in keys topic"
+            );
+        }
+
+        use clap::CommandFactory;
+        let flags: Vec<String> = crate::cli::CliArgs::command()
+            .get_arguments()
+            .filter_map(|a| a.get_long().map(|l| format!("--{l}")))
+            .collect();
+        assert!(flags.len() >= 7);
+        for flag in &flags {
+            assert!(
+                search_help_lines(flag).iter().any(|(t, _, _)| *t == "cli"),
+                "flag {flag} missing in cli topic"
+            );
+        }
+    }
+
+    #[test]
+    fn tag_lookup_jumps_to_the_defining_line() {
+        let hit = lookup_tag("scrolloff").unwrap();
+        assert_eq!(hit.topic.name, "options");
+        assert!(
+            hit.topic
+                .markdown
+                .lines()
+                .nth(hit.line)
+                .unwrap()
+                .contains("scrolloff")
+        );
+        assert!(hit.char_offset() > 0);
+        assert_eq!(lookup_tag("'scrolloff'"), Some(hit));
+        assert_eq!(
+            lookup_tag("statusline.style").unwrap().topic.name,
+            "options"
+        );
+        assert_eq!(lookup_tag(":wq").unwrap().topic.name, "ex");
+        assert_eq!(lookup_tag("--list-grammars").unwrap().topic.name, "cli");
+        assert_eq!(resolve_help(Some("ex")).unwrap().line, 0);
+        assert_eq!(resolve_help(Some("options")).unwrap().topic.name, "options");
+        assert!(resolve_help(Some("no_such_thing")).is_err());
     }
 }

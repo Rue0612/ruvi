@@ -28,6 +28,7 @@ signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 yank_highlight = 150 # flash yanked text for 150 ms (0 = off)
 autopairs = true     # close brackets and quotes as you type
+external_terminal = ["alacritty", "--working-directory={dir}"] # <leader>tt
 guess_indent = true  # detect tabs/spaces and indent width on open (:help files)
 updatetime = 250
 timeoutlen = 300
@@ -109,6 +110,27 @@ enabled = true
 scope = true
 ```
 
+## Todo Comments
+
+Like todo-comments.nvim in Rue's Neovim (`signs = false`, other options at
+their defaults). A keyword followed by a colon inside a comment (needs the
+language's tree-sitter grammar) gets a bold badge in the keyword's color, one
+cell wider on each side, and the rest of the line takes that color. The next
+comment lines continue the color from the keyword's column (multiline todos).
+Keywords are case-sensitive and must start a word; lines longer than 400
+bytes are ignored. Groups: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`,
+`HACK`, `WARN` (`WARNING`, `XXX`), `PERF` (`OPTIM`, `PERFORMANCE`,
+`OPTIMIZE`), `NOTE` (`INFO`), `TEST` (`TESTING`, `PASSED`, `FAILED`).
+Theme keys (Catppuccin Mocha defaults): `todo_fix_fg` (Red), `todo_todo_fg`
+(Sky), `todo_hack_fg` and `todo_warn_fg` (Yellow), `todo_perf_fg` and
+`todo_test_fg` (Flamingo), `todo_note_fg` (Teal), and `todo_keyword_fg`
+(black text on the badge).
+
+```toml
+[todo_comments]
+enabled = true
+```
+
 ## Auto Pairs
 
 `autopairs = true` (the default) closes brackets and quotes in Insert mode
@@ -144,6 +166,20 @@ n_lines = 20
 The built-in file tree opens with `\` and with `ruvi <dir>`. Set
 `file_tree = false` to turn it off: the `\` key is left unmapped and
 `ruvi <dir>` opens no tree.
+
+## External terminal
+
+`<leader>tt` opens a separate terminal window in the directory of the
+current file (the working directory for an unnamed buffer). The window is
+detached, so it stays open when Ruvi quits. The command is
+`external_terminal` in `config.toml`; `{dir}` stands for the directory:
+
+```toml
+external_terminal = ["alacritty", "--working-directory={dir}"] # default
+```
+
+An empty list (`external_terminal = []`) leaves `<leader>tt` unmapped. When
+the program cannot start, the command line shows a `WARN` message.
 
 ## Statusline
 
@@ -218,6 +254,30 @@ pinned to exact versions (checksums are verified before unpacking):
 - `ruvi --list-servers` shows every known server and where it was found:
   installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
   missing with the command to install it.
+
+### Open files and servers
+
+With `lsp = true` (default) Ruvi tells installed servers about the files
+you open: it sends the text when a file opens, every edit (only the changed
+part, or the whole text when the server wants it, or after a reload from
+disk), a note when you save, and a note when you close the buffer. The first
+open file of a filetype starts its server in the project root, at most one
+per root, and only in roots you trust (listed in
+`~/.local/share/ruvi/trusted_roots.toml`). When a server could start in a
+root you have not trusted yet, Ruvi asks once, in Normal mode:
+`Trust <root> to run the language server <name>? [Y]es / [N]o`. `y` saves the
+root to `trusted_roots.toml` and starts the servers for the files already
+open there; `n` or `<Esc>` keeps them off until you restart Ruvi. Other keys
+are ignored while the question is open. A server can run code from the
+folder (build scripts, macros), so only answer yes for projects you trust.
+Servers run on a background thread, so typing never waits for one,
+and nothing starts unless a server for the filetype is installed. Set
+`lsp = false` to turn all of it off. Diagnostics, hover and the other
+server features come in later steps.
+
+```toml
+lsp = true
+```
 
 A server Ruvi installed is preferred over one in `$PATH`. Add or override
 servers in `~/.config/ruvi/servers.toml` with the same format as the
