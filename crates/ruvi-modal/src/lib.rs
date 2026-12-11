@@ -238,6 +238,8 @@ pub struct ModalEngine {
     pending_sub_confirm: Option<ConfirmSubstituteSession>,
     insert_undo_group: Option<UndoGroupId>,
     pending_autoindent_row: Option<usize>,
+    /// Nesting depth of [`ModalEngine::execute_action`] calls.
+    action_depth: u32,
     registry: KeymapRegistry,
     operator_hooks: HashMap<OperatorHookId, Arc<dyn OperatorHook>>,
     last_scope_ctx: Option<ScopeContext>,
@@ -301,6 +303,7 @@ impl ModalEngine {
             pending_sub_confirm: None,
             insert_undo_group: None,
             pending_autoindent_row: None,
+            action_depth: 0,
             registry,
             operator_hooks: HashMap::new(),
             last_scope_ctx: None,
@@ -1075,7 +1078,19 @@ impl ModalEngine {
             }
         }
 
+        // A command that starts in Normal mode spans every action until the
+        // engine is back in Normal mode (e.g. "A…<Esc>", "v…d", ":s…<CR>").
+        // Nested calls (dot-repeat, macros) belong to the outer command.
+        let outermost = self.action_depth == 0;
+        if outermost && self.mode == Mode::Normal {
+            editor.set_undo_origin();
+        }
+        self.action_depth += 1;
         let res = self.dispatch_action(action, editor);
+        self.action_depth -= 1;
+        if outermost && self.mode == Mode::Normal {
+            editor.clear_undo_origin();
+        }
         match res {
             Ok(outcome) => {
                 self.last_buffer_id = Some(editor.active_buffer_id());
