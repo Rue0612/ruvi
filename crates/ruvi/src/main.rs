@@ -184,6 +184,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
+    modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
     editor.set_showtabline(config.showtabline);
     editor.set_statusline_settings(StatuslineSettings {
         style: config.statusline.style.into(),

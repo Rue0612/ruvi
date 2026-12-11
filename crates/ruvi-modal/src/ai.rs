@@ -319,6 +319,7 @@ fn is_better_span(
         return false;
     }
     match search {
+        AiSearch::Cover => is_better_covering(candidate, current, reference).unwrap_or(false),
         AiSearch::CoverOrNext => {
             if let Some(res) = is_better_covering(candidate, current, reference) {
                 return res;
@@ -503,6 +504,38 @@ pub(crate) struct AiFind {
 /// `MiniAi.find_textobject`: the region of the `a`/`i` object `id`, or `None`.
 pub(crate) fn find_textobject(buf: &Buffer, opts: AiFind) -> Option<AiRegion> {
     let spec = spec_for(opts.id)?;
+    let regions = find_regions(
+        buf,
+        &spec,
+        Search {
+            method: opts.search,
+            n_times: opts.n_times,
+            n_lines: opts.n_lines,
+            reference: opts.reference,
+        },
+        |s, extract| extract_span(s, extract, opts.inner).map(|span| vec![span]),
+    )?;
+    regions.first().copied()
+}
+
+/// How to search for a pattern spec around a reference region.
+#[derive(Clone, Copy)]
+struct Search {
+    method: AiSearch,
+    n_times: usize,
+    n_lines: usize,
+    reference: AiRegion,
+}
+
+/// The search shared by `mini.ai` and `mini.surround`: finds the best match
+/// `n_times`, then `extract` turns the matched text into span-local spans.
+/// The result is never inside the reference region.
+fn find_regions(
+    buf: &Buffer,
+    spec: &[Nested],
+    opts: Search,
+    extract: impl Fn(&[u8], &str) -> Option<Vec<Span>>,
+) -> Option<Vec<AiRegion>> {
     if opts.n_times == 0 {
         return None;
     }
@@ -511,7 +544,7 @@ pub(crate) fn find_textobject(buf: &Buffer, opts: AiFind) -> Option<AiRegion> {
 
     let find_next =
         |neigh: &mut Neighborhood, reference_span: &mut Span, cur: Span| -> Option<BestMatch> {
-            if let Some(res) = find_best_match(&neigh.text, &spec, cur, opts.search) {
+            if let Some(res) = find_best_match(&neigh.text, spec, cur, opts.method) {
                 return Some(res);
             }
             if opts.n_lines == 0 || neigh.n_neighbors > 0 {
@@ -521,7 +554,7 @@ pub(crate) fn find_textobject(buf: &Buffer, opts: AiFind) -> Option<AiRegion> {
             *neigh = Neighborhood::new(buf, opts.reference, opts.n_lines);
             *reference_span = neigh.region_to_span(opts.reference);
             let cur = neigh.region_to_span(cur_region);
-            find_best_match(&neigh.text, &spec, cur, opts.search)
+            find_best_match(&neigh.text, spec, cur, opts.method)
         };
 
     let mut found = None;
@@ -533,25 +566,146 @@ pub(crate) fn find_textobject(buf: &Buffer, opts: AiFind) -> Option<AiRegion> {
     }
     let found = found?;
 
-    let extract = |neigh: &Neighborhood, best: &BestMatch| -> Option<Span> {
+    let extract_global = |neigh: &Neighborhood, best: &BestMatch| -> Option<Vec<Span>> {
         let s = neigh.text.get(best.span.from - 1..best.span.to - 1)?;
-        let local = extract_span(s, &best.extract, opts.inner)?;
         let offset = best.span.from - 1;
+        let spans = extract(s, &best.extract)?;
+        Some(
+            spans
+                .into_iter()
+                .map(|l| Span {
+                    from: l.from + offset,
+                    to: l.to + offset,
+                })
+                .collect(),
+        )
+    };
+    let outer = |spans: &[Span]| -> Option<Span> {
         Some(Span {
-            from: local.from + offset,
-            to: local.to + offset,
+            from: spans.first()?.from,
+            to: spans.last()?.to,
         })
     };
 
-    let mut final_span = extract(&neigh, &found)?;
-    if is_covering(Some(reference_span), Some(final_span)) {
+    let mut spans = extract_global(&neigh, &found)?;
+    if is_covering(Some(reference_span), outer(&spans)) {
         let again = find_next(&mut neigh, &mut reference_span, found.span)?;
-        final_span = extract(&neigh, &again)?;
-        if is_covering(Some(reference_span), Some(final_span)) {
+        spans = extract_global(&neigh, &again)?;
+        if is_covering(Some(reference_span), outer(&spans)) {
             return None;
         }
     }
-    Some(neigh.span_to_region(final_span))
+    Some(spans.into_iter().map(|s| neigh.span_to_region(s)).collect())
+}
+
+/// Left and right parts of a surrounding (`mini.surround`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SurroundRegions {
+    pub left: AiRegion,
+    pub right: AiRegion,
+}
+
+/// `mini.surround` input spec for `id` (what `sd`/`sr` search for).
+fn surround_input_spec(id: char) -> Option<Vec<Nested>> {
+    Some(match id {
+        '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | 'b' | 'f' => spec_for(id)?,
+        't' => vec![vec![
+            lua("<(%w-)%f[^<%w][^<>]->.-</%1>"),
+            lua("^<.->().*()</[^/]->$"),
+        ]],
+        'q' => ["'.-'", "\".-\"", "`.-`"]
+            .iter()
+            .map(|p| vec![lua(p), lua("^.().*().$")])
+            .collect(),
+        '?' => return None,
+        _ => {
+            let e = lua_pattern::escape(id.encode_utf8(&mut [0; 4]));
+            vec![vec![Pat::Lua(format!("{e}().-(){e}"))]]
+        }
+    })
+}
+
+/// `mini.surround` output for `id` (what `sa`/`sr` insert), or `None` when
+/// it needs a prompt (`f`, `t`, `?`), which Ruvi does not ask yet.
+pub(crate) fn surround_output(id: char) -> Option<(String, String)> {
+    let pair = |l: &str, r: &str| Some((l.to_owned(), r.to_owned()));
+    match id {
+        '(' => pair("( ", " )"),
+        ')' | 'b' => pair("(", ")"),
+        '[' => pair("[ ", " ]"),
+        ']' => pair("[", "]"),
+        '{' => pair("{ ", " }"),
+        '}' => pair("{", "}"),
+        '<' => pair("< ", " >"),
+        '>' => pair("<", ">"),
+        'q' => pair("\"", "\""),
+        'f' | 't' | '?' => None,
+        c => {
+            let s = c.to_string();
+            Some((s.clone(), s))
+        }
+    }
+}
+
+/// `H.extract_surr_spans`: left and right parts inside a matched span.
+fn extract_surr_spans(s: &[u8], extract: &str) -> Option<Vec<Span>> {
+    let m = lua_pattern::find(s, extract.as_bytes(), 1)?;
+    let pos: Vec<usize> = m
+        .captures
+        .iter()
+        .map(|c| match c {
+            Capture::Position(p) => Some(*p),
+            Capture::Text(..) => None,
+        })
+        .collect::<Option<_>>()?;
+    match pos.as_slice() {
+        [p1, p2] => Some(vec![
+            Span { from: 1, to: *p1 },
+            Span {
+                from: *p2,
+                to: s.len() + 1,
+            },
+        ]),
+        [p1, p2, p3, p4] => Some(vec![
+            Span { from: *p1, to: *p2 },
+            Span { from: *p3, to: *p4 },
+        ]),
+        _ => None,
+    }
+}
+
+/// `mini.surround`'s search (`sd`, `sr`): the surrounding `id` around the
+/// cursor (`Cover`), or the next / previous one.
+pub(crate) fn find_surrounding(
+    buf: &Buffer,
+    id: char,
+    method: AiSearch,
+    n_times: usize,
+    n_lines: usize,
+    cursor: AiPos,
+) -> Option<SurroundRegions> {
+    let spec = surround_input_spec(id)?;
+    let regions = find_regions(
+        buf,
+        &spec,
+        Search {
+            method,
+            n_times,
+            n_lines,
+            reference: AiRegion {
+                from: cursor,
+                to: None,
+            },
+        },
+        extract_surr_spans,
+    )?;
+    match regions.as_slice() {
+        [left, right] => Some(SurroundRegions {
+            left: *left,
+            right: *right,
+        }),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

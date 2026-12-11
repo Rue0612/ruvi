@@ -87,6 +87,18 @@ ai = true
 n_lines = 500
 ```
 
+## Surround
+
+`[surround]` turns on the mini.surround keys `sa`, `sd`, `sr` (`enabled =
+true`, default) and sets how many lines `sd` / `sr` search (`n_lines = 20`).
+See `:help surround` for the keys.
+
+```toml
+[surround]
+enabled = true
+n_lines = 20
+```
+
 ## File Tree
 
 The built-in file tree opens with `\` and with `ruvi <dir>`. Set

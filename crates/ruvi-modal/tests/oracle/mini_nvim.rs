@@ -1,7 +1,8 @@
-//! `mini.ai` textobjects (`a`/`i`, `an`/`in`/`al`/`il`, `g[`/`g]`).
+//! `mini.ai` textobjects (`a`/`i`, `an`/`in`/`al`/`il`, `g[`/`g]`) and
+//! `mini.surround` (`sa`, `sd`, `sr`).
 //!
-//! Expected values were recorded from Neovim with `mini.ai` at the commit in
-//! Rue's lockfile (41f8593). Set `RUVI_MINI_AI=/path/to/mini.nvim` to check
+//! Expected values were recorded from Neovim with `mini.ai` and
+//! `mini.surround` (default setup) at the commit in Rue's lockfile (41f8593). Set `RUVI_MINI_AI=/path/to/mini.nvim` to check
 //! every case against a live headless Neovim as well.
 
 use std::fs;
@@ -520,9 +521,274 @@ const CASES: &[(&str, &str, &str, &str, usize, usize, &str)] = &[
     ),
 ];
 
+/// `mini.surround` cases: (name, text, keys, expected text, row, byte col, mode)
+const SURROUND_CASES: &[(&str, &str, &str, &str, usize, usize, &str)] = &[
+    (
+        "add_word_paren",
+        "foo bar",
+        "saiw)",
+        "(foo) bar",
+        0,
+        1,
+        "NORMAL",
+    ),
+    (
+        "add_word_open_paren_spaces",
+        "foo bar",
+        "saiw(",
+        "( foo ) bar",
+        0,
+        2,
+        "NORMAL",
+    ),
+    (
+        "add_count",
+        "foo bar",
+        "2saiw)",
+        "((foo)) bar",
+        0,
+        2,
+        "NORMAL",
+    ),
+    (
+        "add_motion_count",
+        "foo bar baz",
+        "sa2e]",
+        "[foo bar] baz",
+        0,
+        1,
+        "NORMAL",
+    ),
+    (
+        "add_to_eol_quote",
+        "x = foo bar",
+        "ffsa$\"",
+        "x = \"foo bar\"",
+        0,
+        5,
+        "NORMAL",
+    ),
+    ("add_q_is_dquote", "foo", "saiwq", "\"foo\"", 0, 1, "NORMAL"),
+    ("add_b_is_paren", "foo", "saiwb", "(foo)", 0, 1, "NORMAL"),
+    ("add_other_char", "foo", "saiw*", "*foo*", 0, 1, "NORMAL"),
+    (
+        "add_visual",
+        "foo bar baz",
+        "wvesa]",
+        "foo [bar] baz",
+        0,
+        5,
+        "NORMAL",
+    ),
+    (
+        "add_visual_multiline",
+        "ab\ncd",
+        "lvjsa}",
+        "a{b\ncd}",
+        0,
+        2,
+        "NORMAL",
+    ),
+    (
+        "add_visual_line",
+        "  ab  \ncd",
+        "Vsa)",
+        "  (ab)  \ncd",
+        0,
+        3,
+        "NORMAL",
+    ),
+    (
+        "add_linewise_motion",
+        "  ab\n  cd\nef",
+        "sajq",
+        "  \"ab\n  cd\"\nef",
+        0,
+        3,
+        "NORMAL",
+    ),
+    (
+        "add_ai_object",
+        "f(a, bb, c)",
+        "fbsaia\"",
+        "f(a, \"bb\", c)",
+        0,
+        6,
+        "NORMAL",
+    ),
+    (
+        "add_dot",
+        "foo bar",
+        "saiw)w.",
+        "(foo()) bar",
+        0,
+        5,
+        "NORMAL",
+    ),
+    (
+        "delete_paren",
+        "f(abc) x",
+        "fbsd)",
+        "fabc x",
+        0,
+        1,
+        "NORMAL",
+    ),
+    (
+        "delete_open_paren_trims",
+        "f( abc ) x",
+        "fbsd(",
+        "fabc x",
+        0,
+        1,
+        "NORMAL",
+    ),
+    (
+        "delete_quote",
+        "x = \"abc\";",
+        "fbsd\"",
+        "x = abc;",
+        0,
+        4,
+        "NORMAL",
+    ),
+    ("delete_q", "say('hi')", "fhsdq", "say(hi)", 0, 4, "NORMAL"),
+    (
+        "delete_function",
+        "x = foo.bar(1, 2)",
+        "f1sdf",
+        "x = 1, 2",
+        0,
+        4,
+        "NORMAL",
+    ),
+    (
+        "delete_tag",
+        "<a href=1>tt</a>",
+        "ftsdt",
+        "tt",
+        0,
+        0,
+        "NORMAL",
+    ),
+    ("delete_count", "((ab))", "fasd)", "(ab)", 0, 1, "NORMAL"),
+    ("delete_count_2", "((ab))", "fa2sd)", "(ab)", 0, 0, "NORMAL"),
+    (
+        "delete_not_covering",
+        "x (ab)",
+        "sd)",
+        "x (ab)",
+        0,
+        0,
+        "NORMAL",
+    ),
+    (
+        "delete_next",
+        "x (ab) (cd)",
+        "sdn)",
+        "x ab (cd)",
+        0,
+        2,
+        "NORMAL",
+    ),
+    (
+        "delete_last",
+        "(ab) (cd) x",
+        "$sdl)",
+        "(ab) cd x",
+        0,
+        5,
+        "NORMAL",
+    ),
+    (
+        "delete_default_char",
+        "x_ab_c",
+        "fasd_",
+        "xabc",
+        0,
+        1,
+        "NORMAL",
+    ),
+    (
+        "delete_multiline",
+        "f(\n  a\n)",
+        "jsd)",
+        "f\n  a\n",
+        0,
+        0,
+        "NORMAL",
+    ),
+    ("delete_dot", "(a) (b)", "lsd)fb.", "a b", 0, 2, "NORMAL"),
+    (
+        "replace_paren_bracket",
+        "f(abc) x",
+        "fbsr)]",
+        "f[abc] x",
+        0,
+        2,
+        "NORMAL",
+    ),
+    (
+        "replace_paren_open_bracket",
+        "f(abc) x",
+        "fbsr)[",
+        "f[ abc ] x",
+        0,
+        3,
+        "NORMAL",
+    ),
+    (
+        "replace_quote",
+        "x = 'abc';",
+        "fbsr'\"",
+        "x = \"abc\";",
+        0,
+        5,
+        "NORMAL",
+    ),
+    (
+        "replace_q",
+        "x = 'abc';",
+        "fbsrq)",
+        "x = (abc);",
+        0,
+        5,
+        "NORMAL",
+    ),
+    (
+        "replace_next",
+        "x (ab) (cd)",
+        "srn)}",
+        "x {ab} (cd)",
+        0,
+        3,
+        "NORMAL",
+    ),
+    (
+        "replace_last",
+        "(ab) (cd) x",
+        "$srl)>",
+        "(ab) <cd> x",
+        0,
+        6,
+        "NORMAL",
+    ),
+    (
+        "replace_tag_input",
+        "<p>x</p>",
+        "fxsrt)",
+        "(x)",
+        0,
+        1,
+        "NORMAL",
+    ),
+    ("sd_unknown_none", "abc", "lsd)", "abc", 0, 1, "NORMAL"),
+];
+
 fn run_ruvi_ai(text: &str, keys: &str) -> EditorOutcomeSnapshot {
     let mut engine = ModalEngine::new();
     engine.set_ai_textobjects(Some(500));
+    engine.set_surround(Some(20));
     let mut editor = EditorState::new();
     editor.open_text(text, None);
     let ctx = ScopeContext::new(BufferId(1));
@@ -548,6 +814,7 @@ if not vim.iter then
   end
 end
 require('mini.ai').setup({ n_lines = 500 })
+require('mini.surround').setup()
 local function read_all(p) local f = assert(io.open(p, 'rb')); local d = f:read('*a'); f:close(); return d end
 local dir = vim.env.ORACLE_DIR
 vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(read_all(dir .. '/text'), '\n', { plain = true }))
@@ -588,9 +855,48 @@ fn run_nvim_ai(mini: &str, text: &str, keys: &str) -> (String, usize, usize) {
 
 #[test]
 fn mini_ai_textobjects_match_neovim() {
+    check_cases(CASES);
+}
+
+#[test]
+fn mini_surround_matches_neovim() {
+    check_cases(SURROUND_CASES);
+}
+
+#[test]
+fn s_alone_still_substitutes_with_surround_on() {
+    assert_eq!(run_ruvi_ai("abc", "sx<Esc>").text, "xbc");
+    assert_eq!(run_ruvi_ai("abcd", "2sx<Esc>").text, "xcd");
+    assert_eq!(run_ruvi_ai("abcd", "vlsx<Esc>").text, "xcd");
+}
+
+#[test]
+fn s_alone_substitutes_after_the_timeout() {
+    let mut engine = ModalEngine::new();
+    engine.set_surround(Some(20));
+    let mut editor = EditorState::new();
+    editor.open_text("abc", None);
+    let ctx = ScopeContext::new(BufferId(1));
+    let s = KeySequence::parse("s").expect("key").as_slice()[0];
+    assert!(engine.handle_key(s, &ctx).is_empty());
+    for action in engine.on_timeout() {
+        let _ = engine.execute_action(action, &mut editor);
+    }
+    assert_eq!(engine.mode().label(), "INSERT");
+    assert_eq!(editor.active_buffer().rope().to_string(), "bc");
+}
+
+#[test]
+fn surround_that_needs_a_prompt_does_nothing() {
+    let snap = run_ruvi_ai("foo", "saiwf");
+    assert_eq!(snap.text, "foo");
+    assert_eq!(snap.mode, "NORMAL");
+}
+
+fn check_cases(cases: &[(&str, &str, &str, &str, usize, usize, &'static str)]) {
     let mini = std::env::var("RUVI_MINI_AI").ok();
     let mut failures = Vec::new();
-    for &(name, text, keys, want, row, col, mode) in CASES {
+    for &(name, text, keys, want, row, col, mode) in cases {
         if let Some(mini) = mini.as_deref() {
             let nvim = run_nvim_ai(mini, text, keys);
             assert_eq!(

@@ -1254,7 +1254,7 @@ pub(crate) fn char_to_ai_pos(buf: &Buffer, idx: CharIdx) -> AiPos {
 }
 
 /// The char at an `ai` position (`col` past the content means the line break).
-fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
+pub(crate) fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
     let rope = buf.rope();
     let row = pos
         .line

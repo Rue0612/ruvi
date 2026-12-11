@@ -37,6 +37,7 @@ const TOPICS: &[HelpTopic] = &[
             "registers",
             "undo",
             "redo",
+            "surround",
         ],
         markdown: include_str!("../docs/editing.md"),
     },
