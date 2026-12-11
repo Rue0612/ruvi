@@ -26,11 +26,12 @@ fn run_ruvi_in_pty(
     interactions: &[(&[u8], &[u8])],
 ) -> PtyRunOutput {
     let config_home = xdg_root.join("config");
-    // These tests pin screen columns from before the fold marker column.
+    // These tests pin screen columns and the status line from before the
+    // fold marker column and the key hints popup.
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        std::fs::write(&config_file, "foldcolumn = false\n").unwrap();
+        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n").unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
@@ -256,6 +257,30 @@ fn pty_boot_emits_dec2026_frame1_and_clean_quit_exits_zero() {
     assert!(text.contains("\x1b[?2026l"));
     assert!(text.contains("NORMAL"));
     assert!(text.contains("[No Name]"));
+}
+
+#[test]
+fn pty_leader_shows_key_hints_and_escape_closes_them() {
+    let xdg = tempdir().unwrap();
+    let config = xdg.path().join("config").join("ruvi").join("config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, "foldcolumn = false\nhave_nerd_font = false\n").unwrap();
+    let res = run_ruvi_in_pty(
+        &[],
+        xdg.path(),
+        None,
+        &[
+            (b"\x1b[?2026l", b" "),
+            (b"Toggle [Z]fold", b"u"),
+            // The breadcrumb `<leader> » u` (frames are cell diffs, so wait on new text).
+            ("»".as_bytes(), b"\x1b"),
+            (b"NORMAL", b":q\r"),
+        ],
+    );
+    assert_eq!(res.exit_code, 0);
+    let text = String::from_utf8_lossy(&res.pty_bytes);
+    assert!(text.contains("+[U]I toggle"), "{text:?}");
+    assert!(text.contains("<esc>"), "{text:?}");
 }
 
 #[test]
