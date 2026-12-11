@@ -7,6 +7,10 @@
 //! interleave. Dropping an unfinished [`Connection::request`] future sends
 //! `$/cancelRequest` for it, so abandoned work (a hover the cursor already
 //! left) does not keep the server busy.
+//!
+//! The connection closes when either direction fails: the server's output
+//! ends, or a write to its input fails. Closing fails every waiting request
+//! with [`RequestError::Closed`], and no request can start waiting after it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -52,7 +56,28 @@ pub enum RequestError {
     Decode(String),
 }
 
-type Pending = Arc<Mutex<HashMap<RequestId, oneshot::Sender<Result<Value, ResponseError>>>>>;
+type Waiter = oneshot::Sender<Result<Value, ResponseError>>;
+
+/// Requests waiting for a response, and whether the connection is closed.
+///
+/// One lock covers both, so a request either starts waiting before the
+/// connection closes (and is then failed by the close) or sees it closed.
+#[derive(Debug, Default)]
+struct Waiters {
+    closed: bool,
+    by_id: HashMap<RequestId, Waiter>,
+}
+
+impl Waiters {
+    /// Marks the connection closed and fails every waiter: dropping a
+    /// sender wakes its request with [`RequestError::Closed`].
+    fn close(&mut self) {
+        self.closed = true;
+        self.by_id.clear();
+    }
+}
+
+type Shared = Arc<Mutex<Waiters>>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -62,7 +87,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Debug)]
 pub struct Connection {
     outgoing: mpsc::UnboundedSender<Message>,
-    pending: Pending,
+    waiters: Shared,
     next_id: AtomicI64,
     reader_task: JoinHandle<()>,
 }
@@ -79,19 +104,9 @@ impl Connection {
     {
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
         let (in_tx, in_rx) = mpsc::unbounded_channel();
-        let pending: Pending = Arc::default();
+        let waiters: Shared = Arc::default();
 
-        tokio::spawn(async move {
-            let mut writer = FrameWriter::new(writer);
-            while let Some(message) = out_rx.recv().await {
-                if let Err(err) = writer.write_frame(&message.to_vec()).await {
-                    tracing::warn!("lsp: write failed: {err}");
-                    break;
-                }
-            }
-        });
-
-        let reader_pending = Arc::clone(&pending);
+        let reader_waiters = Arc::clone(&waiters);
         let reader_out = out_tx.clone();
         let reader_task = tokio::spawn(async move {
             let mut reader = FrameReader::new(reader);
@@ -109,7 +124,7 @@ impl Connection {
                         let waiter = resp
                             .id
                             .as_ref()
-                            .and_then(|id| lock(&reader_pending).remove(id));
+                            .and_then(|id| lock(&reader_waiters).by_id.remove(id));
                         match waiter {
                             Some(tx) => {
                                 let _ = tx.send(resp.result);
@@ -132,13 +147,29 @@ impl Connection {
                     }
                 }
             }
-            // Fail every waiter: dropping the senders wakes them with Closed.
-            lock(&reader_pending).clear();
+            lock(&reader_waiters).close();
+        });
+
+        let writer_waiters = Arc::clone(&waiters);
+        let reader_abort = reader_task.abort_handle();
+        tokio::spawn(async move {
+            let mut writer = FrameWriter::new(writer);
+            while let Some(message) = out_rx.recv().await {
+                if let Err(err) = writer.write_frame(&message.to_vec()).await {
+                    tracing::warn!("lsp: write failed: {err}");
+                    // The server can no longer hear us, so nothing it says
+                    // can complete: close both directions now. Returning
+                    // drops `out_rx`, so later sends fail with `Closed`.
+                    lock(&writer_waiters).close();
+                    reader_abort.abort();
+                    return;
+                }
+            }
         });
 
         let conn = Self {
             outgoing: out_tx,
-            pending,
+            waiters,
             next_id: AtomicI64::new(1),
             reader_task,
         };
@@ -162,19 +193,19 @@ impl Connection {
     ) -> Result<Value, RequestError> {
         let id = RequestId::Number(self.next_id.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(id.clone(), tx);
+        {
+            let mut waiters = lock(&self.waiters);
+            if waiters.closed {
+                return Err(RequestError::Closed);
+            }
+            waiters.by_id.insert(id.clone(), tx);
+        }
+        // From here on, dropping the guard removes the waiter again.
         let mut guard = CancelGuard {
             conn: self,
             id: Some(id.clone()),
         };
-        if self
-            .outgoing
-            .send(Message::request(id, method, params))
-            .is_err()
-        {
-            guard.disarm();
-            return Err(RequestError::Closed);
-        }
+        self.send(Message::request(id, method, params))?;
         let result = rx.await;
         guard.disarm();
         match result {
@@ -196,9 +227,7 @@ impl Connection {
     ///
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn notify(&self, method: &str, params: Option<Value>) -> Result<(), RequestError> {
-        self.outgoing
-            .send(Message::notification(method, params))
-            .map_err(|_| RequestError::Closed)
+        self.send(Message::notification(method, params))
     }
 
     /// Answers a server-to-client request.
@@ -215,6 +244,14 @@ impl Connection {
             Ok(value) => Message::response_ok(id, value),
             Err(err) => Message::response_err(Some(id), err),
         };
+        self.send(message)
+    }
+
+    /// Queues `message` for the writer, unless the connection is closed.
+    fn send(&self, message: Message) -> Result<(), RequestError> {
+        if self.is_closed() {
+            return Err(RequestError::Closed);
+        }
         self.outgoing
             .send(message)
             .map_err(|_| RequestError::Closed)
@@ -223,13 +260,14 @@ impl Connection {
     /// Number of requests still waiting for a response.
     #[must_use]
     pub fn pending_requests(&self) -> usize {
-        lock(&self.pending).len()
+        lock(&self.waiters).by_id.len()
     }
 
-    /// Whether the server's output has ended.
+    /// Whether the connection is closed: the server's output ended or a
+    /// write to it failed.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.reader_task.is_finished()
+        lock(&self.waiters).closed
     }
 }
 
@@ -256,7 +294,7 @@ impl CancelGuard<'_> {
 impl Drop for CancelGuard<'_> {
     fn drop(&mut self) {
         if let Some(id) = self.id.take()
-            && lock(&self.conn.pending).remove(&id).is_some()
+            && lock(&self.conn.waiters).by_id.remove(&id).is_some()
         {
             let id_value = match &id {
                 RequestId::Number(n) => json!(n),
@@ -266,5 +304,57 @@ impl Drop for CancelGuard<'_> {
                 .conn
                 .notify("$/cancelRequest", Some(json!({ "id": id_value })));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+
+    use tokio::io::AsyncWrite;
+
+    use super::*;
+
+    /// A server input whose every write fails, as when the server died.
+    struct BrokenPipe;
+
+    impl AsyncWrite for BrokenPipe {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_write_closes_the_connection_and_fails_requests() {
+        // The server's output stays open, so only the write can fail.
+        let (client_out, _server_in) = tokio::io::duplex(64);
+        let (conn, _incoming) = Connection::start(client_out, BrokenPipe);
+
+        let first = tokio::time::timeout(Duration::from_secs(5), conn.request("a", None))
+            .await
+            .expect("a request on a broken pipe must not hang");
+        assert_eq!(first, Err(RequestError::Closed));
+        assert!(conn.is_closed());
+        assert_eq!(conn.pending_requests(), 0);
+
+        // After the close, requests fail at once and nothing is left behind.
+        assert_eq!(conn.request("b", None).await, Err(RequestError::Closed));
+        assert_eq!(conn.pending_requests(), 0);
+        assert_eq!(conn.notify("c", None), Err(RequestError::Closed));
     }
 }
