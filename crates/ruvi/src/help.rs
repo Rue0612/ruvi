@@ -99,7 +99,15 @@ const TOPICS: &[HelpTopic] = &[
     HelpTopic {
         name: "config",
         title: "Configuration, Themes & Keymaps",
-        aliases: &["config", "themes", "keymaps", "xdg", "options"],
+        aliases: &[
+            "config",
+            "themes",
+            "keymaps",
+            "xdg",
+            "options",
+            "indent_guides",
+            "ibl",
+        ],
         markdown: include_str!("../docs/config.md"),
     },
 ];

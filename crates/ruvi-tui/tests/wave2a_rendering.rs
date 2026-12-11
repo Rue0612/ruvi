@@ -686,3 +686,40 @@ fn yanked_text_flashes_with_the_yank_colors() {
     }
     assert_ne!(row[start - 2].bg, theme.yank_bg);
 }
+
+#[test]
+fn indent_guides_draw_on_levels_and_blank_lines() {
+    let mut editor = EditorState::new();
+    editor.open_text("fn a() {\n    if x {\n        y();\n\n    }\n}\n", None);
+    let id = editor.active_buffer_id();
+    editor
+        .buffer_mut(id)
+        .expect("buffer")
+        .set_filetype(Some("rust".into()));
+    let mut opts = editor.active_window().options.clone();
+    opts.indent_guides = true;
+    opts.number = false;
+    opts.signcolumn = false;
+    opts.foldcolumn = false;
+    editor.set_window_options(opts);
+    editor.sync_visible_viewports(30, 8, gutter_width);
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(30, 8);
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    let rows: Vec<String> = (0..6)
+        .map(|r| grid.row_text(r).trim_end().to_owned())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "fn a() {",
+            "▎   if x {",
+            "▎   ▎   y();",
+            "▎   ▎",
+            "▎   }",
+            "}"
+        ]
+    );
+    assert_eq!(grid.get(1, 0).unwrap().fg, theme.indent_guide_fg);
+}

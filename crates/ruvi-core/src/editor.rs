@@ -136,6 +136,8 @@ pub struct WindowOptions {
     pub fold_open_markers: bool,
     /// Show marks (`a`-`z`, `A`-`Z`) in the sign column on their lines (`false`).
     pub mark_signs: bool,
+    /// Draw indent guides like indent-blankline.nvim (`false`).
+    pub indent_guides: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
 }
@@ -155,6 +157,7 @@ impl Default for WindowOptions {
             foldcolumn: false,
             fold_open_markers: true,
             mark_signs: false,
+            indent_guides: false,
             scrolloff: 10,
         }
     }
@@ -374,6 +377,9 @@ pub struct WindowRenderSnapshot {
     pub fold_markers: BTreeMap<BufferRow, bool>,
     /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
     pub mark_signs: BTreeMap<BufferRow, char>,
+    /// Indent guide cells per visible row (`indent_guides`), drawn over the
+    /// line from display column 0.
+    pub indent_guides: BTreeMap<BufferRow, Vec<crate::indent_guides::GuideCell>>,
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -952,6 +958,85 @@ impl EditorState {
             }
         }
         signs
+    }
+
+    /// Indent guides for the rows `win` shows, computed like
+    /// indent-blankline.nvim: from 30 lines above the view to 30 below.
+    fn window_indent_guides(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, Vec<crate::indent_guides::GuideCell>> {
+        use crate::indent_guides::{GuideChars, IndentOptions, cells, compute};
+        const MARGIN: usize = 30;
+        const EXCLUDED_FILETYPES: &[&str] = &[
+            "lspinfo",
+            "packer",
+            "checkhealth",
+            "help",
+            "man",
+            "gitcommit",
+            "TelescopePrompt",
+            "TelescopeResults",
+            "",
+        ];
+        let mut guides = BTreeMap::new();
+        if !win.options.indent_guides {
+            return guides;
+        }
+        let filetype = self.buffer_filetype(win.buffer_id, buf).unwrap_or_default();
+        if EXCLUDED_FILETYPES.contains(&filetype.as_str()) {
+            return guides;
+        }
+        let rope = buf.rope();
+        let line_count = rope.len_lines();
+        let rows = visible_buffer_rows(win, height);
+        let last_visible = rows.end.saturating_sub(2).min(line_count.saturating_sub(1));
+        let start = rows.start.saturating_sub(MARGIN);
+        let end = (last_visible + 1 + MARGIN).min(line_count);
+        if start >= end {
+            return guides;
+        }
+        let texts: Vec<String> = (start..end)
+            .map(|r| {
+                let line = rope.line(r);
+                let mut text: String = line.chars().collect();
+                while text.ends_with('\n') || text.ends_with('\r') {
+                    text.pop();
+                }
+                text
+            })
+            .collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let opts = IndentOptions {
+            shiftwidth: usize::from(buf.options().shiftwidth),
+            tabstop: usize::from(win.options.tabstop.max(1)),
+            smart_indent_cap: true,
+        };
+        let list = win.options.list;
+        let mut tab = win.options.listchars.tab.chars();
+        let chars = GuideChars {
+            indent: '\u{258e}',
+            tab: list
+                .then(|| {
+                    let first = tab.next()?;
+                    Some((first, tab.next().unwrap_or(' '), tab.next()))
+                })
+                .flatten(),
+            trail: list.then_some(win.options.listchars.trail),
+        };
+        for (i, line) in compute(&refs, opts).iter().enumerate() {
+            let row = start + i;
+            if row < rows.start || row > last_visible {
+                continue;
+            }
+            let drawn = cells(line, chars);
+            if !drawn.is_empty() {
+                guides.insert(BufferRow(row), drawn);
+            }
+        }
+        guides
     }
 
     /// Clicking the fold marker on `row` of the active window: opens the
@@ -2540,6 +2625,7 @@ impl EditorState {
                 let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
+                let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2566,6 +2652,7 @@ impl EditorState {
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
+                    indent_guides,
                     filetype: self.buffer_filetype(w.buffer_id, b),
                     line_ending: b.line_ending(),
                 })

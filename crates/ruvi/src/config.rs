@@ -238,6 +238,20 @@ impl Default for SurroundConfig {
     }
 }
 
+/// Indent guides (`[indent_guides]` in `config.toml`), like indent-blankline.nvim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IndentGuidesConfig {
+    /// Draw `▎` guides on indent levels (`true`).
+    pub enabled: bool,
+}
+
+impl Default for IndentGuidesConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -326,6 +340,8 @@ pub struct RuviConfig {
     pub textobjects: TextobjectsConfig,
     /// Surround keys (`[surround]`).
     pub surround: SurroundConfig,
+    /// Indent guides (`[indent_guides]`).
+    pub indent_guides: IndentGuidesConfig,
 }
 
 impl Default for RuviConfig {
@@ -373,6 +389,7 @@ impl Default for RuviConfig {
             statuscolumn: StatuscolumnConfig::default(),
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
+            indent_guides: IndentGuidesConfig::default(),
         }
     }
 }
@@ -438,6 +455,7 @@ impl RuviConfig {
             foldcolumn: self.foldcolumn,
             fold_open_markers: self.statuscolumn.folds_open,
             mark_signs: self.statuscolumn.marks,
+            indent_guides: self.indent_guides.enabled,
             scrolloff: self.scrolloff,
         }
     }
@@ -676,6 +694,7 @@ mod tests {
             WindowOptions {
                 foldcolumn: true,
                 mark_signs: true,
+                indent_guides: true,
                 ..WindowOptions::default()
             }
         );
@@ -710,6 +729,9 @@ n_lines = 50
 
 [surround]
 enabled = false
+
+[indent_guides]
+enabled = false
 "#,
         )
         .unwrap();
@@ -727,6 +749,7 @@ enabled = false
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);
         assert!(!cfg_override.surround.enabled);
+        assert!(!cfg_override.indent_guides.enabled);
         assert_eq!(cfg_override.surround.n_lines, 20);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
