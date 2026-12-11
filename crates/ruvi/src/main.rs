@@ -162,6 +162,26 @@ fn main() {
     }
 }
 
+/// Sends buffer changes to the language servers and shows a pending trust
+/// question (only in Normal mode and when no other prompt is open).
+/// Returns `true` when the screen needs a redraw.
+fn lsp_tick(editor: &mut EditorState, modal: &ModalEngine, services: &mut RuntimeServices) -> bool {
+    let Some(lsp) = services.lsp.as_mut() else {
+        return false;
+    };
+    lsp.sync(editor);
+    if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
+        return false;
+    }
+    match lsp.take_prompt() {
+        Some(message) => {
+            editor.set_confirm_prompt(Some(message));
+            true
+        }
+        None => false,
+    }
+}
+
 struct RuntimeServices {
     xdg_paths: Option<XdgPaths>,
     persistence: Option<PersistencePaths>,
@@ -615,8 +635,8 @@ fn event_loop(
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
             }
-            if let Some(lsp) = services.lsp.as_mut() {
-                lsp.sync(editor);
+            if lsp_tick(editor, modal, services) {
+                needs_redraw = true;
             }
             if needs_redraw {
                 render_frame_with_tree(
@@ -664,7 +684,16 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if services
+                            if let Some(message) =
+                                services.lsp.as_mut().and_then(|lsp| lsp.trust_key(kp))
+                            {
+                                // An empty message means the prompt is still open.
+                                if !message.is_empty() {
+                                    editor.set_confirm_prompt(None);
+                                    modal.set_status_message(Some(message));
+                                }
+                                needs_redraw = true;
+                            } else if services
                                 .plugins
                                 .get_mut::<WhichKey>()
                                 .is_some_and(|wk| wk.scroll_key(kp, term))
@@ -740,8 +769,8 @@ fn event_loop(
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
         }
-        if let Some(lsp) = services.lsp.as_mut() {
-            lsp.sync(editor);
+        if lsp_tick(editor, modal, services) {
+            needs_redraw = true;
         }
 
         if needs_redraw {

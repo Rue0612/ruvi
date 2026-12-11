@@ -109,10 +109,23 @@ pub fn content_changes(
     events
 }
 
+/// Something the editor should tell the user about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncNotice {
+    /// A server was not started because its workspace root is not trusted.
+    Untrusted {
+        /// Server name.
+        server: String,
+        /// Workspace root the server would run in.
+        root: PathBuf,
+    },
+}
+
 /// Sends [`SyncCommand`]s to the sync thread.
 #[derive(Debug)]
 pub struct SyncHandle {
     tx: Sender<Msg>,
+    notices: Receiver<SyncNotice>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -133,14 +146,22 @@ impl SyncHandle {
     #[must_use]
     pub fn spawn(setup: Setup) -> Option<Self> {
         let (tx, rx) = mpsc::channel();
+        let (notice_tx, notices) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("ruvi-lsp".to_owned())
-            .spawn(move || run(&rx, setup))
+            .spawn(move || run(&rx, &notice_tx, setup))
             .ok()?;
         Some(Self {
             tx,
+            notices,
             thread: Some(thread),
         })
+    }
+
+    /// The next notice for the user, if one is waiting. Never blocks.
+    #[must_use]
+    pub fn try_notice(&self) -> Option<SyncNotice> {
+        self.notices.try_recv().ok()
     }
 
     /// Queues `command`. Never blocks.
@@ -165,7 +186,7 @@ impl SyncHandle {
     }
 }
 
-fn run(rx: &Receiver<Msg>, setup: Setup) {
+fn run(rx: &Receiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -194,7 +215,15 @@ fn run(rx: &Receiver<Msg>, setup: Setup) {
         // and they get the runtime while `handle` awaits.
         while let Ok(msg) = rx.recv() {
             match msg {
-                Msg::Doc(command) => docs.handle(command).await,
+                Msg::Doc(command) => {
+                    docs.handle(command).await;
+                    for key in docs.untrusted.drain(..) {
+                        let _ = notices.send(SyncNotice::Untrusted {
+                            server: key.name,
+                            root: key.root,
+                        });
+                    }
+                }
                 Msg::Shutdown => break,
             }
         }
@@ -206,6 +235,8 @@ fn run(rx: &Receiver<Msg>, setup: Setup) {
 pub(super) struct Documents {
     manager: LspManager,
     open: HashMap<PathBuf, Vec<ServerKey>>,
+    /// Servers refused for an untrusted root since the last drain.
+    pub(super) untrusted: Vec<ServerKey>,
 }
 
 impl Documents {
@@ -213,6 +244,7 @@ impl Documents {
         Self {
             manager,
             open: HashMap::new(),
+            untrusted: Vec::new(),
         }
     }
 
@@ -261,6 +293,7 @@ impl Documents {
                 }
                 AttachOutcome::Untrusted(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    self.untrusted.push(key);
                 }
                 AttachOutcome::Failed(..) => {}
             }

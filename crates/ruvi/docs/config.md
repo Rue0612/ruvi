@@ -263,8 +263,14 @@ part, or the whole text when the server wants it, or after a reload from
 disk), a note when you save, and a note when you close the buffer. The first
 open file of a filetype starts its server in the project root, at most one
 per root, and only in roots you trust (listed in
-`~/.local/share/ruvi/trusted_roots.toml`; a prompt to trust a root comes
-later). Servers run on a background thread, so typing never waits for one,
+`~/.local/share/ruvi/trusted_roots.toml`). When a server could start in a
+root you have not trusted yet, Ruvi asks once, in Normal mode:
+`Trust <root> to run the language server <name>? [Y]es / [N]o`. `y` saves the
+root to `trusted_roots.toml` and starts the servers for the files already
+open there; `n` or `<Esc>` keeps them off until you restart Ruvi. Other keys
+are ignored while the question is open. A server can run code from the
+folder (build scripts, macros), so only answer yes for projects you trust.
+Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
 `lsp = false` to turn all of it off. Diagnostics, hover and the other
 server features come in later steps.

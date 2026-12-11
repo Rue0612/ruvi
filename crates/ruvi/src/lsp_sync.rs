@@ -6,18 +6,24 @@
 //! thread, which owns the servers; the editor never waits for one. The
 //! thread starts after the first frame and builds its server list (catalog
 //! and `$PATH` probing) off the main thread, so cold start is unchanged.
+//!
+//! A server only starts in a trusted root. When the sync thread meets an
+//! untrusted one, [`TrustPrompts`] asks the user once per root; a yes is
+//! saved to `trusted_roots.toml` and the open files of that root are
+//! announced again so their servers start.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
+use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
-use ruvi_protocols::lsp::sync::{DocUpdate, Setup, SyncCommand, SyncHandle};
+use ruvi_protocols::lsp::sync::{DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice};
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use crate::config::{TrustedRoots, XdgPaths};
@@ -104,6 +110,12 @@ impl DocTracker {
         out
     }
 
+    /// Forgets the files under `root`, so the next [`poll`](Self::poll)
+    /// announces them again (their servers could not start before).
+    pub fn forget_under(&mut self, root: &Path) {
+        self.docs.retain(|_, doc| !doc.path.starts_with(root));
+    }
+
     /// Events for a buffer that was just written: pending changes, then `didSave`.
     pub fn saved(&mut self, editor: &EditorState, id: BufferId) -> Vec<SyncCommand> {
         let mut out = self.poll(editor);
@@ -136,32 +148,150 @@ fn update_since(buf: &Buffer, from: BufferVersion) -> DocUpdate {
     )
 }
 
+/// A question about trusting one workspace root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TrustPrompt {
+    server: String,
+    root: PathBuf,
+}
+
+impl TrustPrompt {
+    fn message(&self) -> String {
+        format!(
+            "Trust {} to run the language server {}? It can run code from this folder. [Y]es / [N]o",
+            self.root.display(),
+            self.server
+        )
+    }
+}
+
+/// The user's answer to a [`TrustPrompt`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TrustAnswer {
+    Yes(PathBuf),
+    No,
+}
+
+/// Roots waiting for an answer. Each root is asked about once per session.
+#[derive(Debug, Default)]
+struct TrustPrompts {
+    asked: BTreeSet<PathBuf>,
+    queue: VecDeque<TrustPrompt>,
+}
+
+impl TrustPrompts {
+    fn push(&mut self, server: String, root: PathBuf) {
+        if self.asked.insert(root.clone()) {
+            self.queue.push_back(TrustPrompt { server, root });
+        }
+    }
+
+    fn current(&self) -> Option<&TrustPrompt> {
+        self.queue.front()
+    }
+
+    /// Reads one key. `None` when there is no prompt. Keys other than
+    /// yes / no keep the prompt open and are swallowed.
+    fn key(&mut self, key: KeyPress) -> Option<Option<TrustAnswer>> {
+        let prompt = self.queue.front()?;
+        let plain = !key.modifiers.ctrl && !key.modifiers.alt;
+        let answer = match key.code {
+            KeyCode::Char('y' | 'Y') if plain => TrustAnswer::Yes(prompt.root.clone()),
+            KeyCode::Char('n' | 'N') if plain => TrustAnswer::No,
+            KeyCode::Esc => TrustAnswer::No,
+            KeyCode::Char('c') if key.modifiers.ctrl => TrustAnswer::No,
+            _ => return Some(None),
+        };
+        self.queue.pop_front();
+        Some(Some(answer))
+    }
+}
+
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
 pub struct LspSync {
     tracker: DocTracker,
     handle: SyncHandle,
+    trusted: Arc<RwLock<TrustedRoots>>,
+    trusted_file: PathBuf,
+    prompts: TrustPrompts,
+    /// Whether the current prompt is on the screen.
+    shown: bool,
 }
 
 impl LspSync {
     /// Starts the sync thread. `None` when it cannot start.
     #[must_use]
     pub fn start(paths: XdgPaths, trusted: TrustedRoots) -> Option<Self> {
+        let trusted = Arc::new(RwLock::new(trusted));
+        let trusted_file = paths.trusted_roots_file();
+        let shared = Arc::clone(&trusted);
         let setup: Setup = Box::new(move || {
-            let trust: Arc<dyn WorkspaceTrust> =
-                Arc::new(move |root: &Path| trusted.is_trusted(root));
+            let trust: Arc<dyn WorkspaceTrust> = Arc::new(move |root: &Path| {
+                shared.read().is_ok_and(|roots| roots.is_trusted(root))
+            });
             (definitions(&paths), trust)
         });
         Some(Self {
             tracker: DocTracker::default(),
             handle: SyncHandle::spawn(setup)?,
+            trusted,
+            trusted_file,
+            prompts: TrustPrompts::default(),
+            shown: false,
         })
     }
 
-    /// Sends what changed in the buffers since the last call.
+    /// Sends what changed in the buffers since the last call and collects
+    /// the roots that need a trust decision.
     pub fn sync(&mut self, editor: &EditorState) {
         for command in self.tracker.poll(editor) {
             self.handle.send(command);
+        }
+        while let Some(SyncNotice::Untrusted { server, root }) = self.handle.try_notice() {
+            self.prompts.push(server, root);
+        }
+    }
+
+    /// The trust question to show now, once; `None` when nothing is new.
+    /// The caller shows it only when no other prompt is on the screen.
+    pub fn take_prompt(&mut self) -> Option<String> {
+        if self.shown {
+            return None;
+        }
+        let message = self.prompts.current()?.message();
+        self.shown = true;
+        Some(message)
+    }
+
+    /// Feeds a key to the trust prompt. `None` when there is no prompt (the
+    /// key is not for us); otherwise the status message to show once the
+    /// prompt is answered, or an empty string while it stays open.
+    pub fn trust_key(&mut self, key: KeyPress) -> Option<String> {
+        let answer = self.prompts.key(key)?;
+        let Some(answer) = answer else {
+            return Some(String::new());
+        };
+        self.shown = false;
+        Some(match answer {
+            TrustAnswer::No => "Language servers stay off for that folder this session".to_owned(),
+            TrustAnswer::Yes(root) => self.trust(&root),
+        })
+    }
+
+    fn trust(&mut self, root: &Path) -> String {
+        let mut saved = Ok(());
+        if let Ok(mut roots) = self.trusted.write() {
+            roots.trust(root);
+            saved = roots.save_to_path(&self.trusted_file);
+        }
+        self.tracker.forget_under(root);
+        match saved {
+            Ok(()) => format!("Trusted {}", root.display()),
+            Err(err) => {
+                tracing::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
+                format!("Trusted {} for this session only: {err}", root.display())
+            }
         }
     }
 
@@ -268,6 +398,58 @@ mod tests {
             &tracker.poll(&ed)[..],
             [SyncCommand::Close { .. }]
         ));
+    }
+
+    fn press(c: char) -> KeyPress {
+        KeyPress::char(c)
+    }
+
+    #[test]
+    fn each_root_is_asked_once_and_only_y_trusts() {
+        let mut prompts = TrustPrompts::default();
+        assert!(
+            prompts.key(press('y')).is_none(),
+            "no prompt, key is not ours"
+        );
+        prompts.push("taplo".into(), PathBuf::from("/work"));
+        prompts.push("lua_ls".into(), PathBuf::from("/work"));
+        prompts.push("taplo".into(), PathBuf::from("/other"));
+        assert_eq!(prompts.queue.len(), 2, "same root is asked once");
+        assert!(prompts.current().unwrap().message().contains("/work"));
+
+        assert_eq!(
+            prompts.key(press('x')),
+            Some(None),
+            "other keys keep it open"
+        );
+        assert_eq!(
+            prompts.key(press('y')),
+            Some(Some(TrustAnswer::Yes(PathBuf::from("/work"))))
+        );
+        assert_eq!(
+            prompts.key(KeyPress::new(KeyCode::Esc, Default::default())),
+            Some(Some(TrustAnswer::No))
+        );
+        prompts.push("taplo".into(), PathBuf::from("/work"));
+        assert!(
+            prompts.current().is_none(),
+            "a declined root is not asked again"
+        );
+    }
+
+    #[test]
+    fn forgetting_a_root_announces_its_files_again() {
+        let mut ed = editor();
+        let mut tracker = DocTracker::default();
+        ed.open_text("a", Some(PathBuf::from("/work/a.lua")));
+        ed.open_text("b", Some(PathBuf::from("/other/b.lua")));
+        assert_eq!(tracker.poll(&ed).len(), 2);
+        tracker.forget_under(Path::new("/work"));
+        let cmds = tracker.poll(&ed);
+        assert!(
+            matches!(&cmds[..], [SyncCommand::Open { path, .. }] if path == &PathBuf::from("/work/a.lua")),
+            "{cmds:?}"
+        );
     }
 
     #[test]
