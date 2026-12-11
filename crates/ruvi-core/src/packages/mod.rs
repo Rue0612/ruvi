@@ -19,6 +19,7 @@ pub mod lock;
 pub mod manager;
 pub mod plugins;
 pub mod servers;
+pub mod status;
 pub mod store;
 
 use crate::treesitter::{
