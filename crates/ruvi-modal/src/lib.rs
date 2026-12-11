@@ -10,6 +10,7 @@
 pub mod actions;
 pub mod ex;
 pub mod grammar;
+pub mod hints;
 pub mod macros;
 pub mod motions;
 pub mod scopes;
@@ -43,10 +44,11 @@ pub use ex::{
     parse_ex_command, parse_live_substitute, parse_set_option, parse_substitute,
     resolve_line_range, translate_vim_replacement,
 };
+pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use scopes::{
-    KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence, KeymapEntry,
-    KeymapRegistry, ScopeContext,
+    KeyCode, KeyContinuation, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence,
+    KeymapEntry, KeymapRegistry, ScopeContext,
 };
 pub use search::{
     MAX_SEARCH_HISTORY, ProjectedSearchHighlights, SearchDirection, SearchEngine, SearchError,
@@ -227,6 +229,7 @@ pub struct ModalEngine {
     active_insert_text: String,
     last_change: Option<RepeatableEdit>,
     replaying_dot: bool,
+    key_hints_enabled: bool,
 }
 
 impl Default for ModalEngine {
@@ -284,6 +287,7 @@ impl ModalEngine {
             active_insert_text: String::new(),
             last_change: None,
             replaying_dot: false,
+            key_hints_enabled: false,
         }
     }
 
@@ -583,7 +587,7 @@ impl ModalEngine {
     /// or `None` if no key sequence is pending (allowing the event loop to stay idle at 0% CPU).
     #[must_use]
     pub fn pending_timeout(&self) -> Option<Duration> {
-        if self.pending_keys.is_empty() {
+        if self.pending_keys.is_empty() || self.holds_pending_prefix() {
             return None;
         }
         let started = self.pending_started_at?;
@@ -787,6 +791,17 @@ impl ModalEngine {
                     );
                 }
             }
+        }
+
+        // With key hints on, `<BS>` steps back out of a held prefix.
+        if key == KeyPress::new(KeyCode::Backspace, KeyModifiers::NONE)
+            && self.holds_pending_prefix()
+        {
+            self.pending_keys.0.pop();
+            if self.pending_keys.is_empty() {
+                self.pending_started_at = None;
+            }
+            return Vec::new();
         }
 
         // Pending buffer is non-empty: try extending it with `key`.
@@ -5673,7 +5688,7 @@ fn register_default_bindings(registry: &mut KeymapRegistry) {
             "Clear search highlight",
         ),
         ("<leader>uw", Action::ToggleWrap, "Toggle line wrap"),
-        ("<leader>z", Action::FoldToggle(1), "Toggle fold"),
+        ("<leader>z", Action::FoldToggle(1), "Toggle [Z]fold"),
         ("<leader>Z", Action::FoldCloseAll, "Close all folds"),
         ("<leader>O", Action::FoldOpenAll, "Open all folds"),
         (
@@ -5730,6 +5745,21 @@ fn register_default_bindings(registry: &mut KeymapRegistry) {
             "Jump to quickfix/location entry",
         )
         .expect("built-in qf <CR> key notation must be valid");
+
+    // Rue's which-key groups. A group only shows once something is bound under it.
+    for (prefix, label) in [
+        ("<leader>s", "[S]earch"),
+        ("<leader>t", "[T]erminal"),
+        ("<leader>o", "[O]pencode"),
+        ("<leader>a", "[A]ntigravity"),
+        ("<leader>u", "[U]I toggle"),
+        ("<leader>h", "Git [H]unk"),
+        ("gr", "LSP Actions"),
+    ] {
+        registry
+            .set_group_label(prefix, label)
+            .expect("built-in group notation must be valid");
+    }
 }
 
 fn build_scope_ctx(editor: &EditorState) -> ScopeContext {
