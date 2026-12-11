@@ -17,12 +17,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use ruvi_core::buffer::Buffer;
+use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
+use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
 use ruvi_protocols::lsp::sync::{
     DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice,
 };
@@ -30,6 +32,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use crate::config::{TrustedRoots, XdgPaths};
 use crate::lsp_diagnostics;
+use crate::lsp_nav;
 use crate::servers::load_catalog;
 
 /// What the servers last heard about one buffer.
@@ -210,6 +213,15 @@ impl TrustPrompts {
     }
 }
 
+/// The question the user is waiting on, and where it was asked.
+#[derive(Debug)]
+struct PendingNav {
+    id: u64,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+}
+
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
 pub struct LspSync {
@@ -223,6 +235,11 @@ pub struct LspSync {
     /// Diagnostics that arrived while typing in Insert mode: the newest per
     /// file and server, shown when Insert mode ends (`update_in_insert = false`).
     pending_diagnostics: Vec<DiagnosticsUpdate>,
+    /// The hover / go-to question in flight (a new one replaces it).
+    pending_nav: Option<PendingNav>,
+    next_nav_id: u64,
+    /// A message for the command line, taken by [`take_message`](Self::take_message).
+    message: Option<String>,
 }
 
 impl LspSync {
@@ -246,13 +263,17 @@ impl LspSync {
             prompts: TrustPrompts::default(),
             shown: false,
             pending_diagnostics: Vec::new(),
+            pending_nav: None,
+            next_nav_id: 0,
+            message: None,
         })
     }
 
     /// Sends what changed in the buffers since the last call, collects the
     /// roots that need a trust decision and shows the diagnostics servers
     /// published. While `typing` (Insert mode) new diagnostics wait.
-    pub fn sync(&mut self, editor: &mut EditorState, typing: bool) {
+    pub fn sync(&mut self, editor: &mut EditorState, typing: bool) -> bool {
+        let mut changed = false;
         for command in self.tracker.poll(editor) {
             self.handle.send(command);
         }
@@ -264,6 +285,7 @@ impl LspSync {
                         .retain(|old| old.path != update.path || old.server != update.server);
                     self.pending_diagnostics.push(update);
                 }
+                SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
             }
         }
         if !typing {
@@ -272,6 +294,59 @@ impl LspSync {
             }
         }
         editor.rebase_diagnostics();
+        changed
+    }
+
+    /// Asks the servers about the symbol under the cursor (`K`, `grd`, ...).
+    /// The answer is shown by a later [`sync`](Self::sync); a message to show
+    /// right away is returned.
+    pub fn request(&mut self, editor: &EditorState, kind: NavKind) -> Option<String> {
+        for command in self.tracker.poll(editor) {
+            self.handle.send(command);
+        }
+        let id = editor.active_buffer_id();
+        let Some(doc) = self.tracker.docs.get(&id) else {
+            return Some("No language server for this buffer".to_owned());
+        };
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let cursor = editor.cursor();
+        self.next_nav_id += 1;
+        self.pending_nav = Some(PendingNav {
+            id: self.next_nav_id,
+            buffer: id,
+            cursor,
+            version: buf.version(),
+        });
+        self.handle.send(SyncCommand::Nav(NavRequest {
+            id: self.next_nav_id,
+            kind,
+            path: doc.path.clone(),
+            version: buf.version(),
+            text: rope.clone(),
+            byte: rope.char_to_byte(cursor.0.min(rope.len_chars())),
+        }));
+        None
+    }
+
+    /// Shows an answer, unless the cursor or the text moved since the question.
+    fn finish_nav(&mut self, editor: &mut EditorState, reply: NavReply) -> bool {
+        let Some(pending) = self.pending_nav.take_if(|p| p.id == reply.id) else {
+            return false;
+        };
+        if pending.buffer != editor.active_buffer_id()
+            || pending.cursor != editor.cursor()
+            || pending.version != editor.active_buffer().version()
+        {
+            return false;
+        }
+        self.message = lsp_nav::show(editor, reply.kind, reply.outcome);
+        true
+    }
+
+    /// A message for the command line, once.
+    pub fn take_message(&mut self) -> Option<String> {
+        self.message.take()
     }
 
     /// The trust question to show now, once; `None` when nothing is new.

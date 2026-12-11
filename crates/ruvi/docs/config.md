@@ -277,8 +277,26 @@ are ignored while the question is open. A server can run code from the
 folder (build scripts, macros), so only answer yes for projects you trust.
 Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
-`lsp = false` to turn all of it off. Hover and the other server features
-come in later steps.
+`lsp = false` to turn all of it off.
+
+### Hover and go to
+
+Ask the language server about the symbol under the cursor (Normal mode, keys
+as in Rue's Neovim):
+
+- `K` opens a rounded float with the documentation (the hover text, wrapped
+  at 76 columns, at most 30 lines). It uses the theme keys `float_fg`,
+  `float_bg` and `float_border_fg`, and closes when the cursor moves, the
+  text changes or you leave Normal mode.
+- `grd` (also `gd`) goes to the definition, `grD` to the declaration,
+  `grt` to the type definition and `gri` to an implementation.
+- `grr` lists the references.
+
+One location jumps right there (and `<C-o>` goes back). Several fill the
+quickfix list, titled with the request, and open it; `<CR>` jumps to an
+entry. When nothing is found the command line says so. The answer is shown
+only if the cursor and the text have not changed while the server worked;
+a server that takes longer than 5 seconds is given up on.
 
 ### Diagnostics
 

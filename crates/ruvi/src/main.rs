@@ -14,6 +14,7 @@ pub mod grammars;
 pub mod grep;
 pub mod help;
 pub mod lsp_diagnostics;
+pub mod lsp_nav;
 pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
@@ -187,20 +188,28 @@ fn main() {
 /// Sends buffer changes to the language servers and shows a pending trust
 /// question (only in Normal mode and when no other prompt is open).
 /// Returns `true` when the screen needs a redraw.
-fn lsp_tick(editor: &mut EditorState, modal: &ModalEngine, services: &mut RuntimeServices) -> bool {
+fn lsp_tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
     let Some(lsp) = services.lsp.as_mut() else {
         return false;
     };
-    lsp.sync(editor, modal.mode() == Mode::Insert);
+    let mut redraw = lsp.sync(editor, modal.mode() == Mode::Insert);
+    if let Some(message) = lsp.take_message() {
+        modal.set_status_message(Some(message));
+        redraw = true;
+    }
     if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
-        return false;
+        return redraw;
     }
     match lsp.take_prompt() {
         Some(message) => {
             editor.set_confirm_prompt(Some(message));
             true
         }
-        None => false,
+        None => redraw,
     }
 }
 
@@ -482,6 +491,7 @@ fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
+    lsp_nav::register_keymaps(modal.registry_mut());
     plugins::picker::register_keymaps(modal.registry_mut());
     plugins.register(plugins::picker::plugin_spec(
         project_root.clone(),
@@ -916,6 +926,21 @@ fn execute_actions(
                         open_help_topic(topic.as_deref(), editor, modal);
                         if viewports_need_sync(editor, grid.width(), grid.height()) {
                             sync_viewport(editor, grid.width(), grid.height());
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
+                        if lsp_nav::kind_of_command(cmd_id.as_str()).is_some() =>
+                    {
+                        if let Some(kind) = lsp_nav::kind_of_command(cmd_id.as_str()) {
+                            let message = match services.lsp.as_mut() {
+                                Some(lsp) => lsp.request(editor, kind),
+                                None => {
+                                    Some("Language servers are turned off (lsp = false)".to_owned())
+                                }
+                            };
+                            if let Some(message) = message {
+                                modal.set_status_message(Some(message));
+                            }
                         }
                     }
                     DispatchOutcome::Custom(cmd_id) => {
