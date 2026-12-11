@@ -26,6 +26,7 @@ pub mod registers;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
+pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;

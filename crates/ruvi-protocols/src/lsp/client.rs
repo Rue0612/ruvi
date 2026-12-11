@@ -28,7 +28,7 @@ use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, Command};
 
-use super::capabilities::{Registrations, SavePolicy, save_policy};
+use super::capabilities::{self, Registrations, SavePolicy, save_policy};
 use super::connection::{Connection, RequestError};
 use super::encoding::PositionEncoding;
 use super::mailbox::IncomingReceiver;
@@ -227,6 +227,12 @@ impl LspClient {
     #[must_use]
     pub fn save_policy(&self) -> Option<SavePolicy> {
         save_policy(&self.capabilities, &lock(&self.registrations))
+    }
+
+    /// What the server wants in `didChange`.
+    #[must_use]
+    pub fn change_kind(&self) -> lsp_types::TextDocumentSyncKind {
+        capabilities::change_kind(&self.capabilities)
     }
 
     /// The server's self-reported name and version.

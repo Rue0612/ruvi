@@ -269,6 +269,20 @@ impl Default for IndentGuidesConfig {
     }
 }
 
+/// Todo comment highlights (`[todo_comments]` in `config.toml`), like todo-comments.nvim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TodoCommentsConfig {
+    /// Highlight `TODO:`, `FIXME:`, `NOTE:`, ... in comments (`true`).
+    pub enabled: bool,
+}
+
+impl Default for TodoCommentsConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -317,6 +331,8 @@ pub struct RuviConfig {
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// Tell installed language servers about the open files (`true`).
+    pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Idle update delay in milliseconds (`250`).
@@ -361,6 +377,8 @@ pub struct RuviConfig {
     pub surround: SurroundConfig,
     /// Indent guides (`[indent_guides]`).
     pub indent_guides: IndentGuidesConfig,
+    /// Todo comment highlights (`[todo_comments]`).
+    pub todo_comments: TodoCommentsConfig,
 }
 
 impl Default for RuviConfig {
@@ -387,6 +405,7 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            lsp: true,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -413,6 +432,7 @@ impl Default for RuviConfig {
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
+            todo_comments: TodoCommentsConfig::default(),
         }
     }
 }
@@ -480,6 +500,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            todo_comments: self.todo_comments.enabled,
             scrolloff: self.scrolloff,
         }
     }
@@ -708,6 +729,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert!(cfg.lsp);
         assert_eq!(
             cfg.external_terminal,
             ["alacritty", "--working-directory={dir}"]
@@ -724,6 +746,7 @@ mod tests {
                 mark_signs: true,
                 indent_guides: true,
                 indent_scope: true,
+                todo_comments: true,
                 ..WindowOptions::default()
             }
         );
@@ -745,6 +768,7 @@ relativenumber = true
 timeoutlen = 450
 transparent_background = false
 file_tree = false
+lsp = false
 showtabline = 2
 yank_highlight = 0
 autopairs = false
@@ -761,6 +785,9 @@ enabled = false
 
 [indent_guides]
 enabled = false
+
+[todo_comments]
+enabled = false
 "#,
         )
         .unwrap();
@@ -770,6 +797,7 @@ enabled = false
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
+        assert!(!cfg_override.lsp);
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.yank_highlight, 0);
         assert!(!cfg_override.autopairs);
@@ -779,6 +807,7 @@ enabled = false
         assert_eq!(cfg_override.textobjects.n_lines, 50);
         assert!(!cfg_override.surround.enabled);
         assert!(!cfg_override.indent_guides.enabled);
+        assert!(!cfg_override.todo_comments.enabled);
         assert_eq!(cfg_override.surround.n_lines, 20);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
