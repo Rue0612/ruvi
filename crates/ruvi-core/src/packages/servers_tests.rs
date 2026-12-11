@@ -49,7 +49,14 @@ fn builtin_catalog_has_rues_servers_with_valid_downloads() {
     );
     assert_eq!(catalog.for_language("cpp")[0].name, "clangd");
     assert_eq!(catalog.for_language("rust")[0].program(), "rust-analyzer");
-    assert_eq!(catalog.get("jsonls").unwrap().args(), ["--stdio"]);
+    let jsonls = catalog.get("jsonls").unwrap();
+    assert_eq!(jsonls.args(), ["--stdio"]);
+    assert_eq!(
+        jsonls.init_options.as_ref().unwrap()["provideFormatter"],
+        toml::Value::Boolean(true)
+    );
+    let lua = catalog.get("lua_ls").unwrap().settings.as_ref().unwrap();
+    assert_eq!(lua["Lua"]["workspace"]["checkThirdParty"], toml::Value::Boolean(false));
     for spec in catalog.iter() {
         assert!(spec.installable_on("x86_64-linux"), "{}", spec.name);
         for download in spec.download.values() {

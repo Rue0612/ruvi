@@ -70,7 +70,7 @@ pub struct NpmSource {
 }
 
 /// Catalog entry for a language server.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ServerSpec {
     /// Server name, nvim-lspconfig style (`rust_analyzer`, `lua_ls`, ...).
@@ -92,6 +92,12 @@ pub struct ServerSpec {
     /// npm package, used when there is no download for this platform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npm: Option<NpmSource>,
+    /// Sent as `initializationOptions` (e.g. jsonls `provideFormatter`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub init_options: Option<toml::Table>,
+    /// Served to `workspace/configuration` (e.g. `[server.settings.Lua]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<toml::Table>,
 }
 
 impl ServerSpec {
@@ -122,7 +128,7 @@ struct ServerCatalogFile {
 }
 
 /// The set of language servers Ruvi knows how to install and start.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerCatalog {
     servers: BTreeMap<String, ServerSpec>,
 }
