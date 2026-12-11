@@ -4,7 +4,7 @@
 //! [`Diagnostic`]s with byte ranges and hands them to
 //! [`DiagnosticStore::publish`]. The store keeps them anchored while the text
 //! changes: every set remembers the buffer version its ranges are valid for,
-//! and [`Buffer::changes_since`] plus [`ChangeSet::map_offset`] carry them
+//! and [`Buffer::changes_since`] plus [`crate::tx::ChangeSet::map_offset`] carry them
 //! forward to the current version. A set whose history is gone (a reload from
 //! disk, or more than the change history holds) is dropped; the server
 //! publishes again after the next change.
