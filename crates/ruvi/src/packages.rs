@@ -144,6 +144,7 @@ pub fn spawn_sync<E: Send + 'static>(
     config: &RuviConfig,
     tx: mpsc::SyncSender<E>,
     on_grammars: E,
+    on_servers: E,
 ) {
     let wanted = wanted(config);
     // Everything that touches the disk or network runs off the main thread
@@ -169,6 +170,9 @@ pub fn spawn_sync<E: Send + 'static>(
                     }
                     if report.changed(Kind::Grammar) {
                         let _ = tx.send(on_grammars);
+                    }
+                    if report.changed(Kind::Server) {
+                        let _ = tx.send(on_servers);
                     }
                 }
                 Err(e) => tracing::warn!("package sync failed: {e}"),

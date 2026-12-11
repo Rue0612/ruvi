@@ -76,6 +76,12 @@ Nothing reads the disk or the network until you run `:Packages`. Colors:
 `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`,
 `packages_busy_fg` (`:help theme`).
 
+## Language servers after a change
+
+Installing, updating, removing or rolling back a server takes effect at once:
+the open files attach to the new server (or detach from a removed one) without
+reopening them. See `:help config` ("Open files and servers").
+
 ## Commands
 
 - `:Packages` — Open the package screen (`:help :Packages`)

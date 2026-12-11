@@ -255,6 +255,33 @@ impl LspManager {
         });
     }
 
+    /// Replaces the server definitions (a server was installed, updated,
+    /// removed or rolled back).
+    ///
+    /// Running servers whose definition is gone or changed are stopped and
+    /// returned, so the next [`attach`](Self::attach) starts the new
+    /// version. Servers that did not change keep running. Every earlier
+    /// start failure is forgotten: the program may exist now.
+    pub async fn set_definitions(&mut self, definitions: Vec<ServerDefinition>) -> Vec<ServerKey> {
+        let stale: Vec<ServerKey> = self
+            .clients
+            .keys()
+            .filter(|key| !definitions.iter().any(|d| self.is_current(key, d)))
+            .cloned()
+            .collect();
+        for key in &stale {
+            self.stop(key).await;
+        }
+        self.definitions = definitions;
+        self.failed.clear();
+        stale
+    }
+
+    /// Whether `def` is what the running server `key` was started from.
+    fn is_current(&self, key: &ServerKey, def: &ServerDefinition) -> bool {
+        key.name == def.name && self.definitions.iter().any(|old| old == def)
+    }
+
     /// Allows a server that failed to start in `key.root` to be tried again.
     pub fn forget_failure(&mut self, key: &ServerKey) {
         self.failed.remove(key);

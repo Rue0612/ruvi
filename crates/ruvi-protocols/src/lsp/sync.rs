@@ -84,6 +84,11 @@ pub enum SyncCommand {
     /// Hover or a "go to" question about the cursor; answered with
     /// [`SyncNotice::Nav`].
     Nav(NavRequest),
+    /// The installed servers changed (an install, update, removal or
+    /// rollback): the new definitions replace the old ones, servers that
+    /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
+    /// its open files again so they attach to the new servers (or detach).
+    Reload(Vec<ServerDefinition>),
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.
@@ -130,6 +135,8 @@ pub enum SyncNotice {
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
+    /// A [`SyncCommand::Reload`] was applied: announce every open file again.
+    Reloaded,
 }
 
 /// What a server said about one open file (`textDocument/publishDiagnostics`),
@@ -158,6 +165,18 @@ pub struct SyncHandle {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Queues [`SyncCommand`]s from any thread (see [`SyncHandle::sender`]).
+#[derive(Clone, Debug)]
+pub struct SyncSender(async_mpsc::UnboundedSender<Msg>);
+
+impl SyncSender {
+    /// Queues `command`. Never blocks.
+    pub fn send(&self, command: SyncCommand) {
+        let _ = self.0.send(Msg::Doc(command));
+    }
+}
+
+#[derive(Debug)]
 enum Msg {
     Doc(SyncCommand),
     Shutdown,
@@ -198,6 +217,12 @@ impl SyncHandle {
         let _ = self.tx.send(Msg::Doc(command));
     }
 
+    /// A handle that can queue commands from another thread.
+    #[must_use]
+    pub fn sender(&self) -> SyncSender {
+        SyncSender(self.tx.clone())
+    }
+
     /// Stops the servers and the thread, waiting at most [`SHUTDOWN_WAIT`]
     /// (the servers are killed when the process exits).
     pub fn shutdown(mut self) {
@@ -225,22 +250,16 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
     };
     runtime.block_on(async move {
         let (definitions, trust) = setup();
-        if definitions.is_empty() {
-            // No server is installed: keep answering questions so `K` and
-            // friends can say so, and wait for the shutdown.
-            while let Some(Msg::Doc(command)) = rx.recv().await {
-                if let SyncCommand::Nav(request) = command {
-                    let _ = notices.send(SyncNotice::Nav(NavReply::unsupported(&request)));
-                }
-            }
-            return;
-        }
         let (manager, mut events) = LspManager::new(definitions, trust);
         let mut docs = Documents::new(manager);
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(Msg::Doc(SyncCommand::Nav(request))) => docs.navigate(request, notices),
+                    Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
+                        docs.manager.set_definitions(definitions).await;
+                        let _ = notices.send(SyncNotice::Reloaded);
+                    }
                     Some(Msg::Doc(command)) => {
                         docs.handle(command).await;
                         for key in docs.untrusted.drain(..) {
@@ -318,7 +337,7 @@ impl Documents {
                 self.versions.remove(&path);
             }
             // Handled by `navigate`, which needs the notice channel.
-            SyncCommand::Nav(_) => {}
+            SyncCommand::Nav(_) | SyncCommand::Reload(_) => {}
         }
     }
 
@@ -653,6 +672,76 @@ while True:
             navigate::NavOutcome::Unsupported,
             "the fake server has no referencesProvider"
         );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn a_server_installed_later_attaches_after_a_reload() {
+        let Ok(python) = which_python() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("server.py");
+        std::fs::write(&script, FAKE_SERVER).unwrap();
+        let definition = ServerDefinition {
+            name: "fake".into(),
+            command: super::super::ServerCommand {
+                program: python,
+                args: vec!["-I".into(), script.display().to_string()],
+            },
+            languages: vec!["rust".into()],
+            root_markers: vec![],
+            initialization_options: None,
+            settings: None,
+        };
+        let setup: Setup = Box::new(|| (Vec::new(), Arc::new(|_: &Path| true)));
+        let handle = SyncHandle::spawn(setup).unwrap();
+        let file = dir.path().join("a.rs");
+        let buf = Buffer::from_text("fn main() {}\n");
+        let open = || SyncCommand::Open {
+            path: file.clone(),
+            language: "rust".into(),
+            version: buf.version(),
+            text: buf.rope().clone(),
+        };
+        let wait = |want: fn(&SyncNotice) -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                match handle.try_notice() {
+                    Some(n) if want(&n) => return n,
+                    _ => {
+                        assert!(std::time::Instant::now() < deadline, "no notice in 10 s");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+        };
+
+        // No server yet: nothing attaches.
+        handle.send(open());
+        handle.send(SyncCommand::Reload(vec![definition]));
+        wait(|n| matches!(n, SyncNotice::Reloaded));
+        // The editor announces the file again; now the server answers.
+        handle.send(open());
+        let SyncNotice::Diagnostics(update) = wait(|n| matches!(n, SyncNotice::Diagnostics(_)))
+        else {
+            unreachable!()
+        };
+        assert_eq!(update.server, "fake");
+
+        // The server is removed: the reload stops it.
+        handle.send(SyncCommand::Reload(Vec::new()));
+        wait(|n| matches!(n, SyncNotice::Reloaded));
+        handle.send(SyncCommand::Nav(NavRequest {
+            id: 9,
+            kind: navigate::NavKind::Hover,
+            path: file.clone(),
+            version: buf.version(),
+            text: buf.rope().clone(),
+            byte: 0,
+        }));
+        let SyncNotice::Nav(reply) = wait(|n| matches!(n, SyncNotice::Nav(_))) else {
+            unreachable!()
+        };
+        assert_eq!(reply.outcome, navigate::NavOutcome::Unsupported);
         handle.shutdown();
     }
 
