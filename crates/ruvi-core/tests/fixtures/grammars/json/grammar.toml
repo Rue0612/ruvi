@@ -1,0 +1,4 @@
+# Grammar package manifest (test fixture).
+name = "json"
+file_types = ["json", "jsonc"]
+file_names = [".prettierrc"]

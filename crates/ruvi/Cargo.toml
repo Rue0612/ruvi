@@ -11,7 +11,7 @@ arboard = { workspace = true }
 clap = { workspace = true }
 compact_str = { workspace = true }
 etcetera = { workspace = true }
-ruvi-core = { workspace = true }
+ruvi-core = { workspace = true, features = ["treesitter"] }
 ruvi-modal = { workspace = true }
 ruvi-protocols = { workspace = true }
 ruvi-tui = { workspace = true }

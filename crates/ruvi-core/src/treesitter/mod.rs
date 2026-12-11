@@ -1,0 +1,18 @@
+//! Tree-sitter integration: bundled static grammars, vendored queries,
+//! incremental parsing with a time budget, and viewport-only highlighting.
+//!
+//! Enabled by the `treesitter` cargo feature. No grammar is compiled into
+//! the binary: every language is an installable grammar package, see
+//! [`GrammarRegistry`].
+
+mod language;
+mod syntax;
+
+pub use language::{
+    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, install_package, read_manifest,
+    remove_package,
+};
+pub use syntax::{HighlightSpan, Syntax, SyntaxError};
+
+#[cfg(test)]
+mod tests;

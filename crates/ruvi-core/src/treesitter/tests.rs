@@ -1,0 +1,312 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use ropey::Rope;
+
+use super::{
+    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, Syntax, SyntaxError,
+    install_package, read_manifest, remove_package,
+};
+use crate::buffer::Buffer;
+use crate::coords::{ByteIdx, CharIdx};
+use crate::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+
+const BUDGET: Duration = Duration::from_secs(5);
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grammars/json")
+}
+
+fn json_manifest() -> GrammarManifest {
+    read_manifest(&fixture()).unwrap()
+}
+
+/// A temporary packages directory with the JSON grammar package installed.
+fn packages_with_json() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    install_package(tmp.path(), &fixture(), &json_manifest()).unwrap();
+    let dir = tmp.path().to_path_buf();
+    (tmp, dir)
+}
+
+/// The JSON grammar, compiled once for the whole test binary.
+fn json() -> Arc<LanguageConfig> {
+    static JSON: OnceLock<(tempfile::TempDir, Arc<LanguageConfig>)> = OnceLock::new();
+    JSON.get_or_init(|| {
+        let (tmp, packages) = packages_with_json();
+        let config = GrammarRegistry::new(Some(packages)).load("json").unwrap();
+        (tmp, config)
+    })
+    .1
+    .clone()
+}
+
+fn json_syntax() -> Syntax {
+    Syntax::new(json()).unwrap()
+}
+
+/// Returns `(text, capture name)` pairs for every highlight span in the buffer.
+fn spans(syntax: &Syntax, rope: &Rope) -> Vec<(String, String)> {
+    syntax
+        .highlights(rope, 0..rope.len_bytes(), BUDGET)
+        .into_iter()
+        .map(|span| {
+            (
+                rope.byte_slice(span.start_byte..span.end_byte).to_string(),
+                syntax.capture_name(span.capture).to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn has(spans: &[(String, String)], text: &str, capture: &str) -> bool {
+    spans.iter().any(|(t, c)| t == text && c == capture)
+}
+
+fn commit(buf: &mut Buffer, at: usize, text: String) -> Vec<crate::tx::InputEdit> {
+    let tx = Transaction::new(
+        ChangeSet::single(Edit::new(ByteIdx(at), ByteIdx(at), text), buf.rope()).unwrap(),
+        Some(CharIdx(at)),
+        None,
+        None,
+        TxOrigin::User,
+    );
+    buf.commit(tx).unwrap()
+}
+
+/// A JSON array with `n` objects, one per line.
+fn big_json(n: usize) -> String {
+    let items: Vec<String> = (0..n)
+        .map(|i| format!("{{\"k{i}\": [{i}, true]}}"))
+        .collect();
+    format!("[\n{}\n]\n", items.join(",\n"))
+}
+
+#[test]
+fn no_grammars_without_packages() {
+    let registry = GrammarRegistry::new(None);
+    assert!(registry.available().is_empty());
+    assert_eq!(registry.detect(Path::new("main.rs")), None);
+    assert_eq!(
+        registry.load("rust").unwrap_err(),
+        GrammarError::NotFound("rust".into())
+    );
+}
+
+#[test]
+fn installed_package_is_detected_compiled_once_and_cached() {
+    let (_tmp, packages) = packages_with_json();
+    let registry = GrammarRegistry::new(Some(packages.clone()));
+    assert_eq!(registry.available(), vec!["json".to_owned()]);
+    assert_eq!(
+        registry.detect(Path::new("a/package.json")).as_deref(),
+        Some("json")
+    );
+    assert_eq!(
+        registry.detect(Path::new("x.JSONC")).as_deref(),
+        Some("json")
+    );
+    assert_eq!(
+        registry.detect(Path::new(".prettierrc")).as_deref(),
+        Some("json")
+    );
+    assert_eq!(registry.detect(Path::new("notes.txt")), None);
+
+    // Nothing is compiled until the grammar is first requested.
+    let lib = packages.join("json/lib");
+    assert!(!lib.exists());
+    let config = registry.load("json").expect("package compiles and loads");
+    assert_eq!(config.name(), "json");
+    assert!(Arc::ptr_eq(&config, &registry.load("json").unwrap()));
+    let cached = std::fs::read_dir(&lib)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+
+    // A fresh registry reuses the cached parser instead of recompiling.
+    let mtime = std::fs::metadata(&cached).unwrap().modified().unwrap();
+    GrammarRegistry::new(Some(packages)).load("json").unwrap();
+    assert_eq!(
+        std::fs::metadata(&cached).unwrap().modified().unwrap(),
+        mtime
+    );
+}
+
+#[test]
+fn disabled_grammars_are_not_detected_or_loaded() {
+    let (_tmp, packages) = packages_with_json();
+    let registry = GrammarRegistry::new(Some(packages)).with_disabled(["json"]);
+    assert_eq!(registry.detect(Path::new("a.json")), None);
+    assert_eq!(
+        registry.load("json").unwrap_err(),
+        GrammarError::Disabled("json".into())
+    );
+    assert!(registry.available().is_empty());
+}
+
+#[test]
+fn install_and_remove_packages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut registry = GrammarRegistry::new(Some(tmp.path().to_path_buf()));
+    assert!(registry.available().is_empty());
+
+    let dir = install_package(tmp.path(), &fixture(), &json_manifest()).unwrap();
+    assert!(dir.join("src/parser.c").is_file());
+    assert!(dir.join("queries/highlights.scm").is_file());
+    assert_eq!(read_manifest(&dir).unwrap(), json_manifest());
+    registry.rescan();
+    assert_eq!(registry.available(), vec!["json".to_owned()]);
+
+    assert!(remove_package(tmp.path(), "json").unwrap());
+    assert!(!remove_package(tmp.path(), "json").unwrap());
+    assert!(remove_package(tmp.path(), "../etc").is_err());
+    registry.rescan();
+    assert!(registry.available().is_empty());
+}
+
+#[test]
+fn invalid_packages_are_rejected_or_skipped() {
+    let (_tmp, packages) = packages_with_json();
+    let bad_name = GrammarManifest {
+        name: "../evil".into(),
+        ..GrammarManifest::default()
+    };
+    assert!(install_package(&packages, &fixture(), &bad_name).is_err());
+    let no_source = tempfile::tempdir().unwrap();
+    assert!(install_package(&packages, no_source.path(), &json_manifest()).is_err());
+
+    // A directory with a broken manifest is ignored instead of failing everything.
+    std::fs::create_dir_all(packages.join("broken")).unwrap();
+    std::fs::write(packages.join("broken/grammar.toml"), "name = \"a/b\"\n").unwrap();
+    let registry = GrammarRegistry::new(Some(packages));
+    assert_eq!(registry.available(), vec!["json".to_owned()]);
+}
+
+#[test]
+fn missing_parser_source_is_a_load_error() {
+    let (_tmp, packages) = packages_with_json();
+    std::fs::remove_file(packages.join("json/src/parser.c")).unwrap();
+    let registry = GrammarRegistry::new(Some(packages));
+    assert!(matches!(
+        registry.load("json"),
+        Err(GrammarError::Load { .. })
+    ));
+}
+
+#[test]
+fn highlights_source() {
+    let rope = Rope::from_str("{\"a\": [1, true, null, \"s\"]}\n");
+    let mut syntax = json_syntax();
+    syntax.parse(&rope, BUDGET).unwrap();
+    assert!(!syntax.tree().unwrap().root_node().has_error());
+    let spans = spans(&syntax, &rope);
+    assert!(has(&spans, "1", "number"), "{spans:?}");
+    assert!(has(&spans, "true", "constant.builtin"), "{spans:?}");
+    assert!(has(&spans, "\"s\"", "string"), "{spans:?}");
+}
+
+#[test]
+fn spans_are_disjoint_inner_nodes_win_then_earliest_pattern() {
+    let rope = Rope::from_str("{\"key\": \"a\\nb\"}\n");
+    let mut syntax = json_syntax();
+    syntax.parse(&rope, BUDGET).unwrap();
+    let raw = syntax.highlights(&rope, 0..rope.len_bytes(), BUDGET);
+    for pair in raw.windows(2) {
+        assert!(pair[0].end_byte <= pair[1].start_byte, "{raw:?}");
+    }
+    let spans = spans(&syntax, &rope);
+    // `(pair key: _) @string.special.key` comes before `(string) @string`.
+    assert!(has(&spans, "\"key\"", "string.special.key"), "{spans:?}");
+    // The escape sequence is nested inside the string node and keeps its own capture.
+    assert!(has(&spans, "\\n", "escape"), "{spans:?}");
+    assert!(has(&spans, "\"a", "string"), "{spans:?}");
+}
+
+#[test]
+fn highlights_only_the_requested_viewport() {
+    let rope = Rope::from_str(&big_json(200));
+    let mut syntax = json_syntax();
+    syntax.parse(&rope, BUDGET).unwrap();
+    let start = rope.line_to_byte(100);
+    let end = rope.line_to_byte(102);
+    let spans = syntax.highlights(&rope, start..end, BUDGET);
+    assert!(!spans.is_empty());
+    assert!(
+        spans
+            .iter()
+            .all(|s| s.start_byte >= start && s.end_byte <= end)
+    );
+}
+
+#[test]
+fn incremental_parse_matches_a_fresh_parse() {
+    let mut buf = Buffer::from_rope(Rope::from_str("[1, 2]\n"));
+    let mut syntax = json_syntax();
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let edits = commit(&mut buf, 5, ", {\"x\": null}".to_owned());
+    syntax.edit(&edits);
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let mut fresh = json_syntax();
+    fresh.parse(buf.rope(), BUDGET).unwrap();
+    let incremental = syntax.tree().unwrap().root_node().to_sexp();
+    assert_eq!(incremental, fresh.tree().unwrap().root_node().to_sexp());
+    assert!(incremental.contains("object"), "{incremental}");
+    assert!(has(&spans(&syntax, buf.rope()), "null", "constant.builtin"));
+}
+
+#[test]
+fn parse_pauses_on_timeout_and_resumes_across_calls() {
+    let big = Rope::from_str(&big_json(40_000));
+    let mut syntax = json_syntax();
+    assert_eq!(
+        syntax.parse(&big, Duration::ZERO),
+        Err(SyntaxError::Timeout)
+    );
+    assert!(syntax.is_paused());
+    assert!(syntax.tree().is_none());
+
+    // Tiny budgets eventually finish because each call resumes the paused parse.
+    let mut calls = 1;
+    while syntax.parse(&big, Duration::from_micros(500)).is_err() {
+        calls += 1;
+        assert!(calls < 100_000, "parse never finished");
+    }
+    assert!(calls > 1, "the parse should have needed several slices");
+    assert!(!syntax.is_paused());
+    let root = syntax.tree().unwrap().root_node();
+    assert!(!root.has_error());
+    assert_eq!(root.child(0).unwrap().named_child_count(), 40_000);
+}
+
+#[test]
+fn edit_discards_a_paused_parse_and_keeps_the_old_tree() {
+    let mut buf = Buffer::from_rope(Rope::from_str("[0]\n"));
+    let mut syntax = json_syntax();
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let items: String = (1..40_000).map(|i| format!(", {i}")).collect();
+    let edits = commit(&mut buf, 2, items);
+    syntax.edit(&edits);
+    assert_eq!(
+        syntax.parse(buf.rope(), Duration::ZERO),
+        Err(SyntaxError::Timeout)
+    );
+    assert!(syntax.tree().is_some(), "old tree is kept while paused");
+
+    // Editing while paused must restart from the new text, not resume stale work.
+    let edits = commit(&mut buf, 2, ", 40000".to_owned());
+    syntax.edit(&edits);
+    assert!(!syntax.is_paused());
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let mut fresh = json_syntax();
+    fresh.parse(buf.rope(), BUDGET).unwrap();
+    let root = syntax.tree().unwrap().root_node();
+    assert_eq!(root.to_sexp(), fresh.tree().unwrap().root_node().to_sexp());
+    assert_eq!(root.child(0).unwrap().named_child_count(), 40_001);
+}
