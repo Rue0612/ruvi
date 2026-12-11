@@ -79,6 +79,19 @@ const LSP: &[DefaultBinding] = &[
         "lsp.references",
         "LSP: [G]oto [R]eferences",
     ),
+    row("normal", "grn", "lsp.rename", "LSP: [R]e[n]ame"),
+    row(
+        "normal",
+        "gra",
+        "lsp.code_action",
+        "LSP: [G]oto Code [A]ction",
+    ),
+    row(
+        "visual",
+        "gra",
+        "lsp.code_action",
+        "LSP: [G]oto Code [A]ction",
+    ),
 ];
 
 /// Which features are on, so that only their keys exist.

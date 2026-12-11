@@ -385,6 +385,23 @@ impl ModalEngine {
                 }
             }
             ExCommand::ForceQuitAll => Ok(DispatchOutcome::Quit),
+            ExCommand::WriteAll => {
+                let ids: Vec<BufferId> = editor.buffer_ids().collect();
+                for bid in ids {
+                    if editor
+                        .buffer(bid)
+                        .is_some_and(|b| b.is_dirty() && b.path().is_some())
+                        && let Some(buf) = editor.buffer_mut(bid)
+                    {
+                        io::save_file(buf, None, false)?;
+                    }
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            ExCommand::LspRename(name) => Ok(DispatchOutcome::Custom(CommandId::new(format!(
+                "{}{name}",
+                crate::LSP_RENAME_TO_PREFIX
+            )))),
             ExCommand::WriteQuitAll => {
                 let ids: Vec<BufferId> = editor.buffer_ids().collect();
                 for bid in ids {
