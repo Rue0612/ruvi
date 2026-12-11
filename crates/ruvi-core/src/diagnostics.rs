@@ -275,6 +275,79 @@ pub fn rows(
     out
 }
 
+/// How many diagnostics there are of each severity, indexed like
+/// [`DiagnosticSeverity`] (`Error`, `Warn`, `Info`, `Hint`).
+#[must_use]
+pub fn counts(diagnostics: &[Diagnostic]) -> [usize; 4] {
+    let mut out = [0; 4];
+    for d in diagnostics {
+        out[d.severity as usize] += 1;
+    }
+    out
+}
+
+/// The diagnostics a float shows: those that cover byte `cursor`
+/// (`line == false`, the float after `]d`) or touch the line of `cursor`
+/// (`line == true`, `<C-w>d`).
+#[must_use]
+pub fn at_cursor(
+    diagnostics: &[Diagnostic],
+    buf: &Buffer,
+    cursor: usize,
+    line: bool,
+) -> Vec<Diagnostic> {
+    let rope = buf.rope();
+    let cursor = cursor.min(rope.len_bytes());
+    let row = rope.byte_to_line(cursor);
+    diagnostics
+        .iter()
+        .filter(|d| {
+            if line {
+                let start = rope.byte_to_line(d.range.start.min(rope.len_bytes()));
+                let end = rope.byte_to_line(d.range.end.min(rope.len_bytes()));
+                (start..=end).contains(&row)
+            } else {
+                d.range.start == cursor || (d.range.start <= cursor && cursor < d.range.end)
+            }
+        })
+        .cloned()
+        .collect()
+}
+
+/// The lines of a diagnostics float, each with the severity that colors it.
+/// Several diagnostics are numbered (`1. message`) and the source is shown
+/// only when more than one tool reported (`source = "if_many"`). Messages
+/// that span lines continue indented.
+#[must_use]
+pub fn float_lines(diagnostics: &[Diagnostic]) -> Vec<(DiagnosticSeverity, String)> {
+    let sources: BTreeSet<&str> = diagnostics
+        .iter()
+        .filter_map(|d| d.source.as_deref())
+        .collect();
+    let many = diagnostics.len() > 1;
+    let mut out = Vec::new();
+    for (i, d) in diagnostics.iter().enumerate() {
+        let prefix = if many {
+            format!("{}. ", i + 1)
+        } else {
+            String::new()
+        };
+        let indent = " ".repeat(prefix.chars().count());
+        let mut message = d.message.trim_end().to_owned();
+        if let Some(source) = d.source.as_deref().filter(|_| sources.len() > 1) {
+            message = format!("{source}: {message}");
+        }
+        if let Some(code) = &d.code {
+            message.push_str(&format!(" [{code}]"));
+        }
+        for (n, text) in message.lines().enumerate() {
+            let lead = if n == 0 { &prefix } else { &indent };
+            out.push((d.severity, format!("{lead}{text}")));
+        }
+    }
+    out
+}
+
 /// Message for the command line after a jump to `d`.
 #[must_use]
 pub fn jump_message(diagnostics: &[Diagnostic], target: &Diagnostic) -> String {

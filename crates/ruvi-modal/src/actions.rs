@@ -873,6 +873,10 @@ pub enum Action {
         /// Repeat count.
         count: usize,
     },
+    /// Open the float with the diagnostics of the cursor's line (`<C-w>d`).
+    OpenDiagnosticFloat,
+    /// Put the buffer's diagnostics in the location list and open it (`<leader>q`).
+    DiagnosticsToLoclist,
     /// Select the quickfix/location-list entry under the cursor (`<CR>` in `"qf"`).
     QuickfixSelectCurrent,
 

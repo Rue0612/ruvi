@@ -286,8 +286,19 @@ Errors and warnings that servers report show up like in Rue's Neovim:
 - The first line of each message after the end of the line, worst first,
   as `■ message`, four spaces after the text.
 - `]d` / `[d` jump to the next / previous diagnostic (wrapping around the file,
-  with a count) and show its message on the command line, with the source
-  when several tools report on the line.
+  with a count), show its message on the command line, with the source
+  when several tools report on the line, and open a rounded float below the
+  cursor (above it when there is no room) with the diagnostics under the
+  cursor. The float closes when the cursor moves, the text changes or you
+  leave Normal mode.
+- `<C-w>d` opens the same float with every diagnostic of the cursor line.
+  With several, they are numbered and the source is shown when more than one
+  tool reported.
+- `<leader>q` puts the buffer's diagnostics in the window's location list
+  (title `Diagnostics`) and opens it, like `:lopen`; `<CR>` jumps to an entry.
+- The statusline (`modern` style) shows the counts after the git branch as
+  `Diag E2 W1` (an icon replaces `Diag` when icons are on), for windows at
+  least 75 columns wide. Levels with no diagnostics are left out.
 
 They stay on the right text while you edit: a diagnostic moves with its code
 when you type above it, shrinks or grows with edits inside it, and goes away

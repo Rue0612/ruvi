@@ -5,6 +5,7 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 
 ## Normal mode
 
+- `<leader>q` — Open the buffer's diagnostics in the location list (`:help lsp`)
 - `<leader>uw` — Toggle line wrap
 - `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all folds / open all folds (`:help folds`)
 - `<leader>tt` — Open external terminal in current file directory (`:help external_terminal`)
@@ -18,7 +19,8 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
 - `]c` / `[c` — Next / previous diff hunk
-- `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
+- `]d` / `[d` — Next / previous diagnostic, with a float (`:help lsp`)
+- `<C-w>d` — Float with the diagnostics of the cursor line (`:help lsp`)
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)
 - `u` / `<C-r>` / `.` — Undo / redo / repeat

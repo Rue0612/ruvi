@@ -199,6 +199,25 @@ pub struct FloatSnapshot {
     pub height: u16,
 }
 
+/// A float anchored below (or above) the cursor, such as the diagnostics
+/// float that `]d` opens. The renderer places it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CursorFloatSnapshot {
+    /// Border title.
+    pub title: String,
+    /// Lines, each with the severity that colors it.
+    pub lines: Vec<(crate::diagnostics::DiagnosticSeverity, String)>,
+}
+
+/// The cursor float and what it was opened for; it closes when any of that changes.
+#[derive(Clone, Debug)]
+struct CursorFloatState {
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    float: CursorFloatSnapshot,
+}
+
 /// Visual selection shape rendered for the active window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisualSelectionKind {
@@ -390,6 +409,8 @@ pub struct WindowRenderSnapshot {
     pub todo_comments: BTreeMap<BufferRow, crate::todo_comments::TodoRow>,
     /// Language server diagnostics per visible row (signs, undercurls, virtual text).
     pub diagnostics: BTreeMap<BufferRow, crate::diagnostics::DiagnosticRow>,
+    /// Diagnostics of the whole buffer by severity (`Error`, `Warn`, `Info`, `Hint`).
+    pub diagnostic_counts: [usize; 4],
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -429,6 +450,8 @@ pub struct RenderSnapshot {
     pub status_msg: Option<String>,
     /// Floating window overlays.
     pub floats: Vec<FloatSnapshot>,
+    /// Float anchored at the cursor of the active window, if any.
+    pub cursor_float: Option<CursorFloatSnapshot>,
     /// Current modal mode label (e.g., `"NORMAL"`, `"INSERT"`, `"COMMAND"`).
     pub mode: String,
     /// Open tabpages in display order.
@@ -580,6 +603,7 @@ pub struct EditorState {
     global_marks: BTreeMap<char, GlobalMark>,
     quickfix: QuickfixList,
     diagnostics: crate::diagnostics::DiagnosticStore,
+    cursor_float: Option<CursorFloatState>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
@@ -657,6 +681,7 @@ impl EditorState {
             global_marks: BTreeMap::new(),
             quickfix: QuickfixList::new(),
             diagnostics: crate::diagnostics::DiagnosticStore::default(),
+            cursor_float: None,
             floats: Vec::new(),
             visual_selection: None,
             search_highlights: BTreeMap::new(),
@@ -1049,7 +1074,91 @@ impl EditorState {
         let message = crate::diagnostics::jump_message(&all, target);
         let char_idx = CharIdx(rope.byte_to_char(target.range.start.min(rope.len_bytes())));
         self.set_cursor(char_idx);
+        self.open_diagnostic_float(false);
         Some(message)
+    }
+
+    /// Opens the diagnostics float at the cursor, like `vim.diagnostic.open_float`:
+    /// `line == false` shows what covers the cursor (after `]d`), `line == true`
+    /// everything on the cursor's line (`<C-w>d`). Returns `false` when there is
+    /// nothing to show. The float closes when the cursor or the text changes.
+    pub fn open_diagnostic_float(&mut self, line: bool) -> bool {
+        let all = self.active_diagnostics();
+        let buf = self.active_buffer();
+        let cursor = buf
+            .rope()
+            .char_to_byte(self.cursor().0.min(buf.rope().len_chars()));
+        let shown = crate::diagnostics::at_cursor(&all, buf, cursor, line);
+        if shown.is_empty() {
+            self.cursor_float = None;
+            return false;
+        }
+        self.cursor_float = Some(CursorFloatState {
+            buffer: self.active_buffer_id(),
+            cursor: self.cursor(),
+            version: buf.version(),
+            float: CursorFloatSnapshot {
+                title: "Diagnostics".to_owned(),
+                lines: crate::diagnostics::float_lines(&shown),
+            },
+        });
+        true
+    }
+
+    /// Closes the cursor float when the cursor, buffer or text moved since it
+    /// opened, or when `keep` is `false` (the mode left Normal).
+    pub fn prune_cursor_float(&mut self, keep: bool) {
+        let stale = match &self.cursor_float {
+            None => return,
+            Some(f) => {
+                !keep
+                    || f.buffer != self.active_buffer_id()
+                    || f.cursor != self.cursor()
+                    || f.version != self.active_buffer().version()
+            }
+        };
+        if stale {
+            self.cursor_float = None;
+        }
+    }
+
+    /// `<leader>q`: fills the active window's location list with the buffer's
+    /// diagnostics (`vim.diagnostic.setloclist`) and opens it. Returns the
+    /// number of entries.
+    pub fn diagnostics_to_loclist(&mut self) -> usize {
+        use crate::diagnostics::DiagnosticSeverity as Sev;
+        use crate::quickfix::DiagSeverity;
+        let all = self.active_diagnostics();
+        let buf = self.active_buffer();
+        let rope = buf.rope();
+        let path = buf.path().cloned().unwrap_or_default();
+        let buffer_id = self.active_buffer_id();
+        let entries: Vec<QuickfixEntry> = all
+            .iter()
+            .map(|d| {
+                let start = d.range.start.min(rope.len_bytes());
+                let row = rope.byte_to_line(start);
+                QuickfixEntry {
+                    path: path.clone(),
+                    buffer_id: Some(buffer_id),
+                    row: BufferRow(row),
+                    col: start - rope.line_to_byte(row),
+                    text: d.message.lines().next().unwrap_or("").trim().to_owned(),
+                    severity: match d.severity {
+                        Sev::Error => DiagSeverity::Error,
+                        Sev::Warn => DiagSeverity::Warning,
+                        Sev::Info => DiagSeverity::Info,
+                        Sev::Hint => DiagSeverity::Hint,
+                    },
+                }
+            })
+            .collect();
+        let count = entries.len();
+        let list = self.active_loclist_mut();
+        list.set_entries(entries);
+        list.set_title(Some("Diagnostics".to_owned()));
+        self.open_quickfix_window(QfWindowKind::Location(self.active_window));
+        count
     }
 
     /// Indent guides for the rows `win` shows, computed like
@@ -2836,6 +2945,11 @@ impl EditorState {
                 let todo_comments =
                     self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
                 let diagnostics = self.window_diagnostics(w, b, wr.rect.height);
+                let diagnostic_counts = if self.diagnostics.is_empty() {
+                    [0; 4]
+                } else {
+                    crate::diagnostics::counts(&self.diagnostics.for_buffer(w.buffer_id, b))
+                };
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2865,6 +2979,7 @@ impl EditorState {
                     indent_guides,
                     todo_comments,
                     diagnostics,
+                    diagnostic_counts,
                     filetype: self.buffer_filetype(w.buffer_id, b),
                     line_ending: b.line_ending(),
                 })
@@ -2887,6 +3002,7 @@ impl EditorState {
             cmdline,
             status_msg: status_msg.map(str::to_owned),
             floats: self.floats.clone(),
+            cursor_float: self.cursor_float.as_ref().map(|f| f.float.clone()),
             mode: mode.to_owned(),
             tabs,
             windows,

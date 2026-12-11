@@ -1521,6 +1521,7 @@ fn render_frame_with_tree<F: Frontend>(
         sync_viewport(editor, term_cols, term_rows);
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
+    editor.prune_cursor_float(matches!(modal.mode().label(), "NORMAL"));
     editor.set_visual_selection(modal.visual_selection_snapshot(editor));
     let snapshot = editor.render_snapshot(
         modal.mode().label(),

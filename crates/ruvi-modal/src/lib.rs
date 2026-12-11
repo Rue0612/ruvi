@@ -1644,6 +1644,18 @@ impl ModalEngine {
                 );
                 Ok(DispatchOutcome::Continue)
             }
+            Action::OpenDiagnosticFloat => {
+                if !editor.open_diagnostic_float(true) {
+                    self.status_message = Some("No diagnostics found".to_owned());
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::DiagnosticsToLoclist => {
+                if editor.diagnostics_to_loclist() == 0 {
+                    self.status_message = Some("No diagnostics found".to_owned());
+                }
+                Ok(DispatchOutcome::Continue)
+            }
             Action::QuickfixSelectCurrent => self.execute_quickfix_select_current(editor),
 
             // --- Command / Ex / Lifecycle ---
@@ -2017,6 +2029,11 @@ fn register_default_bindings(registry: &mut KeymapRegistry) {
             "<Esc>",
             Action::ClearSearchHighlight,
             "Clear search highlight",
+        ),
+        (
+            "<leader>q",
+            Action::DiagnosticsToLoclist,
+            "Open diagnostic [Q]uickfix list",
         ),
         ("<leader>uw", Action::ToggleWrap, "Toggle line wrap"),
         ("<leader>z", Action::FoldToggle(1), "Toggle [Z]fold"),
