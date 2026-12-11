@@ -13,7 +13,9 @@ use lsp_types::notification::{
 };
 use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
-    ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    ClientCapabilities, CodeActionCapabilityResolveSupport, CodeActionClientCapabilities,
+    CodeActionKindLiteralSupport, CodeActionLiteralSupport, RenameClientCapabilities,
+    WorkspaceEditClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, GeneralClientCapabilities,
     GotoCapability, HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams,
     MarkupKind, PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities,
@@ -468,6 +470,36 @@ pub fn client_capabilities() -> ClientCapabilities {
             type_definition: Some(goto()),
             implementation: Some(goto()),
             references: Some(ReferenceClientCapabilities::default()),
+            rename: Some(RenameClientCapabilities {
+                dynamic_registration: Some(false),
+                prepare_support: Some(false),
+                ..RenameClientCapabilities::default()
+            }),
+            code_action: Some(CodeActionClientCapabilities {
+                dynamic_registration: Some(false),
+                is_preferred_support: Some(true),
+                disabled_support: Some(true),
+                data_support: Some(true),
+                resolve_support: Some(CodeActionCapabilityResolveSupport {
+                    properties: vec!["edit".to_owned()],
+                }),
+                code_action_literal_support: Some(CodeActionLiteralSupport {
+                    code_action_kind: CodeActionKindLiteralSupport {
+                        value_set: [
+                            "quickfix",
+                            "refactor",
+                            "refactor.extract",
+                            "refactor.inline",
+                            "refactor.rewrite",
+                            "source",
+                            "source.organizeImports",
+                        ]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    },
+                }),
+                ..CodeActionClientCapabilities::default()
+            }),
             publish_diagnostics: Some(PublishDiagnosticsClientCapabilities {
                 version_support: Some(true),
                 ..PublishDiagnosticsClientCapabilities::default()
@@ -481,6 +513,13 @@ pub fn client_capabilities() -> ClientCapabilities {
         workspace: Some(WorkspaceClientCapabilities {
             workspace_folders: Some(true),
             configuration: Some(true),
+            // Edits come in answers; `workspace/applyEdit` is not handled.
+            apply_edit: Some(false),
+            workspace_edit: Some(WorkspaceEditClientCapabilities {
+                document_changes: Some(true),
+                resource_operations: Some(Vec::new()),
+                ..WorkspaceEditClientCapabilities::default()
+            }),
             ..WorkspaceClientCapabilities::default()
         }),
         ..ClientCapabilities::default()

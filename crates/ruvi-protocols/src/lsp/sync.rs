@@ -21,7 +21,8 @@ use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
 
 use lsp_types::{
-    PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent, TextDocumentSyncKind,
+    Diagnostic, PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent,
+    TextDocumentSyncKind,
 };
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
@@ -32,6 +33,7 @@ use super::encoding::PositionEncoding;
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
 use super::navigate::{self, NavReply, NavRequest};
 use super::position::byte_to_position;
+use super::refactor::{self, RefactorReply, RefactorRequest};
 use super::uri::{path_to_uri, uri_to_path};
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
@@ -84,6 +86,10 @@ pub enum SyncCommand {
     /// Hover or a "go to" question about the cursor; answered with
     /// [`SyncNotice::Nav`].
     Nav(NavRequest),
+    /// A rename or code action about the cursor; answered with
+    /// [`SyncNotice::Refactor`]. The `diagnostics` and `versions` of the
+    /// request are filled in by the sync thread.
+    Refactor(Box<RefactorRequest>),
     /// The installed servers changed (an install, update, removal or
     /// rollback): the new definitions replace the old ones, servers that
     /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
@@ -135,6 +141,8 @@ pub enum SyncNotice {
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
+    /// The answer to a [`SyncCommand::Refactor`].
+    Refactor(RefactorReply),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.
     Reloaded,
 }
@@ -256,6 +264,9 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(Msg::Doc(SyncCommand::Nav(request))) => docs.navigate(request, notices),
+                    Some(Msg::Doc(SyncCommand::Refactor(request))) => {
+                        docs.refactor(request, notices);
+                    }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.manager.set_definitions(definitions).await;
                         let _ = notices.send(SyncNotice::Reloaded);
@@ -296,6 +307,9 @@ pub(super) struct Documents {
     open: HashMap<PathBuf, Vec<ServerKey>>,
     /// The buffer version the servers last heard for each open file.
     versions: HashMap<PathBuf, BufferVersion>,
+    /// The newest diagnostics each server published per open file, kept to
+    /// tell code action requests which problems the cursor is on.
+    published: HashMap<(PathBuf, String), Vec<Diagnostic>>,
     /// Servers refused for an untrusted root since the last drain.
     pub(super) untrusted: Vec<ServerKey>,
 }
@@ -306,6 +320,7 @@ impl Documents {
             manager,
             open: HashMap::new(),
             versions: HashMap::new(),
+            published: HashMap::new(),
             untrusted: Vec::new(),
         }
     }
@@ -335,9 +350,10 @@ impl Documents {
                 self.each(&path, |client, uri| client.did_close(uri));
                 self.open.remove(&path);
                 self.versions.remove(&path);
+                self.published.retain(|(file, _), _| *file != path);
             }
             // Handled by `navigate`, which needs the notice channel.
-            SyncCommand::Nav(_) | SyncCommand::Reload(_) => {}
+            SyncCommand::Nav(_) | SyncCommand::Refactor(_) | SyncCommand::Reload(_) => {}
         }
     }
 
@@ -359,9 +375,37 @@ impl Documents {
         });
     }
 
+    /// Starts answering a rename or code action request in the background;
+    /// the reply goes out as a [`SyncNotice::Refactor`] (also when no server
+    /// is attached to the file).
+    fn refactor(&self, mut request: Box<RefactorRequest>, notices: &Sender<SyncNotice>) {
+        let path = absolute(&request.path);
+        let clients = path
+            .as_ref()
+            .and_then(|path| self.open.get(path))
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|key| self.manager.client(key).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        request.versions.clone_from(&self.versions);
+        request.diagnostics = self
+            .published
+            .iter()
+            .filter(|((file, _), _)| Some(file) == path.as_ref())
+            .map(|((_, server), items)| (server.clone(), items.clone()))
+            .collect();
+        let notices = notices.clone();
+        tokio::spawn(async move {
+            let reply = refactor::run(clients, *request).await;
+            let _ = notices.send(SyncNotice::Refactor(reply));
+        });
+    }
+
     /// A `publishDiagnostics` from `key` for a file that is open.
     pub(super) fn diagnostics(
-        &self,
+        &mut self,
         key: &ServerKey,
         params: Option<serde_json::Value>,
     ) -> Option<DiagnosticsUpdate> {
@@ -375,6 +419,8 @@ impl Documents {
             None => *self.versions.get(&path)?,
         };
         let encoding = self.manager.client(key)?.position_encoding();
+        self.published
+            .insert((path.clone(), key.name.clone()), params.diagnostics.clone());
         Some(DiagnosticsUpdate {
             path,
             server: key.name.clone(),
@@ -570,7 +616,22 @@ while True:
     if m.get("method") == "initialize":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {
             "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 2},
-            "hoverProvider": True, "definitionProvider": True}}})
+            "hoverProvider": True, "definitionProvider": True,
+            "renameProvider": True, "codeActionProvider": True}}})
+    elif m.get("method") == "textDocument/rename":
+        uri = m["params"]["textDocument"]["uri"]
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"documentChanges": [{
+            "textDocument": {"uri": uri, "version": None},
+            "edits": [{"range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 5}},
+                       "newText": m["params"]["newName"]}]}]}})
+    elif m.get("method") == "textDocument/codeAction":
+        uri = m["params"]["textDocument"]["uri"]
+        n = len(m["params"]["context"]["diagnostics"])
+        send({"jsonrpc": "2.0", "id": m["id"], "result": [
+            {"title": "fix %d" % n, "kind": "quickfix", "edit": {"changes": {uri: [
+                {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                 "newText": "// "}]}}},
+            {"title": "off", "disabled": {"reason": "no"}}]})
     elif m.get("method") == "textDocument/hover":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"contents": {"kind": "markdown",
             "value": "line %d col %d" % (m["params"]["position"]["line"], m["params"]["position"]["character"])}}})
@@ -769,6 +830,105 @@ while True:
         handle.shutdown();
     }
 
+    #[test]
+    fn rename_and_code_actions_round_trip() {
+        use super::super::refactor::{RefactorOp, RefactorOutcome};
+        let Ok(python) = which_python() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("server.py");
+        std::fs::write(&script, FAKE_SERVER).unwrap();
+        let root = dir.path().to_path_buf();
+        let setup: Setup = Box::new(move || {
+            let definition = ServerDefinition {
+                name: "fake".into(),
+                command: super::super::ServerCommand {
+                    program: python,
+                    args: vec!["-I".into(), script.display().to_string()],
+                },
+                languages: vec!["rust".into()],
+                root_markers: vec![],
+                initialization_options: None,
+                settings: None,
+            };
+            (vec![definition], Arc::new(|_: &Path| true))
+        });
+        let handle = SyncHandle::spawn(setup).unwrap();
+        let file = root.join("a.rs");
+        let buf = Buffer::from_text("fn main() {}\nlet x = 1;\n");
+        handle.send(SyncCommand::Open {
+            path: file.clone(),
+            language: "rust".into(),
+            version: buf.version(),
+            text: buf.rope().clone(),
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let wait = |want: fn(&SyncNotice) -> bool| loop {
+            match handle.try_notice() {
+                Some(n) if want(&n) => break n,
+                _ => {
+                    assert!(std::time::Instant::now() < deadline, "no notice in 10 s");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        };
+        // The server's warning on line 0 is known before the questions.
+        wait(|n| matches!(n, SyncNotice::Diagnostics(_)));
+        let ask = |id, byte, op| {
+            handle.send(SyncCommand::Refactor(Box::new(RefactorRequest {
+                id,
+                path: file.clone(),
+                version: buf.version(),
+                text: buf.rope().clone(),
+                byte,
+                op,
+                diagnostics: Vec::new(),
+                versions: HashMap::new(),
+            })));
+            let SyncNotice::Refactor(reply) = wait(|n| matches!(n, SyncNotice::Refactor(_))) else {
+                unreachable!()
+            };
+            assert_eq!(reply.id, id);
+            reply.outcome
+        };
+
+        let RefactorOutcome::Edit(plan) = ask(1, 17, RefactorOp::Rename("y".into())) else {
+            panic!("rename gave no edit");
+        };
+        assert_eq!(plan.files.len(), 1);
+        assert_eq!(plan.files[0].edits[0].new_text, "y");
+        assert_eq!(
+            plan.versions.get(&std::path::absolute(&file).unwrap()),
+            Some(&buf.version()),
+            "the plan names the version the server saw"
+        );
+
+        // On the warning the context holds it; elsewhere it does not. The
+        // disabled action is left out.
+        let titles = |outcome: RefactorOutcome| match outcome {
+            RefactorOutcome::Actions(items) => {
+                items.into_iter().map(|i| i.title).collect::<Vec<_>>()
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            titles(ask(2, 0, RefactorOp::ListActions { end: 0 })),
+            ["fix 1"]
+        );
+        assert_eq!(
+            titles(ask(3, 20, RefactorOp::ListActions { end: 20 })),
+            ["fix 0"]
+        );
+        let RefactorOutcome::Actions(items) = ask(4, 0, RefactorOp::ListActions { end: 0 }) else {
+            panic!()
+        };
+        let RefactorOutcome::Edit(plan) =
+            ask(5, 0, RefactorOp::RunAction(Box::new(items[0].clone())))
+        else {
+            panic!("the action gave no edit");
+        };
+        assert_eq!(plan.files[0].edits[0].new_text, "// ");
+        handle.shutdown();
+    }
     fn which_python() -> Result<PathBuf, ()> {
         ["/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3"]
             .iter()

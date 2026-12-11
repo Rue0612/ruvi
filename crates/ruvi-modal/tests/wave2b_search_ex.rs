@@ -501,6 +501,13 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     assert_eq!(parse_ex_command(":qa").unwrap(), ExCommand::QuitAll);
     assert_eq!(parse_ex_command(":qa!").unwrap(), ExCommand::ForceQuitAll);
     assert_eq!(parse_ex_command(":wqa").unwrap(), ExCommand::WriteQuitAll);
+    assert_eq!(parse_ex_command(":wa").unwrap(), ExCommand::WriteAll);
+    assert_eq!(parse_ex_command(":wall").unwrap(), ExCommand::WriteAll);
+    assert_eq!(
+        parse_ex_command(":LspRename new_name").unwrap(),
+        ExCommand::LspRename("new_name".to_owned())
+    );
+    assert!(parse_ex_command(":LspRename").is_err());
     assert_eq!(parse_ex_command(":e!").unwrap(), ExCommand::EditForce(None));
     assert_eq!(
         parse_ex_command(":e! main.rs").unwrap(),
