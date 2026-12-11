@@ -769,3 +769,36 @@ async fn editor_events_reach_the_server_as_open_change_save_close() {
     docs.handle(SyncCommand::Close { path }).await;
     server.expect_notification("textDocument/didClose").await;
 }
+
+#[tokio::test]
+async fn an_untrusted_root_is_reported_for_the_trust_prompt() {
+    use super::manager::{LspManager, ServerDefinition};
+    use super::sync::{Documents, SyncCommand};
+    use ropey::Rope;
+    use ruvi_core::buffer::Buffer;
+    use std::sync::Arc;
+
+    let definition = ServerDefinition {
+        name: "mock".into(),
+        command: ServerCommand {
+            program: "mock".into(),
+            args: vec![],
+        },
+        languages: vec!["rust".into()],
+        root_markers: vec![],
+        initialization_options: None,
+        settings: None,
+    };
+    let (manager, _events) =
+        LspManager::new(vec![definition], Arc::new(|_: &std::path::Path| false));
+    let mut docs = Documents::new(manager);
+    docs.handle(SyncCommand::Open {
+        path: std::env::temp_dir().join("trust-prompt/a.rs"),
+        language: "rust".into(),
+        version: Buffer::from_text("").version(),
+        text: Rope::from_str(""),
+    })
+    .await;
+    assert_eq!(docs.untrusted.len(), 1);
+    assert_eq!(docs.untrusted[0].name, "mock");
+}
