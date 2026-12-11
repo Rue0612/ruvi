@@ -13,16 +13,16 @@ use lsp_types::notification::{
 };
 use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
-    ClientCapabilities, CodeActionCapabilityResolveSupport, CodeActionClientCapabilities,
-    CodeActionKindLiteralSupport, CodeActionLiteralSupport, RenameClientCapabilities,
-    WorkspaceEditClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, GeneralClientCapabilities,
-    GotoCapability, HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams,
-    MarkupKind, PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities,
+    ClientCapabilities, ClientInfo, CodeActionCapabilityResolveSupport,
+    CodeActionClientCapabilities, CodeActionKindLiteralSupport, CodeActionLiteralSupport,
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DidSaveTextDocumentParams, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities,
+    InitializeParams, InitializeResult, InitializedParams, MarkupKind,
+    PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
     ServerCapabilities, ServerInfo, TextDocumentClientCapabilities, TextDocumentContentChangeEvent,
     TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncClientCapabilities, Uri,
     VersionedTextDocumentIdentifier, WindowClientCapabilities, WorkspaceClientCapabilities,
-    WorkspaceFolder,
+    WorkspaceEditClientCapabilities, WorkspaceFolder,
 };
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
