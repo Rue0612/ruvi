@@ -648,6 +648,10 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             }
         }
         "h" | "help" => Ok(ExCommand::Help(opt_arg(rest))),
+        "Packages" => {
+            no_args("Packages", rest)?;
+            Ok(ExCommand::Packages)
+        }
         "set" | "se" => {
             if rest.is_empty() {
                 return Err(ModalError::InvalidCommandArgs(

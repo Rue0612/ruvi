@@ -467,6 +467,14 @@ pub struct UiTheme {
     pub yank_fg: Color,
     /// Just-yanked text background (`IncSearch`).
     pub yank_bg: Color,
+    /// `:Packages`: a package that is installed and current (Green).
+    pub packages_ok_fg: Color,
+    /// `:Packages`: a package with an update available (Yellow).
+    pub packages_outdated_fg: Color,
+    /// `:Packages`: a failed install or update, and error messages (Red).
+    pub packages_failed_fg: Color,
+    /// `:Packages`: the running job in the header (Blue).
+    pub packages_busy_fg: Color,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -575,6 +583,10 @@ impl UiTheme {
             cursearch_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
             yank_fg: Color::Rgb(24, 24, 37),      // Mantle #181825 (IncSearch)
             yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
+            packages_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
+            packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
             todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
@@ -1158,6 +1170,11 @@ fn render_cursor_float(
     );
     let max_lines = usize::from(height - 2);
     for (idx, ((severity, _), line)) in float.lines.iter().zip(&lines).take(max_lines).enumerate() {
+        let fg = if float.plain {
+            theme.float_fg
+        } else {
+            diagnostic_fg(*severity, theme)
+        };
         let r = top + 1 + u16::try_from(idx).unwrap_or(0);
         let mut offset = 0usize;
         for g in line.graphemes(true) {
@@ -1169,24 +1186,9 @@ fn render_cursor_float(
                 break;
             }
             let c = col + 1 + u16::try_from(offset).unwrap_or(0);
-            grid.set_cell(
-                r,
-                c,
-                g,
-                diagnostic_fg(*severity, theme),
-                theme.float_bg,
-                None,
-                CellModifiers::NONE,
-            );
+            grid.set_cell(r, c, g, fg, theme.float_bg, None, CellModifiers::NONE);
             if gw == 2 {
-                grid.set_continuation(
-                    r,
-                    c + 1,
-                    diagnostic_fg(*severity, theme),
-                    theme.float_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
+                grid.set_continuation(r, c + 1, fg, theme.float_bg, None, CellModifiers::NONE);
             }
             offset += gw;
         }

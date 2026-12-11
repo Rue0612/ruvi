@@ -8,6 +8,7 @@
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
 //! - [`sync`]: didOpen/didChange/didSave/didClose from the editor, on a background thread.
+//! - [`navigate`]: hover and go to definition / references requests.
 //! - [`position`]: LSP positions to rope byte offsets and back.
 //! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
@@ -28,6 +29,7 @@ pub mod encoding;
 pub mod hover;
 pub mod mailbox;
 pub mod manager;
+pub mod navigate;
 pub mod position;
 pub mod sync;
 pub mod uri;

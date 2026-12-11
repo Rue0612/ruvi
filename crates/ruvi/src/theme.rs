@@ -202,6 +202,14 @@ pub struct ThemeFile {
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).
     pub yank_bg: Option<String>,
+    /// `:Packages`: an installed, current package.
+    pub packages_ok_fg: Option<String>,
+    /// `:Packages`: a package with an update available.
+    pub packages_outdated_fg: Option<String>,
+    /// `:Packages`: a failed job and error messages.
+    pub packages_failed_fg: Option<String>,
+    /// `:Packages`: the running job.
+    pub packages_busy_fg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -627,6 +635,26 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     )?;
     apply_color(&mut theme.yank_fg, file.yank_fg.as_deref(), "yank_fg")?;
     apply_color(&mut theme.yank_bg, file.yank_bg.as_deref(), "yank_bg")?;
+    apply_color(
+        &mut theme.packages_ok_fg,
+        file.packages_ok_fg.as_deref(),
+        "packages_ok_fg",
+    )?;
+    apply_color(
+        &mut theme.packages_outdated_fg,
+        file.packages_outdated_fg.as_deref(),
+        "packages_outdated_fg",
+    )?;
+    apply_color(
+        &mut theme.packages_failed_fg,
+        file.packages_failed_fg.as_deref(),
+        "packages_failed_fg",
+    )?;
+    apply_color(
+        &mut theme.packages_busy_fg,
+        file.packages_busy_fg.as_deref(),
+        "packages_busy_fg",
+    )?;
     apply_color(
         &mut theme.indent_guide_fg,
         file.indent_guide_fg.as_deref(),

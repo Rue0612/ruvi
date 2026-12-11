@@ -15,11 +15,12 @@ use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
     ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, GeneralClientCapabilities,
-    HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams, MarkupKind,
-    PublishDiagnosticsClientCapabilities, ServerCapabilities, ServerInfo,
-    TextDocumentClientCapabilities, TextDocumentContentChangeEvent, TextDocumentIdentifier,
-    TextDocumentItem, TextDocumentSyncClientCapabilities, Uri, VersionedTextDocumentIdentifier,
-    WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceFolder,
+    GotoCapability, HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams,
+    MarkupKind, PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities,
+    ServerCapabilities, ServerInfo, TextDocumentClientCapabilities, TextDocumentContentChangeEvent,
+    TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncClientCapabilities, Uri,
+    VersionedTextDocumentIdentifier, WindowClientCapabilities, WorkspaceClientCapabilities,
+    WorkspaceFolder,
 };
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
@@ -436,6 +437,13 @@ fn initialize_params(
     }
 }
 
+fn goto() -> GotoCapability {
+    GotoCapability {
+        dynamic_registration: Some(false),
+        link_support: Some(false),
+    }
+}
+
 /// What Ruvi tells servers it supports. Grows as features land (T4.2a/b).
 #[must_use]
 pub fn client_capabilities() -> ClientCapabilities {
@@ -455,6 +463,11 @@ pub fn client_capabilities() -> ClientCapabilities {
                 content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
                 ..HoverClientCapabilities::default()
             }),
+            definition: Some(goto()),
+            declaration: Some(goto()),
+            type_definition: Some(goto()),
+            implementation: Some(goto()),
+            references: Some(ReferenceClientCapabilities::default()),
             publish_diagnostics: Some(PublishDiagnosticsClientCapabilities {
                 version_support: Some(true),
                 ..PublishDiagnosticsClientCapabilities::default()

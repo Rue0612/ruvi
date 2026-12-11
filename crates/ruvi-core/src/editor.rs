@@ -207,6 +207,8 @@ pub struct CursorFloatSnapshot {
     pub title: String,
     /// Lines, each with the severity that colors it.
     pub lines: Vec<(crate::diagnostics::DiagnosticSeverity, String)>,
+    /// Plain text (hover): drawn in the theme's float color, not by severity.
+    pub plain: bool,
 }
 
 /// The cursor float and what it was opened for; it closes when any of that changes.
@@ -1100,9 +1102,29 @@ impl EditorState {
             float: CursorFloatSnapshot {
                 title: "Diagnostics".to_owned(),
                 lines: crate::diagnostics::float_lines(&shown),
+                plain: false,
             },
         });
         true
+    }
+
+    /// Opens a plain text float at the cursor (the LSP hover on `K`). It
+    /// closes when the cursor or the text changes, like the diagnostics float.
+    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>) {
+        let buf = self.active_buffer();
+        self.cursor_float = Some(CursorFloatState {
+            buffer: self.active_buffer_id(),
+            cursor: self.cursor(),
+            version: buf.version(),
+            float: CursorFloatSnapshot {
+                title: title.to_owned(),
+                lines: lines
+                    .into_iter()
+                    .map(|l| (crate::diagnostics::DiagnosticSeverity::Info, l))
+                    .collect(),
+                plain: true,
+            },
+        });
     }
 
     /// Closes the cursor float when the cursor, buffer or text moved since it
