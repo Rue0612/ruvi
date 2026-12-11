@@ -21,6 +21,8 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `gt` / `gT` — Next / previous tab
 - `]c` / `[c` — Next / previous diff hunk
 - `]d` / `[d` — Next / previous diagnostic, with a float (`:help lsp`)
+- `K` — Hover documentation float (`:help lsp`)
+- `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Go to definition / declaration / type definition / implementation, list references (`:help lsp`)
 - `<C-w>d` — Float with the diagnostics of the cursor line (`:help lsp`)
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)

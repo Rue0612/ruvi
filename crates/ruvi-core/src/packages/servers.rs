@@ -148,6 +148,57 @@ fn contained(rel: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
+impl ServerSpec {
+    /// Checks names, checksums, paths, URLs and npm coordinates.
+    ///
+    /// Run on catalog entries and again on a spec rebuilt from a lockfile,
+    /// because the lockfile travels with dotfiles and is not trusted more
+    /// than a catalog.
+    fn validate(&self) -> Result<(), PackageError> {
+        let spec = self;
+        let bad = |what: String| {
+            Err(PackageError::Catalog(format!(
+                "server `{}`: {what}",
+                spec.name
+            )))
+        };
+        if !valid_name(&spec.name) {
+            return bad("invalid name".into());
+        }
+        if spec.program().is_empty() {
+            return bad("empty command".into());
+        }
+        for (platform, download) in &spec.download {
+            let is_hash = download.sha256.len() == 64
+                && download.sha256.chars().all(|c| c.is_ascii_hexdigit());
+            if !is_hash {
+                return bad(format!("{platform}: sha256 must be 64 hex digits"));
+            }
+            if !contained(&download.bin) {
+                return bad(format!(
+                    "{platform}: bin `{}` escapes the package",
+                    download.bin
+                ));
+            }
+            if !(download.url.starts_with("https://") || download.url.starts_with("file://")) {
+                return bad(format!("{platform}: url must be https:// or file://"));
+            }
+        }
+        if let Some(npm) = &spec.npm {
+            let ok = |s: &str| {
+                !s.is_empty()
+                    && !s.starts_with('-')
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "@/._-+".contains(c))
+            };
+            if !ok(&npm.package) || !ok(&npm.version) {
+                return bad("invalid npm package or version".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ServerCatalog {
     /// Ruvi's built-in catalog (`servers.toml`).
     #[must_use]
@@ -164,45 +215,7 @@ impl ServerCatalog {
             toml::from_str(text).map_err(|e| PackageError::Catalog(e.to_string()))?;
         let mut catalog = Self::default();
         for spec in file.server {
-            let bad = |what: String| {
-                Err(PackageError::Catalog(format!(
-                    "server `{}`: {what}",
-                    spec.name
-                )))
-            };
-            if !valid_name(&spec.name) {
-                return bad("invalid name".into());
-            }
-            if spec.program().is_empty() {
-                return bad("empty command".into());
-            }
-            for (platform, download) in &spec.download {
-                let is_hash = download.sha256.len() == 64
-                    && download.sha256.chars().all(|c| c.is_ascii_hexdigit());
-                if !is_hash {
-                    return bad(format!("{platform}: sha256 must be 64 hex digits"));
-                }
-                if !contained(&download.bin) {
-                    return bad(format!(
-                        "{platform}: bin `{}` escapes the package",
-                        download.bin
-                    ));
-                }
-                if !(download.url.starts_with("https://") || download.url.starts_with("file://")) {
-                    return bad(format!("{platform}: url must be https:// or file://"));
-                }
-            }
-            if let Some(npm) = &spec.npm {
-                let ok = |s: &str| {
-                    !s.is_empty()
-                        && !s.starts_with('-')
-                        && s.chars()
-                            .all(|c| c.is_ascii_alphanumeric() || "@/._-+".contains(c))
-                };
-                if !ok(&npm.package) || !ok(&npm.version) {
-                    return bad("invalid npm package or version".into());
-                }
-            }
+            spec.validate()?;
             catalog.servers.insert(spec.name.clone(), spec);
         }
         Ok(catalog)
@@ -424,6 +437,7 @@ pub fn install_server_pinned(
         spec.version.clone_from(&locked.version);
         spec.download.clone_from(&locked.download);
         spec.npm.clone_from(&locked.npm);
+        spec.validate()?;
     }
     let err = |message: String| PackageError::Install {
         name: name.to_owned(),
