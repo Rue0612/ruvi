@@ -219,6 +219,25 @@ impl Default for TextobjectsConfig {
     }
 }
 
+/// Surround settings (`[surround]` in `config.toml`), like mini.surround.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SurroundConfig {
+    /// `sa` / `sd` / `sr` keys (`true`). `s` alone still substitutes.
+    pub enabled: bool,
+    /// Lines searched around the cursor by `sd` / `sr` (`20`).
+    pub n_lines: usize,
+}
+
+impl Default for SurroundConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            n_lines: 20,
+        }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -299,6 +318,8 @@ pub struct RuviConfig {
     pub statuscolumn: StatuscolumnConfig,
     /// Textobjects (`[textobjects]`).
     pub textobjects: TextobjectsConfig,
+    /// Surround keys (`[surround]`).
+    pub surround: SurroundConfig,
 }
 
 impl Default for RuviConfig {
@@ -342,6 +363,7 @@ impl Default for RuviConfig {
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             textobjects: TextobjectsConfig::default(),
+            surround: SurroundConfig::default(),
         }
     }
 }
@@ -673,6 +695,9 @@ style = "classic"
 
 [textobjects]
 n_lines = 50
+
+[surround]
+enabled = false
 "#,
         )
         .unwrap();
@@ -686,6 +711,8 @@ n_lines = 50
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);
+        assert!(!cfg_override.surround.enabled);
+        assert_eq!(cfg_override.surround.n_lines, 20);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
 

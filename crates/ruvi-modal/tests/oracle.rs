@@ -9,8 +9,8 @@ mod folds;
 mod grammar_and_visual;
 #[path = "oracle/harness.rs"]
 mod harness;
-#[path = "oracle/mini_ai.rs"]
-mod mini_ai;
+#[path = "oracle/mini_nvim.rs"]
+mod mini_nvim;
 #[path = "oracle/motions.rs"]
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]

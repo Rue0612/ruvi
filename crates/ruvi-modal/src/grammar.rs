@@ -26,6 +26,21 @@ pub(crate) enum LiteralArg {
         inner: bool,
         search: AiSearch,
     },
+    /// `mini.surround` `sa`: waits for the surrounding char after the motion.
+    SurroundAddChar,
+    /// `mini.surround` `sd` (`sdn`/`sdl`): waits for the surrounding char.
+    SurroundDelete {
+        search: AiSearch,
+    },
+    /// `mini.surround` `sr`: waits for the surrounding to find.
+    SurroundReplaceInput {
+        search: AiSearch,
+    },
+    /// `mini.surround` `sr{old}`: waits for the new surrounding.
+    SurroundReplaceOutput {
+        search: AiSearch,
+        input: char,
+    },
     /// `mini.ai` `g[` / `g]`: waits for the textobject id.
     AiGoto {
         right: bool,
@@ -80,6 +95,8 @@ pub(crate) enum RepeatableEdit {
         ch: char,
         count: usize,
     },
+    /// `mini.surround` `sa` / `sd` / `sr` (the action, replayed as is).
+    Surround(Box<Action>),
     DeleteCharUnderCursor(usize),
     DeleteCharBeforeCursor(usize),
     Paste {
@@ -143,7 +160,16 @@ pub(crate) struct GrammarState {
     pub search_count: Option<usize>,
     /// `mini.ai` textobjects are on (see [`crate::ai`]).
     pub ai_textobjects: bool,
+    /// `mini.surround` keys (`sa`, `sd`, `sr`) are on.
+    pub surround: bool,
+    /// What `sa` will surround once the surrounding char is typed.
+    pub surround_add: Option<OperatorTarget>,
+    /// Count typed before `sa` / `sd` / `sr`.
+    pub surround_count: Option<usize>,
 }
+
+/// Operator hook id that marks a pending `sa` (`mini.surround` add).
+pub(crate) const SURROUND_ADD_HOOK: &str = "ruvi.surround.add";
 
 impl GrammarState {
     pub(crate) fn clear(&mut self) {
@@ -305,6 +331,71 @@ pub(crate) fn resolve_literal_arg(
         LiteralArg::JumpMark { linewise } => {
             let motion = MotionKind::JumpMark { name: ch, linewise };
             emit_motion_or_operator(motion, None, mode, count, grammar)
+        }
+        LiteralArg::SurroundAddChar => {
+            let target = grammar.surround_add.take();
+            let n = grammar.surround_count.take().unwrap_or(1).max(1);
+            *count = None;
+            let was_visual = mode.is_visual();
+            grammar.clear();
+            let Some(target) = target else {
+                return Vec::new();
+            };
+            if was_visual {
+                *mode = Mode::Normal;
+            }
+            vec![Action::SurroundAdd {
+                target,
+                ch,
+                count: n,
+            }]
+        }
+        LiteralArg::SurroundDelete {
+            search: AiSearch::Cover,
+        } if matches!(ch, 'n' | 'l') => {
+            let search = if ch == 'n' {
+                AiSearch::Next
+            } else {
+                AiSearch::Prev
+            };
+            grammar.literal_arg = Some(LiteralArg::SurroundDelete { search });
+            Vec::new()
+        }
+        LiteralArg::SurroundDelete { search } => {
+            let n = grammar.surround_count.take().unwrap_or(1).max(1);
+            *count = None;
+            grammar.clear();
+            vec![Action::SurroundDelete {
+                ch,
+                search,
+                count: n,
+            }]
+        }
+        LiteralArg::SurroundReplaceInput {
+            search: AiSearch::Cover,
+        } if matches!(ch, 'n' | 'l') => {
+            let search = if ch == 'n' {
+                AiSearch::Next
+            } else {
+                AiSearch::Prev
+            };
+            grammar.literal_arg = Some(LiteralArg::SurroundReplaceInput { search });
+            Vec::new()
+        }
+        LiteralArg::SurroundReplaceInput { search } => {
+            grammar.literal_arg = Some(LiteralArg::SurroundReplaceOutput { search, input: ch });
+            Vec::new()
+        }
+        LiteralArg::SurroundReplaceOutput { search, input } => {
+            let n = grammar.surround_count.take().unwrap_or(1).max(1);
+            *count = None;
+            grammar.clear();
+            vec![Action::SurroundReplace {
+                input,
+                output: ch,
+                search,
+                count: n,
+            }]
         }
         LiteralArg::AiGoto { right } => {
             let motion = MotionKind::AiEdge { right, id: ch };
@@ -483,6 +574,47 @@ pub(crate) fn builtin_multi_key_sequence(
     count: &mut Option<usize>,
     grammar: &mut GrammarState,
 ) -> Option<Vec<Action>> {
+    // `mini.surround`: `sa`, `sd`, `sr` (`s` alone stays substitute)
+    if grammar.surround
+        && seq.len() == 2
+        && seq[0] == KeyPress::char('s')
+        && grammar.pending_op.is_none()
+        && seq[1].modifiers.is_empty()
+    {
+        match (seq[1].code, *mode) {
+            (KeyCode::Char('a'), Mode::Normal) => {
+                grammar.surround_count = count.take();
+                grammar.pending_op = Some(OperatorKind::Hook(crate::actions::OperatorHookId::new(
+                    SURROUND_ADD_HOOK,
+                )));
+                grammar.op_count = None;
+                *mode = Mode::OperatorPending;
+                return Some(Vec::new());
+            }
+            (KeyCode::Char('a'), Mode::Visual(_)) => {
+                grammar.surround_count = count.take();
+                grammar.surround_add = Some(OperatorTarget::VisualSelection);
+                grammar.literal_arg = Some(LiteralArg::SurroundAddChar);
+                return Some(Vec::new());
+            }
+            (KeyCode::Char('d'), Mode::Normal) => {
+                grammar.surround_count = count.take();
+                grammar.literal_arg = Some(LiteralArg::SurroundDelete {
+                    search: AiSearch::Cover,
+                });
+                return Some(Vec::new());
+            }
+            (KeyCode::Char('r'), Mode::Normal) => {
+                grammar.surround_count = count.take();
+                grammar.literal_arg = Some(LiteralArg::SurroundReplaceInput {
+                    search: AiSearch::Cover,
+                });
+                return Some(Vec::new());
+            }
+            _ => {}
+        }
+    }
+
     // `g` prefix sequences
     if seq.len() == 2 && seq[0] == KeyPress::char('g') {
         let k2 = seq[1];

@@ -75,6 +75,9 @@ use motions::{
     set_cursor_row_char_col,
 };
 
+/// `mini.surround`'s default `n_lines`.
+pub const DEFAULT_SURROUND_N_LINES: usize = 20;
+
 /// Default pending-key timeout (`timeoutlen = 300ms`).
 pub const DEFAULT_TIMEOUTLEN: Duration = Duration::from_millis(300);
 
@@ -233,6 +236,9 @@ pub struct ModalEngine {
     last_change: Option<RepeatableEdit>,
     replaying_dot: bool,
     key_hints_enabled: bool,
+    surround_n_lines: usize,
+    /// Running an [`Action::FeedKeys`]: its keys were already recorded.
+    feeding_keys: bool,
 }
 
 impl Default for ModalEngine {
@@ -291,6 +297,8 @@ impl ModalEngine {
             last_change: None,
             replaying_dot: false,
             key_hints_enabled: false,
+            surround_n_lines: DEFAULT_SURROUND_N_LINES,
+            feeding_keys: false,
         }
     }
 
@@ -704,9 +712,10 @@ impl ModalEngine {
             Mode::Insert | Mode::Select => self.handle_insert_key(key, ctx),
             Mode::Command => self.handle_command_key(key, ctx),
         };
+        let actions = self.take_surround_add_target(actions);
 
         let is_stop_macro = actions.contains(&Action::StopMacroRecord);
-        if self.macro_recorder.is_recording() && !is_stop_macro {
+        if self.macro_recorder.is_recording() && !is_stop_macro && !self.feeding_keys {
             self.macro_recorder.record_key(key);
         }
         actions
@@ -780,7 +789,9 @@ impl ModalEngine {
                     return Vec::new();
                 }
                 KeyResolution::Unmatched => {
-                    if is_builtin_prefix(key, self.mode, self.grammar.pending_op.is_some()) {
+                    if is_builtin_prefix(key, self.mode, self.grammar.pending_op.is_some())
+                        || self.is_surround_prefix(key)
+                    {
                         self.pending_keys.push(key);
                         self.pending_started_at = Some(Instant::now());
                         return Vec::new();
@@ -856,6 +867,7 @@ impl ModalEngine {
 
                 let has_op = self.grammar.pending_op.is_some();
                 if prev.len() == 1 && !is_builtin_prefix(prev.as_slice()[0], self.mode, has_op) {
+                    let surround_s = self.is_surround_prefix(prev.as_slice()[0]);
                     let mut c = count;
                     actions.extend(builtin_normal_single_key_or_substate(
                         prev.as_slice()[0],
@@ -864,7 +876,12 @@ impl ModalEngine {
                         &mut self.grammar,
                         self.macro_recorder.is_recording(),
                     ));
-                    actions.extend(self.handle_normal_key(key, ctx));
+                    if surround_s {
+                        // `s` enters Insert mode when it runs, so `key` must wait for it.
+                        actions.push(Action::FeedKeys(vec![key]));
+                    } else {
+                        actions.extend(self.handle_normal_key(key, ctx));
+                    }
                     return actions;
                 }
 
@@ -1110,6 +1127,27 @@ impl ModalEngine {
             }
             Action::Motion { kind, count } => {
                 self.apply_motion_action(kind, count, editor, allow_eol, vkind);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::FeedKeys(keys) => {
+                let was_feeding = std::mem::replace(&mut self.feeding_keys, true);
+                let mut outcome = Ok(DispatchOutcome::Continue);
+                for kp in keys {
+                    let ctx = build_scope_ctx(editor);
+                    for a in self.handle_key(kp, &ctx) {
+                        outcome = self.dispatch_action(a, editor);
+                        if outcome.is_err() {
+                            break;
+                        }
+                    }
+                }
+                self.feeding_keys = was_feeding;
+                outcome
+            }
+            action @ (Action::SurroundAdd { .. }
+            | Action::SurroundDelete { .. }
+            | Action::SurroundReplace { .. }) => {
+                self.execute_surround(action, editor)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::SelectTextObject { spec, count } => {
@@ -1806,6 +1844,275 @@ impl ModalEngine {
         self.motion_state
             .ai_n_lines
             .unwrap_or(motions::DEFAULT_AI_N_LINES)
+    }
+
+    /// `sa{motion}`: the operator resolved its target; now wait for the
+    /// surrounding char instead of applying it.
+    fn take_surround_add_target(&mut self, actions: Vec<Action>) -> Vec<Action> {
+        let mut out = Vec::with_capacity(actions.len());
+        for action in actions {
+            match action {
+                Action::ApplyOperator {
+                    op: OperatorKind::Hook(ref id),
+                    target,
+                    ..
+                } if id.as_str() == grammar::SURROUND_ADD_HOOK => {
+                    self.grammar.surround_add = Some(target);
+                    self.grammar.literal_arg = Some(grammar::LiteralArg::SurroundAddChar);
+                }
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    /// `s` waits for `a`/`d`/`r` when `mini.surround` keys are on.
+    fn is_surround_prefix(&self, key: KeyPress) -> bool {
+        self.grammar.surround
+            && key == KeyPress::char('s')
+            && self.grammar.pending_op.is_none()
+            && matches!(self.mode, Mode::Normal | Mode::Visual(_))
+    }
+
+    /// Turns `mini.surround` keys (`sa`, `sd`, `sr`) on (`Some(n_lines)`) or off.
+    pub fn set_surround(&mut self, n_lines: Option<usize>) {
+        self.grammar.surround = n_lines.is_some();
+        self.surround_n_lines = n_lines.unwrap_or(DEFAULT_SURROUND_N_LINES);
+    }
+
+    /// Runs a `mini.surround` action and records it for `.`.
+    fn execute_surround(
+        &mut self,
+        action: Action,
+        editor: &mut EditorState,
+    ) -> Result<(), ModalError> {
+        let done = match &action {
+            Action::SurroundAdd { target, ch, count } => {
+                self.surround_add(editor, target.clone(), *ch, *count)?
+            }
+            Action::SurroundDelete { ch, search, count } => {
+                self.surround_change(editor, *ch, None, *search, *count)?
+            }
+            Action::SurroundReplace {
+                input,
+                output,
+                search,
+                count,
+            } => self.surround_change(editor, *input, Some(*output), *search, *count)?,
+            _ => false,
+        };
+        if done && !self.replaying_dot {
+            // A Visual `sa` repeats on the same-size text, like Vim's `.` after Visual ops.
+            self.last_change = Some(RepeatableEdit::Surround(Box::new(action)));
+        }
+        Ok(())
+    }
+
+    fn surround_add(
+        &mut self,
+        editor: &mut EditorState,
+        target: OperatorTarget,
+        ch: char,
+        count: usize,
+    ) -> Result<bool, ModalError> {
+        let Some((left, right)) = ai::surround_output(ch) else {
+            self.finish_visual_to_normal_if_active(editor);
+            self.status_message = Some(format!(
+                "Surrounding '{ch}' asks for text, which Ruvi does not support yet."
+            ));
+            return Ok(false);
+        };
+        let (left, right) = (left.repeat(count), right.repeat(count));
+        // First and last char to surround, and whether the text was linewise.
+        let (first, last, linewise) = match &target {
+            OperatorTarget::VisualSelection => {
+                let Some(vis) = self.visual.as_ref() else {
+                    return Ok(false);
+                };
+                let cur = editor.cursor();
+                let (a, b) = if vis.anchor <= cur {
+                    (vis.anchor, cur)
+                } else {
+                    (cur, vis.anchor)
+                };
+                let linewise = vis.kind == VisualKind::Line;
+                self.finish_visual_to_normal(editor);
+                (a, b, linewise)
+            }
+            OperatorTarget::Motion { motion, count: mc } => {
+                let Some(range) = resolve_motion_range(
+                    *motion,
+                    *mc,
+                    &OperatorKind::Yank,
+                    editor,
+                    &mut self.motion_state,
+                ) else {
+                    return Ok(false);
+                };
+                let Some(last) = range
+                    .end
+                    .0
+                    .checked_sub(1)
+                    .filter(|_| range.end > range.start)
+                else {
+                    return Ok(false);
+                };
+                (
+                    range.start,
+                    CharIdx(last),
+                    range.shape == RangeShape::Linewise,
+                )
+            }
+            OperatorTarget::TextObject { spec, count: tc } => {
+                let Some(range) = resolve_text_object(
+                    *spec,
+                    *tc,
+                    self.ai_n_lines(),
+                    editor.active_buffer(),
+                    editor.cursor(),
+                ) else {
+                    return Ok(false);
+                };
+                let Some(last) = range
+                    .end
+                    .0
+                    .checked_sub(1)
+                    .filter(|_| range.end > range.start)
+                else {
+                    return Ok(false);
+                };
+                (
+                    range.start,
+                    CharIdx(last),
+                    range.shape == RangeShape::Linewise,
+                )
+            }
+            OperatorTarget::Linewise => return Ok(false),
+        };
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let (first_row, mut first_col) = motions::char_idx_to_row_char_col(buf, first);
+        let (last_row, mut last_col) = motions::char_idx_to_row_char_col(buf, last);
+        let first_len = line_content_char_len(buf, first_row);
+        let last_len = line_content_char_len(buf, last_row);
+        if linewise {
+            // Like `mini.surround`: from the first non-blank to the last non-blank.
+            let line = ai::line_content(buf, first_row);
+            first_col = line.chars().take_while(|c| c.is_whitespace()).count();
+            let line = ai::line_content(buf, last_row);
+            let trimmed = line.trim_end().chars().count();
+            last_col = trimmed.saturating_sub(1);
+        }
+        let first_col = first_col.min(first_len);
+        // Insert after the last char; on a line break, after the line's last char.
+        let after_last = if last_len == 0 {
+            0
+        } else {
+            last_col.min(last_len - 1) + 1
+        };
+        let left_at = rope.line_to_char(first_row) + first_col;
+        let right_at = rope.line_to_char(last_row) + after_last;
+        let edits = vec![
+            Edit::new(
+                ByteIdx(rope.char_to_byte(left_at)),
+                ByteIdx(rope.char_to_byte(left_at)),
+                left.clone(),
+            ),
+            Edit::new(
+                ByteIdx(rope.char_to_byte(right_at)),
+                ByteIdx(rope.char_to_byte(right_at)),
+                right,
+            ),
+        ];
+        let cursor_after = CharIdx(left_at + left.chars().count());
+        self.commit_surround_edits(editor, edits, cursor_after)?;
+        Ok(true)
+    }
+
+    fn surround_change(
+        &mut self,
+        editor: &mut EditorState,
+        input: char,
+        output: Option<char>,
+        search: AiSearch,
+        count: usize,
+    ) -> Result<bool, ModalError> {
+        let new_parts = match output {
+            Some(ch) => {
+                let Some(parts) = ai::surround_output(ch) else {
+                    self.status_message = Some(format!(
+                        "Surrounding '{ch}' asks for text, which Ruvi does not support yet."
+                    ));
+                    return Ok(false);
+                };
+                parts
+            }
+            None => (String::new(), String::new()),
+        };
+        let buf = editor.active_buffer();
+        let cursor = motions::char_to_ai_pos(buf, editor.cursor());
+        let Some(found) =
+            ai::find_surrounding(buf, input, search, count, self.surround_n_lines, cursor)
+        else {
+            let method = match search {
+                AiSearch::Next => "next",
+                AiSearch::Prev => "prev",
+                AiSearch::Cover | AiSearch::CoverOrNext => "cover",
+            };
+            let times = if count > 1 {
+                count.to_string()
+            } else {
+                String::new()
+            };
+            self.status_message = Some(format!(
+                "No surrounding \"{times}{input}\" found within {} lines and `search_method = '{method}'`.",
+                self.surround_n_lines
+            ));
+            return Ok(false);
+        };
+        let rope = buf.rope();
+        let range = |r: ai::AiRegion| {
+            let start = motions::ai_pos_to_char(buf, r.from, false);
+            let end =
+                r.to.map_or(start, |t| motions::ai_pos_to_char(buf, t, true));
+            (rope.char_to_byte(start.0), rope.char_to_byte(end.0), start)
+        };
+        let (ls, le, left_start) = range(found.left);
+        let (rs, re, _) = range(found.right);
+        let edits = vec![
+            Edit::new(ByteIdx(ls), ByteIdx(le), new_parts.0.clone()),
+            Edit::new(ByteIdx(rs), ByteIdx(re), new_parts.1),
+        ];
+        let cursor_after = CharIdx(left_start.0 + new_parts.0.chars().count());
+        self.commit_surround_edits(editor, edits, cursor_after)?;
+        Ok(true)
+    }
+
+    fn commit_surround_edits(
+        &mut self,
+        editor: &mut EditorState,
+        edits: Vec<Edit>,
+        cursor_after: CharIdx,
+    ) -> Result<(), ModalError> {
+        let orig_cursor = editor.cursor();
+        let cs = ChangeSet::from_edits(edits, editor.active_buffer().rope())?;
+        let tx = Transaction::new(
+            cs,
+            Some(orig_cursor),
+            Some(cursor_after),
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx)?;
+        editor.set_cursor(cursor_after);
+        clamp_cursor_to_normal_grapheme(editor);
+        Ok(())
+    }
+
+    fn finish_visual_to_normal_if_active(&mut self, editor: &mut EditorState) {
+        if self.visual.is_some() {
+            self.finish_visual_to_normal(editor);
+        }
     }
 
     /// Turns `mini.ai` textobjects on (`Some(n_lines)`) or off (`None`, Vim objects).
@@ -3680,6 +3987,9 @@ impl ModalEngine {
             RepeatableEdit::ReplaceChar { ch, count } => {
                 let c = override_count.unwrap_or(count).max(1);
                 self.execute_replace_char(editor, ch, c)?;
+            }
+            RepeatableEdit::Surround(action) => {
+                self.execute_surround(*action, editor)?;
             }
             RepeatableEdit::DeleteCharUnderCursor(count) => {
                 let c = override_count.unwrap_or(count).max(1);

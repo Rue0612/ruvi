@@ -253,6 +253,8 @@ pub enum TextObjectKind {
 /// How an `ai` textobject chooses among candidate regions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AiSearch {
+    /// Narrowest region covering the cursor only (`mini.surround`'s `sd`/`sr`).
+    Cover,
     /// Narrowest region covering the cursor, else the next one (`a`/`i`).
     CoverOrNext,
     /// Next region after the cursor (`an`/`in`).
@@ -618,6 +620,38 @@ pub enum Action {
         /// Motion kind.
         kind: MotionKind,
         /// Repeat count (`>= 1`).
+        count: usize,
+    },
+    /// Process these keys after the actions before it ran (a key typed after
+    /// a prefix that turned out to be a plain command, like `s` then `x`).
+    FeedKeys(Vec<crate::scopes::KeyPress>),
+    /// `mini.surround` `sa{motion}{char}` / Visual `sa{char}`: add a surrounding.
+    SurroundAdd {
+        /// Text to surround (a motion, text object, or the Visual selection).
+        target: OperatorTarget,
+        /// Surrounding identifier (`(`, `)`, `"`, `q`, `b`, any other char).
+        ch: char,
+        /// Times to repeat the surrounding (count before `sa`).
+        count: usize,
+    },
+    /// `mini.surround` `sd{char}` (`sdn`/`sdl`: next/previous): delete a surrounding.
+    SurroundDelete {
+        /// Surrounding identifier.
+        ch: char,
+        /// `Cover` (around the cursor), `Next`, or `Prev`.
+        search: AiSearch,
+        /// Which surrounding outwards (`2sd(`).
+        count: usize,
+    },
+    /// `mini.surround` `sr{old}{new}` (`srn`/`srl`): replace a surrounding.
+    SurroundReplace {
+        /// Surrounding to find.
+        input: char,
+        /// Surrounding to put instead.
+        output: char,
+        /// `Cover`, `Next`, or `Prev`.
+        search: AiSearch,
+        /// Which surrounding outwards.
         count: usize,
     },
     /// Select a text object while in Visual mode.

@@ -171,7 +171,11 @@ impl ModalEngine {
             LiteralArg::JumpMark { linewise } => {
                 (KeyHintKind::Marks, if linewise { "'" } else { "`" }, &[])
             }
-            LiteralArg::SetMark
+            LiteralArg::SurroundAddChar
+            | LiteralArg::SurroundDelete { .. }
+            | LiteralArg::SurroundReplaceInput { .. }
+            | LiteralArg::SurroundReplaceOutput { .. }
+            | LiteralArg::SetMark
             | LiteralArg::FindChar(_)
             | LiteralArg::ReplaceChar
             | LiteralArg::RecordMacro
