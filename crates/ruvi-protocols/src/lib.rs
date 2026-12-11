@@ -8,9 +8,11 @@
 //! - [`codec`]: the shared `Content-Length` byte framing used by LSP stdio,
 //!   DAP over TCP and the JSON-RPC control socket.
 //! - [`jsonrpc`]: JSON-RPC 2.0 message types carried inside those frames.
+//! - [`lsp`]: the built-in language server client.
 
 pub mod codec;
 pub mod jsonrpc;
+pub mod lsp;
 
 /// Returns the crate version string for `ruvi-protocols`.
 #[must_use]
