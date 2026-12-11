@@ -774,8 +774,8 @@ async fn editor_events_reach_the_server_as_open_change_save_close() {
 async fn an_untrusted_root_is_reported_for_the_trust_prompt() {
     use super::manager::{LspManager, ServerDefinition};
     use super::sync::{Documents, SyncCommand};
-    use ruvi_core::buffer::Buffer;
     use ropey::Rope;
+    use ruvi_core::buffer::Buffer;
     use std::sync::Arc;
 
     let definition = ServerDefinition {
