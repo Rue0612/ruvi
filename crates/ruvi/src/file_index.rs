@@ -166,6 +166,16 @@ impl Ranker {
         scored.into_iter().map(|(_, idx)| idx).collect()
     }
 
+    /// Score of `text` against `query` (higher is better), or `None` when
+    /// `query` does not match. An empty query matches everything with `0`.
+    pub fn score(&mut self, text: &str, query: &str) -> Option<i32> {
+        let terms = Terms::parse(query);
+        if terms.list.is_empty() {
+            return Some(0);
+        }
+        self.match_file(text, &terms, false).map(|(score, _)| score)
+    }
+
     /// Char positions of `file` that `query` matched, for highlighting.
     pub fn match_positions(&mut self, file: &str, query: &str) -> Vec<usize> {
         let terms = Terms::parse(query);

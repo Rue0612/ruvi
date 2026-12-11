@@ -230,6 +230,18 @@ closes, `<C-d>` / `<C-u>` scroll a long list. The command line shows the
 keys typed so far (`<leader> » u`). Theme keys: `which_key_group_fg`,
 `which_key_desc_fg`, `which_key_separator_fg`.
 
+## Command-line Completion
+
+```toml
+[cmdline_completion]
+enabled = true       # false turns the `:` popup off
+max_items = 200
+visible_rows = 10
+min_chars = 0
+```
+
+See `:help cmdline-completion`.
+
 ## Keymap Scopes
 
 Keybindings resolve strictly in layered precedence:

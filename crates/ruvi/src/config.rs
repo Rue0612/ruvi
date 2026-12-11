@@ -246,6 +246,31 @@ impl Default for StatuscolumnConfig {
     }
 }
 
+/// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CmdlineCompletionConfig {
+    /// Show the live completion popup on the `:` line (`true`).
+    pub enabled: bool,
+    /// Most candidates listed (`200`).
+    pub max_items: usize,
+    /// Rows of the popup shown at once (`10`).
+    pub visible_rows: usize,
+    /// Characters typed on the line before the popup opens (`0`).
+    pub min_chars: usize,
+}
+
+impl Default for CmdlineCompletionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_items: 200,
+            visible_rows: 10,
+            min_chars: 0,
+        }
+    }
+}
+
 /// Textobject settings (`[textobjects]` in `config.toml`), like mini.ai.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -410,6 +435,8 @@ pub struct RuviConfig {
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
     pub statuscolumn: StatuscolumnConfig,
+    /// Ex command-line completion popup (`[cmdline_completion]`).
+    pub cmdline_completion: CmdlineCompletionConfig,
     /// Textobjects (`[textobjects]`).
     pub textobjects: TextobjectsConfig,
     /// Surround keys (`[surround]`).
@@ -470,6 +497,7 @@ impl Default for RuviConfig {
             plugin: Vec::new(),
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
+            cmdline_completion: CmdlineCompletionConfig::default(),
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
@@ -829,6 +857,10 @@ enabled = false
 
 [todo_comments]
 enabled = false
+
+[cmdline_completion]
+enabled = false
+visible_rows = 5
 "#,
         )
         .unwrap();
@@ -846,6 +878,9 @@ enabled = false
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);
+        assert!(!cfg_override.cmdline_completion.enabled);
+        assert_eq!(cfg_override.cmdline_completion.visible_rows, 5);
+        assert_eq!(cfg_override.cmdline_completion.max_items, 200);
         assert!(!cfg_override.surround.enabled);
         assert!(!cfg_override.indent_guides.enabled);
         assert!(!cfg_override.todo_comments.enabled);

@@ -169,6 +169,20 @@ missing, unless the server is already in `$PATH` (`:help packages`).
 String, default `"modern"`. `"modern"` (like mini.statusline) or `"classic"`
 (mode, file name, `row:col`).
 
+### `cmdline_completion.enabled`
+Bool, default `true`. Show the live completion popup while typing a `:`
+command (`:help cmdline-completion`). `false` turns the popup and its keys off.
+
+### `cmdline_completion.max_items`
+Integer, default `200`. Most candidates computed and listed.
+
+### `cmdline_completion.visible_rows`
+Integer, default `10`. Rows of the popup shown at once; it scrolls.
+
+### `cmdline_completion.min_chars`
+Integer, default `0`. Characters typed on the line before the popup opens
+(`0` opens it as soon as `:` is typed).
+
 ### `statuscolumn.marks`
 Bool, default `true`. Show marks `a-z` / `A-Z` in the sign column.
 

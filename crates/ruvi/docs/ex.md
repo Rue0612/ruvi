@@ -20,6 +20,32 @@ Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` canc
 - `:bd` / `:bd!` — Delete active buffer while preserving window splits
 - `:ls` / `:buffers` — List open buffers
 
+## Command-line Completion (`cmdline-completion`)
+
+Typing `:` opens a popup above the command line with the commands that
+match what you typed, each with a short description and its short names.
+Matching is fuzzy (the same matcher as the file picker); exact and prefix
+matches come first. After the command name it completes arguments:
+
+- file paths for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (hidden
+  files only when you type a leading `.`; `~/` works)
+- `:help` tags
+- `:set` option names
+- command names after `:confirm`
+
+Ranges and `:s/…/…/` get no popup. Keys (Command-line mode):
+
+- `<Tab>` / `<C-n>` — select the next candidate and put it on the line
+- `<S-Tab>` / `<C-p>` — select the previous one; past the first, the text
+  you typed comes back. Without a popup `<C-n>` / `<C-p>` step through history
+- `<C-e>` — close the popup until the next edit
+- keep typing to accept the selection and narrow the list; `<CR>` runs the line
+
+Colors come from the theme (`float_bg`, `cursorline_bg`, `which_key_group_fg`,
+`which_key_separator_fg`). Turn the popup off with `cmdline_completion.enabled =
+false` under `[cmdline_completion]` in `config.toml`; `max_items`,
+`visible_rows` and `min_chars` tune it (`:help cmdline_completion.enabled`).
+
 ## `:confirm` Interactive Prompt
 
 - `:confirm <cmd>` (e.g. `:confirm q`, `:confirm qa`, `:confirm bd`, `:confirm e!`)

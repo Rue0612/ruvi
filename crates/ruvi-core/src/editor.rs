@@ -178,6 +178,21 @@ pub struct CmdlineSnapshot {
     pub text: String,
     /// Byte offset of the cursor within `text`.
     pub cursor_byte: usize,
+    /// Completion popup for an Ex line, when one is open.
+    pub completion: Option<CmdlineCompletionSnapshot>,
+}
+
+/// The visible slice of the Ex command-line completion popup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CmdlineCompletionSnapshot {
+    /// Byte offset in the line where the completed word starts.
+    pub start_byte: usize,
+    /// Visible rows as `(label, detail)`.
+    pub items: Vec<(String, String)>,
+    /// Selected row among [`Self::items`], if any.
+    pub selected: Option<usize>,
+    /// Candidates in all, including those scrolled out of view.
+    pub total: usize,
 }
 
 /// Snapshot of a floating window overlay for rendering.
