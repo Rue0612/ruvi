@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod grammars;
 pub mod help;
+pub mod plugin;
 pub mod plugins;
 pub mod theme;
 
@@ -55,12 +56,15 @@ use ruvi_tui::ui::{
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
-use crate::plugins::{FileTree, FileTreeOutcome};
+use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
+use crate::plugins::{FileTree, file_tree};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
 const MOUSE_SCROLL_LINES: usize = 3;
+/// Rounds of plugin events caused by other plugin events before giving up.
+const MAX_PLUGIN_EVENT_ROUNDS: usize = 8;
 
 /// Coalesced host event consumed by Ruvi's synchronous main loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +147,9 @@ struct RuntimeServices {
     persistence: Option<PersistencePaths>,
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
-    file_tree: FileTree,
+    plugins: PluginHost,
+    /// Lifecycle events waiting for [`flush_plugin_events`].
+    plugin_events: Vec<PluginEvent>,
     theme: UiTheme,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
@@ -233,6 +239,9 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         startup_error.is_none(),
     );
 
+    // `BufReadPost` for the files opened on the command line.
+    flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);
+
     // Grammars load lazily after Frame 1; missing `ensure_installed` ones are
     // fetched and compiled on a background thread.
     let has_grammars = services.xdg_paths.is_some();
@@ -242,7 +251,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     }
 
     if has_grammars
-        || services.file_tree.is_open()
+        || services.plugins.has_focus()
         || viewports_need_sync(&editor, grid.width(), grid.height())
     {
         render_frame_with_tree(
@@ -251,7 +260,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
             &services.theme,
             &mut grid,
             &mut frontend,
-            Some(&services.file_tree),
+            Some(&services.plugins),
         )?;
     }
 
@@ -350,11 +359,19 @@ fn init_post_frame1_services(
         detect_project_root(&tree_start)
     };
 
+    let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
-    let mut file_tree = FileTree::new(project_root.clone(), tree_float_id, config.have_nerd_font);
     FileTree::register_keymaps(modal.registry_mut(), tree_float_id);
+    plugins.register(file_tree::plugin_spec(
+        project_root.clone(),
+        tree_float_id,
+        config.have_nerd_font,
+    ));
     if let Some(ref dir) = parsed_cli.pending_tree_dir {
-        file_tree.open(Some(dir.clone()));
+        plugins.load(file_tree::PLUGIN_NAME);
+        if let Some(tree) = plugins.get_mut::<FileTree>() {
+            tree.open(Some(dir.clone()));
+        }
     }
 
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
@@ -375,7 +392,8 @@ fn init_post_frame1_services(
         persistence,
         persistent_state,
         watcher,
-        file_tree,
+        plugins,
+        plugin_events: Vec::new(),
         theme,
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
@@ -416,12 +434,21 @@ fn event_loop(
     let mut raw_burst: Vec<AppEvent> = Vec::with_capacity(32);
     let mut coalesced: Vec<AppEvent> = Vec::with_capacity(32);
     let mut tty_permit_held = permit_tx.try_send(()).is_ok();
+    let mut last_key_at = Instant::now();
+    let mut cursor_hold_fired = false;
+    let mut last_mode = modal.mode();
+    let updatetime = Duration::from_millis(config.updatetime);
 
     loop {
         raw_burst.clear();
         coalesced.clear();
 
         let now = Instant::now();
+        let hold_armed = !cursor_hold_fired
+            && matches!(modal.mode(), Mode::Normal)
+            && services.plugins.wants(EventKind::CursorHold);
+        let hold_wait =
+            hold_armed.then(|| updatetime.saturating_sub(now.duration_since(last_key_at)));
         let pending_wait = modal.pending_timeout();
         let watcher_wait = services
             .watcher
@@ -429,7 +456,7 @@ fn event_loop(
             .and_then(|w| w.next_debounce_deadline())
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
-        let wait_timeout = [pending_wait, watcher_wait, syntax_wait]
+        let wait_timeout = [pending_wait, watcher_wait, syntax_wait, hold_wait]
             .into_iter()
             .flatten()
             .min();
@@ -480,6 +507,14 @@ fn event_loop(
             if editor.syntax_pending() {
                 needs_redraw = true;
             }
+            if hold_armed && last_key_at.elapsed() >= updatetime {
+                cursor_hold_fired = true;
+                services.plugin_events.push(PluginEvent::CursorHold);
+            }
+            note_mode_change(&mut last_mode, modal, services);
+            if flush_plugin_events(editor, modal, config, grid, services) {
+                needs_redraw = true;
+            }
             if needs_redraw {
                 render_frame_with_tree(
                     editor,
@@ -487,7 +522,7 @@ fn event_loop(
                     &services.theme,
                     grid,
                     frontend,
-                    Some(&services.file_tree),
+                    Some(&services.plugins),
                 )?;
             }
             if !tty_permit_held && permit_tx.try_send(()).is_ok() {
@@ -523,19 +558,16 @@ fn event_loop(
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {
                         if let Some(kp) = map_ui_key_event(key_ev) {
-                            if services.file_tree.is_open() {
-                                let outcome = if services.file_tree.is_prompt_active() {
-                                    services.file_tree.handle_prompt_key(kp)
-                                } else {
-                                    services.file_tree.handle_popup_key(kp, modal.registry())
-                                };
-                                handle_file_tree_outcome(
-                                    outcome,
-                                    editor,
-                                    modal,
-                                    config,
-                                    grid,
-                                    services,
+                            last_key_at = Instant::now();
+                            cursor_hold_fired = false;
+                            let term = (grid.width(), grid.height());
+                            if let Some(requests) =
+                                services
+                                    .plugins
+                                    .handle_key(kp, editor, modal.registry(), term)
+                            {
+                                apply_host_requests(
+                                    requests, editor, modal, config, grid, services,
                                 );
                                 needs_redraw = true;
                             } else {
@@ -551,7 +583,7 @@ fn event_loop(
                         }
                     }
                     InputEvent::Paste(text) => {
-                        if !services.file_tree.is_open() {
+                        if !services.plugins.has_focus() {
                             let actions = modal.handle_paste(text);
                             if let Some(exit_code) = execute_actions(
                                 actions, editor, modal, config, grid, frontend, services,
@@ -564,15 +596,17 @@ fn event_loop(
                     InputEvent::Mouse(mouse) => {
                         if !config.mouse {
                             // `mouse` disabled: ignore all mouse input.
-                        } else if services.file_tree.is_open() {
-                            let (cols, rows) = (grid.width(), grid.height());
-                            if let Some(outcome) =
-                                services.file_tree.handle_mouse(mouse, cols, rows)
+                        } else if services.plugins.has_focus() {
+                            let term = (grid.width(), grid.height());
+                            if let Some((changed, requests)) =
+                                services
+                                    .plugins
+                                    .handle_mouse(mouse, editor, modal.registry(), term)
                             {
-                                handle_file_tree_outcome(
-                                    outcome, editor, modal, config, grid, services,
+                                apply_host_requests(
+                                    requests, editor, modal, config, grid, services,
                                 );
-                                needs_redraw = true;
+                                needs_redraw |= changed;
                             }
                         } else if handle_mouse_event(mouse, editor, modal, grid) {
                             needs_redraw = true;
@@ -592,6 +626,10 @@ fn event_loop(
         if process_watcher_events(editor, modal, config, frontend, services) {
             needs_redraw = true;
         }
+        note_mode_change(&mut last_mode, modal, services);
+        if flush_plugin_events(editor, modal, config, grid, services) {
+            needs_redraw = true;
+        }
 
         if needs_redraw {
             render_frame_with_tree(
@@ -600,7 +638,7 @@ fn event_loop(
                 &services.theme,
                 grid,
                 frontend,
-                Some(&services.file_tree),
+                Some(&services.plugins),
             )?;
         }
 
@@ -684,7 +722,7 @@ fn execute_actions(
                                 &services.theme,
                                 grid,
                                 frontend,
-                                Some(&services.file_tree),
+                                Some(&services.plugins),
                             )?;
                         }
                         #[cfg(not(unix))]
@@ -698,7 +736,7 @@ fn execute_actions(
                                 &services.theme,
                                 grid,
                                 frontend,
-                                Some(&services.file_tree),
+                                Some(&services.plugins),
                             )?;
                         }
                     }
@@ -709,11 +747,14 @@ fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id) => {
-                        if cmd_id.as_str().starts_with("file_tree.") {
-                            let ft_outcome = services.file_tree.handle_command(&cmd_id);
-                            handle_file_tree_outcome(
-                                ft_outcome, editor, modal, config, grid, services,
-                            );
+                        let term = (grid.width(), grid.height());
+                        if let Some(requests) = services.plugins.dispatch_command(
+                            &cmd_id,
+                            editor,
+                            modal.registry(),
+                            term,
+                        ) {
+                            apply_host_requests(requests, editor, modal, config, grid, services);
                         }
                         if viewports_need_sync(editor, grid.width(), grid.height()) {
                             sync_viewport(editor, grid.width(), grid.height());
@@ -773,19 +814,17 @@ fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut Mo
     modal.set_status_message(Some(format!("Help: {} ({})", topic.title, topic.name)));
 }
 
-fn handle_file_tree_outcome(
-    outcome: FileTreeOutcome,
+fn apply_host_requests(
+    requests: Vec<HostRequest>,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
     services: &mut RuntimeServices,
 ) {
-    match outcome {
-        FileTreeOutcome::None | FileTreeOutcome::Close => {}
-        FileTreeOutcome::OpenFile(path) => {
-            services.file_tree.close();
-            match editor.open_file(&path) {
+    for request in requests {
+        match request {
+            HostRequest::OpenFile(path) => match editor.open_file(&path) {
                 Ok(_) => {
                     sync_buffer_services(editor, modal, services, config, false);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
@@ -793,37 +832,83 @@ fn handle_file_tree_outcome(
                     }
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
+            },
+            HostRequest::Yank(text) => {
+                editor.yank_to_register(
+                    None,
+                    RegisterEntry {
+                        text,
+                        kind: RegisterKind::Charwise,
+                        block_width: None,
+                    },
+                );
+                // A path yanked by a plugin is not a `TextYankPost`.
+                let _ = editor.take_yank_event();
             }
-        }
-        FileTreeOutcome::YankPath(path_str) => {
-            editor.yank_to_register(
-                None,
-                RegisterEntry {
-                    text: path_str.clone(),
-                    kind: RegisterKind::Charwise,
-                    block_width: None,
-                },
-            );
-            modal.set_status_message(Some(format!("Yanked {path_str}")));
-        }
-        FileTreeOutcome::Renamed { old_path, new_path } => {
-            editor.rename_open_buffer_path(&old_path, &new_path);
-            if let Some(ref mut w) = services.watcher {
-                let _ = w.unwatch_buffer_file(&old_path);
-                let _ = w.watch_buffer_file(&new_path);
+            HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
+            HostRequest::PathRenamed { old_path, new_path } => {
+                editor.rename_open_buffer_path(&old_path, &new_path);
+                if let Some(ref mut w) = services.watcher {
+                    let _ = w.unwatch_buffer_file(&old_path);
+                    let _ = w.watch_buffer_file(&new_path);
+                }
+                sync_buffer_services(editor, modal, services, config, false);
+                services
+                    .plugin_events
+                    .push(PluginEvent::FileDidRename { old_path, new_path });
             }
-            sync_buffer_services(editor, modal, services, config, false);
-        }
-        FileTreeOutcome::Deleted(path) => {
-            if let Some(ref mut w) = services.watcher {
-                let _ = w.unwatch_buffer_file(&path);
+            HostRequest::PathRemoved(path) => {
+                if let Some(ref mut w) = services.watcher {
+                    let _ = w.unwatch_buffer_file(&path);
+                }
             }
-            modal.set_status_message(Some(format!("Trashed {}", path.display())));
-        }
-        FileTreeOutcome::Message(msg) => {
-            modal.set_status_message(Some(msg));
         }
     }
+}
+
+/// Queues `InsertEnter` / `InsertLeave` when the mode crossed Insert since
+/// the last call.
+fn note_mode_change(last_mode: &mut Mode, modal: &ModalEngine, services: &mut RuntimeServices) {
+    let mode = modal.mode();
+    let (was_insert, is_insert) = (*last_mode == Mode::Insert, mode == Mode::Insert);
+    if !was_insert && is_insert {
+        services.plugin_events.push(PluginEvent::InsertEnter);
+    } else if was_insert && !is_insert {
+        services.plugin_events.push(PluginEvent::InsertLeave);
+    }
+    *last_mode = mode;
+}
+
+/// Delivers queued lifecycle events (and any they cause) to the plugins.
+/// Returns `true` when there were any.
+fn flush_plugin_events(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) -> bool {
+    if let Some(yank) = editor.take_yank_event() {
+        services.plugin_events.push(PluginEvent::TextYankPost(yank));
+    }
+    let had_events = !services.plugin_events.is_empty();
+    // Requests can queue more events; stop runaway chains.
+    for _ in 0..MAX_PLUGIN_EVENT_ROUNDS {
+        if services.plugin_events.is_empty() {
+            return had_events;
+        }
+        let events = std::mem::take(&mut services.plugin_events);
+        let term = (grid.width(), grid.height());
+        for event in events {
+            let requests = services
+                .plugins
+                .emit(&event, editor, modal.registry(), term);
+            apply_host_requests(requests, editor, modal, config, grid, services);
+        }
+    }
+    tracing::warn!("plugin events kept cascading; dropping the rest");
+    services.plugin_events.clear();
+    had_events
 }
 
 fn sync_buffer_services(
@@ -860,6 +945,12 @@ fn sync_buffer_services(
         let Some(ref path) = *maybe_path else {
             continue;
         };
+        if !services.known_buffers.contains_key(&bid) {
+            services.plugin_events.push(PluginEvent::BufReadPost {
+                buffer: bid,
+                path: path.clone(),
+            });
+        }
 
         if prev_path.as_ref() != Some(path) {
             if let Some(ref mut w) = services.watcher {
@@ -946,6 +1037,11 @@ fn on_buffer_saved(
     if let Some(ref pp) = services.persistence {
         let _ = remove_recovery_snapshot(&pp.recovery_dir, path);
     }
+
+    services.plugin_events.push(PluginEvent::BufWritePost {
+        buffer: bid,
+        path: path.clone(),
+    });
 
     let norm = normalize_watch_path(path);
     services.persistent_state.record_mru(norm.clone());
@@ -1043,6 +1139,7 @@ fn process_watcher_events(
                         &xp.themes_dir(),
                         config.transparent_background,
                     );
+                    services.plugin_events.push(PluginEvent::ColorScheme);
                     frontend.invalidate_all();
                     changed = true;
                 }
@@ -1204,7 +1301,7 @@ fn render_frame_with_tree<F: Frontend>(
     theme: &UiTheme,
     grid: &mut CellGrid,
     frontend: &mut F,
-    file_tree: Option<&FileTree>,
+    plugins: Option<&PluginHost>,
 ) -> Result<(), UiError> {
     let (term_cols, term_rows) = frontend.size().unwrap_or((grid.width(), grid.height()));
     if term_cols != grid.width() || term_rows != grid.height() {
@@ -1221,8 +1318,8 @@ fn render_frame_with_tree<F: Frontend>(
         modal.status_message(),
     );
     render_snapshot_to_grid(&snapshot, grid, theme);
-    if let Some(tree) = file_tree.filter(|t| t.is_open()) {
-        tree.render_into_grid(grid, theme);
+    if let Some(plugins) = plugins {
+        plugins.render(grid, theme);
     }
     frontend.render(grid)
 }
@@ -1533,7 +1630,11 @@ fn fold_marker_hit(editor: &EditorState, rect: Rect, col: u16, row: u16) -> Opti
         return None;
     }
     let rel_row = usize::from(row - rect.row);
-    let text_rows = if rect.height >= 2 { rect.height - 1 } else { rect.height };
+    let text_rows = if rect.height >= 2 {
+        rect.height - 1
+    } else {
+        rect.height
+    };
     if rel_row >= usize::from(text_rows) {
         return None;
     }
@@ -1679,6 +1780,82 @@ pub fn mouse_click_to_char_idx(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Records the lifecycle events it receives.
+    struct EventLog(std::rc::Rc<std::cell::RefCell<Vec<crate::plugin::EventKind>>>);
+
+    impl crate::plugin::Plugin for EventLog {
+        fn name(&self) -> &'static str {
+            "event_log"
+        }
+        fn on_event(&mut self, event: &PluginEvent, _cx: &mut crate::plugin::PluginContext<'_>) {
+            self.0.borrow_mut().push(event.kind());
+        }
+    }
+
+    #[test]
+    fn insert_and_yank_events_reach_subscribed_plugins() {
+        use crate::plugin::{LoadOn, PluginSpec};
+
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut plugins = PluginHost::new();
+        let sink = std::rc::Rc::clone(&log);
+        plugins.register(PluginSpec {
+            name: "event_log",
+            load_on: LoadOn::Lazy,
+            events: &[
+                EventKind::InsertEnter,
+                EventKind::InsertLeave,
+                EventKind::TextYankPost,
+            ],
+            command_prefix: None,
+            factory: Box::new(move || Box::new(EventLog(sink))),
+        });
+        let mut services = RuntimeServices {
+            xdg_paths: None,
+            persistence: None,
+            persistent_state: PersistentState::default(),
+            watcher: None,
+            plugins,
+            plugin_events: Vec::new(),
+            theme: UiTheme::default(),
+            known_buffers: BTreeMap::new(),
+            ec_applied: BTreeSet::new(),
+        };
+        let mut editor = EditorState::new();
+        editor.open_text("hello\n", None);
+        let mut modal = ModalEngine::new();
+        let mut grid = CellGrid::new(40, 10);
+        let config = RuviConfig::default();
+        let mut last_mode = modal.mode();
+
+        let press = |keys: &str, editor: &mut EditorState, modal: &mut ModalEngine| {
+            for kp in ruvi_modal::KeySequence::parse(keys).unwrap().as_slice() {
+                let ctx = build_scope_context(editor);
+                for act in modal.handle_key(*kp, &ctx) {
+                    let _ = modal.execute_action(act, editor);
+                }
+            }
+        };
+        for keys in ["yy", "i", "<Esc>"] {
+            press(keys, &mut editor, &mut modal);
+            note_mode_change(&mut last_mode, &modal, &mut services);
+            let had =
+                flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);
+            assert!(had, "{keys} caused an event");
+        }
+        let had = flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);
+        assert!(!had);
+
+        assert_eq!(
+            *log.borrow(),
+            [
+                EventKind::TextYankPost,
+                EventKind::InsertEnter,
+                EventKind::InsertLeave
+            ]
+        );
+    }
 
     #[test]
     fn coalesces_consecutive_resizes_while_preserving_input_order() {
