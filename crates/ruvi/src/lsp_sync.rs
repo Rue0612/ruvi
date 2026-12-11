@@ -25,6 +25,7 @@ use ruvi_core::tx::BufferVersion;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
 use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
+use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::{
     DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice,
 };
@@ -33,6 +34,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use crate::config::{TrustedRoots, XdgPaths};
 use crate::lsp_diagnostics;
 use crate::lsp_nav;
+use crate::lsp_refactor::{self, ActionMenu, MenuKey};
 use crate::servers::load_catalog;
 
 /// What the servers last heard about one buffer.
@@ -228,6 +230,35 @@ struct PendingNav {
     version: BufferVersion,
 }
 
+/// What a rename or code action question was, to word the answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RefactorKind {
+    Rename(String),
+    List,
+    Run(String),
+}
+
+/// The rename or code action in flight, and where it was asked.
+#[derive(Debug)]
+struct PendingRefactor {
+    id: u64,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    byte: usize,
+    kind: RefactorKind,
+}
+
+/// The code action list on the screen, and where it was asked.
+#[derive(Debug)]
+struct OpenMenu {
+    menu: ActionMenu,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    byte: usize,
+}
+
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
 pub struct LspSync {
@@ -245,6 +276,11 @@ pub struct LspSync {
     /// The hover / go-to question in flight (a new one replaces it).
     pending_nav: Option<PendingNav>,
     next_nav_id: u64,
+    /// The rename or code action question in flight.
+    pending_refactor: Option<PendingRefactor>,
+    next_refactor_id: u64,
+    /// The code action list being shown.
+    menu: Option<OpenMenu>,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     message: Option<String>,
 }
@@ -274,6 +310,9 @@ impl LspSync {
             pending_diagnostics: Vec::new(),
             pending_nav: None,
             next_nav_id: 0,
+            pending_refactor: None,
+            next_refactor_id: 0,
+            menu: None,
             message: None,
         })
     }
@@ -295,6 +334,7 @@ impl LspSync {
                     self.pending_diagnostics.push(update);
                 }
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
+                SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Reloaded => self.tracker.forget_all(),
             }
         }
@@ -364,6 +404,164 @@ impl LspSync {
         }
         self.message = lsp_nav::show(editor, reply.kind, reply.outcome);
         true
+    }
+
+    /// Renames the symbol under the cursor to `new_name`. A message to show
+    /// right away is returned; the result arrives through [`sync`](Self::sync).
+    pub fn rename(&mut self, editor: &EditorState, new_name: &str) -> Option<String> {
+        let word = ruvi_modal::word_under_cursor(editor.active_buffer(), editor.cursor());
+        if word.as_deref() == Some(new_name) {
+            return Some("The name is the same".to_owned());
+        }
+        let rope = editor.active_buffer().rope();
+        let byte = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
+        self.ask_refactor(
+            editor,
+            byte,
+            RefactorKind::Rename(new_name.to_owned()),
+            RefactorOp::Rename(new_name.to_owned()),
+        )
+    }
+
+    /// Lists the code actions for the bytes `byte..end` of the active buffer.
+    pub fn code_actions(
+        &mut self,
+        editor: &EditorState,
+        byte: usize,
+        end: usize,
+    ) -> Option<String> {
+        self.ask_refactor(
+            editor,
+            byte,
+            RefactorKind::List,
+            RefactorOp::ListActions { end },
+        )
+    }
+
+    fn ask_refactor(
+        &mut self,
+        editor: &EditorState,
+        byte: usize,
+        kind: RefactorKind,
+        op: RefactorOp,
+    ) -> Option<String> {
+        for command in self.tracker.poll(editor) {
+            self.handle.send(command);
+        }
+        let id = editor.active_buffer_id();
+        let Some(doc) = self.tracker.docs.get(&id) else {
+            return Some("No language server for this buffer".to_owned());
+        };
+        let buf = editor.active_buffer();
+        self.next_refactor_id += 1;
+        self.pending_refactor = Some(PendingRefactor {
+            id: self.next_refactor_id,
+            buffer: id,
+            cursor: editor.cursor(),
+            version: buf.version(),
+            byte,
+            kind,
+        });
+        self.handle
+            .send(SyncCommand::Refactor(Box::new(RefactorRequest {
+                id: self.next_refactor_id,
+                path: doc.path.clone(),
+                version: buf.version(),
+                text: buf.rope().clone(),
+                byte,
+                op,
+                diagnostics: Vec::new(),
+                versions: std::collections::HashMap::new(),
+            })));
+        None
+    }
+
+    /// Shows or applies the answer to a rename or code action question.
+    fn finish_refactor(&mut self, editor: &mut EditorState, reply: RefactorReply) -> bool {
+        let Some(pending) = self.pending_refactor.take_if(|p| p.id == reply.id) else {
+            return false;
+        };
+        let moved = pending.buffer != editor.active_buffer_id()
+            || pending.cursor != editor.cursor()
+            || pending.version != editor.active_buffer().version();
+        self.message = match reply.outcome {
+            // The menu belongs to the place it was asked at.
+            RefactorOutcome::Actions(_) if moved => return false,
+            RefactorOutcome::Actions(items) => {
+                let menu = ActionMenu::new(items);
+                editor.open_text_float("Code actions", menu.lines());
+                self.menu = Some(OpenMenu {
+                    menu,
+                    buffer: pending.buffer,
+                    cursor: pending.cursor,
+                    version: pending.version,
+                    byte: pending.byte,
+                });
+                None
+            }
+            // Edits carry the versions they were made for, so moving the
+            // cursor while the server worked does not matter.
+            RefactorOutcome::Edit(plan) => Some(match lsp_refactor::apply_plan(editor, &plan) {
+                Ok(done) => done.summary(&match &pending.kind {
+                    RefactorKind::Rename(name) => format!("Renamed to {name}"),
+                    RefactorKind::Run(title) => title.clone(),
+                    RefactorKind::List => "Applied".to_owned(),
+                }),
+                Err(why) => format!("Not applied: {why}"),
+            }),
+            RefactorOutcome::Done(title) => Some(format!("Ran: {title}")),
+            RefactorOutcome::Nothing => Some(match pending.kind {
+                RefactorKind::Rename(_) => "Nothing to rename here".to_owned(),
+                RefactorKind::List => "No code actions here".to_owned(),
+                RefactorKind::Run(_) => "The action changed nothing".to_owned(),
+            }),
+            RefactorOutcome::Unsupported => {
+                Some("No language server gives that for this buffer".to_owned())
+            }
+            RefactorOutcome::Failed(why) => Some(format!("Language server: {why}")),
+        };
+        true
+    }
+
+    /// Whether the code action list is on the screen.
+    #[must_use]
+    pub const fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// Feeds a key to the code action list. `None` when there is no list
+    /// (the key is not for us); otherwise whether the screen needs a redraw.
+    pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
+        let open = self.menu.as_mut()?;
+        let still_here = open.buffer == editor.active_buffer_id()
+            && open.cursor == editor.cursor()
+            && open.version == editor.active_buffer().version();
+        let action = if still_here {
+            open.menu.key(key)
+        } else {
+            MenuKey::Close
+        };
+        match action {
+            MenuKey::Stay => {}
+            MenuKey::Moved => editor.open_text_float("Code actions", open.menu.lines()),
+            MenuKey::Close => {
+                self.menu = None;
+                editor.prune_cursor_float(false);
+            }
+            MenuKey::Pick(index) => {
+                let open = self.menu.take()?;
+                editor.prune_cursor_float(false);
+                let item = open.menu.item(index)?.clone();
+                let kind = RefactorKind::Run(item.title.clone());
+                self.message = self.ask_refactor(
+                    editor,
+                    open.byte,
+                    kind,
+                    RefactorOp::RunAction(Box::new(item)),
+                );
+            }
+        }
+        Some(true)
     }
 
     /// A message for the command line, once.

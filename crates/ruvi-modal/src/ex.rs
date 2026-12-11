@@ -485,6 +485,19 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::ForceWriteQuit)
         }
+        "wa" | "wall" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::WriteAll)
+        }
+        "LspRename" => {
+            let name = rest.trim();
+            if name.is_empty() {
+                return Err(ModalError::InvalidCommandArgs(
+                    ":LspRename requires a new name".to_owned(),
+                ));
+            }
+            Ok(ExCommand::LspRename(name.to_owned()))
+        }
         "wqa" | "wqall" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::WriteQuitAll)

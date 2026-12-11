@@ -23,6 +23,8 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `]d` / `[d` — Next / previous diagnostic, with a float (`:help lsp`)
 - `K` — Hover documentation float (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Go to definition / declaration / type definition / implementation, list references (`:help lsp`)
+- `grn` — Rename the symbol under the cursor (`:LspRename`, `:help lsp`)
+- `gra` — Code actions at the cursor or selection (Normal, Visual; `:help lsp`)
 - `<C-w>d` — Float with the diagnostics of the cursor line (`:help lsp`)
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)

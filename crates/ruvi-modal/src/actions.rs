@@ -566,6 +566,11 @@ pub enum ExCommand {
     ForceQuitAll,
     /// Write all dirty buffers and quit all (`:wqa` / `:wqall`).
     WriteQuitAll,
+    /// Write every modified buffer that has a file (`:wa` / `:wall`).
+    WriteAll,
+    /// Rename the symbol under the cursor through the language server
+    /// (`:LspRename {name}`).
+    LspRename(String),
     /// Switch active window to next open buffer (`:bn` / `:bnext`).
     BufNext,
     /// Switch active window to previous open buffer (`:bp` / `:bprev`).
