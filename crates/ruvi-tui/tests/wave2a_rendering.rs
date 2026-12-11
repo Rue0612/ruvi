@@ -512,3 +512,60 @@ fn sanitization_across_tabline_splits_and_diff_panes() {
     assert!(!text.contains('\x07'));
     assert!(!text.contains('\x7f'));
 }
+
+#[test]
+fn syntax_highlights_color_text_and_yield_to_visual_selection() {
+    use ruvi_core::highlight::HighlightGroup;
+
+    let mut editor = EditorState::new();
+    editor.set_window_options(WindowOptions {
+        number: false,
+        signcolumn: false,
+        list: false,
+        cursorline: false,
+        ..WindowOptions::default()
+    });
+    editor.open_text("fn main() // hi\n", Some(PathBuf::from("a.rs")));
+    let theme = UiTheme::default();
+    let keyword = theme.syntax.get(HighlightGroup::Keyword).unwrap();
+    let comment = theme.syntax.get(HighlightGroup::Comment).unwrap();
+
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.windows[0].syntax_highlights.insert(
+        BufferRow(0),
+        vec![
+            (0, 2, HighlightGroup::Keyword),
+            (10, 15, HighlightGroup::Comment),
+            (3, 7, HighlightGroup::Variable), // no style in the theme: default color
+        ],
+    );
+    // Spans must be sorted; the renderer relies on it.
+    snap.windows[0]
+        .syntax_highlights
+        .get_mut(&BufferRow(0))
+        .unwrap()
+        .sort_unstable_by_key(|s| s.0);
+    let mut grid = CellGrid::new(30, 5);
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+
+    let cell = |col| grid.get(0, col).unwrap().clone();
+    assert_eq!(cell(0).fg, keyword.fg.unwrap());
+    assert_eq!(cell(1).fg, keyword.fg.unwrap());
+    assert_eq!(cell(3).fg, theme.fg, "group without a style keeps the text color");
+    assert_eq!(cell(10).fg, comment.fg.unwrap());
+    assert!(cell(10).modifiers.contains(CellModifiers::ITALIC));
+    assert_eq!(cell(2).fg, theme.fg, "unhighlighted space");
+
+    // Visual selection keeps the syntax foreground but paints the selection bg.
+    snap.visual_selection = Some(VisualSelectionSnapshot {
+        kind: VisualSelectionKind::Char,
+        anchor: CharIdx(0),
+        cursor: CharIdx(1),
+        block_want_eol: false,
+    });
+    let mut grid = CellGrid::new(30, 5);
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    let selected = grid.get(0, 0).unwrap();
+    assert_eq!(selected.fg, keyword.fg.unwrap());
+    assert_eq!(selected.bg, theme.visual_bg);
+}

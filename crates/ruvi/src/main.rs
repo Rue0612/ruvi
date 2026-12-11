@@ -27,6 +27,8 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
 use ruvi_core::layout::{Rect, SplitAxis};
+use ruvi_core::packages::install_grammar;
+use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
     read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
@@ -78,6 +80,8 @@ pub enum AppEvent {
     Redraw,
     /// Filesystem watcher wakeup notification.
     WatcherWake,
+    /// Grammar packages were installed in the background; re-detect languages.
+    GrammarsChanged,
 }
 
 fn main() {
@@ -229,7 +233,18 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         startup_error.is_none(),
     );
 
-    if services.file_tree.is_open() || viewports_need_sync(&editor, grid.width(), grid.height()) {
+    // Grammars load lazily after Frame 1; missing `ensure_installed` ones are
+    // fetched and compiled on a background thread.
+    let has_grammars = services.xdg_paths.is_some();
+    if let Some(paths) = services.xdg_paths.clone() {
+        editor.set_grammar_registry(grammar_registry(&paths, &config));
+        spawn_ensure_installed(paths, &config, event_tx.clone());
+    }
+
+    if has_grammars
+        || services.file_tree.is_open()
+        || viewports_need_sync(&editor, grid.width(), grid.height())
+    {
         render_frame_with_tree(
             &mut editor,
             &modal,
@@ -413,11 +428,11 @@ fn event_loop(
             .as_ref()
             .and_then(|w| w.next_debounce_deadline())
             .map(|dl| dl.saturating_duration_since(now));
-        let wait_timeout = match (pending_wait, watcher_wait) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        };
+        let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
+        let wait_timeout = [pending_wait, watcher_wait, syntax_wait]
+            .into_iter()
+            .flatten()
+            .min();
 
         let first_event = match wait_timeout {
             Some(dur) => match event_rx.recv_timeout(dur) {
@@ -462,6 +477,9 @@ fn event_loop(
             if process_watcher_events(editor, modal, config, frontend, services) {
                 needs_redraw = true;
             }
+            if editor.syntax_pending() {
+                needs_redraw = true;
+            }
             if needs_redraw {
                 render_frame_with_tree(
                     editor,
@@ -495,6 +513,12 @@ fn event_loop(
                     if process_watcher_events(editor, modal, config, frontend, services) {
                         needs_redraw = true;
                     }
+                }
+                AppEvent::GrammarsChanged => {
+                    if let Some(paths) = services.xdg_paths.as_ref() {
+                        editor.set_grammar_registry(grammar_registry(paths, config));
+                    }
+                    needs_redraw = true;
                 }
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {
@@ -1116,6 +1140,49 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
     false
 }
 
+/// Longest time one frame spends parsing; big files finish over several frames.
+const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
+/// Delay before resuming an unfinished parse when no input arrives.
+const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
+
+fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
+    Arc::new(
+        GrammarRegistry::new(Some(paths.grammars_dir()))
+            .with_disabled(config.treesitter.disabled.iter().cloned()),
+    )
+}
+
+/// Installs `[treesitter] ensure_installed` grammars that are missing, in the
+/// background, then asks the UI to re-detect languages.
+fn spawn_ensure_installed(paths: XdgPaths, config: &RuviConfig, tx: mpsc::SyncSender<AppEvent>) {
+    let installed = GrammarRegistry::new(Some(paths.grammars_dir())).available();
+    let missing: Vec<String> = config
+        .treesitter
+        .ensure_installed
+        .iter()
+        .filter(|name| !installed.contains(name) && !config.treesitter.disabled.contains(name))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("ruvi-grammar-install".to_owned())
+        .spawn(move || {
+            let catalog = grammars::load_catalog(&paths, &mut std::io::sink());
+            let mut changed = false;
+            for name in &missing {
+                match install_grammar(&catalog, &paths.grammars_dir(), name) {
+                    Ok(_) => changed = true,
+                    Err(err) => tracing::warn!("could not install grammar `{name}`: {err}"),
+                }
+            }
+            if changed {
+                let _ = tx.send(AppEvent::GrammarsChanged);
+            }
+        });
+}
+
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
 }
@@ -1146,6 +1213,7 @@ fn render_frame_with_tree<F: Frontend>(
     if viewports_need_sync(editor, term_cols, term_rows) {
         sync_viewport(editor, term_cols, term_rows);
     }
+    editor.sync_syntax(SYNTAX_FRAME_BUDGET);
     editor.set_visual_selection(modal.visual_selection_snapshot(editor));
     let snapshot = editor.render_snapshot(
         modal.mode().label(),
@@ -1336,6 +1404,11 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
             AppEvent::Tick => {
                 if !matches!(out.last(), Some(AppEvent::Tick)) {
                     out.push(AppEvent::Tick);
+                }
+            }
+            AppEvent::GrammarsChanged => {
+                if !out.contains(&AppEvent::GrammarsChanged) {
+                    out.push(AppEvent::GrammarsChanged);
                 }
             }
             AppEvent::Input(_) => out.push(ev.clone()),

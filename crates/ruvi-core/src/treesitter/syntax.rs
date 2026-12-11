@@ -44,6 +44,8 @@ pub struct Syntax {
     tree: Option<Tree>,
     /// A budgeted parse was paused and can be resumed with unchanged text.
     paused: bool,
+    /// Edits were applied to the tree since the last completed parse.
+    edited: bool,
 }
 
 impl std::fmt::Debug for Syntax {
@@ -71,6 +73,7 @@ impl Syntax {
             parser,
             tree: None,
             paused: false,
+            edited: false,
         })
     }
 
@@ -103,6 +106,12 @@ impl Syntax {
         self.paused
     }
 
+    /// Returns `true` when edits were applied since the last completed parse.
+    #[must_use]
+    pub const fn has_pending_edits(&self) -> bool {
+        self.edited
+    }
+
     /// Drops the tree and any paused parse, forcing a full parse next time
     /// (for example after the buffer was reloaded from disk).
     pub fn invalidate(&mut self) {
@@ -119,6 +128,7 @@ impl Syntax {
         if edits.is_empty() {
             return;
         }
+        self.edited = true;
         if self.paused {
             self.parser.reset();
             self.paused = false;
@@ -156,6 +166,7 @@ impl Syntax {
         if let Some(tree) = parsed {
             self.tree = Some(tree);
             self.paused = false;
+            self.edited = false;
             Ok(())
         } else {
             self.paused = true;

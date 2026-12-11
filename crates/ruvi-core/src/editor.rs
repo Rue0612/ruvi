@@ -303,6 +303,8 @@ pub struct WindowRenderSnapshot {
     pub search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
     pub current_search_match: Option<(BufferRow, usize, usize)>,
+    /// Tree-sitter highlight spans for the visible rows.
+    pub syntax_highlights: BTreeMap<BufferRow, crate::highlight::RowHighlights>,
 }
 
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
@@ -481,6 +483,9 @@ pub struct EditorState {
     last_layout_area: Rect,
     diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
+    #[cfg(feature = "treesitter")]
+    syntax_map: crate::syntax_map::SyntaxMap,
+    syntax_pending: bool,
 }
 
 impl Default for EditorState {
@@ -551,6 +556,74 @@ impl EditorState {
             },
             diff_cache: None,
             default_options: options,
+            #[cfg(feature = "treesitter")]
+            syntax_map: crate::syntax_map::SyntaxMap::default(),
+            syntax_pending: false,
+        }
+    }
+
+    /// Uses `registry` to attach Tree-sitter grammars to buffers by file type.
+    #[cfg(feature = "treesitter")]
+    pub fn set_grammar_registry(&mut self, registry: Arc<crate::treesitter::GrammarRegistry>) {
+        self.syntax_map.set_registry(registry);
+    }
+
+    /// Grammar name highlighting buffer `id`, if any.
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub fn buffer_language(&self, id: BufferId) -> Option<&str> {
+        self.syntax_map.language(id)
+    }
+
+    /// Brings the syntax trees of visible buffers up to date, parsing for at
+    /// most `budget`. Call once before [`EditorState::render_snapshot`].
+    ///
+    /// Returns `true` when a parse is still unfinished and another frame
+    /// should be rendered soon. Always `false` without the `treesitter` feature.
+    #[allow(clippy::missing_const_for_fn, unused_variables)]
+    pub fn sync_syntax(&mut self, budget: std::time::Duration) -> bool {
+        #[cfg(feature = "treesitter")]
+        {
+            let visible: Vec<BufferId> = self
+                .tabs
+                .get(&self.active_tab)
+                .into_iter()
+                .flatten()
+                .filter_map(|w| self.windows.get(w).map(|w| w.buffer_id))
+                .collect();
+            self.syntax_pending = self.syntax_map.sync(&mut self.buffers, &visible, budget);
+        }
+        self.syntax_pending
+    }
+
+    /// `true` when the last [`EditorState::sync_syntax`] left a parse unfinished.
+    #[must_use]
+    pub const fn syntax_pending(&self) -> bool {
+        self.syntax_pending
+    }
+
+    /// Syntax highlights for the rows a window currently shows.
+    #[allow(clippy::unused_self)]
+    fn window_syntax_highlights(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, crate::highlight::RowHighlights> {
+        #[cfg(feature = "treesitter")]
+        {
+            let first = win
+                .display_map
+                .visual_row(win.top_visual_row)
+                .map_or(0, |e| e.buffer_row.0);
+            let last = first + usize::from(height) + 1;
+            self.syntax_map
+                .row_highlights(win.buffer_id, buf.rope(), first..last)
+        }
+        #[cfg(not(feature = "treesitter"))]
+        {
+            let _ = (win, buf, height);
+            BTreeMap::new()
         }
     }
 
@@ -2022,6 +2095,8 @@ impl EditorState {
                     (BTreeMap::new(), None)
                 };
 
+                let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
+
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
                     buffer_id: w.buffer_id,
@@ -2043,6 +2118,7 @@ impl EditorState {
                     diff_filler_eof,
                     search_highlights,
                     current_search_match,
+                    syntax_highlights,
                 })
             })
             .collect();

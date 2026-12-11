@@ -11,6 +11,7 @@ pub mod diff;
 pub mod display_map;
 pub mod editor;
 pub mod extmarks;
+pub mod highlight;
 pub mod io;
 pub mod layout;
 #[cfg(feature = "treesitter")]
@@ -19,6 +20,8 @@ pub mod persistence;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
+#[cfg(feature = "treesitter")]
+pub mod syntax_map;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;

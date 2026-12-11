@@ -169,6 +169,45 @@ pub struct Buffer {
     saved_state_id: Option<u64>,
     next_state_id: u64,
     next_undo_group: u64,
+    syntax_journal: SyntaxJournal,
+}
+
+/// Maximum number of [`InputEdit`]s kept for a syntax tree before falling back to a full re-parse.
+const SYNTAX_JOURNAL_CAP: usize = 4096;
+
+/// Edits a syntax tree has not seen yet; see [`Buffer::take_syntax_edits`].
+#[derive(Clone, Debug, Default)]
+struct SyntaxJournal {
+    edits: Vec<InputEdit>,
+    /// The text changed in a way edits cannot describe (reload, overflow).
+    reset: bool,
+}
+
+impl SyntaxJournal {
+    fn record(&mut self, edits: &[InputEdit]) {
+        if self.reset {
+            return;
+        }
+        if self.edits.len() + edits.len() > SYNTAX_JOURNAL_CAP {
+            self.mark_reset();
+        } else {
+            self.edits.extend_from_slice(edits);
+        }
+    }
+
+    fn mark_reset(&mut self) {
+        self.edits = Vec::new();
+        self.reset = true;
+    }
+}
+
+/// Pending text changes for an incremental syntax tree, from [`Buffer::take_syntax_edits`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyntaxEdits {
+    /// Apply these edits in order, then re-parse incrementally.
+    Incremental(Vec<InputEdit>),
+    /// The text was replaced wholesale; drop the tree and parse from scratch.
+    Reset,
 }
 
 impl Default for Buffer {
@@ -216,6 +255,20 @@ impl Buffer {
             saved_state_id: Some(0),
             next_state_id: 1,
             next_undo_group: 1,
+            syntax_journal: SyntaxJournal::default(),
+        }
+    }
+
+    /// Drains the edits made since the last call, for keeping a syntax tree in sync.
+    ///
+    /// Every commit, undo and redo is recorded; a reload from disk (or more
+    /// than a few thousand pending edits) yields [`SyntaxEdits::Reset`].
+    pub fn take_syntax_edits(&mut self) -> SyntaxEdits {
+        let journal = std::mem::take(&mut self.syntax_journal);
+        if journal.reset {
+            SyntaxEdits::Reset
+        } else {
+            SyntaxEdits::Incremental(journal.edits)
         }
     }
 
@@ -431,6 +484,7 @@ impl Buffer {
     /// clearing stale undo history, marks, and change list while bumping [`BufferVersion`].
     pub fn replace_from_disk(&mut self, reloaded: Buffer) {
         self.rope = reloaded.rope;
+        self.syntax_journal.mark_reset();
         self.line_ending = reloaded.line_ending;
         self.has_bom = reloaded.has_bom;
         self.encoding_lossy = reloaded.encoding_lossy;
@@ -626,6 +680,7 @@ impl Buffer {
         let marks_before = self.local_marks.clone();
 
         apply_changeset_unchecked(&mut self.rope, &tx.changes);
+        self.syntax_journal.record(&input_edits);
         let extmarks_before = self.extmarks.apply_changes(&tx.changes);
         let max_bytes = self.rope.len_bytes();
         for edit in tx.changes.edits().iter().rev() {
@@ -751,6 +806,7 @@ impl Buffer {
             state_after: entry.state_before,
         });
 
+        self.syntax_journal.record(&all_edits);
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
@@ -794,6 +850,7 @@ impl Buffer {
             state_after: entry.state_before,
         });
 
+        self.syntax_journal.record(&all_edits);
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
