@@ -376,3 +376,213 @@ async fn spawn_reports_missing_programs() {
     .unwrap_err();
     assert!(matches!(err, StartError::BadRoot(_)), "{err}");
 }
+
+// ---- manager ----
+
+mod manager_tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::jsonrpc::Request;
+    use crate::lsp::manager::{default_response, find_root};
+
+    fn definition(name: &str, languages: &[&str], program: &str) -> ServerDefinition {
+        ServerDefinition {
+            name: name.into(),
+            command: ServerCommand {
+                program: program.into(),
+                args: Vec::new(),
+            },
+            languages: languages.iter().map(|l| (*l).to_owned()).collect(),
+            root_markers: vec!["Cargo.toml".into()],
+            initialization_options: None,
+            settings: None,
+        }
+    }
+
+    #[test]
+    fn roots_come_from_markers_cargo_workspaces_and_git() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let ws = root.join("ws");
+        let member = ws.join("crates/member");
+        std::fs::create_dir_all(member.join("src")).unwrap();
+        std::fs::create_dir_all(ws.join(".git")).unwrap();
+        std::fs::write(
+            ws.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(member.join("Cargo.toml"), "[package]\nname = \"member\"\n").unwrap();
+        let file = member.join("src/lib.rs");
+        std::fs::write(&file, "").unwrap();
+
+        let cargo = vec!["Cargo.toml".to_owned()];
+        assert_eq!(
+            find_root(&file, &cargo),
+            ws,
+            "member crates share the workspace root"
+        );
+        let lua = vec![".luarc.json".to_owned()];
+        assert_eq!(find_root(&file, &lua), ws, "no marker: nearest .git");
+        std::fs::write(member.join(".luarc.json"), "{}").unwrap();
+        assert_eq!(find_root(&file, &lua), member);
+
+        let loose = root.join("loose");
+        std::fs::create_dir_all(&loose).unwrap();
+        assert_eq!(
+            find_root(&loose.join("a.lua"), &lua),
+            loose,
+            "fallback: the file's directory"
+        );
+    }
+
+    #[test]
+    fn routine_server_requests_are_answered() {
+        let req = |method: &str, params: Option<Value>| Request {
+            id: RequestId::Number(1),
+            method: method.into(),
+            params,
+        };
+        let settings = json!({"Lua": {"runtime": {"version": "LuaJIT"}, "workspace": {"checkThirdParty": false}}});
+        let config = req(
+            "workspace/configuration",
+            Some(json!({"items": [{"section": "Lua.runtime"}, {"section": "Lua.missing"}, {}]})),
+        );
+        assert_eq!(
+            default_response(&config, Some(&settings)),
+            Some(Ok(json!([{"version": "LuaJIT"}, null, settings])))
+        );
+        assert_eq!(
+            default_response(&config, None),
+            Some(Ok(json!([null, null, null])))
+        );
+        assert_eq!(
+            default_response(&req("window/workDoneProgress/create", None), None),
+            Some(Ok(Value::Null))
+        );
+        assert_eq!(
+            default_response(&req("client/registerCapability", None), None),
+            Some(Ok(Value::Null))
+        );
+        assert_eq!(
+            default_response(&req("workspace/applyEdit", None), None),
+            None
+        );
+        assert_eq!(
+            default_response(&req("window/showMessageRequest", None), None),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn untrusted_roots_start_nothing_and_failures_are_remembered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
+        let file = root.join("main.rs");
+        let defs = vec![
+            definition("ra", &["rust"], "ruvi-test-no-such-ra"),
+            definition("other", &["rust"], "ruvi-test-no-such-other"),
+            definition("lua_ls", &["lua"], "lua-language-server"),
+        ];
+
+        let (mut manager, _events) = LspManager::new(defs.clone(), Arc::new(|_: &Path| false));
+        assert_eq!(manager.servers_for("rust").count(), 2);
+        let outcomes = manager.attach(&file, "rust").await;
+        assert_eq!(outcomes.len(), 2);
+        for outcome in &outcomes {
+            let AttachOutcome::Untrusted(key) = outcome else {
+                panic!("expected Untrusted, got {outcome:?}");
+            };
+            assert_eq!(key.root, root);
+        }
+        assert_eq!(manager.clients().count(), 0);
+        assert!(manager.attach(&file, "markdown").await.is_empty());
+
+        let trusted = root.clone();
+        let (mut manager, _events) =
+            LspManager::new(defs, Arc::new(move |r: &Path| r.starts_with(&trusted)));
+        let outcomes = manager.attach(&file, "rust").await;
+        assert!(
+            outcomes.iter().all(
+                |o| matches!(o, AttachOutcome::Failed(_, why) if why.contains("could not start"))
+            ),
+            "{outcomes:?}"
+        );
+        // Remembered: no second spawn attempt until forgotten.
+        let again = manager.attach(&file, "rust").await;
+        assert!(matches!(&again[0], AttachOutcome::Failed(..)));
+        let AttachOutcome::Failed(key, _) = &again[0] else {
+            unreachable!()
+        };
+        manager.forget_failure(key);
+        assert_eq!(manager.clients().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn running_servers_are_reused_and_their_messages_routed() {
+        let (client, incoming, mut server, _) = connect(json!({})).await;
+        let root = PathBuf::from("/work/proj");
+        let key = ServerKey {
+            name: "ra".into(),
+            root: root.clone(),
+        };
+        let (mut manager, mut events) = LspManager::new(
+            vec![definition("ra", &["rust"], "ruvi-test-no-such-ra")],
+            Arc::new(|_: &Path| true),
+        );
+        let settings = json!({"rust-analyzer": {"check": {"command": "clippy"}}});
+        let shared = manager.insert_client(key.clone(), client, incoming, Some(settings.clone()));
+        let sent = server
+            .expect_notification("workspace/didChangeConfiguration")
+            .await
+            .unwrap();
+        assert_eq!(sent["settings"], settings);
+
+        // A file anywhere under the running root reuses it, nearer markers or not.
+        let outcomes = manager
+            .attach(&root.join("crates/x/src/lib.rs"), "rust")
+            .await;
+        let [AttachOutcome::Attached(got_key, got)] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!(got_key, &key);
+        assert!(Arc::ptr_eq(got, &shared));
+
+        // Routine requests are answered without the editor...
+        server
+            .send(Message::request(
+                RequestId::Number(40),
+                "workspace/configuration",
+                Some(json!({"items": [{"section": "rust-analyzer"}]})),
+            ))
+            .await;
+        assert_eq!(
+            server.recv().await,
+            Message::response_ok(RequestId::Number(40), json!([settings["rust-analyzer"]]))
+        );
+        // ...everything else reaches the editor tagged with its server.
+        server
+            .send(Message::notification(
+                "window/logMessage",
+                Some(json!({"type": 3, "message": "hi"})),
+            ))
+            .await;
+        let (from, message) = events.recv().await.unwrap();
+        assert_eq!(from, key);
+        assert!(matches!(message, Incoming::Notification(n) if n.method == "window/logMessage"));
+
+        drop(outcomes);
+        drop(shared);
+        let stop = manager.stop_all();
+        let serve = async {
+            let (id, _) = server.expect_request("shutdown").await;
+            server.send(Message::response_ok(id, Value::Null)).await;
+            server.expect_notification("exit").await;
+        };
+        tokio::join!(stop, serve);
+        assert_eq!(manager.clients().count(), 0);
+    }
+}
