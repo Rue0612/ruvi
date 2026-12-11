@@ -18,7 +18,7 @@ use std::any::Any;
 use std::path::PathBuf;
 
 use ruvi_core::editor::{BufferId, EditorState, YankEvent};
-use ruvi_modal::{CommandId, KeyPress, KeymapRegistry};
+use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme};
 
 /// Kinds of [`PluginEvent`] a plugin can subscribe to.
@@ -40,6 +40,8 @@ pub enum EventKind {
     ColorScheme,
     /// A file or directory was renamed or moved on disk.
     FileDidRename,
+    /// The keys that can follow the ones typed so far changed.
+    KeyHints,
 }
 
 /// A lifecycle event delivered to subscribed plugins.
@@ -76,6 +78,9 @@ pub enum PluginEvent {
         /// Path after the rename.
         new_path: PathBuf,
     },
+    /// Hints for what can follow the keys typed so far; `None` when no
+    /// multi-key command is in progress.
+    KeyHints(Option<KeyHints>),
 }
 
 impl PluginEvent {
@@ -91,6 +96,7 @@ impl PluginEvent {
             Self::CursorHold => EventKind::CursorHold,
             Self::ColorScheme => EventKind::ColorScheme,
             Self::FileDidRename { .. } => EventKind::FileDidRename,
+            Self::KeyHints(_) => EventKind::KeyHints,
         }
     }
 }

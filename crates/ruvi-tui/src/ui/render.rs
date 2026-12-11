@@ -381,6 +381,12 @@ pub struct UiTheme {
     pub folded_fg: Color,
     /// Closed fold line background color (`Folded`).
     pub folded_bg: Color,
+    /// Key hint popup: group entries (`WhichKeyGroup`).
+    pub which_key_group_fg: Color,
+    /// Key hint popup: descriptions (`WhichKeyDesc`).
+    pub which_key_desc_fg: Color,
+    /// Key hint popup: `➜` separators and register/mark values (`WhichKeySeparator`).
+    pub which_key_separator_fg: Color,
     /// Tree-sitter syntax highlight styles.
     pub syntax: SyntaxPalette,
     /// File explorer icon colors by file kind.
@@ -433,6 +439,9 @@ impl UiTheme {
             foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             folded_bg: Color::Reset,                       // Transparent terminal bg
+            which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            which_key_desc_fg: Color::Rgb(245, 194, 231),  // Pink #F5C2E7
+            which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             syntax: SyntaxPalette::catppuccin_mocha(),
             file_icons: FileIconPalette::catppuccin_mocha(),
         }

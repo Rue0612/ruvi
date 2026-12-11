@@ -43,8 +43,8 @@ use ruvi_core::watcher::{
     evaluate_external_change, normalize_watch_path,
 };
 use ruvi_modal::{
-    Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyModifiers as ModalKeyModifiers, KeyPress,
-    ModalEngine, Mode, ScopeContext,
+    Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyHints, KeyModifiers as ModalKeyModifiers,
+    KeyPress, ModalEngine, Mode, ScopeContext,
 };
 use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
@@ -57,7 +57,7 @@ use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::plugins::{FileTree, file_tree};
+use crate::plugins::{FileTree, WhichKey, file_tree, which_key};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -150,6 +150,8 @@ struct RuntimeServices {
     plugins: PluginHost,
     /// Lifecycle events waiting for [`flush_plugin_events`].
     plugin_events: Vec<PluginEvent>,
+    /// Key hints last sent to the plugins, to send only changes.
+    key_hints: Option<KeyHints>,
     theme: UiTheme,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
@@ -179,6 +181,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     editor.set_split_options(config.splitright, config.splitbelow);
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
+    modal.set_key_hints_enabled(config.which_key);
     modal.set_search_options(config.to_search_options());
     modal.set_inccommand(config.inccommand_mode());
     modal.set_autoread(config.autoread);
@@ -367,6 +370,9 @@ fn init_post_frame1_services(
         tree_float_id,
         config.have_nerd_font,
     ));
+    if config.which_key {
+        plugins.register(which_key::plugin_spec(config.have_nerd_font));
+    }
     if let Some(ref dir) = parsed_cli.pending_tree_dir {
         plugins.load(file_tree::PLUGIN_NAME);
         if let Some(tree) = plugins.get_mut::<FileTree>() {
@@ -394,6 +400,7 @@ fn init_post_frame1_services(
         watcher,
         plugins,
         plugin_events: Vec::new(),
+        key_hints: None,
         theme,
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
@@ -511,6 +518,7 @@ fn event_loop(
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
+            note_key_hints(last_mode, modal, services);
             note_mode_change(&mut last_mode, modal, services);
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
@@ -561,7 +569,13 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if let Some(requests) =
+                            if services
+                                .plugins
+                                .get_mut::<WhichKey>()
+                                .is_some_and(|wk| wk.scroll_key(kp, term))
+                            {
+                                needs_redraw = true;
+                            } else if let Some(requests) =
                                 services
                                     .plugins
                                     .handle_key(kp, editor, modal.registry(), term)
@@ -626,6 +640,7 @@ fn event_loop(
         if process_watcher_events(editor, modal, config, frontend, services) {
             needs_redraw = true;
         }
+        note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
@@ -863,6 +878,25 @@ fn apply_host_requests(
                 }
             }
         }
+    }
+}
+
+/// Queues a [`PluginEvent::KeyHints`] when what can follow the typed keys
+/// changed. Entering charwise Visual shows its motions until the next key,
+/// like which-key.
+fn note_key_hints(last_mode: Mode, modal: &ModalEngine, services: &mut RuntimeServices) {
+    if !services.plugins.wants(EventKind::KeyHints) {
+        return;
+    }
+    let entered_visual = !matches!(last_mode, Mode::Visual(_));
+    let hints = modal.key_hints().or_else(|| {
+        entered_visual
+            .then(|| modal.visual_motion_hints())
+            .flatten()
+    });
+    if hints != services.key_hints {
+        services.key_hints.clone_from(&hints);
+        services.plugin_events.push(PluginEvent::KeyHints(hints));
     }
 }
 
@@ -1823,6 +1857,7 @@ mod tests {
             watcher: None,
             plugins,
             plugin_events: Vec::new(),
+            key_hints: None,
             theme: UiTheme::default(),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),

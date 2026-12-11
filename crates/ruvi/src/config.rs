@@ -188,6 +188,8 @@ pub struct RuviConfig {
     pub signcolumn: String,
     /// Show clickable fold markers (`▾` / `▸`) in the gutter (`true`).
     pub foldcolumn: bool,
+    /// Show the key hints popup for multi-key commands, like which-key (`true`).
+    pub which_key: bool,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -241,6 +243,7 @@ impl Default for RuviConfig {
             smartcase: true,
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
+            which_key: true,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -546,6 +549,7 @@ mod tests {
         assert!(cfg.autoread);
         assert_eq!(cfg.theme, "catppuccin-mocha");
         assert!(cfg.transparent_background);
+        assert!(cfg.which_key);
 
         let wopts = cfg.to_window_options();
         // Ruvi's own addition: clickable fold markers (core default is off).

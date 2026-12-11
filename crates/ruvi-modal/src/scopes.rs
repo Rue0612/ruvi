@@ -225,6 +225,24 @@ impl KeyPress {
     }
 }
 
+/// Sort key for hint lists: plain characters alphabetically (lowercase before
+/// uppercase of the same letter), then keys with modifiers or special keys.
+#[must_use]
+pub fn hint_key_order(key: KeyPress) -> (u8, char, bool, String) {
+    match key.code {
+        KeyCode::Char(ch) if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT => {
+            let class = if ch.is_ascii_alphanumeric() { 0 } else { 1 };
+            (
+                class,
+                ch.to_ascii_lowercase(),
+                ch.is_ascii_uppercase(),
+                String::new(),
+            )
+        }
+        _ => (2, '\0', false, key.to_notation()),
+    }
+}
+
 impl fmt::Display for KeyPress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.to_notation())
@@ -532,6 +550,18 @@ pub enum KeyResolution {
 #[derive(Clone, Debug, Default)]
 pub struct KeymapRegistry {
     bindings: BTreeMap<KeyScope, BTreeMap<KeySequence, (Action, CompactString)>>,
+    groups: BTreeMap<KeySequence, CompactString>,
+}
+
+/// One possible next key after a pending prefix, for key hint popups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyContinuation {
+    /// The next key.
+    pub key: KeyPress,
+    /// The binding's description, or the group label when `group` is set.
+    pub description: CompactString,
+    /// `true` when more keys follow (the key opens a group of bindings).
+    pub group: bool,
 }
 
 impl KeymapRegistry {
@@ -584,6 +614,97 @@ impl KeymapRegistry {
             self.bindings.remove(scope);
         }
         removed
+    }
+
+    /// Names the group of bindings under `prefix` (`<leader>s` = `Search`), for key hints.
+    ///
+    /// # Errors
+    /// Fails when `prefix` is not valid key notation.
+    pub fn set_group_label(
+        &mut self,
+        prefix: &str,
+        label: impl Into<CompactString>,
+    ) -> Result<(), ModalError> {
+        let seq = KeySequence::parse(prefix)?;
+        self.groups.insert(seq, label.into());
+        Ok(())
+    }
+
+    /// The label set with [`KeymapRegistry::set_group_label`] for `prefix`, if any.
+    #[must_use]
+    pub fn group_label(&self, prefix: &[KeyPress]) -> Option<&str> {
+        self.groups
+            .iter()
+            .find(|(k, _)| k.as_slice() == prefix)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// The keys that can follow `prefix` in `scopes_in_order`, one entry per
+    /// key: a binding's description, or a group when longer bindings continue
+    /// with that key. Higher-precedence scopes win; sorted by key.
+    #[must_use]
+    pub fn continuations(
+        &self,
+        scopes_in_order: &[KeyScope],
+        prefix: &[KeyPress],
+    ) -> Vec<KeyContinuation> {
+        let prefix: Vec<KeyPress> = prefix.iter().copied().map(KeyPress::normalized).collect();
+        let mut out: Vec<KeyContinuation> = Vec::new();
+        for scope in scopes_in_order {
+            let Some(map) = self.bindings.get(scope) else {
+                continue;
+            };
+            for (seq, (_, desc)) in map {
+                if seq.len() <= prefix.len() || !seq.starts_with(&prefix) {
+                    continue;
+                }
+                let key = seq.as_slice()[prefix.len()];
+                let group = seq.len() > prefix.len() + 1;
+                match out.iter_mut().find(|c| c.key == key) {
+                    // A key that both runs a binding and starts longer ones
+                    // is shown as a group, like which-key does.
+                    Some(existing) => existing.group |= group,
+                    None => out.push(KeyContinuation {
+                        key,
+                        description: if group {
+                            CompactString::default()
+                        } else {
+                            desc.clone()
+                        },
+                        group,
+                    }),
+                }
+            }
+        }
+        for c in &mut out {
+            if c.group {
+                let mut next = prefix.clone();
+                next.push(c.key);
+                c.description = self.group_label(&next).map_or_else(
+                    || {
+                        let n = self.count_under(scopes_in_order, &next);
+                        CompactString::from(format!("{n} keymap{}", if n == 1 { "" } else { "s" }))
+                    },
+                    CompactString::from,
+                );
+            }
+        }
+        crate::hints::sort(&mut out);
+        out
+    }
+
+    fn count_under(&self, scopes_in_order: &[KeyScope], prefix: &[KeyPress]) -> usize {
+        let mut seen: Vec<&KeySequence> = Vec::new();
+        for scope in scopes_in_order {
+            if let Some(map) = self.bindings.get(scope) {
+                for seq in map.keys() {
+                    if seq.len() > prefix.len() && seq.starts_with(prefix) && !seen.contains(&seq) {
+                        seen.push(seq);
+                    }
+                }
+            }
+        }
+        seen.len()
     }
 
     /// Returns all entries bound directly in `scope` in deterministic sequence order.

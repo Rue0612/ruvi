@@ -115,6 +115,12 @@ pub struct ThemeFile {
     pub folded_fg: Option<String>,
     /// Closed fold line background color.
     pub folded_bg: Option<String>,
+    /// Key hint popup group color.
+    pub which_key_group_fg: Option<String>,
+    /// Key hint popup description color.
+    pub which_key_desc_fg: Option<String>,
+    /// Key hint popup separator and value color.
+    pub which_key_separator_fg: Option<String>,
     /// Warning undercurl color.
     pub undercurl_warn: Option<String>,
     /// Error undercurl color.
@@ -364,6 +370,21 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     )?;
     apply_color(&mut theme.folded_fg, file.folded_fg.as_deref(), "folded_fg")?;
     apply_color(&mut theme.folded_bg, file.folded_bg.as_deref(), "folded_bg")?;
+    apply_color(
+        &mut theme.which_key_group_fg,
+        file.which_key_group_fg.as_deref(),
+        "which_key_group_fg",
+    )?;
+    apply_color(
+        &mut theme.which_key_desc_fg,
+        file.which_key_desc_fg.as_deref(),
+        "which_key_desc_fg",
+    )?;
+    apply_color(
+        &mut theme.which_key_separator_fg,
+        file.which_key_separator_fg.as_deref(),
+        "which_key_separator_fg",
+    )?;
     apply_color(
         &mut theme.undercurl_warn,
         file.undercurl_warn.as_deref(),

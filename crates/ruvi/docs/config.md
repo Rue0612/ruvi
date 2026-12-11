@@ -58,6 +58,19 @@ followed by a summary of what is hidden in the comment color:
 `local function add(a, b)...`. Theme keys: `folded_fg`, `folded_bg`
 (rest of the line), `foldcolumn_fg` (markers).
 
+## Key Hints (which-key)
+
+With `which_key = true` (default), starting a multi-key command opens a
+panel at the bottom listing the keys that can come next: `<leader>`, `g`,
+`z`, `[`, `]`, `<C-w>`, `"` (registers and their contents), `'` / `` ` ``
+(marks), an operator such as `d` (motions, then `i` / `a` text objects),
+and charwise `v`. Single-key commands and single letters other than `g` /
+`z` never open it. Groups show as `+Name` after the commands. While it is
+open the prefix does not time out: `<BS>` goes back one key, `<Esc>`
+closes, `<C-d>` / `<C-u>` scroll a long list. The command line shows the
+keys typed so far (`<leader> » u`). Theme keys: `which_key_group_fg`,
+`which_key_desc_fg`, `which_key_separator_fg`.
+
 ## Keymap Scopes
 
 Keybindings resolve strictly in layered precedence:
