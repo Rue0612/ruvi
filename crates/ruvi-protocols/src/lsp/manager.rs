@@ -228,13 +228,13 @@ impl LspManager {
         drop(client);
         tokio::spawn(async move {
             while let Some(message) = incoming.recv().await {
-                if let Incoming::Request(req) = &message {
-                    if let Some(answer) = default_response(req, settings.as_ref()) {
-                        if let Some(client) = weak.upgrade() {
-                            let _ = client.respond(req.id.clone(), answer);
-                        }
-                        continue;
+                if let Incoming::Request(req) = &message
+                    && let Some(answer) = default_response(req, settings.as_ref())
+                {
+                    if let Some(client) = weak.upgrade() {
+                        let _ = client.respond(req.id.clone(), answer);
                     }
+                    continue;
                 }
                 if events.send((key.clone(), message)).is_err() {
                     break;
