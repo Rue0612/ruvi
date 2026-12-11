@@ -838,3 +838,79 @@ fn todo_comments_draw_badge_text_and_continuation() {
     // Rows without a todo keep their colors.
     assert_ne!(grid.get(2, 0).unwrap().fg, theme.todo_todo_fg);
 }
+
+#[test]
+fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
+    use ruvi_core::diagnostics::{Diagnostic, DiagnosticSeverity};
+    use ruvi_core::tx::BufferVersion;
+
+    let mut editor = EditorState::new();
+    editor.set_window_options(WindowOptions {
+        signcolumn: true,
+        list: false,
+        cursorline: false,
+        number: true,
+        mark_signs: true,
+        ..WindowOptions::default()
+    });
+    let id = editor.open_text("let x = 1;\nlet y = 2;\n", None);
+    assert!(editor.set_mark('q')); // row 0: shares the sign column with `E`
+    let diag = |range, severity, message: &str| Diagnostic {
+        range,
+        severity,
+        message: message.to_owned(),
+        source: None,
+        code: None,
+        server: "ls".to_owned(),
+    };
+    let base = BufferVersion::default();
+    assert!(editor.publish_diagnostics(
+        id,
+        "ls",
+        base,
+        vec![
+            diag(4..5, DiagnosticSeverity::Error, "unused `x`\nlonger detail"),
+            diag(15..16, DiagnosticSeverity::Hint, "hint here"),
+        ],
+    ));
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(40, 5);
+    let theme = UiTheme::default();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+
+    // [sign 2][number 4]text, then 4 spaces, then `■ message`.
+    assert_eq!(
+        grid.row_text(0).trim_end(),
+        "Eq  1 let x = 1;    \u{25a0} unused `x`"
+    );
+    assert_eq!(
+        grid.row_text(1).trim_end(),
+        "H   2 let y = 2;    \u{25a0} hint here"
+    );
+    assert_eq!(grid.get(0, 0).unwrap().fg, theme.diagnostic_error_fg);
+    assert_eq!(grid.get(1, 0).unwrap().fg, theme.diagnostic_hint_fg);
+    // The error range `x` (column 10) is curled in the error color; the hint is not.
+    let curled = grid.get(0, 10).unwrap();
+    assert!(curled.modifiers.contains(CellModifiers::UNDERCURL));
+    assert_eq!(curled.underline_color, Some(theme.diagnostic_error_fg));
+    assert!(
+        !grid
+            .get(0, 11)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::UNDERCURL)
+    );
+    assert!(
+        !grid
+            .get(1, 10)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::UNDERCURL)
+    );
+    // The message uses the severity's virtual text colors.
+    let msg = grid.get(0, 26).unwrap();
+    assert_eq!(
+        (msg.fg, msg.bg),
+        (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
+    );
+}

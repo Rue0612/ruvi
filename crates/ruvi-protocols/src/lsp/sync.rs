@@ -18,8 +18,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use tokio::sync::mpsc as async_mpsc;
 
-use lsp_types::{Range, TextDocumentContentChangeEvent, TextDocumentSyncKind};
+use lsp_types::{
+    PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent, TextDocumentSyncKind,
+};
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
@@ -28,7 +31,7 @@ use super::connection::Incoming;
 use super::encoding::PositionEncoding;
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
 use super::position::byte_to_position;
-use super::uri::path_to_uri;
+use super::uri::{path_to_uri, uri_to_path};
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
@@ -110,7 +113,7 @@ pub fn content_changes(
 }
 
 /// Something the editor should tell the user about.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SyncNotice {
     /// A server was not started because its workspace root is not trusted.
     Untrusted {
@@ -119,12 +122,32 @@ pub enum SyncNotice {
         /// Workspace root the server would run in.
         root: PathBuf,
     },
+    /// A server published diagnostics for an open file.
+    Diagnostics(DiagnosticsUpdate),
+}
+
+/// What a server said about one open file (`textDocument/publishDiagnostics`),
+/// not yet converted to byte offsets: the editor still has the text of
+/// [`version`](Self::version) in its change history and converts there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiagnosticsUpdate {
+    /// The file.
+    pub path: PathBuf,
+    /// Server name.
+    pub server: String,
+    /// Buffer version the positions refer to: the one the server named, or
+    /// the last one sent to it.
+    pub version: BufferVersion,
+    /// How the server counts columns.
+    pub encoding: PositionEncoding,
+    /// The complete new list; empty clears the file.
+    pub items: Vec<lsp_types::Diagnostic>,
 }
 
 /// Sends [`SyncCommand`]s to the sync thread.
 #[derive(Debug)]
 pub struct SyncHandle {
-    tx: Sender<Msg>,
+    tx: async_mpsc::UnboundedSender<Msg>,
     notices: Receiver<SyncNotice>,
     thread: Option<JoinHandle<()>>,
 }
@@ -145,11 +168,11 @@ impl SyncHandle {
     /// Returns `None` when the thread cannot be created.
     #[must_use]
     pub fn spawn(setup: Setup) -> Option<Self> {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = async_mpsc::unbounded_channel();
         let (notice_tx, notices) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("ruvi-lsp".to_owned())
-            .spawn(move || run(&rx, &notice_tx, setup))
+            .spawn(move || run(rx, &notice_tx, setup))
             .ok()?;
         Some(Self {
             tx,
@@ -186,7 +209,7 @@ impl SyncHandle {
     }
 }
 
-fn run(rx: &Receiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
+fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -200,31 +223,34 @@ fn run(rx: &Receiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
             return;
         }
         let (manager, mut events) = LspManager::new(definitions, trust);
-        // Until the editor shows server messages, drop them; the mailbox
-        // keeps only the newest per key either way.
-        tokio::spawn(async move {
-            while let Some((key, message)) = events.recv().await {
-                if let Incoming::Request(req) = &message {
-                    tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
-                }
-            }
-        });
         let mut docs = Documents::new(manager);
-        // `std::sync::mpsc::Receiver::recv` blocks this thread, which is
-        // fine: nothing else runs here besides the servers' reader tasks,
-        // and they get the runtime while `handle` awaits.
-        while let Ok(msg) = rx.recv() {
-            match msg {
-                Msg::Doc(command) => {
-                    docs.handle(command).await;
-                    for key in docs.untrusted.drain(..) {
-                        let _ = notices.send(SyncNotice::Untrusted {
-                            server: key.name,
-                            root: key.root,
-                        });
+        loop {
+            tokio::select! {
+                msg = rx.recv() => match msg {
+                    Some(Msg::Doc(command)) => {
+                        docs.handle(command).await;
+                        for key in docs.untrusted.drain(..) {
+                            let _ = notices.send(SyncNotice::Untrusted {
+                                server: key.name,
+                                root: key.root,
+                            });
+                        }
                     }
-                }
-                Msg::Shutdown => break,
+                    Some(Msg::Shutdown) | None => break,
+                },
+                Some((key, message)) = events.recv() => match &message {
+                    Incoming::Notification(note)
+                        if note.method == "textDocument/publishDiagnostics" =>
+                    {
+                        if let Some(update) = docs.diagnostics(&key, note.params.clone()) {
+                            let _ = notices.send(SyncNotice::Diagnostics(update));
+                        }
+                    }
+                    Incoming::Request(req) => {
+                        tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+                    }
+                    Incoming::Notification(_) => {}
+                },
             }
         }
         docs.manager.stop_all().await;
@@ -235,6 +261,8 @@ fn run(rx: &Receiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
 pub(super) struct Documents {
     manager: LspManager,
     open: HashMap<PathBuf, Vec<ServerKey>>,
+    /// The buffer version the servers last heard for each open file.
+    versions: HashMap<PathBuf, BufferVersion>,
     /// Servers refused for an untrusted root since the last drain.
     pub(super) untrusted: Vec<ServerKey>,
 }
@@ -244,6 +272,7 @@ impl Documents {
         Self {
             manager,
             open: HashMap::new(),
+            versions: HashMap::new(),
             untrusted: Vec::new(),
         }
     }
@@ -260,15 +289,46 @@ impl Documents {
                 path,
                 version,
                 update,
-            } => self.change(&path, version, &update),
+            } => {
+                if let Some(abs) = absolute(&path) {
+                    self.versions.insert(abs, version);
+                }
+                self.change(&path, version, &update);
+            }
             SyncCommand::Save { path, text } => {
                 self.each(&path, |client, uri| client.did_save(uri, &text))
             }
             SyncCommand::Close { path } => {
                 self.each(&path, |client, uri| client.did_close(uri));
                 self.open.remove(&path);
+                self.versions.remove(&path);
             }
         }
+    }
+
+    /// A `publishDiagnostics` from `key` for a file that is open.
+    pub(super) fn diagnostics(
+        &self,
+        key: &ServerKey,
+        params: Option<serde_json::Value>,
+    ) -> Option<DiagnosticsUpdate> {
+        let params: PublishDiagnosticsParams = serde_json::from_value(params?).ok()?;
+        let path = absolute(&uri_to_path(&params.uri)?)?;
+        if !self.open.get(&path).is_some_and(|keys| keys.contains(key)) {
+            return None;
+        }
+        let version = match params.version {
+            Some(v) => BufferVersion(u64::try_from(v).ok()?),
+            None => *self.versions.get(&path)?,
+        };
+        let encoding = self.manager.client(key)?.position_encoding();
+        Some(DiagnosticsUpdate {
+            path,
+            server: key.name.clone(),
+            version,
+            encoding,
+            items: params.diagnostics,
+        })
     }
 
     async fn open(&mut self, path: PathBuf, language: &str, version: BufferVersion, text: &Rope) {
@@ -299,6 +359,7 @@ impl Documents {
             }
         }
         if !keys.is_empty() {
+            self.versions.insert(path.clone(), version);
             self.open.insert(path, keys);
         }
     }
@@ -428,6 +489,99 @@ mod tests {
                 "{enc:?}"
             );
         }
+    }
+
+    /// A language server in Python: answers `initialize` and reports one
+    /// warning for every document it opens, then exits on `exit`.
+    const FAKE_SERVER: &str = r#"
+import json, sys
+def read():
+    n = 0
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            break
+        if line.lower().startswith(b"content-length:"):
+            n = int(line.split(b":")[1])
+    return json.loads(sys.stdin.buffer.read(n))
+def send(m):
+    b = json.dumps(m).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(b) + b)
+    sys.stdout.buffer.flush()
+while True:
+    m = read()
+    if m is None or m.get("method") == "exit":
+        break
+    if m.get("method") == "initialize":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {
+            "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 2}}}})
+    elif m.get("method") == "shutdown":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": None})
+    elif m.get("method") == "textDocument/didOpen":
+        d = m["params"]["textDocument"]
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {
+            "uri": d["uri"], "diagnostics": [{"range": {"start": {"line": 0, "character": 0},
+            "end": {"line": 0, "character": 2}}, "severity": 2, "message": "fake warning"}]}})
+"#;
+
+    #[test]
+    fn server_diagnostics_reach_the_editor_thread() {
+        let Ok(python) = which_python() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("server.py");
+        std::fs::write(&script, FAKE_SERVER).unwrap();
+        let root = dir.path().to_path_buf();
+        let setup: Setup = Box::new(move || {
+            let definition = ServerDefinition {
+                name: "fake".into(),
+                command: super::super::ServerCommand {
+                    program: python,
+                    args: vec!["-I".into(), script.display().to_string()],
+                },
+                languages: vec!["rust".into()],
+                root_markers: vec![],
+                initialization_options: None,
+                settings: None,
+            };
+            (vec![definition], Arc::new(|_: &Path| true))
+        });
+        let handle = SyncHandle::spawn(setup).unwrap();
+        let file = root.join("a.rs");
+        let buf = Buffer::from_text("fn main() {}\n");
+        handle.send(SyncCommand::Open {
+            path: file.clone(),
+            language: "rust".into(),
+            version: buf.version(),
+            text: buf.rope().clone(),
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let update = loop {
+            match handle.try_notice() {
+                Some(SyncNotice::Diagnostics(update)) => break update,
+                _ => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "no diagnostics in 10 s"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        };
+        assert_eq!(update.server, "fake");
+        assert_eq!(update.path, std::path::absolute(&file).unwrap());
+        assert_eq!(update.version, buf.version());
+        assert_eq!(update.items[0].message, "fake warning");
+        handle.shutdown();
+    }
+
+    fn which_python() -> Result<PathBuf, ()> {
+        ["/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3"]
+            .iter()
+            .map(PathBuf::from)
+            .find(|p| p.exists())
+            .ok_or(())
     }
 
     #[test]

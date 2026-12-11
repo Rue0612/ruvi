@@ -272,8 +272,30 @@ are ignored while the question is open. A server can run code from the
 folder (build scripts, macros), so only answer yes for projects you trust.
 Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
-`lsp = false` to turn all of it off. Diagnostics, hover and the other
-server features come in later steps.
+`lsp = false` to turn all of it off. Hover and the other server features
+come in later steps.
+
+### Diagnostics
+
+Errors and warnings that servers report show up like in Rue's Neovim:
+
+- A sign in the sign column (`E`, `W`, `I`, `H`; the worst one on the line).
+  A mark on the same line moves one cell to the right.
+- A colored undercurl under the text of errors and warnings (infos and hints
+  are not underlined).
+- The first line of each message after the end of the line, worst first,
+  as `■ message`, four spaces after the text.
+- `]d` / `[d` jump to the next / previous diagnostic (wrapping around the file,
+  with a count) and show its message on the command line, with the source
+  when several tools report on the line.
+
+They stay on the right text while you edit: a diagnostic moves with its code
+when you type above it, shrinks or grows with edits inside it, and goes away
+when its text is deleted. New reports wait while you are in Insert mode and
+appear when you leave it. Colors are theme keys: `diagnostic_error_fg`,
+`diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg` (signs,
+undercurls and text) and `diagnostic_error_bg`, `diagnostic_warn_bg`,
+`diagnostic_info_bg`, `diagnostic_hint_bg` (message background).
 
 ```toml
 lsp = true

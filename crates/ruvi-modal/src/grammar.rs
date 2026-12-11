@@ -705,6 +705,20 @@ pub(crate) fn builtin_multi_key_sequence(
                 count: n,
             }]);
         }
+        if seq == [KeyPress::char(']'), KeyPress::char('d')] {
+            let n = count.take().unwrap_or(1).max(1);
+            return Some(vec![Action::JumpDiagnostic {
+                forward: true,
+                count: n,
+            }]);
+        }
+        if seq == [KeyPress::char('['), KeyPress::char('d')] {
+            let n = count.take().unwrap_or(1).max(1);
+            return Some(vec![Action::JumpDiagnostic {
+                forward: false,
+                count: n,
+            }]);
+        }
     }
 
     // `z` viewport alignment sequences (Normal & Visual)

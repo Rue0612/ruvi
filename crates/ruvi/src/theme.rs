@@ -124,6 +124,22 @@ pub struct ThemeFile {
     pub which_key_separator_fg: Option<String>,
     /// Mark letters in the sign column.
     pub mark_sign_fg: Option<String>,
+    /// Error sign, undercurl and virtual text color (`DiagnosticError`).
+    pub diagnostic_error_fg: Option<String>,
+    /// Warning sign, undercurl and virtual text color (`DiagnosticWarn`).
+    pub diagnostic_warn_fg: Option<String>,
+    /// Info sign and virtual text color (`DiagnosticInfo`).
+    pub diagnostic_info_fg: Option<String>,
+    /// Hint sign and virtual text color (`DiagnosticHint`).
+    pub diagnostic_hint_fg: Option<String>,
+    /// Error virtual text background (`DiagnosticVirtualTextError`).
+    pub diagnostic_error_bg: Option<String>,
+    /// Warning virtual text background.
+    pub diagnostic_warn_bg: Option<String>,
+    /// Info virtual text background.
+    pub diagnostic_info_bg: Option<String>,
+    /// Hint virtual text background.
+    pub diagnostic_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.
@@ -435,6 +451,46 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.mark_sign_fg,
         file.mark_sign_fg.as_deref(),
         "mark_sign_fg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_error_fg,
+        file.diagnostic_error_fg.as_deref(),
+        "diagnostic_error_fg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_warn_fg,
+        file.diagnostic_warn_fg.as_deref(),
+        "diagnostic_warn_fg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_info_fg,
+        file.diagnostic_info_fg.as_deref(),
+        "diagnostic_info_fg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_hint_fg,
+        file.diagnostic_hint_fg.as_deref(),
+        "diagnostic_hint_fg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_error_bg,
+        file.diagnostic_error_bg.as_deref(),
+        "diagnostic_error_bg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_warn_bg,
+        file.diagnostic_warn_bg.as_deref(),
+        "diagnostic_warn_bg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_info_bg,
+        file.diagnostic_info_bg.as_deref(),
+        "diagnostic_info_bg",
+    )?;
+    apply_color(
+        &mut theme.diagnostic_hint_bg,
+        file.diagnostic_hint_bg.as_deref(),
+        "diagnostic_hint_bg",
     )?;
     apply_color(
         &mut theme.tabline_fill_bg,
