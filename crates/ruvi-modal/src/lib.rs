@@ -1136,6 +1136,17 @@ impl ModalEngine {
                 scroll_align_cursor(editor, AlignCursorRow::Bottom);
                 Ok(DispatchOutcome::Continue)
             }
+            Action::FoldClose(c) => fold_result(editor.fold_close(c)),
+            Action::FoldOpen(c) => fold_result(editor.fold_open(c)),
+            Action::FoldToggle(c) => fold_result(editor.fold_toggle(c)),
+            Action::FoldOpenAll => {
+                editor.fold_open_all();
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::FoldCloseAll => {
+                editor.fold_close_all();
+                Ok(DispatchOutcome::Continue)
+            }
 
             // --- Mode & Editing ---
             Action::EnterInsert(pos) => {
@@ -1197,14 +1208,38 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::DeleteCharUnderCursor(count) => {
-                self.delete_chars_under_cursor(editor, count.max(1))?;
+                let on_fold = editor.closed_fold_at(cursor_row_char_col(editor).0);
+                if on_fold.is_some() {
+                    // `x` on a closed fold deletes the whole fold, like `dd`.
+                    self.execute_apply_operator(
+                        editor,
+                        OperatorKind::Delete,
+                        None,
+                        1,
+                        OperatorTarget::Linewise,
+                    )?;
+                } else {
+                    self.delete_chars_under_cursor(editor, count.max(1))?;
+                }
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::DeleteCharUnderCursor(count.max(1)));
                 }
                 Ok(DispatchOutcome::Continue)
             }
             Action::DeleteCharBeforeCursor(count) => {
-                self.delete_chars_before_cursor(editor, count.max(1))?;
+                let on_fold = editor.closed_fold_at(cursor_row_char_col(editor).0);
+                if on_fold.is_some() {
+                    // `x` on a closed fold deletes the whole fold, like `dd`.
+                    self.execute_apply_operator(
+                        editor,
+                        OperatorKind::Delete,
+                        None,
+                        1,
+                        OperatorTarget::Linewise,
+                    )?;
+                } else {
+                    self.delete_chars_before_cursor(editor, count.max(1))?;
+                }
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::DeleteCharBeforeCursor(count.max(1)));
                 }
@@ -1842,11 +1877,14 @@ impl ModalEngine {
         let range = match &target {
             OperatorTarget::Linewise => {
                 let (row, _) = cursor_row_char_col(editor);
-                Some(linewise_range(
-                    editor.active_buffer(),
+                let last_row = editor.active_buffer().len_lines().max(1) - 1;
+                let end = motions::step_rows_over_folds(
+                    editor,
                     row,
-                    row.saturating_add(count.saturating_sub(1)),
-                ))
+                    count.saturating_sub(1) as isize,
+                    last_row,
+                );
+                Some(linewise_range(editor.active_buffer(), row, end))
             }
             OperatorTarget::Motion { motion, count: mc } => {
                 resolve_motion_range(*motion, *mc, &op, editor, &mut self.motion_state)
@@ -1860,6 +1898,7 @@ impl ModalEngine {
         let Some(range) = range else {
             return Ok(());
         };
+        let range = motions::extend_range_over_folds(editor, range);
 
         self.apply_resolved_range_operator(editor, op, register, count, Some(target), range)
     }
@@ -5967,6 +6006,15 @@ fn display_col_to_insert_char_col(lg: &LineGraphemes, target_dcol: usize, tabsto
         }
     }
     lg.total_chars
+}
+
+/// `zc`/`zo`/`za` outcome: `E490` when the cursor line has no fold.
+const fn fold_result(found: bool) -> Result<DispatchOutcome, ModalError> {
+    if found {
+        Ok(DispatchOutcome::Continue)
+    } else {
+        Err(ModalError::NoFoldFound)
+    }
 }
 
 #[cfg(test)]

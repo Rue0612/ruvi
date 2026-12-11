@@ -56,9 +56,25 @@ pub fn run_ruvi(
     Result<DispatchOutcome, ModalError>,
     bool,
 ) {
+    run_ruvi_with_folds(initial_text, &[], keys)
+}
+
+/// Like [`run_ruvi`], with closed folds `(start_row, end_row)` (0-based) made first.
+pub fn run_ruvi_with_folds(
+    initial_text: &str,
+    folds: &[(usize, usize)],
+    keys: &str,
+) -> (
+    EditorOutcomeSnapshot,
+    Result<DispatchOutcome, ModalError>,
+    bool,
+) {
     let mut engine = ModalEngine::new();
     let mut editor = EditorState::new();
     editor.open_text(initial_text, None);
+    for &(start, end) in folds {
+        editor.close_fold_range(start, end);
+    }
     let ctx = ScopeContext::new(BufferId(1));
 
     let seq = KeySequence::parse(keys).expect("valid Vim key notation");
@@ -83,6 +99,22 @@ pub fn run_ruvi(
 /// Runs headless Neovim (`nvim --headless --clean -u NONE -i NONE -n`) completely
 /// isolated in a temporary directory so no `nvim.log` or state ever touches the repo.
 pub fn run_nvim(initial_text: &str, keys: &str) -> EditorOutcomeSnapshot {
+    run_nvim_with_folds(initial_text, &[], keys)
+}
+
+/// Like [`run_nvim`], with closed manual folds `(start_row, end_row)` (0-based)
+/// made first, innermost first.
+pub fn run_nvim_with_folds(
+    initial_text: &str,
+    folds: &[(usize, usize)],
+    keys: &str,
+) -> EditorOutcomeSnapshot {
+    let mut folds = folds.to_vec();
+    folds.sort_by_key(|&(s, e)| e - s);
+    let fold_cmds: String = folds
+        .iter()
+        .map(|&(s, e)| format!("vim.cmd('{},{}fold')\n", s + 1, e + 1))
+        .collect();
     let dir = TempOracleDir::new("nvim");
     let init_path = dir.path().join("init.txt");
     let keys_path = dir.path().join("keys.txt");
@@ -107,7 +139,8 @@ local keys_raw = read_all({keys_q:?})
 local init_lines = vim.split(init_raw, "\n", {{ plain = true }})
 vim.api.nvim_buf_set_lines(0, 0, -1, false, init_lines)
 vim.api.nvim_win_set_cursor(0, {{1, 0}})
-
+vim.o.foldmethod = "manual"
+{fold_cmds}
 local termcodes = vim.api.nvim_replace_termcodes(keys_raw, true, false, true)
 vim.api.nvim_feedkeys(termcodes, "tx", false)
 
@@ -190,7 +223,31 @@ pub fn assert_matches_oracle(
     expected_byte_col: usize,
     expected_mode: &'static str,
 ) {
-    let (ruvi, _, _) = run_ruvi(initial_text, keys);
+    assert_folds_match_oracle(
+        case_name,
+        initial_text,
+        &[],
+        keys,
+        expected_text,
+        expected_row,
+        expected_byte_col,
+        expected_mode,
+    );
+}
+
+/// [`assert_matches_oracle`] with closed folds `(start_row, end_row)` made before `keys`.
+#[allow(clippy::too_many_arguments)]
+pub fn assert_folds_match_oracle(
+    case_name: &str,
+    initial_text: &str,
+    folds: &[(usize, usize)],
+    keys: &str,
+    expected_text: &str,
+    expected_row: usize,
+    expected_byte_col: usize,
+    expected_mode: &'static str,
+) {
+    let (ruvi, _, _) = run_ruvi_with_folds(initial_text, folds, keys);
     let expected = EditorOutcomeSnapshot {
         text: expected_text.to_owned(),
         row: expected_row,
@@ -203,7 +260,7 @@ pub fn assert_matches_oracle(
     );
 
     if oracle_enabled() {
-        let nvim = run_nvim(initial_text, keys);
+        let nvim = run_nvim_with_folds(initial_text, folds, keys);
         assert_eq!(
             ruvi, nvim,
             "[{case_name}] ruvi-modal vs Neovim oracle mismatch for keys={keys:?} on initial={initial_text:?}"

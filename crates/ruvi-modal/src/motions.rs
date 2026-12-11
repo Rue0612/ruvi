@@ -710,10 +710,12 @@ pub(crate) fn resolve_motion_range(
             | MotionKind::WindowBottom
     ) {
         let target_row = match motion {
-            MotionKind::Down => orig_row.saturating_add(count).min(total_lines - 1),
-            MotionKind::Up => orig_row.saturating_sub(count),
-            MotionKind::FirstNonBlankDown => orig_row.saturating_add(count).min(total_lines - 1),
-            MotionKind::FirstNonBlankUp => orig_row.saturating_sub(count),
+            MotionKind::Down | MotionKind::FirstNonBlankDown => {
+                step_rows_over_folds(editor, orig_row, count as isize, total_lines - 1)
+            }
+            MotionKind::Up | MotionKind::FirstNonBlankUp => {
+                step_rows_over_folds(editor, orig_row, -(count as isize), total_lines - 1)
+            }
             MotionKind::FirstNonBlankLine => orig_row
                 .saturating_add(count.saturating_sub(1))
                 .min(total_lines - 1),
@@ -1701,12 +1703,63 @@ fn move_vertical(
 ) {
     let (row, _) = cursor_row_char_col(editor);
     let last_row = editor.active_buffer().len_lines().max(1) - 1;
-    let target_row = if delta < 0 {
-        row.saturating_sub(delta.unsigned_abs())
-    } else {
-        row.saturating_add(delta as usize).min(last_row)
-    };
+    let target_row = step_rows_over_folds(editor, row, delta, last_row);
     move_to_row_preserving_dcol(editor, state, target_row, allow_eol);
+}
+
+/// Steps `delta` lines from `row` (clamped to `0..=last_row`), counting each
+/// closed fold as one line and landing on a fold's first line, like Vim's
+/// `j`/`k` over closed folds.
+pub(crate) fn step_rows_over_folds(
+    editor: &EditorState,
+    row: usize,
+    delta: isize,
+    last_row: usize,
+) -> usize {
+    if editor.closed_folds().is_empty() {
+        return if delta < 0 {
+            row.saturating_sub(delta.unsigned_abs())
+        } else {
+            row.saturating_add(delta.unsigned_abs()).min(last_row)
+        };
+    }
+    let mut r = row;
+    for _ in 0..delta.unsigned_abs().min(last_row + 1) {
+        let (start, end) = editor.closed_fold_at(r).unwrap_or((r, r));
+        if delta < 0 {
+            if start == 0 {
+                break;
+            }
+            r = start - 1;
+        } else {
+            if end >= last_row {
+                break;
+            }
+            r = end + 1;
+        }
+    }
+    if r == row {
+        return row;
+    }
+    editor.closed_fold_at(r).map_or(r, |(start, _)| start)
+}
+
+/// Widens a non-Visual operator range touching a closed fold to whole lines
+/// covering the fold, as Vim includes a closed fold as a whole.
+pub(crate) fn extend_range_over_folds(editor: &EditorState, range: ResolvedRange) -> ResolvedRange {
+    if editor.closed_folds().is_empty() {
+        return range;
+    }
+    let start = editor.closed_fold_at(range.start_row).map(|(s, _)| s);
+    let end = editor.closed_fold_at(range.end_row).map(|(_, e)| e);
+    if start.is_none() && end.is_none() {
+        return range;
+    }
+    linewise_range(
+        editor.active_buffer(),
+        start.unwrap_or(range.start_row),
+        end.unwrap_or(range.end_row),
+    )
 }
 
 fn move_char_wrapping(
@@ -1773,13 +1826,9 @@ fn step_char_wrapping(
 
 fn move_first_non_blank_line(editor: &mut EditorState, state: &mut MotionState, delta: isize) {
     let (row, _) = cursor_row_char_col(editor);
+    let last_row = editor.active_buffer().len_lines().max(1) - 1;
+    let target_row = step_rows_over_folds(editor, row, delta, last_row);
     let buf = editor.active_buffer();
-    let last_row = buf.len_lines().max(1) - 1;
-    let target_row = if delta < 0 {
-        row.saturating_sub(delta.unsigned_abs())
-    } else {
-        row.saturating_add(delta as usize).min(last_row)
-    };
     let lg = LineGraphemes::for_line(buf, target_row);
     let g_col = lg.first_non_blank_normal_grapheme();
     let char_col = lg.grapheme_to_char_col(g_col, false);

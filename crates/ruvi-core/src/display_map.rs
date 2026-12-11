@@ -43,6 +43,9 @@ pub struct VisualRowEntry {
     pub is_continuation: bool,
     /// Total display column width of this visual row (including `breakindent_cols`).
     pub display_width: usize,
+    /// For a closed fold's single visual row: the fold's last buffer row
+    /// (`buffer_row` is its first). `None` for ordinary rows.
+    pub fold_end: Option<BufferRow>,
 }
 
 /// Maps between logical buffer lines and soft-wrapped visual rows.
@@ -76,7 +79,17 @@ impl DisplayMap {
         &self.folds
     }
 
-    /// Sets fold regions for future rebuilds.
+    /// Returns the closed fold whose visual row shows buffer `row`, as `(start, end)`.
+    #[must_use]
+    pub fn closed_fold_at(&self, row: BufferRow) -> Option<(BufferRow, BufferRow)> {
+        let &vrow = self.line_to_first_vrow.get(row.0)?;
+        let entry = self.rows.get(vrow)?;
+        let end = entry.fold_end?;
+        (entry.buffer_row <= row && row <= end).then_some((entry.buffer_row, end))
+    }
+
+    /// Sets closed fold regions for future rebuilds. Overlapping regions are
+    /// allowed; a region inside an earlier, larger one is hidden by it.
     pub fn set_folds(&mut self, folds: Vec<FoldRegion>) {
         self.folds = folds;
     }
@@ -138,7 +151,44 @@ impl DisplayMap {
         self.line_to_first_vrow.clear();
         self.line_to_first_vrow.reserve(line_count);
 
+        // Closed folds, outermost only, sorted by start row.
+        let mut closed: Vec<(usize, usize)> = self
+            .folds
+            .iter()
+            .map(|f| (f.start_row.0, f.end_row.0.min(line_count - 1)))
+            .filter(|(s, e)| s < e)
+            .collect();
+        closed.sort_unstable();
+        let mut next_fold = 0usize;
+        let mut fold_until: Option<usize> = None;
+
         for row_idx in 0..line_count {
+            if let Some(end) = fold_until {
+                if row_idx <= end {
+                    // Hidden row inside a closed fold: maps to the fold's visual row.
+                    self.line_to_first_vrow.push(self.rows.len() - 1);
+                    continue;
+                }
+                fold_until = None;
+            }
+            while next_fold < closed.len() && closed[next_fold].0 < row_idx {
+                next_fold += 1;
+            }
+            if let Some(&(start, end)) = closed.get(next_fold)
+                && start == row_idx
+            {
+                self.line_to_first_vrow.push(self.rows.len());
+                self.rows.push(VisualRowEntry {
+                    buffer_row: BufferRow(row_idx),
+                    byte_range: 0..0,
+                    breakindent_cols: 0,
+                    is_continuation: false,
+                    display_width: 0,
+                    fold_end: Some(BufferRow(end)),
+                });
+                fold_until = Some(end);
+                continue;
+            }
             self.line_to_first_vrow.push(self.rows.len());
             let line_cow = line_content_str(rope.line(row_idx));
             let line = line_cow.as_ref();
@@ -150,6 +200,7 @@ impl DisplayMap {
                     breakindent_cols: 0,
                     is_continuation: false,
                     display_width: 0,
+                    fold_end: None,
                 });
                 continue;
             }
@@ -165,6 +216,7 @@ impl DisplayMap {
                     breakindent_cols: 0,
                     is_continuation: false,
                     display_width: total_width,
+                    fold_end: None,
                 });
                 continue;
             }
@@ -193,6 +245,7 @@ impl DisplayMap {
                         breakindent_cols: row_indent,
                         is_continuation,
                         display_width: row_width,
+                        fold_end: None,
                     });
                     row_byte_start = g_start;
                     is_continuation = true;
@@ -211,6 +264,7 @@ impl DisplayMap {
                 breakindent_cols: row_indent,
                 is_continuation,
                 display_width: row_width,
+                fold_end: None,
             });
         }
     }
@@ -233,6 +287,12 @@ impl DisplayMap {
         let Some(&start) = self.line_to_first_vrow.get(row.0) else {
             return 0..0;
         };
+        if self.rows.get(start).is_some_and(|e| {
+            e.fold_end
+                .is_some_and(|end| e.buffer_row <= row && row <= end)
+        }) {
+            return start..start + 1;
+        }
         let end = self
             .line_to_first_vrow
             .get(row.0 + 1)
@@ -252,6 +312,9 @@ impl DisplayMap {
         let vrange = self.visual_rows_for_buffer_row(BufferRow(clamped_row));
         if vrange.is_empty() {
             return VisualPoint::default();
+        }
+        if self.rows[vrange.start].fold_end.is_some() {
+            return VisualPoint::new(VisualRow(vrange.start), DisplayCol(0));
         }
 
         let line_cow = line_content_str(rope.line(clamped_row));
@@ -537,5 +600,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn fold(start: usize, end: usize) -> FoldRegion {
+        FoldRegion {
+            start_row: BufferRow(start),
+            end_row: BufferRow(end),
+            summary: CompactString::default(),
+        }
+    }
+
+    #[test]
+    fn closed_folds_collapse_to_one_visual_row() {
+        let rope = Rope::from_str("a\nb\nc\nd\ne\nf\n");
+        let mut dm = DisplayMap::new();
+        // Nested fold 2..=3 is hidden by the outer closed fold 1..=4.
+        dm.set_folds(vec![fold(2, 3), fold(1, 4)]);
+        dm.rebuild(&rope, 80, true, true, 8);
+        // rows: a, [fold b..e], f, "" (trailing empty line)
+        assert_eq!(dm.visual_line_count(), 4);
+        let entry = dm.visual_row(VisualRow(1)).unwrap();
+        assert_eq!(entry.buffer_row, BufferRow(1));
+        assert_eq!(entry.fold_end, Some(BufferRow(4)));
+        for row in 1..=4 {
+            assert_eq!(
+                dm.visual_rows_for_buffer_row(BufferRow(row)),
+                1..2,
+                "row {row}"
+            );
+            assert_eq!(
+                dm.closed_fold_at(BufferRow(row)),
+                Some((BufferRow(1), BufferRow(4)))
+            );
+            let vp = dm.buffer_to_visual(BufferRow(row), 0, &rope);
+            assert_eq!((vp.row, vp.col), (VisualRow(1), DisplayCol(0)));
+        }
+        assert_eq!(dm.closed_fold_at(BufferRow(5)), None);
+        assert_eq!(
+            dm.visual_row(VisualRow(2)).unwrap().buffer_row,
+            BufferRow(5)
+        );
+        assert_eq!(
+            dm.visual_to_buffer(VisualRow(1), DisplayCol(3), &rope).row,
+            BufferRow(1)
+        );
+    }
+
+    #[test]
+    fn folds_past_the_end_are_clamped_and_empty_ones_ignored() {
+        let rope = Rope::from_str("a\nb\nc");
+        let mut dm = DisplayMap::new();
+        dm.set_folds(vec![fold(1, 99), fold(0, 0)]);
+        dm.rebuild(&rope, 80, false, false, 8);
+        assert_eq!(dm.visual_line_count(), 2);
+        assert_eq!(
+            dm.visual_row(VisualRow(1)).unwrap().fold_end,
+            Some(BufferRow(2))
+        );
     }
 }

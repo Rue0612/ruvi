@@ -375,6 +375,10 @@ pub struct UiTheme {
     pub cursearch_fg: Color,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// Closed fold line foreground color (`Folded`).
+    pub folded_fg: Color,
+    /// Closed fold line background color (`Folded`).
+    pub folded_bg: Color,
     /// Tree-sitter syntax highlight styles.
     pub syntax: SyntaxPalette,
     /// File explorer icon colors by file kind.
@@ -424,6 +428,8 @@ impl UiTheme {
             search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
+            folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
+            folded_bg: Color::Rgb(49, 50, 68),             // Surface0 #313244
             syntax: SyntaxPalette::catppuccin_mocha(),
             file_icons: FileIconPalette::catppuccin_mocha(),
         }
@@ -433,6 +439,36 @@ impl UiTheme {
 impl Default for UiTheme {
     fn default() -> Self {
         Self::catppuccin_mocha_transparent()
+    }
+}
+
+/// Draws a closed fold's line: its summary, then `·` filler to the edge.
+fn render_fold_row(
+    grid: &mut CellGrid,
+    row: u16,
+    start_col: u16,
+    end_col: u16,
+    summary: &str,
+    theme: &UiTheme,
+) {
+    let (fg, bg) = (theme.folded_fg, theme.folded_bg);
+    let mut col = start_col;
+    for g in summary.graphemes(true) {
+        let width = u16::try_from(g.width()).unwrap_or(1);
+        if width == 0 {
+            continue;
+        }
+        if col + width > end_col {
+            break;
+        }
+        grid.set_cell(row, col, g, fg, bg, None, CellModifiers::NONE);
+        if width == 2 {
+            grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
+        }
+        col += width;
+    }
+    for c in col..end_col {
+        grid.set_cell_with_char(row, c, '\u{b7}', fg, bg, None, CellModifiers::NONE);
     }
 }
 
@@ -1240,8 +1276,16 @@ fn render_pane(
 
         let base_text_bg = diff_row_bg.unwrap_or(row_bg);
 
-        // Render text content
-        if entry.buffer_row.0 < pane.rope.len_lines() {
+        if entry.fold_end.is_some() {
+            let summary = pane
+                .display_map
+                .folds()
+                .iter()
+                .find(|f| f.start_row == entry.buffer_row)
+                .map_or("", |f| f.summary.as_str());
+            render_fold_row(grid, abs_row, text_start_col, col_end, summary, theme);
+        } else if entry.buffer_row.0 < pane.rope.len_lines() {
+            // Render text content
             let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));
             let line = line_cow.as_ref();
 

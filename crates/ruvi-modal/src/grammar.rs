@@ -534,6 +534,11 @@ pub(crate) fn builtin_multi_key_sequence(
             k if k == KeyPress::char('z') => Some(Action::ScrollCursorCenter),
             k if k == KeyPress::char('t') => Some(Action::ScrollCursorTop),
             k if k == KeyPress::char('b') => Some(Action::ScrollCursorBottom),
+            k if k == KeyPress::char('c') => Some(Action::FoldClose(count.unwrap_or(1))),
+            k if k == KeyPress::char('o') => Some(Action::FoldOpen(count.unwrap_or(1))),
+            k if k == KeyPress::char('a') => Some(Action::FoldToggle(count.unwrap_or(1))),
+            k if k == KeyPress::char('R') => Some(Action::FoldOpenAll),
+            k if k == KeyPress::char('M') => Some(Action::FoldCloseAll),
             _ => None,
         };
         if let Some(a) = act {

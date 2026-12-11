@@ -569,3 +569,32 @@ fn syntax_highlights_color_text_and_yield_to_visual_selection() {
     assert_eq!(selected.fg, keyword.fg.unwrap());
     assert_eq!(selected.bg, theme.visual_bg);
 }
+
+#[test]
+fn closed_fold_renders_as_one_summary_line() {
+    let mut editor = EditorState::new();
+    editor.set_window_options(WindowOptions {
+        signcolumn: false,
+        list: false,
+        cursorline: false,
+        relativenumber: false,
+        number: true,
+        ..WindowOptions::default()
+    });
+    editor.open_text("a\n  b {\n    c\n  }\nd\n", None);
+    editor.close_fold_range(1, 3);
+    let theme = UiTheme::default();
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(30, 6);
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+
+    assert_eq!(grid.row_text(0).trim_end(), "  1 a");
+    assert_eq!(
+        grid.row_text(1),
+        "  2 +--  3 lines: b {\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}\u{b7}"
+    );
+    assert_eq!(grid.row_text(2).trim_end(), "  5 d");
+    let cell = grid.get(1, 4).unwrap();
+    assert_eq!((cell.fg, cell.bg), (theme.folded_fg, theme.folded_bg));
+    assert_eq!(grid.get(1, 29).unwrap().bg, theme.folded_bg);
+}
