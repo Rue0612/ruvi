@@ -1,5 +1,5 @@
 //! The `:Packages` screen: install, update, remove and roll back tree-sitter
-//! grammars and language servers without leaving the editor.
+//! grammars, language servers and `[[plugin]]` plugins without leaving the editor.
 //!
 //! A rounded float lists every package the catalogs know and every package
 //! that is installed, with where it stands (installed, update available, not
@@ -285,8 +285,9 @@ impl Packages {
                 e.name
             ))),
             State::Unlisted => self.set_notice(Notice::error(format!(
-                "{} is not in the catalog, so it cannot be installed again.",
-                e.name
+                "{} is not in {}, so it cannot be installed again.",
+                e.name,
+                unlisted_where(e.kind)
             ))),
         }
     }
@@ -297,9 +298,19 @@ impl Packages {
         };
         match e.state {
             State::Outdated => self.start(Job::Update(e.kind, e.name)),
+            // Whether a newer release exists is only known by asking the
+            // repository, which the list never does.
+            State::Installed if e.kind == Kind::Plugin => {
+                self.start(Job::Update(e.kind, e.name));
+            }
             State::Installed => {
                 self.set_notice(Notice::info(format!("{} is already up to date.", e.name)))
             }
+            State::Unlisted => self.set_notice(Notice::error(format!(
+                "{} is not in {}, so there is nothing to update it to.",
+                e.name,
+                unlisted_where(e.kind)
+            ))),
             _ => self.set_notice(Notice::error(format!(
                 "{} is not installed. Press i to install it.",
                 e.name
@@ -311,7 +322,10 @@ impl Packages {
         let outdated: Vec<(Kind, String)> = lock(&self.shared)
             .entries
             .iter()
-            .filter(|e| e.state == State::Outdated)
+            .filter(|e| {
+                e.state == State::Outdated
+                    || (e.kind == Kind::Plugin && e.state == State::Installed)
+            })
             .map(|e| (e.kind, e.name.clone()))
             .collect();
         if outdated.is_empty() {
@@ -381,7 +395,13 @@ impl Packages {
 /// Reads the package state from disk.
 fn read_entries(env: &Env) -> Vec<Entry> {
     let (grammars, servers) = (env.catalogs)();
-    status::snapshot(&env.dirs, &grammars, &servers, &env.wanted.extra_paths)
+    status::snapshot(
+        &env.dirs,
+        &grammars,
+        &servers,
+        &env.wanted.plugins,
+        &env.wanted.extra_paths,
+    )
 }
 
 /// Runs `job`, then publishes the result and a fresh package list.
@@ -413,7 +433,8 @@ fn run_job(env: &Env, shared: &Mutex<Shared>, job: &Job) {
 
 fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
     let (grammars, servers) = (env.catalogs)();
-    let manager = Manager::open(&env.dirs, &grammars, &servers, false)?;
+    let manager = Manager::open(&env.dirs, &grammars, &servers, false)?
+        .with_plugins(env.wanted.plugins.clone());
     match job {
         Job::Install(kind, name) => manager.install(*kind, std::slice::from_ref(name)),
         Job::Update(kind, name) => manager.update(*kind, std::slice::from_ref(name)),
@@ -421,7 +442,7 @@ fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
         Job::Rollback(kind, name) => manager.rollback(*kind, std::slice::from_ref(name)),
         Job::UpdateOutdated(list) => {
             let mut report = Report::default();
-            for kind in [Kind::Server, Kind::Grammar] {
+            for kind in [Kind::Server, Kind::Grammar, Kind::Plugin] {
                 let names: Vec<String> = list
                     .iter()
                     .filter(|(k, _)| *k == kind)
@@ -481,16 +502,19 @@ fn summarize(
         && !report.failed()
         && listed(wanted, *kind, name)
     {
-        texts.push(format!(
-            "{name} is in ensure_installed, so Ruvi installs it again at the next start"
-        ));
+        texts.push(match kind {
+            Kind::Plugin => format!(
+                "{name} is a [[plugin]] entry in config.toml, so Ruvi installs it again at the next start"
+            ),
+            _ => format!("{name} is in ensure_installed, so Ruvi installs it again at the next start"),
+        });
     }
     let text = if texts.is_empty() {
         "Nothing to do.".to_owned()
     } else {
         texts.join(". ")
     };
-    let changed = [Kind::Server, Kind::Grammar]
+    let changed = [Kind::Server, Kind::Grammar, Kind::Plugin]
         .into_iter()
         .filter(|k| report.changed(*k))
         .collect();
@@ -506,7 +530,7 @@ fn listed(wanted: &Wanted, kind: Kind, name: &str) -> bool {
     let list = match kind {
         Kind::Grammar => &wanted.grammars,
         Kind::Server => &wanted.servers,
-        // The screen does not list plugins yet; `config.toml` declares them.
+        // Plugins are declared by `[[plugin]]` entries, not by a name list.
         Kind::Plugin => return wanted.plugins.iter().any(|p| p.name == name),
     };
     list.iter().any(|n| n == name)
@@ -532,6 +556,16 @@ fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
     let (label, version, color) = match &e.state {
         _ if failed => ("failed", version(&e.installed), theme.packages_failed_fg),
         State::Installed => ("installed", version(&e.installed), theme.packages_ok_fg),
+        // A plugin's entry asks for a release range, not one version.
+        State::Outdated if e.kind == Kind::Plugin => (
+            "update available",
+            format!(
+                "{} (wants {})",
+                version(&e.installed),
+                version(&e.available)
+            ),
+            theme.packages_outdated_fg,
+        ),
         State::Outdated => (
             "update available",
             format!("{} -> {}", version(&e.installed), version(&e.available)),
@@ -544,12 +578,23 @@ fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
             theme.packages_ok_fg,
         ),
         State::Unsupported => ("no build for this platform", String::new(), theme.gutter_fg),
+        State::Unlisted if e.kind == Kind::Plugin => {
+            ("not in config", version(&e.installed), theme.gutter_fg)
+        }
         State::Unlisted => ("not in catalog", version(&e.installed), theme.gutter_fg),
     };
     RowText {
         label,
         version,
         color,
+    }
+}
+
+/// Where a package that is installed but unlisted would have to be listed.
+const fn unlisted_where(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Plugin => "config.toml as a [[plugin]] entry",
+        Kind::Grammar | Kind::Server => "the catalog",
     }
 }
 
@@ -1152,5 +1197,100 @@ mod tests {
         let mut grid = CellGrid::new(110, 30);
         rig.screen.render_into_grid(&mut grid, &UiTheme::default());
         assert!((0..30).all(|r| grid.row_text(r).trim().is_empty()));
+    }
+
+    fn run_git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    #[test]
+    fn plugins_install_update_remove_and_roll_back_like_other_packages() {
+        let repo_dir = tempfile::tempdir().unwrap();
+        let repo = repo_dir.path();
+        run_git(repo, &["init", "--quiet"]);
+        std::fs::write(repo.join("README"), "one").unwrap();
+        run_git(repo, &["add", "."]);
+        run_git(repo, &["commit", "--quiet", "-m", "one"]);
+        run_git(repo, &["tag", "v1.0.0"]);
+
+        let wanted = Wanted {
+            plugins: vec![ruvi_core::packages::plugins::PluginSpec {
+                name: "toy".to_owned(),
+                url: repo.display().to_string(),
+                version: Some("1".to_owned()),
+                rev: None,
+            }],
+            ..Wanted::default()
+        };
+        let mut rig = Rig::new(wanted);
+        rig.open();
+        assert_eq!(rig.names(), ["alpha", "omega", "toy"]);
+        assert_eq!(rig.state_of("toy"), State::Available);
+        let text = rig.text();
+        assert!(text.contains("plugin"), "{text}");
+
+        rig.press('G');
+        rig.press('i');
+        rig.wait_idle();
+        assert_eq!(rig.state_of("toy"), State::Installed);
+        let notice = rig.screen.notice().unwrap();
+        assert!(
+            notice.contains("toy") && notice.contains("1.0.0"),
+            "{notice}"
+        );
+        assert_eq!(*rig.changed.lock().unwrap(), [Kind::Plugin]);
+
+        // A newer release inside the requirement is picked up by `u`.
+        std::fs::write(repo.join("README"), "two").unwrap();
+        run_git(repo, &["commit", "--quiet", "-am", "two"]);
+        run_git(repo, &["tag", "v1.1.0"]);
+        rig.press('u');
+        rig.wait_idle();
+        let toy = rig.screen.entries().pop().unwrap();
+        assert_eq!(toy.installed.as_deref(), Some("1.1.0"));
+        assert!(toy.previous);
+
+        rig.press('r');
+        rig.wait_idle();
+        let toy = rig.screen.entries().pop().unwrap();
+        assert_eq!(toy.installed.as_deref(), Some("1.0.0"));
+
+        rig.press('X');
+        rig.wait_idle();
+        assert_eq!(rig.state_of("toy"), State::Available);
+        let notice = rig.screen.notice().unwrap();
+        assert!(notice.contains("[[plugin]]"), "{notice}");
+    }
+
+    #[test]
+    fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
+        let mut rig = Rig::new(Wanted::default());
+        let pkg = rig.dirs.plugins.join("old");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(
+            pkg.join("installed.toml"),
+            format!(
+                "format = 1\nname = \"old\"\nurl = \"https://example.invalid/old\"\nrev = \"{}\"\n",
+                "e".repeat(40)
+            ),
+        )
+        .unwrap();
+        rig.open();
+        assert_eq!(rig.state_of("old"), State::Unlisted);
+        assert!(rig.text().contains("not in config"));
+        rig.press('G');
+        rig.press('i');
+        let notice = rig.screen.notice().unwrap();
+        assert!(notice.contains("[[plugin]]"), "{notice}");
+        rig.press('u');
+        let notice = rig.screen.notice().unwrap();
+        assert!(notice.contains("nothing to update"), "{notice}");
     }
 }
