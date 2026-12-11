@@ -1,0 +1,67 @@
+# Key Reference
+
+Quick lookup of every default key by mode. Details are in the linked topics.
+`<leader>` is Space.
+
+## Normal mode
+
+- `<leader>uw` — Toggle line wrap
+- `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all folds / open all folds (`:help folds`)
+- `<leader>tt` — Open external terminal in current file directory (`:help external_terminal`)
+- `\` — Toggle the file tree (`:help file_tree`)
+- `<Esc>` — Clear search highlight
+- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
+- `<C-z>` — Suspend Ruvi
+- `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
+- `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
+- `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
+- `gt` / `gT` — Next / previous tab
+- `]c` / `[c` — Next / previous diff hunk
+- `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
+- `:` — Command line (`:help ex`)
+- `u` / `<C-r>` / `.` — Undo / redo / repeat
+- `q{reg}` / `@{reg}` / `@@` — Record / replay macro
+- `p` / `P` — Paste after / before the cursor
+- `zc` / `zo` / `za` / `zR` / `zM` — Close / open / toggle fold, open all, close all
+- `zz` / `zt` / `zb` — Cursor line to center / top / bottom
+- `<C-d>` / `<C-u>` / `<C-f>` / `<C-b>` — Scroll half / full page
+- `<C-e>` / `<C-y>` — Scroll one line down / up
+- `sa` / `sd` / `sr` — Surround add / delete / replace (`:help surround`)
+
+Movement, operators, text objects and marks: `:help motions`, `:help editing`.
+
+## Insert mode
+
+- `<Esc>` / `<C-[>` — Back to Normal mode
+- `<BS>` / `<CR>` — Delete before cursor / split line with auto indent
+- Auto pairs and filetype rules: `:help autopairs`
+
+## Visual mode
+
+- `v` / `V` / `<C-v>` — Character / line / block selection
+- `o` / `O` — Swap anchor and cursor
+- `I` / `A` — Block insert / append (block mode)
+- `gv` — Reselect last selection
+- `sa{char}` — Surround the selection
+- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
+
+## Command-line mode
+
+- `<CR>` — Run the command
+- `<Esc>` / `<C-c>` — Cancel
+- `<Up>` / `<Down>` — Older / newer history
+- `<BS>` — Delete the character before the cursor
+
+## File tree
+
+Keys while the tree is focused are listed in `:help file_tree`.
+
+## Quickfix window
+
+- `<CR>` — Jump to the entry under the cursor
+
+## Key hints
+
+After `<leader>` Ruvi shows the available keys (`:help which-key`). Groups:
+`<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode,
+`<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Git hunk, `gr` LSP actions.
