@@ -1,11 +1,15 @@
 # cargo-deny 0.22.3 configuration for the Ruvi workspace.
 
 [graph]
-all-features = false
+all-features = true
 no-default-features = false
 
 [advisories]
+# No blanket ignores: every advisory is fixed, never silenced.
 ignore = []
+# Unmaintained and yanked crates fail the build, including transitive ones.
+unmaintained = "all"
+yanked = "deny"
 
 [licenses]
 confidence-threshold = 0.8
@@ -26,6 +30,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Known upstream duplicates (platform shims); new ones show up as warnings.
+highlight = "all"
 allow-workspace = true
 
 [sources]
