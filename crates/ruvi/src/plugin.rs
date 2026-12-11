@@ -106,6 +106,8 @@ impl PluginEvent {
 pub enum HostRequest {
     /// Open this file in the active window.
     OpenFile(PathBuf),
+    /// Open the file tree with this file selected.
+    RevealInTree(PathBuf),
     /// Put this text in the unnamed register (and clipboard).
     Yank(String),
     /// Show this message on the command line.

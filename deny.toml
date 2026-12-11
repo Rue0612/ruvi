@@ -26,6 +26,12 @@ allow = [
     "BSL-1.0",
     "CC0-1.0",
 ]
+# MPL-2.0 is file-level copyleft: fine for an unmodified dependency, but kept
+# out of the general allow list so every new MPL crate needs a decision here.
+# nucleo-matcher (Helix's fuzzy matcher) is the only one.
+exceptions = [
+    { crate = "nucleo-matcher", allow = ["MPL-2.0"] },
+]
 
 [bans]
 multiple-versions = "warn"
