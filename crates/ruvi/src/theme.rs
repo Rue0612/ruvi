@@ -8,7 +8,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use ruvi_tui::ui::{Color, UiTheme};
+use ruvi_core::highlight::HighlightGroup;
+use ruvi_tui::ui::{CellModifiers, Color, SyntaxStyle, UiTheme};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -38,6 +39,9 @@ pub enum ThemeError {
         /// Offending raw value.
         value: String,
     },
+    /// Unknown key in the `[syntax]` table.
+    #[error("unknown syntax highlight group `{0}`")]
+    UnknownSyntaxGroup(String),
     /// Filesystem read error.
     #[error("failed to read theme {name:?}: {reason}")]
     Io {
@@ -140,6 +144,9 @@ pub struct ThemeFile {
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// Syntax colors by highlight group (`[syntax]` table, e.g. `keyword = "#CBA6F7"`;
+    /// `"none"` keeps the normal text color).
+    pub syntax: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Returns the built-in `catppuccin-mocha` [`UiTheme`].
@@ -424,6 +431,20 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.cursearch_bg.as_deref(),
         "cursearch_bg",
     )?;
+    for (name, value) in file.syntax.iter().flatten() {
+        let group = HighlightGroup::from_name(name)
+            .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;
+        let style = if value.trim().eq_ignore_ascii_case("none") {
+            None
+        } else {
+            let modifiers = theme
+                .syntax
+                .get(group)
+                .map_or(CellModifiers::NONE, |st| st.modifiers);
+            Some(SyntaxStyle::with(parse_color(value, "syntax")?, modifiers))
+        };
+        theme.syntax.set(group, style);
+    }
     Ok(())
 }
 
@@ -616,5 +637,30 @@ diff_text_bg = "#303050"
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn syntax_table_overrides_groups() {
+        let mut theme = builtin_catppuccin_mocha(true);
+        let file: ThemeFile = toml::from_str(
+            "[syntax]\nkeyword = \"#010203\"\ncomment = \"#0A0B0C\"\nstring = \"none\"\n",
+        )
+        .unwrap();
+        apply_theme_file(&mut theme, &file).unwrap();
+        assert_eq!(
+            theme.syntax.get(HighlightGroup::Keyword).unwrap().fg,
+            Some(Color::Rgb(1, 2, 3))
+        );
+        // Overriding the color keeps the group's modifiers (comments stay italic).
+        let comment = theme.syntax.get(HighlightGroup::Comment).unwrap();
+        assert_eq!(comment.fg, Some(Color::Rgb(10, 11, 12)));
+        assert_eq!(comment.modifiers, CellModifiers::ITALIC);
+        assert_eq!(theme.syntax.get(HighlightGroup::String), None);
+
+        let bad: ThemeFile = toml::from_str("[syntax]\nnot_a_group = \"#000000\"\n").unwrap();
+        assert_eq!(
+            apply_theme_file(&mut theme, &bad),
+            Err(ThemeError::UnknownSyntaxGroup("not_a_group".into()))
+        );
     }
 }

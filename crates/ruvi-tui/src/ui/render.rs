@@ -10,12 +10,132 @@ use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
     RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions,
 };
+use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
+
+/// Foreground color and text modifiers for one syntax [`HighlightGroup`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyntaxStyle {
+    /// Foreground color; `None` keeps the normal text color.
+    pub fg: Option<Color>,
+    /// Bold / italic / underline.
+    pub modifiers: CellModifiers,
+}
+
+impl SyntaxStyle {
+    /// A plain colored style.
+    #[must_use]
+    pub const fn fg(color: Color) -> Self {
+        Self {
+            fg: Some(color),
+            modifiers: CellModifiers::NONE,
+        }
+    }
+
+    /// A colored style with modifiers.
+    #[must_use]
+    pub const fn with(color: Color, modifiers: CellModifiers) -> Self {
+        Self {
+            fg: Some(color),
+            modifiers,
+        }
+    }
+}
+
+/// Styles for every [`HighlightGroup`], indexed by the group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyntaxPalette([Option<SyntaxStyle>; HighlightGroup::ALL.len()]);
+
+impl SyntaxPalette {
+    /// A palette that leaves all text in the default color.
+    pub const EMPTY: Self = Self([None; HighlightGroup::ALL.len()]);
+
+    /// Style for `group`, if the theme defines one.
+    #[must_use]
+    pub const fn get(&self, group: HighlightGroup) -> Option<SyntaxStyle> {
+        self.0[group as usize]
+    }
+
+    /// Sets (or clears) the style for `group`.
+    pub const fn set(&mut self, group: HighlightGroup, style: Option<SyntaxStyle>) {
+        self.0[group as usize] = style;
+    }
+
+    /// Catppuccin Mocha syntax colors (matching `catppuccin/nvim`).
+    #[must_use]
+    pub const fn catppuccin_mocha() -> Self {
+        const ROSEWATER: Color = Color::Rgb(245, 224, 220);
+        const PINK: Color = Color::Rgb(245, 194, 231);
+        const MAUVE: Color = Color::Rgb(203, 166, 247);
+        const RED: Color = Color::Rgb(243, 139, 168);
+        const MAROON: Color = Color::Rgb(235, 160, 172);
+        const PEACH: Color = Color::Rgb(250, 179, 135);
+        const YELLOW: Color = Color::Rgb(249, 226, 175);
+        const GREEN: Color = Color::Rgb(166, 227, 161);
+        const TEAL: Color = Color::Rgb(148, 226, 213);
+        const SKY: Color = Color::Rgb(137, 220, 235);
+        const SAPPHIRE: Color = Color::Rgb(116, 199, 236);
+        const BLUE: Color = Color::Rgb(137, 180, 250);
+        const LAVENDER: Color = Color::Rgb(180, 190, 254);
+        const TEXT: Color = Color::Rgb(205, 214, 244);
+        const OVERLAY2: Color = Color::Rgb(147, 153, 178);
+
+        let mut p = Self::EMPTY;
+        p.set(HighlightGroup::Comment, Some(SyntaxStyle::with(OVERLAY2, CellModifiers::ITALIC)));
+        p.set(HighlightGroup::Keyword, Some(SyntaxStyle::fg(MAUVE)));
+        p.set(HighlightGroup::Operator, Some(SyntaxStyle::fg(SKY)));
+        p.set(HighlightGroup::Punctuation, Some(SyntaxStyle::fg(OVERLAY2)));
+        p.set(HighlightGroup::PunctuationSpecial, Some(SyntaxStyle::fg(SKY)));
+        p.set(HighlightGroup::String, Some(SyntaxStyle::fg(GREEN)));
+        p.set(HighlightGroup::Escape, Some(SyntaxStyle::fg(PINK)));
+        p.set(HighlightGroup::StringSpecial, Some(SyntaxStyle::fg(PINK)));
+        p.set(HighlightGroup::Number, Some(SyntaxStyle::fg(PEACH)));
+        p.set(HighlightGroup::Constant, Some(SyntaxStyle::fg(PEACH)));
+        p.set(HighlightGroup::ConstantBuiltin, Some(SyntaxStyle::fg(PEACH)));
+        p.set(HighlightGroup::Function, Some(SyntaxStyle::fg(BLUE)));
+        p.set(HighlightGroup::FunctionBuiltin, Some(SyntaxStyle::fg(PEACH)));
+        p.set(HighlightGroup::Macro, Some(SyntaxStyle::fg(TEAL)));
+        p.set(HighlightGroup::Type, Some(SyntaxStyle::fg(YELLOW)));
+        p.set(HighlightGroup::TypeBuiltin, Some(SyntaxStyle::fg(YELLOW)));
+        p.set(HighlightGroup::Constructor, Some(SyntaxStyle::fg(SAPPHIRE)));
+        p.set(HighlightGroup::VariableBuiltin, Some(SyntaxStyle::fg(RED)));
+        p.set(HighlightGroup::Parameter, Some(SyntaxStyle::fg(MAROON)));
+        p.set(HighlightGroup::Property, Some(SyntaxStyle::fg(LAVENDER)));
+        p.set(HighlightGroup::Attribute, Some(SyntaxStyle::fg(YELLOW)));
+        p.set(HighlightGroup::Label, Some(SyntaxStyle::fg(SAPPHIRE)));
+        p.set(HighlightGroup::Module, Some(SyntaxStyle::fg(LAVENDER)));
+        p.set(HighlightGroup::Tag, Some(SyntaxStyle::fg(MAUVE)));
+        p.set(HighlightGroup::TagError, Some(SyntaxStyle::fg(RED)));
+        p.set(HighlightGroup::Heading, Some(SyntaxStyle::with(BLUE, CellModifiers::BOLD)));
+        p.set(HighlightGroup::Strong, Some(SyntaxStyle::with(MAROON, CellModifiers::BOLD)));
+        p.set(HighlightGroup::Emphasis, Some(SyntaxStyle::with(TEXT, CellModifiers::ITALIC)));
+        p.set(HighlightGroup::Link, Some(SyntaxStyle::with(ROSEWATER, CellModifiers::UNDERLINE)));
+        p.set(HighlightGroup::Raw, Some(SyntaxStyle::fg(GREEN)));
+        p.set(HighlightGroup::DiffPlus, Some(SyntaxStyle::fg(GREEN)));
+        p.set(HighlightGroup::DiffMinus, Some(SyntaxStyle::fg(RED)));
+        p
+    }
+}
+
+/// Finds the syntax style covering `byte` in a row's sorted, disjoint spans.
+fn syntax_style_at(
+    spans: &[(usize, usize, HighlightGroup)],
+    byte: usize,
+    palette: &SyntaxPalette,
+) -> Option<SyntaxStyle> {
+    let idx = spans.partition_point(|&(_, end, _)| end <= byte);
+    let &(start, end, group) = spans.get(idx)?;
+    if start <= byte && byte < end {
+        palette.get(group)
+    } else {
+        None
+    }
+}
 
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +216,8 @@ pub struct UiTheme {
     pub cursearch_fg: Color,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// Tree-sitter syntax highlight styles.
+    pub syntax: SyntaxPalette,
 }
 
 impl UiTheme {
@@ -141,6 +263,7 @@ impl UiTheme {
             search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
+            syntax: SyntaxPalette::catppuccin_mocha(),
         }
     }
 }
@@ -374,6 +497,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             diff_filler_eof: win0.map_or(0, |w| w.diff_filler_eof),
             search_highlights: win0.map(|w| &w.search_highlights),
             current_search_match: win0.and_then(|w| w.current_search_match),
+            syntax_highlights: win0.map(|w| &w.syntax_highlights),
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
@@ -409,6 +533,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 diff_filler_eof: 0,
                 search_highlights: None,
                 current_search_match: None,
+                syntax_highlights: None,
             };
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         } else {
@@ -431,6 +556,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     diff_filler_eof: win.diff_filler_eof,
                     search_highlights: Some(&win.search_highlights),
                     current_search_match: win.current_search_match,
+                    syntax_highlights: Some(&win.syntax_highlights),
                 };
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
@@ -566,6 +692,7 @@ struct PaneView<'a> {
     diff_filler_eof: u16,
     search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
+    syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
 }
 
 enum VisualBounds {
@@ -975,6 +1102,11 @@ fn render_pane(
                 let cur_search_range = pane
                     .current_search_match
                     .and_then(|(r, s, e)| (r == entry.buffer_row).then_some((s, e)));
+                let syntax_spans = pane
+                    .syntax_highlights
+                    .and_then(|m| m.get(&entry.buffer_row))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
 
                 let trailing_space_start = if pane.options.list {
                     line.len() - line.bytes().rev().take_while(|&b| b == b' ').count()
@@ -1149,12 +1281,15 @@ fn render_pane(
                     let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                         vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
                     });
+                    let syntax = syntax_style_at(syntax_spans, abs_byte, &theme.syntax);
+                    let text_fg = syntax.and_then(|st| st.fg).unwrap_or(theme.fg);
+                    let text_mods = syntax.map_or(CellModifiers::NONE, |st| st.modifiers);
                     let (cell_fg, cell_bg) = resolve_highlight_colors(
                         is_vis,
                         is_cur_search,
                         is_search,
                         is_inline,
-                        theme.fg,
+                        text_fg,
                         base_text_bg,
                         theme,
                     );
@@ -1170,7 +1305,7 @@ fn render_pane(
                                 cell_fg,
                                 cell_bg,
                                 None,
-                                CellModifiers::NONE,
+                                text_mods,
                             );
                         }
                     } else {
@@ -1196,7 +1331,7 @@ fn render_pane(
                                     cell_fg,
                                     cell_bg,
                                     None,
-                                    CellModifiers::NONE,
+                                    text_mods,
                                 );
                                 grid.set_continuation(
                                     abs_row,
@@ -1204,7 +1339,7 @@ fn render_pane(
                                     cell_fg,
                                     cell_bg,
                                     None,
-                                    CellModifiers::NONE,
+                                    text_mods,
                                 );
                             } else if text_cols_usize == 1 {
                                 grid.set_cell(
@@ -1214,7 +1349,7 @@ fn render_pane(
                                     cell_fg,
                                     cell_bg,
                                     None,
-                                    CellModifiers::NONE,
+                                    text_mods,
                                 );
                             } else {
                                 grid.set_cell_with_char(
