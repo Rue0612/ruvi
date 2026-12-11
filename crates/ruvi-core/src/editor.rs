@@ -1822,6 +1822,24 @@ impl EditorState {
         Ok(self.insert_and_focus_buffer(buf))
     }
 
+    /// Loads `path` into a buffer without showing it in any window (a file an
+    /// LSP rename changes). An already open file is returned as it is.
+    pub fn open_file_hidden(&mut self, path: &Path) -> Result<BufferId, IoError> {
+        if let Ok(identity) = io::file_identity(path)
+            && let Some((&existing_id, _)) = self
+                .buffers
+                .iter()
+                .find(|(_, b)| b.file_identity() == Some(identity))
+        {
+            return Ok(existing_id);
+        }
+        let buf = io::load_file(path)?;
+        let id = BufferId(self.next_buffer_id);
+        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        self.buffers.insert(id, buf);
+        Ok(id)
+    }
+
     /// Loads raw bytes (e.g. from piped `stdin`) into a buffer and focuses it.
     pub fn open_bytes(&mut self, bytes: &[u8], path: Option<PathBuf>) -> BufferId {
         let mut buf = io::load_bytes(bytes);

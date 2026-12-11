@@ -82,6 +82,10 @@ use motions::{
     scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
 
+/// Start of the custom command id `:LspRename {name}` produces; the new name
+/// follows it.
+pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";
+
 /// `mini.surround`'s default `n_lines`.
 pub const DEFAULT_SURROUND_N_LINES: usize = 20;
 

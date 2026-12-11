@@ -15,6 +15,7 @@ pub mod grep;
 pub mod help;
 pub mod lsp_diagnostics;
 pub mod lsp_nav;
+pub mod lsp_refactor;
 pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
@@ -525,6 +526,7 @@ fn init_post_frame1_services(
         ));
     }
     lsp_nav::register_keymaps(modal.registry_mut());
+    lsp_refactor::register_keymaps(modal.registry_mut());
     plugins::picker::register_keymaps(modal.registry_mut());
     plugins.register(plugins::picker::plugin_spec(
         project_root.clone(),
@@ -783,7 +785,13 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if let Some(message) =
+                            if let Some(redraw) = services
+                                .lsp
+                                .as_mut()
+                                .and_then(|lsp| lsp.menu_key(editor, kp))
+                            {
+                                needs_redraw |= redraw;
+                            } else if let Some(message) =
                                 services.lsp.as_mut().and_then(|lsp| lsp.trust_key(kp))
                             {
                                 // An empty message means the prompt is still open.
@@ -988,6 +996,19 @@ fn execute_actions(
                         open_help_topic(topic.as_deref(), editor, modal);
                         if viewports_need_sync(editor, grid.width(), grid.height()) {
                             sync_viewport(editor, grid.width(), grid.height());
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
+                        if lsp_refactor::is_refactor_command(cmd_id.as_str()) =>
+                    {
+                        let message = lsp_refactor::run_command(
+                            cmd_id.as_str(),
+                            editor,
+                            modal,
+                            services.lsp.as_mut(),
+                        );
+                        if let Some(message) = message {
+                            modal.set_status_message(Some(message));
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)

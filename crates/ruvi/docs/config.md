@@ -315,6 +315,26 @@ entry. When nothing is found the command line says so. The answer is shown
 only if the cursor and the text have not changed while the server worked;
 a server that takes longer than 5 seconds is given up on.
 
+### Rename and code actions
+
+- `grn` opens the command line with `:LspRename {word}`, the word under the
+  cursor, ready to edit; `<CR>` renames the symbol and every use of it, in
+  every file the server says (also files that are not open). `:LspRename {name}`
+  can be typed directly.
+- `gra` (Normal and Visual mode) lists the code actions for the cursor or the
+  selection in a rounded float. `j` / `k`, the arrows and `<C-n>` / `<C-p>`
+  move, a digit or `<CR>` runs the entry, `<Esc>`, `q` or `<C-c>` closes it.
+  The server's diagnostics at the cursor are sent along, so quick fixes show up.
+  The float uses the theme keys `float_fg`, `float_bg` and `float_border_fg`.
+
+The edits are applied to all files or to none, and each file is one undo step
+(`u` in that file). A file that was not open is loaded without a window; it is
+left unsaved, so `:wa` writes it (and `:ls` lists it). Nothing is applied when
+a file changed while the server worked, or when the server also wants to
+create, rename or delete files: the command line says why. Commands a server
+runs itself (`workspace/executeCommand`) are supported, but edits a server
+pushes later with `workspace/applyEdit` are not.
+
 ### Diagnostics
 
 Errors and warnings that servers report show up like in Rue's Neovim:
