@@ -28,7 +28,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
 use ruvi_core::layout::{Rect, SplitAxis};
-use ruvi_core::packages::install_grammar;
+use ruvi_core::packages::{install_grammar, outdated_grammars};
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
@@ -1252,24 +1252,29 @@ fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistr
 /// Installs `[treesitter] ensure_installed` grammars that are missing, in the
 /// background, then asks the UI to re-detect languages.
 fn spawn_ensure_installed(paths: XdgPaths, config: &RuviConfig, tx: mpsc::SyncSender<AppEvent>) {
-    let installed = GrammarRegistry::new(Some(paths.grammars_dir())).available();
-    let missing: Vec<String> = config
-        .treesitter
-        .ensure_installed
-        .iter()
-        .filter(|name| !installed.contains(name) && !config.treesitter.disabled.contains(name))
-        .cloned()
-        .collect();
-    if missing.is_empty() {
-        return;
-    }
+    let ensure = config.treesitter.ensure_installed.clone();
+    let disabled = config.treesitter.disabled.clone();
+    // Everything that touches the disk runs off the main thread so startup
+    // never waits on it.
     let _ = std::thread::Builder::new()
         .name("ruvi-grammar-install".to_owned())
         .spawn(move || {
+            let packages_dir = paths.grammars_dir();
+            let installed = GrammarRegistry::new(Some(packages_dir.clone())).available();
+            let missing: Vec<&String> = ensure
+                .iter()
+                .filter(|name| !installed.contains(name) && !disabled.contains(name))
+                .collect();
             let catalog = grammars::load_catalog(&paths, &mut std::io::sink());
+            // Packages from an older Ruvi lack files that installs add now
+            // (such as fold queries): reinstall them.
+            let outdated: Vec<String> = outdated_grammars(&catalog, &packages_dir)
+                .into_iter()
+                .filter(|name| !disabled.contains(name))
+                .collect();
             let mut changed = false;
-            for name in &missing {
-                match install_grammar(&catalog, &paths.grammars_dir(), name) {
+            for name in missing.into_iter().chain(&outdated) {
+                match install_grammar(&catalog, &packages_dir, name) {
                     Ok(_) => changed = true,
                     Err(err) => tracing::warn!("could not install grammar `{name}`: {err}"),
                 }

@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar};
-use crate::treesitter::{GrammarRegistry, read_manifest};
+use super::{
+    Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar, outdated_grammars,
+    update_grammars,
+};
+use crate::treesitter::{GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grammars/json")
@@ -282,6 +285,82 @@ fn missing_fold_queries_come_from_the_query_source_with_inherits() {
 
     let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
     assert!(registry.load("jsonx").unwrap().folds().is_some());
+}
+
+/// A package installed before fold queries existed (no format stamp, no
+/// `folds.scm`) is reported as outdated, and updating it backfills the
+/// queries and stamps the current format.
+#[test]
+fn old_format_packages_are_detected_and_updated() {
+    let (tmp, repo, rev) = grammar_repo();
+    let (qrepo, qrev) = query_repo(tmp.path());
+    let packages = tempfile::tempdir().unwrap();
+    let jsonx = GrammarSpec {
+        symbol: Some("json".into()),
+        queries: Some("none".into()),
+        ..spec("jsonx", &repo, &rev)
+    };
+    let mut catalog = catalog_of(vec![jsonx.clone()]);
+    catalog.queries = Some(QuerySource {
+        git: GitSource {
+            url: qrepo.display().to_string(),
+            rev: qrev,
+            tag: None,
+        },
+        path: "runtime/queries".into(),
+        files: vec!["folds.scm".into()],
+    });
+
+    // Simulate an install made by an older Ruvi: plain package, no stamp, no folds.
+    let old = install_package(
+        packages.path(),
+        &fixture(),
+        Some(&tmp.path().join("no-queries")),
+        &jsonx.manifest(),
+    )
+    .unwrap();
+    // A package the catalog doesn't know can't be reinstalled and is left alone.
+    let mut foreign = jsonx.manifest();
+    foreign.name = "handmade".into();
+    install_package(packages.path(), &fixture(), None, &foreign).unwrap();
+    assert_eq!(read_manifest(&old).unwrap().format, 0);
+    assert!(!old.join("queries/folds.scm").exists());
+    assert_eq!(outdated_grammars(&catalog, packages.path()), vec!["jsonx"]);
+
+    assert!(matches!(
+        update_grammars(&catalog, packages.path(), &["lua".into()]),
+        Err(PackageError::NotInstalled(name)) if name == "lua"
+    ));
+    let updated = update_grammars(&catalog, packages.path(), &["all".into()]).unwrap();
+    assert_eq!(updated, vec!["jsonx"]);
+    assert_eq!(read_manifest(&old).unwrap().format, PACKAGE_FORMAT);
+    assert!(old.join("queries/folds.scm").is_file());
+    assert!(outdated_grammars(&catalog, packages.path()).is_empty());
+    let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
+    assert!(registry.load("jsonx").unwrap().folds().is_some());
+}
+
+/// A failed query backfill removes the package instead of leaving a
+/// half-installed one that looks current.
+#[test]
+fn failed_install_leaves_no_package_behind() {
+    let (_tmp, repo, rev) = grammar_repo();
+    let packages = tempfile::tempdir().unwrap();
+    let mut catalog = catalog_of(vec![GrammarSpec {
+        queries: Some("none".into()),
+        ..spec("json", &repo, &rev)
+    }]);
+    catalog.queries = Some(QuerySource {
+        git: GitSource {
+            url: repo.join("missing").display().to_string(),
+            rev: rev.clone(),
+            tag: None,
+        },
+        path: "runtime/queries".into(),
+        files: vec!["folds.scm".into()],
+    });
+    assert!(install_grammar(&catalog, packages.path(), "json").is_err());
+    assert!(!packages.path().join("json").exists());
 }
 
 /// Installs every built-in catalog grammar from GitHub and checks it compiles

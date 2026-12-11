@@ -1,11 +1,11 @@
-//! `ruvi --install-grammar / --remove-grammar / --list-grammars`.
+//! `ruvi --install-grammar / --update-grammar / --remove-grammar / --list-grammars`.
 //!
 //! Grammar packages live in `$XDG_DATA_HOME/ruvi/grammars/`; the catalog is
 //! Ruvi's built-in list plus `$XDG_CONFIG_HOME/ruvi/grammars.toml`.
 
 use std::io::Write;
 
-use ruvi_core::packages::{Catalog, install_grammar};
+use ruvi_core::packages::{Catalog, install_grammar, outdated_grammars, update_grammars};
 use ruvi_core::treesitter::{GrammarRegistry, remove_package};
 
 use crate::cli::GrammarCommand;
@@ -55,6 +55,22 @@ pub fn run(
                 }
             }
         }
+        GrammarCommand::Update(names) => {
+            let catalog = load_catalog(paths, err);
+            let _ = writeln!(out, "Updating {}...", names.join(", "));
+            match update_grammars(&catalog, &packages_dir, names) {
+                Ok(updated) if updated.is_empty() => {
+                    let _ = writeln!(out, "Nothing to update");
+                }
+                Ok(updated) => {
+                    let _ = writeln!(out, "Updated: {}", updated.join(", "));
+                }
+                Err(e) => {
+                    let _ = writeln!(err, "ruvi: {e}");
+                    code = 1;
+                }
+            }
+        }
         GrammarCommand::Remove(names) => {
             for name in names {
                 match remove_package(&packages_dir, name) {
@@ -81,9 +97,12 @@ pub fn run(
             if installed.is_empty() {
                 let _ = writeln!(out, "  (none)");
             }
+            let outdated = outdated_grammars(&catalog, &packages_dir);
             for name in &installed {
                 let note = if disabled.contains(name) {
                     " (disabled)"
+                } else if outdated.contains(name) {
+                    " (outdated: run `ruvi --update-grammar all`)"
                 } else {
                     ""
                 };
@@ -144,6 +163,33 @@ mod tests {
         let catalog = load_catalog(&p, &mut err);
         assert!(catalog.grammar("rust").is_some());
         assert!(String::from_utf8(err).unwrap().contains("ignoring"));
+    }
+
+    #[test]
+    fn updating_a_missing_grammar_fails_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = run(
+            &GrammarCommand::Update(vec!["lua".into()]),
+            &paths(tmp.path()),
+            &RuviConfig::default(),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, 1);
+        assert!(String::from_utf8(err).unwrap().contains("not installed"));
+
+        let mut out = Vec::new();
+        let code = run(
+            &GrammarCommand::Update(vec!["all".into()]),
+            &paths(tmp.path()),
+            &RuviConfig::default(),
+            &mut out,
+            &mut Vec::new(),
+        );
+        assert_eq!(code, 0);
+        assert!(String::from_utf8(out).unwrap().contains("Nothing to update"));
     }
 
     #[test]

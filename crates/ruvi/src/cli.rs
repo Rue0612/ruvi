@@ -28,6 +28,9 @@ pub struct CliArgs {
     /// Uninstall Tree-sitter grammar packages, then exit.
     #[arg(long, value_name = "LANG", value_delimiter = ',', num_args = 1..)]
     pub remove_grammar: Vec<String>,
+    /// Reinstall installed grammar packages from the catalog (`rust,lua` or `all`), then exit.
+    #[arg(long, value_name = "LANG|all", value_delimiter = ',', num_args = 1..)]
+    pub update_grammar: Vec<String>,
     /// List installed and installable Tree-sitter grammars, then exit.
     #[arg(long)]
     pub list_grammars: bool,
@@ -40,6 +43,8 @@ pub enum GrammarCommand {
     Install(Vec<String>),
     /// `--remove-grammar`.
     Remove(Vec<String>),
+    /// `--update-grammar` (`all` = every installed catalog grammar).
+    Update(Vec<String>),
     /// `--list-grammars`.
     List,
 }
@@ -138,6 +143,8 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         Some(GrammarCommand::Install(args.install_grammar.clone()))
     } else if !args.remove_grammar.is_empty() {
         Some(GrammarCommand::Remove(args.remove_grammar.clone()))
+    } else if !args.update_grammar.is_empty() {
+        Some(GrammarCommand::Update(args.update_grammar.clone()))
     } else if args.list_grammars {
         Some(GrammarCommand::List)
     } else {
@@ -297,6 +304,8 @@ mod tests {
         );
         let parsed = parse_cli_from(["ruvi", "--remove-grammar", "lua"]).unwrap();
         assert_eq!(parsed.grammar_command, Some(GrammarCommand::Remove(vec!["lua".into()])));
+        let parsed = parse_cli_from(["ruvi", "--update-grammar", "all"]).unwrap();
+        assert_eq!(parsed.grammar_command, Some(GrammarCommand::Update(vec!["all".into()])));
         let parsed = parse_cli_from(["ruvi", "--list-grammars"]).unwrap();
         assert_eq!(parsed.grammar_command, Some(GrammarCommand::List));
         assert_eq!(parse_cli_from(["ruvi", "a.rs"]).unwrap().grammar_command, None);

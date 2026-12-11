@@ -15,7 +15,9 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::treesitter::{GrammarManifest, GrammarRegistry, install_package};
+use crate::treesitter::{
+    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest,
+};
 
 /// Errors from reading catalogs, fetching or installing packages.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -26,6 +28,9 @@ pub enum PackageError {
     /// No catalog entry has this name.
     #[error("unknown package `{0}` (not in the catalog)")]
     Unknown(String),
+    /// The package to update is not installed.
+    #[error("grammar `{0}` is not installed")]
+    NotInstalled(String),
     /// Running `git` failed.
     #[error("git failed for {url}: {message}")]
     Git {
@@ -165,6 +170,7 @@ impl GrammarSpec {
             file_names: self.file_names.clone(),
             symbol: self.symbol.clone(),
             inherits: self.inherits.clone(),
+            format: 0,
         }
     }
 }
@@ -310,7 +316,14 @@ pub fn install_grammar(
     let mut installed = Vec::new();
     for spec in order {
         let dir = install_one(spec, packages_dir)?;
-        extra.add_missing(&spec.name, &dir.join("queries"))?;
+        let finished = extra
+            .add_missing(&spec.name, &dir.join("queries"))
+            .and_then(|()| stamp_current_format(spec, &dir));
+        if let Err(e) = finished {
+            // A half-installed package must not look complete on the next start.
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(e);
+        }
         installed.push(spec.name.clone());
     }
     let registry = GrammarRegistry::new(Some(packages_dir.to_path_buf()));
@@ -321,6 +334,90 @@ pub fn install_grammar(
         })?;
     }
     Ok(installed)
+}
+
+/// Reinstalls the installed grammars `names` (`all` = every installed
+/// catalog grammar) from the catalog, replacing their packages.
+///
+/// Returns the names that were reinstalled. Grammars that are not installed
+/// are reported as [`PackageError::NotInstalled`].
+///
+/// # Errors
+/// Fails on the first grammar that is not installed, unknown, or fails to install.
+pub fn update_grammars(
+    catalog: &Catalog,
+    packages_dir: &Path,
+    names: &[String],
+) -> Result<Vec<String>, PackageError> {
+    let targets: Vec<String> = if names.iter().any(|n| n == "all") {
+        installed_catalog_grammars(catalog, packages_dir)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    } else {
+        for name in names {
+            if read_manifest(&packages_dir.join(name)).is_err() {
+                return Err(PackageError::NotInstalled(name.clone()));
+            }
+        }
+        names.to_vec()
+    };
+    let mut updated: Vec<String> = Vec::new();
+    for name in &targets {
+        if updated.contains(name) {
+            continue; // already reinstalled as a dependency
+        }
+        for done in install_grammar(catalog, packages_dir, name)? {
+            if !updated.contains(&done) {
+                updated.push(done);
+            }
+        }
+    }
+    Ok(updated)
+}
+
+/// Installed grammars that come from `catalog` but were installed with an
+/// older package layout than [`PACKAGE_FORMAT`] (for example before fold
+/// queries were added), so they should be reinstalled.
+///
+/// Packages that are not in the catalog are left alone: there is nothing to
+/// reinstall them from.
+#[must_use]
+pub fn outdated_grammars(catalog: &Catalog, packages_dir: &Path) -> Vec<String> {
+    installed_catalog_grammars(catalog, packages_dir)
+        .into_iter()
+        .filter(|(_, format)| *format < PACKAGE_FORMAT)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// `(name, format)` of every installed package that the catalog knows, sorted.
+fn installed_catalog_grammars(catalog: &Catalog, packages_dir: &Path) -> Vec<(String, u32)> {
+    let Ok(entries) = std::fs::read_dir(packages_dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, u32)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| read_manifest(&e.path()).ok())
+        .filter(|m| catalog.grammar(&m.name).is_some())
+        .map(|m| (m.name, m.format))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Marks a fully installed package with the current [`PACKAGE_FORMAT`].
+fn stamp_current_format(spec: &GrammarSpec, dir: &Path) -> Result<(), PackageError> {
+    let manifest = GrammarManifest {
+        format: PACKAGE_FORMAT,
+        ..spec.manifest()
+    };
+    let install_err = |message: String| PackageError::Install {
+        name: spec.name.clone(),
+        message,
+    };
+    let text = toml::to_string(&manifest).map_err(|e| install_err(e.to_string()))?;
+    std::fs::write(dir.join("grammar.toml"), text).map_err(|e| install_err(e.to_string()))
 }
 
 fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, PackageError> {
