@@ -64,6 +64,26 @@ pub struct DisplayMap {
     wrap: bool,
     breakindent: bool,
     tabstop: u8,
+    /// Text and folds of the last [`DisplayMap::rebuild`], so the next one
+    /// can lay out only the rows that changed.
+    built: Option<BuiltState>,
+}
+
+/// What the last [`DisplayMap::rebuild`] laid out.
+#[derive(Clone, Debug)]
+struct BuiltState {
+    rope: Rope,
+    folded: bool,
+}
+
+/// Soft-wrap settings shared by every row of one rebuild.
+#[derive(Clone, Copy)]
+struct LineLayout {
+    ts: usize,
+    wrap: bool,
+    breakindent: bool,
+    effective_width: usize,
+    max_indent: usize,
 }
 
 impl DisplayMap {
@@ -140,6 +160,20 @@ impl DisplayMap {
         let ts = usize::from(ts_u8);
         let effective_width = usize::from(width).max(1);
         let max_indent = effective_width.saturating_sub(2);
+        let layout = LineLayout {
+            ts,
+            wrap,
+            breakindent,
+            effective_width,
+            max_indent,
+        };
+        let same_layout = self.width == width
+            && self.wrap == wrap
+            && self.breakindent == breakindent
+            && self.tabstop == ts_u8;
+        if same_layout && self.folds.is_empty() && self.rebuild_changed_rows(rope, layout) {
+            return;
+        }
 
         self.width = width;
         self.wrap = wrap;
@@ -190,83 +224,186 @@ impl DisplayMap {
                 continue;
             }
             self.line_to_first_vrow.push(self.rows.len());
-            let line_cow = line_content_str(rope.line(row_idx));
-            let line = line_cow.as_ref();
+            Self::layout_line(rope, row_idx, layout, &mut self.rows);
+        }
+        self.built = Some(BuiltState {
+            rope: rope.clone(),
+            folded: !self.folds.is_empty(),
+        });
+    }
 
-            if line.is_empty() {
-                self.rows.push(VisualRowEntry {
-                    buffer_row: BufferRow(row_idx),
-                    byte_range: 0..0,
-                    breakindent_cols: 0,
-                    is_continuation: false,
-                    display_width: 0,
-                    fold_end: None,
-                });
-                continue;
-            }
+    /// Lays out again only the rows where `rope` differs from the text of the
+    /// last rebuild, shifting the rows after them. Returns `false` (nothing
+    /// changed) when that is not possible and a full rebuild is needed.
+    fn rebuild_changed_rows(&mut self, rope: &Rope, layout: LineLayout) -> bool {
+        let Some(built) = self.built.as_ref() else {
+            return false;
+        };
+        if built.folded {
+            return false;
+        }
+        let old = &built.rope;
+        let old_lines = old.len_lines().max(1);
+        let new_lines = rope.len_lines().max(1);
+        if self.line_to_first_vrow.len() != old_lines {
+            return false;
+        }
+        let (old_len, new_len) = (old.len_bytes(), rope.len_bytes());
+        let prefix = common_prefix_bytes(old, rope);
+        if prefix == old_len && prefix == new_len {
+            self.built = Some(BuiltState {
+                rope: rope.clone(),
+                folded: false,
+            });
+            return true;
+        }
+        let suffix = common_suffix_bytes(old, rope).min(old_len.min(new_len) - prefix);
+        // One extra row on each side keeps line breaks such as `\r\n` that
+        // straddle the changed bytes inside the re-laid-out rows.
+        let first = old
+            .byte_to_line(prefix)
+            .min(rope.byte_to_line(prefix))
+            .saturating_sub(1);
+        let old_end = old.byte_to_line((old_len - suffix + 1).min(old_len));
+        let new_end = rope.byte_to_line((new_len - suffix + 1).min(new_len));
+        if old_end < first || new_end < first || old_lines - old_end != new_lines - new_end {
+            return false;
+        }
 
-            if !wrap {
-                let mut total_width = 0usize;
-                for (_, g) in line.grapheme_indices(true) {
-                    total_width += grapheme_width(g, total_width, ts);
-                }
-                self.rows.push(VisualRowEntry {
-                    buffer_row: BufferRow(row_idx),
-                    byte_range: 0..line.len(),
-                    breakindent_cols: 0,
-                    is_continuation: false,
-                    display_width: total_width,
-                    fold_end: None,
-                });
-                continue;
-            }
-
-            let raw_indent = if breakindent {
-                compute_leading_indent_cols(line, ts)
+        let vstart = self.line_to_first_vrow[first];
+        let vend = self
+            .line_to_first_vrow
+            .get(old_end + 1)
+            .copied()
+            .unwrap_or(self.rows.len());
+        let mut new_rows = Vec::new();
+        let mut new_firsts = Vec::with_capacity(new_end + 1 - first);
+        for row_idx in first..=new_end {
+            new_firsts.push(vstart + new_rows.len());
+            Self::layout_line(rope, row_idx, layout, &mut new_rows);
+        }
+        let old_vcount = vend - vstart;
+        let (rows_grow, row_delta) = (new_end >= old_end, new_end.abs_diff(old_end));
+        let (vrows_grow, vrow_delta) = (
+            new_rows.len() >= old_vcount,
+            new_rows.len().abs_diff(old_vcount),
+        );
+        for entry in &mut self.rows[vend..] {
+            let row = &mut entry.buffer_row.0;
+            *row = if rows_grow {
+                *row + row_delta
             } else {
-                0
+                *row - row_delta
             };
-            let clamped_indent = raw_indent.min(max_indent);
-
-            let mut row_byte_start = 0usize;
-            let mut row_indent = 0usize;
-            let mut row_width = 0usize;
-            let mut row_has_graphemes = false;
-            let mut is_continuation = false;
-            let mut logical_col = 0usize;
-
-            for (g_start, g) in line.grapheme_indices(true) {
-                let gw = grapheme_width(g, logical_col, ts);
-
-                if row_has_graphemes && row_width + gw > effective_width {
-                    self.rows.push(VisualRowEntry {
-                        buffer_row: BufferRow(row_idx),
-                        byte_range: row_byte_start..g_start,
-                        breakindent_cols: row_indent,
-                        is_continuation,
-                        display_width: row_width,
-                        fold_end: None,
-                    });
-                    row_byte_start = g_start;
-                    is_continuation = true;
-                    row_indent = if breakindent { clamped_indent } else { 0 };
-                    row_width = row_indent;
-                }
-
-                row_width += gw;
-                logical_col += gw;
-                row_has_graphemes = true;
+            if let Some(end) = entry.fold_end.as_mut() {
+                end.0 = if rows_grow {
+                    end.0 + row_delta
+                } else {
+                    end.0 - row_delta
+                };
             }
+        }
+        for v in &mut self.line_to_first_vrow[old_end + 1..] {
+            *v = if vrows_grow {
+                *v + vrow_delta
+            } else {
+                *v - vrow_delta
+            };
+        }
+        self.rows.splice(vstart..vend, new_rows);
+        self.line_to_first_vrow.splice(first..=old_end, new_firsts);
+        self.built = Some(BuiltState {
+            rope: rope.clone(),
+            folded: false,
+        });
+        true
+    }
 
-            self.rows.push(VisualRowEntry {
+    /// Appends the visual rows of buffer row `row_idx` (no closed fold) to `out`.
+    fn layout_line(rope: &Rope, row_idx: usize, layout: LineLayout, out: &mut Vec<VisualRowEntry>) {
+        let LineLayout {
+            ts,
+            wrap,
+            breakindent,
+            effective_width,
+            max_indent,
+        } = layout;
+        let line_cow = line_content_str(rope.line(row_idx));
+        let line = line_cow.as_ref();
+
+        if line.is_empty() {
+            out.push(VisualRowEntry {
                 buffer_row: BufferRow(row_idx),
-                byte_range: row_byte_start..line.len(),
-                breakindent_cols: row_indent,
-                is_continuation,
-                display_width: row_width,
+                byte_range: 0..0,
+                breakindent_cols: 0,
+                is_continuation: false,
+                display_width: 0,
                 fold_end: None,
             });
+            return;
         }
+
+        if !wrap {
+            let mut total_width = 0usize;
+            for (_, g) in line.grapheme_indices(true) {
+                total_width += grapheme_width(g, total_width, ts);
+            }
+            out.push(VisualRowEntry {
+                buffer_row: BufferRow(row_idx),
+                byte_range: 0..line.len(),
+                breakindent_cols: 0,
+                is_continuation: false,
+                display_width: total_width,
+                fold_end: None,
+            });
+            return;
+        }
+
+        let raw_indent = if breakindent {
+            compute_leading_indent_cols(line, ts)
+        } else {
+            0
+        };
+        let clamped_indent = raw_indent.min(max_indent);
+
+        let mut row_byte_start = 0usize;
+        let mut row_indent = 0usize;
+        let mut row_width = 0usize;
+        let mut row_has_graphemes = false;
+        let mut is_continuation = false;
+        let mut logical_col = 0usize;
+
+        for (g_start, g) in line.grapheme_indices(true) {
+            let gw = grapheme_width(g, logical_col, ts);
+
+            if row_has_graphemes && row_width + gw > effective_width {
+                out.push(VisualRowEntry {
+                    buffer_row: BufferRow(row_idx),
+                    byte_range: row_byte_start..g_start,
+                    breakindent_cols: row_indent,
+                    is_continuation,
+                    display_width: row_width,
+                    fold_end: None,
+                });
+                row_byte_start = g_start;
+                is_continuation = true;
+                row_indent = if breakindent { clamped_indent } else { 0 };
+                row_width = row_indent;
+            }
+
+            row_width += gw;
+            logical_col += gw;
+            row_has_graphemes = true;
+        }
+
+        out.push(VisualRowEntry {
+            buffer_row: BufferRow(row_idx),
+            byte_range: row_byte_start..line.len(),
+            breakindent_cols: row_indent,
+            is_continuation,
+            display_width: row_width,
+            fold_end: None,
+        });
     }
 
     /// Returns the total number of visual rows across the document.
@@ -414,6 +551,63 @@ fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
             s.truncate(trimmed_len);
             Cow::Owned(s)
         }
+    }
+}
+
+/// Number of leading bytes `a` and `b` share.
+fn common_prefix_bytes(a: &Rope, b: &Rope) -> usize {
+    let (mut ca, mut cb) = (a.chunks(), b.chunks());
+    let (mut sa, mut sb): (&[u8], &[u8]) = (&[], &[]);
+    let mut same = 0;
+    loop {
+        while sa.is_empty() {
+            let Some(c) = ca.next() else { return same };
+            sa = c.as_bytes();
+        }
+        while sb.is_empty() {
+            let Some(c) = cb.next() else { return same };
+            sb = c.as_bytes();
+        }
+        let k = sa.len().min(sb.len());
+        if sa[..k] != sb[..k] {
+            return same + sa.iter().zip(sb).take_while(|(x, y)| x == y).count();
+        }
+        same += k;
+        sa = &sa[k..];
+        sb = &sb[k..];
+    }
+}
+
+/// Number of trailing bytes `a` and `b` share.
+fn common_suffix_bytes(a: &Rope, b: &Rope) -> usize {
+    let (mut ca, mut cb) = (
+        a.chunks_at_byte(a.len_bytes()).0,
+        b.chunks_at_byte(b.len_bytes()).0,
+    );
+    let (mut sa, mut sb): (&[u8], &[u8]) = (&[], &[]);
+    let mut same = 0;
+    loop {
+        while sa.is_empty() {
+            let Some(c) = ca.prev() else { return same };
+            sa = c.as_bytes();
+        }
+        while sb.is_empty() {
+            let Some(c) = cb.prev() else { return same };
+            sb = c.as_bytes();
+        }
+        let k = sa.len().min(sb.len());
+        let (ta, tb) = (&sa[sa.len() - k..], &sb[sb.len() - k..]);
+        if ta != tb {
+            return same
+                + ta.iter()
+                    .rev()
+                    .zip(tb.iter().rev())
+                    .take_while(|(x, y)| x == y)
+                    .count();
+        }
+        same += k;
+        sa = &sa[..sa.len() - k];
+        sb = &sb[..sb.len() - k];
     }
 }
 
@@ -600,6 +794,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    proptest! {
+        #[test]
+        fn prop_rebuilding_changed_rows_matches_a_full_rebuild(
+            text in "([a-z \t\r界]{0,12}\n?){1,8}",
+            edits in proptest::collection::vec(
+                (0usize..200, 0usize..6, "([a-z \r界]{0,6}\n?){0,2}"),
+                1..6,
+            ),
+            width in 1u16..16,
+            wrap in any::<bool>(),
+        ) {
+            let mut rope = Rope::from_str(&text);
+            let mut dm = DisplayMap::new();
+            dm.rebuild(&rope, width, wrap, true, 4);
+            for (at, del, insert) in edits {
+                let len = rope.len_chars();
+                let start = at.min(len);
+                let end = (start + del).min(len);
+                rope.remove(start..end);
+                rope.insert(start, &insert);
+                dm.rebuild(&rope, width, wrap, true, 4);
+                let mut full = DisplayMap::new();
+                full.rebuild(&rope, width, wrap, true, 4);
+                prop_assert_eq!(&dm.rows, &full.rows);
+                prop_assert_eq!(&dm.line_to_first_vrow, &full.line_to_first_vrow);
+            }
+        }
+    }
+
+    #[test]
+    fn common_prefix_and_suffix_cross_chunks() {
+        let a = Rope::from_str(&"abc\n".repeat(2000));
+        let mut b = a.clone();
+        b.insert(4000, "X");
+        assert_eq!(common_prefix_bytes(&a, &b), 4000);
+        assert_eq!(common_suffix_bytes(&a, &b), 4000);
+        assert_eq!(common_prefix_bytes(&a, &a), 8000);
+        assert_eq!(common_suffix_bytes(&a, &Rope::new()), 0);
     }
 
     fn fold(start: usize, end: usize) -> FoldRegion {

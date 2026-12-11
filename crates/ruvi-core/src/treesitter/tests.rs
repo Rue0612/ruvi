@@ -336,6 +336,31 @@ fn fold_ranges_follow_neovim_rules() {
 }
 
 #[test]
+fn folds_starting_in_rows_match_the_whole_file_query() {
+    let text =
+        "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {\n    \"c\": [\n      3\n    ]\n  }\n}\n";
+    let rope = Rope::from_str(text);
+    let mut syntax = json_syntax();
+    syntax.parse(&rope, BUDGET).unwrap();
+    let all = syntax.fold_ranges(&rope);
+    assert!(all.len() >= 4, "{all:?}");
+    for start in 0..12 {
+        for end in start..13 {
+            let want: Vec<_> = all
+                .iter()
+                .filter(|f| (start..end).contains(&f.start_row))
+                .copied()
+                .collect();
+            assert_eq!(
+                syntax.fold_ranges_starting_in(&rope, start..end),
+                want,
+                "rows {start}..{end}"
+            );
+        }
+    }
+}
+
+#[test]
 fn grammars_without_folds_have_no_ranges() {
     let rope = Rope::from_str("[\n1\n]\n");
     let config = json();

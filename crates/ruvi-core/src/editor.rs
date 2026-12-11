@@ -679,7 +679,9 @@ impl EditorState {
     #[cfg(feature = "treesitter")]
     #[must_use]
     pub fn fold_ranges(&self, id: BufferId) -> Vec<crate::treesitter::FoldRange> {
-        self.syntax_map.fold_ranges(id).to_vec()
+        self.buffers.get(&id).map_or_else(Vec::new, |b| {
+            self.syntax_map.fold_ranges(id, b.rope()).to_vec()
+        })
     }
 
     /// Grammar name highlighting buffer `id`, if any.
@@ -919,10 +921,11 @@ impl EditorState {
             .map(|&(s, _)| (BufferRow(s), true))
             .collect();
         #[cfg(feature = "treesitter")]
-        for f in self.syntax_map.fold_ranges(win.buffer_id) {
-            if rows.contains(&f.start_row) {
-                markers.entry(BufferRow(f.start_row)).or_insert(false);
-            }
+        for f in self
+            .syntax_map
+            .fold_ranges_starting_in(win.buffer_id, buf.rope(), rows.clone())
+        {
+            markers.entry(BufferRow(f.start_row)).or_insert(false);
         }
         // A closed fold hides the markers of the folds inside it.
         markers

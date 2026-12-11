@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use tree_sitter::{
-    Node, ParseOptions, Parser, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
+    Node, ParseOptions, Parser, Point, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
 };
 
 use super::language::LanguageConfig;
@@ -241,6 +241,13 @@ impl Syntax {
     /// folds start on one row only the largest is kept. Sorted by start row.
     #[must_use]
     pub fn fold_ranges(&self, rope: &Rope) -> Vec<FoldRange> {
+        self.fold_ranges_starting_in(rope, 0..usize::MAX)
+    }
+
+    /// The [`Syntax::fold_ranges`] that start on a row in `rows`. Only the
+    /// nodes over those rows are queried, so this stays cheap in big files.
+    #[must_use]
+    pub fn fold_ranges_starting_in(&self, rope: &Rope, rows: Range<usize>) -> Vec<FoldRange> {
         let (Some(tree), Some(query)) = (self.tree.as_ref(), self.config.folds()) else {
             return Vec::new();
         };
@@ -261,6 +268,9 @@ impl Syntax {
                 .map(str::as_bytes)
         };
         let mut cursor = QueryCursor::new();
+        if rows != (0..usize::MAX) {
+            cursor.set_point_range(Point::new(rows.start, 0)..Point::new(rows.end, 0));
+        }
         let mut matches = cursor.matches(query, tree.root_node(), text);
         let mut by_start: std::collections::BTreeMap<usize, usize> =
             std::collections::BTreeMap::new();
@@ -282,7 +292,7 @@ impl Syntax {
                         end_row -= 1;
                     }
                 }
-                if end_row > start.row {
+                if end_row > start.row && rows.contains(&start.row) {
                     let slot = by_start.entry(start.row).or_insert(end_row);
                     *slot = (*slot).max(end_row);
                 }

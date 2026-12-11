@@ -4,6 +4,7 @@
 //! visible buffers (by file path), feeds pending edits to their trees, and
 //! parses within a time budget. Large files finish over several frames.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,8 +25,10 @@ struct Entry {
     syntax: Option<Syntax>,
     /// Capture index → highlight group for this grammar's query.
     groups: Vec<Option<HighlightGroup>>,
-    /// Fold ranges of the current tree.
-    folds: Vec<FoldRange>,
+    /// Fold ranges of the current tree, computed on first use: querying
+    /// `folds.scm` over a whole big file costs milliseconds, too much to
+    /// repeat after every keystroke when nothing asks for the folds.
+    folds: OnceCell<Vec<FoldRange>>,
     /// `folds` lags behind the tree.
     folds_dirty: bool,
 }
@@ -102,9 +105,10 @@ impl SyntaxMap {
                     pending = true;
                 }
             }
-            // Fold ranges are re-read once per finished parse, not per frame.
+            // Fold ranges are dropped once per finished parse and recomputed
+            // when next asked for.
             if entry.folds_dirty && !syntax.is_paused() {
-                entry.folds = syntax.fold_ranges(buf.rope());
+                entry.folds = OnceCell::new();
                 entry.folds_dirty = false;
             }
         }
@@ -165,10 +169,44 @@ impl SyntaxMap {
         out
     }
 
-    /// Foldable row ranges of buffer `id` (empty without a grammar or `folds.scm`).
+    /// Foldable row ranges of buffer `id` (empty without a grammar or
+    /// `folds.scm`). `rope` is the buffer's text; computed once per parse.
     #[must_use]
-    pub fn fold_ranges(&self, id: BufferId) -> &[FoldRange] {
-        self.entries.get(&id).map_or(&[], |e| &e.folds)
+    pub fn fold_ranges(&self, id: BufferId, rope: &Rope) -> &[FoldRange] {
+        let Some(entry) = self.entries.get(&id) else {
+            return &[];
+        };
+        entry.folds.get_or_init(|| {
+            entry
+                .syntax
+                .as_ref()
+                .map_or_else(Vec::new, |s| s.fold_ranges(rope))
+        })
+    }
+
+    /// The [`SyntaxMap::fold_ranges`] of buffer `id` that start on a row in
+    /// `rows`, without querying the whole file when they are not cached yet.
+    #[must_use]
+    pub fn fold_ranges_starting_in(
+        &self,
+        id: BufferId,
+        rope: &Rope,
+        rows: std::ops::Range<usize>,
+    ) -> Vec<FoldRange> {
+        let Some(entry) = self.entries.get(&id) else {
+            return Vec::new();
+        };
+        if let Some(folds) = entry.folds.get() {
+            return folds
+                .iter()
+                .filter(|f| rows.contains(&f.start_row))
+                .copied()
+                .collect();
+        }
+        entry
+            .syntax
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.fold_ranges_starting_in(rope, rows))
     }
 
     /// indent-blankline's scope around `(row, byte_col)` in buffer `id`: the
@@ -251,7 +289,7 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>) -> Entry {
         path,
         syntax,
         groups,
-        folds: Vec::new(),
+        folds: OnceCell::new(),
         folds_dirty: true,
     }
 }
