@@ -15,6 +15,7 @@ pub mod grep;
 pub mod help;
 pub mod lsp_diagnostics;
 pub mod lsp_sync;
+pub mod packages;
 pub mod plugin;
 pub mod plugins;
 pub mod servers;
@@ -34,7 +35,6 @@ use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
-use ruvi_core::packages::{install_grammar, outdated_grammars};
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
     read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
@@ -106,6 +106,25 @@ fn main() {
                 let config = RuviConfig::load(&paths);
                 grammars::run(
                     command,
+                    &paths,
+                    &config,
+                    &mut std::io::stdout(),
+                    &mut std::io::stderr(),
+                )
+            }
+            Err(err) => {
+                eprintln!("ruvi: {err}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
+
+    if parsed_cli.sync_packages {
+        let code = match XdgPaths::resolve() {
+            Ok(paths) => {
+                let config = RuviConfig::load(&paths);
+                packages::run_sync(
                     &paths,
                     &config,
                     &mut std::io::stdout(),
@@ -322,7 +341,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let has_grammars = services.xdg_paths.is_some();
     if let Some(paths) = services.xdg_paths.clone() {
         editor.set_grammar_registry(grammar_registry(&paths, &config));
-        spawn_ensure_installed(paths, &config, event_tx.clone());
+        packages::spawn_sync(paths, &config, event_tx.clone(), AppEvent::GrammarsChanged);
     }
 
     if has_grammars
@@ -1466,42 +1485,6 @@ fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistr
         GrammarRegistry::new(Some(paths.grammars_dir()))
             .with_disabled(config.treesitter.disabled.iter().cloned()),
     )
-}
-
-/// Installs `[treesitter] ensure_installed` grammars that are missing, in the
-/// background, then asks the UI to re-detect languages.
-fn spawn_ensure_installed(paths: XdgPaths, config: &RuviConfig, tx: mpsc::SyncSender<AppEvent>) {
-    let ensure = config.treesitter.ensure_installed.clone();
-    let disabled = config.treesitter.disabled.clone();
-    // Everything that touches the disk runs off the main thread so startup
-    // never waits on it.
-    let _ = std::thread::Builder::new()
-        .name("ruvi-grammar-install".to_owned())
-        .spawn(move || {
-            let packages_dir = paths.grammars_dir();
-            let installed = GrammarRegistry::new(Some(packages_dir.clone())).available();
-            let missing: Vec<&String> = ensure
-                .iter()
-                .filter(|name| !installed.contains(name) && !disabled.contains(name))
-                .collect();
-            let catalog = grammars::load_catalog(&paths, &mut std::io::sink());
-            // Packages from an older Ruvi lack files that installs add now
-            // (such as fold queries): reinstall them.
-            let outdated: Vec<String> = outdated_grammars(&catalog, &packages_dir)
-                .into_iter()
-                .filter(|name| !disabled.contains(name))
-                .collect();
-            let mut changed = false;
-            for name in missing.into_iter().chain(&outdated) {
-                match install_grammar(&catalog, &packages_dir, name) {
-                    Ok(_) => changed = true,
-                    Err(err) => tracing::warn!("could not install grammar `{name}`: {err}"),
-                }
-            }
-            if changed {
-                let _ = tx.send(AppEvent::GrammarsChanged);
-            }
-        });
 }
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {

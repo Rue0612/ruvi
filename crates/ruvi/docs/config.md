@@ -4,7 +4,8 @@
 
 - Config: `~/.config/ruvi/config.toml`
 - Themes: `~/.config/ruvi/themes/<name>.toml`
-- Data (undofile, state, trusted roots): `~/.local/share/ruvi/`
+- Data (undofile, state, trusted roots, packages): `~/.local/share/ruvi/`
+- Package lockfile: `~/.config/ruvi/packages.lock` (`:help packages`)
 - State & Logs (recovery, `ruvi.log`): `~/.local/state/ruvi/`
 
 ## Layer-1 Defaults (`config.toml`)
@@ -247,10 +248,14 @@ pinned to exact versions (checksums are verified before unpacking):
 | `taplo` | `toml` | release download |
 | `lua_ls` | `lua` | release download |
 
+- `[servers] ensure_installed` (default `["rust_analyzer"]`) lists servers
+  Ruvi keeps installed; exact versions are locked in `packages.lock`
+  (`:help packages`).
 - `ruvi --install-server rust_analyzer,lua_ls` installs (or reinstalls)
   servers into `~/.local/share/ruvi/servers/<name>/`. Downloading and
   unpacking use `curl` (HTTPS only), `gzip`, `tar` and `unzip`.
-- `ruvi --remove-server <name>` uninstalls a server Ruvi installed.
+- `ruvi --remove-server <name>` uninstalls a server Ruvi installed;
+  `ruvi --rollback-server <name>` undoes that or the last update.
 - `ruvi --list-servers` shows every known server and where it was found:
   installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
   missing with the command to install it.

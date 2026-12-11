@@ -15,7 +15,10 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+pub mod lock;
+pub mod manager;
 pub mod servers;
+pub mod store;
 
 use crate::treesitter::{
     GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest,
@@ -31,8 +34,17 @@ pub enum PackageError {
     #[error("unknown package `{0}` (not in the catalog)")]
     Unknown(String),
     /// The package to update is not installed.
-    #[error("grammar `{0}` is not installed")]
+    #[error("`{0}` is not installed")]
     NotInstalled(String),
+    /// `packages.lock` cannot be read or written.
+    #[error("packages.lock: {0}")]
+    Lock(String),
+    /// No previous version is kept to roll back to.
+    #[error("`{0}` has no previous version to roll back to")]
+    NoPrevious(String),
+    /// Another Ruvi is changing packages right now.
+    #[error("another Ruvi is installing packages; try again when it finishes")]
+    Busy,
     /// Running `git` failed.
     #[error("git failed for {url}: {message}")]
     Git {
@@ -173,6 +185,9 @@ impl GrammarSpec {
             symbol: self.symbol.clone(),
             inherits: self.inherits.clone(),
             format: 0,
+            url: Some(self.git.url.clone()),
+            rev: Some(self.git.rev.clone()),
+            queries_rev: None,
         }
     }
 }
@@ -313,29 +328,72 @@ pub fn install_grammar(
     packages_dir: &Path,
     name: &str,
 ) -> Result<Vec<String>, PackageError> {
+    install_grammar_pinned(catalog, packages_dir, name, None)
+}
+
+/// [`install_grammar`], taking each grammar's commit from `lock` when it
+/// has one (so a lockfile reproduces exact versions) and from the catalog
+/// otherwise.
+///
+/// Atomic: everything is fetched, assembled and compiled in a staging
+/// directory first. Only when every grammar of the batch built does each one
+/// replace its installed version, which is kept as the previous version
+/// (see [`store`]). Any failure leaves the installed grammars untouched.
+///
+/// # Errors
+/// Fails if a grammar is unknown, cannot be fetched, or does not compile.
+pub fn install_grammar_pinned(
+    catalog: &Catalog,
+    packages_dir: &Path,
+    name: &str,
+    lock: Option<&lock::Lockfile>,
+) -> Result<Vec<String>, PackageError> {
     let order = catalog.grammar_install_order(name)?;
-    let mut extra = ExtraQueries::new(catalog.query_source(), packages_dir);
-    let mut installed = Vec::new();
+    let io_err = |e: std::io::Error| PackageError::Install {
+        name: name.to_owned(),
+        message: e.to_string(),
+    };
+    let staging = store::staging_dir(packages_dir).map_err(io_err)?;
+    let mut extra = ExtraQueries::new(catalog.query_source(), staging.path());
+    let mut built = Vec::new();
     for spec in order {
-        let dir = install_one(spec, packages_dir)?;
-        let finished = extra
-            .add_missing(&spec.name, &dir.join("queries"))
-            .and_then(|()| stamp_current_format(spec, &dir));
-        if let Err(e) = finished {
-            // A half-installed package must not look complete on the next start.
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(e);
+        let locked = lock.and_then(|l| l.grammar(&spec.name));
+        let mut spec = spec.clone();
+        if let Some(locked) = locked {
+            spec.git.url.clone_from(&locked.url);
+            spec.git.rev.clone_from(&locked.rev);
+            spec.git.tag = None;
         }
-        installed.push(spec.name.clone());
+        let dir = install_one(&spec, staging.path())?;
+        let queries_rev = extra.add_missing(
+            &spec.name,
+            &dir.join("queries"),
+            locked.and_then(|l| l.queries_rev.as_deref()),
+        )?;
+        stamp_current_format(&spec, &dir, queries_rev)?;
+        built.push(spec.name.clone());
     }
-    let registry = GrammarRegistry::new(Some(packages_dir.to_path_buf()));
-    for name in &installed {
-        registry.load(name).map_err(|e| PackageError::Install {
-            name: name.clone(),
-            message: e.to_string(),
+    // Compile in the staging directory so a grammar that does not build is
+    // never installed.
+    let registry = GrammarRegistry::new(Some(staging.path().to_path_buf()));
+    for built_name in &built {
+        registry
+            .load(built_name)
+            .map_err(|e| PackageError::Install {
+                name: built_name.clone(),
+                message: e.to_string(),
+            })?;
+    }
+    drop(extra);
+    for built_name in &built {
+        store::commit(packages_dir, built_name, &staging.path().join(built_name)).map_err(|e| {
+            PackageError::Install {
+                name: built_name.clone(),
+                message: e.to_string(),
+            }
         })?;
     }
-    Ok(installed)
+    Ok(built)
 }
 
 /// Reinstalls the installed grammars `names` (`all` = every installed
@@ -400,6 +458,7 @@ fn installed_catalog_grammars(catalog: &Catalog, packages_dir: &Path) -> Vec<(St
     };
     let mut found: Vec<(String, u32)> = entries
         .filter_map(Result::ok)
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| read_manifest(&e.path()).ok())
         .filter(|m| catalog.grammar(&m.name).is_some())
         .map(|m| (m.name, m.format))
@@ -408,10 +467,16 @@ fn installed_catalog_grammars(catalog: &Catalog, packages_dir: &Path) -> Vec<(St
     found
 }
 
-/// Marks a fully installed package with the current [`PACKAGE_FORMAT`].
-fn stamp_current_format(spec: &GrammarSpec, dir: &Path) -> Result<(), PackageError> {
+/// Marks a fully built package with the current [`PACKAGE_FORMAT`] and
+/// the exact sources it was built from.
+fn stamp_current_format(
+    spec: &GrammarSpec,
+    dir: &Path,
+    queries_rev: Option<String>,
+) -> Result<(), PackageError> {
     let manifest = GrammarManifest {
         format: PACKAGE_FORMAT,
+        queries_rev,
         ..spec.manifest()
     };
     let install_err = |message: String| PackageError::Install {
@@ -458,11 +523,12 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
         .map_err(|e| install_err(e.to_string()))
 }
 
-/// Lazily fetched [`QuerySource`] checkout, shared by one install batch.
+/// Lazily fetched [`QuerySource`] checkouts (one per commit), shared by
+/// one install batch.
 struct ExtraQueries<'a> {
     source: Option<&'a QuerySource>,
     packages_dir: &'a Path,
-    checkout: Option<tempfile::TempDir>,
+    checkouts: BTreeMap<String, tempfile::TempDir>,
 }
 
 impl<'a> ExtraQueries<'a> {
@@ -470,15 +536,23 @@ impl<'a> ExtraQueries<'a> {
         Self {
             source,
             packages_dir,
-            checkout: None,
+            checkouts: BTreeMap::new(),
         }
     }
 
     /// Copies the source's query files for `grammar` into `queries_dir`
-    /// unless the grammar repository already shipped them.
-    fn add_missing(&mut self, grammar: &str, queries_dir: &Path) -> Result<(), PackageError> {
+    /// unless the grammar repository already shipped them. `rev` overrides
+    /// the source's pinned commit (from a lockfile).
+    ///
+    /// Returns the commit the files came from, or `None` when nothing was needed.
+    fn add_missing(
+        &mut self,
+        grammar: &str,
+        queries_dir: &Path,
+        rev: Option<&str>,
+    ) -> Result<Option<String>, PackageError> {
         let Some(source) = self.source else {
-            return Ok(());
+            return Ok(None);
         };
         let missing: Vec<&String> = source
             .files
@@ -486,22 +560,26 @@ impl<'a> ExtraQueries<'a> {
             .filter(|f| is_plain_file_name(f) && !queries_dir.join(f).exists())
             .collect();
         if missing.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let install_err = |message: String| PackageError::Install {
             name: grammar.to_owned(),
             message,
         };
-        if self.checkout.is_none() {
+        let git = GitSource {
+            rev: rev.unwrap_or(&source.git.rev).to_owned(),
+            ..source.git.clone()
+        };
+        if !self.checkouts.contains_key(&git.rev) {
             let dir = tempfile::Builder::new()
                 .prefix(".fetch-queries-")
                 .tempdir_in(self.packages_dir)
                 .map_err(|e| install_err(e.to_string()))?;
-            source.git.fetch(dir.path())?;
-            self.checkout = Some(dir);
+            git.fetch(dir.path())?;
+            self.checkouts.insert(git.rev.clone(), dir);
         }
-        let Some(checkout) = self.checkout.as_ref() else {
-            return Ok(());
+        let Some(checkout) = self.checkouts.get(&git.rev) else {
+            return Ok(None);
         };
         let rel = Path::new(&source.path);
         if rel.is_absolute()
@@ -522,7 +600,7 @@ impl<'a> ExtraQueries<'a> {
                     .map_err(|e| install_err(e.to_string()))?;
             }
         }
-        Ok(())
+        Ok(Some(git.rev))
     }
 }
 

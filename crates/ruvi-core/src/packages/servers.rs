@@ -250,6 +250,13 @@ pub struct ServerManifest {
     pub version: String,
     /// Executable, relative to the package directory.
     pub bin: String,
+    /// The pinned prebuilt releases this version was installed from, per
+    /// platform (recorded in `packages.lock`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub download: BTreeMap<String, Download>,
+    /// The pinned npm package, when that is how it was installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npm: Option<NpmSource>,
 }
 
 /// Reads `<servers_dir>/<name>/server.toml`.
@@ -389,19 +396,41 @@ pub fn install_server_for(
     name: &str,
     platform: &str,
 ) -> Result<ServerManifest, PackageError> {
-    let spec = catalog
+    install_server_pinned(catalog, servers_dir, name, platform, None)
+}
+
+/// Installs server `name`, at the version pinned in `lock` when it has one
+/// (with that version's recorded downloads and checksums), else at the
+/// catalog's version.
+///
+/// Atomic: the server is downloaded, checked and unpacked in a staging
+/// directory, and replaces the installed version (kept as the previous
+/// version, see [`super::store`]) only once it is complete.
+///
+/// # Errors
+/// See [`install_server`].
+pub fn install_server_pinned(
+    catalog: &ServerCatalog,
+    servers_dir: &Path,
+    name: &str,
+    platform: &str,
+    lock: Option<&super::lock::Lockfile>,
+) -> Result<ServerManifest, PackageError> {
+    let mut spec = catalog
         .get(name)
-        .ok_or_else(|| PackageError::Unknown(name.to_owned()))?;
+        .ok_or_else(|| PackageError::Unknown(name.to_owned()))?
+        .clone();
+    if let Some(locked) = lock.and_then(|l| l.server(name)) {
+        spec.version.clone_from(&locked.version);
+        spec.download.clone_from(&locked.download);
+        spec.npm.clone_from(&locked.npm);
+    }
     let err = |message: String| PackageError::Install {
         name: name.to_owned(),
         message,
     };
-    std::fs::create_dir_all(servers_dir).map_err(|e| err(e.to_string()))?;
     // Work next to the destination so the final rename never crosses filesystems.
-    let work = tempfile::Builder::new()
-        .prefix(".install-")
-        .tempdir_in(servers_dir)
-        .map_err(|e| err(e.to_string()))?;
+    let work = super::store::staging_dir(servers_dir).map_err(|e| err(e.to_string()))?;
     let pkg = work.path().join("pkg");
     std::fs::create_dir_all(&pkg).map_err(|e| err(e.to_string()))?;
 
@@ -431,31 +460,30 @@ pub fn install_server_for(
         name: name.to_owned(),
         version: spec.version.clone(),
         bin,
+        download: spec.download.clone(),
+        npm: spec.npm.clone(),
     };
     let text = toml::to_string(&manifest).map_err(|e| err(e.to_string()))?;
     std::fs::write(pkg.join(SERVER_MANIFEST), text).map_err(|e| err(e.to_string()))?;
-
-    let dest = servers_dir.join(name);
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(|e| err(e.to_string()))?;
-    }
-    std::fs::rename(&pkg, &dest).map_err(|e| err(e.to_string()))?;
+    super::store::commit(servers_dir, name, &pkg).map_err(|e| err(e.to_string()))?;
     Ok(manifest)
 }
 
 /// Removes an installed server. Returns `false` if it was not installed.
 ///
+/// The package is kept as the previous version, so the removal can be undone
+/// (see [`super::store::restore_previous`]).
+///
 /// # Errors
-/// Fails if the directory cannot be removed.
+/// Fails if the directory cannot be moved.
 pub fn remove_server(servers_dir: &Path, name: &str) -> Result<bool, PackageError> {
     if read_server_manifest(servers_dir, name).is_none() {
         return Ok(false);
     }
-    std::fs::remove_dir_all(servers_dir.join(name)).map_err(|e| PackageError::Install {
+    super::store::remove(servers_dir, name).map_err(|e| PackageError::Install {
         name: name.to_owned(),
         message: e.to_string(),
-    })?;
-    Ok(true)
+    })
 }
 
 fn run(program: &str, args: &[&OsStr], stdout: Option<&Path>) -> Result<(), String> {

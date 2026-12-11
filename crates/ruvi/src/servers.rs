@@ -1,4 +1,5 @@
-//! `ruvi --install-server / --remove-server / --list-servers`.
+//! `ruvi --install-server / --update-server / --remove-server / --rollback-server /
+//! --list-servers`.
 //!
 //! Language servers Ruvi installs live in `$XDG_DATA_HOME/ruvi/servers/`;
 //! the catalog is Ruvi's built-in list plus `$XDG_CONFIG_HOME/ruvi/servers.toml`.
@@ -7,13 +8,14 @@
 
 use std::io::Write;
 
+use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::servers::{
-    ServerCatalog, ServerLocation, current_platform, install_server, installed_servers,
-    locate_server, remove_server,
+    ServerCatalog, ServerLocation, current_platform, installed_servers, locate_server,
 };
 
 use crate::cli::ServerCommand;
 use crate::config::XdgPaths;
+use crate::packages::{Op, run_op};
 
 /// Loads the built-in server catalog merged with the user's `servers.toml`, if any.
 ///
@@ -44,36 +46,16 @@ pub fn run(
     let mut code = 0;
     match command {
         ServerCommand::Install(names) => {
-            let catalog = load_catalog(paths, err);
-            for name in names {
-                let _ = writeln!(out, "Installing {name}...");
-                match install_server(&catalog, &servers_dir, name) {
-                    Ok(manifest) => {
-                        let _ = writeln!(out, "Installed {name} {}", manifest.version);
-                    }
-                    Err(e) => {
-                        let _ = writeln!(err, "ruvi: {e}");
-                        code = 1;
-                    }
-                }
-            }
+            code = run_op(Kind::Server, Op::Install, names, paths, out, err);
+        }
+        ServerCommand::Update(names) => {
+            code = run_op(Kind::Server, Op::Update, names, paths, out, err);
         }
         ServerCommand::Remove(names) => {
-            for name in names {
-                match remove_server(&servers_dir, name) {
-                    Ok(true) => {
-                        let _ = writeln!(out, "Removed {name}");
-                    }
-                    Ok(false) => {
-                        let _ = writeln!(err, "ruvi: server `{name}` is not installed by Ruvi");
-                        code = 1;
-                    }
-                    Err(e) => {
-                        let _ = writeln!(err, "ruvi: {e}");
-                        code = 1;
-                    }
-                }
-            }
+            code = run_op(Kind::Server, Op::Remove, names, paths, out, err);
+        }
+        ServerCommand::Rollback(names) => {
+            code = run_op(Kind::Server, Op::Rollback, names, paths, out, err);
         }
         ServerCommand::List => {
             let catalog = load_catalog(paths, err);
@@ -176,13 +158,13 @@ mod tests {
 
         let (code, out, err) = run_to_strings(&ServerCommand::Install(vec!["myls".into()]), &p);
         assert_eq!(code, 0, "{err}");
-        assert!(out.contains("Installed myls 0.1"), "{out}");
+        assert!(out.contains("Installed server myls 0.1"), "{out}");
         let (_, out, _) = run_to_strings(&ServerCommand::List, &p);
         assert!(out.contains("installed 0.1"), "{out}");
 
         let (code, out, _) = run_to_strings(&ServerCommand::Remove(vec!["myls".into()]), &p);
         assert_eq!(code, 0);
-        assert!(out.contains("Removed myls"));
+        assert!(out.contains("Removed server myls"), "{out}");
         let (code, _, err) = run_to_strings(&ServerCommand::Remove(vec!["myls".into()]), &p);
         assert_eq!(code, 1);
         assert!(err.contains("not installed"), "{err}");

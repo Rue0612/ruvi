@@ -17,6 +17,7 @@ Run `:help <topic>` (or `:h <topic>`) to open any topic below:
 - `options` (`config.toml`) — Every config option with type, default and example
 - `theme` (`colors`, `syntax-groups`) — Theme file keys, syntax groups and file icon kinds
 - `keys` (`keymap`, `mappings`) — Every default key by mode
+- `packages` (`packages.lock`, `sync`, `rollback`) — Grammars and language servers: lockfile, sync, update, rollback
 - `cli` (`flags`, `install-grammar`) — Command-line flags
 
 `:help <name>` also jumps straight to any option (`:help scrolloff`,

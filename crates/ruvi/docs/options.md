@@ -161,6 +161,10 @@ Array of strings, default `["rust"]`. Grammar packages installed when missing
 ### `treesitter.disabled`
 Array of strings, default `[]`. Installed grammars to keep turned off.
 
+### `servers.ensure_installed`
+Array of strings, default `["rust_analyzer"]`. Language servers installed when
+missing, unless the server is already in `$PATH` (`:help packages`).
+
 ### `statusline.style`
 String, default `"modern"`. `"modern"` (like mini.statusline) or `"classic"`
 (mode, file name, `row:col`).

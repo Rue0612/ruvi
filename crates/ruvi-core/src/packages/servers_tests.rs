@@ -163,13 +163,15 @@ fn installs_every_archive_kind_and_removes() {
             Some(ServerLocation::Installed(installed))
         );
 
-        // Reinstalling replaces the package; no temporary directories remain.
+        // Reinstalling replaces the package and keeps the old one as the
+        // previous version; no temporary directories remain.
         install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
-        let leftovers: Vec<_> = std::fs::read_dir(&servers)
+        let mut leftovers: Vec<_> = std::fs::read_dir(&servers)
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(leftovers, ["fake"], "{archive}");
+        leftovers.sort();
+        assert_eq!(leftovers, [".prev", "fake"], "{archive}");
 
         assert!(remove_server(&servers, "fake").unwrap());
         assert!(!remove_server(&servers, "fake").unwrap());
