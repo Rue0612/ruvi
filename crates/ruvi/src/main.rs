@@ -27,6 +27,7 @@ use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
+use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
 use ruvi_core::packages::{install_grammar, outdated_grammars};
 use ruvi_core::treesitter::GrammarRegistry;
@@ -1036,16 +1037,31 @@ fn sync_buffer_services(
                 let _ = w.watch_buffer_file(path);
             }
 
-            if !services.ec_applied.contains(&bid)
-                && let Ok(ec) = resolve_editorconfig(path)
-            {
+            if !services.ec_applied.contains(&bid) {
+                let ec = resolve_editorconfig(path).ok();
+                // Like guess-indent.nvim: `.editorconfig` indentation wins.
+                let ec_sets_indent = ec.as_ref().is_some_and(|ec| {
+                    ec.indent_style.is_some() || ec.indent_size.is_some() || ec.tab_width.is_some()
+                });
                 let mut win_opts = if bid == active_bid {
                     editor.active_window().options.clone()
                 } else {
                     config.to_window_options()
                 };
                 if let Some(buf) = editor.buffer_mut(bid) {
-                    apply_editorconfig(&ec, &mut win_opts, buf);
+                    if let Some(ec) = &ec {
+                        apply_editorconfig(ec, &mut win_opts, buf);
+                    }
+                    if config.guess_indent && !ec_sets_indent {
+                        let filetype = buf
+                            .filetype()
+                            .map(str::to_owned)
+                            .or_else(|| ruvi_core::statusline::guess_filetype(path))
+                            .unwrap_or_default();
+                        if let Some(guess) = guess_buffer_indent(buf, &filetype) {
+                            apply_guessed_indent(guess, &mut win_opts, buf);
+                        }
+                    }
                 }
                 if bid == active_bid {
                     editor.set_window_options(win_opts);

@@ -12,6 +12,7 @@ pub mod display_map;
 pub mod editor;
 pub mod extmarks;
 pub mod foldtext;
+pub mod guess_indent;
 pub mod highlight;
 pub mod io;
 pub mod layout;
