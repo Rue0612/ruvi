@@ -286,6 +286,14 @@ Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
 `lsp = false` to turn all of it off.
 
+You do not need to reopen files after installing, updating, removing or
+rolling back a server (in `:Packages`, or by the
+startup sync for `ensure_installed`). Ruvi reads the
+catalog again, stops a server whose program changed or disappeared, and
+attaches the files that are already open to the new one. Roots you have not
+trusted still get the question above. Servers that did not change keep
+running.
+
 ### Hover and go to
 
 Ask the language server about the symbol under the cursor (Normal mode, keys
