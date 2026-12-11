@@ -2600,6 +2600,14 @@ impl EditorState {
         }
     }
 
+    /// File type of the active buffer: its own, then the attached grammar,
+    /// then a guess from the file name (the same value the statusline shows).
+    #[must_use]
+    pub fn active_filetype(&self) -> Option<String> {
+        let id = self.active_buffer_id();
+        self.buffer_filetype(id, self.active_buffer())
+    }
+
     /// File type shown in the statusline: the buffer's own, then the attached
     /// grammar, then a guess from the file name.
     fn buffer_filetype(&self, id: BufferId, buf: &Buffer) -> Option<String> {

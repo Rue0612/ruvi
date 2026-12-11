@@ -278,6 +278,8 @@ pub struct RuviConfig {
     pub which_key: bool,
     /// Flash yanked text for this many milliseconds, like `vim.hl.on_yank()` (`150`; `0` off).
     pub yank_highlight: u64,
+    /// Close brackets and quotes as you type, like nvim-autopairs (`true`).
+    pub autopairs: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
@@ -345,6 +347,7 @@ impl Default for RuviConfig {
             foldcolumn: true,
             which_key: true,
             yank_highlight: 150,
+            autopairs: true,
             file_tree: true,
             showtabline: 1,
             updatetime: 250,
@@ -693,6 +696,7 @@ transparent_background = false
 file_tree = false
 showtabline = 2
 yank_highlight = 0
+autopairs = false
 
 [statusline]
 style = "classic"
@@ -713,6 +717,7 @@ enabled = false
         assert!(!cfg_override.file_tree);
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.yank_highlight, 0);
+        assert!(!cfg_override.autopairs);
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);
