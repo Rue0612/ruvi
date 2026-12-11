@@ -96,9 +96,17 @@ character in the guide color. Wrapped lines repeat the guides over their
 `breakindent`. Buffers without a filetype, `help` and `gitcommit` show none.
 Theme key: `indent_guide_fg` (Catppuccin's `IblIndent`, Surface0).
 
+Scope (`scope = true`, the default, needs the language's tree-sitter
+grammar): the guide of the scope around the cursor (the innermost block,
+function, `if`, `match` arm, object, ... from ibl's per-language node list)
+takes `indent_scope_fg` (Catppuccin's `IblScope`, Overlay2) from the line
+after its start to its end, and the scope's first line is underlined in that
+color (its last line too, when it is indented deeper than the first).
+
 ```toml
 [indent_guides]
 enabled = true
+scope = true
 ```
 
 ## Auto Pairs

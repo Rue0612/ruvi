@@ -244,11 +244,16 @@ impl Default for SurroundConfig {
 pub struct IndentGuidesConfig {
     /// Draw `▎` guides on indent levels (`true`).
     pub enabled: bool,
+    /// Highlight the tree-sitter scope around the cursor (`true`).
+    pub scope: bool,
 }
 
 impl Default for IndentGuidesConfig {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            scope: true,
+        }
     }
 }
 
@@ -456,6 +461,7 @@ impl RuviConfig {
             fold_open_markers: self.statuscolumn.folds_open,
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
+            indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
             scrolloff: self.scrolloff,
         }
     }
@@ -695,6 +701,7 @@ mod tests {
                 foldcolumn: true,
                 mark_signs: true,
                 indent_guides: true,
+                indent_scope: true,
                 ..WindowOptions::default()
             }
         );

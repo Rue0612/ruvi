@@ -138,6 +138,8 @@ pub struct WindowOptions {
     pub mark_signs: bool,
     /// Draw indent guides like indent-blankline.nvim (`false`).
     pub indent_guides: bool,
+    /// With `indent_guides`, highlight the tree-sitter scope around the cursor (`false`).
+    pub indent_scope: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
 }
@@ -158,6 +160,7 @@ impl Default for WindowOptions {
             fold_open_markers: true,
             mark_signs: false,
             indent_guides: false,
+            indent_scope: false,
             scrolloff: 10,
         }
     }
@@ -379,7 +382,7 @@ pub struct WindowRenderSnapshot {
     pub mark_signs: BTreeMap<BufferRow, char>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
-    pub indent_guides: BTreeMap<BufferRow, Vec<crate::indent_guides::GuideCell>>,
+    pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -967,8 +970,8 @@ impl EditorState {
         win: &WindowState,
         buf: &Buffer,
         height: u16,
-    ) -> BTreeMap<BufferRow, Vec<crate::indent_guides::GuideCell>> {
-        use crate::indent_guides::{GuideChars, IndentOptions, cells, compute};
+    ) -> BTreeMap<BufferRow, crate::indent_guides::GuideRow> {
+        use crate::indent_guides::{GuideChars, IndentOptions, Scope, compute};
         const MARGIN: usize = 30;
         const EXCLUDED_FILETYPES: &[&str] = &[
             "lspinfo",
@@ -998,16 +1001,7 @@ impl EditorState {
         if start >= end {
             return guides;
         }
-        let texts: Vec<String> = (start..end)
-            .map(|r| {
-                let line = rope.line(r);
-                let mut text: String = line.chars().collect();
-                while text.ends_with('\n') || text.ends_with('\r') {
-                    text.pop();
-                }
-                text
-            })
-            .collect();
+        let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let opts = IndentOptions {
             shiftwidth: usize::from(buf.options().shiftwidth),
@@ -1026,17 +1020,48 @@ impl EditorState {
                 .flatten(),
             trail: list.then_some(win.options.listchars.trail),
         };
-        for (i, line) in compute(&refs, opts).iter().enumerate() {
+        let scope = if win.options.indent_scope {
+            self.indent_scope(win, buf)
+                .map(|(start_row, end_row, end_col)| Scope {
+                    start_row,
+                    end_row,
+                    end_col,
+                    start_line: line_text(rope, start_row),
+                    end_line: line_text(rope, end_row),
+                })
+        } else {
+            None
+        };
+        for (i, drawn) in compute(&refs, start, opts, chars, scope.as_ref())
+            .into_iter()
+            .enumerate()
+        {
             let row = start + i;
             if row < rows.start || row > last_visible {
                 continue;
             }
-            let drawn = cells(line, chars);
-            if !drawn.is_empty() {
+            if !drawn.cells.is_empty() || !drawn.underlines.is_empty() {
                 guides.insert(BufferRow(row), drawn);
             }
         }
         guides
+    }
+
+    /// The tree-sitter scope around `win`'s cursor (indent-blankline).
+    #[cfg(feature = "treesitter")]
+    fn indent_scope(&self, win: &WindowState, buf: &Buffer) -> Option<(usize, usize, usize)> {
+        let (row, byte_col) = cursor_row_byte_col_for(win.cursor, buf);
+        self.syntax_map.indent_scope(win.buffer_id, row.0, byte_col)
+    }
+
+    #[cfg(not(feature = "treesitter"))]
+    #[allow(clippy::unused_self)]
+    const fn indent_scope(
+        &self,
+        _win: &WindowState,
+        _buf: &Buffer,
+    ) -> Option<(usize, usize, usize)> {
+        None
     }
 
     /// Clicking the fold marker on `row` of the active window: opens the
@@ -3118,6 +3143,15 @@ fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) 
 
 /// Buffer rows `win` shows on a screen of `height` rows (closed folds count
 /// as all their rows).
+/// Text of `row` without its line ending.
+fn line_text(rope: &ropey::Rope, row: usize) -> String {
+    let mut text: String = rope.line(row).chars().collect();
+    while text.ends_with('\n') || text.ends_with('\r') {
+        text.pop();
+    }
+    text
+}
+
 fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize> {
     let dm = &win.display_map;
     let first = dm

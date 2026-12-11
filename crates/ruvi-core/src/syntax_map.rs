@@ -171,6 +171,39 @@ impl SyntaxMap {
         self.entries.get(&id).map_or(&[], |e| &e.folds)
     }
 
+    /// indent-blankline's scope around `(row, byte_col)` in buffer `id`: the
+    /// innermost named node over `(row, 0)..(row, byte_col)` or an ancestor
+    /// whose type makes a scope in this language. Returns its start row,
+    /// end row and exclusive end byte column.
+    #[must_use]
+    pub fn indent_scope(
+        &self,
+        id: BufferId,
+        row: usize,
+        byte_col: usize,
+    ) -> Option<(usize, usize, usize)> {
+        let syntax = self.entries.get(&id)?.syntax.as_ref()?;
+        let lang = syntax.config().name();
+        let types = crate::indent_guides::scope_node_types(lang)?;
+        let tree = syntax.tree()?;
+        let mut node = tree.root_node().named_descendant_for_point_range(
+            tree_sitter::Point::new(row, 0),
+            tree_sitter::Point::new(row, byte_col),
+        );
+        while let Some(n) = node {
+            if n.end_byte() <= n.start_byte() {
+                break;
+            }
+            let kind = n.kind();
+            if types.contains(&kind) && !crate::indent_guides::excluded_scope_node(lang, kind) {
+                let end = n.end_position();
+                return Some((n.start_position().row, end.row, end.column));
+            }
+            node = n.parent();
+        }
+        None
+    }
+
     /// Grammar name attached to buffer `id`, if any.
     #[must_use]
     pub fn language(&self, id: BufferId) -> Option<&str> {

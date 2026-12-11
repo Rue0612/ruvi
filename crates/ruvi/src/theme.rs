@@ -188,6 +188,8 @@ pub struct ThemeFile {
     pub yank_bg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
+    /// Scope guide and underline color (`IblScope`).
+    pub indent_scope_fg: Option<String>,
     /// Syntax colors by highlight group (`[syntax]` table, e.g. `keyword = "#CBA6F7"`;
     /// `"none"` keeps the normal text color).
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
@@ -557,6 +559,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.indent_guide_fg,
         file.indent_guide_fg.as_deref(),
         "indent_guide_fg",
+    )?;
+    apply_color(
+        &mut theme.indent_scope_fg,
+        file.indent_scope_fg.as_deref(),
+        "indent_scope_fg",
     )?;
     for (name, value) in file.syntax.iter().flatten() {
         let group = HighlightGroup::from_name(name)
