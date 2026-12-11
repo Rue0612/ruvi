@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod file_index;
 pub mod grammars;
+pub mod grep;
 pub mod help;
 pub mod lsp_diagnostics;
 pub mod lsp_sync;
@@ -982,6 +983,19 @@ fn apply_host_requests(
         match request {
             HostRequest::OpenFile(path) => match editor.open_file(&path) {
                 Ok(_) => {
+                    sync_buffer_services(editor, modal, services, config, false);
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
+                    }
+                }
+                Err(err) => modal.set_status_message(Some(err.to_string())),
+            },
+            HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
+                Ok(_) => {
+                    let pos = editor
+                        .active_buffer()
+                        .point_to_char(ruvi_core::coords::BufferPoint::new(BufferRow(row), col));
+                    editor.set_cursor(pos);
                     sync_buffer_services(editor, modal, services, config, false);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());

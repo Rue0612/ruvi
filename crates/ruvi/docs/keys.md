@@ -10,6 +10,7 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all folds / open all folds (`:help folds`)
 - `<leader>tt` — Open external terminal in current file directory (`:help external_terminal`)
 - `<leader>sf` — Search files with the fuzzy picker (`:help picker`)
+- `<leader>sg` — Search the project's text live (`:help picker`)
 - `\` — Toggle the file tree (`:help file_tree`)
 - `<Esc>` — Clear search highlight
 - `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
