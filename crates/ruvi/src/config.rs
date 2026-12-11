@@ -180,6 +180,25 @@ pub struct StatuslineConfig {
     pub style: StatuslineStyleName,
 }
 
+/// Gutter settings (`[statuscolumn]` in `config.toml`), like snacks.nvim's statuscolumn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatuscolumnConfig {
+    /// Show marks (`a`-`z`, `A`-`Z`) in the sign column on their lines (`true`).
+    pub marks: bool,
+    /// Mark open folds too (`▾`), not only closed ones (`▸`) (`true`).
+    pub folds_open: bool,
+}
+
+impl Default for StatuscolumnConfig {
+    fn default() -> Self {
+        Self {
+            marks: true,
+            folds_open: true,
+        }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -256,6 +275,8 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
+    /// Gutter marks and fold markers (`[statuscolumn]`).
+    pub statuscolumn: StatuscolumnConfig,
 }
 
 impl Default for RuviConfig {
@@ -297,6 +318,7 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             statusline: StatuslineConfig::default(),
+            statuscolumn: StatuscolumnConfig::default(),
         }
     }
 }
@@ -360,6 +382,8 @@ impl RuviConfig {
             cursorline: self.cursorline,
             signcolumn: !self.signcolumn.eq_ignore_ascii_case("no"),
             foldcolumn: self.foldcolumn,
+            fold_open_markers: self.statuscolumn.folds_open,
+            mark_signs: self.statuscolumn.marks,
             scrolloff: self.scrolloff,
         }
     }
@@ -597,6 +621,7 @@ mod tests {
             wopts,
             WindowOptions {
                 foldcolumn: true,
+                mark_signs: true,
                 ..WindowOptions::default()
             }
         );

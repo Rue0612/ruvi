@@ -316,6 +316,8 @@ pub struct UiTheme {
     pub gutter_active_fg: Color,
     /// Foreground color for signcolumn glyphs.
     pub sign_fg: Color,
+    /// Mark letters (`a`, `B`, ...) in the sign column.
+    pub mark_sign_fg: Color,
     /// Statusline text foreground color.
     pub statusline_fg: Color,
     /// Statusline bar background color.
@@ -427,6 +429,7 @@ impl UiTheme {
             gutter_fg: Color::Rgb(108, 112, 134),          // Overlay0 #6C7086
             gutter_active_fg: Color::Rgb(180, 190, 254),   // Lavender #B4BEFE
             sign_fg: Color::Rgb(127, 132, 156),            // Overlay1 #7F849C
+            mark_sign_fg: Color::Rgb(148, 226, 213),       // Teal #94E2D5 (DiagnosticHint)
             statusline_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
             statusline_mode_fg: Color::Rgb(24, 24, 37),    // Mantle #181825
@@ -533,18 +536,35 @@ fn render_fold_row(
     }
 }
 
-/// Computes the gutter column width (`signcolumn` + line numbers) for `line_count` and `options`.
+/// Computes the gutter column width (`signcolumn` + line numbers + fold markers)
+/// for `line_count` and `options`.
 #[must_use]
 pub fn gutter_width(line_count: usize, options: &WindowOptions) -> u16 {
+    let (sign_cols, num_cols, fold_cols) = gutter_parts(line_count, options);
+    sign_cols.saturating_add(num_cols).saturating_add(fold_cols)
+}
+
+/// Widths of the gutter parts, left to right, like snacks.nvim's statuscolumn:
+/// sign column (marks and signs, 2), line number (with a trailing space), and
+/// fold markers (marker + space, 2).
+#[must_use]
+pub fn gutter_parts(line_count: usize, options: &WindowOptions) -> (u16, u16, u16) {
     let sign_cols: u16 = if options.signcolumn { 2 } else { 0 };
-    let fold_cols = u16::from(options.foldcolumn);
+    let fold_cols: u16 = if options.foldcolumn { 2 } else { 0 };
     let num_cols: u16 = if options.number || options.relativenumber {
         let digits = u16::try_from(line_count.max(1).ilog10() + 1).unwrap_or(6);
         digits.max(3) + 1
     } else {
         0
     };
-    fold_cols.saturating_add(sign_cols).saturating_add(num_cols)
+    (sign_cols, num_cols, fold_cols)
+}
+
+/// Screen column offset of the fold marker inside the gutter, if any.
+#[must_use]
+pub fn fold_marker_offset(line_count: usize, options: &WindowOptions) -> Option<u16> {
+    let (sign_cols, num_cols, fold_cols) = gutter_parts(line_count, options);
+    (fold_cols > 0).then_some(sign_cols + num_cols)
 }
 
 /// Computes the editable text viewport `(cols, rows)` inside a terminal of `(term_cols, term_rows)`.
@@ -760,6 +780,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
+            mark_signs: win0.map(|w| &w.mark_signs),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -798,6 +819,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 current_search_match: None,
                 syntax_highlights: None,
                 fold_markers: None,
+                mark_signs: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -824,6 +846,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
+                    mark_signs: Some(&win.mark_signs),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -963,6 +986,7 @@ struct PaneView<'a> {
     current_search_match: Option<(BufferRow, usize, usize)>,
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
+    mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -1174,12 +1198,9 @@ fn render_pane(
     let text_cols = pane_width.saturating_sub(gutter).max(1);
     let text_start_col = col_start + gutter;
 
-    let fold_cols = u16::from(pane.options.foldcolumn).min(gutter);
-    let sign_cols: u16 = if pane.options.signcolumn {
-        2.min(gutter - fold_cols)
-    } else {
-        0
-    };
+    let (want_sign, _, want_fold) = gutter_parts(line_count, pane.options);
+    let sign_cols = want_sign.min(gutter);
+    let fold_cols = want_fold.min(gutter - sign_cols);
     let num_cols: u16 = gutter.saturating_sub(fold_cols + sign_cols);
 
     let tab_chars = TabListGlyphs::from_options(pane.options);
@@ -1315,30 +1336,35 @@ fn render_pane(
             }
         }
 
-        // Render gutter (foldcolumn + signcolumn + line number)
+        // Render gutter like snacks.nvim's statuscolumn: signs/marks, line number, fold marker
+        if sign_cols > 0 {
+            let mark = pane
+                .mark_signs
+                .and_then(|m| m.get(&entry.buffer_row))
+                .filter(|_| !entry.is_continuation)
+                .copied();
+            for c in col_start..(col_start + sign_cols) {
+                let (ch, fg) = match mark {
+                    Some(name) if c == col_start => (name, theme.mark_sign_fg),
+                    _ => (' ', theme.sign_fg),
+                };
+                grid.set_cell_with_char(abs_row, c, ch, fg, row_bg, None, CellModifiers::NONE);
+            }
+        }
         if fold_cols > 0 {
+            let fold_col = col_start + sign_cols + num_cols;
             let marker = pane
                 .fold_markers
                 .and_then(|m| m.get(&entry.buffer_row))
                 .filter(|_| !entry.is_continuation)
                 .map_or(' ', |&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
-            grid.set_cell_with_char(
-                abs_row,
-                col_start,
-                marker,
-                theme.foldcolumn_fg,
-                row_bg,
-                None,
-                CellModifiers::NONE,
-            );
-        }
-        if sign_cols > 0 {
-            for c in (col_start + fold_cols)..(col_start + fold_cols + sign_cols) {
+            for c in fold_col..(fold_col + fold_cols) {
+                let ch = if c == fold_col { marker } else { ' ' };
                 grid.set_cell_with_char(
                     abs_row,
                     c,
-                    ' ',
-                    theme.sign_fg,
+                    ch,
+                    theme.foldcolumn_fg,
                     row_bg,
                     None,
                     CellModifiers::NONE,
@@ -1357,7 +1383,7 @@ fn render_pane(
             write_gutter_number(
                 grid,
                 abs_row,
-                col_start + fold_cols + sign_cols,
+                col_start + sign_cols,
                 num_cols,
                 line_num,
                 num_fg,

@@ -128,9 +128,14 @@ pub struct WindowOptions {
     pub cursorline: bool,
     /// Always reserve the sign column (`true`, matching `signcolumn = "yes"`).
     pub signcolumn: bool,
-    /// Show a one-column fold marker gutter (`▾` open / `▸` closed on lines
-    /// where a fold starts), clickable to toggle the fold.
+    /// Show fold markers in the gutter after the line numbers (`▾` open /
+    /// `▸` closed on lines where a fold starts, like snacks.nvim's
+    /// statuscolumn), clickable to toggle the fold.
     pub foldcolumn: bool,
+    /// With `foldcolumn`, also mark open folds (`▾`), not only closed ones (`true`).
+    pub fold_open_markers: bool,
+    /// Show marks (`a`-`z`, `A`-`Z`) in the sign column on their lines (`false`).
+    pub mark_signs: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
 }
@@ -148,6 +153,8 @@ impl Default for WindowOptions {
             cursorline: true,
             signcolumn: true,
             foldcolumn: false,
+            fold_open_markers: true,
+            mark_signs: false,
             scrolloff: 10,
         }
     }
@@ -355,6 +362,8 @@ pub struct WindowRenderSnapshot {
     pub syntax_highlights: BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     /// Visible rows where a fold starts: `true` when that fold is closed.
     pub fold_markers: BTreeMap<BufferRow, bool>,
+    /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
+    pub mark_signs: BTreeMap<BufferRow, char>,
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -895,7 +904,40 @@ impl EditorState {
         // A closed fold hides the markers of the folds inside it.
         markers
             .retain(|row, _| outermost_closed_fold(closed, row.0).is_none_or(|(s, _)| s == row.0));
+        if !win.options.fold_open_markers {
+            markers.retain(|_, closed| *closed);
+        }
         markers
+    }
+
+    /// Visible rows of `win` that hold a mark, for the sign column. Local marks
+    /// (`a`-`z`) come first, then global marks (`A`-`Z`) of this buffer; the
+    /// first name in that order wins a row.
+    fn window_mark_signs(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, char> {
+        let mut signs = BTreeMap::new();
+        if !win.options.mark_signs || !win.options.signcolumn {
+            return signs;
+        }
+        let rows = visible_buffer_rows(win, height);
+        for (name, point) in buf.local_mark_points() {
+            if rows.contains(&point.row.0) {
+                signs.entry(point.row).or_insert(name);
+            }
+        }
+        for (&name, mark) in &self.global_marks {
+            if name.is_ascii_uppercase()
+                && mark.buffer_id == Some(win.buffer_id)
+                && rows.contains(&mark.row.0)
+            {
+                signs.entry(mark.row).or_insert(name);
+            }
+        }
+        signs
     }
 
     /// Clicking the fold marker on `row` of the active window: opens the
@@ -2416,6 +2458,7 @@ impl EditorState {
 
                 let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
+                let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2440,6 +2483,7 @@ impl EditorState {
                     current_search_match,
                     syntax_highlights,
                     fold_markers,
+                    mark_signs,
                     filetype: self.buffer_filetype(w.buffer_id, b),
                     line_ending: b.line_ending(),
                 })
