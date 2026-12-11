@@ -488,6 +488,8 @@ pub struct EditorState {
     splitbelow: bool,
     clipboard: Box<dyn Clipboard>,
     registers: RegisterStore,
+    /// Last yank or delete into a register, until [`EditorState::take_yank_event`].
+    last_yank: Option<YankEvent>,
     global_marks: BTreeMap<char, GlobalMark>,
     quickfix: QuickfixList,
     floats: Vec<FloatSnapshot>,
@@ -556,6 +558,7 @@ impl EditorState {
             splitbelow: true,
             clipboard,
             registers: RegisterStore::new(),
+            last_yank: None,
             global_marks: BTreeMap::new(),
             quickfix: QuickfixList::new(),
             floats: Vec::new(),
@@ -992,8 +995,19 @@ impl EditorState {
 
     /// Writes a yank entry to [`RegisterStore`], syncing clipboard if configured.
     pub fn yank_to_register(&mut self, explicit: Option<RegisterName>, entry: RegisterEntry) {
+        self.last_yank = Some(YankEvent {
+            operator: YankOperator::Yank,
+            register: explicit,
+            entry: entry.clone(),
+        });
         self.registers
             .write_yank(explicit, entry, &mut *self.clipboard);
+    }
+
+    /// Takes the last yank or delete written to a register since the previous
+    /// call (for `TextYankPost`).
+    pub fn take_yank_event(&mut self) -> Option<YankEvent> {
+        self.last_yank.take()
     }
 
     /// Writes a delete/change entry to [`RegisterStore`], syncing clipboard if configured.
@@ -1003,6 +1017,11 @@ impl EditorState {
         entry: RegisterEntry,
         is_linewise_or_multiline: bool,
     ) {
+        self.last_yank = Some(YankEvent {
+            operator: YankOperator::Delete,
+            register: explicit,
+            entry: entry.clone(),
+        });
         self.registers.write_delete(
             explicit,
             entry,
@@ -2788,6 +2807,26 @@ fn live_closed_folds<'a>(win: &'a WindowState, buf: &Buffer) -> &'a [(usize, usi
     } else {
         &[]
     }
+}
+
+/// The operator behind a [`YankEvent`] (Vim's `v:event.operator`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum YankOperator {
+    /// `y` and other yanks.
+    Yank,
+    /// `d`, `c`, `x` and other deletes that fill a register.
+    Delete,
+}
+
+/// Text written to a register by a yank or delete (Vim's `TextYankPost`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct YankEvent {
+    /// Yank or delete.
+    pub operator: YankOperator,
+    /// Register named by the user (`"a`), or `None` for the default.
+    pub register: Option<RegisterName>,
+    /// The text and its kind.
+    pub entry: RegisterEntry,
 }
 
 /// The outermost fold in `closed` containing `row`.

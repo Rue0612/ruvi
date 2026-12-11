@@ -147,6 +147,23 @@ pub struct GrammarManifest {
     /// (C++ reuses C, TypeScript reuses JavaScript).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inherits: Vec<String>,
+    /// Package layout version the package was installed with. Packages from
+    /// before stamping read as `0`; anything below [`PACKAGE_FORMAT`] is
+    /// outdated and gets reinstalled.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub format: u32,
+}
+
+/// Current grammar package layout version.
+///
+/// Bump it whenever installs start producing something old packages lack,
+/// so those packages are reinstalled: `2` added the catalog's extra queries
+/// (`folds.scm`, `indents.scm`).
+pub const PACKAGE_FORMAT: u32 = 2;
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug)]

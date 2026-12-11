@@ -9,8 +9,8 @@ mod language;
 mod syntax;
 
 pub use language::{
-    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, install_package, read_manifest,
-    remove_package,
+    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, PACKAGE_FORMAT, install_package,
+    read_manifest, remove_package,
 };
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 

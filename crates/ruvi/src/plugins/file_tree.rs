@@ -19,6 +19,7 @@ use ruvi_core::editor::{FloatId, FloatSnapshot};
 use ruvi_modal::{
     Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry, Mode,
 };
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, CursorShape, FileIconKind, MouseButton, MouseEvent, MouseKind,
     UiTheme, draw_rounded_box, sanitize_text,
@@ -1665,6 +1666,87 @@ fn is_grapheme_extend(ch: char) -> bool {
                 | '\u{1F3FB}'..='\u{1F3FF}'
                 | '\u{20E3}'
         )
+}
+
+/// Lifecycle spec for the file tree: loaded on its first `file_tree.*` command.
+pub fn plugin_spec(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> PluginSpec {
+    PluginSpec {
+        name: PLUGIN_NAME,
+        load_on: LoadOn::Lazy,
+        events: &[],
+        command_prefix: Some("file_tree"),
+        factory: Box::new(move || Box::new(FileTree::new(root, float_id, have_nerd_font))),
+    }
+}
+
+/// Name of the file tree plugin.
+pub const PLUGIN_NAME: &str = "file_tree";
+
+impl FileTree {
+    /// Turns an action outcome into requests for the host.
+    fn request_outcome(&mut self, outcome: FileTreeOutcome, cx: &mut PluginContext<'_>) {
+        match outcome {
+            FileTreeOutcome::None | FileTreeOutcome::Close => {}
+            FileTreeOutcome::OpenFile(path) => {
+                self.close();
+                cx.request(HostRequest::OpenFile(path));
+            }
+            FileTreeOutcome::YankPath(path) => {
+                cx.request(HostRequest::Message(format!("Yanked {path}")));
+                cx.request(HostRequest::Yank(path));
+            }
+            FileTreeOutcome::Renamed { old_path, new_path } => {
+                cx.request(HostRequest::PathRenamed { old_path, new_path });
+            }
+            FileTreeOutcome::Deleted(path) => {
+                cx.request(HostRequest::Message(format!("Trashed {}", path.display())));
+                cx.request(HostRequest::PathRemoved(path));
+            }
+            FileTreeOutcome::Message(msg) => cx.request(HostRequest::Message(msg)),
+        }
+    }
+}
+
+impl Plugin for FileTree {
+    fn name(&self) -> &'static str {
+        PLUGIN_NAME
+    }
+
+    fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
+        let outcome = Self::handle_command(self, cmd);
+        self.request_outcome(outcome, cx);
+        true
+    }
+
+    fn has_focus(&self) -> bool {
+        self.is_open()
+    }
+
+    fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        let outcome = if self.is_prompt_active() {
+            self.handle_prompt_key(key)
+        } else {
+            self.handle_popup_key(key, cx.registry)
+        };
+        self.request_outcome(outcome, cx);
+    }
+
+    fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        let (cols, rows) = cx.term_size;
+        match Self::handle_mouse(self, mouse, cols, rows) {
+            Some(outcome) => {
+                self.request_outcome(outcome, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
+        if self.is_open() {
+            self.render_into_grid(grid, theme);
+        }
+    }
 }
 
 /// Nerd Font glyph and color kind for a file named `name` (special names first, then extension).

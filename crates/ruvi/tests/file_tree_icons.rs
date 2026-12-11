@@ -3,6 +3,10 @@
 
 use std::fs;
 
+#[allow(dead_code)]
+#[path = "../src/plugin.rs"]
+mod plugin;
+#[allow(dead_code)]
 #[path = "../src/plugins/file_tree.rs"]
 mod file_tree;
 
