@@ -3,6 +3,8 @@
 
 #[path = "oracle/editing_and_ex.rs"]
 mod editing_and_ex;
+#[path = "oracle/folds.rs"]
+mod folds;
 #[path = "oracle/grammar_and_visual.rs"]
 mod grammar_and_visual;
 #[path = "oracle/harness.rs"]

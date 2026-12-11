@@ -107,6 +107,10 @@ pub struct ThemeFile {
     pub whitespace_fg: Option<String>,
     /// Post-EOF `~` filler glyph color.
     pub tilde_fg: Option<String>,
+    /// Closed fold line foreground color.
+    pub folded_fg: Option<String>,
+    /// Closed fold line background color.
+    pub folded_bg: Option<String>,
     /// Warning undercurl color.
     pub undercurl_warn: Option<String>,
     /// Error undercurl color.
@@ -348,6 +352,8 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "whitespace_fg",
     )?;
     apply_color(&mut theme.tilde_fg, file.tilde_fg.as_deref(), "tilde_fg")?;
+    apply_color(&mut theme.folded_fg, file.folded_fg.as_deref(), "folded_fg")?;
+    apply_color(&mut theme.folded_bg, file.folded_bg.as_deref(), "folded_bg")?;
     apply_color(
         &mut theme.undercurl_warn,
         file.undercurl_warn.as_deref(),

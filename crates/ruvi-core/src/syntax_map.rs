@@ -31,6 +31,8 @@ struct Entry {
 pub struct SyntaxMap {
     registry: Option<Arc<GrammarRegistry>>,
     entries: BTreeMap<BufferId, Entry>,
+    /// Edits drained from buffers by the last [`SyntaxMap::sync`] calls.
+    drained: Vec<(BufferId, SyntaxEdits)>,
 }
 
 impl std::fmt::Debug for SyntaxMap {
@@ -72,20 +74,22 @@ impl SyntaxMap {
             let stale = self.entries.get(&id).is_none_or(|e| e.path != path);
             if stale {
                 // A fresh tree parses the whole text; earlier edits are irrelevant.
-                let _ = buf.take_syntax_edits();
+                record(&mut self.drained, id, buf.take_syntax_edits());
                 self.entries.insert(id, new_entry(&registry, path));
             }
             let Some(entry) = self.entries.get_mut(&id) else {
                 continue;
             };
+            let edits = buf.take_syntax_edits();
             let Some(syntax) = entry.syntax.as_mut() else {
-                let _ = buf.take_syntax_edits();
+                record(&mut self.drained, id, edits);
                 continue;
             };
-            match buf.take_syntax_edits() {
-                SyntaxEdits::Incremental(edits) => syntax.edit(&edits),
+            match &edits {
+                SyntaxEdits::Incremental(edits) => syntax.edit(edits),
                 SyntaxEdits::Reset => syntax.invalidate(),
             }
+            record(&mut self.drained, id, edits);
             let needs_parse = syntax.tree().is_none() || syntax.is_paused() || stale_tree(syntax);
             if needs_parse {
                 let left = budget.saturating_sub(start.elapsed());
@@ -95,6 +99,12 @@ impl SyntaxMap {
             }
         }
         pending
+    }
+
+    /// Takes the buffer edits that [`SyntaxMap::sync`] consumed since the last
+    /// call, in order, so other row-based state (closed folds) can follow them.
+    pub fn take_drained_edits(&mut self) -> Vec<(BufferId, SyntaxEdits)> {
+        std::mem::take(&mut self.drained)
     }
 
     /// Highlight spans for `rows` of buffer `id`, keyed by row.
@@ -169,6 +179,12 @@ impl SyntaxMap {
 /// edits were applied and the incremental parse must run.
 fn stale_tree(syntax: &Syntax) -> bool {
     syntax.has_pending_edits()
+}
+
+fn record(drained: &mut Vec<(BufferId, SyntaxEdits)>, id: BufferId, edits: SyntaxEdits) {
+    if !matches!(&edits, SyntaxEdits::Incremental(e) if e.is_empty()) {
+        drained.push((id, edits));
+    }
 }
 
 fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>) -> Entry {
@@ -304,6 +320,100 @@ mod tests {
             .map(|f| (f.start_row, f.end_row))
             .collect();
         assert_eq!(rows, [(0, 4), (1, 3)]);
+    }
+
+    fn edit_bytes(editor: &mut EditorState, id: BufferId, start: usize, end: usize, text: &str) {
+        let rope = editor.buffer(id).unwrap().rope().clone();
+        let tx = Transaction::new(
+            ChangeSet::single(Edit::new(ByteIdx(start), ByteIdx(end), text), &rope).unwrap(),
+            None,
+            None,
+            None,
+            TxOrigin::User,
+        );
+        editor.commit_active(tx).unwrap();
+    }
+
+    #[test]
+    fn zc_zo_za_zm_zr_follow_fold_ranges() {
+        let (_tmp, registry) = registry();
+        let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+        let (mut editor, _id) = editor_with(text, "/x/a.json");
+        editor.set_grammar_registry(registry);
+        editor.sync_syntax(BUDGET);
+        let row5 = editor.active_buffer().rope().line_to_char(5);
+        editor.set_cursor(crate::coords::CharIdx(row5));
+
+        assert!(editor.fold_close(1));
+        assert_eq!(editor.closed_folds(), [(4, 6)]);
+        assert_eq!(editor.closed_fold_at(5), Some((4, 6)));
+        let dm = editor.active_window().display_map().clone();
+        assert_eq!(
+            dm.closed_fold_at(BufferRow(6)),
+            Some((BufferRow(4), BufferRow(6)))
+        );
+        assert_eq!(dm.folds()[0].summary.as_str(), "+--  3 lines: \"a\": [");
+
+        // A second `zc` closes the enclosing fold; `zo` opens one level.
+        assert!(editor.fold_close(1));
+        assert_eq!(editor.closed_fold_at(5), Some((3, 7)));
+        assert!(editor.fold_open(1));
+        assert_eq!(editor.closed_folds(), [(4, 6)]);
+        assert!(editor.fold_toggle(1));
+        assert!(editor.closed_folds().is_empty());
+        assert!(editor.fold_toggle(1));
+        assert_eq!(editor.closed_folds(), [(4, 6)]);
+
+        editor.fold_close_all();
+        assert_eq!(editor.closed_folds(), [(0, 2), (3, 7), (4, 6)]);
+        editor.fold_open_all();
+        assert!(editor.closed_folds().is_empty());
+
+        // No fold on the last line.
+        let last = editor.active_buffer().rope().line_to_char(8);
+        editor.set_cursor(crate::coords::CharIdx(last));
+        assert!(!editor.fold_close(1));
+        assert!(!editor.fold_toggle(1));
+    }
+
+    #[test]
+    fn closed_folds_follow_edits() {
+        let (_tmp, registry) = registry();
+        let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+        let (mut editor, id) = editor_with(text, "/x/a.json");
+        editor.set_grammar_registry(registry);
+        editor.sync_syntax(BUDGET);
+        editor.fold_close_all();
+
+        // A line inserted above every fold moves them all down.
+        edit_bytes(&mut editor, id, 0, 0, "0\n");
+        editor.sync_syntax(BUDGET);
+        assert_eq!(editor.closed_folds(), [(1, 3), (4, 8), (5, 7)]);
+
+        // Deleting the first fold's lines drops it and moves the rest up.
+        let rope = editor.buffer(id).unwrap().rope().clone();
+        edit_bytes(
+            &mut editor,
+            id,
+            rope.line_to_byte(1),
+            rope.line_to_byte(4),
+            "",
+        );
+        editor.sync_syntax(BUDGET);
+        assert_eq!(editor.closed_folds(), [(1, 5), (2, 4)]);
+        let dm = editor.active_window().display_map().clone();
+        assert_eq!(
+            dm.closed_fold_at(BufferRow(3)),
+            Some((BufferRow(1), BufferRow(5)))
+        );
+
+        // Reloading the text from disk forgets closed folds.
+        editor
+            .buffer_mut(id)
+            .unwrap()
+            .replace_from_disk(Buffer::from_text("{\n}\n"));
+        editor.sync_syntax(BUDGET);
+        assert!(editor.closed_folds().is_empty());
     }
 
     #[test]

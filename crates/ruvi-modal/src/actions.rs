@@ -63,6 +63,9 @@ pub enum ModalError {
     /// Forward search hit the bottom of the buffer with `nowrapscan` (`E385`).
     #[error("E385: search hit BOTTOM without match")]
     HitBottom,
+    /// No fold under the cursor (`E490`).
+    #[error("E490: No fold found")]
+    NoFoldFound,
 }
 
 /// Visual selection sub-mode.
@@ -619,6 +622,16 @@ pub enum Action {
     ScrollCursorTop,
     /// Move cursor line to bottom of viewport (`zb`).
     ScrollCursorBottom,
+    /// Close `count` levels of folds around the cursor (`zc`).
+    FoldClose(usize),
+    /// Open `count` levels of closed folds around the cursor (`zo`).
+    FoldOpen(usize),
+    /// Toggle the fold under the cursor (`za`).
+    FoldToggle(usize),
+    /// Open all folds (`zR`).
+    FoldOpenAll,
+    /// Close all folds (`zM`).
+    FoldCloseAll,
 
     // --- Mode & Editing ---
     /// Transition from Normal mode to Insert mode at the given [`InsertPos`].
