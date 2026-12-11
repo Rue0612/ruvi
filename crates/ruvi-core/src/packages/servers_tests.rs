@@ -1,0 +1,237 @@
+use super::*;
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+const PLATFORM: &str = "x86_64-testos";
+
+/// A catalog with one server `fake` whose download for [`PLATFORM`] is `file`.
+fn catalog_for(file: &Path, archive: &str, bin: &str) -> ServerCatalog {
+    let sha = sha256_hex(&std::fs::read(file).unwrap());
+    ServerCatalog::from_toml(&format!(
+        r#"
+[[server]]
+name = "fake"
+languages = ["rust"]
+command = ["fake-ls", "--stdio"]
+version = "1.2.3"
+[server.download.{PLATFORM}]
+url = "file://{}"
+sha256 = "{sha}"
+archive = "{archive}"
+bin = "{bin}"
+"#,
+        file.display()
+    ))
+    .unwrap()
+}
+
+fn has(tool: &str) -> bool {
+    Command::new(tool)
+        .arg("--help")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok()
+}
+
+#[test]
+fn builtin_catalog_has_rues_servers_with_valid_downloads() {
+    let catalog = ServerCatalog::builtin();
+    let names: Vec<&str> = catalog.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["clangd", "jsonls", "lua_ls", "rust_analyzer", "taplo"]
+    );
+    assert_eq!(catalog.for_language("cpp")[0].name, "clangd");
+    assert_eq!(catalog.for_language("rust")[0].program(), "rust-analyzer");
+    assert_eq!(catalog.get("jsonls").unwrap().args(), ["--stdio"]);
+    for spec in catalog.iter() {
+        assert!(spec.installable_on("x86_64-linux"), "{}", spec.name);
+        for download in spec.download.values() {
+            assert!(download.url.starts_with("https://"), "{}", download.url);
+        }
+    }
+}
+
+#[test]
+fn rejects_unsafe_catalog_entries() {
+    let entry = |extra: &str| {
+        format!("[[server]]\nname = \"x\"\ncommand = [\"x\"]\nversion = \"1\"\n{extra}")
+    };
+    let download = |url: &str, sha: &str, bin: &str| {
+        entry(&format!(
+            "[server.download.x86_64-linux]\nurl = \"{url}\"\nsha256 = \"{sha}\"\nbin = \"{bin}\"\n"
+        ))
+    };
+    let good_sha = "a".repeat(64);
+    assert!(ServerCatalog::from_toml(&download("https://e.invalid/x", &good_sha, "bin/x")).is_ok());
+    for bad in [
+        download("http://e.invalid/x", &good_sha, "x"),
+        download("https://e.invalid/x", "abc", "x"),
+        download("https://e.invalid/x", &good_sha, "../x"),
+        download("https://e.invalid/x", &good_sha, "/usr/bin/x"),
+        entry("[server.npm]\npackage = \"--evil\"\nversion = \"1\"\n"),
+        "[[server]]\nname = \"a b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
+        "[[server]]\nname = \"x\"\ncommand = []\nversion = \"1\"\n".into(),
+        entry("unknown = 1\n"),
+    ] {
+        assert!(
+            matches!(
+                ServerCatalog::from_toml(&bad),
+                Err(PackageError::Catalog(_))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn user_entries_override_builtin_ones() {
+    let mut catalog = ServerCatalog::builtin();
+    catalog.merge(
+        ServerCatalog::from_toml(
+            "[[server]]\nname = \"taplo\"\ncommand = [\"my-taplo\"]\nversion = \"9\"\n",
+        )
+        .unwrap(),
+    );
+    assert_eq!(catalog.get("taplo").unwrap().program(), "my-taplo");
+    assert!(catalog.get("clangd").is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn installs_every_archive_kind_and_removes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir_all(src.join("pkg/bin")).unwrap();
+    let script = b"#!/bin/sh\necho fake\n";
+    std::fs::write(src.join("fake-ls"), script).unwrap();
+    std::fs::write(src.join("pkg/bin/fake-ls"), script).unwrap();
+    let sh = |program: &str, args: &[&str]| {
+        assert!(
+            Command::new(program)
+                .args(args)
+                .current_dir(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    let mut cases = vec![(src.join("fake-ls"), "binary", "fake-ls")];
+    if has("gzip") {
+        sh("gzip", &["-k", "fake-ls"]);
+        cases.push((src.join("fake-ls.gz"), "gz", "fake-ls"));
+    }
+    if has("tar") {
+        sh("tar", &["-czf", "pkg.tar.gz", "-C", "pkg", "bin"]);
+        cases.push((src.join("pkg.tar.gz"), "tar.gz", "bin/fake-ls"));
+    }
+    if has("zip") && has("unzip") {
+        sh("zip", &["-qr", "pkg.zip", "pkg"]);
+        cases.push((src.join("pkg.zip"), "zip", "pkg/bin/fake-ls"));
+    }
+
+    for (file, archive, bin) in cases {
+        let servers = tmp.path().join(format!("servers-{archive}"));
+        let catalog = catalog_for(&file, archive, bin);
+        let manifest = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+        assert_eq!(manifest.version, "1.2.3");
+        assert_eq!(manifest.bin, bin);
+
+        let installed = installed_server_bin(&servers, "fake").unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), script, "{archive}");
+        assert!(is_executable(&installed), "{archive}");
+        assert_eq!(installed_servers(&servers), vec![manifest.clone()]);
+        let spec = catalog.get("fake").unwrap();
+        assert_eq!(
+            locate_server(spec, &servers, &[]),
+            Some(ServerLocation::Installed(installed))
+        );
+
+        // Reinstalling replaces the package; no temporary directories remain.
+        install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+        let leftovers: Vec<_> = std::fs::read_dir(&servers)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, ["fake"], "{archive}");
+
+        assert!(remove_server(&servers, "fake").unwrap());
+        assert!(!remove_server(&servers, "fake").unwrap());
+        assert!(installed_servers(&servers).is_empty());
+    }
+}
+
+#[test]
+fn checksum_mismatch_installs_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("fake-ls");
+    std::fs::write(&file, b"original").unwrap();
+    let catalog = catalog_for(&file, "binary", "fake-ls");
+    std::fs::write(&file, b"tampered").unwrap();
+    let servers = tmp.path().join("servers");
+    let err = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap_err();
+    assert!(err.to_string().contains("checksum mismatch"), "{err}");
+    assert!(installed_servers(&servers).is_empty());
+    assert_eq!(std::fs::read_dir(&servers).unwrap().count(), 0);
+}
+
+#[test]
+fn unknown_servers_and_platforms_are_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("fake-ls");
+    std::fs::write(&file, b"x").unwrap();
+    let servers = tmp.path().join("servers");
+
+    let catalog = catalog_for(&file, "binary", "fake-ls");
+    let err = install_server_for(&catalog, &servers, "fake", "sparc-plan9").unwrap_err();
+    assert!(
+        err.to_string().contains("no build for sparc-plan9"),
+        "{err}"
+    );
+    assert!(err.to_string().contains("$PATH"), "{err}");
+
+    let err = install_server_for(&catalog, &servers, "nope", PLATFORM).unwrap_err();
+    assert_eq!(err, PackageError::Unknown("nope".into()));
+}
+
+#[cfg(unix)]
+#[test]
+fn finds_programs_in_extra_paths_before_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("mason/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = bin.join("ruvi-test-fake-ls");
+    std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+    assert_eq!(
+        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        None,
+        "not executable yet"
+    );
+    make_executable(&program).unwrap();
+    assert_eq!(
+        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        Some(program.clone())
+    );
+    assert_eq!(find_program("ruvi-test-fake-ls", &[]), None);
+    assert_eq!(
+        find_program(program.to_str().unwrap(), &[]),
+        Some(program.clone())
+    );
+    assert!(find_program("sh", &[]).is_some());
+
+    let spec = ServerSpec {
+        name: "fake".into(),
+        command: vec!["ruvi-test-fake-ls".into()],
+        ..ServerSpec::default()
+    };
+    assert_eq!(
+        locate_server(&spec, &tmp.path().join("servers"), &[bin]),
+        Some(ServerLocation::System(program))
+    );
+}

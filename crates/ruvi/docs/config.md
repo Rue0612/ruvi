@@ -197,3 +197,49 @@ keys typed so far (`<leader> » u`). Theme keys: `which_key_group_fg`,
 
 Keybindings resolve strictly in layered precedence:
 `Popup(float_id)` > `BufferLocal(buf_id)` > `ModeFiletype(mode, ft)` > `Global(mode)` > Built-in modal grammar.
+
+## Language Servers
+
+Ruvi installs language servers itself, like Mason, from a built-in catalog
+pinned to exact versions (checksums are verified before unpacking):
+
+| Server | Filetypes | Install |
+| --- | --- | --- |
+| `rust_analyzer` | `rust` | release download |
+| `clangd` | `c`, `cpp` | release download (x86_64) |
+| `jsonls` | `json` | npm package (needs `npm` and `node`) |
+| `taplo` | `toml` | release download |
+| `lua_ls` | `lua` | release download |
+
+- `ruvi --install-server rust_analyzer,lua_ls` installs (or reinstalls)
+  servers into `~/.local/share/ruvi/servers/<name>/`. Downloading and
+  unpacking use `curl` (HTTPS only), `gzip`, `tar` and `unzip`.
+- `ruvi --remove-server <name>` uninstalls a server Ruvi installed.
+- `ruvi --list-servers` shows every known server and where it was found:
+  installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
+  missing with the command to install it.
+
+A server Ruvi installed is preferred over one in `$PATH`. Add or override
+servers in `~/.config/ruvi/servers.toml` with the same format as the
+built-in catalog:
+
+```toml
+[[server]]
+name = "mylang_ls"
+languages = ["mylang"]
+command = ["mylang-ls", "--stdio"]
+version = "1.0.0"
+
+[server.download.x86_64-linux]   # <arch>-<os>: x86_64/aarch64 + linux/macos/windows
+url = "https://example.com/mylang-ls-1.0.0-linux.tar.gz"
+sha256 = "<64 hex digits>"
+archive = "tar.gz"               # gz | tar.gz | zip | binary
+bin = "bin/mylang-ls"            # executable inside the package
+
+# or, instead of downloads:
+# [server.npm]
+# package = "mylang-ls"
+# version = "1.0.0"
+```
+
+Starting servers for open files comes in the next LSP step.

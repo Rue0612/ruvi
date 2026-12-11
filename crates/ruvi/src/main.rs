@@ -13,6 +13,7 @@ pub mod grammars;
 pub mod help;
 pub mod plugin;
 pub mod plugins;
+pub mod servers;
 pub mod theme;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,6 +108,22 @@ fn main() {
                     &mut std::io::stderr(),
                 )
             }
+            Err(err) => {
+                eprintln!("ruvi: {err}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
+
+    if let Some(command) = &parsed_cli.server_command {
+        let code = match XdgPaths::resolve() {
+            Ok(paths) => servers::run(
+                command,
+                &paths,
+                &mut std::io::stdout(),
+                &mut std::io::stderr(),
+            ),
             Err(err) => {
                 eprintln!("ruvi: {err}");
                 1

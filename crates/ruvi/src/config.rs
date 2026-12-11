@@ -104,6 +104,18 @@ impl XdgPaths {
         self.config_dir.join("grammars.toml")
     }
 
+    /// Path to `~/.local/share/ruvi/servers` (language servers installed by Ruvi).
+    #[must_use]
+    pub fn servers_dir(&self) -> PathBuf {
+        self.data_dir.join("servers")
+    }
+
+    /// Path to `~/.config/ruvi/servers.toml` (user additions to the server catalog).
+    #[must_use]
+    pub fn server_catalog_file(&self) -> PathBuf {
+        self.config_dir.join("servers.toml")
+    }
+
     /// Path to `~/.local/state/ruvi/ruvi.log`.
     #[must_use]
     pub fn log_file(&self) -> PathBuf {

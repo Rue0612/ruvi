@@ -1,10 +1,10 @@
 //! Package layer: a catalog of known packages, pinned git fetching, and
 //! installation into Ruvi's data directory.
 //!
-//! Today the only package kind is a Tree-sitter grammar
-//! ([`GrammarSpec`]); the catalog format and [`GitSource::fetch`] are shared
-//! so other kinds (such as language servers) can be added as new catalog
-//! tables without changing how packages are fetched.
+//! Package kinds: Tree-sitter grammars ([`GrammarSpec`], fetched from pinned
+//! git commits and compiled) and language servers ([`servers`], pinned
+//! release downloads or npm packages). Both install under Ruvi's data
+//! directory and are listed, installed and removed the same way.
 //!
 //! Fetching only ever runs `git` through [`std::process::Command`] (no
 //! shell), checks out the exact pinned commit, and verifies it.
@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
+
+pub mod servers;
 
 use crate::treesitter::{
     GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest,
