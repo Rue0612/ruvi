@@ -7,9 +7,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use lsp_types::{DiagnosticSeverity, NumberOrString, PublishDiagnosticsParams, Uri};
+use ropey::Rope;
 
-use super::edits::range_to_bytes;
 use super::encoding::PositionEncoding;
+use super::position::range_to_bytes;
 
 /// Severity, ordered from worst (`Error`) to mildest (`Hint`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -134,7 +135,7 @@ impl DiagnosticStore {
     pub fn resolve(
         &self,
         uri: &Uri,
-        text: &str,
+        text: &Rope,
         encoding_of: impl Fn(&str) -> PositionEncoding,
     ) -> Vec<Diagnostic> {
         let Some(servers) = self.files.get(uri) else {
@@ -323,7 +324,7 @@ mod tests {
                 "clippy",
             )],
         );
-        let all = store.resolve(&uri(), TEXT, |_| PositionEncoding::Utf16);
+        let all = store.resolve(&uri(), &Rope::from_str(TEXT), |_| PositionEncoding::Utf16);
         let order: Vec<(&str, Severity)> = all
             .iter()
             .map(|d| (d.message.as_str(), d.severity))
@@ -351,7 +352,7 @@ mod tests {
         publish(&mut store, "ra", vec![]);
         assert_eq!(
             store
-                .resolve(&uri(), TEXT, |_| PositionEncoding::Utf16)
+                .resolve(&uri(), &Rope::from_str(TEXT), |_| PositionEncoding::Utf16)
                 .len(),
             1
         );
@@ -367,7 +368,9 @@ mod tests {
             "ra",
             vec![diag(40, 3, 5, None, "gone", "rustc")],
         );
-        let all = store.resolve(&uri(), "short\n", |_| PositionEncoding::Utf8);
+        let all = store.resolve(&uri(), &Rope::from_str("short\n"), |_| {
+            PositionEncoding::Utf8
+        });
         assert_eq!(all[0].range, 6..6);
     }
 
@@ -386,7 +389,7 @@ mod tests {
                 "rustc",
             )],
         );
-        let one = store.resolve(&uri(), TEXT, |_| PositionEncoding::Utf8);
+        let one = store.resolve(&uri(), &Rope::from_str(TEXT), |_| PositionEncoding::Utf8);
         assert_eq!(float_lines(&one, 1), ["unused"]);
         publish(
             &mut store,
@@ -400,7 +403,7 @@ mod tests {
                 "clippy",
             )],
         );
-        let two = store.resolve(&uri(), TEXT, |_| PositionEncoding::Utf8);
+        let two = store.resolve(&uri(), &Rope::from_str(TEXT), |_| PositionEncoding::Utf8);
         assert_eq!(float_lines(&two, 1), ["clippy: bad", "rustc: unused"]);
         assert!(Severity::Warn.underlined() && Severity::Error.underlined());
         assert!(!Severity::Info.underlined() && !Severity::Hint.underlined());
@@ -418,7 +421,7 @@ mod tests {
                 diag(2, 12, 1, None, "b", "rustc"),
             ],
         );
-        let all = store.resolve(&uri(), TEXT, |_| PositionEncoding::Utf16);
+        let all = store.resolve(&uri(), &Rope::from_str(TEXT), |_| PositionEncoding::Utf16);
         let a = all[0].range.start;
         let b = all[1].range.start;
         assert_eq!(jump_target(&all, 0, true).unwrap().message, "a");

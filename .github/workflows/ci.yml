@@ -11,6 +11,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Merge queue: each queued PR is tested on top of the latest main before it
+  # lands, so PRs never need a manual "Update branch". Every job, including
+  # `ci-success`, runs here, which is what the queue waits for.
+  merge_group:
   # Weekly run: catches new RustSec advisories and new lints from the latest
   # stable toolchain even when nobody pushes.
   schedule:
@@ -24,7 +28,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded PR runs are cancelled; runs on main always finish.
+  # Superseded PR runs are cancelled; runs on main and in the merge queue
+  # always finish (the queue cancels its own runs when it needs to).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -33,10 +38,11 @@ env:
   CARGO_NET_RETRY: 10
   RUST_BACKTRACE: short
   # The oracle compares against real Neovim behavior, so the version is pinned
-  # and bumped on purpose. 0.13.0 changes two baselines (vblock_I_2dot and
-  # u_after_A in ruvi-modal's challenger_regressions).
-  NVIM_VERSION: "0.12.7"
-  NVIM_SHA256: bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+  # and bumped on purpose. Baselines follow 0.13 (undo returns the cursor to
+  # where the command started); ruvi keeps Vim's fixed-size Visual dot-repeat,
+  # so those cases are checked with `assert_ruvi_only`.
+  NVIM_VERSION: "0.13.0"
+  NVIM_SHA256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
   CARGO_DENY_VERSION: "0.22.3"
 
 jobs:

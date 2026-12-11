@@ -1648,6 +1648,7 @@ name = "ruvi-protocols"
 version = "0.1.0"
 dependencies = [
  "lsp-types",
+ "ropey",
  "ruvi-core",
  "serde",
  "serde_json",

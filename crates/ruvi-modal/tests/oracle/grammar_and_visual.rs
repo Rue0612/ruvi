@@ -337,8 +337,8 @@ fn oracle_visual_char_line_block_and_dot_repeat_and_undo() {
         "NORMAL",
     );
 
-    // Undo after A...<Esc> clamps cursor to Normal grapheme
-    assert_matches_oracle("A_undo_clamp", "abc", "Adef<Esc>u", "abc", 0, 2, "NORMAL");
+    // Undo after A...<Esc> returns the cursor to where "A" was typed (Neovim 0.13)
+    assert_matches_oracle("A_undo_clamp", "abc", "Adef<Esc>u", "abc", 0, 0, "NORMAL");
 
     // Dot-repeat across operators, insert sessions, and Visual block
     assert_matches_oracle("dot_dw", "one two three", "dw.", "three", 0, 0, "NORMAL");
