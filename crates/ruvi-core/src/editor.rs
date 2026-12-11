@@ -568,6 +568,15 @@ impl EditorState {
         self.syntax_map.set_registry(registry);
     }
 
+    /// Tree-sitter fold ranges for buffer `id` (as of the last [`EditorState::sync_syntax`]).
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub fn fold_ranges(&self, id: BufferId) -> Vec<crate::treesitter::FoldRange> {
+        self.buffers
+            .get(&id)
+            .map_or_else(Vec::new, |b| self.syntax_map.fold_ranges(id, b.rope()))
+    }
+
     /// Grammar name highlighting buffer `id`, if any.
     #[cfg(feature = "treesitter")]
     #[must_use]

@@ -169,9 +169,25 @@ impl GrammarSpec {
     }
 }
 
+/// A shared repository of extra query files (`folds.scm`, `indents.scm`)
+/// laid out as `<path>/<grammar>/<file>`, such as nvim-treesitter's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct QuerySource {
+    /// Where to fetch it from.
+    #[serde(flatten)]
+    pub git: GitSource,
+    /// Directory inside the repository holding one folder per grammar.
+    pub path: String,
+    /// Query files to copy when the grammar repository lacks them.
+    pub files: Vec<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CatalogFile {
+    #[serde(default)]
+    queries: Option<QuerySource>,
     #[serde(default)]
     grammar: Vec<GrammarSpec>,
 }
@@ -179,6 +195,7 @@ struct CatalogFile {
 /// The set of packages Ruvi knows how to install.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Catalog {
+    queries: Option<QuerySource>,
     grammars: BTreeMap<String, GrammarSpec>,
 }
 
@@ -196,7 +213,10 @@ impl Catalog {
     pub fn from_toml(text: &str) -> Result<Self, PackageError> {
         let file: CatalogFile =
             toml::from_str(text).map_err(|e| PackageError::Catalog(e.to_string()))?;
-        let mut catalog = Self::default();
+        let mut catalog = Self {
+            queries: file.queries,
+            ..Self::default()
+        };
         for spec in file.grammar {
             let valid = |s: &str| {
                 !s.is_empty()
@@ -216,7 +236,16 @@ impl Catalog {
 
     /// Adds or replaces entries from `other` (user catalogs override the built-in one).
     pub fn merge(&mut self, other: Self) {
+        if other.queries.is_some() {
+            self.queries = other.queries;
+        }
         self.grammars.extend(other.grammars);
+    }
+
+    /// The shared extra-query source, if any.
+    #[must_use]
+    pub const fn query_source(&self) -> Option<&QuerySource> {
+        self.queries.as_ref()
     }
 
     /// Looks up a grammar entry.
@@ -277,9 +306,11 @@ pub fn install_grammar(
     name: &str,
 ) -> Result<Vec<String>, PackageError> {
     let order = catalog.grammar_install_order(name)?;
+    let mut extra = ExtraQueries::new(catalog.query_source(), packages_dir);
     let mut installed = Vec::new();
     for spec in order {
-        install_one(spec, packages_dir)?;
+        let dir = install_one(spec, packages_dir)?;
+        extra.add_missing(&spec.name, &dir.join("queries"))?;
         installed.push(spec.name.clone());
     }
     let registry = GrammarRegistry::new(Some(packages_dir.to_path_buf()));
@@ -326,6 +357,108 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
     let queries = inside(spec.queries.as_deref(), &source.join("queries"))?;
     install_package(packages_dir, &source, Some(&queries), &spec.manifest())
         .map_err(|e| install_err(e.to_string()))
+}
+
+/// Lazily fetched [`QuerySource`] checkout, shared by one install batch.
+struct ExtraQueries<'a> {
+    source: Option<&'a QuerySource>,
+    packages_dir: &'a Path,
+    checkout: Option<tempfile::TempDir>,
+}
+
+impl<'a> ExtraQueries<'a> {
+    const fn new(source: Option<&'a QuerySource>, packages_dir: &'a Path) -> Self {
+        Self {
+            source,
+            packages_dir,
+            checkout: None,
+        }
+    }
+
+    /// Copies the source's query files for `grammar` into `queries_dir`
+    /// unless the grammar repository already shipped them.
+    fn add_missing(&mut self, grammar: &str, queries_dir: &Path) -> Result<(), PackageError> {
+        let Some(source) = self.source else {
+            return Ok(());
+        };
+        let missing: Vec<&String> = source
+            .files
+            .iter()
+            .filter(|f| is_plain_file_name(f) && !queries_dir.join(f).exists())
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let install_err = |message: String| PackageError::Install {
+            name: grammar.to_owned(),
+            message,
+        };
+        if self.checkout.is_none() {
+            let dir = tempfile::Builder::new()
+                .prefix(".fetch-queries-")
+                .tempdir_in(self.packages_dir)
+                .map_err(|e| install_err(e.to_string()))?;
+            source.git.fetch(dir.path())?;
+            self.checkout = Some(dir);
+        }
+        let Some(checkout) = self.checkout.as_ref() else {
+            return Ok(());
+        };
+        let rel = Path::new(&source.path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(install_err(format!(
+                "query path `{}` escapes the repository",
+                rel.display()
+            )));
+        }
+        let root = checkout.path().join(rel);
+        std::fs::create_dir_all(queries_dir).map_err(|e| install_err(e.to_string()))?;
+        for file in missing {
+            if let Some(text) = resolve_inherited_query(&root, grammar, file, 0) {
+                std::fs::write(queries_dir.join(file), text)
+                    .map_err(|e| install_err(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.ends_with(".scm")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && !name.starts_with('.')
+}
+
+/// Reads `<root>/<lang>/<file>` and prepends every `; inherits: a,(b)` parent,
+/// recursively, so the installed query is self-contained.
+fn resolve_inherited_query(root: &Path, lang: &str, file: &str, depth: usize) -> Option<String> {
+    let valid = !lang.is_empty() && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if depth > 8 || !valid {
+        return None;
+    }
+    let own = std::fs::read_to_string(root.join(lang).join(file)).ok()?;
+    let mut out = String::new();
+    for line in own.lines().take_while(|l| l.starts_with(';')) {
+        let Some(list) = line.strip_prefix("; inherits:") else {
+            continue;
+        };
+        for parent in list.split(',') {
+            let parent = parent.trim().trim_start_matches('(').trim_end_matches(')');
+            if let Some(text) = resolve_inherited_query(root, parent, file, depth + 1) {
+                out.push_str(&text);
+                out.push('\n');
+            }
+        }
+    }
+    out.push_str(&own);
+    Some(out)
 }
 
 #[cfg(test)]
