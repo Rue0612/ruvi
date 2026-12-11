@@ -8,8 +8,6 @@
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 /// Most files an index keeps; a scan of a bigger tree is cut here.
 pub const MAX_FILES: usize = 100_000;
@@ -105,40 +103,58 @@ impl FileIndex {
     }
 }
 
-/// Ranks [`FileIndex`] files against a query with the `nucleo` matcher.
+/// Score for a matched char right after the previous matched char.
+const CONSECUTIVE: i32 = 6;
+/// Bonus for a match at the start of the path or of a path component.
+const COMPONENT_START: i32 = 9;
+/// Bonus for a match after `_`, `-`, `.` or a space, or at a camelCase hump.
+const WORD_START: i32 = 6;
+/// Extra bonus for matches inside the file name (after the last `/`).
+const IN_NAME: i32 = 2;
+/// Every matched char scores this much, so longer matches beat nothing.
+const BASE: i32 = 1;
+const NEG: i32 = i32::MIN / 2;
+
+/// Ranks [`FileIndex`] files against a query.
+///
+/// A small in-house fuzzy matcher (no dependency): every space-separated term
+/// of the query must appear in the path as a subsequence, and the best
+/// alignment is scored by consecutive runs, word and path-component starts,
+/// matches in the file name, and the gaps between matches. Smart case: an
+/// uppercase letter in the query makes the search case-sensitive.
+#[derive(Default)]
 pub struct Ranker {
-    matcher: Matcher,
-    buf: Vec<char>,
+    hay: Vec<char>,
+    folded: Vec<char>,
+    bonus: Vec<i32>,
+    score: Vec<i32>,
+    from: Vec<u32>,
+    prev_row: Vec<i32>,
+    cur_row: Vec<i32>,
 }
 
-impl Default for Ranker {
-    fn default() -> Self {
-        Self::new()
-    }
+fn fold(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
 }
 
 impl Ranker {
-    /// Creates a ranker tuned for file paths.
+    /// Creates a ranker.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            matcher: Matcher::new(Config::DEFAULT.match_paths()),
-            buf: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Indices into `index` of the files matching `query`, best first. An empty
     /// query keeps every file in path order. Ties go to the shorter path, then
-    /// to path order. Smart case: an uppercase letter makes the query exact.
+    /// to path order.
     pub fn rank(&mut self, index: &FileIndex, query: &str) -> Vec<usize> {
-        if query.trim().is_empty() {
+        let terms = Terms::parse(query);
+        if terms.list.is_empty() {
             return (0..index.len()).collect();
         }
-        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        let mut scored: Vec<(u32, usize)> = Vec::new();
+        let mut scored: Vec<(i32, usize)> = Vec::new();
         for (idx, file) in index.files.iter().enumerate() {
-            let hay = Utf32Str::new(file, &mut self.buf);
-            if let Some(score) = pattern.score(hay, &mut self.matcher) {
+            if let Some((score, _)) = self.match_file(file, &terms, false) {
                 scored.push((score, idx));
             }
         }
@@ -152,19 +168,187 @@ impl Ranker {
 
     /// Char positions of `file` that `query` matched, for highlighting.
     pub fn match_positions(&mut self, file: &str, query: &str) -> Vec<usize> {
-        if query.trim().is_empty() {
+        let terms = Terms::parse(query);
+        if terms.list.is_empty() {
             return Vec::new();
         }
-        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        let hay = Utf32Str::new(file, &mut self.buf);
-        let mut out = Vec::new();
-        if pattern.indices(hay, &mut self.matcher, &mut out).is_none() {
-            return Vec::new();
-        }
+        let mut out = self
+            .match_file(file, &terms, true)
+            .map(|(_, positions)| positions)
+            .unwrap_or_default();
         out.sort_unstable();
         out.dedup();
-        out.into_iter().map(|i| i as usize).collect()
+        out
     }
+
+    fn match_file(
+        &mut self,
+        file: &str,
+        terms: &Terms,
+        want_positions: bool,
+    ) -> Option<(i32, Vec<usize>)> {
+        self.hay.clear();
+        self.hay.extend(file.chars());
+        self.folded.clear();
+        self.folded.extend(self.hay.iter().map(|&c| fold(c)));
+        // Cheap reject before any scoring: each term must be a subsequence.
+        for term in &terms.list {
+            if !is_subsequence(term, &self.hay, &self.folded, terms.case_sensitive) {
+                return None;
+            }
+        }
+        self.bonus.clear();
+        let name_start = self
+            .hay
+            .iter()
+            .rposition(|&c| c == '/')
+            .map_or(0, |i| i + 1);
+        for (j, &c) in self.hay.iter().enumerate() {
+            let prev = j.checked_sub(1).map(|p| self.hay[p]);
+            let mut b = BASE;
+            b += match prev {
+                None | Some('/') => COMPONENT_START,
+                Some('_' | '-' | '.' | ' ') => WORD_START,
+                Some(p) if p.is_lowercase() && c.is_uppercase() => WORD_START,
+                _ => 0,
+            };
+            if j >= name_start {
+                b += IN_NAME;
+            }
+            self.bonus.push(b);
+        }
+        let mut total = 0;
+        let mut positions = Vec::new();
+        for term in &terms.list {
+            let (score, found) = self.align(term, terms.case_sensitive, want_positions)?;
+            total += score;
+            positions.extend(found);
+        }
+        Some((total, positions))
+    }
+
+    /// Best-scoring alignment of one term against the current haystack.
+    fn align(
+        &mut self,
+        term: &[char],
+        case_sensitive: bool,
+        want_positions: bool,
+    ) -> Option<(i32, Vec<usize>)> {
+        let (n, m) = (term.len(), self.hay.len());
+        let cols = m;
+        let keep_rows = if want_positions { n } else { 1 };
+        self.score.clear();
+        self.score.resize(keep_rows * cols, NEG);
+        self.from.clear();
+        self.from.resize(keep_rows * cols, u32::MAX);
+        let row_of = |i: usize| if want_positions { i } else { 0 };
+        // `prev` holds the row of the previous term char when not keeping all rows.
+        let mut prev_row = std::mem::take(&mut self.prev_row);
+        let mut cur_row = std::mem::take(&mut self.cur_row);
+        prev_row.clear();
+        prev_row.resize(m, NEG);
+        for (i, &tc) in term.iter().enumerate() {
+            cur_row.clear();
+            cur_row.resize(m, NEG);
+            // Best `prev[k] - gap` over k <= j-2, with its argmax.
+            let mut gap_best = NEG;
+            let mut gap_idx = u32::MAX;
+            for j in 0..m {
+                if j >= 2 && prev_row[j - 2] > NEG {
+                    if gap_best > NEG {
+                        gap_best -= 1;
+                    }
+                    if prev_row[j - 2] >= gap_best {
+                        gap_best = prev_row[j - 2];
+                        gap_idx = (j - 2) as u32;
+                    }
+                } else if gap_best > NEG {
+                    gap_best -= 1;
+                }
+                let hc = if case_sensitive {
+                    self.hay[j]
+                } else {
+                    self.folded[j]
+                };
+                if hc != tc {
+                    continue;
+                }
+                let (base, pred) = if i == 0 {
+                    (0, u32::MAX)
+                } else {
+                    let mut best = (NEG, u32::MAX);
+                    if j >= 1 && prev_row[j - 1] > NEG {
+                        best = (prev_row[j - 1] + CONSECUTIVE, (j - 1) as u32);
+                    }
+                    if gap_best > best.0 {
+                        best = (gap_best, gap_idx);
+                    }
+                    if best.0 <= NEG {
+                        continue;
+                    }
+                    best
+                };
+                let value = base + self.bonus[j];
+                cur_row[j] = value;
+                if want_positions {
+                    self.score[row_of(i) * cols + j] = value;
+                    self.from[row_of(i) * cols + j] = pred;
+                }
+            }
+            std::mem::swap(&mut prev_row, &mut cur_row);
+        }
+        let best = prev_row
+            .iter()
+            .enumerate()
+            .filter(|&(_, &s)| s > NEG)
+            .max_by_key(|&(j, &s)| (s, std::cmp::Reverse(j)))
+            .map(|(j, &s)| (j, s));
+        self.prev_row = prev_row;
+        self.cur_row = cur_row;
+        let (best_j, best) = best?;
+        let mut positions = Vec::new();
+        if want_positions {
+            let mut j = best_j;
+            for i in (0..n).rev() {
+                positions.push(j);
+                if i > 0 {
+                    j = self.from[i * cols + j] as usize;
+                }
+            }
+        }
+        Some((best, positions))
+    }
+}
+
+/// The query split into space-separated terms, folded unless smart case says
+/// the search is case-sensitive.
+struct Terms {
+    list: Vec<Vec<char>>,
+    case_sensitive: bool,
+}
+
+impl Terms {
+    fn parse(query: &str) -> Self {
+        let case_sensitive = query.chars().any(char::is_uppercase);
+        let list = query
+            .split_whitespace()
+            .map(|t| {
+                t.chars()
+                    .map(|c| if case_sensitive { c } else { fold(c) })
+                    .collect()
+            })
+            .collect();
+        Self {
+            list,
+            case_sensitive,
+        }
+    }
+}
+
+fn is_subsequence(term: &[char], hay: &[char], folded: &[char], case_sensitive: bool) -> bool {
+    let hay = if case_sensitive { hay } else { folded };
+    let mut it = hay.iter();
+    term.iter().all(|t| it.any(|h| h == t))
 }
 
 #[cfg(test)]
@@ -242,7 +426,52 @@ mod tests {
         assert_eq!(names(&index, &ranker.rank(&index, "readme")), ["README.md"]);
         assert!(ranker.rank(&index, "Main").is_empty());
         assert_eq!(ranker.match_positions("src/main.rs", "main"), [4, 5, 6, 7]);
+        assert_eq!(ranker.match_positions("src/main.rs", "sm"), [0, 4]);
+        assert_eq!(
+            ranker.match_positions("src/main.rs", "rs main"),
+            [4, 5, 6, 7, 9, 10]
+        );
         assert!(ranker.match_positions("src/main.rs", "").is_empty());
+    }
+
+    #[test]
+    fn name_and_word_starts_beat_scattered_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        for rel in [
+            "src/domain.rs",
+            "src/main.rs",
+            "mainframe/notes.txt",
+            "a/b/my_app_main.rs",
+        ] {
+            let p = dir.path().join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "").unwrap();
+        }
+        let index = FileIndex::scan(dir.path(), false);
+        let mut ranker = Ranker::new();
+        let hits = names(&index, &ranker.rank(&index, "main"));
+        assert_eq!(hits[0], "src/main.rs", "{hits:?}");
+        assert_eq!(hits.last().map(String::as_str), Some("src/domain.rs"));
+        let hits = names(&index, &ranker.rank(&index, "sm"));
+        assert_eq!(hits[0], "src/main.rs", "{hits:?}");
+    }
+
+    #[test]
+    fn unicode_and_every_term_must_match() {
+        let dir = tempfile::tempdir().unwrap();
+        for rel in ["ação/ÉPICO.md", "ação/notas.md"] {
+            let p = dir.path().join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "").unwrap();
+        }
+        let index = FileIndex::scan(dir.path(), false);
+        let mut ranker = Ranker::new();
+        assert_eq!(
+            names(&index, &ranker.rank(&index, "épico")),
+            ["ação/ÉPICO.md"]
+        );
+        assert_eq!(names(&index, &ranker.rank(&index, "ação md")).len(), 2);
+        assert!(ranker.rank(&index, "ação zzz").is_empty());
     }
 
     #[test]
