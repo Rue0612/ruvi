@@ -10,6 +10,7 @@ use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
     RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions,
+    tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::layout::Rect;
@@ -19,7 +20,8 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
-use crate::ui::statusline::{ModernInput, ModeKind, Role, modern_pieces};
+use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
+use crate::ui::tabline::layout_tabline;
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,6 +360,10 @@ pub struct UiTheme {
     pub tabline_active_fg: Color,
     /// Active tabline tab background color.
     pub tabline_active_bg: Color,
+    /// Tabline background after the last tab (`Color::Reset` keeps transparency).
+    pub tabline_fill_bg: Color,
+    /// Tabline window-count color (Neovim's `Title`).
+    pub tabline_count_fg: Color,
     /// Inactive split pane statusline foreground color.
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
@@ -439,10 +445,12 @@ impl UiTheme {
             undercurl_hint: Color::Rgb(148, 226, 213),     // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),             // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
-            tabline_fg: Color::Rgb(166, 173, 200),         // Subtext0 #A6ADC8
-            tabline_bg: Color::Reset,                      // Transparent terminal bg
+            tabline_fg: Color::Rgb(108, 112, 134),         // Overlay0 #6C7086
+            tabline_bg: Color::Rgb(17, 17, 27),            // Crust #11111B
             tabline_active_fg: Color::Rgb(205, 214, 244),  // Text #CDD6F4
-            tabline_active_bg: Color::Rgb(49, 50, 68),     // Surface0 #313244
+            tabline_active_bg: Color::Reset,               // Normal: transparent
+            tabline_fill_bg: Color::Reset,                 // Transparent terminal bg
+            tabline_count_fg: Color::Rgb(137, 180, 250),   // Blue #89B4FA (Title)
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),
@@ -673,32 +681,32 @@ pub fn draw_rounded_box(
 
 /// Hit-tests terminal coordinates `(col, row)` against the rendered tabline.
 ///
-/// Returns the [`TabId`] whose tab label occupies `(col, row)` on row `0` when
-/// `tabs.len() >= 2`, using the exact same column-span calculation as tabline rendering.
+/// Returns the [`TabId`] whose tab occupies `(col, row)` on row `0`, using the
+/// same layout as tabline rendering. The close `X` (last column) is not a tab:
+/// see [`tabline_close_hit`].
 #[must_use]
 pub fn tabline_hit_test(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u16) -> Option<TabId> {
-    if tabs.len() < 2 || row != 0 || col >= term_cols || term_cols == 0 {
+    if row != 0 || col >= term_cols || tabline_close_hit(tabs, term_cols, col, row) {
         return None;
     }
+    let (spans, _) = layout_tabline(tabs, term_cols);
+    spans
+        .iter()
+        .find(|s| col >= s.start && col < s.end)
+        .map(|s| s.id)
+}
 
-    let mut cur_col = 0u16;
-    for tab in tabs {
-        let next_col = visit_tab_span(tab, cur_col, term_cols, |_, _, _| {});
-        if col >= cur_col && col < next_col {
-            return Some(tab.id);
-        }
-        cur_col = next_col;
-        if cur_col >= term_cols {
-            break;
-        }
-    }
-    None
+/// Whether `(col, row)` is the tabline's close `X`, drawn in the last column
+/// with two or more tabs (closes the current tab, like Neovim).
+#[must_use]
+pub fn tabline_close_hit(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u16) -> bool {
+    row == 0 && term_cols > 0 && col == term_cols - 1 && layout_tabline(tabs, term_cols).1
 }
 
 /// Renders an immutable [`RenderSnapshot`] into `grid` using `theme`.
 ///
 /// Renders:
-/// - Transparent tabline on row `0` when `snapshot.tabs.len() >= 2`
+/// - Neovim-style tabline on row `0` per `showtabline` (default: with 2+ tabs)
 /// - Single- or multi-window split panes clipped strictly to their [`Rect`] bounds
 /// - Sign column and line numbers (`number` / `relativenumber`, blank on continuation rows)
 /// - `cursorline`, Visual selection (`Char` / `Line` / `Block`), and diff row/filler/inline highlights
@@ -717,7 +725,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
 
     let mut active_cursor_pos: Option<(u16, u16)> = None;
 
-    if snapshot.tabs.len() <= 1 && snapshot.windows.len() <= 1 {
+    let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
+    if !show_tabline && snapshot.windows.len() <= 1 {
         let line_count = snapshot.rope.len_lines().max(1);
         let (_, text_rows) = viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
         let pane_height = if term_rows >= 3 {
@@ -756,7 +765,6 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
-        let show_tabline = snapshot.tabs.len() >= 2 && term_rows >= 3;
         if show_tabline {
             render_tabline(&snapshot.tabs, grid, theme);
         }
@@ -1954,89 +1962,76 @@ fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &UiTheme) {
     if width == 0 || grid.height() == 0 {
         return;
     }
-
     for c in 0..width {
         grid.set_cell_with_char(
             0,
             c,
             ' ',
+            theme.tabline_active_fg,
+            theme.tabline_fill_bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+
+    let (spans, close) = layout_tabline(tabs, width);
+    for span in &spans {
+        let (fg, bg) = if span.active {
+            (theme.tabline_active_fg, theme.tabline_active_bg)
+        } else {
+            (theme.tabline_fg, theme.tabline_bg)
+        };
+        let mut col = write_span(
+            grid,
+            0,
+            span.start,
+            span.end,
+            " ",
+            fg,
+            bg,
+            CellModifiers::NONE,
+        );
+        if let Some(count) = &span.count {
+            col = write_span(
+                grid,
+                0,
+                col,
+                span.end,
+                count,
+                theme.tabline_count_fg,
+                bg,
+                CellModifiers::BOLD,
+            );
+        }
+        if span.modified {
+            col = write_span(grid, 0, col, span.end, "+", fg, bg, CellModifiers::NONE);
+        }
+        if span.count.is_some() || span.modified {
+            col = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
+        }
+        col = write_span(
+            grid,
+            0,
+            col,
+            span.end,
+            &span.label,
+            fg,
+            bg,
+            CellModifiers::NONE,
+        );
+        let _ = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
+    }
+    if close {
+        grid.set_cell_with_char(
+            0,
+            width - 1,
+            'X',
             theme.tabline_fg,
             theme.tabline_bg,
             None,
             CellModifiers::NONE,
         );
     }
-
-    let mut cur_col = 0u16;
-    for tab in tabs {
-        if cur_col >= width {
-            break;
-        }
-        let (fg, bg, mods) = if tab.active {
-            (
-                theme.tabline_active_fg,
-                theme.tabline_active_bg,
-                CellModifiers::BOLD,
-            )
-        } else {
-            (theme.tabline_fg, theme.tabline_bg, CellModifiers::NONE)
-        };
-        cur_col = visit_tab_span(tab, cur_col, width, |c, g, gw| {
-            grid.set_cell(0, c, g, fg, bg, None, mods);
-            if gw == 2 {
-                grid.set_continuation(0, c + 1, fg, bg, None, mods);
-            }
-        });
-    }
-}
-
-fn visit_tab_span(
-    tab: &TabSnapshot,
-    start_col: u16,
-    max_col: u16,
-    mut writer: impl FnMut(u16, &str, usize),
-) -> u16 {
-    let mut col = start_col;
-    if col >= max_col {
-        return col;
-    }
-
-    writer(col, " ", 1);
-    col += 1;
-
-    let clean_label = sanitize_text(&tab.label);
-    let mut truncated = false;
-    for g in clean_label.graphemes(true) {
-        let gw = UnicodeWidthStr::width(g);
-        if gw == 0 {
-            continue;
-        }
-        let gw_u16 = u16::try_from(gw).unwrap_or(1);
-        if col.saturating_add(gw_u16) > max_col {
-            truncated = true;
-            break;
-        }
-        writer(col, g, gw);
-        col = col.saturating_add(gw_u16);
-    }
-
-    if !truncated && tab.dirty {
-        for ch in [" ", "[", "+", "]"] {
-            if col >= max_col {
-                truncated = true;
-                break;
-            }
-            writer(col, ch, 1);
-            col += 1;
-        }
-    }
-
-    if !truncated && col < max_col {
-        writer(col, " ", 1);
-        col += 1;
-    }
-
-    col
 }
 
 fn render_pane_statusline(
@@ -2282,7 +2277,11 @@ fn render_modern_statusline(
                 theme.statusline_devinfo_bg,
                 CellModifiers::NONE,
             ),
-            Role::Filename => (theme.statusline_fg, theme.statusline_bg, CellModifiers::NONE),
+            Role::Filename => (
+                theme.statusline_fg,
+                theme.statusline_bg,
+                CellModifiers::NONE,
+            ),
             Role::Inactive => (
                 theme.statusline_inactive_fg,
                 theme.statusline_inactive_bg,

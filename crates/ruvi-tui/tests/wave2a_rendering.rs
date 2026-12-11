@@ -17,7 +17,7 @@ use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_tui::tui::FrameSerializer;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, UiTheme, gutter_width, is_unsafe_control,
-    render_snapshot_to_grid, tabline_hit_test,
+    render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
 };
 
 const MALICIOUS_PAYLOAD: &str = concat!(
@@ -210,25 +210,24 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let mut grid = CellGrid::new(50, 8);
     render_snapshot_to_grid(&snap_multi, &mut grid, &theme);
 
+    // Neovim's built-in tabline: ` [count][+] label ` per tab, `X` (close) in the last column.
     let tabline = grid.row_text(0);
-    assert_eq!(tabline, " alpha.rs  日本語.rs [+]  gamma.rs");
+    assert_eq!(
+        tabline,
+        " alpha.rs  + 日本語.rs  gamma.rs                 X"
+    );
 
-    // Verify transparent background on inactive tabs & empty tail, active highlight on tab2
-    assert_eq!(grid.get(0, 1).unwrap().bg, Color::Reset);
+    // Inactive tabs use TabLine colors, the fill after the tabs stays transparent.
+    assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline_bg);
     assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline_fg);
-    assert_eq!(grid.get(0, 49).unwrap().bg, Color::Reset);
+    assert_eq!(grid.get(0, 40).unwrap().bg, Color::Reset);
+    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline_fg);
 
     // Tab 1: " alpha.rs " -> cols 0..10
-    // Tab 2: " 日本語.rs [+] " -> cols 10..25 (1 + 2+2+2+1+1+1 + 4 + 1 = 15 cols -> 10..25)
-    // Tab 3: " gamma.rs " -> cols 25..35
+    // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
+    // Tab 3: " gamma.rs " -> cols 23..33
     assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline_active_bg);
     assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline_active_fg);
-    assert!(
-        grid.get(0, 11)
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
 
     // Hit-test must match every single column of each tab span
     for c in 0..10 {
@@ -238,25 +237,31 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
             "col {c}"
         );
     }
-    for c in 10..25 {
+    for c in 10..23 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, 50, c, 0),
             Some(snap_multi.tabs[1].id),
             "col {c}"
         );
     }
-    for c in 25..35 {
+    for c in 23..33 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, 50, c, 0),
             Some(snap_multi.tabs[2].id),
             "col {c}"
         );
     }
-    for c in 35..50 {
-        assert_eq!(tabline_hit_test(&snap_multi.tabs, 50, c, 0), None, "col {c}");
+    for c in 33..50 {
+        assert_eq!(
+            tabline_hit_test(&snap_multi.tabs, 50, c, 0),
+            None,
+            "col {c}"
+        );
     }
+    assert!(tabline_close_hit(&snap_multi.tabs, 50, 49, 0));
+    assert!(!tabline_close_hit(&snap_multi.tabs, 50, 48, 0));
+    assert!(!tabline_close_hit(&snap_single.tabs, 50, 49, 0));
     assert_eq!(tabline_hit_test(&snap_multi.tabs, 50, 12, 1), None);
-    assert_eq!(tabline_hit_test(&snap_single.tabs, 50, 1, 0), None);
 
     // Overflow / narrow terminal truncation consistency
     let narrow_tabs = vec![
@@ -265,18 +270,21 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
             label: "abcdef".to_owned(),
             active: true,
             dirty: false,
+            window_count: 1,
         },
         TabSnapshot {
             id: TabId(2),
             label: "xyz".to_owned(),
             active: false,
             dirty: true,
+            window_count: 1,
         },
     ];
-    // " abcdef " = 8 cols -> hits tab 1 at cols 0..8, tab 2 truncated at col 8..10 -> hits tab 2
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 7, 0), Some(TabId(1)));
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 8, 0), Some(TabId(2)));
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 9, 0), Some(TabId(2)));
+    // Width 10: tab width 6 (minimum), labels cut from their start; the loop stops 4 columns early.
+    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 0, 0), Some(TabId(1)));
+    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 5, 0), Some(TabId(1)));
+    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 6, 0), None);
+    assert!(tabline_close_hit(&narrow_tabs, 10, 9, 0));
 }
 
 #[test]

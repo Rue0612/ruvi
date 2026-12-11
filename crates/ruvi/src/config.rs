@@ -218,6 +218,8 @@ pub struct RuviConfig {
     pub foldcolumn: bool,
     /// Show the key hints popup for multi-key commands, like which-key (`true`).
     pub which_key: bool,
+    /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
+    pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Idle update delay in milliseconds (`250`).
@@ -277,6 +279,7 @@ impl Default for RuviConfig {
             foldcolumn: true,
             which_key: true,
             file_tree: true,
+            showtabline: 1,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -585,6 +588,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert_eq!(cfg.showtabline, 1);
         assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
         let wopts = cfg.to_window_options();
@@ -614,6 +618,7 @@ relativenumber = true
 timeoutlen = 450
 transparent_background = false
 file_tree = false
+showtabline = 2
 
 [statusline]
 style = "classic"
@@ -626,6 +631,7 @@ style = "classic"
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
+        assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);

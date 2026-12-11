@@ -51,7 +51,7 @@ use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
 };
 
 use crate::cli::ParsedCli;
@@ -183,6 +183,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
+    editor.set_showtabline(config.showtabline);
     editor.set_statusline_settings(StatuslineSettings {
         style: config.statusline.style.into(),
         icons: config.have_nerd_font,
@@ -1418,9 +1419,20 @@ fn handle_mouse_event(
             let term_cols = grid.width();
             let term_rows = grid.height();
 
-            // Row 0 displays the tabline when >= 2 tabpages are open (and term_rows >= 3).
-            if editor.tab_count() >= 2 && term_rows >= 3 && mouse.row == 0 {
+            // Row 0 displays the tabline (`showtabline`, default with >= 2 tabpages).
+            if editor.tabline_shown(term_rows) && mouse.row == 0 {
                 let tabs = editor.tab_snapshots();
+                if tabline_close_hit(&tabs, term_cols, mouse.column, mouse.row) {
+                    // Neovim's `X` closes the current tabpage.
+                    modal.exit_visual_on_focus_change();
+                    if editor.close_tab().is_err() {
+                        return false;
+                    }
+                    if viewports_need_sync(editor, term_cols, term_rows) {
+                        sync_viewport(editor, term_cols, term_rows);
+                    }
+                    return true;
+                }
                 if let Some(target_tab) =
                     tabline_hit_test(&tabs, term_cols, mouse.column, mouse.row)
                 {
@@ -1498,7 +1510,7 @@ fn handle_mouse_event(
             // (the active one), so drags over other windows or the tabline are ignored.
             let term_cols = grid.width();
             let term_rows = grid.height();
-            if editor.tab_count() >= 2 && term_rows >= 3 && mouse.row == 0 {
+            if editor.tabline_shown(term_rows) && mouse.row == 0 {
                 return false;
             }
             let active = editor.active_window_id();
@@ -1822,7 +1834,7 @@ pub fn mouse_click_to_char_idx(
     editor: &EditorState,
     mode: Mode,
 ) -> Option<CharIdx> {
-    if editor.tab_count() >= 2 && term_rows >= 3 && mouse_row == 0 {
+    if editor.tabline_shown(term_rows) && mouse_row == 0 {
         return None;
     }
     let (rects, _, _) = editor.compute_tab_layout(term_cols, term_rows);

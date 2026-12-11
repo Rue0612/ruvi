@@ -257,6 +257,19 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     };
     let fill = room.saturating_sub(text_width(&filename));
 
+    // Still too wide: like Neovim, keep cutting after `%<` from the start, so
+    // the file info loses its start first and the location stays visible.
+    let (mut fileinfo, mut right_mode) = (fileinfo, right_mode);
+    let left = text_width(&mode) + text_width(&devinfo);
+    let right_room = width.saturating_sub(left);
+    if text_width(&fileinfo) + text_width(&right_mode) > right_room {
+        let keep_info = right_room.saturating_sub(text_width(&right_mode));
+        fileinfo = truncate_start(&fileinfo, keep_info);
+        if keep_info == 0 {
+            right_mode = truncate_start(&right_mode, right_room);
+        }
+    }
+
     let mut pieces = vec![
         Piece {
             text: mode,
@@ -348,6 +361,16 @@ mod tests {
         let text = line(&modern_pieces(&input(30)));
         assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
         assert_eq!(text_width(&text), 30);
+    }
+
+    #[test]
+    fn very_narrow_window_keeps_the_location() {
+        let mut i = input(40);
+        i.git_head = Some("feature/statusline-wide");
+        let text = line(&modern_pieces(&i));
+        assert_eq!(text_width(&text), 40);
+        assert!(text.ends_with(" 12:5  "), "{text:?}");
+        assert!(text.contains("<"), "{text:?}");
     }
 
     #[test]
