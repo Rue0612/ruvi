@@ -1174,24 +1174,9 @@ fn render_cursor_float(
                 break;
             }
             let c = col + 1 + u16::try_from(offset).unwrap_or(0);
-            grid.set_cell(
-                r,
-                c,
-                g,
-                fg,
-                theme.float_bg,
-                None,
-                CellModifiers::NONE,
-            );
+            grid.set_cell(r, c, g, fg, theme.float_bg, None, CellModifiers::NONE);
             if gw == 2 {
-                grid.set_continuation(
-                    r,
-                    c + 1,
-                    fg,
-                    theme.float_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
+                grid.set_continuation(r, c + 1, fg, theme.float_bg, None, CellModifiers::NONE);
             }
             offset += gw;
         }

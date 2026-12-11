@@ -29,8 +29,8 @@ use ruvi_core::tx::BufferVersion;
 
 use super::connection::Incoming;
 use super::encoding::PositionEncoding;
-use super::navigate::{self, NavReply, NavRequest};
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
+use super::navigate::{self, NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::uri::{path_to_uri, uri_to_path};
 

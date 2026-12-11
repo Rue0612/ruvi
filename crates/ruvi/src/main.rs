@@ -909,11 +909,15 @@ fn execute_actions(
                             sync_viewport(editor, grid.width(), grid.height());
                         }
                     }
-                    DispatchOutcome::Custom(cmd_id) if lsp_nav::kind_of_command(cmd_id.as_str()).is_some() => {
+                    DispatchOutcome::Custom(cmd_id)
+                        if lsp_nav::kind_of_command(cmd_id.as_str()).is_some() =>
+                    {
                         if let Some(kind) = lsp_nav::kind_of_command(cmd_id.as_str()) {
                             let message = match services.lsp.as_mut() {
                                 Some(lsp) => lsp.request(editor, kind),
-                                None => Some("Language servers are turned off (lsp = false)".to_owned()),
+                                None => {
+                                    Some("Language servers are turned off (lsp = false)".to_owned())
+                                }
                             };
                             if let Some(message) = message {
                                 modal.set_status_message(Some(message));
