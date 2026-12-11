@@ -5,8 +5,9 @@
 //! lines, so a conversion costs `O(log n)` to find the line plus the length
 //! of that one line, instead of a scan of the whole document.
 //!
-//! Lines are the rope's lines. With the workspace's `ropey` features only LF,
-//! CR and CRLF end a line, which is exactly the LSP definition.
+//! Lines are the rope's lines. They match the LSP definition, where only LF,
+//! CR and CRLF end a line, when `ropey` is built without its `unicode_lines`
+//! feature; with it, U+2028 and other Unicode breaks split lines too.
 
 use std::borrow::Cow;
 use std::ops::Range;
