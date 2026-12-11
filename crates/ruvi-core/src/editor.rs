@@ -1,6 +1,6 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -388,6 +388,8 @@ pub struct WindowRenderSnapshot {
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
     /// Todo comment highlights per visible row (`todo_comments`).
     pub todo_comments: BTreeMap<BufferRow, crate::todo_comments::TodoRow>,
+    /// Language server diagnostics per visible row (signs, undercurls, virtual text).
+    pub diagnostics: BTreeMap<BufferRow, crate::diagnostics::DiagnosticRow>,
     /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
     pub filetype: Option<String>,
     /// Line ending the displayed buffer is saved with.
@@ -577,6 +579,7 @@ pub struct EditorState {
     last_yank: Option<YankEvent>,
     global_marks: BTreeMap<char, GlobalMark>,
     quickfix: QuickfixList,
+    diagnostics: crate::diagnostics::DiagnosticStore,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
@@ -653,6 +656,7 @@ impl EditorState {
             last_yank: None,
             global_marks: BTreeMap::new(),
             quickfix: QuickfixList::new(),
+            diagnostics: crate::diagnostics::DiagnosticStore::default(),
             floats: Vec::new(),
             visual_selection: None,
             search_highlights: BTreeMap::new(),
@@ -973,6 +977,79 @@ impl EditorState {
             }
         }
         signs
+    }
+
+    /// Diagnostics for the rows `win` shows.
+    fn window_diagnostics(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, crate::diagnostics::DiagnosticRow> {
+        if self.diagnostics.is_empty() {
+            return BTreeMap::new();
+        }
+        let all = self.diagnostics.for_buffer(win.buffer_id, buf);
+        crate::diagnostics::rows(&all, buf, visible_buffer_rows(win, height))
+            .into_iter()
+            .map(|(row, d)| (BufferRow(row), d))
+            .collect()
+    }
+
+    /// Records what `server` published for `id`; `base` is the buffer version
+    /// the ranges of `items` are valid for (see [`crate::diagnostics`]).
+    /// Returns `false` when the buffer is gone or its history no longer
+    /// reaches `base`.
+    pub fn publish_diagnostics(
+        &mut self,
+        id: BufferId,
+        server: &str,
+        base: BufferVersion,
+        items: Vec<crate::diagnostics::Diagnostic>,
+    ) -> bool {
+        let Some(buf) = self.buffers.get(&id) else {
+            return false;
+        };
+        self.diagnostics.publish(id, server, base, items, buf)
+    }
+
+    /// Carries every stored diagnostic to its buffer's current version and
+    /// forgets those of closed buffers. Cheap when nothing changed.
+    pub fn rebase_diagnostics(&mut self) {
+        if self.diagnostics.is_empty() {
+            return;
+        }
+        let alive: BTreeSet<BufferId> = self.buffers.keys().copied().collect();
+        self.diagnostics.retain_buffers(&alive);
+        for (id, buf) in &self.buffers {
+            self.diagnostics.rebase_buffer(*id, buf);
+        }
+    }
+
+    /// Forgets what `server` reported (it stopped).
+    pub fn clear_server_diagnostics(&mut self, server: &str) {
+        self.diagnostics.clear_server(server);
+    }
+
+    /// The active buffer's diagnostics at its current text.
+    #[must_use]
+    pub fn active_diagnostics(&self) -> Vec<crate::diagnostics::Diagnostic> {
+        self.diagnostics
+            .for_buffer(self.active_buffer_id(), self.active_buffer())
+    }
+
+    /// `]d` / `[d`: moves the cursor `count` diagnostics forward or back
+    /// (wrapping) and returns the message to show, or `None` when the
+    /// buffer has no diagnostics.
+    pub fn jump_diagnostic(&mut self, forward: bool, count: usize) -> Option<String> {
+        let all = self.active_diagnostics();
+        let rope = self.active_buffer().rope();
+        let cursor = rope.char_to_byte(self.cursor().0.min(rope.len_chars()));
+        let target = crate::diagnostics::jump_target(&all, cursor, forward, count)?;
+        let message = crate::diagnostics::jump_message(&all, target);
+        let char_idx = CharIdx(rope.byte_to_char(target.range.start.min(rope.len_bytes())));
+        self.set_cursor(char_idx);
+        Some(message)
     }
 
     /// Indent guides for the rows `win` shows, computed like
@@ -2758,6 +2835,7 @@ impl EditorState {
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments =
                     self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
+                let diagnostics = self.window_diagnostics(w, b, wr.rect.height);
 
                 Some(WindowRenderSnapshot {
                     window_id: wr.window_id,
@@ -2786,6 +2864,7 @@ impl EditorState {
                     mark_signs,
                     indent_guides,
                     todo_comments,
+                    diagnostics,
                     filetype: self.buffer_filetype(w.buffer_id, b),
                     line_ending: b.line_ending(),
                 })

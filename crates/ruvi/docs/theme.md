@@ -49,6 +49,14 @@ rust = "#fab387"
 - `which_key_desc_fg` — Key hint popup description color
 - `which_key_separator_fg` — Key hint popup separator and value color
 - `mark_sign_fg` — Mark letters in the sign column
+- `diagnostic_error_fg` — Error sign, undercurl and virtual text color (`DiagnosticError`).
+- `diagnostic_warn_fg` — Warning sign, undercurl and virtual text color (`DiagnosticWarn`).
+- `diagnostic_info_fg` — Info sign and virtual text color (`DiagnosticInfo`).
+- `diagnostic_hint_fg` — Hint sign and virtual text color (`DiagnosticHint`).
+- `diagnostic_error_bg` — Error virtual text background (`DiagnosticVirtualTextError`).
+- `diagnostic_warn_bg` — Warning virtual text background.
+- `diagnostic_info_bg` — Info virtual text background.
+- `diagnostic_hint_bg` — Hint virtual text background.
 - `tabline_fill_bg` — Tabline background after the last tab
 - `tabline_count_fg` — Tabline window-count color
 - `statusline_insert_bg` — Statusline mode color in Insert mode

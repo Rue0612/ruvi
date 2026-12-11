@@ -866,6 +866,13 @@ pub enum Action {
         /// Repeat count.
         count: usize,
     },
+    /// Jump `count` diagnostics forward (`]d`) or backward (`[d`), wrapping.
+    JumpDiagnostic {
+        /// `true` for `]d`, `false` for `[d`.
+        forward: bool,
+        /// Repeat count.
+        count: usize,
+    },
     /// Select the quickfix/location-list entry under the cursor (`<CR>` in `"qf"`).
     QuickfixSelectCurrent,
 

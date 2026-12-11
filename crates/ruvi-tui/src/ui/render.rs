@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use ropey::RopeSlice;
 use ruvi_core::buffer::LineEnding;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
+use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
@@ -18,7 +19,7 @@ use ruvi_core::layout::Rect;
 use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
 use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
@@ -378,6 +379,22 @@ pub struct UiTheme {
     pub sign_fg: Color,
     /// Mark letters (`a`, `B`, ...) in the sign column.
     pub mark_sign_fg: Color,
+    /// Error sign, undercurl and virtual text color (`DiagnosticError`).
+    pub diagnostic_error_fg: Color,
+    /// Warning sign, undercurl and virtual text color (`DiagnosticWarn`).
+    pub diagnostic_warn_fg: Color,
+    /// Info sign and virtual text color (`DiagnosticInfo`).
+    pub diagnostic_info_fg: Color,
+    /// Hint sign and virtual text color (`DiagnosticHint`).
+    pub diagnostic_hint_fg: Color,
+    /// Error virtual text background (`DiagnosticVirtualTextError`).
+    pub diagnostic_error_bg: Color,
+    /// Warning virtual text background.
+    pub diagnostic_warn_bg: Color,
+    /// Info virtual text background.
+    pub diagnostic_info_bg: Color,
+    /// Hint virtual text background.
+    pub diagnostic_hint_bg: Color,
     /// Statusline text foreground color.
     pub statusline_fg: Color,
     /// Statusline bar background color.
@@ -507,39 +524,47 @@ impl UiTheme {
     #[must_use]
     pub const fn catppuccin_mocha_transparent() -> Self {
         Self {
-            fg: Color::Rgb(205, 214, 244),                     // Text #CDD6F4
-            bg: Color::Reset,                                  // Transparent terminal bg
-            cursorline_bg: Color::Rgb(49, 50, 68),             // Surface0 #313244
-            gutter_fg: Color::Rgb(108, 112, 134),              // Overlay0 #6C7086
-            gutter_active_fg: Color::Rgb(180, 190, 254),       // Lavender #B4BEFE
-            sign_fg: Color::Rgb(127, 132, 156),                // Overlay1 #7F849C
-            mark_sign_fg: Color::Rgb(148, 226, 213),           // Teal #94E2D5 (DiagnosticHint)
-            statusline_fg: Color::Rgb(205, 214, 244),          // Text #CDD6F4
-            statusline_bg: Color::Rgb(24, 24, 37),             // Mantle #181825
-            statusline_mode_fg: Color::Rgb(24, 24, 37),        // Mantle #181825
-            statusline_mode_bg: Color::Rgb(137, 180, 250),     // Blue #89B4FA
-            cmdline_fg: Color::Rgb(205, 214, 244),             // Text #CDD6F4
-            cmdline_bg: Color::Reset,                          // Transparent terminal bg
-            float_border_fg: Color::Rgb(137, 180, 250),        // Blue #89B4FA
-            float_title_fg: Color::Rgb(180, 190, 254),         // Lavender #B4BEFE
-            float_fg: Color::Rgb(205, 214, 244),               // Text #CDD6F4
-            float_bg: Color::Rgb(24, 24, 37),                  // Mantle #181825
-            whitespace_fg: Color::Rgb(88, 91, 112),            // Surface2 #585B70
-            tilde_fg: Color::Rgb(69, 71, 90),                  // Surface1 #45475A
-            undercurl_warn: Color::Rgb(249, 226, 175),         // Yellow #F9E2AF
-            undercurl_error: Color::Rgb(243, 139, 168),        // Red #F38BA8
-            undercurl_info: Color::Rgb(137, 220, 235),         // Sky #89DCEB
-            undercurl_hint: Color::Rgb(148, 226, 213),         // Teal #94E2D5
-            visual_bg: Color::Rgb(69, 71, 90),                 // Surface1 #45475A
-            divider_fg: Color::Rgb(69, 71, 90),                // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),             // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),                // Crust #11111B
-            tabline_active_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
-            tabline_active_bg: Color::Reset,                   // Normal: transparent
-            tabline_fill_bg: Color::Reset,                     // Transparent terminal bg
-            tabline_count_fg: Color::Rgb(137, 180, 250),       // Blue #89B4FA (Title)
+            fg: Color::Rgb(205, 214, 244),               // Text #CDD6F4
+            bg: Color::Reset,                            // Transparent terminal bg
+            cursorline_bg: Color::Rgb(49, 50, 68),       // Surface0 #313244
+            gutter_fg: Color::Rgb(108, 112, 134),        // Overlay0 #6C7086
+            gutter_active_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
+            sign_fg: Color::Rgb(127, 132, 156),          // Overlay1 #7F849C
+            mark_sign_fg: Color::Rgb(148, 226, 213),     // Teal #94E2D5 (DiagnosticHint)
+            diagnostic_error_fg: Color::Rgb(243, 139, 168),
+            diagnostic_warn_fg: Color::Rgb(249, 226, 175),
+            diagnostic_info_fg: Color::Rgb(137, 220, 235),
+            diagnostic_hint_fg: Color::Rgb(148, 226, 213),
+            diagnostic_error_bg: Color::Rgb(50, 40, 58),
+            diagnostic_warn_bg: Color::Rgb(51, 49, 58),
+            diagnostic_info_bg: Color::Rgb(40, 48, 64),
+            diagnostic_hint_bg: Color::Rgb(41, 49, 62),
+            statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
+            statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
+            statusline_mode_fg: Color::Rgb(24, 24, 37), // Mantle #181825
+            statusline_mode_bg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            cmdline_fg: Color::Rgb(205, 214, 244),    // Text #CDD6F4
+            cmdline_bg: Color::Reset,                 // Transparent terminal bg
+            float_border_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            float_title_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
+            float_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
+            float_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
+            whitespace_fg: Color::Rgb(88, 91, 112),   // Surface2 #585B70
+            tilde_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
+            undercurl_warn: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            undercurl_error: Color::Rgb(243, 139, 168), // Red #F38BA8
+            undercurl_info: Color::Rgb(137, 220, 235), // Sky #89DCEB
+            undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
+            visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
+            divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
+            tabline_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
+            tabline_bg: Color::Rgb(17, 17, 27),       // Crust #11111B
+            tabline_active_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
+            tabline_active_bg: Color::Reset,          // Normal: transparent
+            tabline_fill_bg: Color::Reset,            // Transparent terminal bg
+            tabline_count_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
+            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),
             diff_delete_bg: Color::Rgb(62, 35, 45),
             diff_change_bg: Color::Rgb(42, 46, 68),
@@ -878,6 +903,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             mark_signs: win0.map(|w| &w.mark_signs),
             indent_guides: win0.map(|w| &w.indent_guides),
             todo_comments: win0.map(|w| &w.todo_comments),
+            diagnostics: win0.map(|w| &w.diagnostics),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -920,6 +946,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 mark_signs: None,
                 indent_guides: None,
                 todo_comments: None,
+                diagnostics: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -950,6 +977,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     mark_signs: Some(&win.mark_signs),
                     indent_guides: Some(&win.indent_guides),
                     todo_comments: Some(&win.todo_comments),
+                    diagnostics: Some(&win.diagnostics),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -1093,6 +1121,7 @@ struct PaneView<'a> {
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
+    diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -1427,9 +1456,17 @@ fn render_pane(
                 .and_then(|m| m.get(&entry.buffer_row))
                 .filter(|_| !entry.is_continuation)
                 .copied();
+            let diag_sign = pane
+                .diagnostics
+                .and_then(|m| m.get(&entry.buffer_row))
+                .filter(|_| !entry.is_continuation)
+                .and_then(|row| row.sign);
             for c in col_start..(col_start + sign_cols) {
-                let (ch, fg) = match mark {
-                    Some(name) if c == col_start => (name, theme.mark_sign_fg),
+                // A diagnostic takes the first cell; a mark on the same row moves right.
+                let (ch, fg) = match (diag_sign, mark) {
+                    (Some(sev), _) if c == col_start => (sev.sign(), diagnostic_fg(sev, theme)),
+                    (Some(_), Some(name)) if c == col_start + 1 => (name, theme.mark_sign_fg),
+                    (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
                     _ => (' ', theme.sign_fg),
                 };
                 grid.set_cell_with_char(abs_row, c, ch, fg, row_bg, None, CellModifiers::NONE);
@@ -1895,6 +1932,27 @@ fn render_pane(
                 }
                 grid.set_cell_with_char(abs_row, sc, cell.ch, fg, bg, ul, mods);
             }
+        }
+
+        if let Some(diag) = pane.diagnostics.and_then(|m| m.get(&entry.buffer_row))
+            && entry.fold_end.is_none()
+            && entry.buffer_row.0 < pane.rope.len_lines()
+        {
+            render_diagnostics(
+                grid,
+                abs_row,
+                entry,
+                diag,
+                line_content_str(pane.rope.line(entry.buffer_row.0)).as_ref(),
+                DiagnosticLayout {
+                    text_start_col,
+                    col_end,
+                    left_col,
+                    text_cols: text_cols_usize,
+                    tabstop,
+                },
+                theme,
+            );
         }
 
         vrow_idx += 1;
@@ -2728,6 +2786,128 @@ fn trim_line_ending(s: &str) -> &str {
 }
 
 /// Adds an underline in `color` to the cell at (`row`, `col`), keeping the rest.
+/// Foreground color of a diagnostic severity.
+const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
+    match severity {
+        DiagnosticSeverity::Error => theme.diagnostic_error_fg,
+        DiagnosticSeverity::Warn => theme.diagnostic_warn_fg,
+        DiagnosticSeverity::Info => theme.diagnostic_info_fg,
+        DiagnosticSeverity::Hint => theme.diagnostic_hint_fg,
+    }
+}
+
+/// Virtual text background of a diagnostic severity.
+const fn diagnostic_bg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
+    match severity {
+        DiagnosticSeverity::Error => theme.diagnostic_error_bg,
+        DiagnosticSeverity::Warn => theme.diagnostic_warn_bg,
+        DiagnosticSeverity::Info => theme.diagnostic_info_bg,
+        DiagnosticSeverity::Hint => theme.diagnostic_hint_bg,
+    }
+}
+
+/// Where the text of a pane starts and how it is scrolled.
+#[derive(Clone, Copy)]
+struct DiagnosticLayout {
+    text_start_col: u16,
+    col_end: u16,
+    left_col: usize,
+    text_cols: usize,
+    tabstop: usize,
+}
+
+/// Spaces between the end of the text and the first diagnostic message
+/// (`vim.diagnostic.config` `virtual_text.spacing`).
+const VIRTUAL_TEXT_SPACING: usize = 4;
+
+/// Draws the diagnostics of one visual row over its text: an undercurl
+/// (colored like the severity) under WARN and ERROR ranges, then, on the last
+/// visual row of the line, the first line of each message after the text
+/// (`virtual_text = true`), worst first.
+fn render_diagnostics(
+    grid: &mut CellGrid,
+    abs_row: u16,
+    entry: &ruvi_core::display_map::VisualRowEntry,
+    diag: &DiagnosticRow,
+    line: &str,
+    layout: DiagnosticLayout,
+    theme: &UiTheme,
+) {
+    let seg_start = entry.byte_range.start.min(line.len());
+    let seg_end = entry.byte_range.end.min(line.len());
+    let seg_dcol = display_width_prefix(line, seg_start, layout.tabstop);
+    let screen_col = |vcol: usize| -> Option<u16> {
+        let rel = vcol.checked_sub(layout.left_col)?;
+        (rel < layout.text_cols)
+            .then(|| layout.text_start_col + u16::try_from(rel).unwrap_or(u16::MAX))
+    };
+    for &(from, to, severity) in &diag.underlines {
+        let (from, to) = (from.max(seg_start), to.min(seg_end));
+        if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
+            continue;
+        }
+        let d0 = display_width_prefix(line, from, layout.tabstop) - seg_dcol;
+        let d1 = display_width_prefix(line, to, layout.tabstop) - seg_dcol;
+        for d in d0..d1 {
+            if let Some(sc) = screen_col(entry.breakindent_cols + d) {
+                curl_cell(grid, abs_row, sc, diagnostic_fg(severity, theme));
+            }
+        }
+    }
+
+    if seg_end < line.len() || diag.virtual_text.is_empty() {
+        return;
+    }
+    let mut vcol = entry.breakindent_cols + display_width_prefix(line, seg_end, layout.tabstop)
+        - seg_dcol
+        + VIRTUAL_TEXT_SPACING;
+    for (i, (severity, message)) in diag.virtual_text.iter().enumerate() {
+        if i > 0 {
+            vcol += 1;
+        }
+        let (fg, bg) = (
+            diagnostic_fg(*severity, theme),
+            diagnostic_bg(*severity, theme),
+        );
+        for ch in std::iter::once('\u{25a0}')
+            .chain(std::iter::once(' '))
+            .chain(message.chars())
+        {
+            let ch = if ch.is_control() { ' ' } else { ch };
+            let w = UnicodeWidthChar::width(ch).unwrap_or(0);
+            if w == 0 {
+                continue;
+            }
+            // Stop at the pane edge; never draw half of a wide character.
+            let Some(sc) = screen_col(vcol) else {
+                return;
+            };
+            if sc + u16::try_from(w).unwrap_or(1) > layout.col_end {
+                return;
+            }
+            grid.set_cell_with_char(abs_row, sc, ch, fg, bg, None, CellModifiers::NONE);
+            if w == 2 {
+                grid.set_continuation(abs_row, sc + 1, fg, bg, None, CellModifiers::NONE);
+            }
+            vcol += w;
+        }
+    }
+}
+
+/// Gives the cell an undercurl in `color`, keeping its text and colors.
+fn curl_cell(grid: &mut CellGrid, row: u16, col: u16, color: Color) {
+    let Some(cell) = grid.get(row, col).cloned() else {
+        return;
+    };
+    let mods = cell.modifiers | CellModifiers::UNDERCURL;
+    if cell.is_continuation {
+        grid.set_continuation(row, col, cell.fg, cell.bg, Some(color), mods);
+    } else {
+        let text = grid.resolve_grapheme(&cell.grapheme).to_owned();
+        grid.set_cell(row, col, &text, cell.fg, cell.bg, Some(color), mods);
+    }
+}
+
 fn underline_cell(grid: &mut CellGrid, row: u16, col: u16, color: Color) {
     let Some(cell) = grid.get(row, col).cloned() else {
         return;

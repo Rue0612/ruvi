@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod grammars;
 pub mod help;
+pub mod lsp_diagnostics;
 pub mod lsp_sync;
 pub mod plugin;
 pub mod plugins;
@@ -169,7 +170,7 @@ fn lsp_tick(editor: &mut EditorState, modal: &ModalEngine, services: &mut Runtim
     let Some(lsp) = services.lsp.as_mut() else {
         return false;
     };
-    lsp.sync(editor);
+    lsp.sync(editor, modal.mode() == Mode::Insert);
     if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
         return false;
     }
@@ -307,7 +308,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     {
         services.lsp = lsp_sync::LspSync::start(paths, trusted_roots);
         if let Some(lsp) = services.lsp.as_mut() {
-            lsp.sync(&editor);
+            lsp.sync(&mut editor, false);
         }
     }
 

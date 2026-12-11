@@ -1636,6 +1636,14 @@ impl ModalEngine {
                 editor.jump_diff_hunk(forward, count.max(1));
                 Ok(DispatchOutcome::Continue)
             }
+            Action::JumpDiagnostic { forward, count } => {
+                self.status_message = Some(
+                    editor
+                        .jump_diagnostic(forward, count.max(1))
+                        .unwrap_or_else(|| "No diagnostics found".to_owned()),
+                );
+                Ok(DispatchOutcome::Continue)
+            }
             Action::QuickfixSelectCurrent => self.execute_quickfix_select_current(editor),
 
             // --- Command / Ex / Lifecycle ---
