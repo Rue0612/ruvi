@@ -517,10 +517,19 @@ fn event_loop(
                         }
                     }
                     InputEvent::Mouse(mouse) => {
-                        if !services.file_tree.is_open()
-                            && config.mouse
-                            && handle_mouse_event(mouse, editor, modal, grid)
-                        {
+                        if !config.mouse {
+                            // `mouse` disabled: ignore all mouse input.
+                        } else if services.file_tree.is_open() {
+                            let (cols, rows) = (grid.width(), grid.height());
+                            if let Some(outcome) =
+                                services.file_tree.handle_mouse(mouse, cols, rows)
+                            {
+                                handle_file_tree_outcome(
+                                    outcome, editor, modal, config, grid, services,
+                                );
+                                needs_redraw = true;
+                            }
+                        } else if handle_mouse_event(mouse, editor, modal, grid) {
                             needs_redraw = true;
                         }
                     }
@@ -1190,6 +1199,8 @@ fn handle_mouse_event(
                 }
             }
 
+            modal.mouse_press(editor);
+
             let in_diff_mode = editor.window(wr.window_id).is_some_and(|w| w.diff_mode);
             let diff_fillers = if in_diff_mode {
                 if viewports_need_sync(editor, term_cols, term_rows) {
@@ -1219,6 +1230,43 @@ fn handle_mouse_event(
             } else {
                 focus_changed
             }
+        }
+        MouseKind::Drag(MouseButton::Left) => {
+            // Neovim `<LeftDrag>`: selection stays inside the window where the press landed
+            // (the active one), so drags over other windows or the tabline are ignored.
+            let term_cols = grid.width();
+            let term_rows = grid.height();
+            if editor.tab_count() >= 2 && term_rows >= 3 && mouse.row == 0 {
+                return false;
+            }
+            let active = editor.active_window_id();
+            let (rects, _, _) = editor.compute_tab_layout(term_cols, term_rows);
+            let Some(wr) = rects.iter().find(|wr| wr.window_id == active).copied() else {
+                return false;
+            };
+            let diff_fillers = if editor.window(active).is_some_and(|w| w.diff_mode) {
+                editor.window_diff_filler_before(active)
+            } else {
+                None
+            };
+            // Neovim lets a drag past the end of a line select its line break, so clamp
+            // like Insert mode (cursor may sit one past the last char).
+            let target_char = editor.window(active).and_then(|win| {
+                let buf = editor.buffer(win.buffer_id)?;
+                window_click_to_char_idx(
+                    mouse.column,
+                    mouse.row,
+                    wr.rect,
+                    win,
+                    buf,
+                    Mode::Insert,
+                    diff_fillers.as_ref(),
+                )
+            });
+            let Some(ch) = target_char else {
+                return false;
+            };
+            modal.mouse_drag(editor, ch).is_ok()
         }
         _ => false,
     }
@@ -1795,6 +1843,101 @@ mod tests {
         render_frame(&mut editor, &modal, &theme, &mut grid, &mut frontend).unwrap();
         assert!(editor.visual_selection().is_none());
         assert_ne!(grid.get(0, 6).unwrap().bg, theme.visual_bg);
+    }
+
+    /// Mouse step for the drag-select tests: `(kind, col, row)`.
+    type MouseStep = (MouseKind, u16, u16);
+
+    /// Runs `keys` then `steps` against "hello world\nsecond line here\nthird\n" in a
+    /// 40x10 grid and returns `(mode, visual anchor, cursor)`.
+    ///
+    /// Expected values in the callers were checked against Neovim 0.9.5 with `mouse=a`
+    /// (`nvim_input_mouse` on an attached 40x10 UI); ruvi columns are shifted by the
+    /// 6-column gutter.
+    fn run_mouse_steps(keys: &str, steps: &[MouseStep]) -> (Mode, Option<usize>, usize) {
+        let mut editor = EditorState::new();
+        editor.open_text("hello world\nsecond line here\nthird\n", None);
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(40, 10);
+        sync_viewport(&mut editor, 40, 10);
+        for ch in keys.chars() {
+            let ctx = build_scope_context(&editor);
+            for act in modal.handle_key(KeyPress::char(ch), &ctx) {
+                modal.execute_action(act, &mut editor).unwrap();
+            }
+        }
+        for &(kind, column, row) in steps {
+            handle_mouse_event(
+                MouseEvent {
+                    kind,
+                    column,
+                    row,
+                    modifiers: UiKeyModifiers::NONE,
+                },
+                &mut editor,
+                &mut modal,
+                &grid,
+            );
+        }
+        let anchor = modal.visual_selection_snapshot(&editor).map(|v| v.anchor.0);
+        (modal.mode(), anchor, editor.cursor().0)
+    }
+
+    const PRESS: MouseKind = MouseKind::Down(MouseButton::Left);
+    const DRAG: MouseKind = MouseKind::Drag(MouseButton::Left);
+    const RELEASE: MouseKind = MouseKind::Up(MouseButton::Left);
+
+    #[test]
+    fn mouse_drag_starts_charwise_visual_like_nvim() {
+        let visual = Mode::Visual(ruvi_modal::VisualKind::Char);
+        // nvim: press (0,2) drag (1,4) -> v, anchor 1:3, cursor 2:5.
+        assert_eq!(
+            run_mouse_steps("", &[(PRESS, 8, 0), (DRAG, 10, 1), (RELEASE, 10, 1)]),
+            (visual, Some(2), 16)
+        );
+        // nvim: press (1,6) drag (0,1) -> backwards selection, anchor 2:7, cursor 1:2.
+        assert_eq!(
+            run_mouse_steps("", &[(PRESS, 12, 1), (DRAG, 7, 0)]),
+            (visual, Some(18), 1)
+        );
+        // nvim: dragging past the end of "third" lands on its line break (3:6).
+        assert_eq!(
+            run_mouse_steps("", &[(PRESS, 7, 2), (DRAG, 26, 2)]),
+            (visual, Some(30), 34)
+        );
+        // nvim: from Insert mode a drag also selects, anchored at the press.
+        assert_eq!(
+            run_mouse_steps("i", &[(PRESS, 8, 0), (DRAG, 10, 1)]),
+            (visual, Some(2), 16)
+        );
+        // nvim: a drag that stays in the pressed cell does not start Visual mode.
+        assert_eq!(
+            run_mouse_steps("", &[(PRESS, 8, 0), (DRAG, 8, 0), (RELEASE, 8, 0)]),
+            (Mode::Normal, None, 2)
+        );
+    }
+
+    #[test]
+    fn mouse_click_in_same_window_ends_visual_like_nvim() {
+        // nvim: after a drag selection, a plain click returns to Normal at 3:2.
+        assert_eq!(
+            run_mouse_steps(
+                "",
+                &[
+                    (PRESS, 8, 0),
+                    (DRAG, 10, 1),
+                    (RELEASE, 10, 1),
+                    (PRESS, 7, 2),
+                    (RELEASE, 7, 2)
+                ]
+            ),
+            (Mode::Normal, None, 30)
+        );
+        // nvim: `vj` then click (0,4) -> Normal at 1:5.
+        assert_eq!(
+            run_mouse_steps("vj", &[(PRESS, 10, 0), (RELEASE, 10, 0)]),
+            (Mode::Normal, None, 4)
+        );
     }
 
     #[test]
