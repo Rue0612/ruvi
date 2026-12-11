@@ -38,7 +38,47 @@ versions in its catalog; `ruvi --update-grammar all` and
 `ruvi --update-server all` move installed packages to them and rewrite
 `packages.lock`.
 
+## The `:Packages` screen
+
+`:Packages` opens a float that lists every grammar and language server Ruvi
+knows, plus anything installed that the catalog no longer lists. Each row
+shows where the package stands:
+
+- `installed` — Installed by Ruvi at the version the catalog pins
+- `update available` — Installed, but the catalog pins another version
+  (`1.0.0 -> 2.0.0`)
+- `not installed` — In the catalog; press `i` to install it
+- `found in PATH` — A server that is already on your machine, so Ruvi uses it
+  and does not install its own (press `i` to install Ruvi's copy anyway)
+- `no build for this platform` — Ruvi cannot install this server here
+- `not in catalog` — Installed, but the catalog does not list it
+- `failed` — The last install or update failed; the error is shown under the
+  list while the row is selected
+
+Keys:
+
+- `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move (`g` / `G`: first / last)
+- `i` — Install the selected package
+- `u` — Update the selected package to the catalog's pinned version
+- `U` — Update every package with an update available
+- `X` — Remove the selected package (kept as the previous version)
+- `r` — Roll back to the previous version, or bring back a removed package
+- `q` / `<Esc>` — Close
+
+Changes run on a background thread through the same package manager as the
+command line, so the editor stays responsive and you can close the screen
+while they run. Only one change runs at a time; another Ruvi changing
+packages shows a "try again" message instead of waiting. A grammar change
+reloads highlighting right away. A package listed in `ensure_installed` that
+you remove comes back at the next start; the message says so.
+
+Nothing reads the disk or the network until you run `:Packages`. Colors:
+`packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`,
+`packages_busy_fg` (`:help theme`).
+
 ## Commands
+
+- `:Packages` — Open the package screen (`:help :Packages`)
 
 - `ruvi --sync` — Install what `config.toml` and `packages.lock` ask for
 - `ruvi --install-grammar <LANG>` / `ruvi --install-server <SERVER>` — Install

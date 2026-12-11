@@ -508,6 +508,11 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     );
     assert_eq!(parse_ex_command(":h").unwrap(), ExCommand::Help(None));
     assert_eq!(
+        parse_ex_command(":Packages").unwrap(),
+        ExCommand::Packages
+    );
+    assert!(parse_ex_command(":Packages now").is_err());
+    assert_eq!(
         parse_ex_command(":help search").unwrap(),
         ExCommand::Help(Some("search".to_owned()))
     );

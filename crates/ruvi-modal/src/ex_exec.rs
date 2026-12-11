@@ -449,6 +449,7 @@ impl ModalEngine {
                 }
             }
             ExCommand::Help(topic) => Ok(DispatchOutcome::OpenHelp(topic)),
+            ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)

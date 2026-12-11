@@ -583,6 +583,8 @@ pub enum ExCommand {
     Confirm(Box<ExCommand>),
     /// Open embedded documentation for optional topic (`:h` / `:help [topic]`).
     Help(Option<String>),
+    /// Open the package manager screen (`:Packages`).
+    Packages,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
 }
