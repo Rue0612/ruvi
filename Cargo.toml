@@ -45,8 +45,7 @@ unicode-width = "0.2"
 # Search / FS / Git
 grep-searcher = "0.1"
 grep-regex = "0.1"
-ignore = "0.4"
-nucleo = "0.5"
+ignore = { version = "0.4", default-features = false }
 gix = { version = "0.90", default-features = false }
 notify = "8"
 tempfile = "3.27"

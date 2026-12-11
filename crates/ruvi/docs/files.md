@@ -1,4 +1,4 @@
-# File Tree, Persistence, Watcher & `.editorconfig`
+# File Tree, File Picker, Persistence, Watcher & `.editorconfig`
 
 ## Floating File Tree Explorer (`\`)
 
@@ -16,6 +16,30 @@ Press `\` in Normal mode (or launch `ruvi <dir>`) to toggle the floating rounded
 - `/` — Incremental live filter (`<CR>` keeps filter, `<Esc>` clears)
 - `R` — Refresh directory listing
 - `\` / `q` / `<Esc>` — Close File Tree
+
+Press `<C-t>` in the file picker (see below) to open the tree with that file selected.
+
+## File Picker (`<leader>sf`)
+
+`<leader>sf` opens a floating fuzzy finder over the project's files. It lists
+files relative to the project root and honors `.gitignore`, `.ignore` and git's
+global excludes; dotfiles and `.git` are left out. The list is scanned when the
+picker opens, so it costs nothing at startup. At most 100000 files are listed.
+
+Type to filter. Matching is fuzzy and smart-case (an uppercase letter makes the
+query case-sensitive); matched letters are highlighted. The best match is first.
+
+- `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Move the selection
+- `<CR>` — Open the selected file
+- `<C-t>` — Reveal the selected file in the file tree
+- `<C-u>` / `<C-w>` — Clear the query / delete the last word
+- `<Esc>` / `<C-c>` — Close the picker
+
+The file tree and the picker are separate windows that share one file index
+(ignore rules, hidden files, icons and theme colors); the tree's `/` filters the
+tree, the picker's `<C-t>` jumps into it. The picker colors come from the
+theme's `float_*`, `cursorline_bg`, `gutter_fg` and `statusline_mode_bg` keys
+(`:help theme`). See `:help picker`.
 
 ## Persistent Undo, Recovery & Session State
 

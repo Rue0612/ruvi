@@ -9,6 +9,7 @@
 pub mod cli;
 pub mod clipboard;
 pub mod config;
+pub mod file_index;
 pub mod grammars;
 pub mod help;
 pub mod lsp_diagnostics;
@@ -461,6 +462,11 @@ fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
+    plugins::picker::register_keymaps(modal.registry_mut());
+    plugins.register(plugins::picker::plugin_spec(
+        project_root.clone(),
+        config.have_nerd_font,
+    ));
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
@@ -983,6 +989,16 @@ fn apply_host_requests(
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
+            HostRequest::RevealInTree(path) => {
+                if config.file_tree {
+                    services.plugins.load(file_tree::PLUGIN_NAME);
+                    if let Some(tree) = services.plugins.get_mut::<FileTree>() {
+                        tree.reveal(&path);
+                    }
+                } else {
+                    modal.set_status_message(Some("The file tree is turned off".to_owned()));
+                }
+            }
             HostRequest::Yank(text) => {
                 editor.yank_to_register(
                     None,
