@@ -240,6 +240,16 @@ bin = "bin/mylang-ls"            # executable inside the package
 # [server.npm]
 # package = "mylang-ls"
 # version = "1.0.0"
+
+[server.init_options]             # sent as initializationOptions
+provideFormatter = true
+
+[server.settings.mylang]          # answers workspace/configuration
+lint = { enable = true }
 ```
+
+The built-in `jsonls` entry sets `provideFormatter = true` so it can format
+JSON, and `lua_ls` sets `Lua.workspace.checkThirdParty = false`. A user
+entry with the same name replaces the built-in one completely.
 
 Starting servers for open files comes in the next LSP step.
