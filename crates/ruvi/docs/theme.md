@@ -88,6 +88,7 @@ rust = "#fab387"
 - `cursearch_bg` — Current focused search match background color (`CurSearch`)
 - `yank_fg` — Just-yanked text foreground (`IncSearch`)
 - `yank_bg` — Just-yanked text background (`IncSearch`)
+- `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages` colors: installed and current, update available, failed and error messages, the running job (`:help packages`)
 - `indent_guide_fg` — Indent guide color (`IblIndent`)
 - `indent_scope_fg` — Scope guide and underline color (`IblScope`)
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)

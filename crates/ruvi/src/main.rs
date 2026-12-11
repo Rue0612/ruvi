@@ -497,6 +497,25 @@ fn init_post_frame1_services(
         project_root.clone(),
         config.have_nerd_font,
     ));
+    if let Some(paths) = xdg_paths.clone() {
+        let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
+        plugins.register(plugins::packages::plugin_spec(
+            paths,
+            packages::wanted(config),
+            plugins::packages::Hooks {
+                wake: Arc::new(move || {
+                    let _ = wake_tx.try_send(AppEvent::Redraw);
+                }),
+                on_changed: Arc::new(move |kind| {
+                    // Server changes need no reload yet; the LSP service picks
+                    // new servers up when a file opens.
+                    if kind == ruvi_core::packages::manager::Kind::Grammar {
+                        let _ = change_tx.try_send(AppEvent::GrammarsChanged);
+                    }
+                }),
+            },
+        ));
+    }
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
