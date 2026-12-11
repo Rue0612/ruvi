@@ -17,67 +17,23 @@ const HOVER_WIDTH: usize = 76;
 /// Tallest hover float, in lines.
 const HOVER_LINES: usize = 30;
 
-/// The key commands this module answers, bound in [`register_keymaps`].
-const COMMANDS: [(&str, &str, NavKind, &str); 7] = [
-    ("K", "lsp.hover", NavKind::Hover, "LSP: Hover documentation"),
-    (
-        "grd",
-        "lsp.definition",
-        NavKind::Definition,
-        "LSP: [G]oto [D]efinition",
-    ),
-    (
-        "gd",
-        "lsp.definition",
-        NavKind::Definition,
-        "LSP: [G]oto [D]efinition",
-    ),
-    (
-        "grD",
-        "lsp.declaration",
-        NavKind::Declaration,
-        "LSP: [G]oto [D]eclaration",
-    ),
-    (
-        "gri",
-        "lsp.implementation",
-        NavKind::Implementation,
-        "LSP: [G]oto [I]mplementation",
-    ),
-    (
-        "grt",
-        "lsp.type_definition",
-        NavKind::TypeDefinition,
-        "LSP: [G]oto [T]ype Definition",
-    ),
-    (
-        "grr",
-        "lsp.references",
-        NavKind::References,
-        "LSP: [G]oto [R]eferences",
-    ),
+/// The key commands this module answers (their keys are in [`crate::keymaps`]).
+const COMMANDS: [(&str, NavKind); 6] = [
+    ("lsp.hover", NavKind::Hover),
+    ("lsp.definition", NavKind::Definition),
+    ("lsp.declaration", NavKind::Declaration),
+    ("lsp.implementation", NavKind::Implementation),
+    ("lsp.type_definition", NavKind::TypeDefinition),
+    ("lsp.references", NavKind::References),
 ];
-
-/// Binds `K`, `gd` and the `gr*` keys in Normal mode.
-pub fn register_keymaps(registry: &mut ruvi_modal::KeymapRegistry) {
-    use ruvi_modal::{Action, CommandId, KeyScope, Mode};
-    for (keys, command, _, desc) in COMMANDS {
-        let _ = registry.bind_notation(
-            KeyScope::Global(Mode::Normal),
-            keys,
-            Action::Custom(CommandId::new(command)),
-            desc,
-        );
-    }
-}
 
 /// The request a custom command id stands for, if it is one of ours.
 #[must_use]
 pub fn kind_of_command(command: &str) -> Option<NavKind> {
     COMMANDS
         .iter()
-        .find(|(_, id, _, _)| *id == command)
-        .map(|(_, _, kind, _)| *kind)
+        .find(|(id, _)| *id == command)
+        .map(|(_, kind)| *kind)
 }
 
 /// Hover Markdown as float lines: code fences are dropped, rules become a
@@ -216,7 +172,13 @@ mod tests {
             ("grr", NavKind::References),
         ] {
             let mut engine = ModalEngine::new();
-            register_keymaps(engine.registry_mut());
+            crate::keymaps::register_feature_defaults(
+                engine.registry_mut(),
+                crate::keymaps::Features {
+                    file_tree: None,
+                    terminal: false,
+                },
+            );
             let mut editor = EditorState::new();
             let id = editor.open_text("fn a() {}\n", None);
             let ctx = ScopeContext::new(id);

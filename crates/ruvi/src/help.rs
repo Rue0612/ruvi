@@ -438,20 +438,12 @@ mod tests {
 
     #[test]
     fn every_default_key_and_cli_flag_has_a_help_entry() {
-        let src = include_str!("../../ruvi-modal/src/lib.rs");
-        let start = src.find("fn register_default_bindings").unwrap();
-        let end = start + src[start..].find("// Rue's which-key groups").unwrap();
-        let mut keys = Vec::new();
-        for line in src[start..end].lines() {
-            let line = line.trim();
-            if let Some(rest) = line
-                .strip_prefix("(\"<")
-                .or_else(|| line.strip_prefix("\"<"))
-            {
-                let notation = format!("<{}", rest.split('"').next().unwrap());
-                keys.push(notation);
-            }
-        }
+        let keys: Vec<String> = ruvi_modal::keymap_spec::BUILTIN_DEFAULTS
+            .iter()
+            .map(|d| d.keys)
+            .filter(|k| k.starts_with('<'))
+            .map(str::to_owned)
+            .collect();
         assert!(keys.len() >= 8, "{keys:?}");
         for key in &keys {
             assert!(

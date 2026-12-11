@@ -1,7 +1,7 @@
 # Key Reference
 
 Quick lookup of every default key by mode. Details are in the linked topics.
-`<leader>` is Space.
+`<leader>` is Space (change it with `leader` in `config.toml`). Every key here can be changed or disabled: `:help config` (Keymaps). `:help keymaps` lists the keys in effect now.
 
 ## Normal mode
 

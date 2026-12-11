@@ -98,7 +98,7 @@ impl WhichKey {
             self.breadcrumb.clear();
             return;
         };
-        self.breadcrumb = breadcrumb(&hints.prefix);
+        self.breadcrumb = breadcrumb(&hints.prefix, hints.leader);
         self.entries = match hints.kind {
             KeyHintKind::Registers => register_entries(editor),
             KeyHintKind::Marks => mark_entries(editor),
@@ -390,7 +390,7 @@ fn truncate(text: &str, width: usize) -> String {
 }
 
 /// The typed keys as breadcrumb parts: `<Space>d` → `["<leader>", "d"]`.
-fn breadcrumb(prefix: &str) -> Vec<String> {
+fn breadcrumb(prefix: &str, leader: KeyPress) -> Vec<String> {
     let Ok(seq) = KeySequence::parse(prefix) else {
         return vec![prefix.to_owned()];
     };
@@ -398,7 +398,7 @@ fn breadcrumb(prefix: &str) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(i, &key)| {
-            if i == 0 && key == KeyPress::char(' ') {
+            if i == 0 && key == leader {
                 "<leader>".to_owned()
             } else {
                 key.to_notation()
@@ -581,7 +581,11 @@ mod tests {
         assert_eq!(key_label(KeyPress::ctrl('w'), true), "󰘴 w");
         assert_eq!(key_label(KeyPress::char(' '), true), "󱁐");
         assert_eq!(key_label(KeyPress::ctrl('w'), false), "<C-w>");
-        assert_eq!(breadcrumb("<Space>u"), vec!["<leader>", "u"]);
+        assert_eq!(
+            breadcrumb("<Space>u", KeyPress::char(' ')),
+            vec!["<leader>", "u"]
+        );
+        assert_eq!(breadcrumb(",u", KeyPress::char(',')), vec!["<leader>", "u"]);
 
         let editor = EditorState::new();
         let mut engine = ModalEngine::new();

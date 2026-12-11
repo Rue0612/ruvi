@@ -18,6 +18,7 @@ mod ex_exec;
 pub mod grammar;
 pub mod hints;
 mod insert;
+pub mod keymap_spec;
 pub(crate) mod lua_pattern;
 pub mod macros;
 pub mod motions;
@@ -59,7 +60,7 @@ pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence,
-    KeymapEntry, KeymapRegistry, ScopeContext,
+    KeymapEntry, KeymapRegistry, Leaders, ScopeContext,
 };
 pub use search::{
     MAX_SEARCH_HISTORY, ProjectedSearchHighlights, SearchDirection, SearchEngine, SearchError,
@@ -277,7 +278,14 @@ impl ModalEngine {
     /// `timeoutlen = 300ms` and default Global Normal keybindings.
     #[must_use]
     pub fn new() -> Self {
-        let mut registry = KeymapRegistry::new();
+        Self::with_leaders(Leaders::DEFAULT)
+    }
+
+    /// Like [`ModalEngine::new`], with `<leader>` and `<localleader>` set to
+    /// `leaders` in the default keys.
+    #[must_use]
+    pub fn with_leaders(leaders: Leaders) -> Self {
+        let mut registry = KeymapRegistry::with_leaders(leaders);
         register_default_bindings(&mut registry);
         Self {
             mode: Mode::Normal,
@@ -2023,91 +2031,12 @@ impl ModalEngine {
 }
 
 fn register_default_bindings(registry: &mut KeymapRegistry) {
-    let normal = KeyScope::Global(Mode::Normal);
-    let defaults = [
-        (
-            "<Esc>",
-            Action::ClearSearchHighlight,
-            "Clear search highlight",
-        ),
-        (
-            "<leader>q",
-            Action::DiagnosticsToLoclist,
-            "Open diagnostic [Q]uickfix list",
-        ),
-        ("<leader>uw", Action::ToggleWrap, "Toggle line wrap"),
-        ("<leader>z", Action::FoldToggle(1), "Toggle [Z]fold"),
-        ("<leader>Z", Action::FoldCloseAll, "Close all folds"),
-        ("<leader>O", Action::FoldOpenAll, "Open all folds"),
-        (
-            "<C-Left>",
-            Action::FocusWindow(Direction::Left),
-            "Focus left window",
-        ),
-        (
-            "<C-Down>",
-            Action::FocusWindow(Direction::Down),
-            "Focus lower window",
-        ),
-        (
-            "<C-Up>",
-            Action::FocusWindow(Direction::Up),
-            "Focus upper window",
-        ),
-        (
-            "<C-Right>",
-            Action::FocusWindow(Direction::Right),
-            "Focus right window",
-        ),
-        ("<C-z>", Action::Suspend, "Suspend editor"),
-    ];
-
-    for (notation, action, desc) in defaults {
-        registry
-            .bind_notation(normal.clone(), notation, action, desc)
-            .expect("built-in default key notation must be valid");
-    }
-
-    for vkind in [VisualKind::Char, VisualKind::Line, VisualKind::Block] {
-        let vis_scope = KeyScope::Global(Mode::Visual(vkind));
-        for (notation, dir, desc) in [
-            ("<C-Left>", Direction::Left, "Focus left window"),
-            ("<C-Down>", Direction::Down, "Focus lower window"),
-            ("<C-Up>", Direction::Up, "Focus upper window"),
-            ("<C-Right>", Direction::Right, "Focus right window"),
-        ] {
-            registry
-                .bind_notation(vis_scope.clone(), notation, Action::FocusWindow(dir), desc)
-                .expect("built-in default visual key notation must be valid");
-        }
-    }
-
-    registry
-        .bind_notation(
-            KeyScope::ModeFiletype {
-                mode: Mode::Normal,
-                filetype: "qf".into(),
-            },
-            "<CR>",
-            Action::QuickfixSelectCurrent,
-            "Jump to quickfix/location entry",
-        )
-        .expect("built-in qf <CR> key notation must be valid");
-
-    // Rue's which-key groups. A group only shows once something is bound under it.
-    for (prefix, label) in [
-        ("<leader>s", "[S]earch"),
-        ("<leader>t", "[T]erminal"),
-        ("<leader>o", "[O]pencode"),
-        ("<leader>a", "[A]ntigravity"),
-        ("<leader>u", "[U]I toggle"),
-        ("<leader>h", "Git [H]unk"),
-        ("gr", "LSP Actions"),
-    ] {
-        registry
-            .set_group_label(prefix, label)
-            .expect("built-in group notation must be valid");
-    }
+    let env = keymap_spec::BindEnv {
+        popup: &|_| None,
+        is_command: None,
+    };
+    keymap_spec::register_defaults(registry, keymap_spec::BUILTIN_DEFAULTS, &env);
+    keymap_spec::register_groups(registry, keymap_spec::BUILTIN_GROUPS);
 }
 
 fn build_scope_ctx(editor: &EditorState) -> ScopeContext {

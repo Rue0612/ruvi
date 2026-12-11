@@ -318,6 +318,50 @@ impl Default for TodoCommentsConfig {
     }
 }
 
+/// What one `[keymaps]` entry does.
+///
+/// ```toml
+/// [keymaps.normal]
+/// "<leader>x" = "fold.toggle"                         # bind
+/// "<leader>w" = { action = ":write", desc = "Save" }  # bind, with a description
+/// "<C-z>" = false                                     # disable (also `""`)
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum KeymapValue {
+    /// `false` disables the key; `true` is a mistake.
+    Off(bool),
+    /// An action name, a command id, or `":ex command"` (empty disables the key).
+    Action(String),
+    /// An action with the text which-key and `:help keymaps` show.
+    Detailed {
+        /// Action name, command id, or `":ex command"`.
+        action: String,
+        /// Description (the default key's text when left out).
+        #[serde(default)]
+        desc: Option<String>,
+    },
+}
+
+/// Keys of one context: key notation to what it does.
+pub type KeymapTable = std::collections::BTreeMap<String, KeymapValue>;
+
+/// Key bindings (`[keymaps]` in `config.toml`): change, add or disable any key.
+///
+/// Each sub-table is a context: a mode (`normal`, `insert`, `visual`,
+/// `command`, `operator_pending`, `select`), a popup (`file_tree`), or
+/// `[keymaps.filetype.<ft>.<mode>]` for one filetype.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeymapsConfig {
+    /// `[keymaps.filetype.<ft>.<mode>]` tables.
+    #[serde(default)]
+    pub filetype:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, KeymapTable>>,
+    /// `[keymaps.<context>]` tables.
+    #[serde(flatten)]
+    pub contexts: std::collections::BTreeMap<String, KeymapTable>,
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -418,6 +462,8 @@ pub struct RuviConfig {
     pub indent_guides: IndentGuidesConfig,
     /// Todo comment highlights (`[todo_comments]`).
     pub todo_comments: TodoCommentsConfig,
+    /// Key bindings (`[keymaps]`).
+    pub keymaps: KeymapsConfig,
 }
 
 impl Default for RuviConfig {
@@ -474,6 +520,7 @@ impl Default for RuviConfig {
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
             todo_comments: TodoCommentsConfig::default(),
+            keymaps: KeymapsConfig::default(),
         }
     }
 }
@@ -543,6 +590,28 @@ impl RuviConfig {
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
             todo_comments: self.todo_comments.enabled,
             scrolloff: self.scrolloff,
+        }
+    }
+
+    /// The `leader` and `localleader` keys (a value that is not one key falls back to the default).
+    #[must_use]
+    pub fn leaders(&self) -> ruvi_modal::Leaders {
+        let parse =
+            |notation: &str, fallback: ruvi_modal::KeyPress| match ruvi_modal::KeySequence::parse(
+                notation,
+            )
+            .map(|s| s.0)
+            {
+                Ok(keys) if keys.len() == 1 => keys[0],
+                _ => {
+                    tracing::warn!(%notation, "leader must be one key; using the default");
+                    fallback
+                }
+            };
+        let defaults = ruvi_modal::Leaders::DEFAULT;
+        ruvi_modal::Leaders {
+            leader: parse(&self.leader, defaults.leader),
+            localleader: parse(&self.localleader, defaults.localleader),
         }
     }
 

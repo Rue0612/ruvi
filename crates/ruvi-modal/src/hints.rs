@@ -39,6 +39,8 @@ pub struct KeyHints {
     pub kind: KeyHintKind,
     /// The possible next keys, sorted.
     pub hints: Vec<KeyContinuation>,
+    /// The key `<leader>` stands for, so a popup can write it that way.
+    pub leader: KeyPress,
 }
 
 impl ModalEngine {
@@ -46,6 +48,13 @@ impl ModalEngine {
     /// multi-key command is in progress (single-key commands get no popup).
     #[must_use]
     pub fn key_hints(&self) -> Option<KeyHints> {
+        self.key_hints_inner().map(|mut h| {
+            h.leader = self.registry.leaders().leader;
+            h
+        })
+    }
+
+    fn key_hints_inner(&self) -> Option<KeyHints> {
         if self.pending_confirm.is_some() || self.pending_sub_confirm.is_some() {
             return None;
         }
@@ -78,7 +87,7 @@ impl ModalEngine {
     /// `true` while the pending keys open the hint popup and cannot run
     /// anything on their own, so `timeoutlen` does not apply.
     pub(crate) fn holds_pending_prefix(&self) -> bool {
-        if !self.key_hints_enabled || !is_hint_trigger(self.pending_keys.as_slice()) {
+        if !self.key_hints_enabled || !self.is_trigger() {
             return false;
         }
         let ctx = self.hint_scope();
@@ -88,6 +97,12 @@ impl ModalEngine {
             .is_none()
     }
 
+    /// [`is_hint_trigger`], plus the configured leader key.
+    fn is_trigger(&self) -> bool {
+        let seq = self.pending_keys.as_slice();
+        is_hint_trigger(seq) || seq == [self.registry.leaders().leader]
+    }
+
     fn hint_scope(&self) -> ScopeContext {
         self.last_scope_ctx
             .clone()
@@ -95,7 +110,7 @@ impl ModalEngine {
     }
 
     fn prefix_hints(&self) -> Option<KeyHints> {
-        if !is_hint_trigger(self.pending_keys.as_slice()) {
+        if !self.is_trigger() {
             return None;
         }
         let ctx = self.hint_scope();
@@ -136,6 +151,7 @@ impl ModalEngine {
             prefix,
             kind: KeyHintKind::Keys,
             hints,
+            leader: KeyPress::char(' '),
         })
     }
 
@@ -190,6 +206,7 @@ impl ModalEngine {
             prefix,
             kind,
             hints,
+            leader: KeyPress::char(' '),
         })
     }
 
@@ -246,6 +263,7 @@ fn motion_hints(prefix: String) -> KeyHints {
         prefix,
         kind: KeyHintKind::Motions,
         hints,
+        leader: KeyPress::char(' '),
     }
 }
 

@@ -249,6 +249,29 @@ impl fmt::Display for KeyPress {
     }
 }
 
+/// The keys that `<leader>` and `<localleader>` stand for in key notation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Leaders {
+    /// Key written as `<leader>`.
+    pub leader: KeyPress,
+    /// Key written as `<localleader>`.
+    pub localleader: KeyPress,
+}
+
+impl Leaders {
+    /// Both leaders set to `<Space>`, like Rue's Neovim config.
+    pub const DEFAULT: Self = Self {
+        leader: KeyPress::char(' '),
+        localleader: KeyPress::char(' '),
+    };
+}
+
+impl Default for Leaders {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Ordered sequence of normalized [`KeyPress`] events forming a keymap LHS or pending buffer.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeySequence(pub Vec<KeyPress>);
@@ -268,10 +291,15 @@ impl KeySequence {
 
     /// Parses Vim key notation into a normalized [`KeySequence`].
     ///
-    /// Supports `<leader>` (expanded to `<Space>`), `<Space>`, `<Esc>`, `<CR>`, `<BS>`,
+    /// Supports `<leader>` (expanded to `<Space>` unless set otherwise), `<Space>`, `<Esc>`, `<CR>`, `<BS>`,
     /// `<Tab>`, `<S-Tab>`, `<Left>`/`<Down>`/`<Up>`/`<Right>`, `<C-...>`, `<M-...>`/`<A-...>`,
     /// `<S-...>`, `<F1>`..`<F24>`, `<lt>`, `<gt>`, `<Bslash>`, `<Bar>`, and plain UTF-8 characters.
     pub fn parse(notation: &str) -> Result<Self, ModalError> {
+        Self::parse_with(notation, Leaders::DEFAULT)
+    }
+
+    /// Like [`KeySequence::parse`], with `<leader>` / `<localleader>` set to `leaders`.
+    pub fn parse_with(notation: &str, leaders: Leaders) -> Result<Self, ModalError> {
         let mut keys = Vec::new();
         let mut rest = notation;
 
@@ -288,7 +316,7 @@ impl KeySequence {
                         "empty '<>' token in key sequence: {notation:?}"
                     )));
                 }
-                keys.push(parse_bracket_token(token)?);
+                keys.push(parse_bracket_token(token, leaders)?);
                 rest = &after_open[close_idx + 1..];
             } else {
                 let mut chars = rest.chars();
@@ -353,7 +381,7 @@ impl fmt::Display for KeySequence {
     }
 }
 
-fn parse_bracket_token(token: &str) -> Result<KeyPress, ModalError> {
+fn parse_bracket_token(token: &str, leaders: Leaders) -> Result<KeyPress, ModalError> {
     let mut modifiers = KeyModifiers::NONE;
     let mut key_part = token;
 
@@ -393,7 +421,20 @@ fn parse_bracket_token(token: &str) -> Result<KeyPress, ModalError> {
     let lower = key_part.to_ascii_lowercase();
     let code = match lower.as_str() {
         "leader" | "localleader" => {
-            return Ok(KeyPress::new(KeyCode::Char(' '), modifiers).normalized());
+            let base = if lower == "leader" {
+                leaders.leader
+            } else {
+                leaders.localleader
+            };
+            return Ok(KeyPress::new(
+                base.code,
+                KeyModifiers::new(
+                    modifiers.shift || base.modifiers.shift,
+                    modifiers.ctrl || base.modifiers.ctrl,
+                    modifiers.alt || base.modifiers.alt,
+                ),
+            )
+            .normalized());
         }
         "space" => KeyCode::Char(' '),
         "esc" | "escape" => KeyCode::Esc,
@@ -549,6 +590,7 @@ pub enum KeyResolution {
 /// Layered keymap registry mapping `(KeyScope, KeySequence)` to `(Action, description)`.
 #[derive(Clone, Debug, Default)]
 pub struct KeymapRegistry {
+    leaders: Leaders,
     bindings: BTreeMap<KeyScope, BTreeMap<KeySequence, (Action, CompactString)>>,
     groups: BTreeMap<KeySequence, CompactString>,
 }
@@ -569,6 +611,21 @@ impl KeymapRegistry {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates an empty registry whose `<leader>` / `<localleader>` are `leaders`.
+    #[must_use]
+    pub fn with_leaders(leaders: Leaders) -> Self {
+        Self {
+            leaders,
+            ..Self::default()
+        }
+    }
+
+    /// The keys `<leader>` and `<localleader>` stand for in this registry.
+    #[must_use]
+    pub const fn leaders(&self) -> Leaders {
+        self.leaders
     }
 
     /// Binds `seq` in `scope` to `(action, description)`, normalizing key presses.
@@ -594,7 +651,7 @@ impl KeymapRegistry {
         action: Action,
         description: impl Into<CompactString>,
     ) -> Result<(), ModalError> {
-        let seq = KeySequence::parse(notation)?;
+        let seq = KeySequence::parse_with(notation, self.leaders)?;
         self.bind(scope, seq, action, description);
         Ok(())
     }
@@ -625,7 +682,7 @@ impl KeymapRegistry {
         prefix: &str,
         label: impl Into<CompactString>,
     ) -> Result<(), ModalError> {
-        let seq = KeySequence::parse(prefix)?;
+        let seq = KeySequence::parse_with(prefix, self.leaders)?;
         self.groups.insert(seq, label.into());
         Ok(())
     }
@@ -654,8 +711,10 @@ impl KeymapRegistry {
             let Some(map) = self.bindings.get(scope) else {
                 continue;
             };
-            for (seq, (_, desc)) in map {
-                if seq.len() <= prefix.len() || !seq.starts_with(&prefix) {
+            for (seq, (action, desc)) in map {
+                // A disabled key (`Action::NoOp`) is not worth a hint.
+                if *action == Action::NoOp || seq.len() <= prefix.len() || !seq.starts_with(&prefix)
+                {
                     continue;
                 }
                 let key = seq.as_slice()[prefix.len()];
@@ -697,8 +756,12 @@ impl KeymapRegistry {
         let mut seen: Vec<&KeySequence> = Vec::new();
         for scope in scopes_in_order {
             if let Some(map) = self.bindings.get(scope) {
-                for seq in map.keys() {
-                    if seq.len() > prefix.len() && seq.starts_with(prefix) && !seen.contains(&seq) {
+                for (seq, (action, _)) in map {
+                    if *action != Action::NoOp
+                        && seq.len() > prefix.len()
+                        && seq.starts_with(prefix)
+                        && !seen.contains(&seq)
+                    {
                         seen.push(seq);
                     }
                 }
@@ -728,6 +791,9 @@ impl KeymapRegistry {
         let mut out = Vec::new();
         for (scope, map) in &self.bindings {
             for (seq, (action, desc)) in map {
+                if *action == Action::NoOp {
+                    continue;
+                }
                 out.push((
                     scope.clone(),
                     KeymapEntry {
