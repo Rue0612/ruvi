@@ -110,6 +110,18 @@ impl XdgPaths {
         self.data_dir.join("servers")
     }
 
+    /// Path to `~/.config/ruvi/packages.lock` (exact versions of installed packages).
+    #[must_use]
+    pub fn lock_file(&self) -> PathBuf {
+        self.config_dir.join("packages.lock")
+    }
+
+    /// Path of the file locked while packages are being changed.
+    #[must_use]
+    pub fn packages_guard_file(&self) -> PathBuf {
+        self.data_dir.join(".packages.guard")
+    }
+
     /// Path to `~/.config/ruvi/servers.toml` (user additions to the server catalog).
     #[must_use]
     pub fn server_catalog_file(&self) -> PathBuf {
@@ -160,6 +172,22 @@ impl Default for TreesitterConfig {
         Self {
             ensure_installed: vec!["rust".to_owned()],
             disabled: Vec::new(),
+        }
+    }
+}
+
+/// Language servers Ruvi keeps installed (`[servers]` in `config.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServersConfig {
+    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer"]`).
+    pub ensure_installed: Vec<String>,
+}
+
+impl Default for ServersConfig {
+    fn default() -> Self {
+        Self {
+            ensure_installed: vec!["rust_analyzer".to_owned()],
         }
     }
 }
@@ -367,6 +395,8 @@ pub struct RuviConfig {
     pub transparent_background: bool,
     /// Tree-sitter grammar packages (`[treesitter]`).
     pub treesitter: TreesitterConfig,
+    /// Language servers kept installed (`[servers]`).
+    pub servers: ServersConfig,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
@@ -427,6 +457,7 @@ impl Default for RuviConfig {
             theme: "catppuccin-mocha".to_owned(),
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
+            servers: ServersConfig::default(),
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             textobjects: TextobjectsConfig::default(),

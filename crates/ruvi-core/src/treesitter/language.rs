@@ -152,14 +152,24 @@ pub struct GrammarManifest {
     /// outdated and gets reinstalled.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub format: u32,
+    /// Repository the grammar was fetched from (recorded in `packages.lock`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Exact commit the grammar was built from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+    /// Commit of the shared query repository used for missing queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queries_rev: Option<String>,
 }
 
 /// Current grammar package layout version.
 ///
 /// Bump it whenever installs start producing something old packages lack,
 /// so those packages are reinstalled: `2` added the catalog's extra queries
-/// (`folds.scm`, `indents.scm`).
-pub const PACKAGE_FORMAT: u32 = 2;
+/// (`folds.scm`, `indents.scm`); `3` records the exact source commits
+/// (`url`, `rev`, `queries_rev`) for `packages.lock`.
+pub const PACKAGE_FORMAT: u32 = 3;
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
 const fn is_zero(n: &u32) -> bool {
@@ -301,7 +311,7 @@ impl GrammarRegistry {
             let mut packages: Vec<Package> = entries
                 .filter_map(Result::ok)
                 .map(|e| e.path())
-                .filter(|p| p.is_dir())
+                .filter(|p| p.is_dir() && !is_hidden(p))
                 .filter_map(|dir| match read_manifest(&dir) {
                     Ok(manifest) => Some(Package { dir, manifest }),
                     Err(err) => {
@@ -387,6 +397,14 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
         // Symlinks are skipped so a package can never point outside itself.
     }
     Ok(())
+}
+
+/// Staging, backup and fetch directories inside a packages directory start
+/// with a dot and are never packages.
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'))
 }
 
 fn valid_ident(s: &str) -> bool {

@@ -1,15 +1,18 @@
-//! `ruvi --install-grammar / --update-grammar / --remove-grammar / --list-grammars`.
+//! `ruvi --install-grammar / --update-grammar / --remove-grammar / --rollback-grammar /
+//! --list-grammars`.
 //!
 //! Grammar packages live in `$XDG_DATA_HOME/ruvi/grammars/`; the catalog is
 //! Ruvi's built-in list plus `$XDG_CONFIG_HOME/ruvi/grammars.toml`.
 
 use std::io::Write;
 
-use ruvi_core::packages::{Catalog, install_grammar, outdated_grammars, update_grammars};
-use ruvi_core::treesitter::{GrammarRegistry, remove_package};
+use ruvi_core::packages::manager::Kind;
+use ruvi_core::packages::{Catalog, outdated_grammars};
+use ruvi_core::treesitter::GrammarRegistry;
 
 use crate::cli::GrammarCommand;
 use crate::config::{RuviConfig, XdgPaths};
+use crate::packages::{Op, run_op};
 
 /// Loads the built-in catalog merged with the user's `grammars.toml`, if any.
 ///
@@ -41,52 +44,16 @@ pub fn run(
     let mut code = 0;
     match command {
         GrammarCommand::Install(names) => {
-            let catalog = load_catalog(paths, err);
-            for name in names {
-                let _ = writeln!(out, "Installing {name}...");
-                match install_grammar(&catalog, &packages_dir, name) {
-                    Ok(installed) => {
-                        let _ = writeln!(out, "Installed: {}", installed.join(", "));
-                    }
-                    Err(e) => {
-                        let _ = writeln!(err, "ruvi: {e}");
-                        code = 1;
-                    }
-                }
-            }
+            code = run_op(Kind::Grammar, Op::Install, names, paths, out, err);
         }
         GrammarCommand::Update(names) => {
-            let catalog = load_catalog(paths, err);
-            let _ = writeln!(out, "Updating {}...", names.join(", "));
-            match update_grammars(&catalog, &packages_dir, names) {
-                Ok(updated) if updated.is_empty() => {
-                    let _ = writeln!(out, "Nothing to update");
-                }
-                Ok(updated) => {
-                    let _ = writeln!(out, "Updated: {}", updated.join(", "));
-                }
-                Err(e) => {
-                    let _ = writeln!(err, "ruvi: {e}");
-                    code = 1;
-                }
-            }
+            code = run_op(Kind::Grammar, Op::Update, names, paths, out, err);
         }
         GrammarCommand::Remove(names) => {
-            for name in names {
-                match remove_package(&packages_dir, name) {
-                    Ok(true) => {
-                        let _ = writeln!(out, "Removed {name}");
-                    }
-                    Ok(false) => {
-                        let _ = writeln!(err, "ruvi: grammar `{name}` is not installed");
-                        code = 1;
-                    }
-                    Err(e) => {
-                        let _ = writeln!(err, "ruvi: {e}");
-                        code = 1;
-                    }
-                }
-            }
+            code = run_op(Kind::Grammar, Op::Remove, names, paths, out, err);
+        }
+        GrammarCommand::Rollback(names) => {
+            code = run_op(Kind::Grammar, Op::Rollback, names, paths, out, err);
         }
         GrammarCommand::List => {
             let catalog = load_catalog(paths, err);

@@ -16,13 +16,23 @@ These commands run instead of the editor and then exit:
 
 - `--install-grammar <LANG>...` — Build and install grammars from the catalog (`rust,lua`)
 - `--remove-grammar <LANG>...` — Uninstall grammars
-- `--update-grammar <LANG|all>...` — Reinstall grammars (`all` = every installed one)
+- `--update-grammar <LANG|all>...` — Update grammars to the catalog's pinned commits (`all` = every installed one)
+- `--rollback-grammar <LANG>...` — Swap grammars back to their previous version
 - `--list-grammars` — List installed and installable grammars
 
 ## Language servers
 
 - `--install-server <SERVER>...` — Install servers from the catalog (`rust_analyzer,lua_ls`)
 - `--remove-server <SERVER>...` — Uninstall servers installed by Ruvi
+- `--update-server <SERVER|all>...` — Update servers to the catalog's pinned versions
+- `--rollback-server <SERVER>...` — Swap servers back to their previous version
 - `--list-servers` — List known servers and where each was found
 
 See `:help lsp` for the catalog and custom `[[server]]` entries.
+
+## Sync
+
+- `--sync` — Install everything `config.toml` and `packages.lock` ask for, at the locked versions
+
+Installs, updates and removals record exact versions in `packages.lock` and
+can be undone (`:help packages`).
