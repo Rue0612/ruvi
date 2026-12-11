@@ -256,6 +256,8 @@ pinned to exact versions (checksums are verified before unpacking):
   unpacking use `curl` (HTTPS only), `gzip`, `tar` and `unzip`.
 - `ruvi --remove-server <name>` uninstalls a server Ruvi installed;
   `ruvi --rollback-server <name>` undoes that or the last update.
+- `[[plugin]]` entries (`name`, `url`, full commit `rev`) install external
+  plugins; see `:help packages`.
 - `ruvi --list-servers` shows every known server and where it was found:
   installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
   missing with the command to install it.

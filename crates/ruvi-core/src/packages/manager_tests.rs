@@ -82,6 +82,7 @@ impl World {
         Dirs {
             grammars: root.join("data/grammars"),
             servers: root.join("data/servers"),
+            plugins: root.join("data/plugins"),
             lock_file: root.join("config/packages.lock"),
             guard: root.join("data/packages.guard"),
         }
@@ -324,4 +325,111 @@ fn servers_found_elsewhere_are_not_installed_and_one_manager_at_a_time() {
     assert_eq!(busy, PackageError::Busy);
     drop(m);
     assert!(Manager::open_for(&w.dirs, &g, &s, false, PLATFORM.to_owned()).is_ok());
+}
+
+fn plugin(w: &World, rev: &str) -> plugins::PluginSpec {
+    plugins::PluginSpec {
+        name: "harness".into(),
+        url: w.repo.display().to_string(),
+        rev: rev.into(),
+    }
+}
+
+fn plugin_wanted(w: &World, rev: &str) -> Wanted {
+    Wanted {
+        plugins: vec![plugin(w, rev)],
+        ..Wanted::default()
+    }
+}
+
+#[test]
+fn plugins_install_lock_update_remove_and_roll_back_like_other_packages() {
+    let w = World::new();
+    let (g, s) = (w.grammars(&w.rev1), w.servers("1.0", "v1"));
+    let m = open(&w.dirs, &g, &s);
+
+    let report = m.sync(&plugin_wanted(&w, &w.rev1)).unwrap();
+    assert!(!report.failed(), "{:?}", outcomes(&report));
+    assert!(report.changed(Kind::Plugin));
+    assert_eq!(w.lock().plugin("harness").unwrap().rev, w.rev1);
+    assert_eq!(m.installed(Kind::Plugin), ["harness"]);
+    assert_eq!(
+        m.sync(&plugin_wanted(&w, &w.rev1)).unwrap().changes.len(),
+        1
+    );
+    assert!(
+        !m.sync(&plugin_wanted(&w, &w.rev1))
+            .unwrap()
+            .changed(Kind::Plugin)
+    );
+
+    // Changing `rev` in config.toml moves the plugin on the next sync.
+    let report = m.sync(&plugin_wanted(&w, &w.rev2)).unwrap();
+    assert!(
+        matches!(report.changes[0].outcome, Outcome::Updated { .. }),
+        "{:?}",
+        outcomes(&report)
+    );
+    assert_eq!(w.lock().plugin("harness").unwrap().rev, w.rev2);
+
+    let report = m.rollback(Kind::Plugin, &["harness".into()]).unwrap();
+    assert!(!report.failed(), "{:?}", outcomes(&report));
+    assert_eq!(w.lock().plugin("harness").unwrap().rev, w.rev1);
+
+    let report = m.remove(Kind::Plugin, &["harness".into()]).unwrap();
+    assert_eq!(report.changes[0].outcome, Outcome::Removed);
+    assert!(w.lock().plugin("harness").is_none());
+    m.rollback(Kind::Plugin, &["harness".into()]).unwrap();
+    assert_eq!(w.lock().plugin("harness").unwrap().rev, w.rev1);
+}
+
+#[test]
+fn a_fresh_machine_installs_plugins_from_the_lockfile_alone() {
+    let w = World::new();
+    let (g, s) = (w.grammars(&w.rev1), w.servers("1.0", "v1"));
+    open(&w.dirs, &g, &s)
+        .sync(&plugin_wanted(&w, &w.rev1))
+        .unwrap();
+    let other = World::dirs_in(&w.tmp.path().join("other"));
+    std::fs::create_dir_all(other.lock_file.parent().unwrap()).unwrap();
+    std::fs::copy(&w.dirs.lock_file, &other.lock_file).unwrap();
+    let report = open(&other, &g, &s).sync(&Wanted::default()).unwrap();
+    assert!(!report.failed(), "{:?}", outcomes(&report));
+    let m = plugins::read_manifest(&other.plugins, "harness").unwrap();
+    assert_eq!(m.rev, w.rev1);
+}
+
+#[test]
+fn install_and_update_use_the_config_entries_and_bad_entries_fail_clearly() {
+    let w = World::new();
+    let (g, s) = (w.grammars(&w.rev1), w.servers("1.0", "v1"));
+    {
+        let m = open(&w.dirs, &g, &s).with_plugins(vec![plugin(&w, &w.rev1)]);
+        let report = m.install(Kind::Plugin, &["harness".into()]).unwrap();
+        assert!(!report.failed(), "{:?}", outcomes(&report));
+    }
+
+    let m = open(&w.dirs, &g, &s).with_plugins(vec![plugin(&w, &w.rev2)]);
+    let report = m.update(Kind::Plugin, &["all".into()]).unwrap();
+    assert!(matches!(report.changes[0].outcome, Outcome::Updated { .. }));
+
+    let report = m.install(Kind::Plugin, &["nope".into()]).unwrap();
+    assert!(report.failed());
+    drop(m);
+
+    let mut bad = plugin(&w, "main");
+    bad.name = "bad".into();
+    let report = open(&w.dirs, &g, &s)
+        .sync(&Wanted {
+            plugins: vec![bad],
+            ..Wanted::default()
+        })
+        .unwrap();
+    assert!(report.failed());
+    assert!(
+        outcomes(&report)[0].contains("40-character"),
+        "{:?}",
+        outcomes(&report)
+    );
+    assert!(!w.dirs.plugins.join("bad").exists());
 }

@@ -139,6 +139,8 @@ const TOPICS: &[HelpTopic] = &[
             "lockfile",
             "sync",
             "rollback",
+            "plugin",
+            "plugins",
         ],
         markdown: include_str!("../docs/packages.md"),
     },

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod lock;
 pub mod manager;
+pub mod plugins;
 pub mod servers;
 pub mod store;
 
@@ -62,6 +63,14 @@ pub enum PackageError {
         expected: String,
         /// Commit actually checked out.
         actual: String,
+    },
+    /// A `[[plugin]]` entry is not valid.
+    #[error("plugin `{name}`: {message}")]
+    Plugin {
+        /// Plugin name as written.
+        name: String,
+        /// What is wrong.
+        message: String,
     },
     /// Copying files or compiling the package failed.
     #[error("installing `{name}` failed: {message}")]

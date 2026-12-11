@@ -49,6 +49,21 @@ pub struct CliArgs {
     /// Swap language servers back to their previous version, then exit.
     #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
     pub rollback_server: Vec<String>,
+    /// Install external plugins listed as `[[plugin]]` in `config.toml` (`harness` or `all`), then exit.
+    #[arg(long, value_name = "PLUGIN|all", value_delimiter = ',', num_args = 1..)]
+    pub install_plugin: Vec<String>,
+    /// Move installed plugins to the `rev` in `config.toml` (`harness` or `all`), then exit.
+    #[arg(long, value_name = "PLUGIN|all", value_delimiter = ',', num_args = 1..)]
+    pub update_plugin: Vec<String>,
+    /// Uninstall external plugins (kept as the previous version), then exit.
+    #[arg(long, value_name = "PLUGIN", value_delimiter = ',', num_args = 1..)]
+    pub remove_plugin: Vec<String>,
+    /// Swap external plugins back to their previous version, then exit.
+    #[arg(long, value_name = "PLUGIN", value_delimiter = ',', num_args = 1..)]
+    pub rollback_plugin: Vec<String>,
+    /// List `[[plugin]]` entries and the installed plugins, then exit.
+    #[arg(long)]
+    pub list_plugins: bool,
     /// Install everything `config.toml` and `packages.lock` ask for, at the locked versions, then exit.
     #[arg(long)]
     pub sync: bool,
@@ -87,6 +102,21 @@ pub enum ServerCommand {
     List,
 }
 
+/// An external-plugin command that runs instead of the editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginCommand {
+    /// `--install-plugin` (`all` = every `[[plugin]]` entry).
+    Install(Vec<String>),
+    /// `--remove-plugin`.
+    Remove(Vec<String>),
+    /// `--update-plugin` (`all` = every installed plugin).
+    Update(Vec<String>),
+    /// `--rollback-plugin`.
+    Rollback(Vec<String>),
+    /// `--list-plugins`.
+    List,
+}
+
 /// A parsed file target with optional 1-based line and column coordinates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileTarget {
@@ -111,6 +141,8 @@ pub struct ParsedCli {
     pub grammar_command: Option<GrammarCommand>,
     /// Language-server command to run instead of opening the editor.
     pub server_command: Option<ServerCommand>,
+    /// External-plugin command to run instead of opening the editor.
+    pub plugin_command: Option<PluginCommand>,
     /// `--sync`: install what `config.toml` and `packages.lock` ask for, then exit.
     pub sync_packages: bool,
 }
@@ -209,12 +241,27 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         None
     };
 
+    let plugin_command = if !args.install_plugin.is_empty() {
+        Some(PluginCommand::Install(args.install_plugin.clone()))
+    } else if !args.remove_plugin.is_empty() {
+        Some(PluginCommand::Remove(args.remove_plugin.clone()))
+    } else if !args.update_plugin.is_empty() {
+        Some(PluginCommand::Update(args.update_plugin.clone()))
+    } else if !args.rollback_plugin.is_empty() {
+        Some(PluginCommand::Rollback(args.rollback_plugin.clone()))
+    } else if args.list_plugins {
+        Some(PluginCommand::List)
+    } else {
+        None
+    };
+
     ParsedCli {
         files,
         pending_tree_dir,
         initial_line,
         grammar_command,
         server_command,
+        plugin_command,
         sync_packages: args.sync,
     }
 }
