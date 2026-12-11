@@ -247,3 +247,28 @@ fn finds_programs_in_extra_paths_before_path() {
         Some(ServerLocation::System(program))
     );
 }
+
+#[test]
+fn lockfile_entries_are_validated_like_catalog_entries() {
+    use crate::packages::lock::{LockedServer, Lockfile};
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("fake-ls");
+    std::fs::write(&file, b"#!/bin/sh\n").unwrap();
+    let catalog = catalog_for(&file, "binary", "fake-ls");
+    let mut locked = LockedServer {
+        name: "fake".into(),
+        version: "1.2.3".into(),
+        download: catalog.get("fake").unwrap().download.clone(),
+        npm: None,
+    };
+    // A tampered lockfile must not write outside the package directory.
+    locked.download.get_mut(PLATFORM).unwrap().bin = "../escaped".into();
+    let lock = Lockfile {
+        servers: vec![locked],
+        ..Lockfile::default()
+    };
+    let servers_dir = tmp.path().join("servers");
+    let err = install_server_pinned(&catalog, &servers_dir, "fake", PLATFORM, Some(&lock));
+    assert!(matches!(err, Err(PackageError::Catalog(_))), "{err:?}");
+    assert!(!tmp.path().join("escaped").exists());
+}
