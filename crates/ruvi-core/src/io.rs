@@ -40,6 +40,9 @@ pub enum IoError {
     /// Atomic temp-file persist error.
     #[error("atomic persist failed: {0}")]
     Persist(#[from] tempfile::PersistError),
+    /// Normal save refused because the file on disk was replaced since it was loaded.
+    #[error("file changed on disk since it was read (use force to overwrite): {}", .0.display())]
+    ChangedOnDisk(PathBuf),
 }
 
 /// Extracts `(st_dev, st_ino)` from file metadata on Unix platforms.
@@ -136,7 +139,10 @@ fn load_bytes_internal(bytes: &[u8], pre_flagged_large: bool) -> Buffer {
         Err(_) => (String::from_utf8_lossy(payload), true),
     };
 
-    let has_crlf = decoded.contains("\r\n");
+    // Only treat the file as CRLF when every line break is CRLF. Normalising a
+    // file with mixed endings would rewrite its bare LF lines on save.
+    let crlf_count = decoded.matches("\r\n").count();
+    let has_crlf = crlf_count > 0 && crlf_count == decoded.matches('\n').count();
     let line_ending = if has_crlf {
         LineEnding::CrLf
     } else {
@@ -227,12 +233,31 @@ fn resolve_symlink_target(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
+/// Creates the save temp file. On Unix it is requested with mode `0o666` so the
+/// process umask decides the final mode of a newly created file, as with any
+/// other editor; `tempfile`'s default `0o600` would leave new files private.
+#[cfg(unix)]
+fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(dir)
+}
+
+#[cfg(not(unix))]
+fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
+    NamedTempFile::new_in(dir)
+}
+
 /// Atomically writes `buffer` to `path` (or `buffer.path()` if `None`).
 ///
 /// Resolves symlinks to target path, creates a temporary file in the target's
 /// parent directory, preserves existing file permissions, writes optional BOM
 /// and CRLF line endings, syncs to disk, persists atomically, and refreshes
 /// `buffer.file_identity` from post-persist metadata.
+///
+/// Without `force`, refuses to overwrite the buffer's own file when it was
+/// replaced on disk after it was loaded (its `(dev, ino)` identity changed).
 pub fn save_file(
     buffer: &mut Buffer,
     path: Option<&Path>,
@@ -253,6 +278,17 @@ pub fn save_file(
     }
 
     let resolved_target = resolve_symlink_target(&target_arg)?;
+
+    let is_own_file = path.is_none() || buffer.path().is_some_and(|p| p == &target_arg);
+    if !force
+        && is_own_file
+        && let Some(loaded) = buffer.file_identity()
+        && let Ok(meta) = fs::metadata(&resolved_target)
+        && identity_from_metadata(&meta) != loaded
+    {
+        return Err(IoError::ChangedOnDisk(target_arg));
+    }
+
     let parent_dir = match resolved_target.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
@@ -260,7 +296,7 @@ pub fn save_file(
 
     let existing_perms = fs::metadata(&resolved_target).ok().map(|m| m.permissions());
 
-    let temp = NamedTempFile::new_in(parent_dir)?;
+    let temp = new_temp_file(parent_dir)?;
     if let Some(perms) = existing_perms {
         temp.as_file().set_permissions(perms)?;
     }
