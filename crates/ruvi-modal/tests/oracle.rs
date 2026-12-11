@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Integration and Neovim headless oracle test suite for `ruvi-modal`.
 
+#[path = "oracle/autopairs.rs"]
+mod autopairs;
 #[path = "oracle/editing_and_ex.rs"]
 mod editing_and_ex;
 #[path = "oracle/folds.rs"]

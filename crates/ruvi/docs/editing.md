@@ -40,6 +40,27 @@ Grammar: `[count]["reg]<operator>[count]<motion|text-object>`
 - `<C-r>` — Redo transaction
 - `:%s/.../.../g` commits a single atomic transaction so one `u` reverts all replacements
 
+## Auto Pairs (`autopairs = true`, the default)
+
+Like nvim-autopairs (default setup) in Rue's Neovim, in Insert mode:
+
+- `(` `[` `{` `"` `` ` `` and `'` insert their closing half and put the cursor
+  between them (`(|)`). No pair is added before a letter, a digit, `%`,
+  `'`, `[`, `"`, `.`, `` ` `` or `$`, inside a string for quotes, or when the line already has
+  more closing than opening brackets.
+- Typing the closing half right before the same character just moves over it.
+- `(` typed right before a string at the end of the line wraps the string:
+  `|"abc"` becomes `("abc")`.
+- `<BS>` between an empty pair deletes both halves; `<CR>` between them opens
+  an indented line in the middle (`{|}` becomes three lines).
+- Filetype rules: Rust `'` does not pair after a letter, `<` or `&` (lifetimes,
+  `&'a`), nor before `>`; other filetypes skip `'` after a letter (`don't`),
+  except Python string prefixes (`f'`). Python and TOML pair `"""` and
+  `'''`; Markdown pairs ```` ``` ```` fences and `<!-- -->`; HTML pairs
+  `<!-- -->`; Vim script skips `"` at the start of a line (comment).
+- Pairs start their own undo step, like in Neovim (`u` after `(ab` leaves `()`).
+- Auto pairs stay off while a macro records or runs.
+
 ## Surround (`[surround] enabled = true`, the default)
 
 Like mini.surround in Rue's Neovim. `s` alone still substitutes (after

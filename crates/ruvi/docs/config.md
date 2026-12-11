@@ -27,6 +27,7 @@ smartcase = true
 signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 yank_highlight = 150 # flash yanked text for 150 ms (0 = off)
+autopairs = true     # close brackets and quotes as you type
 updatetime = 250
 timeoutlen = 300
 splitright = true
@@ -82,6 +83,12 @@ Like `vim.hl.on_yank()` in Rue's Neovim, yanked text flashes for
 `yank_highlight` milliseconds (`150`; `0` turns it off), also after a Visual
 yank, but not while a macro runs. Theme keys: `yank_fg`, `yank_bg`
 (Catppuccin's `IncSearch`).
+
+## Auto Pairs
+
+`autopairs = true` (the default) closes brackets and quotes in Insert mode
+like nvim-autopairs with its default setup; see `:help editing` (Auto Pairs)
+for the rules. `autopairs = false` turns it off.
 
 ## Text Objects
 

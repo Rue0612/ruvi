@@ -9,6 +9,7 @@
 
 pub mod actions;
 pub(crate) mod ai;
+pub(crate) mod autopairs;
 pub mod ex;
 pub mod grammar;
 pub mod hints;
@@ -239,6 +240,8 @@ pub struct ModalEngine {
     surround_n_lines: usize,
     /// Running an [`Action::FeedKeys`]: its keys were already recorded.
     feeding_keys: bool,
+    /// Insert-mode auto pairs (`nvim-autopairs` defaults).
+    autopairs: bool,
 }
 
 impl Default for ModalEngine {
@@ -298,6 +301,7 @@ impl ModalEngine {
             replaying_dot: false,
             key_hints_enabled: false,
             surround_n_lines: DEFAULT_SURROUND_N_LINES,
+            autopairs: false,
             feeding_keys: false,
         }
     }
@@ -1231,6 +1235,9 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertChar(ch) => {
+                if self.autopairs_char(ch, editor)? {
+                    return Ok(DispatchOutcome::Continue);
+                }
                 let mut buf = [0u8; 4];
                 let text = ch.encode_utf8(&mut buf);
                 self.insert_text(text, editor)?;
@@ -1250,6 +1257,9 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::Backspace => {
+                if self.autopairs_backspace(editor)? {
+                    return Ok(DispatchOutcome::Continue);
+                }
                 self.insert_backspace(editor)?;
                 if !self.replaying_dot {
                     let _ = self.active_insert_text.pop();
@@ -1257,6 +1267,9 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::Newline => {
+                if self.autopairs_enter(editor)? {
+                    return Ok(DispatchOutcome::Continue);
+                }
                 self.insert_newline(editor)?;
                 if !self.replaying_dot {
                     self.active_insert_text.push('\n');
@@ -1878,6 +1891,175 @@ impl ModalEngine {
     pub fn set_surround(&mut self, n_lines: Option<usize>) {
         self.grammar.surround = n_lines.is_some();
         self.surround_n_lines = n_lines.unwrap_or(DEFAULT_SURROUND_N_LINES);
+    }
+
+    /// Turns Insert-mode auto pairs (`nvim-autopairs` defaults) on or off.
+    pub const fn set_autopairs(&mut self, enabled: bool) {
+        self.autopairs = enabled;
+    }
+
+    /// Cursor line, byte column and filetype when auto pairs apply now.
+    /// Like the plugin, they stay off while a macro records or runs.
+    fn autopairs_context(&self, editor: &EditorState) -> Option<(String, usize, String)> {
+        if !self.autopairs
+            || self.mode != Mode::Insert
+            || self.macro_recorder.is_recording()
+            || self.macro_recorder.is_replaying()
+            || matches!(
+                self.active_insert_kind,
+                Some(ActiveInsertKind::BlockInsert(_))
+            )
+        {
+            return None;
+        }
+        let (row, char_col) = cursor_row_char_col(editor);
+        let buf = editor.active_buffer();
+        let content = line_content_char_len(buf, row);
+        let line: String = buf.rope().line(row).chars().take(content).collect();
+        let byte_col = line
+            .char_indices()
+            .nth(char_col)
+            .map_or(line.len(), |(b, _)| b);
+        Some((line, byte_col, editor.active_filetype().unwrap_or_default()))
+    }
+
+    /// Starts a new undo step inside the Insert session (`<C-g>u`).
+    fn break_insert_undo(&mut self, editor: &mut EditorState) {
+        if self.insert_undo_group.is_some() && !self.replaying_dot {
+            self.insert_undo_group = Some(editor.next_active_undo_group_id());
+        }
+    }
+
+    /// Moves the cursor `n` characters right (or left) along the current line.
+    fn shift_insert_cursor(editor: &mut EditorState, right: bool, n: usize) {
+        let (row, col) = cursor_row_char_col(editor);
+        let col = if right { col + n } else { col.saturating_sub(n) };
+        set_cursor_row_char_col(editor, row, col);
+    }
+
+    /// Types `ch` through the auto pairs rules; `false` when no rule applied.
+    fn autopairs_char(&mut self, ch: char, editor: &mut EditorState) -> Result<bool, ModalError> {
+        let Some((line, col, ft)) = self.autopairs_context(editor) else {
+            return Ok(false);
+        };
+        match autopairs::on_char(&line, col, ch, &ft) {
+            autopairs::CharEdit::Plain => return Ok(false),
+            autopairs::CharEdit::MoveRight(n) => {
+                Self::shift_insert_cursor(editor, true, n);
+                self.motion_state.curswant = None;
+            }
+            autopairs::CharEdit::Pair {
+                text,
+                back,
+                break_undo,
+            } => {
+                if break_undo {
+                    self.break_insert_undo(editor);
+                }
+                self.insert_text(&text, editor)?;
+                Self::shift_insert_cursor(editor, false, back);
+                if break_undo {
+                    self.break_insert_undo(editor);
+                }
+            }
+            autopairs::CharEdit::AfterQuote { end_pair, at } => {
+                let mut buf = [0u8; 4];
+                self.insert_text(ch.encode_utf8(&mut buf), editor)?;
+                let gid = self.ensure_insert_undo_group(editor);
+                let (row, _) = cursor_row_char_col(editor);
+                let cursor = editor.cursor();
+                let rope = editor.active_buffer().rope();
+                let byte = rope.line_to_byte(row) + at;
+                let cs =
+                    ChangeSet::single(Edit::new(ByteIdx(byte), ByteIdx(byte), end_pair), rope)?;
+                let tx = Transaction::new(
+                    cs,
+                    Some(cursor),
+                    Some(cursor),
+                    Some(gid),
+                    TxOrigin::InsertGroup,
+                );
+                editor.commit_active(tx)?;
+            }
+        }
+        if !self.replaying_dot {
+            self.active_insert_text.push(ch);
+        }
+        Ok(true)
+    }
+
+    /// `<BS>` between a pair deletes both halves; `false` when not in a pair.
+    fn autopairs_backspace(&mut self, editor: &mut EditorState) -> Result<bool, ModalError> {
+        let Some((line, col, ft)) = self.autopairs_context(editor) else {
+            return Ok(false);
+        };
+        let Some((before, after)) = autopairs::on_backspace(&line, col, &ft) else {
+            return Ok(false);
+        };
+        let gid = self.ensure_insert_undo_group(editor);
+        let cursor = editor.cursor();
+        let rope = editor.active_buffer().rope();
+        let start = cursor.0.saturating_sub(before);
+        let end = (cursor.0 + after).min(rope.len_chars());
+        let cs = ChangeSet::single(
+            Edit::new(
+                ByteIdx(rope.char_to_byte(start)),
+                ByteIdx(rope.char_to_byte(end)),
+                "",
+            ),
+            rope,
+        )?;
+        let tx = Transaction::new(
+            cs,
+            Some(cursor),
+            Some(CharIdx(start)),
+            Some(gid),
+            TxOrigin::InsertGroup,
+        );
+        editor.commit_active(tx)?;
+        self.pending_autoindent_row = None;
+        self.motion_state.curswant = None;
+        if !self.replaying_dot {
+            let _ = self.active_insert_text.pop();
+        }
+        Ok(true)
+    }
+
+    /// `<CR>` between a pair opens an indented line between both halves.
+    fn autopairs_enter(&mut self, editor: &mut EditorState) -> Result<bool, ModalError> {
+        let Some((line, col, ft)) = self.autopairs_context(editor) else {
+            return Ok(false);
+        };
+        let Some(opens_block) = autopairs::on_enter(&line, col, &ft) else {
+            return Ok(false);
+        };
+        self.break_insert_undo(editor);
+        let (row, _) = cursor_row_char_col(editor);
+        let buf = editor.active_buffer();
+        let indent = leading_indent_string(buf, row);
+        let mut middle = indent.clone();
+        if opens_block {
+            let opts = buf.options();
+            if opts.expandtab {
+                let tabstop = editor.active_window().options.tabstop.max(1);
+                let width = if opts.shiftwidth == 0 {
+                    tabstop
+                } else {
+                    opts.shiftwidth
+                };
+                middle.push_str(&" ".repeat(usize::from(width)));
+            } else {
+                middle.push('\t');
+            }
+        }
+        let middle_chars = middle.chars().count();
+        self.insert_text(&format!("\n{middle}\n{indent}"), editor)?;
+        set_cursor_row_char_col(editor, row + 1, middle_chars);
+        self.pending_autoindent_row = (!middle.is_empty()).then_some(row + 1);
+        if !self.replaying_dot {
+            self.active_insert_text.push('\n');
+        }
+        Ok(true)
     }
 
     /// Runs a `mini.surround` action and records it for `.`.
