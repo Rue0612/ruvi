@@ -13,7 +13,7 @@ use lsp_types::notification::{
 };
 use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
-    ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, GotoCapability, ReferenceClientCapabilities, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, GeneralClientCapabilities,
     HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams, MarkupKind,
     PublishDiagnosticsClientCapabilities, ServerCapabilities, ServerInfo,
@@ -436,6 +436,13 @@ fn initialize_params(
     }
 }
 
+fn goto() -> GotoCapability {
+    GotoCapability {
+        dynamic_registration: Some(false),
+        link_support: Some(false),
+    }
+}
+
 /// What Ruvi tells servers it supports. Grows as features land (T4.2a/b).
 #[must_use]
 pub fn client_capabilities() -> ClientCapabilities {
@@ -455,6 +462,11 @@ pub fn client_capabilities() -> ClientCapabilities {
                 content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
                 ..HoverClientCapabilities::default()
             }),
+            definition: Some(goto()),
+            declaration: Some(goto()),
+            type_definition: Some(goto()),
+            implementation: Some(goto()),
+            references: Some(ReferenceClientCapabilities::default()),
             publish_diagnostics: Some(PublishDiagnosticsClientCapabilities {
                 version_support: Some(true),
                 ..PublishDiagnosticsClientCapabilities::default()

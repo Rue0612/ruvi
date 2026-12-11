@@ -1158,6 +1158,11 @@ fn render_cursor_float(
     );
     let max_lines = usize::from(height - 2);
     for (idx, ((severity, _), line)) in float.lines.iter().zip(&lines).take(max_lines).enumerate() {
+        let fg = if float.plain {
+            theme.float_fg
+        } else {
+            diagnostic_fg(*severity, theme)
+        };
         let r = top + 1 + u16::try_from(idx).unwrap_or(0);
         let mut offset = 0usize;
         for g in line.graphemes(true) {
@@ -1173,7 +1178,7 @@ fn render_cursor_float(
                 r,
                 c,
                 g,
-                diagnostic_fg(*severity, theme),
+                fg,
                 theme.float_bg,
                 None,
                 CellModifiers::NONE,
@@ -1182,7 +1187,7 @@ fn render_cursor_float(
                 grid.set_continuation(
                     r,
                     c + 1,
-                    diagnostic_fg(*severity, theme),
+                    fg,
                     theme.float_bg,
                     None,
                     CellModifiers::NONE,

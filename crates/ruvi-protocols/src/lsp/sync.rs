@@ -29,6 +29,7 @@ use ruvi_core::tx::BufferVersion;
 
 use super::connection::Incoming;
 use super::encoding::PositionEncoding;
+use super::navigate::{self, NavReply, NavRequest};
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
 use super::position::byte_to_position;
 use super::uri::{path_to_uri, uri_to_path};
@@ -80,6 +81,9 @@ pub enum SyncCommand {
         /// File path.
         path: PathBuf,
     },
+    /// Hover or a "go to" question about the cursor; answered with
+    /// [`SyncNotice::Nav`].
+    Nav(NavRequest),
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.
@@ -124,6 +128,8 @@ pub enum SyncNotice {
     },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
+    /// The answer to a [`SyncCommand::Nav`].
+    Nav(NavReply),
 }
 
 /// What a server said about one open file (`textDocument/publishDiagnostics`),
@@ -220,6 +226,13 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
     runtime.block_on(async move {
         let (definitions, trust) = setup();
         if definitions.is_empty() {
+            // No server is installed: keep answering questions so `K` and
+            // friends can say so, and wait for the shutdown.
+            while let Some(Msg::Doc(command)) = rx.recv().await {
+                if let SyncCommand::Nav(request) = command {
+                    let _ = notices.send(SyncNotice::Nav(NavReply::unsupported(&request)));
+                }
+            }
             return;
         }
         let (manager, mut events) = LspManager::new(definitions, trust);
@@ -227,6 +240,7 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
+                    Some(Msg::Doc(SyncCommand::Nav(request))) => docs.navigate(request, notices),
                     Some(Msg::Doc(command)) => {
                         docs.handle(command).await;
                         for key in docs.untrusted.drain(..) {
@@ -303,7 +317,27 @@ impl Documents {
                 self.open.remove(&path);
                 self.versions.remove(&path);
             }
+            // Handled by `navigate`, which needs the notice channel.
+            SyncCommand::Nav(_) => {}
         }
+    }
+
+    /// Starts answering `request` in the background; the reply goes out as a
+    /// [`SyncNotice::Nav`] (also when no server is attached to the file).
+    fn navigate(&self, request: NavRequest, notices: &Sender<SyncNotice>) {
+        let clients = absolute(&request.path)
+            .and_then(|path| self.open.get(&path))
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|key| self.manager.client(key).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let notices = notices.clone();
+        tokio::spawn(async move {
+            let reply = navigate::run(clients, request).await;
+            let _ = notices.send(SyncNotice::Nav(reply));
+        });
     }
 
     /// A `publishDiagnostics` from `key` for a file that is open.
@@ -516,7 +550,14 @@ while True:
         break
     if m.get("method") == "initialize":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {
-            "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 2}}}})
+            "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 2},
+            "hoverProvider": True, "definitionProvider": True}}})
+    elif m.get("method") == "textDocument/hover":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"contents": {"kind": "markdown",
+            "value": "line %d col %d" % (m["params"]["position"]["line"], m["params"]["position"]["character"])}}})
+    elif m.get("method") == "textDocument/definition":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": [{"uri": m["params"]["textDocument"]["uri"],
+            "range": {"start": {"line": 1, "character": 3}, "end": {"line": 1, "character": 4}}}]})
     elif m.get("method") == "shutdown":
         send({"jsonrpc": "2.0", "id": m["id"], "result": None})
     elif m.get("method") == "textDocument/didOpen":
@@ -573,6 +614,69 @@ while True:
         assert_eq!(update.path, std::path::absolute(&file).unwrap());
         assert_eq!(update.version, buf.version());
         assert_eq!(update.items[0].message, "fake warning");
+
+        // Hover and go-to-definition on the second line, column 2.
+        let text = Rope::from_str("fn main() {}\nlet x = 1;\n");
+        let ask = |id, kind| {
+            handle.send(SyncCommand::Nav(NavRequest {
+                id,
+                kind,
+                path: file.clone(),
+                version: buf.version(),
+                text: text.clone(),
+                byte: 13 + 2,
+            }));
+            loop {
+                match handle.try_notice() {
+                    Some(SyncNotice::Nav(reply)) => break reply,
+                    _ => {
+                        assert!(std::time::Instant::now() < deadline, "no reply in 10 s");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+        };
+        let hover = ask(1, navigate::NavKind::Hover);
+        assert_eq!(hover.id, 1);
+        assert_eq!(
+            hover.outcome,
+            navigate::NavOutcome::Hover("line 1 col 2".into())
+        );
+        let def = ask(2, navigate::NavKind::Definition);
+        let navigate::NavOutcome::Locations(found) = def.outcome else {
+            panic!("{:?}", def.outcome);
+        };
+        assert_eq!((found[0].row, found[0].col), (1, 3));
+        assert_eq!(found[0].preview, "let x = 1;");
+        assert_eq!(
+            ask(3, navigate::NavKind::References).outcome,
+            navigate::NavOutcome::Unsupported,
+            "the fake server has no referencesProvider"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn without_servers_a_question_is_answered_unsupported() {
+        let setup: Setup = Box::new(|| (Vec::new(), Arc::new(|_: &Path| true)));
+        let handle = SyncHandle::spawn(setup).unwrap();
+        handle.send(SyncCommand::Nav(NavRequest {
+            id: 7,
+            kind: navigate::NavKind::Hover,
+            path: PathBuf::from("/w/a.rs"),
+            version: BufferVersion(1),
+            text: Rope::new(),
+            byte: 0,
+        }));
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(SyncNotice::Nav(reply)) = handle.try_notice() {
+                assert_eq!(reply.outcome, navigate::NavOutcome::Unsupported);
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no reply");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         handle.shutdown();
     }
 
