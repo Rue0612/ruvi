@@ -517,7 +517,15 @@ fn fetch(url: &str, dest: &Path) -> Result<(), String> {
 pub fn sha256_file(file: &Path) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut reader = std::fs::File::open(file)?;
-    std::io::copy(&mut reader, &mut hasher)?;
+    // sha2 0.11 no longer implements `io::Write`; feed it in chunks instead.
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut reader, &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
     Ok(hasher
         .finalize()
         .iter()
