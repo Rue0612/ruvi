@@ -1,5 +1,6 @@
 //! Built-in UI plugins for Ruvi.
 
+pub mod external_term;
 pub mod file_tree;
 pub mod which_key;
 
