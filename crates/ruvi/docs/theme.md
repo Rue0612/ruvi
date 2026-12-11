@@ -1,0 +1,101 @@
+# Themes & Theme Keys
+
+A theme is a TOML file `~/.config/ruvi/themes/<name>.toml`; choose it with
+`theme = "<name>"` (`:help theme`). The built-in `catppuccin-mocha` needs no
+file. Saved themes hot-reload. Every color in Ruvi comes from the active theme.
+
+Colors are `"#RRGGBB"` strings. `inherits = "<parent>"` starts from another
+theme (cycles are reported); keys you leave out keep the parent's value.
+
+```toml
+inherits = "catppuccin-mocha"
+transparent_background = false
+bg = "#101018"
+
+[syntax]
+comment = "#6c7086"
+keyword = "#cba6f7"
+
+[file_icons]
+rust = "#fab387"
+```
+
+## Top-level keys
+
+- `inherits` — Optional parent theme name to inherit from
+- `transparent_background` — Optional override for transparent terminal background (`Color::Reset`)
+- `fg` — Normal text foreground color
+- `bg` — Normal buffer background color
+- `cursorline_bg` — Cursorline background color
+- `gutter_fg` — Inactive gutter line-number foreground color
+- `gutter_active_fg` — Active gutter line-number foreground color
+- `sign_fg` — Signcolumn glyph foreground color
+- `statusline_fg` — Statusline foreground color
+- `statusline_bg` — Statusline background color
+- `statusline_mode_fg` — Statusline mode badge foreground color
+- `statusline_mode_bg` — Statusline mode badge background color
+- `cmdline_fg` — Command-line foreground color
+- `cmdline_bg` — Command-line background color
+- `float_border_fg` — Floating window border color
+- `float_title_fg` — Floating window title color
+- `float_fg` — Floating window interior foreground color
+- `float_bg` — Floating window interior background color
+- `whitespace_fg` — Visible `listchars` whitespace glyph color
+- `tilde_fg` — Post-EOF `~` filler glyph color
+- `foldcolumn_fg` — Fold marker color in the fold column
+- `folded_fg` — Closed fold line foreground color
+- `folded_bg` — Closed fold line background color
+- `which_key_group_fg` — Key hint popup group color
+- `which_key_desc_fg` — Key hint popup description color
+- `which_key_separator_fg` — Key hint popup separator and value color
+- `mark_sign_fg` — Mark letters in the sign column
+- `tabline_fill_bg` — Tabline background after the last tab
+- `tabline_count_fg` — Tabline window-count color
+- `statusline_insert_bg` — Statusline mode color in Insert mode
+- `statusline_visual_bg` — Statusline mode color in Visual modes
+- `statusline_replace_bg` — Statusline mode color in Replace mode
+- `statusline_command_bg` — Statusline mode color in Command mode
+- `statusline_other_bg` — Statusline mode color in other modes (Select, Terminal, ...)
+- `statusline_devinfo_fg` — Statusline git/diagnostics and file info text color
+- `statusline_devinfo_bg` — Statusline git/diagnostics and file info background color
+- `undercurl_warn` — Warning undercurl color
+- `undercurl_error` — Error undercurl color
+- `undercurl_info` — Info undercurl color
+- `undercurl_hint` — Hint undercurl color
+- `visual_bg` — Active Visual selection highlight background color
+- `divider_fg` — Split pane divider (`│` / `─`) foreground color
+- `tabline_fg` — Inactive tabline text foreground color
+- `tabline_bg` — Inactive tabline background color
+- `tabline_active_fg` — Active tabline tab foreground color
+- `tabline_active_bg` — Active tabline tab background color
+- `statusline_inactive_fg` — Inactive split pane statusline foreground color
+- `statusline_inactive_bg` — Inactive split pane statusline background color
+- `diff_add_bg` — Added diff line background color
+- `diff_delete_bg` — Deleted/filler diff line background color
+- `diff_change_bg` — Modified diff line background color
+- `diff_text_bg` — Inline changed byte span background color inside modified diff lines
+- `search_fg` — Search match foreground color (`Search`)
+- `search_bg` — Search match background color (`Search`)
+- `cursearch_fg` — Current focused search match foreground color (`CurSearch`)
+- `cursearch_bg` — Current focused search match background color (`CurSearch`)
+- `yank_fg` — Just-yanked text foreground (`IncSearch`)
+- `yank_bg` — Just-yanked text background (`IncSearch`)
+- `indent_guide_fg` — Indent guide color (`IblIndent`)
+- `indent_scope_fg` — Scope guide and underline color (`IblScope`)
+- `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)
+
+## `[syntax]` groups (`syntax`)
+
+Tree-sitter highlight groups: `comment`, `keyword`, `operator`, `punctuation`,
+`punctuation_special`, `string`, `escape`, `string_special`, `number`,
+`constant`, `constant_builtin`, `function`, `function_builtin`, `macro`,
+`type`, `type_builtin`, `constructor`, `variable`, `variable_builtin`,
+`parameter`, `property`, `attribute`, `label`, `module`, `tag`, `tag_error`,
+`heading`, `strong`, `emphasis`, `link`, `raw`, `diff_plus`, `diff_minus`.
+A color override keeps the group's modifiers (comments stay italic); `"none"` keeps the normal text color.
+
+## `[file_icons]` kinds (`file_icons`)
+
+File tree icon colors: `default`, `rust`, `config`, `markdown`, `json`, `lock`,
+`shell`, `python`, `lua`, `javascript`, `typescript`, `html`, `css`, `c`, `go`,
+`nix`, `git`, `image`, `text`, `license`.
