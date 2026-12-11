@@ -364,16 +364,20 @@ fn init_post_frame1_services(
 
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
-    FileTree::register_keymaps(modal.registry_mut(), tree_float_id);
-    plugins.register(file_tree::plugin_spec(
-        project_root.clone(),
-        tree_float_id,
-        config.have_nerd_font,
-    ));
+    if config.file_tree {
+        FileTree::register_keymaps(modal.registry_mut(), tree_float_id);
+        plugins.register(file_tree::plugin_spec(
+            project_root.clone(),
+            tree_float_id,
+            config.have_nerd_font,
+        ));
+    }
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
-    if let Some(ref dir) = parsed_cli.pending_tree_dir {
+    if let Some(ref dir) = parsed_cli.pending_tree_dir
+        && config.file_tree
+    {
         plugins.load(file_tree::PLUGIN_NAME);
         if let Some(tree) = plugins.get_mut::<FileTree>() {
             tree.open(Some(dir.clone()));

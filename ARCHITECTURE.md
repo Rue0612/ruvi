@@ -82,7 +82,7 @@ flowchart TD
 | **Core / Colemak** | `<Esc>` / `<C-Arrows>` / `<leader>z,Z,O` / `<leader>q` / `<leader>uw` / `<leader>tt` | Clear hlsearch / Split focus / Folds / Diag loclist / Wrap toggle / External Alacritty (`%:p:h`, no PTY in Beta) |
 | **Statusline / Tabs / Buffers** | `<leader><leader>` / `:bn` `:bp` `:bd` / `gt` `gT` `:tabnew` `:tabclose` | Built-in statusline in Rue's mini.statusline layout (per-mode colors, `LINE:COL`) / buffer picker (no bufferline) / Neovim-style tabline only with 2+ tabs |
 | **Snacks Picker** | `<leader>sf,sg,sw(n,v),sh,sk,sc,ss,sd,sr,s.,sT,sn,<leader>,/,s/` | Ripgrep+`nucleo`, embedded `:help`, live themes (`sT`), `git_status` picker, `ui_select`, auto-wrap `ui_input` (max 60x10) |
-| **File Manager** | `\` (`\` close, `a/r/d/c/x/p/y/H//`) & `ruvi <dir>` | Floating CRUD (`trash`, LSP `willRenameFiles`) + optional `oil` editable dir buffer |
+| **File Manager** | `\` (`\` close, `a/r/d/c/x/p/y/H//`) & `ruvi <dir>` | Built-in floating CRUD tree (`trash`, LSP `willRenameFiles`); `file_tree = false` in TOML turns it off |
 | **Editing Kit** | `va)`/`yinq`, `sa/sd/sr` (keeps core `s`), autopairs, `ibl`, `todo-comments` | `mini.ai` (`n_lines=500`), `mini.surround`, `guess-indent`, `signs=false`, `TextYankPost` fade |
 | **LSP** | `K` / `grd,grr,gri,grt,grD,grn,gra(n,x),gO,gW,<leader>uh` | Markdown hover / Picker nav, rename, code action, symbols, inlay hints (`rust_analyzer`, `clangd`, `jsonls`, `taplo`, `lua_ls`) |
 | **Git & Worktrees** | `]c` `[c`, `<leader>hs,hr(n,v),hS,hu,hR,hp,hb,hd,hD,ub,uD`, `<leader>gb,gw` | `gitsigns` (`gix` + `git` index stage), `scrollbind` `<leader>hd/hD` + diff `]c/[c`, in-memory Multi-Branch/Worktree Inspector |

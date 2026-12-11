@@ -23,7 +23,7 @@ flowchart LR
     W3B --> W4A["4A: T4.1 Protocols+LSP+Tools"]
     W4A --> W4B["4B (Parallel): T4.2a LSP+ToolsUI | T4.2b Comp+Format+Lint [Beta 0.1]"]
     W4B --> W5A["5A: T5.1 DAP"]
-    W4B --> W5P["5P (Parallel w/ M5): T6.1 Worktrees | T6.3 Oil+Anim"]
+    W4B --> W5P["5P (Parallel w/ M5): T6.1 Worktrees | T6.3 Anim"]
     W5A --> W5B["5B: T5.2 DAP UI+Runner"]
     W5B --> W5C["5C: T5.3 RPC+MCP AgentDebug"]
     W5C --> W6A["6A: T6.4 Telemetry+Audit [Beta 0.2]"]
@@ -80,7 +80,7 @@ flowchart LR
 | `T5.2` | `crates/ruvi/src/plugins/{dap,dap_ui,rust_workflow}.rs` | `T5.1` | `5B` | Unified Cargo+Tree-sitter target discovery (`<F5>`/`<leader>dd`/`<leader>dr` Re-run last debug + runnables/tests), non-destructive `<F7>`, Inline Virtual Values (`ExtmarkStore`), `K` debug variable tree, persistent breakpoints (`state.bin`). | Target discovery, Inline Virtual Values & split-restore snapshots pass. |
 | `T5.3` | `crates/ruvi-protocols/src/{rpc,mcp}.rs`, `crates/ruvi/src/plugins/agent_debug.rs` | `T5.2` | `5C` | Unix socket RPC (`0700` dir-before-bind, `/tmp` UID/mode check, `SO_PEERCRED`, 8 MB cap, `ruvi.info`, `ruvi rpc reload`, gated `debug.*`), `rmcp` (`schemars`) `ruvi mcp` multi-instance bridge, `󰚩●` badges, `<leader>dp`. | UID/oversized-frame rejection, default-deny `debug.*`, multi-instance & live step sync pass. |
 | `T6.1` | `crates/ruvi/src/plugins/git_worktrees.rs` | `T4.2a`, `T4.2b` | `5P` | Multi-Branch & Worktree Inspector (`<leader>gb`/`<leader>gw`) via `gix`+`imara-diff` in-memory cross-branch diffs + `Command::new("git")` for `worktree add/remove`, statusline badge (runs in parallel w/ M5!). | Multi-branch/worktree temp repo verifies zero working-tree mutation. |
-| `T6.3` | `crates/ruvi/src/plugins/oil.rs`, `crates/ruvi-tui/src/ui/anim.rs` | `T4.2a`, `T4.2b` | `5P` | `oil` editable directory buffer (`ruvi <dir>`) w/ batch diff preview + interruptible 60–120 Hz animations (smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator — runs in parallel w/ M5!). | `oil` batch rename + keypress-interruption/idle-disarm tests pass. |
+| `T6.3` | `crates/ruvi-tui/src/ui/anim.rs` | `T4.2a`, `T4.2b` | `5P` | Interruptible 60–120 Hz animations (smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator — runs in parallel w/ M5!). No `oil` buffer: the built-in file tree is the only file manager (Rue, 2026-12-11). | Keypress-interruption/idle-disarm tests pass. |
 | `T6.4` | `crates/ruvi/src/telemetry.rs`, `benches/**` | `T5.3`, `T6.1`, `T6.3` | `6A` | `:WhySlow` / `:FlightRecorder`, `cargo deny`/`audit`, escape-injection fuzz, `--release` startup (`<15 ms`) & key-to-frame (`<4 ms` p99) benchmarks, Rue parity sign-off. | Benchmarks meet budgets; zero audit/clippy issues. |
 
 ---

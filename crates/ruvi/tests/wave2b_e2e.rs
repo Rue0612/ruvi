@@ -273,6 +273,27 @@ fn pty_file_tree_dir_launch_toggle_and_open_file() {
 }
 
 #[test]
+fn pty_file_tree_disabled_in_config_stays_closed() {
+    let xdg = tempdir().unwrap();
+    let cfg_dir = xdg.path().join("config").join("ruvi");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("config.toml"), "file_tree = false\n").unwrap();
+    let work = tempdir().unwrap();
+    fs::write(work.path().join("alpha.txt"), "alpha_body\n").unwrap();
+
+    let (rc, raw_bytes) = run_ruvi_pty(
+        &[work.path().to_str().unwrap()],
+        xdg.path(),
+        20,
+        80,
+        &[(b"\x1b[?2026l", b"\\"), (b"__IDLE__", b":q\r")],
+    );
+    assert_eq!(rc, 0);
+    let text = String::from_utf8_lossy(&raw_bytes);
+    assert!(!text.contains("alpha.txt"), "{text:?}");
+}
+
+#[test]
 fn pty_help_opens_split_and_reports_e149() {
     let xdg = tempdir().unwrap();
     let work = tempdir().unwrap();

@@ -190,6 +190,8 @@ pub struct RuviConfig {
     pub foldcolumn: bool,
     /// Show the key hints popup for multi-key commands, like which-key (`true`).
     pub which_key: bool,
+    /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
+    pub file_tree: bool,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -244,6 +246,7 @@ impl Default for RuviConfig {
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
             which_key: true,
+            file_tree: true,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -550,6 +553,7 @@ mod tests {
         assert_eq!(cfg.theme, "catppuccin-mocha");
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
+        assert!(cfg.file_tree);
 
         let wopts = cfg.to_window_options();
         // Ruvi's own addition: clickable fold markers (core default is off).
@@ -577,6 +581,7 @@ mod tests {
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
+file_tree = false
 "#,
         )
         .unwrap();
@@ -585,6 +590,7 @@ transparent_background = false
         assert!(cfg_override.relativenumber);
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
+        assert!(!cfg_override.file_tree);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
 
