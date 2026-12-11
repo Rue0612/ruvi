@@ -680,3 +680,92 @@ mod manager_tests {
         assert_eq!(manager.clients().count(), 0);
     }
 }
+
+#[tokio::test]
+async fn editor_events_reach_the_server_as_open_change_save_close() {
+    use std::sync::Arc;
+
+    use ropey::Rope;
+    use ruvi_core::buffer::Buffer;
+    use ruvi_core::coords::ByteIdx;
+    use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+
+    use super::manager::{LspManager, ServerDefinition, ServerKey};
+    use super::sync::{DocUpdate, Documents, SyncCommand};
+
+    let (client, incoming, mut server, _) = connect(json!({
+        "positionEncoding": "utf-8",
+        "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": false}}
+    }))
+    .await;
+    let definition = ServerDefinition {
+        name: "mock".into(),
+        command: ServerCommand {
+            program: "mock".into(),
+            args: vec![],
+        },
+        languages: vec!["rust".into()],
+        root_markers: vec![],
+        initialization_options: None,
+        settings: None,
+    };
+    let (mut manager, _events) =
+        LspManager::new(vec![definition], Arc::new(|_: &std::path::Path| true));
+    manager.insert_client(
+        ServerKey {
+            name: "mock".into(),
+            root: options().root,
+        },
+        client,
+        incoming,
+        None,
+    );
+    let mut docs = Documents::new(manager);
+    let path = options().root.join("src/main.rs");
+
+    let mut buf = Buffer::from_text("fn main() {}\n");
+    docs.handle(SyncCommand::Open {
+        path: path.clone(),
+        language: "rust".into(),
+        version: buf.version(),
+        text: buf.rope().clone(),
+    })
+    .await;
+    let opened = server
+        .expect_notification("textDocument/didOpen")
+        .await
+        .unwrap();
+    assert_eq!(opened["textDocument"]["languageId"], "rust");
+    assert_eq!(opened["textDocument"]["text"], "fn main() {}\n");
+
+    let before = buf.version();
+    let edits = vec![Edit::new(ByteIdx(11), ByteIdx(11), " 1")];
+    let changes = ChangeSet::from_edits(edits, buf.rope()).unwrap();
+    buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
+        .unwrap();
+    let recorded = buf.changes_since(before).unwrap().cloned().collect();
+    docs.handle(SyncCommand::Change {
+        path: path.clone(),
+        version: buf.version(),
+        update: DocUpdate::Incremental(recorded),
+    })
+    .await;
+    let changed = server
+        .expect_notification("textDocument/didChange")
+        .await
+        .unwrap();
+    assert_eq!(changed["textDocument"]["version"], 1);
+    assert_eq!(
+        changed["contentChanges"][0],
+        json!({"range": {"start": {"line": 0, "character": 11}, "end": {"line": 0, "character": 11}}, "text": " 1"})
+    );
+
+    docs.handle(SyncCommand::Save {
+        path: path.clone(),
+        text: Rope::from_str("x"),
+    })
+    .await;
+    server.expect_notification("textDocument/didSave").await;
+    docs.handle(SyncCommand::Close { path }).await;
+    server.expect_notification("textDocument/didClose").await;
+}

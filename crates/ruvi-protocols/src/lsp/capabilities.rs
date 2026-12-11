@@ -15,7 +15,8 @@ use std::collections::HashMap;
 
 use lsp_types::{
     Registration, RegistrationParams, ServerCapabilities, TextDocumentSaveRegistrationOptions,
-    TextDocumentSyncCapability, TextDocumentSyncSaveOptions, UnregistrationParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncSaveOptions,
+    UnregistrationParams,
 };
 use serde_json::Value;
 
@@ -80,6 +81,20 @@ fn parse<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, Re
     let value = params.cloned().unwrap_or(Value::Null);
     serde_json::from_value(value)
         .map_err(|err| ResponseError::new(error_codes::INVALID_PARAMS, err.to_string()))
+}
+
+/// How much of a changed document the server wants in `didChange`.
+///
+/// A server that does not state a sync kind gets none (the LSP default).
+#[must_use]
+pub fn change_kind(server: &ServerCapabilities) -> TextDocumentSyncKind {
+    match &server.text_document_sync {
+        Some(TextDocumentSyncCapability::Kind(kind)) => *kind,
+        Some(TextDocumentSyncCapability::Options(options)) => {
+            options.change.unwrap_or(TextDocumentSyncKind::NONE)
+        }
+        None => TextDocumentSyncKind::NONE,
+    }
 }
 
 /// How the server wants `textDocument/didSave`, if at all.
@@ -183,6 +198,29 @@ mod tests {
         assert!(matches!(answer, Some(Err(e)) if e.code == error_codes::INVALID_PARAMS));
         assert_eq!(regs, Registrations::default());
         assert_eq!(regs.handle_request("workspace/applyEdit", None), None);
+    }
+
+    #[test]
+    fn change_kind_reads_bare_kind_and_options() {
+        let bare = ServerCapabilities {
+            text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+            ..ServerCapabilities::default()
+        };
+        assert_eq!(change_kind(&bare), TextDocumentSyncKind::FULL);
+        let options = ServerCapabilities {
+            text_document_sync: Some(TextDocumentSyncCapability::Options(
+                TextDocumentSyncOptions {
+                    change: Some(TextDocumentSyncKind::INCREMENTAL),
+                    ..TextDocumentSyncOptions::default()
+                },
+            )),
+            ..ServerCapabilities::default()
+        };
+        assert_eq!(change_kind(&options), TextDocumentSyncKind::INCREMENTAL);
+        assert_eq!(
+            change_kind(&ServerCapabilities::default()),
+            TextDocumentSyncKind::NONE
+        );
     }
 
     #[test]

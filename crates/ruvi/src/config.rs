@@ -331,6 +331,8 @@ pub struct RuviConfig {
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// Tell installed language servers about the open files (`true`).
+    pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Idle update delay in milliseconds (`250`).
@@ -403,6 +405,7 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            lsp: true,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -726,6 +729,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert!(cfg.lsp);
         assert_eq!(
             cfg.external_terminal,
             ["alacritty", "--working-directory={dir}"]
@@ -764,6 +768,7 @@ relativenumber = true
 timeoutlen = 450
 transparent_background = false
 file_tree = false
+lsp = false
 showtabline = 2
 yank_highlight = 0
 autopairs = false
@@ -792,6 +797,7 @@ enabled = false
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
+        assert!(!cfg_override.lsp);
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.yank_highlight, 0);
         assert!(!cfg_override.autopairs);
