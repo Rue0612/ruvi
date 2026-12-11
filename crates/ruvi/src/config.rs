@@ -317,6 +317,8 @@ pub struct RuviConfig {
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
+    pub external_terminal: Vec<String>,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -385,6 +387,10 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            external_terminal: vec![
+                "alacritty".to_owned(),
+                "--working-directory={dir}".to_owned(),
+            ],
             showtabline: 1,
             updatetime: 250,
             timeoutlen: 300,
@@ -702,6 +708,10 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert_eq!(
+            cfg.external_terminal,
+            ["alacritty", "--working-directory={dir}"]
+        );
         assert_eq!(cfg.showtabline, 1);
         assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
