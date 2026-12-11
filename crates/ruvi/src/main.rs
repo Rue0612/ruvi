@@ -8,6 +8,7 @@
 
 pub mod cli;
 pub mod clipboard;
+pub mod cmdline_completion;
 pub mod config;
 pub mod file_index;
 pub mod grammars;
@@ -281,6 +282,18 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
+    modal.set_cmdline_completion(
+        config.cmdline_completion.enabled.then(|| {
+            std::sync::Arc::new(cmdline_completion::ExCompleter::new())
+                as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
+        }),
+        ruvi_modal::CmdlineCompletionSettings {
+            enabled: config.cmdline_completion.enabled,
+            max_items: config.cmdline_completion.max_items,
+            visible_rows: config.cmdline_completion.visible_rows,
+            min_chars: config.cmdline_completion.min_chars,
+        },
+    );
     modal.set_autopairs(config.autopairs);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
     modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));

@@ -245,6 +245,31 @@ fn line_tags(line: &str) -> Vec<String> {
     tags
 }
 
+/// Every help tag with the name of the topic that defines it, sorted and
+/// without duplicates. Tags with spaces and `:cmd` forms that also exist
+/// without the colon are left out.
+#[must_use]
+pub fn all_tags() -> Vec<(String, &'static str)> {
+    let mut tags: Vec<(String, &'static str)> = Vec::new();
+    for topic in TOPICS {
+        tags.push((topic.name.to_owned(), topic.name));
+        tags.extend(topic.aliases.iter().map(|a| ((*a).to_owned(), topic.name)));
+        for line in topic.markdown.lines() {
+            tags.extend(
+                line_tags(line)
+                    .into_iter()
+                    .filter(|t| !t.is_empty() && !t.contains(char::is_whitespace))
+                    .map(|t| (t, topic.name)),
+            );
+        }
+    }
+    tags.sort();
+    tags.dedup_by(|a, b| a.0 == b.0);
+    let names: std::collections::HashSet<String> = tags.iter().map(|t| t.0.clone()).collect();
+    tags.retain(|(t, _)| t.strip_prefix(':').is_none_or(|bare| !names.contains(bare)));
+    tags
+}
+
 /// Finds the topic and line defining `query` as an option, key or command tag.
 ///
 /// Exact matches win over case-insensitive ones; a leading `:` and `'` quotes

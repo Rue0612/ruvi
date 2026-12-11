@@ -1024,6 +1024,9 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = render_cmdline(cmd, grid, row, theme);
+            if let Some(completion) = &cmd.completion {
+                render_cmdline_completion(completion, &cmd.text, grid, row, theme);
+            }
         } else if let Some(prompt) = &snapshot.confirm_prompt {
             render_status_message(prompt, grid, row, theme);
         } else if let Some(msg) = &snapshot.status_msg {
@@ -2707,6 +2710,88 @@ fn render_cmdline(
         .saturating_add(prefix_width)
         .min(usize::from(width.saturating_sub(1)));
     Some((row, u16::try_from(cursor_col).unwrap_or(0)))
+}
+
+/// Draws the Ex completion popup in the rows right above the command line,
+/// left-aligned with the word being completed. Styled like the key hints
+/// panel: panel background, key-colored labels, muted details.
+fn render_cmdline_completion(
+    completion: &ruvi_core::editor::CmdlineCompletionSnapshot,
+    text: &str,
+    grid: &mut CellGrid,
+    cmd_row: u16,
+    theme: &UiTheme,
+) {
+    let rows = u16::try_from(completion.items.len())
+        .unwrap_or(u16::MAX)
+        .min(cmd_row);
+    if rows == 0 || grid.width() < 8 {
+        return;
+    }
+    let label_width = completion
+        .items
+        .iter()
+        .map(|(l, _)| UnicodeWidthStr::width(sanitize_text(l).as_ref()))
+        .max()
+        .unwrap_or(0);
+    let detail_width = completion
+        .items
+        .iter()
+        .map(|(_, d)| UnicodeWidthStr::width(sanitize_text(d).as_ref()))
+        .max()
+        .unwrap_or(0);
+    let gap = if detail_width > 0 { 2 } else { 0 };
+    // One cell of padding on each side.
+    let wanted = label_width + gap + detail_width + 2;
+    let width = u16::try_from(wanted)
+        .unwrap_or(u16::MAX)
+        .min(grid.width());
+    let mut start = text.len().min(completion.start_byte);
+    while start > 0 && !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    let word_col = 1 + UnicodeWidthStr::width(sanitize_text(&text[..start]).as_ref());
+    let left = u16::try_from(word_col)
+        .unwrap_or(u16::MAX)
+        .min(grid.width().saturating_sub(width));
+    let first_row = cmd_row - rows;
+    for (i, (label, detail)) in completion.items.iter().take(usize::from(rows)).enumerate() {
+        let row = first_row + u16::try_from(i).unwrap_or(0);
+        let selected = completion.selected == Some(i);
+        let bg = if selected {
+            theme.cursorline_bg
+        } else {
+            theme.float_bg
+        };
+        for c in left..left + width {
+            grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+        }
+        let end = left + width;
+        let mut col = write_span(
+            grid,
+            row,
+            left + 1,
+            end,
+            sanitize_text(label).as_ref(),
+            theme.which_key_group_fg,
+            bg,
+            CellModifiers::NONE,
+        );
+        if !detail.is_empty() {
+            let detail_col = left + 1 + u16::try_from(label_width + gap).unwrap_or(0);
+            col = col.max(detail_col);
+            write_span(
+                grid,
+                row,
+                col,
+                end,
+                sanitize_text(detail).as_ref(),
+                theme.which_key_separator_fg,
+                bg,
+                CellModifiers::NONE,
+            );
+        }
+    }
 }
 
 fn render_status_message(msg: &str, grid: &mut CellGrid, row: u16, theme: &UiTheme) {

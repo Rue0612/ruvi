@@ -116,6 +116,7 @@ impl ModalEngine {
                 self.cmdline_cursor = self.cmdline.len();
             }
         }
+        self.refresh_completion(editor);
         self.on_cmdline_changed(editor);
     }
 

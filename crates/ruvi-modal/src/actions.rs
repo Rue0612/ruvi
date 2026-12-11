@@ -898,6 +898,17 @@ pub enum Action {
         /// `true` for older (`<Up>`), `false` for newer (`<Down>`).
         older: bool,
     },
+    /// Select the next/previous completion in the Ex popup and put it in the
+    /// line (`<Tab>` / `<S-Tab>`, `<C-n>` / `<C-p>`). Without a popup,
+    /// `history_fallback` steps through command history instead.
+    CommandComplete {
+        /// `true` for the next candidate, `false` for the previous one.
+        next: bool,
+        /// Step command history when no popup is open.
+        history_fallback: bool,
+    },
+    /// Close the completion popup until the next edit (`<C-e>`).
+    CommandCompleteDismiss,
     /// Handle a single key press while an interactive `:confirm` or `:s/.../c` prompt is active.
     ConfirmKey(KeyPress),
     /// Quit cleanly if no buffers are dirty (`:q`).
