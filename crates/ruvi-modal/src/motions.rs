@@ -1758,8 +1758,7 @@ fn resolve_quote_object(
 
     // Pair consecutive quotes: (q[0], q[1]), (q[2], q[3]), ...
     let mut selected = None;
-    for pair in quotes.chunks_exact(2) {
-        let (a, b) = (pair[0], pair[1]);
+    for &[a, b] in quotes.as_chunks::<2>().0 {
         if char_col <= b {
             selected = Some((a, b));
             break;
