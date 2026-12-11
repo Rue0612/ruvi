@@ -9,8 +9,8 @@ use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
-    RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions,
-    tabline_visible,
+    RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot,
+    WindowOptions, tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
@@ -92,19 +92,31 @@ impl SyntaxPalette {
         const OVERLAY2: Color = Color::Rgb(147, 153, 178);
 
         let mut p = Self::EMPTY;
-        p.set(HighlightGroup::Comment, Some(SyntaxStyle::with(OVERLAY2, CellModifiers::ITALIC)));
+        p.set(
+            HighlightGroup::Comment,
+            Some(SyntaxStyle::with(OVERLAY2, CellModifiers::ITALIC)),
+        );
         p.set(HighlightGroup::Keyword, Some(SyntaxStyle::fg(MAUVE)));
         p.set(HighlightGroup::Operator, Some(SyntaxStyle::fg(SKY)));
         p.set(HighlightGroup::Punctuation, Some(SyntaxStyle::fg(OVERLAY2)));
-        p.set(HighlightGroup::PunctuationSpecial, Some(SyntaxStyle::fg(SKY)));
+        p.set(
+            HighlightGroup::PunctuationSpecial,
+            Some(SyntaxStyle::fg(SKY)),
+        );
         p.set(HighlightGroup::String, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::Escape, Some(SyntaxStyle::fg(PINK)));
         p.set(HighlightGroup::StringSpecial, Some(SyntaxStyle::fg(PINK)));
         p.set(HighlightGroup::Number, Some(SyntaxStyle::fg(PEACH)));
         p.set(HighlightGroup::Constant, Some(SyntaxStyle::fg(PEACH)));
-        p.set(HighlightGroup::ConstantBuiltin, Some(SyntaxStyle::fg(PEACH)));
+        p.set(
+            HighlightGroup::ConstantBuiltin,
+            Some(SyntaxStyle::fg(PEACH)),
+        );
         p.set(HighlightGroup::Function, Some(SyntaxStyle::fg(BLUE)));
-        p.set(HighlightGroup::FunctionBuiltin, Some(SyntaxStyle::fg(PEACH)));
+        p.set(
+            HighlightGroup::FunctionBuiltin,
+            Some(SyntaxStyle::fg(PEACH)),
+        );
         p.set(HighlightGroup::Macro, Some(SyntaxStyle::fg(TEAL)));
         p.set(HighlightGroup::Type, Some(SyntaxStyle::fg(YELLOW)));
         p.set(HighlightGroup::TypeBuiltin, Some(SyntaxStyle::fg(YELLOW)));
@@ -117,10 +129,22 @@ impl SyntaxPalette {
         p.set(HighlightGroup::Module, Some(SyntaxStyle::fg(LAVENDER)));
         p.set(HighlightGroup::Tag, Some(SyntaxStyle::fg(MAUVE)));
         p.set(HighlightGroup::TagError, Some(SyntaxStyle::fg(RED)));
-        p.set(HighlightGroup::Heading, Some(SyntaxStyle::with(BLUE, CellModifiers::BOLD)));
-        p.set(HighlightGroup::Strong, Some(SyntaxStyle::with(MAROON, CellModifiers::BOLD)));
-        p.set(HighlightGroup::Emphasis, Some(SyntaxStyle::with(TEXT, CellModifiers::ITALIC)));
-        p.set(HighlightGroup::Link, Some(SyntaxStyle::with(ROSEWATER, CellModifiers::UNDERLINE)));
+        p.set(
+            HighlightGroup::Heading,
+            Some(SyntaxStyle::with(BLUE, CellModifiers::BOLD)),
+        );
+        p.set(
+            HighlightGroup::Strong,
+            Some(SyntaxStyle::with(MAROON, CellModifiers::BOLD)),
+        );
+        p.set(
+            HighlightGroup::Emphasis,
+            Some(SyntaxStyle::with(TEXT, CellModifiers::ITALIC)),
+        );
+        p.set(
+            HighlightGroup::Link,
+            Some(SyntaxStyle::with(ROSEWATER, CellModifiers::UNDERLINE)),
+        );
         p.set(HighlightGroup::Raw, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::DiffPlus, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::DiffMinus, Some(SyntaxStyle::fg(RED)));
@@ -432,56 +456,56 @@ impl UiTheme {
     #[must_use]
     pub const fn catppuccin_mocha_transparent() -> Self {
         Self {
-            fg: Color::Rgb(205, 214, 244),                 // Text #CDD6F4
-            bg: Color::Reset,                              // Transparent terminal bg
-            cursorline_bg: Color::Rgb(49, 50, 68),         // Surface0 #313244
-            gutter_fg: Color::Rgb(108, 112, 134),          // Overlay0 #6C7086
-            gutter_active_fg: Color::Rgb(180, 190, 254),   // Lavender #B4BEFE
-            sign_fg: Color::Rgb(127, 132, 156),            // Overlay1 #7F849C
-            mark_sign_fg: Color::Rgb(148, 226, 213),       // Teal #94E2D5 (DiagnosticHint)
-            statusline_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
-            statusline_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
-            statusline_mode_fg: Color::Rgb(24, 24, 37),    // Mantle #181825
-            statusline_mode_bg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            cmdline_fg: Color::Rgb(205, 214, 244),         // Text #CDD6F4
-            cmdline_bg: Color::Reset,                      // Transparent terminal bg
-            float_border_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
-            float_title_fg: Color::Rgb(180, 190, 254),     // Lavender #B4BEFE
-            float_fg: Color::Rgb(205, 214, 244),           // Text #CDD6F4
-            float_bg: Color::Rgb(24, 24, 37),              // Mantle #181825
-            whitespace_fg: Color::Rgb(88, 91, 112),        // Surface2 #585B70
-            tilde_fg: Color::Rgb(69, 71, 90),              // Surface1 #45475A
-            undercurl_warn: Color::Rgb(249, 226, 175),     // Yellow #F9E2AF
-            undercurl_error: Color::Rgb(243, 139, 168),    // Red #F38BA8
-            undercurl_info: Color::Rgb(137, 220, 235),     // Sky #89DCEB
-            undercurl_hint: Color::Rgb(148, 226, 213),     // Teal #94E2D5
-            visual_bg: Color::Rgb(69, 71, 90),             // Surface1 #45475A
-            divider_fg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),         // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),            // Crust #11111B
-            tabline_active_fg: Color::Rgb(205, 214, 244),  // Text #CDD6F4
-            tabline_active_bg: Color::Reset,               // Normal: transparent
-            tabline_fill_bg: Color::Reset,                 // Transparent terminal bg
-            tabline_count_fg: Color::Rgb(137, 180, 250),   // Blue #89B4FA (Title)
+            fg: Color::Rgb(205, 214, 244),                     // Text #CDD6F4
+            bg: Color::Reset,                                  // Transparent terminal bg
+            cursorline_bg: Color::Rgb(49, 50, 68),             // Surface0 #313244
+            gutter_fg: Color::Rgb(108, 112, 134),              // Overlay0 #6C7086
+            gutter_active_fg: Color::Rgb(180, 190, 254),       // Lavender #B4BEFE
+            sign_fg: Color::Rgb(127, 132, 156),                // Overlay1 #7F849C
+            mark_sign_fg: Color::Rgb(148, 226, 213),           // Teal #94E2D5 (DiagnosticHint)
+            statusline_fg: Color::Rgb(205, 214, 244),          // Text #CDD6F4
+            statusline_bg: Color::Rgb(24, 24, 37),             // Mantle #181825
+            statusline_mode_fg: Color::Rgb(24, 24, 37),        // Mantle #181825
+            statusline_mode_bg: Color::Rgb(137, 180, 250),     // Blue #89B4FA
+            cmdline_fg: Color::Rgb(205, 214, 244),             // Text #CDD6F4
+            cmdline_bg: Color::Reset,                          // Transparent terminal bg
+            float_border_fg: Color::Rgb(137, 180, 250),        // Blue #89B4FA
+            float_title_fg: Color::Rgb(180, 190, 254),         // Lavender #B4BEFE
+            float_fg: Color::Rgb(205, 214, 244),               // Text #CDD6F4
+            float_bg: Color::Rgb(24, 24, 37),                  // Mantle #181825
+            whitespace_fg: Color::Rgb(88, 91, 112),            // Surface2 #585B70
+            tilde_fg: Color::Rgb(69, 71, 90),                  // Surface1 #45475A
+            undercurl_warn: Color::Rgb(249, 226, 175),         // Yellow #F9E2AF
+            undercurl_error: Color::Rgb(243, 139, 168),        // Red #F38BA8
+            undercurl_info: Color::Rgb(137, 220, 235),         // Sky #89DCEB
+            undercurl_hint: Color::Rgb(148, 226, 213),         // Teal #94E2D5
+            visual_bg: Color::Rgb(69, 71, 90),                 // Surface1 #45475A
+            divider_fg: Color::Rgb(69, 71, 90),                // Surface1 #45475A
+            tabline_fg: Color::Rgb(108, 112, 134),             // Overlay0 #6C7086
+            tabline_bg: Color::Rgb(17, 17, 27),                // Crust #11111B
+            tabline_active_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
+            tabline_active_bg: Color::Reset,                   // Normal: transparent
+            tabline_fill_bg: Color::Reset,                     // Transparent terminal bg
+            tabline_count_fg: Color::Rgb(137, 180, 250),       // Blue #89B4FA (Title)
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
+            statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),
             diff_delete_bg: Color::Rgb(62, 35, 45),
             diff_change_bg: Color::Rgb(42, 46, 68),
             diff_text_bg: Color::Rgb(68, 76, 112),
-            search_fg: Color::Rgb(205, 214, 244),           // Text #CDD6F4
-            search_bg: Color::Rgb(62, 87, 103),            // Teal-tinted match bg
-            cursearch_fg: Color::Rgb(17, 17, 27),          // Crust #11111B
-            cursearch_bg: Color::Rgb(250, 179, 135),       // Peach #FAB387
-            yank_fg: Color::Rgb(24, 24, 37),               // Mantle #181825 (IncSearch)
-            yank_bg: Color::Rgb(126, 201, 216),            // Sky 90% over Base (IncSearch)
-            indent_guide_fg: Color::Rgb(49, 50, 68),       // Surface0 #313244 (IblIndent)
-            indent_scope_fg: Color::Rgb(147, 153, 178),    // Overlay2 #9399B2 (IblScope)
-            foldcolumn_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
-            folded_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
-            folded_bg: Color::Reset,                       // Transparent terminal bg
+            search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
+            search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
+            cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
+            cursearch_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            yank_fg: Color::Rgb(24, 24, 37),      // Mantle #181825 (IncSearch)
+            yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
+            indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
+            indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
+            foldcolumn_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            folded_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            folded_bg: Color::Reset,              // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            which_key_desc_fg: Color::Rgb(245, 194, 231),  // Pink #F5C2E7
+            which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
@@ -517,14 +541,11 @@ fn render_fold_row(
     let comment = theme.syntax.get(HighlightGroup::Comment);
     let summary_fg = comment.and_then(|st| st.fg).unwrap_or(theme.folded_fg);
     let summary_mods = comment.map_or(CellModifiers::NONE, |st| st.modifiers);
-    let head = text
-        .head
-        .grapheme_indices(true)
-        .map(|(byte, g)| {
-            let style = syntax_style_at(spans, byte, &theme.syntax);
-            let fg = style.and_then(|st| st.fg).unwrap_or(theme.folded_fg);
-            (g, fg, style.map_or(CellModifiers::NONE, |st| st.modifiers))
-        });
+    let head = text.head.grapheme_indices(true).map(|(byte, g)| {
+        let style = syntax_style_at(spans, byte, &theme.syntax);
+        let fg = style.and_then(|st| st.fg).unwrap_or(theme.folded_fg);
+        (g, fg, style.map_or(CellModifiers::NONE, |st| st.modifiers))
+    });
     let summary = text
         .summary
         .graphemes(true)
@@ -761,7 +782,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
     if !show_tabline && snapshot.windows.len() <= 1 {
         let line_count = snapshot.rope.len_lines().max(1);
-        let (_, text_rows) = viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
+        let (_, text_rows) =
+            viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
         let pane_height = if term_rows >= 3 {
             text_rows.saturating_add(1)
         } else {
@@ -1256,14 +1278,7 @@ fn render_pane(
         let abs_row = row_start + screen_offset;
         let Some(entry) = pane.display_map.visual_row(VisualRow(vrow_idx)) else {
             if eof_fillers_remaining > 0 {
-                render_diff_filler_row(
-                    grid,
-                    abs_row,
-                    col_start,
-                    text_start_col,
-                    col_end,
-                    theme,
-                );
+                render_diff_filler_row(grid, abs_row, col_start, text_start_col, col_end, theme);
                 eof_fillers_remaining -= 1;
                 screen_offset += 1;
                 continue;
@@ -1294,14 +1309,7 @@ fn render_pane(
         }
 
         if pending_fillers > 0 {
-            render_diff_filler_row(
-                grid,
-                abs_row,
-                col_start,
-                text_start_col,
-                col_end,
-                theme,
-            );
+            render_diff_filler_row(grid, abs_row, col_start, text_start_col, col_end, theme);
             pending_fillers -= 1;
             screen_offset += 1;
             continue;
@@ -1345,15 +1353,7 @@ fn render_pane(
 
         if let Some(dbg) = diff_row_bg {
             for c in text_start_col..col_end {
-                grid.set_cell_with_char(
-                    abs_row,
-                    c,
-                    ' ',
-                    theme.fg,
-                    dbg,
-                    None,
-                    CellModifiers::NONE,
-                );
+                grid.set_cell_with_char(abs_row, c, ' ', theme.fg, dbg, None, CellModifiers::NONE);
             }
         }
 
@@ -1548,8 +1548,8 @@ fn render_pane(
                                 theme,
                             );
                             if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                                let sc = text_start_col
-                                    + u16::try_from(vis_col - left_col).unwrap_or(0);
+                                let sc =
+                                    text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                                 let ch = if pane.options.list {
                                     if step == 0 {
                                         tab_chars.first
@@ -2236,16 +2236,7 @@ fn render_pane_statusline(
 
     let raw_name = pane.file_name.unwrap_or("[No Name]");
     let clean_name = sanitize_text(raw_name);
-    col = write_span(
-        grid,
-        row,
-        col,
-        left_limit,
-        " ",
-        fg,
-        bg,
-        CellModifiers::NONE,
-    );
+    col = write_span(grid, row, col, left_limit, " ", fg, bg, CellModifiers::NONE);
     col = write_span(
         grid,
         row,
@@ -2339,7 +2330,12 @@ fn render_modern_statusline(
     let (line_text, cursor_byte) = if buf_row < pane.rope.len_lines() {
         let line = pane.rope.line(buf_row);
         let line_start = pane.rope.line_to_char(buf_row);
-        let char_in_line = pane.cursor.1.0.saturating_sub(line_start).min(line.len_chars());
+        let char_in_line = pane
+            .cursor
+            .1
+            .0
+            .saturating_sub(line_start)
+            .min(line.len_chars());
         (Cow::from(line), line.char_to_byte(char_in_line))
     } else {
         (Cow::Borrowed(""), 0)

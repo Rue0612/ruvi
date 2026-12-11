@@ -255,16 +255,16 @@ impl CancelGuard<'_> {
 
 impl Drop for CancelGuard<'_> {
     fn drop(&mut self) {
-        if let Some(id) = self.id.take() {
-            if lock(&self.conn.pending).remove(&id).is_some() {
-                let id_value = match &id {
-                    RequestId::Number(n) => json!(n),
-                    RequestId::String(s) => json!(s),
-                };
-                let _ = self
-                    .conn
-                    .notify("$/cancelRequest", Some(json!({ "id": id_value })));
-            }
+        if let Some(id) = self.id.take()
+            && lock(&self.conn.pending).remove(&id).is_some()
+        {
+            let id_value = match &id {
+                RequestId::Number(n) => json!(n),
+                RequestId::String(s) => json!(s),
+            };
+            let _ = self
+                .conn
+                .notify("$/cancelRequest", Some(json!({ "id": id_value })));
         }
     }
 }

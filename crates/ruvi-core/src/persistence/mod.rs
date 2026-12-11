@@ -255,18 +255,19 @@ pub(crate) fn encode_framed<T: serde::Serialize>(
     extra_header: &[u8],
     payload: &T,
 ) -> Result<Vec<u8>, PersistenceError> {
-    let raw = postcard::to_allocvec(payload)
-        .map_err(|e| PersistenceError::Serialize(e.to_string()))?;
+    let raw =
+        postcard::to_allocvec(payload).map_err(|e| PersistenceError::Serialize(e.to_string()))?;
     if raw.len() > max_uncompressed_bytes {
         return Err(PersistenceError::PayloadTooLarge {
             size: raw.len(),
             limit: max_uncompressed_bytes,
         });
     }
-    let uncompressed_len = u32::try_from(raw.len()).map_err(|_| PersistenceError::PayloadTooLarge {
-        size: raw.len(),
-        limit: max_uncompressed_bytes,
-    })?;
+    let uncompressed_len =
+        u32::try_from(raw.len()).map_err(|_| PersistenceError::PayloadTooLarge {
+            size: raw.len(),
+            limit: max_uncompressed_bytes,
+        })?;
 
     let compressed = lz4_flex::block::compress(&raw);
     let mut out = Vec::with_capacity(8 + 4 + extra_header.len() + 4 + compressed.len());
@@ -294,7 +295,8 @@ pub(crate) fn decode_standard_framed<T: serde::de::DeserializeOwned>(
         return Err(PersistenceError::UnsupportedVersion(version));
     }
 
-    let uncompressed_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    let uncompressed_len =
+        u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
     if uncompressed_len > max_uncompressed_bytes {
         return Err(PersistenceError::PayloadTooLarge {
             size: uncompressed_len,

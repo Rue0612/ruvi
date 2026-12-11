@@ -19,9 +19,9 @@ pub mod theme;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use compact_str::CompactString;
@@ -31,7 +31,6 @@ use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, Wind
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
 use ruvi_core::packages::{install_grammar, outdated_grammars};
-use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
     read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
@@ -39,8 +38,9 @@ use ruvi_core::persistence::{
 use ruvi_core::project::{
     apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
 };
-use ruvi_core::statusline::{StatuslineSettings, read_git_head};
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
+use ruvi_core::statusline::{StatuslineSettings, read_git_head};
+use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::watcher::{
     DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
     evaluate_external_change, normalize_watch_path,
@@ -251,7 +251,14 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let mut grid = CellGrid::new(term_cols, term_rows);
 
     // Render Frame 1 immediately before touching arboard, persistence, watcher, or file tree.
-    render_frame_with_tree(&mut editor, &modal, &ui_theme, &mut grid, &mut frontend, None)?;
+    render_frame_with_tree(
+        &mut editor,
+        &modal,
+        &ui_theme,
+        &mut grid,
+        &mut frontend,
+        None,
+    )?;
 
     // Install lazy long-lived OS clipboard after Frame 1.
     if config.clipboard == "unnamedplus" {
@@ -454,19 +461,26 @@ fn init_post_frame1_services(
         ec_applied: BTreeSet::new(),
     };
 
-    sync_buffer_services(editor, modal, &mut services, config, can_show_recovery_notice);
+    sync_buffer_services(
+        editor,
+        modal,
+        &mut services,
+        config,
+        can_show_recovery_notice,
+    );
 
     if parsed_cli.primary_cursor() == (None, None) {
         let active_path = editor.active_buffer().path().cloned();
         if let Some(path) = active_path {
             let norm = normalize_watch_path(&path);
             if let Some(pos) = services.persistent_state.last_cursor(&norm) {
-                let target_char = editor
-                    .active_buffer()
-                    .point_to_char(ruvi_core::coords::BufferPoint::new(
-                        BufferRow(pos.row),
-                        pos.byte_col,
-                    ));
+                let target_char =
+                    editor
+                        .active_buffer()
+                        .point_to_char(ruvi_core::coords::BufferPoint::new(
+                            BufferRow(pos.row),
+                            pos.byte_col,
+                        ));
                 editor.set_cursor(target_char);
             }
         }
@@ -1026,9 +1040,7 @@ fn sync_buffer_services(
         .collect();
 
     for old_path in removed_paths {
-        let still_open = current_ids
-            .values()
-            .any(|p| p.as_ref() == Some(&old_path));
+        let still_open = current_ids.values().any(|p| p.as_ref() == Some(&old_path));
         if !still_open && let Some(ref mut w) = services.watcher {
             let _ = w.unwatch_buffer_file(&old_path);
         }
@@ -1197,14 +1209,10 @@ fn persist_state_on_exit(
     }
 
     for cmd in modal.command_history() {
-        services
-            .persistent_state
-            .push_command_history(cmd.clone());
+        services.persistent_state.push_command_history(cmd.clone());
     }
     for pat in modal.search_history() {
-        services
-            .persistent_state
-            .push_search_history(pat.clone());
+        services.persistent_state.push_search_history(pat.clone());
     }
     for (name, gm) in editor.iter_global_marks() {
         if let Some(ref p) = gm.path {
@@ -2111,11 +2119,8 @@ mod tests {
         let ctx = build_scope_context(&editor);
 
         // Enter Insert mode first.
-        let enter_insert = map_ui_key_event(UiKeyEvent::new(
-            UiKeyCode::Char('i'),
-            UiKeyModifiers::NONE,
-        ))
-        .unwrap();
+        let enter_insert =
+            map_ui_key_event(UiKeyEvent::new(UiKeyCode::Char('i'), UiKeyModifiers::NONE)).unwrap();
         for act in modal.handle_key(enter_insert, &ctx) {
             modal.execute_action(act, &mut editor).unwrap();
         }
@@ -2123,13 +2128,31 @@ mod tests {
 
         let inputs = [
             // Kitty REPORT_ALTERNATE_KEYS (shifted glyph resolved, SHIFT cleared)
-            (UiKeyEvent::new(UiKeyCode::Char('A'), UiKeyModifiers::NONE), 'A'),
-            (UiKeyEvent::new(UiKeyCode::Char(':'), UiKeyModifiers::NONE), ':'),
-            (UiKeyEvent::new(UiKeyCode::Char('"'), UiKeyModifiers::NONE), '"'),
-            (UiKeyEvent::new(UiKeyCode::Char('É'), UiKeyModifiers::NONE), 'É'),
+            (
+                UiKeyEvent::new(UiKeyCode::Char('A'), UiKeyModifiers::NONE),
+                'A',
+            ),
+            (
+                UiKeyEvent::new(UiKeyCode::Char(':'), UiKeyModifiers::NONE),
+                ':',
+            ),
+            (
+                UiKeyEvent::new(UiKeyCode::Char('"'), UiKeyModifiers::NONE),
+                '"',
+            ),
+            (
+                UiKeyEvent::new(UiKeyCode::Char('É'), UiKeyModifiers::NONE),
+                'É',
+            ),
             // Legacy terminal uppercase / shifted symbol with SHIFT flag intact
-            (UiKeyEvent::new(UiKeyCode::Char('Z'), UiKeyModifiers::SHIFT), 'Z'),
-            (UiKeyEvent::new(UiKeyCode::Char('?'), UiKeyModifiers::SHIFT), '?'),
+            (
+                UiKeyEvent::new(UiKeyCode::Char('Z'), UiKeyModifiers::SHIFT),
+                'Z',
+            ),
+            (
+                UiKeyEvent::new(UiKeyCode::Char('?'), UiKeyModifiers::SHIFT),
+                '?',
+            ),
         ];
 
         for (ui_ev, expected_ch) in inputs {
@@ -2255,7 +2278,11 @@ mod tests {
         };
 
         // Enter Visual Char mode and select "hel".
-        for kp in [KeyPress::char('v'), KeyPress::char('l'), KeyPress::char('l')] {
+        for kp in [
+            KeyPress::char('v'),
+            KeyPress::char('l'),
+            KeyPress::char('l'),
+        ] {
             for act in modal.handle_key(kp, &ctx) {
                 modal.execute_action(act, &mut editor).unwrap();
             }
@@ -2269,7 +2296,10 @@ mod tests {
         assert_ne!(grid.get(0, 9).unwrap().bg, theme.visual_bg);
 
         // Exit Visual mode -> snapshot visual_selection clears on next render.
-        for act in modal.handle_key(KeyPress::new(ModalKeyCode::Esc, ModalKeyModifiers::NONE), &ctx) {
+        for act in modal.handle_key(
+            KeyPress::new(ModalKeyCode::Esc, ModalKeyModifiers::NONE),
+            &ctx,
+        ) {
             modal.execute_action(act, &mut editor).unwrap();
         }
         render_frame(&mut editor, &modal, &theme, &mut grid, &mut frontend).unwrap();
@@ -2568,7 +2598,10 @@ mod tests {
         );
         assert!(scrolled);
         assert_eq!(editor.active_window_id(), right_win);
-        assert_eq!(editor.window(left_win).unwrap().top_visual_row, VisualRow(3));
+        assert_eq!(
+            editor.window(left_win).unwrap().top_visual_row,
+            VisualRow(3)
+        );
         assert_eq!(
             editor.window(right_win).unwrap().top_visual_row,
             VisualRow(3)

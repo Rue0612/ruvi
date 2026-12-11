@@ -3,27 +3,31 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tempfile::{tempdir, NamedTempFile};
+use tempfile::{NamedTempFile, tempdir};
 
 use ruvi_core::buffer::{Buffer, LineEnding};
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::editor::WindowOptions;
 use ruvi_core::project::{
-    apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig, EditorCharset,
-    EditorConfigOptions, IndentStyle,
+    EditorCharset, EditorConfigOptions, IndentStyle, apply_editorconfig, detect_project_root,
+    find_git_dir, resolve_editorconfig,
 };
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_core::watcher::{
-    evaluate_external_change, normalize_watch_path, DebounceQueue, FileChangeDecision, FileWatcher,
-    WatchCategory, WatchEvent, DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS,
+    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, DebounceQueue, FileChangeDecision, FileWatcher,
+    WatchCategory, WatchEvent, evaluate_external_change, normalize_watch_path,
 };
 
-fn wait_for_watch_events<F>(watcher: &mut FileWatcher, timeout: Duration, mut pred: F) -> Vec<WatchEvent>
+fn wait_for_watch_events<F>(
+    watcher: &mut FileWatcher,
+    timeout: Duration,
+    mut pred: F,
+) -> Vec<WatchEvent>
 where
     F: FnMut(&[WatchEvent]) -> bool,
 {
@@ -70,10 +74,7 @@ fn debounce_queue_coalesces_deterministically_and_returns_none_when_idle() {
         t0 + Duration::from_millis(50),
     );
     assert_eq!(q.len(), 2);
-    assert_eq!(
-        q.next_deadline(),
-        Some(t0 + Duration::from_millis(300))
-    );
+    assert_eq!(q.next_deadline(), Some(t0 + Duration::from_millis(300)));
 
     // Before p2 deadline (t0 + 299ms): nothing drains.
     assert!(q.drain_ready(t0 + Duration::from_millis(299)).is_empty());
@@ -81,10 +82,7 @@ fn debounce_queue_coalesces_deterministically_and_returns_none_when_idle() {
     // At t0 + 300ms: only p2 drains; p1 remains pending until t0 + 350ms.
     let first = q.drain_ready(t0 + Duration::from_millis(300));
     assert_eq!(first, vec![WatchEvent::ThemeChanged(p2)]);
-    assert_eq!(
-        q.next_deadline(),
-        Some(t0 + Duration::from_millis(350))
-    );
+    assert_eq!(q.next_deadline(), Some(t0 + Duration::from_millis(350)));
 
     // At t0 + 350ms: p1 drains and queue returns to idle (next_deadline == None).
     let second = q.drain_ready(t0 + Duration::from_millis(350));
@@ -142,8 +140,7 @@ fn ignore_safe_watcher_ignores_target_and_sibling_unwatched_dirs() {
         })
     };
 
-    let mut watcher =
-        FileWatcher::new(Duration::from_millis(60), Some(wake_cb)).unwrap();
+    let mut watcher = FileWatcher::new(Duration::from_millis(60), Some(wake_cb)).unwrap();
     watcher.watch_buffer_file(&watched).unwrap();
     assert_eq!(watcher.active_dir_watch_count(), 1);
 
@@ -345,7 +342,11 @@ fn detect_project_root_respects_priority_and_worktree_gitfile() {
     let cargo_root = ec_root.join("rust_crate");
     let cargo_src = cargo_root.join("src");
     fs::create_dir_all(&cargo_src).unwrap();
-    fs::write(cargo_root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::write(
+        cargo_root.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
     assert_eq!(detect_project_root(&cargo_src.join("lib.rs")), cargo_root);
 
     // 4. .git directory at workspace root beats nested Cargo.toml and .editorconfig.
@@ -354,7 +355,11 @@ fn detect_project_root_respects_priority_and_worktree_gitfile() {
     let nested_src = nested_crate.join("src");
     fs::create_dir_all(git_ws.join(".git")).unwrap();
     fs::create_dir_all(&nested_src).unwrap();
-    fs::write(nested_crate.join("Cargo.toml"), "[package]\nname = \"inner\"\n").unwrap();
+    fs::write(
+        nested_crate.join("Cargo.toml"),
+        "[package]\nname = \"inner\"\n",
+    )
+    .unwrap();
     fs::write(nested_crate.join(".editorconfig"), "root = true\n").unwrap();
     assert_eq!(detect_project_root(&nested_src.join("mod.rs")), git_ws);
     assert_eq!(find_git_dir(&git_ws), Some(git_ws.join(".git")));
@@ -365,11 +370,7 @@ fn detect_project_root_respects_priority_and_worktree_gitfile() {
     let actual_gitdir = dir.path().join("bare.git").join("worktrees").join("wt1");
     fs::create_dir_all(&wt_src).unwrap();
     fs::create_dir_all(&actual_gitdir).unwrap();
-    fs::write(
-        wt_repo.join(".git"),
-        "gitdir: ../bare.git/worktrees/wt1\n",
-    )
-    .unwrap();
+    fs::write(wt_repo.join(".git"), "gitdir: ../bare.git/worktrees/wt1\n").unwrap();
     assert_eq!(detect_project_root(&wt_src.join("main.rs")), wt_repo);
     assert_eq!(find_git_dir(&wt_repo), Some(actual_gitdir));
 }
@@ -472,7 +473,11 @@ fn editorconfig_resolution_inheritance_root_true_tab_and_apply() {
     // 4. Dirty buffer preserves existing line_ending and has_bom while still updating BufferOptions.
     let mut dirty_buf = Buffer::from_text("hello\n");
     let tx = Transaction::new(
-        ChangeSet::single(Edit::new(ByteIdx(5), ByteIdx(5), " world"), dirty_buf.rope()).unwrap(),
+        ChangeSet::single(
+            Edit::new(ByteIdx(5), ByteIdx(5), " world"),
+            dirty_buf.rope(),
+        )
+        .unwrap(),
         None,
         None,
         None,

@@ -855,7 +855,8 @@ impl SearchEngine {
         let Some(pattern) = self.last_pattern.as_deref() else {
             return (BTreeMap::new(), None);
         };
-        let Ok(regex) = compile_search_regex(pattern, self.options, self.last_force_ignorecase_only)
+        let Ok(regex) =
+            compile_search_regex(pattern, self.options, self.last_force_ignorecase_only)
         else {
             return (BTreeMap::new(), None);
         };

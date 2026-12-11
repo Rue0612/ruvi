@@ -88,7 +88,11 @@ impl RegisterName {
     #[must_use]
     pub const fn is_writable(self) -> bool {
         match self {
-            Self::Unnamed | Self::SmallDelete | Self::BlackHole | Self::ClipboardPlus | Self::ClipboardStar => true,
+            Self::Unnamed
+            | Self::SmallDelete
+            | Self::BlackHole
+            | Self::ClipboardPlus
+            | Self::ClipboardStar => true,
             Self::Numbered(n) => n <= 9,
             Self::Named(c) => c.is_ascii_lowercase(),
             Self::NamedAppend(c) => c.is_ascii_uppercase(),
@@ -338,7 +342,10 @@ impl RegisterStore {
             }),
             RegisterName::ClipboardPlus | RegisterName::ClipboardStar => {
                 if let Ok(text) = clipboard.get_text() {
-                    let cached = self.clipboard_plus.as_ref().or(self.clipboard_star.as_ref());
+                    let cached = self
+                        .clipboard_plus
+                        .as_ref()
+                        .or(self.clipboard_star.as_ref());
                     if self.last_local_clipboard_text.as_deref() == Some(text.as_str())
                         && let Some(entry) = cached
                     {

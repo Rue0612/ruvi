@@ -578,7 +578,10 @@ impl Buffer {
         self.current_state_id = history.current_state_id;
         self.saved_state_id = history.saved_state_id;
         self.next_state_id = history.next_state_id.max(max_state.saturating_add(1));
-        self.next_undo_group = history.next_undo_group.max(max_group.saturating_add(1)).max(1);
+        self.next_undo_group = history
+            .next_undo_group
+            .max(max_group.saturating_add(1))
+            .max(1);
         Ok(())
     }
 
@@ -689,18 +692,29 @@ impl Buffer {
         apply_changeset_unchecked(&mut self.rope, &tx.changes);
         self.syntax_journal.record(&input_edits);
         let extmarks_before = self.extmarks.apply_changes(&tx.changes);
-        let max_bytes = self.rope.len_bytes();
         for edit in tx.changes.edits().iter().rev() {
             if edit.is_no_op() {
                 continue;
             }
             for pos in self.local_marks.values_mut() {
-                pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+                pos.0 = shift_byte_left(pos.0, edit);
             }
             for (&name, pos) in &mut self.special_marks {
                 if matches!(name, '\'' | '`' | '<' | '>') {
-                    pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+                    pos.0 = shift_byte_left(pos.0, edit);
                 }
+            }
+        }
+        // Clamp only once every edit has been applied: positions are still in
+        // intermediate coordinates while the loop runs, so clamping inside it
+        // would collapse marks that sit past the final buffer length mid-way.
+        let max_bytes = self.rope.len_bytes();
+        for pos in self.local_marks.values_mut() {
+            pos.0 = pos.0.min(max_bytes);
+        }
+        for (&name, pos) in &mut self.special_marks {
+            if matches!(name, '\'' | '`' | '<' | '>') {
+                pos.0 = pos.0.min(max_bytes);
             }
         }
         self.version = self.version.next();
@@ -735,7 +749,10 @@ impl Buffer {
             let last_start = self.snap_char_boundary_down(last_edit.start_byte);
             let change_end_raw = last_edit.new_end_byte.min(max_bytes);
             let change_end = if change_end_raw > last_start {
-                ByteIdx(self.snap_char_boundary_down(change_end_raw - 1).max(last_start))
+                ByteIdx(
+                    self.snap_char_boundary_down(change_end_raw - 1)
+                        .max(last_start),
+                )
             } else {
                 ByteIdx(last_start)
             };

@@ -24,7 +24,11 @@ fn run_ruvi_pty(
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n").unwrap();
+        std::fs::write(
+            &config_file,
+            "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n",
+        )
+        .unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
@@ -260,10 +264,7 @@ impl AnsiScreen {
     }
 
     fn lines(&self) -> Vec<String> {
-        self.grid
-            .iter()
-            .map(|row| row.iter().collect())
-            .collect()
+        self.grid.iter().map(|row| row.iter().collect()).collect()
     }
 }
 
@@ -304,8 +305,8 @@ fn pty_splits_mouse_click_focus_and_visual_exit() {
     assert_eq!(rc, 0);
 
     let pos_2_3 = find_subslice(&raw, b"2:3").expect("expected 2:3 in PTY stream");
-    let end_frame = find_subslice(&raw[pos_2_3..], b"\x1b[?2026l")
-        .map_or(raw.len(), |rel| pos_2_3 + rel + 8);
+    let end_frame =
+        find_subslice(&raw[pos_2_3..], b"\x1b[?2026l").map_or(raw.len(), |rel| pos_2_3 + rel + 8);
     let screen = replay_ansi_screen(&raw[..end_frame], 12, 80);
 
     // Vertical divider '│' must separate the two panes at column 39.
@@ -353,9 +354,10 @@ fn pty_tabline_click_switches_tabs_and_exits_visual() {
     assert_eq!(rc, 0);
 
     // Last occurrence of `first_tab_body` is when Tab 1 was switched back into view.
-    let pos_body = rfind_subslice(&raw, b"first_tab_body").expect("expected tab 1 body after click");
-    let end_frame = find_subslice(&raw[pos_body..], b"\x1b[?2026l")
-        .map_or(raw.len(), |rel| pos_body + rel + 8);
+    let pos_body =
+        rfind_subslice(&raw, b"first_tab_body").expect("expected tab 1 body after click");
+    let end_frame =
+        find_subslice(&raw[pos_body..], b"\x1b[?2026l").map_or(raw.len(), |rel| pos_body + rel + 8);
     let screen = replay_ansi_screen(&raw[..end_frame], 12, 80);
 
     assert!(

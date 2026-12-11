@@ -77,9 +77,7 @@ pub fn current_hostname() -> String {
 
     #[cfg(not(unix))]
     {
-        if let Ok(env_host) =
-            std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME"))
-        {
+        if let Ok(env_host) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
             let trimmed = env_host.trim();
             if !trimmed.is_empty() {
                 return trimmed.to_owned();

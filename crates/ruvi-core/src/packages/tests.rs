@@ -237,7 +237,11 @@ fn query_repo(root: &Path) -> (PathBuf, String) {
     std::fs::create_dir_all(q.join("jsonx")).unwrap();
     std::fs::create_dir_all(q.join("base")).unwrap();
     std::fs::create_dir_all(q.join("json")).unwrap();
-    std::fs::write(q.join("jsonx/folds.scm"), "; inherits: (base)\n\n[(array)] @fold\n").unwrap();
+    std::fs::write(
+        q.join("jsonx/folds.scm"),
+        "; inherits: (base)\n\n[(array)] @fold\n",
+    )
+    .unwrap();
     std::fs::write(q.join("base/folds.scm"), "[(object)] @fold\n").unwrap();
     std::fs::write(q.join("json/folds.scm"), "(should_not_be_used) @fold\n").unwrap();
     git(&repo, &["init", "--quiet"]);
@@ -275,7 +279,10 @@ fn missing_fold_queries_come_from_the_query_source_with_inherits() {
     assert!(!own.contains("should_not_be_used"));
     // jsonx had none, so it was copied with its `; inherits:` parent inlined.
     let copied = std::fs::read_to_string(packages.path().join("jsonx/queries/folds.scm")).unwrap();
-    assert!(copied.contains("(object)") && copied.contains("(array)"), "{copied}");
+    assert!(
+        copied.contains("(object)") && copied.contains("(array)"),
+        "{copied}"
+    );
     assert!(!packages.path().join("evil.scm").exists());
     let leftovers = std::fs::read_dir(packages.path())
         .unwrap()

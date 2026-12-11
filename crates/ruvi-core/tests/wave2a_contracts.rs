@@ -10,7 +10,9 @@ use ruvi_core::editor::{
     Clipboard, ClipboardError, EditorState, MemoryClipboard, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId, WindowOptions,
 };
-use ruvi_core::layout::{JumpEntry, JumpList, LayoutError, LayoutNode, NavDirection, Rect, SplitAxis};
+use ruvi_core::layout::{
+    JumpEntry, JumpList, LayoutError, LayoutNode, NavDirection, Rect, SplitAxis,
+};
 use ruvi_core::quickfix::{DiagSeverity, LocationList, QuickfixEntry, QuickfixList};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName, RegisterStore};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
@@ -76,7 +78,12 @@ fn registers_named_append_unnamed_normalization_writable_and_clipboard_failure()
         kind: RegisterKind::Linewise,
         block_width: None,
     };
-    store.write_delete(Some(RegisterName::NamedAppend('A')), line_entry, true, &mut cb);
+    store.write_delete(
+        Some(RegisterName::NamedAppend('A')),
+        line_entry,
+        true,
+        &mut cb,
+    );
     let merged_line = RegisterEntry {
         text: "first second\nthird\n".to_owned(),
         kind: RegisterKind::Linewise,
@@ -92,7 +99,12 @@ fn registers_named_append_unnamed_normalization_writable_and_clipboard_failure()
         kind: RegisterKind::Charwise,
         block_width: None,
     };
-    store.write_delete(Some(RegisterName::Unnamed), del_small.clone(), false, &mut cb);
+    store.write_delete(
+        Some(RegisterName::Unnamed),
+        del_small.clone(),
+        false,
+        &mut cb,
+    );
     assert_eq!(store.get(RegisterName::SmallDelete), Some(&del_small));
 
     let del_line = RegisterEntry {
@@ -130,7 +142,11 @@ fn registers_named_append_unnamed_normalization_writable_and_clipboard_failure()
         kind: RegisterKind::Charwise,
         block_width: None,
     };
-    store.write_yank(Some(RegisterName::Named('c')), ok_entry.clone(), &mut failing_cb);
+    store.write_yank(
+        Some(RegisterName::Named('c')),
+        ok_entry.clone(),
+        &mut failing_cb,
+    );
     assert_eq!(store.get(RegisterName::Named('c')), Some(&ok_entry));
     assert_eq!(store.get(RegisterName::Unnamed), Some(&ok_entry));
 }
@@ -142,7 +158,10 @@ fn layout_tree_split_close_only_navigate_cycle_resize_equalize_and_tiny_area() {
     let w3 = WindowId(3);
     let mut root = LayoutNode::Leaf(w1);
 
-    assert_eq!(root.close_window(w1), Err(LayoutError::CannotCloseLastWindow));
+    assert_eq!(
+        root.close_window(w1),
+        Err(LayoutError::CannotCloseLastWindow)
+    );
     assert!(root.contains_window(w1));
     assert!(!root.contains_window(w2));
 
@@ -174,8 +193,16 @@ fn layout_tree_split_close_only_navigate_cycle_resize_equalize_and_tiny_area() {
     // Resize w3 horizontally (nearest Vertical ancestor splits w1 | (w2/w3); w3 is in second)
     assert!(root.resize_split(w3, SplitAxis::Vertical, 100));
     let (rects_resized, _) = root.compute_layout_for_active(area, w3);
-    let r1 = rects_resized.iter().find(|r| r.window_id == w1).unwrap().rect;
-    let r3 = rects_resized.iter().find(|r| r.window_id == w3).unwrap().rect;
+    let r1 = rects_resized
+        .iter()
+        .find(|r| r.window_id == w1)
+        .unwrap()
+        .rect;
+    let r3 = rects_resized
+        .iter()
+        .find(|r| r.window_id == w3)
+        .unwrap()
+        .rect;
     assert!(r1.width < 40);
     assert!(r3.height > 12);
 
@@ -278,7 +305,13 @@ fn buffer_marks_shift_and_restore_across_undo_redo_and_changelist_coalesces() {
 
     // Delete first line ("first line\n", 11 bytes)
     let cs1 = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(11), ""), buf.rope()).unwrap();
-    let tx1 = Transaction::new(cs1, Some(CharIdx(0)), Some(CharIdx(0)), None, TxOrigin::User);
+    let tx1 = Transaction::new(
+        cs1,
+        Some(CharIdx(0)),
+        Some(CharIdx(0)),
+        None,
+        TxOrigin::User,
+    );
     buf.commit(tx1).unwrap();
 
     // Mark 'a moved from row 1 to row 0, col 2; mark 'b moved from row 2 to row 1, col 4
@@ -290,7 +323,13 @@ fn buffer_marks_shift_and_restore_across_undo_redo_and_changelist_coalesces() {
 
     // Delete line containing mark 'a ("second line\n", 12 bytes)
     let cs2 = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(12), ""), buf.rope()).unwrap();
-    let tx2 = Transaction::new(cs2, Some(CharIdx(0)), Some(CharIdx(0)), None, TxOrigin::User);
+    let tx2 = Transaction::new(
+        cs2,
+        Some(CharIdx(0)),
+        Some(CharIdx(0)),
+        None,
+        TxOrigin::User,
+    );
     buf.commit(tx2).unwrap();
 
     // Undo second edit restores 'a to row 0 col 2 and 'b to row 1 col 4
@@ -357,14 +396,24 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     assert_eq!(ctx.alternate_file, file_a.to_str());
     assert_eq!(
         editor
-            .read_register_with(RegisterName::CurrentFile, Some("pat"), Some("w"), Some("ins"))
+            .read_register_with(
+                RegisterName::CurrentFile,
+                Some("pat"),
+                Some("w"),
+                Some("ins")
+            )
             .unwrap()
             .text,
         file_b.display().to_string()
     );
     assert_eq!(
         editor
-            .read_register_with(RegisterName::AlternateFile, Some("pat"), Some("w"), Some("ins"))
+            .read_register_with(
+                RegisterName::AlternateFile,
+                Some("pat"),
+                Some("w"),
+                Some("ins")
+            )
             .unwrap()
             .text,
         file_a.display().to_string()
@@ -391,8 +440,14 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     assert!(snap.tabs.len() == 1);
     let left_snap = snap.windows.iter().find(|w| w.window_id == w1).unwrap();
     let right_snap = snap.windows.iter().find(|w| w.window_id == w2).unwrap();
-    assert_eq!(left_snap.diff_highlights.get(&BufferRow(5)), Some(&DiffRowKind::Modified));
-    assert_eq!(right_snap.diff_highlights.get(&BufferRow(5)), Some(&DiffRowKind::Modified));
+    assert_eq!(
+        left_snap.diff_highlights.get(&BufferRow(5)),
+        Some(&DiffRowKind::Modified)
+    );
+    assert_eq!(
+        right_snap.diff_highlights.get(&BufferRow(5)),
+        Some(&DiffRowKind::Modified)
+    );
     assert!(right_snap.diff_inline.contains_key(&BufferRow(5)));
 
     // Jump to next diff hunk (`]c`) scrolls active window and scrollbinds sibling
@@ -410,14 +465,22 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
     editor.commit_active(tx).unwrap();
     let snap_after_fix = editor.render_snapshot("NORMAL", None, None);
-    let right_after = snap_after_fix.windows.iter().find(|w| w.window_id == w2).unwrap();
+    let right_after = snap_after_fix
+        .windows
+        .iter()
+        .find(|w| w.window_id == w2)
+        .unwrap();
     assert!(right_after.diff_highlights.is_empty());
     assert!(right_after.diff_inline.is_empty());
 
     // Undo restores the diff highlight
     editor.undo_active().unwrap().unwrap();
     let snap_after_undo = editor.render_snapshot("NORMAL", None, None);
-    let right_undone = snap_after_undo.windows.iter().find(|w| w.window_id == w2).unwrap();
+    let right_undone = snap_after_undo
+        .windows
+        .iter()
+        .find(|w| w.window_id == w2)
+        .unwrap();
     assert_eq!(
         right_undone.diff_highlights.get(&BufferRow(5)),
         Some(&DiffRowKind::Modified)
@@ -514,8 +577,14 @@ fn scrollbind_non_diff_and_diff_filler_and_three_diff_windows_rule() {
     let left_snap = snap2.windows.iter().find(|w| w.window_id == w1).unwrap();
     let right_snap = snap2.windows.iter().find(|w| w.window_id == w2).unwrap();
     assert_eq!(left_snap.diff_filler_before.get(&BufferRow(5)), Some(&2));
-    assert_eq!(right_snap.diff_highlights.get(&BufferRow(5)), Some(&DiffRowKind::Added));
-    assert_eq!(right_snap.diff_highlights.get(&BufferRow(6)), Some(&DiffRowKind::Added));
+    assert_eq!(
+        right_snap.diff_highlights.get(&BufferRow(5)),
+        Some(&DiffRowKind::Added)
+    );
+    assert_eq!(
+        right_snap.diff_highlights.get(&BufferRow(6)),
+        Some(&DiffRowKind::Added)
+    );
 
     // 4. Three diff windows -> active pairs with first other diff window in DFS order;
     //    3rd diff window receives empty diff highlights
@@ -527,6 +596,9 @@ fn scrollbind_non_diff_and_diff_filler_and_three_diff_windows_rule() {
     assert!(w2_snap.diff_highlights.is_empty());
     let w1_snap = snap3.windows.iter().find(|w| w.window_id == w1).unwrap();
     let w3_snap = snap3.windows.iter().find(|w| w.window_id == w3).unwrap();
-    assert!(!w1_snap.diff_highlights.is_empty() || w1_snap.diff_filler_before.contains_key(&BufferRow(5)));
+    assert!(
+        !w1_snap.diff_highlights.is_empty()
+            || w1_snap.diff_filler_before.contains_key(&BufferRow(5))
+    );
     assert!(!w3_snap.diff_highlights.is_empty());
 }

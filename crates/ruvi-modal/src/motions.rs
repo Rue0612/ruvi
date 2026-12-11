@@ -707,10 +707,7 @@ pub(crate) fn resolve_motion_range(
     let total_lines = buf.len_lines().max(1);
 
     // Special Vim operator-pending word rules (`cw`/`cW`/`dw`/`dW` on line end).
-    if matches!(
-        motion,
-        MotionKind::WordForward | MotionKind::BigWordForward
-    ) {
+    if matches!(motion, MotionKind::WordForward | MotionKind::BigWordForward) {
         let big = motion == MotionKind::BigWordForward;
         return resolve_operator_word_forward(buf, orig_row, orig_char_col, count, big, op);
     }
@@ -768,7 +765,8 @@ pub(crate) fn resolve_motion_range(
         let target_row = orig_row
             .saturating_add(count.saturating_sub(1))
             .min(total_lines - 1);
-        let end_char = CharIdx(rope.line_to_char(target_row) + line_content_char_len(buf, target_row));
+        let end_char =
+            CharIdx(rope.line_to_char(target_row) + line_content_char_len(buf, target_row));
         return Some(ResolvedRange {
             start: orig_cursor,
             end: end_char.max(orig_cursor),
@@ -797,8 +795,7 @@ pub(crate) fn resolve_motion_range(
         let (s, e) = if target_end >= orig_cursor {
             (orig_cursor, target_end)
         } else {
-            let target_start =
-                CharIdx(rope.line_to_char(target_row) + lg.grapheme_char_start(g));
+            let target_start = CharIdx(rope.line_to_char(target_row) + lg.grapheme_char_start(g));
             (target_start, orig_cursor)
         };
         return Some(ResolvedRange {
@@ -842,7 +839,8 @@ pub(crate) fn resolve_motion_range(
         let g = lg.char_col_to_grapheme(orig_char_col);
         if !lg.is_empty() && g + count >= lg.len() && orig_char_col < lg.total_chars {
             // Vim trims at EOL if starting inside line and stepping across newline
-            let (dest_row, dest_char) = step_char_wrapping(buf, orig_row, orig_char_col, count as isize, false);
+            let (dest_row, dest_char) =
+                step_char_wrapping(buf, orig_row, orig_char_col, count as isize, false);
             if dest_row > orig_row {
                 let end = CharIdx(rope.line_to_char(orig_row) + lg.total_chars);
                 if end > orig_cursor {
@@ -960,10 +958,7 @@ pub(crate) fn resolve_motion_range(
             } else {
                 last.kind
             };
-            let is_incl = matches!(
-                fkind,
-                FindCharKind::Forward | FindCharKind::TillForward
-            );
+            let is_incl = matches!(fkind, FindCharKind::Forward | FindCharKind::TillForward);
             let d = find_char_target(buf, orig_cursor, fkind, last.ch, count, true)?;
             return finalize_charwise_range(buf, orig_cursor, d, is_incl);
         }
@@ -1718,11 +1713,7 @@ fn resolve_pair_object(
     }
 
     let (op, cl) = (open_pos?, close_pos?);
-    let (s, e) = if inner {
-        (op + 1, cl)
-    } else {
-        (op, cl + 1)
-    };
+    let (s, e) = if inner { (op + 1, cl) } else { (op, cl + 1) };
     let (s_row, _) = char_idx_to_row_char_col(buf, CharIdx(s));
     let (e_row, _) = char_idx_to_row_char_col(buf, CharIdx(e.saturating_sub(1)));
     Some(ResolvedRange {
@@ -1767,8 +1758,7 @@ fn resolve_quote_object(
 
     // Pair consecutive quotes: (q[0], q[1]), (q[2], q[3]), ...
     let mut selected = None;
-    for pair in quotes.chunks_exact(2) {
-        let (a, b) = (pair[0], pair[1]);
+    for &[a, b] in quotes.as_chunks::<2>().0 {
         if char_col <= b {
             selected = Some((a, b));
             break;
@@ -1855,12 +1845,7 @@ fn move_to_row_preserving_dcol(
     state.curswant = Some(want_dcol);
 }
 
-fn move_vertical(
-    editor: &mut EditorState,
-    state: &mut MotionState,
-    delta: isize,
-    allow_eol: bool,
-) {
+fn move_vertical(editor: &mut EditorState, state: &mut MotionState, delta: isize, allow_eol: bool) {
     let (row, _) = cursor_row_char_col(editor);
     let last_row = editor.active_buffer().len_lines().max(1) - 1;
     let target_row = step_rows_over_folds(editor, row, delta, last_row);
@@ -2070,10 +2055,11 @@ fn move_visual_line_start(editor: &mut EditorState, state: &mut MotionState) {
     editor.set_cursor(target);
     set_curswant_from_cursor(editor, state);
     let (br, bc) = editor.cursor_row_byte_col();
-    let vp = editor
-        .active_window()
-        .display_map()
-        .buffer_to_visual(br, bc, editor.active_buffer().rope());
+    let vp = editor.active_window().display_map().buffer_to_visual(
+        br,
+        bc,
+        editor.active_buffer().rope(),
+    );
     state.visual_curswant = Some(vp.col.0);
 }
 
@@ -2107,10 +2093,11 @@ fn move_visual_first_non_blank(editor: &mut EditorState, state: &mut MotionState
     editor.set_cursor(target);
     set_curswant_from_cursor(editor, state);
     let (br, bc) = editor.cursor_row_byte_col();
-    let vp = editor
-        .active_window()
-        .display_map()
-        .buffer_to_visual(br, bc, editor.active_buffer().rope());
+    let vp = editor.active_window().display_map().buffer_to_visual(
+        br,
+        bc,
+        editor.active_buffer().rope(),
+    );
     state.visual_curswant = Some(vp.col.0);
 }
 
@@ -2532,7 +2519,9 @@ fn find_char_target(
     if lg.is_empty() {
         return None;
     }
-    let cur_g = lg.char_col_to_grapheme(char_col).min(lg.max_normal_grapheme());
+    let cur_g = lg
+        .char_col_to_grapheme(char_col)
+        .min(lg.max_normal_grapheme());
     let mut target_buf = [0u8; 4];
     let target_str = ch.encode_utf8(&mut target_buf);
 
@@ -2801,7 +2790,11 @@ pub(crate) fn scroll_half_page(
 ) {
     let view_rows = usize::from(editor.active_window().viewport().1).max(1);
     let half = count.unwrap_or((view_rows / 2).max(1)).max(1);
-    let delta = if down { half as isize } else { -(half as isize) };
+    let delta = if down {
+        half as isize
+    } else {
+        -(half as isize)
+    };
 
     let cur_top = editor.active_window().top_visual_row.0;
     let total_vrows = editor
@@ -2809,7 +2802,8 @@ pub(crate) fn scroll_half_page(
         .display_map()
         .visual_line_count()
         .max(1);
-    let new_top = (cur_top as isize + delta).clamp(0, total_vrows.saturating_sub(1) as isize) as usize;
+    let new_top =
+        (cur_top as isize + delta).clamp(0, total_vrows.saturating_sub(1) as isize) as usize;
 
     let (row, byte_col) = editor.cursor_row_byte_col();
     let rope = editor.active_buffer().rope().clone();
@@ -2821,10 +2815,11 @@ pub(crate) fn scroll_half_page(
         .0;
     let target_vrow =
         (cur_vrow as isize + delta).clamp(0, total_vrows.saturating_sub(1) as isize) as usize;
-    let target_bp = editor
-        .active_window()
-        .display_map()
-        .visual_to_buffer(VisualRow(target_vrow), DisplayCol(0), &rope);
+    let target_bp = editor.active_window().display_map().visual_to_buffer(
+        VisualRow(target_vrow),
+        DisplayCol(0),
+        &rope,
+    );
 
     let lg = LineGraphemes::for_line(editor.active_buffer(), target_bp.row.0);
     let g = lg.first_non_blank_normal_grapheme();
@@ -2843,7 +2838,10 @@ pub(crate) fn scroll_full_page(
     count: usize,
 ) {
     let view_rows = usize::from(editor.active_window().viewport().1).max(1);
-    let step = view_rows.saturating_sub(2).max(1).saturating_mul(count.max(1));
+    let step = view_rows
+        .saturating_sub(2)
+        .max(1)
+        .saturating_mul(count.max(1));
     let cur_top = editor.active_window().top_visual_row.0;
     let total_vrows = editor
         .active_window()
@@ -2861,10 +2859,11 @@ pub(crate) fn scroll_full_page(
         (new_top + view_rows.saturating_sub(1)).min(total_vrows - 1)
     };
     let rope = editor.active_buffer().rope().clone();
-    let bp = editor
-        .active_window()
-        .display_map()
-        .visual_to_buffer(VisualRow(target_vrow), DisplayCol(0), &rope);
+    let bp = editor.active_window().display_map().visual_to_buffer(
+        VisualRow(target_vrow),
+        DisplayCol(0),
+        &rope,
+    );
     let lg = LineGraphemes::for_line(editor.active_buffer(), bp.row.0);
     let g = lg.first_non_blank_normal_grapheme();
     let char_col = lg.grapheme_to_char_col(g, false);
@@ -2887,10 +2886,11 @@ pub(crate) fn scroll_lines(editor: &mut EditorState, state: &mut MotionState, de
     let bottom = new_top + view_rows - 1;
     if cur_vrow < new_top || cur_vrow > bottom {
         let clamped_v = cur_vrow.clamp(new_top, bottom);
-        let bp = editor
-            .active_window()
-            .display_map()
-            .visual_to_buffer(VisualRow(clamped_v), DisplayCol(0), &rope);
+        let bp = editor.active_window().display_map().visual_to_buffer(
+            VisualRow(clamped_v),
+            DisplayCol(0),
+            &rope,
+        );
         let tabstop = editor.active_window().options.tabstop;
         let lg = LineGraphemes::for_line(editor.active_buffer(), bp.row.0);
         let want_dcol = state.curswant.unwrap_or(0);

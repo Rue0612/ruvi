@@ -8,21 +8,21 @@
 //! Ex command parsing/execution, and extensible operator hooks.
 
 pub mod actions;
-mod cmdline;
-mod edits;
-mod editing_kit;
-mod ex_exec;
-mod insert;
-mod operators;
-mod repeat;
 pub(crate) mod ai;
 pub(crate) mod autopairs;
+mod cmdline;
+mod editing_kit;
+mod edits;
 pub mod ex;
+mod ex_exec;
 pub mod grammar;
 pub mod hints;
+mod insert;
 pub(crate) mod lua_pattern;
 pub mod macros;
 pub mod motions;
+mod operators;
+mod repeat;
 pub mod scopes;
 pub mod search;
 
@@ -79,8 +79,7 @@ use motions::{
     char_idx_to_row_char_col, clamp_cursor_to_normal_grapheme, current_display_col,
     cursor_row_char_col, execute_motion, is_line_all_vim_blank, leading_indent_string,
     line_content_char_len, linewise_range, resolve_motion_range, resolve_text_object,
-    scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines,
-    set_cursor_row_char_col,
+    scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
 
 /// `mini.surround`'s default `n_lines`.
@@ -157,10 +156,7 @@ impl ExCommand {
             Self::Only => Some(Action::OnlyWindow),
             Self::TabNext => Some(Action::NextTab(1)),
             Self::TabPrev => Some(Action::PrevTab(1)),
-            Self::ForceWrite(_)
-            | Self::ForceWriteQuit
-            | Self::Exit
-            | Self::ForceExit => None,
+            Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
             other => Some(Action::RunEx(other.clone())),
         }
     }
@@ -192,11 +188,28 @@ enum CmdlineKind {
 
 #[derive(Clone, Debug)]
 enum ActiveInsertKind {
-    Normal { pos: InsertPos, count: usize },
-    ChangeTarget { register: Option<RegisterName>, count: usize, target: OperatorTarget },
-    SubstituteChars { register: Option<RegisterName>, count: usize },
-    SubstituteLines { register: Option<RegisterName>, count: usize },
-    VisualChange { kind: VisualKind, row_span: usize, col_span: usize },
+    Normal {
+        pos: InsertPos,
+        count: usize,
+    },
+    ChangeTarget {
+        register: Option<RegisterName>,
+        count: usize,
+        target: OperatorTarget,
+    },
+    SubstituteChars {
+        register: Option<RegisterName>,
+        count: usize,
+    },
+    SubstituteLines {
+        register: Option<RegisterName>,
+        count: usize,
+    },
+    VisualChange {
+        kind: VisualKind,
+        row_span: usize,
+        col_span: usize,
+    },
     BlockInsert(BlockInsertSession),
 }
 
@@ -462,7 +475,10 @@ impl ModalEngine {
 
     /// Returns the active Visual selection projected for `editor` rendering, if in Visual mode.
     #[must_use]
-    pub fn visual_selection_snapshot(&self, editor: &EditorState) -> Option<VisualSelectionSnapshot> {
+    pub fn visual_selection_snapshot(
+        &self,
+        editor: &EditorState,
+    ) -> Option<VisualSelectionSnapshot> {
         if !self.mode.is_visual() {
             return None;
         }
@@ -1559,9 +1575,7 @@ impl ModalEngine {
             }
             Action::CloseWindow => {
                 self.exit_visual_on_focus_change();
-                editor
-                    .close_active_window()
-                    .map_err(map_layout_error)?;
+                editor.close_active_window().map_err(map_layout_error)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::OnlyWindow => {
@@ -1721,7 +1735,14 @@ impl ModalEngine {
         allow_eol: bool,
         vkind: Option<VisualKind>,
     ) {
-        let _ = execute_motion(kind, count, editor, &mut self.motion_state, allow_eol, vkind);
+        let _ = execute_motion(
+            kind,
+            count,
+            editor,
+            &mut self.motion_state,
+            allow_eol,
+            vkind,
+        );
         if self.mode == Mode::Insert {
             self.pending_autoindent_row = None;
         }
@@ -1827,7 +1848,11 @@ impl ModalEngine {
         self.grammar.ai_textobjects = n_lines.is_some();
     }
 
-    fn execute_visual_swap_end(&mut self, editor: &mut EditorState, horizontal_only_in_block: bool) {
+    fn execute_visual_swap_end(
+        &mut self,
+        editor: &mut EditorState,
+        horizontal_only_in_block: bool,
+    ) {
         let Some(ref mut vis) = self.visual else {
             return;
         };
@@ -1850,12 +1875,10 @@ impl ModalEngine {
 
             let new_a_g = a_lg.display_col_to_grapheme(c_dcol, tabstop);
             let new_c_g = c_lg.display_col_to_grapheme(a_dcol, tabstop);
-            let new_anchor = CharIdx(
-                buf.rope().line_to_char(a_row) + a_lg.grapheme_to_char_col(new_a_g, false),
-            );
-            let new_cur = CharIdx(
-                buf.rope().line_to_char(c_row) + c_lg.grapheme_to_char_col(new_c_g, false),
-            );
+            let new_anchor =
+                CharIdx(buf.rope().line_to_char(a_row) + a_lg.grapheme_to_char_col(new_a_g, false));
+            let new_cur =
+                CharIdx(buf.rope().line_to_char(c_row) + c_lg.grapheme_to_char_col(new_c_g, false));
             vis.anchor = new_anchor;
             editor.set_cursor(new_cur);
         } else {
@@ -1875,7 +1898,13 @@ impl ModalEngine {
         };
         let buf = editor.active_buffer();
         let tabstop = editor.active_window().options.tabstop;
-        let geom = compute_block_geometry(buf, vis.anchor, editor.cursor(), vis.block_want_eol, tabstop);
+        let geom = compute_block_geometry(
+            buf,
+            vis.anchor,
+            editor.cursor(),
+            vis.block_want_eol,
+            tabstop,
+        );
         record_visual_marks(editor, vis.anchor, editor.cursor());
         self.last_visual = Some(LastVisualState {
             kind: VisualKind::Block,
@@ -1900,9 +1929,8 @@ impl ModalEngine {
                 col
             } else {
                 let target_dcol = geom.max_dcol + 1;
-                let line_w =
-                    LineGraphemes::for_line(editor.active_buffer(), geom.min_row)
-                        .total_display_width(tabstop);
+                let line_w = LineGraphemes::for_line(editor.active_buffer(), geom.min_row)
+                    .total_display_width(tabstop);
                 if line_w < target_dcol {
                     // Pad min_row with spaces so cursor visibly sits at `max_dcol + 1`
                     let pad = " ".repeat(target_dcol - line_w);
@@ -1928,7 +1956,8 @@ impl ModalEngine {
                 } else {
                     let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
                     let col = display_col_to_insert_char_col(&lg, target_dcol, tabstop);
-                    let pos = CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
+                    let pos =
+                        CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
                     editor.set_cursor(pos);
                     col
                 }
@@ -1956,7 +1985,6 @@ impl ModalEngine {
         }));
         Ok(())
     }
-
 }
 
 fn register_default_bindings(registry: &mut KeymapRegistry) {
@@ -2256,7 +2284,9 @@ fn compute_block_geometry(
         }
         max_w.max(min_dcol)
     } else {
-        a_de.saturating_sub(1).max(c_de.saturating_sub(1)).max(min_dcol)
+        a_de.saturating_sub(1)
+            .max(c_de.saturating_sub(1))
+            .max(min_dcol)
     };
     BlockGeometry {
         min_row: a_row.min(c_row),
@@ -2996,9 +3026,7 @@ mod tests {
 
         for ctrl_ch in ['\x00', '\x01', '\x08', '\x1b', '\x7f', '\u{0085}'] {
             assert!(
-                engine
-                    .handle_key(KeyPress::char(ctrl_ch), &c)
-                    .is_empty(),
+                engine.handle_key(KeyPress::char(ctrl_ch), &c).is_empty(),
                 "control char {ctrl_ch:?} must not insert in Insert mode"
             );
         }

@@ -285,9 +285,9 @@ impl LayoutNode {
                             return;
                         }
                         let usable = area.width - 1;
-                        let first_w =
-                            ((u32::from(usable) * ratio) / 1000).clamp(1, u32::from(usable - 1))
-                                as u16;
+                        let first_w = ((u32::from(usable) * ratio) / 1000)
+                            .clamp(1, u32::from(usable - 1))
+                            as u16;
                         let second_w = usable - first_w;
                         let div_col = area.col + first_w;
                         dividers.push(Divider {
@@ -332,9 +332,9 @@ impl LayoutNode {
                             return;
                         }
                         let usable = area.height - 1;
-                        let first_h =
-                            ((u32::from(usable) * ratio) / 1000).clamp(1, u32::from(usable - 1))
-                                as u16;
+                        let first_h = ((u32::from(usable) * ratio) / 1000)
+                            .clamp(1, u32::from(usable - 1))
+                            as u16;
                         let second_h = usable - first_h;
                         let div_row = area.row + first_h;
                         dividers.push(Divider {

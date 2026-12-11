@@ -59,7 +59,13 @@ fn path_hash_hex_consistent_across_relative_dot_dot_and_before_after_creation() 
     assert_eq!(hash_before.len(), 64);
 
     // Non-existent nested segments with `.` and `..` normalize to the same canonical target.
-    let messy = dir.path().join("sub").join("missing").join("..").join(".").join("note.rs");
+    let messy = dir
+        .path()
+        .join("sub")
+        .join("missing")
+        .join("..")
+        .join(".")
+        .join("note.rs");
     assert_eq!(path_hash_hex(&messy), hash_before);
 
     fs::write(&target, "fn main() {}\n").unwrap();
@@ -147,7 +153,9 @@ fn undofile_roundtrip_restores_history_extmarks_local_marks_and_version() {
     // Restore into a fresh buffer loaded from the exact same text.
     let mut restored = Buffer::from_text("hello!? world\n");
     restored.set_mark('a', BufferPoint::new(BufferRow(0), 8));
-    let restored_mark_id = restored.extmarks_mut().insert(buf.extmarks().get(mark_id).unwrap().clone());
+    let restored_mark_id = restored
+        .extmarks_mut()
+        .insert(buf.extmarks().get(mark_id).unwrap().clone());
 
     let res = load_undo_file(&undo_dir, &target, &mut restored).unwrap();
     assert_eq!(res, UndoLoadResult::Loaded);
@@ -191,7 +199,11 @@ fn undofile_returns_not_found_and_refuses_hash_mismatch_without_mutating_buffer(
     );
 
     let tx = Transaction::new(
-        ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(8), "updated"), clean_buf.rope()).unwrap(),
+        ChangeSet::single(
+            Edit::new(ByteIdx(0), ByteIdx(8), "updated"),
+            clean_buf.rope(),
+        )
+        .unwrap(),
         Some(CharIdx(0)),
         Some(CharIdx(7)),
         None,
@@ -204,7 +216,11 @@ fn undofile_returns_not_found_and_refuses_hash_mismatch_without_mutating_buffer(
     // Simulate external modification to disk content before reopening.
     let mut externally_modified = Buffer::from_text("externally modified\n");
     let tx_other = Transaction::new(
-        ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), "// "), externally_modified.rope()).unwrap(),
+        ChangeSet::single(
+            Edit::new(ByteIdx(0), ByteIdx(0), "// "),
+            externally_modified.rope(),
+        )
+        .unwrap(),
         None,
         None,
         None,
@@ -289,7 +305,11 @@ fn recovery_snapshot_centralized_live_stale_unknown_and_cleanup() {
     let mut buf = Buffer::from_text("fn main() {}\n");
     let base_sha = rope_sha256(buf.rope());
     let tx = Transaction::new(
-        ChangeSet::single(Edit::new(ByteIdx(11), ByteIdx(11), "println!();"), buf.rope()).unwrap(),
+        ChangeSet::single(
+            Edit::new(ByteIdx(11), ByteIdx(11), "println!();"),
+            buf.rope(),
+        )
+        .unwrap(),
         None,
         None,
         None,
@@ -342,7 +362,11 @@ fn recovery_snapshot_centralized_live_stale_unknown_and_cleanup() {
     // Remove snapshots cleanly (including idempotent removal when absent).
     remove_recovery_snapshot(&recovery_dir, &target).unwrap();
     remove_recovery_snapshot(&recovery_dir, &target).unwrap();
-    assert!(read_recovery_snapshot(&recovery_dir, &target).unwrap().is_none());
+    assert!(
+        read_recovery_snapshot(&recovery_dir, &target)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(list_recovery_snapshots(&recovery_dir).unwrap().len(), 1);
 }
 
@@ -530,9 +554,14 @@ fn unix_permissions_enforce_0700_dirs_and_0600_files() {
 
     let buf = Buffer::from_text("secret\n");
     let undo_path = save_undo_file(&undo_dir, &target, &buf).unwrap();
-    let swp_path =
-        write_recovery_snapshot(&recovery_dir, &target, &buf, rope_sha256(buf.rope()), CharIdx(0))
-            .unwrap();
+    let swp_path = write_recovery_snapshot(
+        &recovery_dir,
+        &target,
+        &buf,
+        rope_sha256(buf.rope()),
+        CharIdx(0),
+    )
+    .unwrap();
     PersistentState::default().save(&state_file).unwrap();
 
     for secure_dir in [&undo_dir, &recovery_dir, &state_dir] {

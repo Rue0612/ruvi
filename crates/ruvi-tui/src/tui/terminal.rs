@@ -143,7 +143,9 @@ pub fn send_sigtstp() -> Result<(), UiError> {
 /// Returns an unsupported error on non-Unix platforms where `SIGTSTP` does not exist.
 #[cfg(not(unix))]
 pub fn send_sigtstp() -> Result<(), UiError> {
-    Err(UiError::Other("SIGTSTP unsupported on this platform".to_owned()))
+    Err(UiError::Other(
+        "SIGTSTP unsupported on this platform".to_owned(),
+    ))
 }
 
 /// Single-buffer ANSI frame serializer with DEC 2026 synchronized output and minimal SGR diffing.
@@ -458,7 +460,9 @@ impl TtyWriter {
             let tty = std::fs::OpenOptions::new()
                 .write(true)
                 .open("/dev/tty")
-                .map_err(|e| UiError::TerminalUnavailable(format!("failed to open /dev/tty: {e}")))?;
+                .map_err(|e| {
+                    UiError::TerminalUnavailable(format!("failed to open /dev/tty: {e}"))
+                })?;
             Ok(Self::DevTty(tty))
         }
         #[cfg(not(unix))]

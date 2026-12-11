@@ -346,14 +346,13 @@ impl LspClient {
             tracing::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
         }
         let _ = self.notify::<Exit>(());
-        if let Some(mut child) = self.child.take() {
-            if tokio::time::timeout(SHUTDOWN_TIMEOUT, child.wait())
+        if let Some(mut child) = self.child.take()
+            && tokio::time::timeout(SHUTDOWN_TIMEOUT, child.wait())
                 .await
                 .is_err()
-            {
-                tracing::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
-                let _ = child.kill().await;
-            }
+        {
+            tracing::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
+            let _ = child.kill().await;
         }
     }
 }

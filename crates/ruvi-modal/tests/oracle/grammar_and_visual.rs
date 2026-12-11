@@ -6,9 +6,7 @@ use ruvi_modal::{
     MAX_MACRO_DEPTH, MAX_MACRO_STEPS, ModalEngine, ModalError, Mode, ScopeContext,
 };
 
-use super::harness::{
-    TempOracleDir, assert_matches_oracle, oracle_enabled, run_nvim, run_ruvi,
-};
+use super::harness::{TempOracleDir, assert_matches_oracle, oracle_enabled, run_nvim, run_ruvi};
 
 fn press(engine: &mut ModalEngine, editor: &mut EditorState, notation: &str) {
     let seq = KeySequence::parse(notation).unwrap();
@@ -26,28 +24,140 @@ fn press(engine: &mut ModalEngine, editor: &mut EditorState, notation: &str) {
 #[test]
 fn oracle_operators_counts_and_word_rules() {
     assert_matches_oracle("dw_basic", "foo bar baz", "dw", "bar baz", 0, 0, "NORMAL");
-    assert_matches_oracle("2dw", "one two three four", "2dw", "three four", 0, 0, "NORMAL");
-    assert_matches_oracle("d2w", "one two three four", "d2w", "three four", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "2dw",
+        "one two three four",
+        "2dw",
+        "three four",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "d2w",
+        "one two three four",
+        "d2w",
+        "three four",
+        0,
+        0,
+        "NORMAL",
+    );
     assert_matches_oracle("2d2w", "a b c d e", "2d2w", "e", 0, 0, "NORMAL");
-    assert_matches_oracle("dw_trailing_ws_eol", "foo   \nbar", "dw", "\nbar", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "dw_trailing_ws_eol",
+        "foo   \nbar",
+        "dw",
+        "\nbar",
+        0,
+        0,
+        "NORMAL",
+    );
     assert_matches_oracle("cw_non_ws", "foo bar", "cwX<Esc>", "X bar", 0, 0, "NORMAL");
-    assert_matches_oracle("cW_punct", "foo.bar baz", "cW!<Esc>", "! baz", 0, 0, "NORMAL");
-    assert_matches_oracle("cw_punct", "foo.bar baz", "cw!<Esc>", "!.bar baz", 0, 0, "NORMAL");
-    assert_matches_oracle("dd_mid", "one\ntwo\nthree", "jdd", "one\nthree", 1, 0, "NORMAL");
-    assert_matches_oracle("2dd", "one\ntwo\nthree\nfour", "2dd", "three\nfour", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "cW_punct",
+        "foo.bar baz",
+        "cW!<Esc>",
+        "! baz",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "cw_punct",
+        "foo.bar baz",
+        "cw!<Esc>",
+        "!.bar baz",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "dd_mid",
+        "one\ntwo\nthree",
+        "jdd",
+        "one\nthree",
+        1,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "2dd",
+        "one\ntwo\nthree\nfour",
+        "2dd",
+        "three\nfour",
+        0,
+        0,
+        "NORMAL",
+    );
     assert_matches_oracle("dd_last_line", "one\ntwo", "jdd", "one", 0, 0, "NORMAL");
-    assert_matches_oracle("cc_indent", "  hello\nworld", "ccbye<Esc>", "  bye\nworld", 0, 4, "NORMAL");
+    assert_matches_oracle(
+        "cc_indent",
+        "  hello\nworld",
+        "ccbye<Esc>",
+        "  bye\nworld",
+        0,
+        4,
+        "NORMAL",
+    );
     assert_matches_oracle("D_shorthand", "abcdef", "2lD", "ab", 0, 1, "NORMAL");
-    assert_matches_oracle("C_shorthand", "abcdef", "2lCXY<Esc>", "abXY", 0, 3, "NORMAL");
-    assert_matches_oracle("Y_neovim_default_y_dollar", "abcdef", "2lY$p", "abcdefcdef", 0, 9, "NORMAL");
-    assert_matches_oracle("S_shorthand", "  abc\ndef", "Sxy<Esc>", "  xy\ndef", 0, 3, "NORMAL");
-    assert_matches_oracle("s_shorthand", "abcdef", "l2sXYZ<Esc>", "aXYZdef", 0, 3, "NORMAL");
+    assert_matches_oracle(
+        "C_shorthand",
+        "abcdef",
+        "2lCXY<Esc>",
+        "abXY",
+        0,
+        3,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "Y_neovim_default_y_dollar",
+        "abcdef",
+        "2lY$p",
+        "abcdefcdef",
+        0,
+        9,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "S_shorthand",
+        "  abc\ndef",
+        "Sxy<Esc>",
+        "  xy\ndef",
+        0,
+        3,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "s_shorthand",
+        "abcdef",
+        "l2sXYZ<Esc>",
+        "aXYZdef",
+        0,
+        3,
+        "NORMAL",
+    );
     assert_matches_oracle("X_shorthand", "abcdef", "3l2X", "adef", 0, 1, "NORMAL");
     assert_matches_oracle("r_replace", "abcdef", "2l3rZ", "abZZZf", 0, 4, "NORMAL");
-    assert_matches_oracle("J_join", "abc\n   def\nghi", "J", "abc def\nghi", 0, 3, "NORMAL");
+    assert_matches_oracle(
+        "J_join",
+        "abc\n   def\nghi",
+        "J",
+        "abc def\nghi",
+        0,
+        3,
+        "NORMAL",
+    );
     assert_matches_oracle("gJ_join", "abc\n   def", "gJ", "abc   def", 0, 3, "NORMAL");
     assert_matches_oracle("tilde_case", "aBcDe", "3~", "AbCDe", 0, 3, "NORMAL");
-    assert_matches_oracle("indent_dedent", "abc\ndef", ">><lt><lt>0", "abc\ndef", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "indent_dedent",
+        "abc\ndef",
+        ">><lt><lt>0",
+        "abc\ndef",
+        0,
+        0,
+        "NORMAL",
+    );
 }
 
 #[test]
@@ -60,10 +170,42 @@ fn oracle_find_char_paragraphs_sentences_brackets_and_text_objects() {
     assert_matches_oracle("dfc", "abcdef", "dfc", "def", 0, 0, "NORMAL");
     assert_matches_oracle("dtc", "abcdef", "dtc", "cdef", 0, 0, "NORMAL");
 
-    assert_matches_oracle("para_fwd", "a\nb\n\nc\nd", "}", "a\nb\n\nc\nd", 2, 0, "NORMAL");
-    assert_matches_oracle("para_skip_ws", "a\n   \nb", "}", "a\n   \nb", 2, 0, "NORMAL");
-    assert_matches_oracle("para_d_brace", "a\nb\n\nc\nd", "d}", "\nc\nd", 0, 0, "NORMAL");
-    assert_matches_oracle("match_bracket", "ab(cd(e)f)g", "2l%", "ab(cd(e)f)g", 0, 9, "NORMAL");
+    assert_matches_oracle(
+        "para_fwd",
+        "a\nb\n\nc\nd",
+        "}",
+        "a\nb\n\nc\nd",
+        2,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "para_skip_ws",
+        "a\n   \nb",
+        "}",
+        "a\n   \nb",
+        2,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "para_d_brace",
+        "a\nb\n\nc\nd",
+        "d}",
+        "\nc\nd",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "match_bracket",
+        "ab(cd(e)f)g",
+        "2l%",
+        "ab(cd(e)f)g",
+        0,
+        9,
+        "NORMAL",
+    );
     assert_matches_oracle("visual_pct_del", "ab(cd)ef", "v%d", "ef", 0, 0, "NORMAL");
 
     // Text objects
@@ -73,31 +215,127 @@ fn oracle_find_char_paragraphs_sentences_brackets_and_text_objects() {
     assert_matches_oracle("daW", "foo.bar baz", "daW", "baz", 0, 0, "NORMAL");
     assert_matches_oracle("dip", "a\nb\n\nc\nd", "dip", "\nc\nd", 0, 0, "NORMAL");
     assert_matches_oracle("dap", "a\nb\n\nc\nd", "dap", "c\nd", 0, 0, "NORMAL");
-    assert_matches_oracle("dis", "Hello world. Next one.", "dis", " Next one.", 0, 0, "NORMAL");
-    assert_matches_oracle("das", "Hello world. Next one.", "das", "Next one.", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "dis",
+        "Hello world. Next one.",
+        "dis",
+        " Next one.",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "das",
+        "Hello world. Next one.",
+        "das",
+        "Next one.",
+        0,
+        0,
+        "NORMAL",
+    );
     assert_matches_oracle("dib", "fn(a, b)", "3ldib", "fn()", 0, 3, "NORMAL");
     assert_matches_oracle("dab", "fn(a, b)", "3ldab", "fn", 0, 1, "NORMAL");
     assert_matches_oracle("diB", "{ x + y }", "2ldiB", "{}", 0, 1, "NORMAL");
     assert_matches_oracle("di_angle", "<T, U>", "ldi<lt>", "<>", 0, 1, "NORMAL");
     assert_matches_oracle("di_bracket", "[1, 2]", "ldi[", "[]", 0, 1, "NORMAL");
-    assert_matches_oracle("di_dquote", "say \"hello\" now", "di\"", "say \"\" now", 0, 5, "NORMAL");
+    assert_matches_oracle(
+        "di_dquote",
+        "say \"hello\" now",
+        "di\"",
+        "say \"\" now",
+        0,
+        5,
+        "NORMAL",
+    );
     assert_matches_oracle("da_squote", "x='abc' y", "4lda'", "x=y", 0, 2, "NORMAL");
-    assert_matches_oracle("di_backtick", "use `code`", "5ldi`", "use ``", 0, 5, "NORMAL");
+    assert_matches_oracle(
+        "di_backtick",
+        "use `code`",
+        "5ldi`",
+        "use ``",
+        0,
+        5,
+        "NORMAL",
+    );
 }
 
 #[test]
 fn oracle_visual_char_line_block_and_dot_repeat_and_undo() {
     assert_matches_oracle("v_o_swap", "abcdef", "2lv2lolx", "abcf", 0, 3, "NORMAL");
-    assert_matches_oracle("V_d", "one\ntwo\nthree", "jVd", "one\nthree", 1, 0, "NORMAL");
-    assert_matches_oracle("gv_reselect", "abcdef", "lv2l<Esc>gvd", "aef", 0, 1, "NORMAL");
+    assert_matches_oracle(
+        "V_d",
+        "one\ntwo\nthree",
+        "jVd",
+        "one\nthree",
+        1,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "gv_reselect",
+        "abcdef",
+        "lv2l<Esc>gvd",
+        "aef",
+        0,
+        1,
+        "NORMAL",
+    );
 
     // Block Visual (`<C-v>`): O horizontal swap, r, I, A, $, p/P, single undo
-    assert_matches_oracle("block_O_r", "abc\ndef", "<C-v>jlO$rX", "aXX\ndXX", 0, 1, "NORMAL");
-    assert_matches_oracle("block_I", "abcde\nfgh", "<C-v>j2lI!<Esc>", "!abcde\n!fgh", 0, 0, "NORMAL");
-    assert_matches_oracle("block_A_eol", "ab\ncdef", "<C-v>j$A!<Esc>", "ab!\ncdef!", 0, 0, "NORMAL");
-    assert_matches_oracle("block_A_pad", "ab\ncdef", "l<C-v>j2lA!<Esc>", "ab  !\ncdef!", 0, 1, "NORMAL");
-    assert_matches_oracle("block_p_pad", "abc\nxy", "<C-v>jlyggj$p", "abc\nxyab\n  xy", 1, 2, "NORMAL");
-    assert_matches_oracle("block_I_single_undo", "abc\ndef\nghi", "<C-v>2jI><Esc>u", "abc\ndef\nghi", 0, 0, "NORMAL");
+    assert_matches_oracle(
+        "block_O_r",
+        "abc\ndef",
+        "<C-v>jlO$rX",
+        "aXX\ndXX",
+        0,
+        1,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "block_I",
+        "abcde\nfgh",
+        "<C-v>j2lI!<Esc>",
+        "!abcde\n!fgh",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "block_A_eol",
+        "ab\ncdef",
+        "<C-v>j$A!<Esc>",
+        "ab!\ncdef!",
+        0,
+        0,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "block_A_pad",
+        "ab\ncdef",
+        "l<C-v>j2lA!<Esc>",
+        "ab  !\ncdef!",
+        0,
+        1,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "block_p_pad",
+        "abc\nxy",
+        "<C-v>jlyggj$p",
+        "abc\nxyab\n  xy",
+        1,
+        2,
+        "NORMAL",
+    );
+    assert_matches_oracle(
+        "block_I_single_undo",
+        "abc\ndef\nghi",
+        "<C-v>2jI><Esc>u",
+        "abc\ndef\nghi",
+        0,
+        0,
+        "NORMAL",
+    );
 
     // Undo after A...<Esc> clamps cursor to Normal grapheme
     assert_matches_oracle("A_undo_clamp", "abc", "Adef<Esc>u", "abc", 0, 2, "NORMAL");
@@ -106,7 +344,15 @@ fn oracle_visual_char_line_block_and_dot_repeat_and_undo() {
     assert_matches_oracle("dot_dw", "one two three", "dw.", "three", 0, 0, "NORMAL");
     assert_matches_oracle("dot_insert", "a\nb", "A!<Esc>j.", "a!\nb!", 1, 1, "NORMAL");
     assert_matches_oracle("dot_override_count", "abcdef", "x2.", "def", 0, 0, "NORMAL");
-    assert_matches_oracle("dot_cw", "foo bar baz", "cwX<Esc>w.", "X X baz", 0, 2, "NORMAL");
+    assert_matches_oracle(
+        "dot_cw",
+        "foo bar baz",
+        "cwX<Esc>w.",
+        "X X baz",
+        0,
+        2,
+        "NORMAL",
+    );
 }
 
 #[test]
@@ -137,11 +383,17 @@ fn literal_arg_substates_strictly_bypass_keymap_registry() {
 
     // `di"` deletes inside quotes even though `"` has a registry binding
     press(&mut engine, &mut editor, "di\"");
-    assert_eq!(editor.active_buffer().rope().to_string(), "hello world \"\" 'ok'");
+    assert_eq!(
+        editor.active_buffer().rope().to_string(),
+        "hello world \"\" 'ok'"
+    );
 
     // `r<Space>` replaces with literal space
     press(&mut engine, &mut editor, "0r ");
-    assert_eq!(editor.active_buffer().rope().to_string(), " ello world \"\" 'ok'");
+    assert_eq!(
+        editor.active_buffer().rope().to_string(),
+        " ello world \"\" 'ok'"
+    );
 
     // `<Esc>` cancels `vf<Esc>` cleanly back to Normal
     press(&mut engine, &mut editor, "vf<Esc>");
@@ -151,7 +403,10 @@ fn literal_arg_substates_strictly_bypass_keymap_registry() {
     // `<C-c>` cancels `d' <C-c>` cleanly back to Normal
     press(&mut engine, &mut editor, "d'<C-c>");
     assert_eq!(engine.mode(), Mode::Normal);
-    assert_eq!(editor.active_buffer().rope().to_string(), " ello world \"\" 'ok'");
+    assert_eq!(
+        editor.active_buffer().rope().to_string(),
+        " ello world \"\" 'ok'"
+    );
 }
 
 #[test]
@@ -284,10 +539,18 @@ fn macros_record_replay_literal_q_guards_and_error_propagation() {
     let mut editor = EditorState::new();
     editor.open_text("hello", None);
     press(&mut engine, &mut editor, "qa@aq");
-    let actions = engine.handle_key(KeyPress::char('@'), &ScopeContext::new(editor.active_buffer_id()));
+    let actions = engine.handle_key(
+        KeyPress::char('@'),
+        &ScopeContext::new(editor.active_buffer_id()),
+    );
     assert!(actions.is_empty());
-    let actions = engine.handle_key(KeyPress::char('a'), &ScopeContext::new(editor.active_buffer_id()));
-    let err = engine.execute_action(actions[0].clone(), &mut editor).unwrap_err();
+    let actions = engine.handle_key(
+        KeyPress::char('a'),
+        &ScopeContext::new(editor.active_buffer_id()),
+    );
+    let err = engine
+        .execute_action(actions[0].clone(), &mut editor)
+        .unwrap_err();
     assert!(matches!(err, ModalError::MacroLimitExceeded));
     assert_eq!(MAX_MACRO_DEPTH, 64);
     assert_eq!(MAX_MACRO_STEPS, 100_000);
@@ -335,7 +598,9 @@ fn macros_record_replay_literal_q_guards_and_error_propagation() {
     let mut ed4 = EditorState::new();
     let b1 = ed4.open_file(&f1).unwrap();
     let b2 = ed4.open_file(&f2).unwrap();
-    ed4.buffer_mut(b2).unwrap().set_filetype(Some("rust".into()));
+    ed4.buffer_mut(b2)
+        .unwrap()
+        .set_filetype(Some("rust".into()));
     ed4.switch_buffer(b1);
 
     // Bind `X` in `ModeFiletype(rust)` to insert '!' instead of deleting backward

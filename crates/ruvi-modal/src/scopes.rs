@@ -944,17 +944,11 @@ mod tests {
     fn alt_shift_ctrl_shift_and_tab_normalization_unify_equivalents() {
         // Alt+Shift+a: legacy \x1bA (ALT|SHIFT), Kitty w/ alt key CSI 97:65;4u (ALT),
         // Kitty w/o alt key CSI 97;4u (a + ALT|SHIFT), and Vim notation <M-A> / <M-S-a>
-        let legacy = KeyPress::new(
-            KeyCode::Char('A'),
-            KeyModifiers::new(true, false, true),
-        )
-        .normalized();
+        let legacy =
+            KeyPress::new(KeyCode::Char('A'), KeyModifiers::new(true, false, true)).normalized();
         let kitty_alt_key = KeyPress::new(KeyCode::Char('A'), KeyModifiers::ALT).normalized();
-        let kitty_no_alt_key = KeyPress::new(
-            KeyCode::Char('a'),
-            KeyModifiers::new(true, false, true),
-        )
-        .normalized();
+        let kitty_no_alt_key =
+            KeyPress::new(KeyCode::Char('a'), KeyModifiers::new(true, false, true)).normalized();
         let parsed_ma = KeySequence::parse("<M-A>").unwrap().as_slice()[0];
         let parsed_msa = KeySequence::parse("<M-S-a>").unwrap().as_slice()[0];
         let expected_alt = KeyPress::alt('A');
@@ -983,11 +977,8 @@ mod tests {
 
         // <C-S-Tab> and CSI 9;6u (BackTab + CTRL | SHIFT) normalize identically
         let parsed_cs_tab = KeySequence::parse("<C-S-Tab>").unwrap().as_slice()[0];
-        let kitty_cs_tab = KeyPress::new(
-            KeyCode::BackTab,
-            KeyModifiers::new(true, true, false),
-        )
-        .normalized();
+        let kitty_cs_tab =
+            KeyPress::new(KeyCode::BackTab, KeyModifiers::new(true, true, false)).normalized();
         let expected_cs_tab = KeyPress::new(KeyCode::BackTab, KeyModifiers::CTRL);
         assert_eq!(parsed_cs_tab, expected_cs_tab);
         assert_eq!(kitty_cs_tab, expected_cs_tab);

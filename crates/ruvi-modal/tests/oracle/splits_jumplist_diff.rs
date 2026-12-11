@@ -8,7 +8,11 @@ use ruvi_modal::{
 
 use super::harness::TempOracleDir;
 
-fn press(engine: &mut ModalEngine, editor: &mut EditorState, notation: &str) -> Vec<Result<DispatchOutcome, ModalError>> {
+fn press(
+    engine: &mut ModalEngine,
+    editor: &mut EditorState,
+    notation: &str,
+) -> Vec<Result<DispatchOutcome, ModalError>> {
     let seq = KeySequence::parse(notation).unwrap();
     let mut outcomes = Vec::new();
     for &kp in seq.as_slice() {
@@ -48,7 +52,10 @@ fn splits_tabs_ctrl_arrows_and_visual_exit_on_focus_change() {
     assert!(engine.visual_selection_snapshot(&editor).is_some());
 
     let res = press(&mut engine, &mut editor, "<C-Left>");
-    assert_eq!(res.last().unwrap().as_ref().unwrap(), &DispatchOutcome::FocusWindow(Direction::Left));
+    assert_eq!(
+        res.last().unwrap().as_ref().unwrap(),
+        &DispatchOutcome::FocusWindow(Direction::Left)
+    );
     assert_eq!(editor.active_window_id(), w1);
     assert_eq!(engine.mode(), Mode::Normal);
     assert!(engine.visual_selection_snapshot(&editor).is_none());
@@ -64,7 +71,11 @@ fn splits_tabs_ctrl_arrows_and_visual_exit_on_focus_change() {
     assert_ne!(editor.active_window_id(), w2);
     press(&mut engine, &mut editor, "<C-w>W");
     assert_eq!(editor.active_window_id(), w2);
-    press(&mut engine, &mut editor, "<C-w>><C-w>+<C-w>=<C-w><lt><C-w>-");
+    press(
+        &mut engine,
+        &mut editor,
+        "<C-w>><C-w>+<C-w>=<C-w><lt><C-w>-",
+    );
 
     // `:tabnew`, `gt`, `gT`, Visual exits on `gt`
     press(&mut engine, &mut editor, ":tabnew<CR>");
@@ -78,17 +89,25 @@ fn splits_tabs_ctrl_arrows_and_visual_exit_on_focus_change() {
 
     // `:q` on multi-tab closes tab without quitting editor
     let q_res = press(&mut engine, &mut editor, ":q<CR>");
-    assert_eq!(q_res.last().unwrap().as_ref().unwrap(), &DispatchOutcome::Continue);
+    assert_eq!(
+        q_res.last().unwrap().as_ref().unwrap(),
+        &DispatchOutcome::Continue
+    );
     assert_eq!(editor.tab_count(), 1);
 
     // `<C-w>o` closes all other splits; then `:q` on last window of last tab returns Quit (or E37 if dirty)
     press(&mut engine, &mut editor, "<C-w>o");
     assert_eq!(editor.active_tab_window_count(), 1);
-    let close_err = engine.execute_action(Action::CloseWindow, &mut editor).unwrap_err();
+    let close_err = engine
+        .execute_action(Action::CloseWindow, &mut editor)
+        .unwrap_err();
     assert!(matches!(close_err, ModalError::CannotCloseLastWindow));
 
     let final_q = press(&mut engine, &mut editor, ":q<CR>");
-    assert_eq!(final_q.last().unwrap().as_ref().unwrap(), &DispatchOutcome::Quit);
+    assert_eq!(
+        final_q.last().unwrap().as_ref().unwrap(),
+        &DispatchOutcome::Quit
+    );
 }
 
 #[test]

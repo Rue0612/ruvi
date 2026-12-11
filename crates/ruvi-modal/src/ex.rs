@@ -326,8 +326,7 @@ impl ConfirmSubstituteSession {
             ));
         }
 
-        let post_cursor =
-            compute_post_edit_line_cursor(editor.active_buffer(), &edits, last_row.0);
+        let post_cursor = compute_post_edit_line_cursor(editor.active_buffer(), &edits, last_row.0);
         let cs = ChangeSet::from_edits(edits, editor.active_buffer().rope())?;
         let tx = Transaction::new(
             cs,
@@ -726,7 +725,11 @@ pub fn parse_set_option(arg: &str) -> Result<SetOptionOp, ModalError> {
     Err(ModalError::UnknownCommand(format!("set {trimmed}")))
 }
 
-fn parse_num_option(option: NumberOption, name: &str, val: &str) -> Result<SetOptionOp, ModalError> {
+fn parse_num_option(
+    option: NumberOption,
+    name: &str,
+    val: &str,
+) -> Result<SetOptionOp, ModalError> {
     let parsed = val.parse::<usize>().map_err(|_| {
         ModalError::InvalidCommandArgs(format!("E521: Number required after =: {name}={val}"))
     })?;
@@ -794,10 +797,7 @@ fn parse_line_addr(s: &str) -> Result<Option<(LineAddr, &str)>, ModalError> {
         return Ok(Some((LineAddr::Mark(mark), rest)));
     }
 
-    let digit_bytes = s
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
+    let digit_bytes = s.bytes().take_while(u8::is_ascii_digit).count();
     if digit_bytes > 0 {
         let num = s[..digit_bytes].parse::<usize>().map_err(|_| {
             ModalError::InvalidCommandArgs(format!("line number overflow: {}", &s[..digit_bytes]))
@@ -832,7 +832,10 @@ fn try_parse_substitute_command(body: &str) -> Option<Result<SubstituteSpec, Mod
             Some(ch) if is_valid_sub_delimiter(ch) => tail,
             Some(ch) if ch.is_whitespace() => {
                 let trimmed_tail = tail.trim_start();
-                if trimmed_tail.chars().next().is_some_and(is_valid_sub_delimiter)
+                if trimmed_tail
+                    .chars()
+                    .next()
+                    .is_some_and(is_valid_sub_delimiter)
                     || (trimmed_tail.is_empty() && range.is_some())
                 {
                     trimmed_tail
@@ -850,7 +853,11 @@ fn try_parse_substitute_command(body: &str) -> Option<Result<SubstituteSpec, Mod
 
 /// Parses a complete `:substitute` command line (with or without leading `':'`).
 pub fn parse_substitute(input: &str) -> Result<SubstituteSpec, ModalError> {
-    let body = input.trim().strip_prefix(':').unwrap_or(input.trim()).trim();
+    let body = input
+        .trim()
+        .strip_prefix(':')
+        .unwrap_or(input.trim())
+        .trim();
     match try_parse_substitute_command(body) {
         Some(res) => res,
         None => Err(ModalError::UnknownCommand(body.to_owned())),
@@ -881,7 +888,11 @@ pub fn parse_live_substitute(cmdline: &str) -> Option<SubstituteSpec> {
             tail
         } else if next.is_whitespace() {
             let trimmed_tail = tail.trim_start();
-            if trimmed_tail.chars().next().is_some_and(is_valid_sub_delimiter) {
+            if trimmed_tail
+                .chars()
+                .next()
+                .is_some_and(is_valid_sub_delimiter)
+            {
                 trimmed_tail
             } else {
                 return None;
@@ -1050,7 +1061,9 @@ fn compile_substitute_regex(
     let effective_pattern = if spec.pattern.is_empty() {
         last_search
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| ModalError::PatternNotFound("no previous regular expression".to_owned()))?
+            .ok_or_else(|| {
+                ModalError::PatternNotFound("no previous regular expression".to_owned())
+            })?
             .to_owned()
     } else {
         spec.pattern.clone()
@@ -1302,10 +1315,9 @@ pub fn execute_substitute(
     }
 
     if spec.flags.confirm {
-        return Ok(SubstituteOutcome::NeedsConfirm(ConfirmSubstituteSession::new(
-            candidates,
-            cursor_before,
-        )));
+        return Ok(SubstituteOutcome::NeedsConfirm(
+            ConfirmSubstituteSession::new(candidates, cursor_before),
+        ));
     }
 
     let post_cursor =
