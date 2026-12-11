@@ -12,7 +12,6 @@ crossterm = { workspace = true }
 ropey = { workspace = true }
 ruvi-core = { workspace = true }
 thiserror = { workspace = true }
-tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 unicode-width = { workspace = true }
 

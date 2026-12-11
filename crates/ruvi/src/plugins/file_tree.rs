@@ -37,7 +37,6 @@ const RIGHT_CLICK_HINT: &str =
     "a:new r:rename d:trash c:copy x:cut p:paste y:yank-path H:hidden /:filter";
 
 /// Semantic kind for a [`FileBadge`] displayed next to a tree entry.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FileBadgeKind {
     /// File is untracked in version control.
@@ -166,7 +165,6 @@ enum PromptState {
 }
 
 /// Floating rounded directory explorer overlay (`\`).
-#[allow(dead_code)]
 pub struct FileTree {
     root: PathBuf,
     float_id: FloatId,
@@ -187,7 +185,6 @@ pub struct FileTree {
     trash_backend: Box<dyn TrashBackend>,
 }
 
-#[allow(dead_code)]
 impl FileTree {
     /// Creates a new closed [`FileTree`] rooted at `root` bound to `float_id`.
     #[must_use]

@@ -1406,7 +1406,7 @@ fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 fn render_frame<F: Frontend>(
     editor: &mut EditorState,
     modal: &ModalEngine,
