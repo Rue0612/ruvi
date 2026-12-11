@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use compact_str::CompactString;
 
 use crate::coords::ByteIdx;
-use crate::tx::{ChangeSet, Edit};
+use crate::tx::ChangeSet;
+pub use crate::tx::Gravity;
 
 /// Unique identifier for an [`Extmark`] within a buffer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -14,16 +15,6 @@ pub struct ExtmarkId(pub u64);
 /// Logical namespace identifier grouping related extmarks (e.g., diagnostics, search, DAP).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NamespaceId(pub u32);
-
-/// Anchor behavior when an edit occurs directly at or across an extmark boundary.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Gravity {
-    /// Sticks to the left side of an insertion at the anchor byte.
-    #[default]
-    Left,
-    /// Moves to the right side of an insertion at the anchor byte.
-    Right,
-}
 
 /// A buffer annotation anchored to byte offsets with optional styling or virtual text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,60 +196,22 @@ impl ExtmarkStore {
 
     /// Shifts all extmarks across `changes` and returns the pre-edit [`ExtmarkSnapshot`].
     ///
-    /// Edits are applied in reverse pre-edit order so earlier edits never invalidate
-    /// the byte coordinates of later ones while producing identical results to sequential
-    /// post-prior-edit shifting.
+    /// Each endpoint moves with [`ChangeSet::map_offset`] under its own gravity;
+    /// the end is then clamped so it never precedes the start.
     pub fn apply_changes(&mut self, changes: &ChangeSet) -> ExtmarkSnapshot {
         let snapshot = self.capture_snapshot();
         if changes.is_empty() || self.marks.is_empty() {
             return snapshot;
         }
 
-        for edit in changes.edits().iter().rev() {
-            if edit.is_no_op() {
-                continue;
-            }
-            for mark in self.marks.values_mut() {
-                let new_start = ByteIdx(shift_offset(mark.start.0, mark.start_gravity, edit));
-                let new_end = mark.end.map(|end| {
-                    let shifted = shift_offset(end.0, mark.end_gravity, edit);
-                    ByteIdx(shifted.max(new_start.0))
-                });
-                mark.start = new_start;
-                mark.end = new_end;
-            }
+        for mark in self.marks.values_mut() {
+            mark.start = changes.map_offset(mark.start, mark.start_gravity);
+            mark.end = mark
+                .end
+                .map(|end| changes.map_offset(end, mark.end_gravity).max(mark.start));
         }
 
         snapshot
-    }
-}
-
-fn shift_offset(pos: usize, gravity: Gravity, edit: &Edit) -> usize {
-    let s = edit.start.0;
-    let e = edit.old_end.0;
-    let new_len = edit.replacement.len();
-    let old_len = e - s;
-    let delta = new_len as isize - old_len as isize;
-
-    if pos < s {
-        pos
-    } else if pos > e {
-        (pos as isize + delta) as usize
-    } else if s == e {
-        match gravity {
-            Gravity::Left => s,
-            Gravity::Right => s + new_len,
-        }
-    } else if pos == s {
-        s
-    } else if pos == e {
-        s + new_len
-    } else {
-        // Strictly inside replaced range (s < pos < e)
-        match gravity {
-            Gravity::Left => s,
-            Gravity::Right => s + new_len,
-        }
     }
 }
 
@@ -267,6 +220,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::tx::Edit;
 
     #[test]
     fn gravity_at_insertion_and_replacement_boundaries() {
@@ -354,6 +308,42 @@ mod tests {
         assert_eq!(store.get(right_id).unwrap().start, ByteIdx(1));
     }
 
+    /// The per-edit algorithm `apply_changes` used before it moved onto
+    /// `ChangeSet::map_offset`, kept as an oracle: shift through each edit in
+    /// reverse order and clamp the end after every step.
+    fn reference_shift(
+        mark: (usize, usize),
+        gravities: (Gravity, Gravity),
+        edits: &[Edit],
+    ) -> (usize, usize) {
+        fn shift(pos: usize, gravity: Gravity, edit: &Edit) -> usize {
+            let (s, e, new_len) = (edit.start.0, edit.old_end.0, edit.replacement.len());
+            let at_start = || match gravity {
+                Gravity::Left => s,
+                Gravity::Right => s + new_len,
+            };
+            if pos < s {
+                pos
+            } else if pos > e {
+                pos - e + s + new_len
+            } else if s == e {
+                at_start()
+            } else if pos == s {
+                s
+            } else if pos == e {
+                s + new_len
+            } else {
+                at_start()
+            }
+        }
+        let (mut start, mut end) = mark;
+        for edit in edits.iter().rev().filter(|e| !e.is_no_op()) {
+            start = shift(start, gravities.0, edit);
+            end = shift(end, gravities.1, edit).max(start);
+        }
+        (start, end)
+    }
+
     proptest! {
         #[test]
         fn prop_extmark_range_and_snapshot_invariants(
@@ -394,6 +384,47 @@ mod tests {
             let restored = store.get(id).unwrap();
             prop_assert_eq!(restored.start, ByteIdx(ms));
             prop_assert_eq!(restored.end, Some(ByteIdx(me)));
+        }
+        #[test]
+        fn prop_apply_changes_matches_per_edit_reference(
+            len in 1usize..48,
+            raw_edits in prop::collection::vec((0usize..48, 0usize..48, "[a-z]{0,6}"), 0..5),
+            m_start in 0usize..48,
+            m_end in 0usize..48,
+            g_start in any::<bool>(),
+            g_end in any::<bool>(),
+        ) {
+            // Sorted, non-overlapping edits over an ASCII text of `len` bytes.
+            let mut ranges: Vec<(usize, usize, String)> = raw_edits
+                .into_iter()
+                .map(|(a, b, rep)| {
+                    let (a, b) = (a.min(len), b.min(len));
+                    (a.min(b), a.max(b), rep)
+                })
+                .collect();
+            ranges.sort_by_key(|(s, e, _)| (*s, *e));
+            let mut edits = Vec::new();
+            let mut prev_end = 0;
+            for (s, e, rep) in ranges {
+                if s >= prev_end {
+                    prev_end = e;
+                    edits.push(Edit::new(ByteIdx(s), ByteIdx(e), rep));
+                }
+            }
+            let cs = ChangeSet::from_sorted_edits(edits).unwrap();
+
+            let (ms, me) = (m_start.min(len), m_end.min(len));
+            let (ms, me) = (ms.min(me), ms.max(me));
+            let sg = if g_start { Gravity::Left } else { Gravity::Right };
+            let eg = if g_end { Gravity::Left } else { Gravity::Right };
+
+            let mut store = ExtmarkStore::new();
+            let id = store.add(NamespaceId(1), ByteIdx(ms), Some(ByteIdx(me)), sg, eg, None, None);
+            store.apply_changes(&cs);
+
+            let mark = store.get(id).unwrap();
+            let expected = reference_shift((ms, me), (sg, eg), cs.edits());
+            prop_assert_eq!((mark.start.0, mark.end.unwrap().0), expected);
         }
     }
 }
