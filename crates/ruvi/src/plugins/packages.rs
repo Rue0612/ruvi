@@ -807,8 +807,8 @@ mod tests {
         name = "alpha"
         command = ["ruvi-test-no-such-alpha"]
         version = "1.0.0"
-        [server.npm]
-        package = "alpha"
+        [server.cargo]
+        crate = "alpha"
         version = "1.0.0"
 
         [[server]]
@@ -842,7 +842,7 @@ mod tests {
         std::fs::write(
             pkg.join("server.toml"),
             "name = \"alpha\"\nversion = \"1.0.0\"\nbin = \"alpha\"\n\
-             [npm]\npackage = \"alpha\"\nversion = \"1.0.0\"\n",
+             [cargo]\ncrate = \"alpha\"\nversion = \"1.0.0\"\n",
         )
         .unwrap();
     }
@@ -1027,7 +1027,7 @@ mod tests {
                 name: "alpha".to_owned(),
                 outcome: Outcome::Failed(PackageError::Install {
                     name: "alpha".to_owned(),
-                    message: "npm is not installed".to_owned(),
+                    message: "cargo is not installed".to_owned(),
                 }),
             }],
         };
@@ -1035,7 +1035,7 @@ mod tests {
         let (notice, failures, changed) = summarize(&job, &Ok(report), &Wanted::default());
         assert!(notice.error);
         assert!(
-            notice.text.contains("npm is not installed"),
+            notice.text.contains("cargo is not installed"),
             "{}",
             notice.text
         );
@@ -1048,7 +1048,7 @@ mod tests {
         }
         let text = rig.text();
         assert!(text.contains("failed"), "{text}");
-        assert!(text.contains("npm is not installed"), "{text}");
+        assert!(text.contains("cargo is not installed"), "{text}");
     }
 
     #[test]

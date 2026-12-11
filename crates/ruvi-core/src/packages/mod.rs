@@ -3,7 +3,7 @@
 //!
 //! Package kinds: Tree-sitter grammars ([`GrammarSpec`], fetched from pinned
 //! git commits and compiled) and language servers ([`servers`], pinned
-//! release downloads or npm packages). Both install under Ruvi's data
+//! release downloads or crates built with `cargo install`). Both install under Ruvi's data
 //! directory and are listed, installed and removed the same way.
 //!
 //! Fetching only ever runs `git` through [`std::process::Command`] (no
@@ -71,6 +71,15 @@ pub enum PackageError {
         /// Plugin name as written.
         name: String,
         /// What is wrong.
+        message: String,
+    },
+    /// Ruvi has no way to install this server; the user has to (the message
+    /// says how). Not a failure: Ruvi uses the server once it is in `$PATH`.
+    #[error("{message}")]
+    NotInstallable {
+        /// Server name.
+        name: String,
+        /// What to tell the user.
         message: String,
     },
     /// Copying files or compiling the package failed.

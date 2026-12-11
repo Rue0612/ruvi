@@ -519,3 +519,16 @@ fn releases_resolve_like_cargo_sync_never_upgrades_and_moved_tags_are_refused() 
         outcomes(&report)
     );
 }
+
+#[test]
+fn dropping_a_manager_releases_the_lock_even_if_the_descriptor_was_copied() {
+    // A child forked by another thread briefly holds a copy of every open
+    // descriptor. Closing ours must not be what releases the lock.
+    let w = World::new();
+    let (g, s) = (Catalog::default(), ServerCatalog::default());
+    let m = open(&w.dirs, &g, &s);
+    let copy = m.guard.try_clone().unwrap();
+    drop(m);
+    assert!(Manager::open_for(&w.dirs, &g, &s, false, PLATFORM.to_owned()).is_ok());
+    drop(copy);
+}

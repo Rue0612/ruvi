@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PackageError;
 use super::plugins;
-use super::servers::{Download, NpmSource, installed_servers};
+use super::servers::{CargoSource, Download, installed_servers};
 use crate::treesitter::read_manifest;
 
 /// File name of the lockfile in Ruvi's config directory.
@@ -53,9 +53,9 @@ pub struct LockedServer {
     /// Prebuilt releases with their SHA-256, per platform.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub download: std::collections::BTreeMap<String, Download>,
-    /// Exact npm package, when there is no prebuilt release.
+    /// Exact crate, when there is no prebuilt release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub npm: Option<NpmSource>,
+    pub cargo: Option<CargoSource>,
 }
 
 /// An external plugin pinned to one commit.
@@ -211,12 +211,12 @@ impl Lockfile {
 
         let mut servers: Vec<LockedServer> = installed_servers(servers_dir)
             .into_iter()
-            .filter(|m| !m.download.is_empty() || m.npm.is_some())
+            .filter(|m| !m.download.is_empty() || m.cargo.is_some())
             .map(|m| LockedServer {
                 name: m.name,
                 version: m.version,
                 download: m.download,
-                npm: m.npm,
+                cargo: m.cargo,
             })
             .collect();
         for old in &self.servers {

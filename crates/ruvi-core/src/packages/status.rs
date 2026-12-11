@@ -88,7 +88,8 @@ fn server_entries(dirs: &Dirs, catalog: &ServerCatalog, extra_paths: &[PathBuf])
     for spec in catalog.iter() {
         let manifest = installed.iter().find(|m| m.name == spec.name);
         let (state, version) = if let Some(m) = manifest {
-            let current = spec.version == m.version && (!m.download.is_empty() || m.npm.is_some());
+            let current =
+                spec.version == m.version && (!m.download.is_empty() || m.cargo.is_some());
             (
                 if current {
                     State::Installed
@@ -218,8 +219,8 @@ mod tests {
             name = "alpha"
             command = ["ruvi-test-no-such-alpha"]
             version = "2.0.0"
-            [server.npm]
-            package = "alpha"
+            [server.cargo]
+            crate = "alpha"
             version = "2.0.0"
 
             [[server]]
@@ -239,7 +240,7 @@ mod tests {
             pkg.join("server.toml"),
             format!(
                 "name = \"{name}\"\nversion = \"{version}\"\nbin = \"{name}\"\n\
-                 [npm]\npackage = \"{name}\"\nversion = \"{version}\"\n"
+                 [cargo]\ncrate = \"{name}\"\nversion = \"{version}\"\n"
             ),
         )
         .unwrap();

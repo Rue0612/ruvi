@@ -61,7 +61,10 @@ fn builtin_catalog_has_rues_servers_with_valid_downloads() {
         toml::Value::Boolean(false)
     );
     for spec in catalog.iter() {
-        assert!(spec.installable_on("x86_64-linux"), "{}", spec.name);
+        // jsonls has no release or crate: Ruvi tells the user how to install it.
+        if spec.name != "jsonls" {
+            assert!(spec.installable_on("x86_64-linux"), "{}", spec.name);
+        }
         for download in spec.download.values() {
             assert!(download.url.starts_with("https://"), "{}", download.url);
         }
@@ -85,7 +88,7 @@ fn rejects_unsafe_catalog_entries() {
         download("https://e.invalid/x", "abc", "x"),
         download("https://e.invalid/x", &good_sha, "../x"),
         download("https://e.invalid/x", &good_sha, "/usr/bin/x"),
-        entry("[server.npm]\npackage = \"--evil\"\nversion = \"1\"\n"),
+        entry("[server.cargo]\ncrate = \"--evil\"\nversion = \"1\"\n"),
         "[[server]]\nname = \"a b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
         "[[server]]\nname = \"x\"\ncommand = []\nversion = \"1\"\n".into(),
         entry("unknown = 1\n"),
@@ -202,10 +205,8 @@ fn unknown_servers_and_platforms_are_reported() {
 
     let catalog = catalog_for(&file, "binary", "fake-ls");
     let err = install_server_for(&catalog, &servers, "fake", "sparc-plan9").unwrap_err();
-    assert!(
-        err.to_string().contains("no build for sparc-plan9"),
-        "{err}"
-    );
+    assert!(matches!(err, PackageError::NotInstallable { .. }), "{err}");
+    assert!(err.to_string().contains("system package manager"), "{err}");
     assert!(err.to_string().contains("$PATH"), "{err}");
 
     let err = install_server_for(&catalog, &servers, "nope", PLATFORM).unwrap_err();
@@ -259,7 +260,7 @@ fn lockfile_entries_are_validated_like_catalog_entries() {
         name: "fake".into(),
         version: "1.2.3".into(),
         download: catalog.get("fake").unwrap().download.clone(),
-        npm: None,
+        cargo: None,
     };
     // A tampered lockfile must not write outside the package directory.
     locked.download.get_mut(PLATFORM).unwrap().bin = "../escaped".into();
@@ -271,4 +272,48 @@ fn lockfile_entries_are_validated_like_catalog_entries() {
     let err = install_server_pinned(&catalog, &servers_dir, "fake", PLATFORM, Some(&lock));
     assert!(matches!(err, Err(PackageError::Catalog(_))), "{err:?}");
     assert!(!tmp.path().join("escaped").exists());
+}
+
+#[test]
+fn builtin_catalog_never_uses_npm() {
+    let text = include_str!("servers.toml");
+    assert!(!text.contains("[server.npm]"));
+    let jsonls = ServerCatalog::builtin().get("jsonls").unwrap().clone();
+    assert!(!jsonls.installable_on("x86_64-linux"));
+    let message = jsonls.missing_message();
+    assert!(
+        message.contains("vscode-langservers-extracted"),
+        "{message}"
+    );
+    assert!(message.contains("$PATH"), "{message}");
+}
+
+#[test]
+fn cargo_sources_are_validated() {
+    let entry = |extra: &str| {
+        format!("[[server]]\nname = \"x\"\ncommand = [\"x\"]\nversion = \"1\"\n{extra}")
+    };
+    let good =
+        entry("[server.cargo]\ncrate = \"x-cli\"\nversion = \"1.2.3\"\nfeatures = [\"lsp\"]\n");
+    let catalog = ServerCatalog::from_toml(&good).unwrap();
+    assert!(catalog.get("x").unwrap().installable_on("any-platform"));
+    for bad in [
+        entry("[server.cargo]\ncrate = \"--git\"\nversion = \"1\"\n"),
+        entry("[server.cargo]\ncrate = \"x\"\nversion = \"1\"\nfeatures = [\"--evil\"]\n"),
+        entry("[server.system]\npacman = \"-x\"\n"),
+    ] {
+        assert!(ServerCatalog::from_toml(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn system_hints_list_known_managers() {
+    let catalog = ServerCatalog::from_toml(
+        "[[server]]\nname = \"x\"\ncommand = [\"xls\"]\nversion = \"1\"\n\
+         [server.system]\nwinget = \"Pkg.X\"\nunknown-pm = \"x\"\n",
+    )
+    .unwrap();
+    let message = catalog.get("x").unwrap().missing_message();
+    assert!(message.contains("winget install Pkg.X"), "{message}");
+    assert!(!message.contains("unknown-pm"), "{message}");
 }

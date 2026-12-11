@@ -2,15 +2,18 @@
 //!
 //! The catalog (`servers.toml`, plus the user's
 //! `$XDG_CONFIG_HOME/ruvi/servers.toml`) pins each server to one version:
-//! prebuilt release archives per platform with a SHA-256 checksum, or an npm
-//! package. Installed servers live in `$XDG_DATA_HOME/ruvi/servers/<name>/`
+//! prebuilt release archives per platform with a SHA-256 checksum, or a crate
+//! built with `cargo install --locked`. Ruvi never uses npm or a system package
+//! manager: a server with neither source is not installed by Ruvi, which tells
+//! the user how to install it and uses it from `$PATH` once it is there.
+//! Installed servers live in `$XDG_DATA_HOME/ruvi/servers/<name>/`
 //! next to the grammar packages, each with a `server.toml` manifest naming
 //! its executable.
 //!
 //! Like grammar fetching, everything runs through [`std::process::Command`]
 //! without a shell, using tools a developer machine already has: `curl` to
-//! download (HTTPS only), `gzip` / `tar` / `unzip` to unpack, `npm` for npm
-//! packages. Checksums are verified before anything is unpacked.
+//! download (HTTPS only), `gzip` / `tar` / `unzip` to unpack, `cargo` for
+//! crates. Checksums are verified before anything is unpacked.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -58,15 +61,19 @@ pub struct Download {
     pub bin: String,
 }
 
-/// A server distributed as an npm package (needs `npm` to install and
-/// `node` to run).
+/// A server distributed as a crate on crates.io, built with
+/// `cargo install --locked` (needs `cargo`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct NpmSource {
-    /// Package name, e.g. `vscode-langservers-extracted`.
-    pub package: String,
+pub struct CargoSource {
+    /// Crate name, e.g. `taplo-cli`.
+    #[serde(rename = "crate")]
+    pub name: String,
     /// Exact version.
     pub version: String,
+    /// Cargo features to enable (e.g. `lsp` for `taplo-cli`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 /// Catalog entry for a language server.
@@ -89,9 +96,15 @@ pub struct ServerSpec {
     /// Prebuilt releases keyed by platform (see [`current_platform`]).
     #[serde(default)]
     pub download: BTreeMap<String, Download>,
-    /// npm package, used when there is no download for this platform.
+    /// Crate built with `cargo install --locked`, used when there is no
+    /// download for this platform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub npm: Option<NpmSource>,
+    pub cargo: Option<CargoSource>,
+    /// System package names by package manager (`pacman`, `brew`, `winget`,
+    /// ...), shown to the user when Ruvi cannot install the server. Ruvi
+    /// never runs these itself.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub system: BTreeMap<String, String>,
     /// Sent as `initializationOptions` (e.g. jsonls `provideFormatter`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub init_options: Option<toml::Table>,
@@ -116,7 +129,46 @@ impl ServerSpec {
     /// Whether Ruvi can install this server on `platform`.
     #[must_use]
     pub fn installable_on(&self, platform: &str) -> bool {
-        self.download.contains_key(platform) || self.npm.is_some()
+        self.download.contains_key(platform) || self.cargo.is_some()
+    }
+
+    /// What to tell the user when Ruvi cannot install this server: the
+    /// commands for the package managers found in `$PATH` (all known ones
+    /// when none is found).
+    #[must_use]
+    pub fn missing_message(&self) -> String {
+        let name = &self.name;
+        let program = self.program();
+        let known: Vec<(&str, String)> = self
+            .system
+            .iter()
+            .filter_map(|(manager, package)| {
+                system_install_command(manager, package).map(|cmd| (manager.as_str(), cmd))
+            })
+            .collect();
+        let present: Vec<&(&str, String)> = known
+            .iter()
+            .filter(|(manager, _)| find_program(manager, &[]).is_some())
+            .collect();
+        let shown: Vec<&(&str, String)> = if present.is_empty() {
+            known.iter().collect()
+        } else {
+            present
+        };
+        let how = if shown.is_empty() {
+            format!("install `{program}` with your system package manager")
+        } else {
+            let cmds: Vec<String> = shown.iter().map(|(_, c)| format!("`{c}`")).collect();
+            format!(
+                "install it with your system package manager: {}",
+                cmds.join(" or ")
+            )
+        };
+        format!(
+            "language server `{name}` is not installed and Ruvi cannot install it \
+             (no prebuilt release or crate for this platform); {how}. \
+             Ruvi uses `{program}` automatically once it is in $PATH"
+        )
     }
 }
 
@@ -139,6 +191,25 @@ fn valid_name(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The command line that installs `package` with `manager`, for the message
+/// shown to the user. Unknown managers are not shown.
+fn system_install_command(manager: &str, package: &str) -> Option<String> {
+    let cmd = match manager {
+        "pacman" => format!("sudo pacman -S {package}"),
+        "brew" => format!("brew install {package}"),
+        "winget" => format!("winget install {package}"),
+        "apt" => format!("sudo apt install {package}"),
+        "dnf" => format!("sudo dnf install {package}"),
+        "zypper" => format!("sudo zypper install {package}"),
+        "apk" => format!("sudo apk add {package}"),
+        "scoop" => format!("scoop install {package}"),
+        "choco" => format!("choco install {package}"),
+        "nix" => format!("nix profile install nixpkgs#{package}"),
+        _ => return None,
+    };
+    Some(cmd)
+}
+
 /// A relative path that stays inside its base directory.
 fn contained(rel: &str) -> bool {
     let path = Path::new(rel);
@@ -149,7 +220,7 @@ fn contained(rel: &str) -> bool {
 }
 
 impl ServerSpec {
-    /// Checks names, checksums, paths, URLs and npm coordinates.
+    /// Checks names, checksums, paths, URLs and crate coordinates.
     ///
     /// Run on catalog entries and again on a spec rebuilt from a lockfile,
     /// because the lockfile travels with dotfiles and is not trusted more
@@ -184,15 +255,26 @@ impl ServerSpec {
                 return bad(format!("{platform}: url must be https:// or file://"));
             }
         }
-        if let Some(npm) = &spec.npm {
+        if let Some(cargo) = &spec.cargo {
             let ok = |s: &str| {
                 !s.is_empty()
                     && !s.starts_with('-')
                     && s.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "@/._-+".contains(c))
+                        .all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c))
             };
-            if !ok(&npm.package) || !ok(&npm.version) {
-                return bad("invalid npm package or version".into());
+            if !ok(&cargo.name) || !ok(&cargo.version) || !cargo.features.iter().all(|f| ok(f)) {
+                return bad("invalid crate, version or feature".into());
+            }
+        }
+        for (manager, package) in &spec.system {
+            let ok = |s: &str| {
+                !s.is_empty()
+                    && !s.starts_with('-')
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "@._-+".contains(c))
+            };
+            if !ok(manager) || !ok(package) {
+                return bad("invalid system package name".into());
             }
         }
         Ok(())
@@ -267,9 +349,9 @@ pub struct ServerManifest {
     /// platform (recorded in `packages.lock`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub download: BTreeMap<String, Download>,
-    /// The pinned npm package, when that is how it was installed.
+    /// The pinned crate, when that is how it was installed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub npm: Option<NpmSource>,
+    pub cargo: Option<CargoSource>,
 }
 
 /// Reads `<servers_dir>/<name>/server.toml`.
@@ -385,11 +467,12 @@ pub fn locate_server(
 /// `<servers_dir>/<name>/`, replacing any previous install.
 ///
 /// Uses the prebuilt release for [`current_platform`] when the catalog has
-/// one, otherwise the npm package.
+/// one, otherwise `cargo install --locked` of the pinned crate. A server with
+/// neither fails with [`PackageError::NotInstallable`].
 ///
 /// # Errors
 /// Fails if the server is unknown, has no build for this platform, a tool
-/// (`curl`, `tar`, `unzip`, `gzip`, `npm`) is missing or fails, or the
+/// (`curl`, `tar`, `unzip`, `gzip`, `cargo`) is missing or fails, or the
 /// checksum does not match.
 pub fn install_server(
     catalog: &ServerCatalog,
@@ -436,7 +519,7 @@ pub fn install_server_pinned(
     if let Some(locked) = lock.and_then(|l| l.server(name)) {
         spec.version.clone_from(&locked.version);
         spec.download.clone_from(&locked.download);
-        spec.npm.clone_from(&locked.npm);
+        spec.cargo.clone_from(&locked.cargo);
         spec.validate()?;
     }
     let err = |message: String| PackageError::Install {
@@ -454,15 +537,15 @@ pub fn install_server_pinned(
         verify_sha256(&file, &download.sha256).map_err(err)?;
         unpack(download, &file, &pkg).map_err(err)?;
         download.bin.clone()
-    } else if let Some(npm) = &spec.npm {
-        npm_install(npm, &pkg).map_err(err)?;
-        let ext = if cfg!(windows) { ".cmd" } else { "" };
-        format!("node_modules/.bin/{}{ext}", spec.program())
+    } else if let Some(cargo) = &spec.cargo {
+        cargo_install(cargo, &pkg).map_err(err)?;
+        let ext = if cfg!(windows) { ".exe" } else { "" };
+        format!("bin/{}{ext}", spec.program())
     } else {
-        return Err(err(format!(
-            "no build for {platform}; install `{}` yourself and Ruvi will find it in $PATH",
-            spec.program()
-        )));
+        return Err(PackageError::NotInstallable {
+            name: name.to_owned(),
+            message: spec.missing_message(),
+        });
     };
 
     let bin_path = pkg.join(&bin);
@@ -475,7 +558,7 @@ pub fn install_server_pinned(
         version: spec.version.clone(),
         bin,
         download: spec.download.clone(),
-        npm: spec.npm.clone(),
+        cargo: spec.cargo.clone(),
     };
     let text = toml::to_string(&manifest).map_err(|e| err(e.to_string()))?;
     std::fs::write(pkg.join(SERVER_MANIFEST), text).map_err(|e| err(e.to_string()))?;
@@ -631,24 +714,24 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
     }
 }
 
-fn npm_install(npm: &NpmSource, pkg: &Path) -> Result<(), String> {
-    let spec = format!("{}@{}", npm.package, npm.version);
-    let program = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    run(
-        program,
-        &[
-            OsStr::new("install"),
-            OsStr::new("--prefix"),
-            pkg.as_os_str(),
-            OsStr::new("--no-save"),
-            OsStr::new("--no-audit"),
-            OsStr::new("--no-fund"),
-            OsStr::new("--ignore-scripts"),
-            OsStr::new("--"),
-            OsStr::new(&spec),
-        ],
-        None,
-    )
+fn cargo_install(cargo: &CargoSource, pkg: &Path) -> Result<(), String> {
+    let version = format!("={}", cargo.version);
+    let features = cargo.features.join(",");
+    let mut args: Vec<&OsStr> = vec![
+        OsStr::new("install"),
+        OsStr::new("--locked"),
+        OsStr::new("--root"),
+        pkg.as_os_str(),
+        OsStr::new("--version"),
+        OsStr::new(&version),
+    ];
+    if !features.is_empty() {
+        args.push(OsStr::new("--features"));
+        args.push(OsStr::new(&features));
+    }
+    args.push(OsStr::new("--"));
+    args.push(OsStr::new(&cargo.name));
+    run("cargo", &args, None)
 }
 
 #[cfg(unix)]

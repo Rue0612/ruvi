@@ -94,6 +94,9 @@ pub enum AppEvent {
     WatcherWake,
     /// Grammar packages were installed in the background; re-detect languages.
     GrammarsChanged,
+    /// A language server Ruvi cannot install is missing; the text says how
+    /// the user can install it (shown as a status message).
+    ServerMissing(String),
 }
 
 fn main() {
@@ -370,7 +373,13 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let has_grammars = services.xdg_paths.is_some();
     if let Some(paths) = services.xdg_paths.clone() {
         editor.set_grammar_registry(grammar_registry(&paths, &config));
-        packages::spawn_sync(paths, &config, event_tx.clone(), AppEvent::GrammarsChanged);
+        packages::spawn_sync(
+            paths,
+            &config,
+            event_tx.clone(),
+            AppEvent::GrammarsChanged,
+            AppEvent::ServerMissing,
+        );
     }
 
     if has_grammars
@@ -752,6 +761,10 @@ fn event_loop(
                     if let Some(paths) = services.xdg_paths.as_ref() {
                         editor.set_grammar_registry(grammar_registry(paths, config));
                     }
+                    needs_redraw = true;
+                }
+                AppEvent::ServerMissing(message) => {
+                    modal.set_status_message(Some(message));
                     needs_redraw = true;
                 }
                 AppEvent::Input(input) => match input {
@@ -1797,7 +1810,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                     out.push(AppEvent::GrammarsChanged);
                 }
             }
-            AppEvent::Input(_) => out.push(ev.clone()),
+            AppEvent::Input(_) | AppEvent::ServerMissing(_) => out.push(ev.clone()),
         }
     }
 }

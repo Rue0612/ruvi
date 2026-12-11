@@ -238,13 +238,16 @@ Keybindings resolve strictly in layered precedence:
 ## Language Servers
 
 Ruvi installs language servers itself, like Mason, from a built-in catalog
-pinned to exact versions (checksums are verified before unpacking):
+pinned to exact versions (checksums are verified before unpacking). Ruvi
+installs a server only from an official prebuilt release (SHA-256 checked) or
+with `cargo install --locked` of a pinned crate. It never uses npm and never
+runs your system package manager (that needs `sudo` and is not pinned).
 
 | Server | Filetypes | Install |
 | --- | --- | --- |
 | `rust_analyzer` | `rust` | release download |
 | `clangd` | `c`, `cpp` | release download (x86_64) |
-| `jsonls` | `json` | npm package (needs `npm` and `node`) |
+| `jsonls` | `json` | not installed by Ruvi: install it yourself (see below) |
 | `taplo` | `toml` | release download |
 | `lua_ls` | `lua` | release download |
 
@@ -258,6 +261,10 @@ pinned to exact versions (checksums are verified before unpacking):
   `ruvi --rollback-server <name>` undoes that or the last update.
 - `[[plugin]]` entries (`name`, `url`, and `version` like `"1.2"`, or a full commit `rev`) install external
   plugins; see `:help packages`.
+- A server Ruvi cannot install (no release and no crate, like `jsonls`) is
+  not an error: Ruvi shows a warning with the command for your package
+  manager (for example `sudo pacman -S vscode-langservers-extracted`), and
+  uses the server automatically once it is in `$PATH`.
 - `ruvi --list-servers` shows every known server and where it was found:
   installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
   missing with the command to install it.
@@ -354,10 +361,16 @@ sha256 = "<64 hex digits>"
 archive = "tar.gz"               # gz | tar.gz | zip | binary
 bin = "bin/mylang-ls"            # executable inside the package
 
-# or, instead of downloads:
-# [server.npm]
-# package = "mylang-ls"
+# or, instead of downloads (built with `cargo install --locked`):
+# [server.cargo]
+# crate = "mylang-ls"
 # version = "1.0.0"
+# features = ["lsp"]            # optional
+
+# shown to the user when Ruvi cannot install it (package manager -> package):
+# [server.system]
+# pacman = "mylang-ls"
+# brew = "mylang-ls"
 
 [server.init_options]             # sent as initializationOptions
 provideFormatter = true

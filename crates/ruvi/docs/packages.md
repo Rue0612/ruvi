@@ -26,7 +26,11 @@ After the first frame is drawn, Ruvi syncs in the background: it installs
 what `ensure_installed` and `packages.lock` list but is missing or at another
 version than the locked one. Startup never waits for it. A server listed in
 `[servers] ensure_installed` that is already in `$PATH` (system package,
-rustup, Mason) is used as is and not installed. Packages you installed and
+rustup, Mason) is used as is and not installed. A server with no release
+and no crate (`jsonls`) is never installed by Ruvi: it shows a warning with
+the command for your package manager and uses the server once it is in
+`$PATH`. Ruvi does not use npm and does not run `pacman`, `winget` or other
+system package managers itself. Packages you installed and
 did not list are left alone.
 
 `ruvi --sync` does the same in the terminal and prints every change.
