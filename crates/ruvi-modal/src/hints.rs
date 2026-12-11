@@ -141,10 +141,32 @@ impl ModalEngine {
 
     fn literal_hints(&self, lit: LiteralArg) -> Option<KeyHints> {
         let (kind, typed, table): (KeyHintKind, &str, &[(&str, &str)]) = match lit {
+            LiteralArg::TextObject { inner } if self.grammar.ai_textobjects => {
+                let typed = if inner { "i" } else { "a" };
+                (KeyHintKind::TextObjects, typed, AI_TEXT_OBJECTS)
+            }
             LiteralArg::TextObject { inner } => {
                 let typed = if inner { "i" } else { "a" };
                 (KeyHintKind::TextObjects, typed, TEXT_OBJECTS)
             }
+            LiteralArg::AiTextObject { inner, search } => {
+                let typed = match (inner, search) {
+                    (true, crate::AiSearch::Prev) => "il",
+                    (false, crate::AiSearch::Prev) => "al",
+                    (true, _) => "in",
+                    (false, _) => "an",
+                };
+                (
+                    KeyHintKind::TextObjects,
+                    typed,
+                    &AI_TEXT_OBJECTS[..AI_TEXT_OBJECTS.len() - 2],
+                )
+            }
+            LiteralArg::AiGoto { right } => (
+                KeyHintKind::TextObjects,
+                if right { "g]" } else { "g[" },
+                &AI_TEXT_OBJECTS[..AI_TEXT_OBJECTS.len() - 2],
+            ),
             LiteralArg::Register => (KeyHintKind::Registers, "\"", &[]),
             LiteralArg::JumpMark { linewise } => {
                 (KeyHintKind::Marks, if linewise { "'" } else { "`" }, &[])
@@ -300,6 +322,34 @@ const TEXT_OBJECTS: &[(&str, &str)] = &[
     ("\"", "\" string"),
     ("'", "' string"),
     ("`", "` string"),
+];
+
+/// Text objects after `i` / `a` with `mini.ai` on (last two: `n`, `l`).
+const AI_TEXT_OBJECTS: &[(&str, &str)] = &[
+    ("w", "word"),
+    ("W", "WORD"),
+    ("s", "sentence"),
+    ("p", "paragraph"),
+    ("b", ")]} block"),
+    ("(", "[(]) block"),
+    (")", "[(]) block with whitespace"),
+    ("B", "[{}] block"),
+    ("{", "[{}] block"),
+    ("}", "[{}] block with whitespace"),
+    ("[", "[] block"),
+    ("]", "[] block with whitespace"),
+    ("<lt>", "<> block"),
+    (">", "<> block with whitespace"),
+    ("\"", "\" string"),
+    ("'", "' string"),
+    ("`", "` string"),
+    ("q", "quote `\"'"),
+    ("a", "argument"),
+    ("f", "function call"),
+    ("t", "tag"),
+    ("_", "between _ (any punctuation)"),
+    ("n", "next textobject"),
+    ("l", "last textobject"),
 ];
 
 /// `g` motions usable after an operator.

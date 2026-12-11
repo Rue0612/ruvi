@@ -3,8 +3,8 @@
 use ruvi_core::registers::RegisterName;
 
 use crate::actions::{
-    Action, Direction, FindCharKind, InsertPos, ModalError, Mode, MotionKind, OperatorKind,
-    OperatorTarget, TextObjectKind, TextObjectSpec, VisualKind,
+    Action, AiSearch, Direction, FindCharKind, InsertPos, ModalError, Mode, MotionKind,
+    OperatorKind, OperatorTarget, TextObjectKind, TextObjectSpec, VisualKind,
 };
 use crate::scopes::{KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 use crate::search::SearchDirection;
@@ -21,6 +21,15 @@ pub(crate) enum LiteralArg {
     RecordMacro,
     PlayMacro,
     TextObject { inner: bool },
+    /// `mini.ai` `an`/`in`/`al`/`il`: waits for the textobject id.
+    AiTextObject {
+        inner: bool,
+        search: AiSearch,
+    },
+    /// `mini.ai` `g[` / `g]`: waits for the textobject id.
+    AiGoto {
+        right: bool,
+    },
 }
 
 /// Visual edit operation captured for dot-repeat (`.`).
@@ -132,6 +141,8 @@ pub(crate) struct GrammarState {
     /// Count typed before `/` or `?` (`2/foo<CR>`), consumed when the search is submitted.
     /// Kept outside [`GrammarState::clear`] because it must survive Command mode.
     pub search_count: Option<usize>,
+    /// `mini.ai` textobjects are on (see [`crate::ai`]).
+    pub ai_textobjects: bool,
 }
 
 impl GrammarState {
@@ -295,8 +306,30 @@ pub(crate) fn resolve_literal_arg(
             let motion = MotionKind::JumpMark { name: ch, linewise };
             emit_motion_or_operator(motion, None, mode, count, grammar)
         }
-        LiteralArg::TextObject { inner } => {
-            let Some(kind) = parse_text_object_char(ch) else {
+        LiteralArg::AiGoto { right } => {
+            let motion = MotionKind::AiEdge { right, id: ch };
+            emit_motion_or_operator(motion, None, mode, count, grammar)
+        }
+        LiteralArg::TextObject { inner } if grammar.ai_textobjects && matches!(ch, 'n' | 'l') => {
+            let search = if ch == 'n' {
+                AiSearch::Next
+            } else {
+                AiSearch::Prev
+            };
+            grammar.literal_arg = Some(LiteralArg::AiTextObject { inner, search });
+            Vec::new()
+        }
+        LiteralArg::TextObject { inner } | LiteralArg::AiTextObject { inner, .. } => {
+            let search = match lit {
+                LiteralArg::AiTextObject { search, .. } => search,
+                _ => AiSearch::CoverOrNext,
+            };
+            let kind = if grammar.ai_textobjects && crate::ai::has_object(ch) {
+                Some(TextObjectKind::Ai { id: ch, search })
+            } else {
+                parse_text_object_char(ch)
+            };
+            let Some(kind) = kind else {
                 let was_op = *mode == Mode::OperatorPending;
                 grammar.clear();
                 *count = None;
@@ -466,6 +499,10 @@ pub(crate) fn builtin_multi_key_sequence(
             KeyCode::Char('_') => Some(MotionKind::LineLastNonBlank),
             KeyCode::Char('e') => Some(MotionKind::WordEndBack),
             KeyCode::Char('E') => Some(MotionKind::BigWordEndBack),
+            KeyCode::Char(c @ ('[' | ']')) if grammar.ai_textobjects => {
+                grammar.literal_arg = Some(LiteralArg::AiGoto { right: c == ']' });
+                return Some(Vec::new());
+            }
             _ => None,
         };
         if let Some(m) = motion {

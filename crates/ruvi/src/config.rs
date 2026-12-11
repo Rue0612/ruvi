@@ -199,6 +199,26 @@ impl Default for StatuscolumnConfig {
     }
 }
 
+/// Textobject settings (`[textobjects]` in `config.toml`), like mini.ai.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextobjectsConfig {
+    /// Use mini.ai textobjects (`a`/`i` search ahead, `an`/`il`, `g[`/`g]`,
+    /// argument `a`, call `f`, tag `t`, quote `q`) (`true`). `false` keeps Vim's.
+    pub ai: bool,
+    /// Lines searched around the cursor (`500`).
+    pub n_lines: usize,
+}
+
+impl Default for TextobjectsConfig {
+    fn default() -> Self {
+        Self {
+            ai: true,
+            n_lines: 500,
+        }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -277,6 +297,8 @@ pub struct RuviConfig {
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
     pub statuscolumn: StatuscolumnConfig,
+    /// Textobjects (`[textobjects]`).
+    pub textobjects: TextobjectsConfig,
 }
 
 impl Default for RuviConfig {
@@ -319,6 +341,7 @@ impl Default for RuviConfig {
             treesitter: TreesitterConfig::default(),
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
+            textobjects: TextobjectsConfig::default(),
         }
     }
 }
@@ -647,6 +670,9 @@ showtabline = 2
 
 [statusline]
 style = "classic"
+
+[textobjects]
+n_lines = 50
 "#,
         )
         .unwrap();
@@ -658,6 +684,8 @@ style = "classic"
         assert!(!cfg_override.file_tree);
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
+        assert!(cfg_override.textobjects.ai);
+        assert_eq!(cfg_override.textobjects.n_lines, 50);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
 

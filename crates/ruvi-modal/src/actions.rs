@@ -241,6 +241,24 @@ pub enum TextObjectKind {
     SingleQuote,
     /// Backticks `` `...` `` (`` i` `` / `` a` ``).
     Backtick,
+    /// `mini.ai` textobject `id`, searched with `search`.
+    Ai {
+        /// Textobject identifier as typed (`(`, `"`, `a`, `f`, `_`, ...).
+        id: char,
+        /// How the region is chosen.
+        search: AiSearch,
+    },
+}
+
+/// How an `ai` textobject chooses among candidate regions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AiSearch {
+    /// Narrowest region covering the cursor, else the next one (`a`/`i`).
+    CoverOrNext,
+    /// Next region after the cursor (`an`/`in`).
+    Next,
+    /// Previous region before the cursor (`al`/`il`).
+    Prev,
 }
 
 /// Specification of a text object (`inner` vs `around` and kind).
@@ -349,6 +367,13 @@ pub enum MotionKind {
         name: char,
         /// `true` for `'` (linewise to first non-blank), `false` for `` ` `` (exact column).
         linewise: bool,
+    },
+    /// `mini.ai` `g[` / `g]`: left or right edge of the `a` textobject `id`.
+    AiEdge {
+        /// `true` for `g]` (right edge), `false` for `g[` (left edge).
+        right: bool,
+        /// Textobject identifier.
+        id: char,
     },
 }
 

@@ -11,6 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::actions::{
     FindCharKind, MotionKind, OperatorKind, TextObjectKind, TextObjectSpec, VisualKind,
 };
+use crate::ai::{self, AiFind, AiPos, AiRegion, AiSearch};
 
 /// Shape of a resolved motion or text object range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub(crate) struct MotionState {
     pub curswant: Option<usize>,
     pub visual_curswant: Option<usize>,
     pub last_find: Option<LastFindChar>,
+    /// `mini.ai` search range in lines (`n_lines`); `None` keeps Vim textobjects.
+    pub ai_n_lines: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -666,6 +669,24 @@ pub(crate) fn execute_motion(
             set_curswant_from_cursor(editor, state);
             true
         }
+        MotionKind::AiEdge { right, id } => {
+            let n_lines = state.ai_n_lines.unwrap_or(DEFAULT_AI_N_LINES);
+            let Some(target) = ai_edge_target(
+                editor.active_buffer(),
+                editor.cursor(),
+                right,
+                id,
+                count,
+                n_lines,
+            ) else {
+                return false;
+            };
+            editor.record_jump();
+            editor.set_cursor(target);
+            clamp_cursor_to_normal_grapheme(editor);
+            set_curswant_from_cursor(editor, state);
+            true
+        }
     }
 }
 
@@ -968,6 +989,10 @@ pub(crate) fn resolve_motion_range(
             let c = buf.point_to_char(pt);
             return finalize_charwise_range(buf, orig_cursor, c, false);
         }
+        MotionKind::AiEdge { right, id } => {
+            let n_lines = state.ai_n_lines.unwrap_or(DEFAULT_AI_N_LINES);
+            ai_edge_target(buf, orig_cursor, right, id, count, n_lines)?
+        }
         MotionKind::Left
         | MotionKind::Right
         | MotionKind::Down
@@ -1214,15 +1239,150 @@ pub(crate) fn linewise_range(buf: &Buffer, start_row: usize, end_row: usize) -> 
     }
 }
 
+/// `mini.ai`'s default `n_lines` in Rue's setup.
+pub const DEFAULT_AI_N_LINES: usize = 500;
+
+/// Converts a buffer [`CharIdx`] into an `ai` position.
+pub(crate) fn char_to_ai_pos(buf: &Buffer, idx: CharIdx) -> AiPos {
+    let (row, char_col) = char_idx_to_row_char_col(buf, idx);
+    let content = ai::line_content(buf, row);
+    let byte_col: usize = content.chars().take(char_col).map(char::len_utf8).sum();
+    AiPos {
+        line: row + 1,
+        col: byte_col + 1,
+    }
+}
+
+/// The char at an `ai` position (`col` past the content means the line break).
+fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
+    let rope = buf.rope();
+    let row = pos
+        .line
+        .saturating_sub(1)
+        .min(rope.len_lines().saturating_sub(1));
+    let line_start = rope.line_to_char(row);
+    let content = ai::line_content(buf, row);
+    let byte = pos.col.saturating_sub(1);
+    if byte >= content.len() {
+        if !after {
+            return CharIdx(line_start + content.chars().count());
+        }
+        return if row + 1 < rope.len_lines() {
+            CharIdx(rope.line_to_char(row + 1))
+        } else {
+            CharIdx(rope.len_chars())
+        };
+    }
+    let mut start_byte = byte;
+    while !content.is_char_boundary(start_byte) {
+        start_byte -= 1;
+    }
+    let chars_before = content[..start_byte].chars().count();
+    CharIdx(line_start + chars_before + usize::from(after))
+}
+
+/// `mini.ai` region of `id` as a charwise range (end exclusive; may be empty).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_ai_object(
+    buf: &Buffer,
+    id: char,
+    inner: bool,
+    search: AiSearch,
+    count: usize,
+    n_lines: usize,
+    reference: (CharIdx, Option<CharIdx>),
+) -> Option<ResolvedRange> {
+    let region = ai::find_textobject(
+        buf,
+        AiFind {
+            id,
+            inner,
+            search,
+            n_times: count.max(1),
+            n_lines,
+            reference: AiRegion {
+                from: char_to_ai_pos(buf, reference.0),
+                to: reference.1.map(|c| char_to_ai_pos(buf, c)),
+            },
+        },
+    )?;
+    let start = ai_pos_to_char(buf, region.from, false);
+    let end = region.to.map_or(start, |to| ai_pos_to_char(buf, to, true));
+    let rope = buf.rope();
+    let end_row = if end > start {
+        rope.char_to_line(end.0 - 1)
+    } else {
+        rope.char_to_line(start.0.min(rope.len_chars()))
+    };
+    Some(ResolvedRange {
+        start,
+        end,
+        start_row: rope.char_to_line(start.0.min(rope.len_chars())),
+        end_row,
+        shape: RangeShape::Charwise,
+    })
+}
+
+/// `MiniAi.move_cursor`: the left/right edge of the `a` object `id`. When
+/// the cursor is already on that edge, jumps to the next object's edge.
+fn ai_edge_target(
+    buf: &Buffer,
+    cursor: CharIdx,
+    right: bool,
+    id: char,
+    count: usize,
+    n_lines: usize,
+) -> Option<CharIdx> {
+    let reference = AiRegion {
+        from: char_to_ai_pos(buf, cursor),
+        to: None,
+    };
+    let find = |n_times: usize| {
+        ai::find_textobject(
+            buf,
+            AiFind {
+                id,
+                inner: false,
+                search: AiSearch::CoverOrNext,
+                n_times,
+                n_lines,
+                reference,
+            },
+        )
+    };
+    let side = |r: AiRegion| {
+        if right {
+            r.to.unwrap_or(r.from)
+        } else {
+            r.from
+        }
+    };
+    let single = find(1)?;
+    let mut n_times = count.max(1);
+    if side(single) == reference.from {
+        n_times += 1;
+    }
+    let pos = if n_times > 1 {
+        side(find(n_times)?)
+    } else {
+        side(single)
+    };
+    Some(ai_pos_to_char(buf, pos, false))
+}
+
 /// Resolves a [`TextObjectSpec`] around `cursor` into a [`ResolvedRange`].
 pub(crate) fn resolve_text_object(
     spec: TextObjectSpec,
     count: usize,
+    n_lines: usize,
     buf: &Buffer,
     cursor: CharIdx,
 ) -> Option<ResolvedRange> {
     let count = count.max(1);
     match spec.kind {
+        TextObjectKind::Ai { id, search } => {
+            resolve_ai_object(buf, id, spec.inner, search, count, n_lines, (cursor, None))
+        }
         TextObjectKind::Word => resolve_word_object(spec.inner, count, false, buf, cursor),
         TextObjectKind::BigWord => resolve_word_object(spec.inner, count, true, buf, cursor),
         TextObjectKind::Paragraph => resolve_paragraph_object(spec.inner, count, buf, cursor),
