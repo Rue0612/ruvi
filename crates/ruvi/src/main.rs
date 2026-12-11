@@ -51,7 +51,7 @@ use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
 };
 
 use crate::cli::ParsedCli;
@@ -1704,11 +1704,14 @@ const fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
         && row < rect.row.saturating_add(rect.height)
 }
 
-/// The buffer row whose fold marker (first gutter column, `foldcolumn`)
+/// The buffer row whose fold marker (after the line numbers, `foldcolumn`)
 /// the active window shows at screen `(col, row)`.
 fn fold_marker_hit(editor: &EditorState, rect: Rect, col: u16, row: u16) -> Option<usize> {
     let win = editor.active_window();
-    if !win.options.foldcolumn || win.diff_mode || col != rect.col || row < rect.row {
+    let line_count = editor.buffer(win.buffer_id)?.len_lines();
+    let offset = fold_marker_offset(line_count, &win.options)?;
+    let gutter = gutter_width(line_count, &win.options).min(rect.width.saturating_sub(1));
+    if win.diff_mode || offset >= gutter || col != rect.col + offset || row < rect.row {
         return None;
     }
     let rel_row = usize::from(row - rect.row);
@@ -2319,8 +2322,10 @@ mod tests {
                 &grid,
             )
         };
-        // The fold line is screen row 1; its marker is column 0.
-        assert!(click(&mut editor, &mut modal, 0, 1));
+        // The fold line is screen row 1; its marker follows the sign column
+        // (2) and the line numbers (4): column 6.
+        assert!(!editor.closed_folds().is_empty());
+        assert!(click(&mut editor, &mut modal, 6, 1));
         assert!(editor.closed_folds().is_empty());
         assert_eq!(
             editor.cursor().0,

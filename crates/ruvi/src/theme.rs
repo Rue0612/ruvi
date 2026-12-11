@@ -122,6 +122,8 @@ pub struct ThemeFile {
     pub which_key_desc_fg: Option<String>,
     /// Key hint popup separator and value color.
     pub which_key_separator_fg: Option<String>,
+    /// Mark letters in the sign column.
+    pub mark_sign_fg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.
@@ -404,6 +406,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.which_key_separator_fg,
         file.which_key_separator_fg.as_deref(),
         "which_key_separator_fg",
+    )?;
+    apply_color(
+        &mut theme.mark_sign_fg,
+        file.mark_sign_fg.as_deref(),
+        "mark_sign_fg",
     )?;
     apply_color(
         &mut theme.tabline_fill_bg,

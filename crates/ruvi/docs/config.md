@@ -58,6 +58,23 @@ followed by a summary of what is hidden in the comment color:
 `local function add(a, b)...`. Theme keys: `folded_fg`, `folded_bg`
 (rest of the line), `foldcolumn_fg` (markers).
 
+## Gutter (statuscolumn)
+
+The gutter left of the text works like snacks.nvim's statuscolumn: the
+sign column (2 cells) shows marks (`a`-`z`, and `A`-`Z` set in this file)
+on their lines, then the line number, then the fold marker (`▾` open,
+`▸` closed; click it to toggle the fold, with `foldcolumn = true`).
+Example: `q   12 ▾ fn main() {`.
+
+```toml
+[statuscolumn]
+marks = true      # marks in the sign column
+folds_open = true # also mark open folds, not only closed ones
+```
+
+Theme keys: `mark_sign_fg` (marks), `sign_fg`, `gutter_fg`,
+`gutter_active_fg` (line numbers), `foldcolumn_fg` (fold markers).
+
 ## File Tree
 
 The built-in file tree opens with `\` and with `ruvi <dir>`. Set

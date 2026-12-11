@@ -324,6 +324,13 @@ impl Buffer {
         Some(self.byte_to_buffer_point(byte))
     }
 
+    /// Local marks (`'a'..='z'`) and where they are, in name order.
+    pub fn local_mark_points(&self) -> impl Iterator<Item = (char, BufferPoint)> + '_ {
+        self.local_marks
+            .iter()
+            .map(|(&name, &byte)| (name, self.byte_to_buffer_point(byte)))
+    }
+
     /// Converts a [`BufferPoint`] into a clamped [`CharIdx`].
     #[must_use]
     pub fn point_to_char(&self, point: BufferPoint) -> CharIdx {
