@@ -10,6 +10,7 @@ rust-version.workspace = true
 arboard = { workspace = true }
 clap = { workspace = true }
 compact_str = { workspace = true }
+ignore = { workspace = true }
 etcetera = { workspace = true }
 ruvi-core = { workspace = true, features = ["treesitter"] }
 ruvi-modal = { workspace = true }

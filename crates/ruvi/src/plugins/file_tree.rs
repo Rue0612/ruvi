@@ -282,6 +282,19 @@ impl FileTree {
         self.refresh();
     }
 
+    /// Opens the tree with `path` selected, expanding its parent folders.
+    /// Does nothing for a path outside the tree's root.
+    pub fn reveal(&mut self, path: &Path) {
+        if !path.starts_with(&self.root) {
+            return;
+        }
+        self.open(None);
+        self.filter_query.clear();
+        self.expand_ancestors(path);
+        self.refresh();
+        self.select_path(path);
+    }
+
     /// Closes the file tree overlay and clears transient prompt/pending state.
     pub fn close(&mut self) {
         self.open = false;
@@ -1596,7 +1609,7 @@ const fn effective_scroll(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_sanitized_graphemes(
+pub(crate) fn write_sanitized_graphemes(
     grid: &mut CellGrid,
     row: u16,
     base_col: u16,
@@ -1633,7 +1646,7 @@ fn write_sanitized_graphemes(
     off
 }
 
-fn display_width(raw: &str) -> usize {
+pub(crate) fn display_width(raw: &str) -> usize {
     let mut total = 0usize;
     let mut rest = raw;
     while let Some((grapheme, next)) = next_grapheme(rest) {

@@ -73,7 +73,7 @@ const TOPICS: &[HelpTopic] = &[
     },
     HelpTopic {
         name: "files",
-        title: "File Tree, Persistence, Watcher & .editorconfig",
+        title: "File Tree, File Picker, Persistence, Watcher & .editorconfig",
         aliases: &[
             "files",
             "file_tree",
@@ -81,6 +81,9 @@ const TOPICS: &[HelpTopic] = &[
             "guess_indent",
             "guess-indent",
             "tree",
+            "picker",
+            "file-picker",
+            "file_picker",
             "persistence",
             "undofile",
             "recovery",

@@ -13,6 +13,9 @@ yanked = "deny"
 
 [licenses]
 confidence-threshold = 0.8
+# Rue's rule (2026-12-11): MIT or Apache-2.0 always. No copyleft (MPL, LGPL,
+# GPL) and no `exceptions` entries. The other permissive licenses below were
+# already here for crates that offer no MIT/Apache option (see PR 53).
 allow = [
     "MIT",
     "Apache-2.0",
