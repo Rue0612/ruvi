@@ -106,6 +106,19 @@ impl Edit {
     }
 }
 
+/// Which side of an edit a position sticks to when the edit touches it.
+///
+/// Used by [`ChangeSet::map_offset`] and by extmarks
+/// (re-exported as [`crate::extmarks::Gravity`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Gravity {
+    /// Sticks to the left side of an insertion at the anchor byte.
+    #[default]
+    Left,
+    /// Moves to the right side of an insertion at the anchor byte.
+    Right,
+}
+
 /// Validated, sorted, non-overlapping sequence of [`Edit`]s in pre-edit byte coordinates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangeSet {
@@ -206,6 +219,25 @@ impl ChangeSet {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.edits.iter().all(Edit::is_no_op)
+    }
+
+    /// Maps a pre-edit byte offset to the matching post-edit byte offset.
+    ///
+    /// Offsets outside every edit keep pointing at the same text. An offset
+    /// inside a replaced range, or exactly at a pure insertion, moves to the
+    /// start (`Gravity::Left`) or end (`Gravity::Right`) of the replacement.
+    /// The mapping is monotonic for a fixed gravity, so ordered offsets stay
+    /// ordered. Cost is `O(edits)`.
+    #[must_use]
+    pub fn map_offset(&self, pos: ByteIdx, gravity: Gravity) -> ByteIdx {
+        // Reverse order keeps the pre-edit coordinates of earlier edits valid.
+        let mapped = self
+            .edits
+            .iter()
+            .rev()
+            .filter(|edit| !edit.is_no_op())
+            .fold(pos.0, |pos, edit| shift_offset(pos, gravity, edit));
+        ByteIdx(mapped)
     }
 }
 
@@ -386,6 +418,35 @@ impl Transaction {
         }
 
         out
+    }
+}
+
+/// Shifts `pos` across a single `edit` whose coordinates `pos` shares.
+fn shift_offset(pos: usize, gravity: Gravity, edit: &Edit) -> usize {
+    let start = edit.start.0;
+    let old_end = edit.old_end.0;
+    let new_end = start + edit.replacement.len();
+
+    if pos < start {
+        pos
+    } else if pos > old_end {
+        pos - old_end + new_end
+    } else if start == old_end {
+        // Pure insertion at `pos`: gravity decides the side.
+        match gravity {
+            Gravity::Left => start,
+            Gravity::Right => new_end,
+        }
+    } else if pos == start {
+        start
+    } else if pos == old_end {
+        new_end
+    } else {
+        // Strictly inside the replaced range.
+        match gravity {
+            Gravity::Left => start,
+            Gravity::Right => new_end,
+        }
     }
 }
 
@@ -595,6 +656,119 @@ mod tests {
                 (s, filtered)
             })
         })
+    }
+
+    #[test]
+    fn map_offset_follows_gravity_at_edit_boundaries() {
+        let rope = Rope::from_str("hello world");
+        // Replace "hello" with "hi" and insert "!" at the end.
+        let cs = ChangeSet::from_edits(
+            vec![
+                Edit::new(ByteIdx(0), ByteIdx(5), "hi"),
+                Edit::new(ByteIdx(11), ByteIdx(11), "!"),
+            ],
+            &rope,
+        )
+        .unwrap();
+        let map = |pos, gravity| cs.map_offset(ByteIdx(pos), gravity).0;
+
+        // Before, inside and after the replacement.
+        assert_eq!(map(0, Gravity::Left), 0);
+        assert_eq!(map(0, Gravity::Right), 0);
+        assert_eq!(map(3, Gravity::Left), 0);
+        assert_eq!(map(3, Gravity::Right), 2);
+        assert_eq!(map(5, Gravity::Left), 2);
+        // Untouched text shifts by the replacement's delta (-3).
+        assert_eq!(map(6, Gravity::Left), 3);
+        // Pure insertion at the anchor: gravity picks the side.
+        assert_eq!(map(11, Gravity::Left), 8);
+        assert_eq!(map(11, Gravity::Right), 9);
+    }
+
+    #[test]
+    fn map_offset_of_empty_change_set_is_identity() {
+        let cs = ChangeSet::empty();
+        assert_eq!(cs.map_offset(ByteIdx(7), Gravity::Right), ByteIdx(7));
+    }
+
+    /// Builds a validated change set and its post-edit text.
+    fn change_set_and_post_text(
+        text: &str,
+        raw_edits: Vec<(usize, usize, String)>,
+    ) -> (ChangeSet, String) {
+        let rope = Rope::from_str(text);
+        let edits = raw_edits
+            .into_iter()
+            .map(|(s, e, rep)| Edit::new(ByteIdx(s), ByteIdx(e), rep))
+            .collect();
+        let cs = ChangeSet::from_edits(edits, &rope).unwrap();
+        let mut post = rope;
+        apply_changeset_unchecked(&mut post, &cs);
+        (cs, post.to_string())
+    }
+
+    proptest! {
+        #[test]
+        fn prop_map_offset_keeps_untouched_text_order_and_bounds(
+            (text, raw_edits) in arb_text_and_edits(),
+            right in any::<bool>(),
+        ) {
+            let (cs, post) = change_set_and_post_text(&text, raw_edits);
+            let gravity = if right { Gravity::Right } else { Gravity::Left };
+            let boundaries: Vec<usize> = text
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(text.len()))
+                .collect();
+
+            let mut prev = 0usize;
+            for &pos in &boundaries {
+                let mapped = cs.map_offset(ByteIdx(pos), gravity).0;
+                // Stays in bounds, on a char boundary, and in order.
+                prop_assert!(mapped <= post.len());
+                prop_assert!(post.is_char_boundary(mapped));
+                prop_assert!(mapped >= prev);
+                prev = mapped;
+
+                // A position no edit touches still points at the same text.
+                let touched = cs
+                    .edits()
+                    .iter()
+                    .filter(|e| !e.is_no_op())
+                    .any(|e| e.start.0 <= pos && pos <= e.old_end.0);
+                if !touched {
+                    let next_edit = cs
+                        .edits()
+                        .iter()
+                        .filter(|e| !e.is_no_op())
+                        .map(|e| e.start.0)
+                        .find(|&start| start > pos)
+                        .unwrap_or(text.len());
+                    let untouched = &text[pos..next_edit];
+                    prop_assert!(post[mapped..].starts_with(untouched));
+                }
+            }
+        }
+
+        #[test]
+        fn prop_map_offset_sends_edit_ends_to_replacement_ends(
+            (text, raw_edits) in arb_text_and_edits(),
+        ) {
+            let (cs, post) = change_set_and_post_text(&text, raw_edits);
+            let edits: Vec<&Edit> = cs.edits().iter().filter(|e| !e.is_no_op()).collect();
+            for (i, edit) in edits.iter().enumerate() {
+                // Edits that touch a neighbour share a boundary byte, which maps
+                // to one side of both replacements; only isolated edits apply.
+                let touches_next = edits.get(i + 1).is_some_and(|next| next.start == edit.old_end);
+                let touches_prev = i > 0 && edits[i - 1].old_end == edit.start;
+                if touches_next || touches_prev {
+                    continue;
+                }
+                let start = cs.map_offset(edit.start, Gravity::Left).0;
+                let end = cs.map_offset(edit.old_end, Gravity::Right).0;
+                prop_assert_eq!(&post[start..end], edit.replacement.as_str());
+            }
+        }
     }
 
     proptest! {

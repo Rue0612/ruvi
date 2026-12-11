@@ -1,6 +1,6 @@
 //! Text buffer wrapping `ropey::Rope` with versioning, undo/redo coalescing, and safety flags.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque, vec_deque};
 use std::path::PathBuf;
 
 use compact_str::CompactString;
@@ -12,7 +12,7 @@ use crate::coords::{
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
 use crate::layout::ChangeList;
 use crate::tx::{
-    BufferVersion, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
+    BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
 
@@ -170,6 +170,73 @@ pub struct Buffer {
     next_state_id: u64,
     next_undo_group: u64,
     syntax_journal: SyntaxJournal,
+    change_history: ChangeHistory,
+}
+
+/// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
+pub const CHANGE_HISTORY_CAP: usize = 64;
+
+/// One recorded text change, for consumers that follow a buffer
+/// incrementally (language servers, rebasing diagnostics).
+#[derive(Clone, Debug)]
+pub struct BufferChange {
+    /// Buffer version once this change is applied.
+    ///
+    /// Undoing or redoing a coalesced Insert-mode group records one change
+    /// per step, all with the same version.
+    pub version: BufferVersion,
+    /// Text the edits apply to. Cloning a [`Rope`] is `O(1)`.
+    pub pre_image: Rope,
+    /// Edits in `pre_image` byte coordinates.
+    pub changes: ChangeSet,
+}
+
+/// Bounded log of the most recent [`BufferChange`]s, oldest first.
+#[derive(Clone, Debug, Default)]
+struct ChangeHistory {
+    entries: VecDeque<BufferChange>,
+    /// Every change made after this version is still in `entries`.
+    floor: BufferVersion,
+}
+
+impl ChangeHistory {
+    fn record(&mut self, change: BufferChange) {
+        self.entries.push_back(change);
+        while self.entries.len() > CHANGE_HISTORY_CAP {
+            let Some(evicted) = self.entries.pop_front() else {
+                break;
+            };
+            // Drop the rest of that version too, so no version is half present.
+            while self
+                .entries
+                .front()
+                .is_some_and(|change| change.version == evicted.version)
+            {
+                self.entries.pop_front();
+            }
+            self.floor = evicted.version;
+        }
+    }
+
+    /// Forgets every change: the text was replaced in a way edits cannot describe.
+    fn reset(&mut self, version: BufferVersion) {
+        self.entries.clear();
+        self.floor = version;
+    }
+
+    fn since(
+        &self,
+        version: BufferVersion,
+        current: BufferVersion,
+    ) -> Option<vec_deque::Iter<'_, BufferChange>> {
+        if version < self.floor || version > current {
+            return None;
+        }
+        let first = self
+            .entries
+            .partition_point(|change| change.version <= version);
+        Some(self.entries.range(first..))
+    }
 }
 
 /// Maximum number of [`InputEdit`]s kept for a syntax tree before falling back to a full re-parse.
@@ -256,6 +323,34 @@ impl Buffer {
             next_state_id: 1,
             next_undo_group: 1,
             syntax_journal: SyntaxJournal::default(),
+            change_history: ChangeHistory::default(),
+        }
+    }
+
+    /// Returns the changes made after `version`, oldest first.
+    ///
+    /// Applying each [`BufferChange::changes`] to its `pre_image` in order
+    /// turns the text of `version` into the current text. Returns `None` when
+    /// that history is incomplete: `version` is more than
+    /// [`CHANGE_HISTORY_CAP`] changes old, predates a reload from disk, or is
+    /// newer than [`Self::version`]. Consumers then resynchronize from the
+    /// full text.
+    #[must_use]
+    pub fn changes_since(
+        &self,
+        version: BufferVersion,
+    ) -> Option<vec_deque::Iter<'_, BufferChange>> {
+        self.change_history.since(version, self.version)
+    }
+
+    /// Records undo/redo steps, each with the text it applied to, under the current version.
+    fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
+        for (pre_image, changes) in steps {
+            self.change_history.record(BufferChange {
+                version: self.version,
+                pre_image,
+                changes,
+            });
         }
     }
 
@@ -506,6 +601,7 @@ impl Buffer {
         self.changelist = ChangeList::new();
         self.saved_state_id = Some(self.current_state_id);
         self.version = self.version.next();
+        self.change_history.reset(self.version);
     }
 
     /// Exports the buffer's complete undo/redo history for persistence (`undofile`).
@@ -790,6 +886,11 @@ impl Buffer {
             });
         }
 
+        self.change_history.record(BufferChange {
+            version: self.version,
+            pre_image,
+            changes: tx.changes,
+        });
         Ok(input_edits)
     }
 
@@ -804,11 +905,15 @@ impl Buffer {
         let marks_before_undo = self.local_marks.clone();
         let mut all_edits = Vec::new();
         let mut redo_inverses = Vec::with_capacity(entry.inverses.len());
+        let mut steps = Vec::with_capacity(entry.inverses.len());
 
         for inv in entry.inverses.iter().rev() {
             let pre_undo = self.rope.clone();
             let redo_step = inv.invert(&pre_undo)?;
             let mut edits = inv.apply(&mut self.rope)?;
+            if !edits.is_empty() {
+                steps.push((pre_undo, inv.changes.clone()));
+            }
             all_edits.append(&mut edits);
             redo_inverses.push(redo_step);
         }
@@ -816,6 +921,7 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
         self.redo_stack.push(UndoEntry {
@@ -848,11 +954,15 @@ impl Buffer {
         let marks_before_redo = self.local_marks.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
+        let mut steps = Vec::with_capacity(entry.inverses.len());
 
         for redo_step in entry.inverses.iter().rev() {
             let pre_redo = self.rope.clone();
             let undo_step = redo_step.invert(&pre_redo)?;
             let mut edits = redo_step.apply(&mut self.rope)?;
+            if !edits.is_empty() {
+                steps.push((pre_redo, redo_step.changes.clone()));
+            }
             all_edits.append(&mut edits);
             undo_inverses.push(undo_step);
         }
@@ -860,6 +970,7 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
         self.undo_stack.push(UndoEntry {
@@ -1067,5 +1178,217 @@ mod tests {
         assert!(!buf.can_redo());
         buf.undo().unwrap().unwrap();
         assert!(buf.is_dirty());
+    }
+
+    /// Commits a single user edit replacing `start..end` with `text`.
+    fn edit(buf: &mut Buffer, start: usize, end: usize, text: &str) {
+        let changes =
+            ChangeSet::single(Edit::new(ByteIdx(start), ByteIdx(end), text), buf.rope()).unwrap();
+        buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
+            .unwrap();
+    }
+
+    /// Rebuilds the current text from the text of `version` and the recorded changes.
+    fn replay_since(buf: &Buffer, version: BufferVersion, mut text: Rope) -> Option<String> {
+        for change in buf.changes_since(version)? {
+            assert_eq!(
+                text, change.pre_image,
+                "pre_image must be the text before the change"
+            );
+            apply_changeset_unchecked(&mut text, &change.changes);
+        }
+        Some(text.to_string())
+    }
+
+    #[test]
+    fn changes_since_replays_commits_undo_and_redo() {
+        let mut buf = Buffer::from_text("hello world");
+        let v0 = buf.version();
+        edit(&mut buf, 0, 5, "goodbye");
+        let v1 = buf.version();
+        let text_v1 = buf.rope().clone();
+        edit(&mut buf, 13, 13, "!");
+        buf.undo().unwrap();
+        buf.redo().unwrap();
+
+        assert_eq!(buf.rope().to_string(), "goodbye world!");
+        assert_eq!(buf.changes_since(v0).unwrap().count(), 4);
+        assert_eq!(
+            replay_since(&buf, v0, Rope::from_str("hello world")).as_deref(),
+            Some("goodbye world!")
+        );
+        assert_eq!(
+            replay_since(&buf, v1, text_v1).as_deref(),
+            Some("goodbye world!")
+        );
+        assert_eq!(buf.changes_since(buf.version()).unwrap().count(), 0);
+        assert!(buf.changes_since(buf.version().next()).is_none());
+    }
+
+    #[test]
+    fn changes_since_records_each_step_of_a_coalesced_undo() {
+        let mut buf = Buffer::from_text("ab");
+        let gid = buf.next_undo_group_id();
+        for (at, ch) in [(1, "x"), (2, "y")] {
+            let changes =
+                ChangeSet::single(Edit::new(ByteIdx(at), ByteIdx(at), ch), buf.rope()).unwrap();
+            buf.commit(Transaction::new(
+                changes,
+                None,
+                None,
+                Some(gid),
+                TxOrigin::InsertGroup,
+            ))
+            .unwrap();
+        }
+        let before_undo = buf.version();
+        let text = buf.rope().clone();
+        buf.undo().unwrap();
+
+        let steps: Vec<_> = buf.changes_since(before_undo).unwrap().collect();
+        assert_eq!(steps.len(), 2);
+        assert!(steps.iter().all(|step| step.version == buf.version()));
+        assert_eq!(replay_since(&buf, before_undo, text).as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn changes_since_forgets_history_past_the_cap() {
+        let mut buf = Buffer::new();
+        for _ in 0..=CHANGE_HISTORY_CAP {
+            let end = buf.len_bytes();
+            edit(&mut buf, end, end, "a");
+        }
+        assert!(buf.changes_since(BufferVersion(0)).is_none());
+        assert_eq!(
+            buf.changes_since(BufferVersion(1)).unwrap().count(),
+            CHANGE_HISTORY_CAP
+        );
+    }
+
+    #[test]
+    fn changes_since_drops_a_whole_version_when_evicting() {
+        let mut buf = Buffer::from_text("");
+        let gid = buf.next_undo_group_id();
+        for at in 0..3 {
+            let changes =
+                ChangeSet::single(Edit::new(ByteIdx(at), ByteIdx(at), "x"), buf.rope()).unwrap();
+            buf.commit(Transaction::new(
+                changes,
+                None,
+                None,
+                Some(gid),
+                TxOrigin::InsertGroup,
+            ))
+            .unwrap();
+        }
+        // The undo records three steps under one version.
+        buf.undo().unwrap();
+        let undo_version = buf.version();
+        // Push the first undo step out of the history.
+        for _ in 0..CHANGE_HISTORY_CAP - 2 {
+            let end = buf.len_bytes();
+            edit(&mut buf, end, end, "a");
+        }
+
+        assert!(buf.changes_since(BufferVersion(3)).is_none());
+        let rest: Vec<_> = buf.changes_since(undo_version).unwrap().collect();
+        assert!(rest.iter().all(|change| change.version > undo_version));
+    }
+
+    #[test]
+    fn changes_since_is_reset_by_a_reload_from_disk() {
+        let mut buf = Buffer::from_text("one");
+        let before = buf.version();
+        edit(&mut buf, 3, 3, " two");
+        buf.replace_from_disk(Buffer::from_text("three"));
+
+        assert!(buf.changes_since(before).is_none());
+        assert_eq!(buf.changes_since(buf.version()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn changes_since_rebases_an_offset_to_the_current_version() {
+        let mut buf = Buffer::from_text("let x = 1;\nlet y = 2;\n");
+        let published = buf.version();
+        // A diagnostic published for `y` at byte 15.
+        let y = ByteIdx(15);
+        edit(&mut buf, 0, 0, "// header\n");
+        edit(&mut buf, 14, 15, "xx");
+
+        let rebased = buf
+            .changes_since(published)
+            .unwrap()
+            .fold(y, |pos, change| {
+                change.changes.map_offset(pos, Gravity::Left)
+            });
+        assert_eq!(buf.rope().byte_slice(rebased.0..).char(0), 'y');
+    }
+
+    mod history_props {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        #[derive(Clone, Debug)]
+        enum Op {
+            Edit { at: usize, len: usize, text: String },
+            Undo,
+            Redo,
+        }
+
+        fn arb_op() -> impl Strategy<Value = Op> {
+            prop_oneof![
+                4 => (0usize..40, 0usize..4, "[a-z\\n🦀]{0,4}")
+                    .prop_map(|(at, len, text)| Op::Edit { at, len, text }),
+                1 => Just(Op::Undo),
+                1 => Just(Op::Redo),
+            ]
+        }
+
+        /// Clamps `pos` down to a char boundary of `rope`.
+        fn boundary(rope: &Rope, pos: usize) -> usize {
+            let pos = pos.min(rope.len_bytes());
+            rope.char_to_byte(rope.byte_to_char(pos))
+        }
+
+        proptest! {
+            // Each case replays every version, so fewer cases keep this fast.
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn prop_replaying_changes_from_any_version_gives_the_current_text(
+                ops in prop::collection::vec(arb_op(), 0..90),
+            ) {
+                let mut buf = Buffer::from_text("fn main() {}\n");
+                let mut texts = vec![(buf.version(), buf.rope().clone())];
+                for op in ops {
+                    match op {
+                        Op::Edit { at, len, text } => {
+                            let start = boundary(buf.rope(), at);
+                            let end = boundary(buf.rope(), start + len);
+                            edit(&mut buf, start, end, &text);
+                        }
+                        Op::Undo => {
+                            buf.undo().unwrap();
+                        }
+                        Op::Redo => {
+                            buf.redo().unwrap();
+                        }
+                    }
+                    if texts.last().is_none_or(|(v, _)| *v != buf.version()) {
+                        texts.push((buf.version(), buf.rope().clone()));
+                    }
+                }
+
+                let current = buf.rope().to_string();
+                let available = texts
+                    .into_iter()
+                    .filter_map(|(version, text)| replay_since(&buf, version, text))
+                    .inspect(|replayed| assert_eq!(replayed, &current))
+                    .count();
+                // The latest version is always replayable (with no changes).
+                prop_assert!(available >= 1);
+            }
+        }
     }
 }
