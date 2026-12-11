@@ -75,6 +75,18 @@ folds_open = true # also mark open folds, not only closed ones
 Theme keys: `mark_sign_fg` (marks), `sign_fg`, `gutter_fg`,
 `gutter_active_fg` (line numbers), `foldcolumn_fg` (fold markers).
 
+## Text Objects
+
+`[textobjects]` turns on mini.ai text objects (`ai = true`, default) and
+sets how many lines around the cursor they search (`n_lines = 500`). See
+`:help text-objects` for the objects and keys.
+
+```toml
+[textobjects]
+ai = true
+n_lines = 500
+```
+
 ## File Tree
 
 The built-in file tree opens with `\` and with `ruvi <dir>`. Set

@@ -8,9 +8,11 @@
 //! Ex command parsing/execution, and extensible operator hooks.
 
 pub mod actions;
+pub(crate) mod ai;
 pub mod ex;
 pub mod grammar;
 pub mod hints;
+pub(crate) mod lua_pattern;
 pub mod macros;
 pub mod motions;
 pub mod scopes;
@@ -33,9 +35,10 @@ use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
 pub use actions::{
-    Action, BoolOption, CommandId, Direction, ExCommand, FindCharKind, IncCommandMode, InsertPos,
-    ModalError, Mode, MotionKind, NumberOption, OperatorContext, OperatorHook, OperatorHookId,
-    OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec, VisualKind,
+    Action, AiSearch, BoolOption, CommandId, Direction, ExCommand, FindCharKind, IncCommandMode,
+    InsertPos, ModalError, Mode, MotionKind, NumberOption, OperatorContext, OperatorHook,
+    OperatorHookId, OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec,
+    VisualKind,
 };
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
@@ -1705,9 +1708,17 @@ impl ModalEngine {
         count: usize,
         editor: &mut EditorState,
     ) {
-        let Some(range) =
-            resolve_text_object(spec, count, editor.active_buffer(), editor.cursor())
-        else {
+        if let TextObjectKind::Ai { id, search } = spec.kind {
+            self.select_visual_ai_object(id, spec.inner, search, count, editor);
+            return;
+        }
+        let Some(range) = resolve_text_object(
+            spec,
+            count,
+            self.ai_n_lines(),
+            editor.active_buffer(),
+            editor.cursor(),
+        ) else {
             return;
         };
         let buf = editor.active_buffer();
@@ -1744,6 +1755,63 @@ impl ModalEngine {
             vis.block_want_eol = false;
         }
         editor.set_cursor(end);
+    }
+
+    /// `mini.ai` in Visual mode: the selection is the reference region, so
+    /// repeating `a(`/`i(` grows it. No region leaves Visual mode.
+    fn select_visual_ai_object(
+        &mut self,
+        id: char,
+        inner: bool,
+        search: AiSearch,
+        count: usize,
+        editor: &mut EditorState,
+    ) {
+        let Some(vis) = self.visual.as_ref() else {
+            return;
+        };
+        let cur = editor.cursor();
+        let (from, to) = if vis.anchor <= cur {
+            (vis.anchor, cur)
+        } else {
+            (cur, vis.anchor)
+        };
+        let range = motions::resolve_ai_object(
+            editor.active_buffer(),
+            id,
+            inner,
+            search,
+            count,
+            self.ai_n_lines(),
+            (from, Some(to)),
+        );
+        let Some(range) = range else {
+            self.finish_visual_to_normal(editor);
+            return;
+        };
+        let end = if range.end > range.start {
+            CharIdx(range.end.0 - 1)
+        } else {
+            range.start
+        };
+        if let Some(ref mut vis) = self.visual {
+            vis.anchor = range.start;
+            vis.block_want_eol = false;
+        }
+        editor.set_cursor(end);
+    }
+
+    /// `mini.ai` search range when `ai` textobjects are on.
+    fn ai_n_lines(&self) -> usize {
+        self.motion_state
+            .ai_n_lines
+            .unwrap_or(motions::DEFAULT_AI_N_LINES)
+    }
+
+    /// Turns `mini.ai` textobjects on (`Some(n_lines)`) or off (`None`, Vim objects).
+    pub fn set_ai_textobjects(&mut self, n_lines: Option<usize>) {
+        self.motion_state.ai_n_lines = n_lines;
+        self.grammar.ai_textobjects = n_lines.is_some();
     }
 
     fn execute_visual_swap_end(&mut self, editor: &mut EditorState, horizontal_only_in_block: bool) {
@@ -1905,7 +1973,34 @@ impl ModalEngine {
                 resolve_motion_range(*motion, *mc, &op, editor, &mut self.motion_state)
             }
             OperatorTarget::TextObject { spec, count: tc } => {
-                resolve_text_object(*spec, *tc, editor.active_buffer(), editor.cursor())
+                let n_lines = self.ai_n_lines();
+                let range = resolve_text_object(
+                    *spec,
+                    *tc,
+                    n_lines,
+                    editor.active_buffer(),
+                    editor.cursor(),
+                );
+                // `mini.ai`: an empty region only makes sense for `c` and `d`.
+                if let Some(r) = range
+                    && r.start == r.end
+                    && matches!(spec.kind, TextObjectKind::Ai { .. })
+                    && !matches!(op, OperatorKind::Change | OperatorKind::Delete)
+                {
+                    self.status_message =
+                        Some("Textobject region is empty. Nothing is done.".to_owned());
+                    return Ok(());
+                }
+                // `d` on an empty `mini.ai` region deletes nothing but moves inside it.
+                if let Some(r) = range
+                    && r.start == r.end
+                    && matches!(spec.kind, TextObjectKind::Ai { .. })
+                    && op == OperatorKind::Delete
+                {
+                    editor.set_cursor(r.start);
+                    return Ok(());
+                }
+                range
             }
             OperatorTarget::VisualSelection => unreachable!(),
         };
