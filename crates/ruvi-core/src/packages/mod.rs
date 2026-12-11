@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod lock;
 pub mod manager;
+pub mod plugins;
 pub mod servers;
 pub mod status;
 pub mod store;
@@ -63,6 +64,14 @@ pub enum PackageError {
         expected: String,
         /// Commit actually checked out.
         actual: String,
+    },
+    /// A `[[plugin]]` entry is not valid.
+    #[error("plugin `{name}`: {message}")]
+    Plugin {
+        /// Plugin name as written.
+        name: String,
+        /// What is wrong.
+        message: String,
     },
     /// Ruvi has no way to install this server; the user has to (the message
     /// says how). Not a failure: Ruvi uses the server once it is in `$PATH`.

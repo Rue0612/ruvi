@@ -15,6 +15,7 @@ use std::time::Duration;
 use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::editor::{ListChars, WindowOptions};
+use ruvi_core::packages::plugins::PluginSpec;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing_subscriber::EnvFilter;
@@ -108,6 +109,12 @@ impl XdgPaths {
     #[must_use]
     pub fn servers_dir(&self) -> PathBuf {
         self.data_dir.join("servers")
+    }
+
+    /// Path to `~/.local/share/ruvi/plugins` (external plugins fetched by Ruvi).
+    #[must_use]
+    pub fn plugins_dir(&self) -> PathBuf {
+        self.data_dir.join("plugins")
     }
 
     /// Path to `~/.config/ruvi/packages.lock` (exact versions of installed packages).
@@ -397,6 +404,8 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
+    /// External plugins (`[[plugin]]`: `name`, `url`, full commit `rev`).
+    pub plugin: Vec<PluginSpec>,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
@@ -458,6 +467,7 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
+            plugin: Vec::new(),
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             textobjects: TextobjectsConfig::default(),

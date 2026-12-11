@@ -205,6 +205,7 @@ mod tests {
     fn dirs(root: &Path) -> Dirs {
         Dirs {
             grammars: root.join("grammars"),
+            plugins: root.join("plugins"),
             servers: root.join("servers"),
             lock_file: root.join("packages.lock"),
             guard: root.join("guard"),

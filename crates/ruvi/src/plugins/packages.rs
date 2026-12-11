@@ -506,6 +506,8 @@ fn listed(wanted: &Wanted, kind: Kind, name: &str) -> bool {
     let list = match kind {
         Kind::Grammar => &wanted.grammars,
         Kind::Server => &wanted.servers,
+        // The screen does not list plugins yet; `config.toml` declares them.
+        Kind::Plugin => return wanted.plugins.iter().any(|p| p.name == name),
     };
     list.iter().any(|n| n == name)
 }
@@ -555,6 +557,7 @@ fn kind_label(kind: Kind) -> &'static str {
     match kind {
         Kind::Grammar => "grammar",
         Kind::Server => "server",
+        Kind::Plugin => "plugin",
     }
 }
 
@@ -826,6 +829,7 @@ mod tests {
         Dirs {
             grammars: root.join("grammars"),
             servers: root.join("servers"),
+            plugins: root.join("plugins"),
             lock_file: root.join("packages.lock"),
             guard: root.join("guard"),
         }

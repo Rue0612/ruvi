@@ -146,6 +146,26 @@ fn main() {
         std::process::exit(code);
     }
 
+    if let Some(command) = &parsed_cli.plugin_command {
+        let code = match XdgPaths::resolve() {
+            Ok(paths) => {
+                let config = RuviConfig::load(&paths);
+                packages::run_plugins(
+                    command,
+                    &paths,
+                    &config,
+                    &mut std::io::stdout(),
+                    &mut std::io::stderr(),
+                )
+            }
+            Err(err) => {
+                eprintln!("ruvi: {err}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
+
     if let Some(command) = &parsed_cli.server_command {
         let code = match XdgPaths::resolve() {
             Ok(paths) => servers::run(
@@ -524,6 +544,7 @@ fn init_post_frame1_services(
                     let _ = change_tx.try_send(match kind {
                         Kind::Grammar => AppEvent::GrammarsChanged,
                         Kind::Server => AppEvent::ServersChanged,
+                        Kind::Plugin => AppEvent::Redraw,
                     });
                 }),
             },

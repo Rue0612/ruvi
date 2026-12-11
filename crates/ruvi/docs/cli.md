@@ -30,6 +30,16 @@ These commands run instead of the editor and then exit:
 
 See `:help lsp` for the catalog and custom `[[server]]` entries.
 
+## External plugins
+
+- `--install-plugin <PLUGIN|all>...` — Fetch external plugins listed as `[[plugin]]` in `config.toml`
+- `--update-plugin <PLUGIN|all>...` — Move plugins to the newest release that matches `version` in `config.toml`
+- `--remove-plugin <PLUGIN>...` — Remove plugins (kept as the previous version)
+- `--rollback-plugin <PLUGIN>...` — Swap plugins back to their previous version
+- `--list-plugins` — Show `[[plugin]]` entries and installed plugins
+
+See `:help packages` for `[[plugin]]` entries.
+
 ## Sync
 
 - `--sync` — Install everything `config.toml` and `packages.lock` ask for, at the locked versions

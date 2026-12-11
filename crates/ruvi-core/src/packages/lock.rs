@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::PackageError;
+use super::plugins;
 use super::servers::{CargoSource, Download, installed_servers};
 use crate::treesitter::read_manifest;
 
@@ -57,6 +58,21 @@ pub struct LockedServer {
     pub cargo: Option<CargoSource>,
 }
 
+/// An external plugin pinned to one commit.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LockedPlugin {
+    /// Plugin name.
+    pub name: String,
+    /// Repository URL.
+    pub url: String,
+    /// Release version it resolved to (`None` for a plugin pinned by `rev`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Full commit hash. It identifies the exact content, so it is the checksum.
+    pub rev: String,
+}
+
 /// Contents of `packages.lock`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +85,9 @@ pub struct Lockfile {
     /// Locked language servers, sorted by name.
     #[serde(default, rename = "server", skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<LockedServer>,
+    /// Locked external plugins, sorted by name.
+    #[serde(default, rename = "plugin", skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<LockedPlugin>,
 }
 
 impl Default for Lockfile {
@@ -77,6 +96,7 @@ impl Default for Lockfile {
             version: LOCK_VERSION,
             grammars: Vec::new(),
             servers: Vec::new(),
+            plugins: Vec::new(),
         }
     }
 }
@@ -147,10 +167,16 @@ impl Lockfile {
         self.servers.iter().find(|s| s.name == name)
     }
 
+    /// The locked plugin `name`.
+    #[must_use]
+    pub fn plugin(&self, name: &str) -> Option<&LockedPlugin> {
+        self.plugins.iter().find(|p| p.name == name)
+    }
+
     /// `true` when nothing is locked.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.grammars.is_empty() && self.servers.is_empty()
+        self.grammars.is_empty() && self.servers.is_empty() && self.plugins.is_empty()
     }
 
     /// Rebuilds the lockfile from what is installed in `grammars_dir` and
@@ -165,6 +191,7 @@ impl Lockfile {
         &self,
         grammars_dir: &Path,
         servers_dir: &Path,
+        plugins_dir: &Path,
         dropped: &[(super::manager::Kind, String)],
     ) -> Self {
         use super::manager::Kind;
@@ -202,10 +229,22 @@ impl Lockfile {
         }
         servers.sort_by(|a, b| a.name.cmp(&b.name));
 
+        let mut plugins: Vec<LockedPlugin> = installed_plugins(plugins_dir);
+        for old in &self.plugins {
+            if !plugins.iter().any(|p| p.name == old.name)
+                && !plugins_dir.join(&old.name).exists()
+                && !is_dropped(Kind::Plugin, &old.name)
+            {
+                plugins.push(old.clone());
+            }
+        }
+        plugins.sort_by(|a, b| a.name.cmp(&b.name));
+
         Self {
             version: LOCK_VERSION,
             grammars,
             servers,
+            plugins,
         }
     }
 }
@@ -226,6 +265,24 @@ fn installed_grammar_pins(grammars_dir: &Path) -> Vec<LockedGrammar> {
                 queries_rev: m.queries_rev,
                 name: m.name,
             })
+        })
+        .collect()
+}
+
+/// Pins of every installed plugin.
+fn installed_plugins(plugins_dir: &Path) -> Vec<LockedPlugin> {
+    let Ok(entries) = std::fs::read_dir(plugins_dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter_map(|name| plugins::read_manifest(plugins_dir, &name))
+        .map(|m| LockedPlugin {
+            name: m.name,
+            url: m.url,
+            version: m.version,
+            rev: m.rev,
         })
         .collect()
 }
@@ -252,6 +309,12 @@ mod tests {
                 name: "taplo".into(),
                 version: "1.0".into(),
                 ..LockedServer::default()
+            }],
+            plugins: vec![LockedPlugin {
+                name: "harness".into(),
+                url: "https://example.com/p".into(),
+                version: Some("1.2.3".into()),
+                rev: "b".repeat(40),
             }],
         };
         let text = lock.to_text();
