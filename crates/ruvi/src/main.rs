@@ -544,6 +544,7 @@ fn init_post_frame1_services(
                     let _ = change_tx.try_send(match kind {
                         Kind::Grammar => AppEvent::GrammarsChanged,
                         Kind::Server => AppEvent::ServersChanged,
+                        Kind::Plugin => AppEvent::Redraw,
                     });
                 }),
             },
