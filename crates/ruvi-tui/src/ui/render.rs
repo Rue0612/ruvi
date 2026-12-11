@@ -14,6 +14,7 @@ use ruvi_core::editor::{
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
+use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use ruvi_core::layout::Rect;
 use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
 use unicode_segmentation::UnicodeSegmentation;
@@ -326,6 +327,40 @@ fn syntax_style_at(
     }
 }
 
+/// The keyword color of a todo comment group.
+const fn todo_color(kind: TodoKind, theme: &UiTheme) -> Color {
+    match kind {
+        TodoKind::Fix => theme.todo_fix_fg,
+        TodoKind::Todo => theme.todo_todo_fg,
+        TodoKind::Hack => theme.todo_hack_fg,
+        TodoKind::Warn => theme.todo_warn_fg,
+        TodoKind::Perf => theme.todo_perf_fg,
+        TodoKind::Note => theme.todo_note_fg,
+        TodoKind::Test => theme.todo_test_fg,
+    }
+}
+
+/// Layers todo-comments.nvim's highlights over the syntax style of the
+/// cell at `byte`: the badge (`TodoBg`: bold `todo_keyword_fg` on the
+/// keyword color), then the text (`TodoFg`: keyword color, keeping the
+/// badge background, so the colon cell shows the keyword color on itself).
+fn apply_todo_style(
+    todo: &TodoRow,
+    byte: usize,
+    theme: &UiTheme,
+    (fg, bg, mods): (&mut Color, &mut Color, &mut CellModifiers),
+) {
+    let color = todo_color(todo.kind, theme);
+    if todo.badge.is_some_and(|(s, e)| s <= byte && byte < e) {
+        *fg = theme.todo_keyword_fg;
+        *bg = color;
+        *mods = CellModifiers::BOLD;
+    }
+    if todo.text.0 <= byte && byte < todo.text.1 {
+        *fg = color;
+    }
+}
+
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiTheme {
@@ -419,6 +454,22 @@ pub struct UiTheme {
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
     pub indent_scope_fg: Color,
+    /// Todo comment color: `FIX`, `FIXME`, `BUG`, `FIXIT`, `ISSUE` (`TodoFgFIX`).
+    pub todo_fix_fg: Color,
+    /// Todo comment color: `TODO` (`TodoFgTODO`).
+    pub todo_todo_fg: Color,
+    /// Todo comment color: `HACK` (`TodoFgHACK`).
+    pub todo_hack_fg: Color,
+    /// Todo comment color: `WARN`, `WARNING`, `XXX` (`TodoFgWARN`).
+    pub todo_warn_fg: Color,
+    /// Todo comment color: `PERF`, `OPTIM`, `PERFORMANCE`, `OPTIMIZE` (`TodoFgPERF`).
+    pub todo_perf_fg: Color,
+    /// Todo comment color: `NOTE`, `INFO` (`TodoFgNOTE`).
+    pub todo_note_fg: Color,
+    /// Todo comment color: `TEST`, `TESTING`, `PASSED`, `FAILED` (`TodoFgTEST`).
+    pub todo_test_fg: Color,
+    /// Text color of the todo keyword badge, drawn on the keyword color (`TodoBg*`).
+    pub todo_keyword_fg: Color,
     /// Fold marker (`▾` / `▸`) color in the fold column (`FoldColumn`).
     pub foldcolumn_fg: Color,
     /// Closed fold line foreground color (`Folded`).
@@ -501,6 +552,14 @@ impl UiTheme {
             yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
+            todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            todo_todo_fg: Color::Rgb(137, 220, 235), // Sky #89DCEB
+            todo_hack_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            todo_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            todo_perf_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
+            todo_note_fg: Color::Rgb(148, 226, 213), // Teal #94E2D5
+            todo_test_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
+            todo_keyword_fg: Color::Rgb(0, 0, 0), // Black #000000 (todo-comments' dark contrast)
             foldcolumn_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             folded_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             folded_bg: Color::Reset,              // Transparent terminal bg
@@ -818,6 +877,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             fold_markers: win0.map(|w| &w.fold_markers),
             mark_signs: win0.map(|w| &w.mark_signs),
             indent_guides: win0.map(|w| &w.indent_guides),
+            todo_comments: win0.map(|w| &w.todo_comments),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -859,6 +919,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 fold_markers: None,
                 mark_signs: None,
                 indent_guides: None,
+                todo_comments: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -888,6 +949,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     fold_markers: Some(&win.fold_markers),
                     mark_signs: Some(&win.mark_signs),
                     indent_guides: Some(&win.indent_guides),
+                    todo_comments: Some(&win.todo_comments),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -1030,6 +1092,7 @@ struct PaneView<'a> {
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
+    todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }
@@ -1474,6 +1537,7 @@ fn render_pane(
                     .and_then(|m| m.get(&entry.buffer_row))
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
+                let todo_row = pane.todo_comments.and_then(|m| m.get(&entry.buffer_row));
 
                 let trailing_space_start = if pane.options.list {
                     line.len() - line.bytes().rev().take_while(|&b| b == b' ').count()
@@ -1653,8 +1717,17 @@ fn render_pane(
                         vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
                     });
                     let syntax = syntax_style_at(syntax_spans, abs_byte, &theme.syntax);
-                    let text_fg = syntax.and_then(|st| st.fg).unwrap_or(theme.fg);
-                    let text_mods = syntax.map_or(CellModifiers::NONE, |st| st.modifiers);
+                    let mut text_fg = syntax.and_then(|st| st.fg).unwrap_or(theme.fg);
+                    let mut text_mods = syntax.map_or(CellModifiers::NONE, |st| st.modifiers);
+                    let mut text_bg = base_text_bg;
+                    if let Some(todo) = todo_row {
+                        apply_todo_style(
+                            todo,
+                            abs_byte,
+                            theme,
+                            (&mut text_fg, &mut text_bg, &mut text_mods),
+                        );
+                    }
                     let (cell_fg, cell_bg) = resolve_highlight_colors(
                         is_vis,
                         is_yank,
@@ -1662,7 +1735,7 @@ fn render_pane(
                         is_search,
                         is_inline,
                         text_fg,
-                        base_text_bg,
+                        text_bg,
                         theme,
                     );
 

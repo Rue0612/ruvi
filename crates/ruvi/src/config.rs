@@ -269,6 +269,20 @@ impl Default for IndentGuidesConfig {
     }
 }
 
+/// Todo comment highlights (`[todo_comments]` in `config.toml`), like todo-comments.nvim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TodoCommentsConfig {
+    /// Highlight `TODO:`, `FIXME:`, `NOTE:`, ... in comments (`true`).
+    pub enabled: bool,
+}
+
+impl Default for TodoCommentsConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -359,6 +373,8 @@ pub struct RuviConfig {
     pub surround: SurroundConfig,
     /// Indent guides (`[indent_guides]`).
     pub indent_guides: IndentGuidesConfig,
+    /// Todo comment highlights (`[todo_comments]`).
+    pub todo_comments: TodoCommentsConfig,
 }
 
 impl Default for RuviConfig {
@@ -407,6 +423,7 @@ impl Default for RuviConfig {
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
+            todo_comments: TodoCommentsConfig::default(),
         }
     }
 }
@@ -474,6 +491,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            todo_comments: self.todo_comments.enabled,
             scrolloff: self.scrolloff,
         }
     }
@@ -714,6 +732,7 @@ mod tests {
                 mark_signs: true,
                 indent_guides: true,
                 indent_scope: true,
+                todo_comments: true,
                 ..WindowOptions::default()
             }
         );
@@ -751,6 +770,9 @@ enabled = false
 
 [indent_guides]
 enabled = false
+
+[todo_comments]
+enabled = false
 "#,
         )
         .unwrap();
@@ -769,6 +791,7 @@ enabled = false
         assert_eq!(cfg_override.textobjects.n_lines, 50);
         assert!(!cfg_override.surround.enabled);
         assert!(!cfg_override.indent_guides.enabled);
+        assert!(!cfg_override.todo_comments.enabled);
         assert_eq!(cfg_override.surround.n_lines, 20);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);

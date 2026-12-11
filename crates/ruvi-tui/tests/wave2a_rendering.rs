@@ -781,3 +781,53 @@ fn indent_scope_draws_its_guide_and_underlines_in_the_scope_color() {
     assert_eq!(grid.row_text(1).trim_end(), "\u{258e}   x");
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.indent_scope_fg);
 }
+
+#[test]
+fn todo_comments_draw_badge_text_and_continuation() {
+    use ruvi_core::todo_comments::{TodoKind, TodoRow};
+    let mut editor = EditorState::new();
+    editor.open_text("-- TODO: first\n--       more\nlet x = 1;\n", None);
+    let mut opts = editor.active_window().options.clone();
+    opts.number = false;
+    opts.signcolumn = false;
+    opts.foldcolumn = false;
+    editor.set_window_options(opts);
+    editor.sync_visible_viewports(30, 8, gutter_width);
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.windows[0].todo_comments.insert(
+        BufferRow(0),
+        TodoRow {
+            kind: TodoKind::Todo,
+            badge: Some((2, 8)),
+            text: (7, 14),
+        },
+    );
+    snap.windows[0].todo_comments.insert(
+        BufferRow(1),
+        TodoRow {
+            kind: TodoKind::Todo,
+            badge: None,
+            text: (3, 14),
+        },
+    );
+    let mut grid = CellGrid::new(30, 8);
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    // Badge: the cell before the keyword, the keyword and the colon.
+    for col in 2..7 {
+        let c = grid.get(0, col).unwrap();
+        assert_eq!((c.fg, c.bg), (theme.todo_keyword_fg, theme.todo_todo_fg), "col {col}");
+    }
+    // The colon cell shows the keyword color on itself; the text after it is
+    // colored without a background.
+    let colon = grid.get(0, 7).unwrap();
+    assert_eq!((colon.fg, colon.bg), (theme.todo_todo_fg, theme.todo_todo_fg));
+    let text = grid.get(0, 9).unwrap();
+    assert_eq!(text.fg, theme.todo_todo_fg);
+    assert_ne!(text.bg, theme.todo_todo_fg);
+    // Continuation lines only color the text from the keyword column.
+    assert_ne!(grid.get(1, 2).unwrap().fg, theme.todo_todo_fg);
+    assert_eq!(grid.get(1, 5).unwrap().fg, theme.todo_todo_fg);
+    // Rows without a todo keep their colors.
+    assert_ne!(grid.get(2, 0).unwrap().fg, theme.todo_todo_fg);
+}

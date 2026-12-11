@@ -15,6 +15,7 @@ pub mod foldtext;
 pub mod guess_indent;
 pub mod highlight;
 pub mod indent_guides;
+pub mod todo_comments;
 pub mod io;
 pub mod layout;
 #[cfg(feature = "treesitter")]

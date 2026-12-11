@@ -109,6 +109,27 @@ enabled = true
 scope = true
 ```
 
+## Todo Comments
+
+Like todo-comments.nvim in Rue's Neovim (`signs = false`, other options at
+their defaults). A keyword followed by a colon inside a comment (needs the
+language's tree-sitter grammar) gets a bold badge in the keyword's color, one
+cell wider on each side, and the rest of the line takes that color. The next
+comment lines continue the color from the keyword's column (multiline todos).
+Keywords are case-sensitive and must start a word; lines longer than 400
+bytes are ignored. Groups: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`,
+`HACK`, `WARN` (`WARNING`, `XXX`), `PERF` (`OPTIM`, `PERFORMANCE`,
+`OPTIMIZE`), `NOTE` (`INFO`), `TEST` (`TESTING`, `PASSED`, `FAILED`).
+Theme keys (Catppuccin Mocha defaults): `todo_fix_fg` (Red), `todo_todo_fg`
+(Sky), `todo_hack_fg` and `todo_warn_fg` (Yellow), `todo_perf_fg` and
+`todo_test_fg` (Flamingo), `todo_note_fg` (Teal), and `todo_keyword_fg`
+(black text on the badge).
+
+```toml
+[todo_comments]
+enabled = true
+```
+
 ## Auto Pairs
 
 `autopairs = true` (the default) closes brackets and quotes in Insert mode
