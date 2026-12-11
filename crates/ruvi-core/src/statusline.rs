@@ -12,9 +12,9 @@ pub enum StatuslineStyle {
     /// Mode badge, file name and `row:col` on one bar.
     #[default]
     Classic,
-    /// Layout of `mini.statusline`: mode | git, diff, diagnostics, LSP | file
+    /// Modern layout, like Neovim's `mini.statusline`: mode | git, diff, diagnostics, LSP | file
     /// name | fill | file info | search count and `LINE:COL`, colored per mode.
-    Mini,
+    Modern,
 }
 
 /// Statusline settings set by the host and copied into each render snapshot.

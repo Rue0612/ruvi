@@ -158,7 +158,7 @@ impl Default for TreesitterConfig {
 pub enum StatuslineStyleName {
     /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
     #[default]
-    Mini,
+    Modern,
     /// One bar with the mode, file name and `row:col`.
     Classic,
 }
@@ -166,7 +166,7 @@ pub enum StatuslineStyleName {
 impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
     fn from(name: StatuslineStyleName) -> Self {
         match name {
-            StatuslineStyleName::Mini => Self::Mini,
+            StatuslineStyleName::Modern => Self::Modern,
             StatuslineStyleName::Classic => Self::Classic,
         }
     }
@@ -176,7 +176,7 @@ impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StatuslineConfig {
-    /// Layout: `"mini"` (default) or `"classic"`.
+    /// Layout: `"modern"` (default) or `"classic"`.
     pub style: StatuslineStyleName,
 }
 
@@ -585,7 +585,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
-        assert_eq!(cfg.statusline.style, StatuslineStyleName::Mini);
+        assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
         let wopts = cfg.to_window_options();
         // Ruvi's own addition: clickable fold markers (core default is off).

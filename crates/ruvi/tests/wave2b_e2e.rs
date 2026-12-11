@@ -300,7 +300,7 @@ fn pty_file_tree_disabled_in_config_stays_closed() {
 }
 
 #[test]
-fn pty_default_statusline_is_mini_style() {
+fn pty_default_statusline_is_modern_style() {
     let xdg = tempdir().unwrap();
     let cfg_dir = xdg.path().join("config").join("ruvi");
     fs::create_dir_all(&cfg_dir).unwrap();

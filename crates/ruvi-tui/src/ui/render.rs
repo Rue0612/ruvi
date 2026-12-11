@@ -19,7 +19,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
-use crate::ui::statusline::{MiniInput, ModeKind, Role, mini_pieces};
+use crate::ui::statusline::{ModernInput, ModeKind, Role, modern_pieces};
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1703,8 +1703,8 @@ fn render_pane(
 
     if has_statusline {
         let status_row = row_start + pane_height - 1;
-        if snapshot.statusline.style == StatuslineStyle::Mini {
-            render_mini_statusline(
+        if snapshot.statusline.style == StatuslineStyle::Modern {
+            render_modern_statusline(
                 pane,
                 &snapshot.mode,
                 &snapshot.statusline,
@@ -2170,9 +2170,9 @@ fn render_pane_statusline(
     }
 }
 
-/// Draws one window's statusline in the `mini` style (see [`crate::ui::statusline`]).
+/// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
 #[allow(clippy::too_many_arguments)]
-fn render_mini_statusline(
+fn render_modern_statusline(
     pane: &PaneView<'_>,
     mode: &str,
     settings: &StatuslineSettings,
@@ -2237,7 +2237,7 @@ fn render_mini_statusline(
         LineEnding::Lf => 0,
         LineEnding::CrLf => pane.rope.len_lines().saturating_sub(1),
     };
-    let input = MiniInput {
+    let input = ModernInput {
         width: col_end - col_start,
         active: pane.active,
         mode,
@@ -2256,7 +2256,7 @@ fn render_mini_statusline(
     };
 
     let mut col = col_start;
-    for piece in mini_pieces(&input) {
+    for piece in modern_pieces(&input) {
         let (fg, bg, modifiers) = match piece.role {
             Role::Mode(kind) => {
                 let bg = match kind {

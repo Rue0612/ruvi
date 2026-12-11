@@ -66,8 +66,8 @@ The built-in file tree opens with `\` and with `ruvi <dir>`. Set
 
 ## Statusline
 
-Each window has a statusline. The default `[statusline] style = "mini"`
-follows `mini.statusline`: mode | git branch | file name | fill | file info |
+Each window has a statusline. The default `[statusline] style = "modern"`
+follows Neovim's `mini.statusline`: mode | git branch | file name | fill | file info |
 search count and `LINE:COL`, for example
 ` Normal   main  /home/rue/ruvi/src/main.rs[+]  ...  rust utf-8[unix] 4.21KiB  3/7 12:5 `.
 The mode block and the right block take the mode color (Normal blue, Insert
@@ -83,7 +83,7 @@ and windows without focus show only their full path. With
 
 ```toml
 [statusline]
-style = "mini" # or "classic"
+style = "modern" # or "classic"
 ```
 
 Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),

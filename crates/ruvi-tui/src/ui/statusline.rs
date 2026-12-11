@@ -1,6 +1,6 @@
-//! Layout of the `mini` statusline style (like `mini.statusline`).
+//! Layout of the `modern` statusline style (like Neovim's `mini.statusline`).
 //!
-//! [`mini_pieces`] turns plain data about one window into colored pieces that
+//! [`modern_pieces`] turns plain data about one window into colored pieces that
 //! exactly fill the window width; the renderer only paints them.
 
 use ruvi_core::buffer::LineEnding;
@@ -50,9 +50,9 @@ pub(crate) struct Piece {
     pub role: Role,
 }
 
-/// Everything the mini statusline shows for one window.
+/// Everything the modern statusline shows for one window.
 #[derive(Clone, Debug)]
-pub(crate) struct MiniInput<'a> {
+pub(crate) struct ModernInput<'a> {
     pub width: u16,
     pub active: bool,
     /// Mode label from the snapshot (`NORMAL`, `V-LINE`, ...).
@@ -167,7 +167,7 @@ fn truncate_start(text: &str, max: usize) -> String {
 }
 
 /// Builds the pieces of one window's statusline; their widths add up to `width`.
-pub(crate) fn mini_pieces(input: &MiniInput<'_>) -> Vec<Piece> {
+pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     let width = usize::from(input.width);
     if !input.active {
         let text = input.full_path.unwrap_or("");
@@ -287,8 +287,8 @@ pub(crate) fn mini_pieces(input: &MiniInput<'_>) -> Vec<Piece> {
 mod tests {
     use super::*;
 
-    fn input(width: u16) -> MiniInput<'static> {
-        MiniInput {
+    fn input(width: u16) -> ModernInput<'static> {
+        ModernInput {
             width,
             active: true,
             mode: "NORMAL",
@@ -316,7 +316,7 @@ mod tests {
         let mut i = input(150);
         i.dirty = true;
         i.search = Some((3, 7));
-        let pieces = mini_pieces(&i);
+        let pieces = modern_pieces(&i);
         let text = line(&pieces);
         assert_eq!(text_width(&text), 150);
         assert!(
@@ -335,17 +335,17 @@ mod tests {
     fn narrow_window_shortens_and_hides_sections() {
         let mut i = input(80);
         i.search = Some((3, 7));
-        let text = line(&mini_pieces(&i));
+        let text = line(&modern_pieces(&i));
         assert!(text.starts_with(" N  Git main  src/main.rs "), "{text:?}");
         assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
 
         let mut i = input(60);
         i.search = Some((3, 7));
-        let text = line(&mini_pieces(&i));
+        let text = line(&modern_pieces(&i));
         assert!(text.ends_with(" rust  12:5  "), "{text:?}");
         assert_eq!(text_width(&text), 60);
 
-        let text = line(&mini_pieces(&input(30)));
+        let text = line(&modern_pieces(&input(30)));
         assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
         assert_eq!(text_width(&text), 30);
     }
@@ -354,7 +354,7 @@ mod tests {
     fn long_file_name_is_cut_from_the_start() {
         let mut i = input(40);
         i.relative_path = Some("a/very/long/path/to/some/deeply/nested/file.rs");
-        let text = line(&mini_pieces(&i));
+        let text = line(&modern_pieces(&i));
         assert_eq!(text_width(&text), 40);
         assert!(text.contains(" <"), "{text:?}");
         assert!(text.contains("file.rs "), "{text:?}");
@@ -378,7 +378,7 @@ mod tests {
         i.relative_path = None;
         i.filetype = None;
         i.git_head = None;
-        let pieces = mini_pieces(&i);
+        let pieces = modern_pieces(&i);
         let text = line(&pieces);
         assert!(text.starts_with(" Normal  [No Name] "), "{text:?}");
         assert!(text.ends_with(" 12:5  "), "{text:?}");
@@ -395,7 +395,7 @@ mod tests {
         i.icons = true;
         i.search = Some((150, 300));
         i.line_ending = LineEnding::CrLf;
-        let text = line(&mini_pieces(&i));
+        let text = line(&modern_pieces(&i));
         assert!(text.contains("\u{e725} main"), "{text:?}");
         assert!(text.contains("\u{e7a8} rust utf-8[dos]"), "{text:?}");
         assert!(text.contains(">99/>99"), "{text:?}");
@@ -408,7 +408,7 @@ mod tests {
     fn inactive_window_shows_full_path_on_one_bar() {
         let mut i = input(50);
         i.active = false;
-        let pieces = mini_pieces(&i);
+        let pieces = modern_pieces(&i);
         assert_eq!(pieces.len(), 1);
         assert_eq!(pieces[0].role, Role::Inactive);
         assert!(pieces[0].text.starts_with("/home/rue/ruvi/src/main.rs "));
