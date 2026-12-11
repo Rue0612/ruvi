@@ -874,7 +874,7 @@ fn execute_actions(
 }
 
 fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut ModalEngine) {
-    let topic = match help::lookup_help(query) {
+    let target = match help::resolve_help(query) {
         Ok(t) => t,
         Err(err_msg) => {
             modal.set_status_message(Some(err_msg));
@@ -900,11 +900,15 @@ fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut Mo
         editor.split_active(SplitAxis::Horizontal, false);
     }
 
+    let topic = target.topic;
     let buf_id = editor.open_text(topic.markdown, None);
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
         buf.set_filetype(Some(CompactString::const_new("help")));
         buf.mark_saved();
+    }
+    if target.line > 0 {
+        editor.set_cursor(CharIdx(target.char_offset()));
     }
     modal.set_status_message(Some(format!("Help: {} ({})", topic.title, topic.name)));
 }

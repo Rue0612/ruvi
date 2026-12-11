@@ -1,0 +1,208 @@
+# Options Reference (`config.toml`)
+
+Every `config.toml` key, with type, default and an example. Keys in a
+`[table]` are written `table.key`. Run `:help <name>` to jump to one (for
+example `:help scrolloff` or `:help statusline.style`). Unknown keys are
+ignored; a file with a syntax error is skipped with a warning and the defaults
+are used. File location: `:help xdg`.
+
+## General
+
+### `leader`
+String, default `" "` (Space). Notation of the leader key. Today the leader
+is always Space; the key is accepted so configs stay forward compatible.
+
+### `localleader`
+String, default `" "`. Local leader key. Same note as `leader`.
+
+### `have_nerd_font`
+Bool, default `true`. Use Nerd Font icons in the file tree, which-key and the
+gutter. Set `false` for plain-text fallbacks.
+
+### `mouse`
+Bool, default `true`. Click to move the cursor, click fold arrows and tabs,
+scroll with the wheel. `false` ignores the mouse.
+
+### `showmode`
+Bool, default `false`. Accepted; the mode is always shown in the statusline.
+
+### `clipboard`
+String, default `"unnamedplus"`. `"unnamedplus"` syncs the unnamed register
+with the OS clipboard (`"+`); any other value keeps registers private to Ruvi.
+
+### `undofile`
+Bool, default `true`. Keep undo history across sessions (`:help persistence`).
+
+### `confirm`
+Bool, default `true`. Ask `[S]ave / [D]iscard / [C]ancel` instead of failing on
+`:q`, `:qa`, `:bd` and `:e` with unsaved changes (`:help confirm`).
+
+### `autoread`
+Bool, default `true`. Reload files changed on disk when the buffer is clean
+(`:help watcher`).
+
+### `updatetime`
+Integer ms, default `250`. Idle time in Normal mode before plugins get their
+idle (CursorHold) event.
+
+### `timeoutlen`
+Integer ms, default `300`. How long Ruvi waits for the next key of a mapping
+before acting on what was typed (also the `s` / surround delay and the
+which-key popup delay).
+
+### `theme`
+String, default `"catppuccin-mocha"`. Theme name; see `:help theme`.
+
+### `transparent_background`
+Bool, default `true`. Use the terminal background instead of the theme's `bg`.
+
+### `external_terminal`
+Array of strings, default `["alacritty", "--working-directory={dir}"]`.
+Command run by `<leader>tt`; `{dir}` becomes the current file's directory (or
+the working directory).
+
+```toml
+external_terminal = ["kitty", "--directory", "{dir}"]
+```
+
+## Windows & Display
+
+### `number`
+Bool, default `true`. Absolute line numbers.
+
+### `relativenumber`
+Bool, default `false`. Relative line numbers (the cursor line keeps its absolute number).
+
+### `wrap`
+Bool, default `true`. Soft-wrap long lines (`<leader>uw` toggles it).
+
+### `breakindent`
+Bool, default `true`. Wrapped lines keep the indent of their line.
+
+### `tabstop`
+Integer, default `8`. Display width of a tab.
+
+### `cursorline`
+Bool, default `true`. Highlight the cursor line.
+
+### `scrolloff`
+Integer, default `10`. Lines kept visible above and below the cursor.
+
+### `signcolumn`
+String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
+hides it.
+
+### `foldcolumn`
+Bool, default `true`. Fold markers in the gutter (`▾` open, `▸` closed; clickable).
+
+### `foldlevel`
+Integer, default `99`. Accepted; folds start open (`:help folds`).
+
+### `foldlevelstart`
+Integer, default `99`. Accepted; folds start open.
+
+### `list`
+Bool, default `true`. Show invisible whitespace.
+
+### `listchars.tab`
+String, default `"» "`. Glyphs for a tab.
+
+### `listchars.trail`
+Char, default `"·"`. Glyph for trailing spaces.
+
+### `listchars.nbsp`
+Char, default `"␣"`. Glyph for non-breaking spaces.
+
+### `splitright`
+Bool, default `true`. Vertical splits open to the right.
+
+### `splitbelow`
+Bool, default `true`. Horizontal splits open below.
+
+### `showtabline`
+Integer, default `1`. `0` never, `1` only with two or more tabs, `2` always
+(`:help tabs`).
+
+## Search & Editing
+
+### `ignorecase`
+Bool, default `true`. Case-insensitive search (`:help search`).
+
+### `smartcase`
+Bool, default `true`. An uppercase letter in the pattern makes it case-sensitive.
+
+### `inccommand`
+String, default `"split"`. `"split"` previews `:s` in a bottom split;
+`"nosplit"` does not.
+
+### `yank_highlight`
+Integer ms, default `150`. Flash yanked text; `0` turns it off.
+
+### `autopairs`
+Bool, default `true`. Close brackets and quotes as you type (`:help autopairs`).
+
+### `guess_indent`
+Bool, default `true`. Detect tabs/spaces and indent width when a file opens
+(`:help guess_indent`).
+
+### `which_key`
+Bool, default `true`. Key hint popup after `<leader>` and other prefixes
+(`:help which-key`).
+
+### `file_tree`
+Bool, default `true`. Enable the `\` file tree; `false` leaves `\` unbound.
+
+## Tables
+
+### `treesitter.ensure_installed`
+Array of strings, default `["rust"]`. Grammar packages installed when missing
+(`:help grammars`).
+
+### `treesitter.disabled`
+Array of strings, default `[]`. Installed grammars to keep turned off.
+
+### `statusline.style`
+String, default `"modern"`. `"modern"` (like mini.statusline) or `"classic"`
+(mode, file name, `row:col`).
+
+### `statuscolumn.marks`
+Bool, default `true`. Show marks `a-z` / `A-Z` in the sign column.
+
+### `statuscolumn.folds_open`
+Bool, default `true`. Also show `▾` on open folds, not only `▸` on closed ones.
+
+### `textobjects.ai`
+Bool, default `true`. mini.ai text objects instead of plain Vim ones.
+
+### `textobjects.n_lines`
+Integer, default `500`. Lines searched around the cursor.
+
+### `surround.enabled`
+Bool, default `true`. `sa` / `sd` / `sr` keys.
+
+### `surround.n_lines`
+Integer, default `20`. Lines searched by `sd` / `sr`.
+
+### `indent_guides.enabled`
+Bool, default `true`. Draw `▎` guides on indent levels.
+
+### `indent_guides.scope`
+Bool, default `true`. Highlight the tree-sitter scope around the cursor.
+
+### `todo_comments.enabled`
+Bool, default `true`. Highlight `TODO:`, `FIXME:`, `NOTE:` ... in comments
+(`:help todo_comments`).
+
+## Example
+
+```toml
+theme = "catppuccin-mocha"
+scrolloff = 8
+relativenumber = true
+
+[statusline]
+style = "classic"
+
+[treesitter]
+ensure_installed = ["rust", "lua"]
+```
