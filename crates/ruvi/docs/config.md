@@ -28,6 +28,7 @@ signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 yank_highlight = 150 # flash yanked text for 150 ms (0 = off)
 autopairs = true     # close brackets and quotes as you type
+guess_indent = true  # detect tabs/spaces and indent width on open (:help files)
 updatetime = 250
 timeoutlen = 300
 splitright = true

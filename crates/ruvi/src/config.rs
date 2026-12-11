@@ -280,6 +280,8 @@ pub struct RuviConfig {
     pub yank_highlight: u64,
     /// Close brackets and quotes as you type, like nvim-autopairs (`true`).
     pub autopairs: bool,
+    /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
+    pub guess_indent: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
@@ -348,6 +350,7 @@ impl Default for RuviConfig {
             which_key: true,
             yank_highlight: 150,
             autopairs: true,
+            guess_indent: true,
             file_tree: true,
             showtabline: 1,
             updatetime: 250,
@@ -697,6 +700,7 @@ file_tree = false
 showtabline = 2
 yank_highlight = 0
 autopairs = false
+guess_indent = false
 
 [statusline]
 style = "classic"
@@ -718,6 +722,7 @@ enabled = false
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.yank_highlight, 0);
         assert!(!cfg_override.autopairs);
+        assert!(!cfg_override.guess_indent);
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);

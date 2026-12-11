@@ -85,6 +85,8 @@ const TOPICS: &[HelpTopic] = &[
             "files",
             "file_tree",
             "file-tree",
+            "guess_indent",
+            "guess-indent",
             "tree",
             "persistence",
             "undofile",
