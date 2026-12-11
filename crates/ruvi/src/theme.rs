@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use ruvi_core::highlight::HighlightGroup;
-use ruvi_tui::ui::{CellModifiers, Color, SyntaxStyle, UiTheme};
+use ruvi_tui::ui::{CellModifiers, Color, FileIconKind, SyntaxStyle, UiTheme};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -42,6 +42,9 @@ pub enum ThemeError {
     /// Unknown key in the `[syntax]` table.
     #[error("unknown syntax highlight group `{0}`")]
     UnknownSyntaxGroup(String),
+    /// Unknown key in the `[file_icons]` table.
+    #[error("unknown file icon kind `{0}`")]
+    UnknownFileIconKind(String),
     /// Filesystem read error.
     #[error("failed to read theme {name:?}: {reason}")]
     Io {
@@ -147,6 +150,8 @@ pub struct ThemeFile {
     /// Syntax colors by highlight group (`[syntax]` table, e.g. `keyword = "#CBA6F7"`;
     /// `"none"` keeps the normal text color).
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
+    /// File explorer icon colors by file kind (`[file_icons]` table, e.g. `rust = "#FAB387"`).
+    pub file_icons: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Returns the built-in `catppuccin-mocha` [`UiTheme`].
@@ -445,6 +450,13 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         };
         theme.syntax.set(group, style);
     }
+    for (name, value) in file.file_icons.iter().flatten() {
+        let kind = FileIconKind::from_name(name)
+            .ok_or_else(|| ThemeError::UnknownFileIconKind(name.clone()))?;
+        theme
+            .file_icons
+            .set(kind, parse_color(value, "file_icons")?);
+    }
     Ok(())
 }
 
@@ -661,6 +673,25 @@ diff_text_bg = "#303050"
         assert_eq!(
             apply_theme_file(&mut theme, &bad),
             Err(ThemeError::UnknownSyntaxGroup("not_a_group".into()))
+        );
+    }
+
+    #[test]
+    fn file_icons_table_overrides_kinds() {
+        let mut theme = builtin_catppuccin_mocha(true);
+        let default_md = theme.file_icons.get(FileIconKind::Markdown);
+        let file: ThemeFile = toml::from_str("[file_icons]\nrust = \"#010203\"\n").unwrap();
+        apply_theme_file(&mut theme, &file).unwrap();
+        assert_eq!(
+            theme.file_icons.get(FileIconKind::Rust),
+            Color::Rgb(1, 2, 3)
+        );
+        assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+
+        let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
+        assert_eq!(
+            apply_theme_file(&mut theme, &bad),
+            Err(ThemeError::UnknownFileIconKind("nope".into()))
         );
     }
 }
