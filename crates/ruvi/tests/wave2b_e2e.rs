@@ -29,6 +29,12 @@ fn run_ruvi_pty_steps(
     steps: &[PtyStep<'_>],
 ) -> (i32, Vec<u8>) {
     let config_home = xdg_root.join("config");
+    // These tests wait for the classic statusline's `NORMAL` badge.
+    let config_file = config_home.join("ruvi").join("config.toml");
+    if !config_file.exists() {
+        fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+        fs::write(&config_file, "[statusline]\nstyle = \"classic\"\n").unwrap();
+    }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
 
@@ -294,6 +300,31 @@ fn pty_file_tree_disabled_in_config_stays_closed() {
 }
 
 #[test]
+fn pty_default_statusline_is_modern_style() {
+    let xdg = tempdir().unwrap();
+    let cfg_dir = xdg.path().join("config").join("ruvi");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("config.toml"), "have_nerd_font = false\n").unwrap();
+    let work = tempdir().unwrap();
+    let file = work.path().join("notes.txt");
+    fs::write(&file, "alpha\n\tbeta\n").unwrap();
+
+    let (rc, raw_bytes) = run_ruvi_pty(
+        &[file.to_str().unwrap()],
+        xdg.path(),
+        20,
+        80,
+        &[(b" 1:1 ", b"jA"), (b" I ", b"\x1b"), (b" 2:12", b":q!\r")],
+    );
+    assert_eq!(rc, 0);
+    let text = String::from_utf8_lossy(&raw_bytes);
+    assert!(text.contains(" N "), "{text:?}");
+    assert!(text.contains("notes.txt"), "{text:?}");
+    assert!(text.contains(" text "), "{text:?}");
+    assert!(!text.contains("NORMAL"), "{text:?}");
+}
+
+#[test]
 fn pty_help_opens_split_and_reports_e149() {
     let xdg = tempdir().unwrap();
     let work = tempdir().unwrap();
@@ -391,7 +422,11 @@ fn pty_watcher_theme_hot_reload() {
     let themes_dir = cfg_dir.join("themes");
     fs::create_dir_all(&themes_dir).unwrap();
 
-    fs::write(cfg_dir.join("config.toml"), "theme = \"live\"\n").unwrap();
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "theme = \"live\"\n[statusline]\nstyle = \"classic\"\n",
+    )
+    .unwrap();
     let theme_path = themes_dir.join("live.toml");
     fs::write(
         &theme_path,

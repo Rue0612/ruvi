@@ -21,6 +21,7 @@ pub mod persistence;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
+pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
 #[cfg(feature = "treesitter")]

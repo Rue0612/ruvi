@@ -64,6 +64,35 @@ The built-in file tree opens with `\` and with `ruvi <dir>`. Set
 `file_tree = false` to turn it off: the `\` key is left unmapped and
 `ruvi <dir>` opens no tree.
 
+## Statusline
+
+Each window has a statusline. The default `[statusline] style = "modern"`
+follows Neovim's `mini.statusline`: mode | git branch | file name | fill | file info |
+search count and `LINE:COL`, for example
+` Normal   main  /home/rue/ruvi/src/main.rs[+]  ...  rust utf-8[unix] 4.21KiB  3/7 12:5 `.
+The mode block and the right block take the mode color (Normal blue, Insert
+green, Visual mauve, Replace red, Command peach, others teal). Narrow
+windows shorten it like mini.statusline: below 120 columns the mode is one
+letter and file info is only the type; below 140 the path is relative to
+the working directory; below 75 the search count hides; below 40 the
+branch hides. The branch shows only for files in the project repository,
+and windows without focus show only their full path. With
+`have_nerd_font = false` icons become text (`Git main`).
+
+`style = "classic"` keeps the older bar (`NORMAL`, file name, `row:col`).
+
+```toml
+[statusline]
+style = "modern" # or "classic"
+```
+
+Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),
+`statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`,
+`statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`,
+`statusline_devinfo_bg` (git and file info), `statusline_fg`,
+`statusline_bg` (file name and fill), `statusline_inactive_fg`,
+`statusline_inactive_bg`.
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a

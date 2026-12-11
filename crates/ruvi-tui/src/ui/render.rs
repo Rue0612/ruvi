@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ropey::RopeSlice;
+use ruvi_core::buffer::LineEnding;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
@@ -12,11 +13,13 @@ use ruvi_core::editor::{
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::layout::Rect;
+use ruvi_core::statusline::{StatuslineSettings, StatuslineStyle};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
+use crate::ui::statusline::{ModernInput, ModeKind, Role, modern_pieces};
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,6 +390,20 @@ pub struct UiTheme {
     pub which_key_desc_fg: Color,
     /// Key hint popup: `➜` separators and register/mark values (`WhichKeySeparator`).
     pub which_key_separator_fg: Color,
+    /// Statusline mode color in Insert mode.
+    pub statusline_insert_bg: Color,
+    /// Statusline mode color in Visual modes.
+    pub statusline_visual_bg: Color,
+    /// Statusline mode color in Replace mode.
+    pub statusline_replace_bg: Color,
+    /// Statusline mode color in Command mode.
+    pub statusline_command_bg: Color,
+    /// Statusline mode color in other modes (Select, Terminal, ...).
+    pub statusline_other_bg: Color,
+    /// Statusline git/diagnostics and file info text color.
+    pub statusline_devinfo_fg: Color,
+    /// Statusline git/diagnostics and file info background color.
+    pub statusline_devinfo_bg: Color,
     /// Tree-sitter syntax highlight styles.
     pub syntax: SyntaxPalette,
     /// File explorer icon colors by file kind.
@@ -406,7 +423,7 @@ impl UiTheme {
             sign_fg: Color::Rgb(127, 132, 156),            // Overlay1 #7F849C
             statusline_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
-            statusline_mode_fg: Color::Rgb(17, 17, 27),    // Crust #11111B
+            statusline_mode_fg: Color::Rgb(24, 24, 37),    // Mantle #181825
             statusline_mode_bg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             cmdline_fg: Color::Rgb(205, 214, 244),         // Text #CDD6F4
             cmdline_bg: Color::Reset,                      // Transparent terminal bg
@@ -426,7 +443,7 @@ impl UiTheme {
             tabline_bg: Color::Reset,                      // Transparent terminal bg
             tabline_active_fg: Color::Rgb(205, 214, 244),  // Text #CDD6F4
             tabline_active_bg: Color::Rgb(49, 50, 68),     // Surface0 #313244
-            statusline_inactive_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
+            statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),
             diff_delete_bg: Color::Rgb(62, 35, 45),
@@ -442,6 +459,13 @@ impl UiTheme {
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(245, 194, 231),  // Pink #F5C2E7
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
+            statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
+            statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            statusline_command_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            statusline_other_bg: Color::Rgb(148, 226, 213), // Teal #94E2D5
+            statusline_devinfo_fg: Color::Rgb(186, 194, 222), // Subtext1 #BAC2DE
+            statusline_devinfo_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A
             syntax: SyntaxPalette::catppuccin_mocha(),
             file_icons: FileIconPalette::catppuccin_mocha(),
         }
@@ -727,6 +751,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
+            filetype: win0.and_then(|w| w.filetype.as_deref()),
+            line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
@@ -764,6 +790,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 current_search_match: None,
                 syntax_highlights: None,
                 fold_markers: None,
+                filetype: None,
+                line_ending: LineEnding::Lf,
             };
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         } else {
@@ -788,6 +816,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
+                    filetype: win.filetype.as_deref(),
+                    line_ending: win.line_ending,
                 };
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
@@ -925,6 +955,8 @@ struct PaneView<'a> {
     current_search_match: Option<(BufferRow, usize, usize)>,
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
+    filetype: Option<&'a str>,
+    line_ending: LineEnding,
 }
 
 enum VisualBounds {
@@ -1671,7 +1703,28 @@ fn render_pane(
 
     if has_statusline {
         let status_row = row_start + pane_height - 1;
-        render_pane_statusline(pane, &snapshot.mode, grid, status_row, col_start, col_end, theme);
+        if snapshot.statusline.style == StatuslineStyle::Modern {
+            render_modern_statusline(
+                pane,
+                &snapshot.mode,
+                &snapshot.statusline,
+                grid,
+                status_row,
+                col_start,
+                col_end,
+                theme,
+            );
+        } else {
+            render_pane_statusline(
+                pane,
+                &snapshot.mode,
+                grid,
+                status_row,
+                col_start,
+                col_end,
+                theme,
+            );
+        }
     }
 
     if pane.active
@@ -2120,6 +2173,133 @@ fn render_pane_statusline(
             pos_str,
             fg,
             bg,
+            CellModifiers::NONE,
+        );
+    }
+}
+
+/// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
+#[allow(clippy::too_many_arguments)]
+fn render_modern_statusline(
+    pane: &PaneView<'_>,
+    mode: &str,
+    settings: &StatuslineSettings,
+    grid: &mut CellGrid,
+    row: u16,
+    col_start: u16,
+    col_end: u16,
+    theme: &UiTheme,
+) {
+    if col_start >= col_end || row >= grid.height() {
+        return;
+    }
+    let full_path = pane.file_name.map(|name| {
+        let path = std::path::Path::new(name);
+        match settings.cwd.as_deref() {
+            Some(cwd) if path.is_relative() => cwd.join(path),
+            _ => path.to_path_buf(),
+        }
+    });
+    let relative_path = full_path.as_deref().map(|full| {
+        settings
+            .cwd
+            .as_deref()
+            .and_then(|cwd| full.strip_prefix(cwd).ok())
+            .unwrap_or(full)
+    });
+    let in_repo = match (settings.git_root.as_deref(), full_path.as_deref()) {
+        (None, Some(_)) => true,
+        (Some(root), Some(full)) => full.starts_with(root),
+        (_, None) => false,
+    };
+    let full_text = full_path.as_deref().map(|p| p.display().to_string());
+    let relative_text = relative_path.map(|p| p.display().to_string());
+    let full_clean = full_text.as_deref().map(sanitize_text);
+    let relative_clean = relative_text.as_deref().map(sanitize_text);
+
+    let buf_row = pane.cursor.0.0;
+    let (line_text, cursor_byte) = if buf_row < pane.rope.len_lines() {
+        let line = pane.rope.line(buf_row);
+        let line_start = pane.rope.line_to_char(buf_row);
+        let char_in_line = pane.cursor.1.0.saturating_sub(line_start).min(line.len_chars());
+        (Cow::from(line), line.char_to_byte(char_in_line))
+    } else {
+        (Cow::Borrowed(""), 0)
+    };
+    let tabstop = usize::from(pane.options.tabstop.max(1));
+    let virtual_col = display_width_prefix(line_text.as_ref(), cursor_byte, tabstop) + 1;
+
+    let search = pane.search_highlights.and_then(|hl| {
+        let total: usize = hl.values().map(Vec::len).sum();
+        (total > 0).then(|| {
+            let current = hl
+                .iter()
+                .flat_map(|(r, ranges)| ranges.iter().map(move |(start, _)| (r.0, *start)))
+                .filter(|&(r, start)| (r, start) <= (buf_row, cursor_byte))
+                .count();
+            (current, total)
+        })
+    });
+
+    let newline_bytes = match pane.line_ending {
+        LineEnding::Lf => 0,
+        LineEnding::CrLf => pane.rope.len_lines().saturating_sub(1),
+    };
+    let input = ModernInput {
+        width: col_end - col_start,
+        active: pane.active,
+        mode,
+        icons: settings.icons,
+        git_head: settings.git_head.as_deref().filter(|_| in_repo),
+        full_path: full_clean.as_deref(),
+        relative_path: relative_clean.as_deref(),
+        dirty: pane.dirty,
+        readonly: pane.readonly,
+        filetype: pane.filetype,
+        line_ending: pane.line_ending,
+        size_bytes: pane.rope.len_bytes() + newline_bytes,
+        search,
+        line: buf_row + 1,
+        virtual_col,
+    };
+
+    let mut col = col_start;
+    for piece in modern_pieces(&input) {
+        let (fg, bg, modifiers) = match piece.role {
+            Role::Mode(kind) => {
+                let bg = match kind {
+                    ModeKind::Normal => theme.statusline_mode_bg,
+                    ModeKind::Insert => theme.statusline_insert_bg,
+                    ModeKind::Visual => theme.statusline_visual_bg,
+                    ModeKind::Replace => theme.statusline_replace_bg,
+                    ModeKind::Command => theme.statusline_command_bg,
+                    ModeKind::Other => theme.statusline_other_bg,
+                };
+                (theme.statusline_mode_fg, bg, CellModifiers::BOLD)
+            }
+            Role::Devinfo | Role::Fileinfo => (
+                theme.statusline_devinfo_fg,
+                theme.statusline_devinfo_bg,
+                CellModifiers::NONE,
+            ),
+            Role::Filename => (theme.statusline_fg, theme.statusline_bg, CellModifiers::NONE),
+            Role::Inactive => (
+                theme.statusline_inactive_fg,
+                theme.statusline_inactive_bg,
+                CellModifiers::NONE,
+            ),
+        };
+        col = write_span(grid, row, col, col_end, &piece.text, fg, bg, modifiers);
+    }
+    // Wide glyphs that did not fit leave cells behind; paint them like the fill.
+    for c in col..col_end {
+        grid.set_cell_with_char(
+            row,
+            c,
+            ' ',
+            theme.statusline_fg,
+            theme.statusline_bg,
+            None,
             CellModifiers::NONE,
         );
     }

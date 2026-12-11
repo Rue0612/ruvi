@@ -152,6 +152,34 @@ impl Default for TreesitterConfig {
     }
 }
 
+/// Statusline layout name (`style` in `[statusline]`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StatuslineStyleName {
+    /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
+    #[default]
+    Modern,
+    /// One bar with the mode, file name and `row:col`.
+    Classic,
+}
+
+impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
+    fn from(name: StatuslineStyleName) -> Self {
+        match name {
+            StatuslineStyleName::Modern => Self::Modern,
+            StatuslineStyleName::Classic => Self::Classic,
+        }
+    }
+}
+
+/// Statusline settings (`[statusline]` in `config.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatuslineConfig {
+    /// Layout: `"modern"` (default) or `"classic"`.
+    pub style: StatuslineStyleName,
+}
+
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -224,6 +252,8 @@ pub struct RuviConfig {
     pub transparent_background: bool,
     /// Tree-sitter grammar packages (`[treesitter]`).
     pub treesitter: TreesitterConfig,
+    /// Statusline layout (`[statusline]`).
+    pub statusline: StatuslineConfig,
 }
 
 impl Default for RuviConfig {
@@ -263,6 +293,7 @@ impl Default for RuviConfig {
             theme: "catppuccin-mocha".to_owned(),
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
+            statusline: StatuslineConfig::default(),
         }
     }
 }
@@ -554,6 +585,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
         let wopts = cfg.to_window_options();
         // Ruvi's own addition: clickable fold markers (core default is off).
@@ -582,6 +614,9 @@ relativenumber = true
 timeoutlen = 450
 transparent_background = false
 file_tree = false
+
+[statusline]
+style = "classic"
 "#,
         )
         .unwrap();
@@ -591,6 +626,7 @@ file_tree = false
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
+        assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.number);
         assert_eq!(cfg_override.scrolloff, 10);
 
