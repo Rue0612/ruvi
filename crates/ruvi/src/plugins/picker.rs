@@ -5,6 +5,10 @@
 //! [`crate::file_index`], which the file tree shares. The index is scanned when
 //! the picker opens, never at startup.
 //!
+//! `<leader>sg` opens the same float as a live text search over the project
+//! ([`crate::grep`]): every keystroke searches the files for the typed text and
+//! `<CR>` jumps to the line.
+//!
 //! Keys: type to filter, `<C-n>`/`<C-p>` or `<Down>`/`<Up>` to move, `<CR>` to
 //! open, `<C-t>` to reveal the file in the file tree, `<C-u>` clears the query,
 //! `<C-w>` deletes a word, `<Esc>`/`<C-c>` closes.
@@ -19,12 +23,15 @@ use ruvi_tui::ui::{
 
 use super::file_tree::{display_width, write_sanitized_graphemes};
 use crate::file_index::{FileIndex, Ranker};
+use crate::grep::{self, GrepHit, GrepResults, Needle};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "picker";
 /// Command that opens the file picker.
 pub const FILES_COMMAND: &str = "picker.files";
+/// Command that opens the live text search.
+pub const GREP_COMMAND: &str = "picker.grep";
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: usize = 3;
 
@@ -47,10 +54,26 @@ pub fn register_keymaps(registry: &mut KeymapRegistry) {
         Action::Custom(CommandId::new(FILES_COMMAND)),
         "[S]earch [F]iles",
     );
+    let _ = registry.bind_notation(
+        KeyScope::Global(Mode::Normal),
+        "<leader>sg",
+        Action::Custom(CommandId::new(GREP_COMMAND)),
+        "[S]earch by [G]rep",
+    );
 }
 
-/// The built-in file picker.
+/// What the picker is searching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Files,
+    Grep,
+}
+
+/// The built-in file picker and live text search.
 pub struct Picker {
+    source: Source,
+    needle: Option<Needle>,
+    grep: GrepResults,
     root: PathBuf,
     have_nerd_font: bool,
     open: bool,
@@ -68,6 +91,9 @@ impl Picker {
     #[must_use]
     pub fn new(root: PathBuf, have_nerd_font: bool) -> Self {
         Self {
+            source: Source::Files,
+            needle: None,
+            grep: GrepResults::default(),
             root,
             have_nerd_font,
             open: false,
@@ -101,6 +127,30 @@ impl Picker {
             .collect()
     }
 
+    /// `true` when showing the live text search.
+    #[must_use]
+    pub fn is_grep(&self) -> bool {
+        self.source == Source::Grep
+    }
+
+    /// Matching lines of the text search as `(path, 1-based line)`, in order.
+    #[must_use]
+    pub fn grep_lines(&self) -> Vec<(&str, usize)> {
+        self.grep
+            .hits
+            .iter()
+            .filter_map(|h| self.index.file(h.file).map(|f| (f, h.row + 1)))
+            .collect()
+    }
+
+    /// Number of rows in the list.
+    fn len(&self) -> usize {
+        match self.source {
+            Source::Files => self.hits.len(),
+            Source::Grep => self.grep.hits.len(),
+        }
+    }
+
     /// Index of the highlighted match.
     #[must_use]
     pub const fn selected(&self) -> usize {
@@ -109,6 +159,7 @@ impl Picker {
 
     /// Scans the project and shows the picker with an empty query.
     pub fn open(&mut self) {
+        self.source = Source::Files;
         self.index = FileIndex::scan(&self.root, false);
         self.query.clear();
         self.selected = 0;
@@ -117,33 +168,70 @@ impl Picker {
         self.refilter();
     }
 
+    /// Scans the project and shows the live text search with an empty query.
+    pub fn open_grep(&mut self) {
+        self.open();
+        self.source = Source::Grep;
+        self.hits = Vec::new();
+        self.needle = None;
+        self.grep = GrepResults::default();
+    }
+
     /// Hides the picker and frees the index.
     pub fn close(&mut self) {
         self.open = false;
         self.index = FileIndex::default();
         self.hits = Vec::new();
+        self.needle = None;
+        self.grep = GrepResults::default();
     }
 
     fn refilter(&mut self) {
-        self.hits = self.ranker.rank(&self.index, &self.query);
+        match self.source {
+            Source::Files => self.hits = self.ranker.rank(&self.index, &self.query),
+            Source::Grep => self.regrep(),
+        }
         self.selected = 0;
         self.scroll = 0;
     }
 
+    fn regrep(&mut self) {
+        let Some(needle) = Needle::new(&self.query) else {
+            self.needle = None;
+            self.grep = GrepResults::default();
+            return;
+        };
+        // A longer query can only match where the shorter one did, unless that
+        // search was cut short.
+        let narrow = self
+            .needle
+            .as_ref()
+            .is_some_and(|old| old.narrows_to(&needle) && !self.grep.truncated);
+        let only = narrow.then(|| self.grep.files.clone());
+        self.grep = grep::search(&self.index, &needle, only.as_deref());
+        self.needle = Some(needle);
+    }
+
     fn move_selection(&mut self, delta: isize) {
-        if self.hits.is_empty() {
+        let len = self.len();
+        if len == 0 {
             return;
         }
-        self.selected = self
-            .selected
-            .saturating_add_signed(delta)
-            .min(self.hits.len() - 1);
+        self.selected = self.selected.saturating_add_signed(delta).min(len - 1);
     }
 
     fn selected_path(&self) -> Option<PathBuf> {
-        self.hits
-            .get(self.selected)
-            .and_then(|&i| self.index.path(i))
+        match self.source {
+            Source::Files => self
+                .hits
+                .get(self.selected)
+                .and_then(|&i| self.index.path(i)),
+            Source::Grep => self
+                .grep
+                .hits
+                .get(self.selected)
+                .and_then(|h| self.index.path(h.file)),
+        }
     }
 
     fn delete_word(&mut self) {
@@ -160,8 +248,14 @@ impl Picker {
             KeyCode::Char('c') if ctrl => self.close(),
             KeyCode::Enter => {
                 if let Some(path) = self.selected_path() {
+                    let target = (self.source == Source::Grep)
+                        .then(|| self.grep.hits.get(self.selected).map(|h| (h.row, h.col)))
+                        .flatten();
                     self.close();
-                    cx.request(HostRequest::OpenFile(path));
+                    cx.request(match target {
+                        Some((row, col)) => HostRequest::OpenFileAt { path, row, col },
+                        None => HostRequest::OpenFile(path),
+                    });
                 }
             }
             KeyCode::Char('t') if ctrl => {
@@ -216,7 +310,13 @@ impl Picker {
     }
 
     fn title(&self) -> String {
-        if self.index.is_truncated() {
+        if self.source == Source::Grep {
+            if self.index.is_truncated() {
+                " Grep (first 100000 files) ".to_owned()
+            } else {
+                " Grep ".to_owned()
+            }
+        } else if self.index.is_truncated() {
             " Files (first 100000) ".to_owned()
         } else {
             " Files ".to_owned()
@@ -253,7 +353,11 @@ impl Picker {
         // Input row: `> query` with the match count on the right.
         let input_row = top + 1;
         let prompt = "> ";
-        let count = format!("{}/{}", self.hits.len(), self.index.len());
+        let count = match self.source {
+            Source::Files => format!("{}/{}", self.hits.len(), self.index.len()),
+            Source::Grep if self.grep.truncated => format!("{}+", self.grep.hits.len()),
+            Source::Grep => format!("{}", self.grep.hits.len()),
+        };
         let after_prompt = write_sanitized_graphemes(
             grid,
             input_row,
@@ -292,7 +396,14 @@ impl Picker {
         }
 
         let list_rows = inner_rows - 1;
-        let scroll = list_scroll(self.scroll, self.selected, self.hits.len(), list_rows);
+        let scroll = list_scroll(self.scroll, self.selected, self.len(), list_rows);
+        if self.source == Source::Grep {
+            self.render_grep_rows(grid, theme, (top, base_col), inner_cols, list_rows, scroll);
+            let cursor_col =
+                base_col + u16::try_from(query_end.min(inner_cols.saturating_sub(1))).unwrap_or(0);
+            grid.set_cursor(Some((input_row, cursor_col)), CursorShape::Bar);
+            return;
+        }
         let mut ranker = Ranker::new();
         for (vis, &file_idx) in self.hits.iter().skip(scroll).take(list_rows).enumerate() {
             let Some(file) = self.index.file(file_idx) else {
@@ -360,6 +471,93 @@ impl Picker {
     }
 }
 
+impl Picker {
+    #[allow(clippy::too_many_arguments)]
+    fn render_grep_rows(
+        &self,
+        grid: &mut CellGrid,
+        theme: &UiTheme,
+        (top, base_col): (u16, u16),
+        inner_cols: usize,
+        list_rows: usize,
+        scroll: usize,
+    ) {
+        for (vis, hit) in self
+            .grep
+            .hits
+            .iter()
+            .skip(scroll)
+            .take(list_rows)
+            .enumerate()
+        {
+            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
+            let bg = if scroll + vis == self.selected {
+                theme.cursorline_bg
+            } else {
+                theme.float_bg
+            };
+            for off in 0..inner_cols {
+                let c = base_col + u16::try_from(off).unwrap_or(0);
+                grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+            }
+            let Some(file) = self.index.file(hit.file) else {
+                continue;
+            };
+            let mut off = 0;
+            let mut put = |text: &str, fg, mods, off: &mut usize| {
+                *off = write_sanitized_graphemes(
+                    grid, row, base_col, *off, inner_cols, text, fg, bg, mods,
+                );
+            };
+            if self.have_nerd_font {
+                let name = file.rsplit('/').next().unwrap_or(file);
+                let (glyph, kind) = file_icon(name);
+                put(
+                    &format!("{glyph} "),
+                    theme.file_icons.get(kind),
+                    CellModifiers::NONE,
+                    &mut off,
+                );
+            }
+            put(file, theme.float_fg, CellModifiers::NONE, &mut off);
+            put(
+                &format!(":{}  ", hit.row + 1),
+                theme.gutter_fg,
+                CellModifiers::NONE,
+                &mut off,
+            );
+            Self::put_hit_text(hit, self.needle.as_ref(), theme, &mut |t, fg, m| {
+                put(t, fg, m, &mut off);
+            });
+        }
+    }
+
+    fn put_hit_text(
+        hit: &GrepHit,
+        needle: Option<&Needle>,
+        theme: &UiTheme,
+        put: &mut dyn FnMut(&str, ruvi_tui::ui::Color, CellModifiers),
+    ) {
+        let len = needle.map_or(0, Needle::len);
+        match hit.match_start {
+            Some(start) if len > 0 && start + len <= hit.text.len() => {
+                put(&hit.text[..start], theme.float_fg, CellModifiers::NONE);
+                put(
+                    &hit.text[start..start + len],
+                    theme.statusline_mode_bg,
+                    CellModifiers::BOLD,
+                );
+                put(
+                    &hit.text[start + len..],
+                    theme.float_fg,
+                    CellModifiers::NONE,
+                );
+            }
+            _ => put(&hit.text, theme.float_fg, CellModifiers::NONE),
+        }
+    }
+}
+
 const fn list_scroll(stored: usize, selected: usize, total: usize, rows: usize) -> usize {
     if rows == 0 || total <= rows {
         return 0;
@@ -383,12 +581,12 @@ impl Plugin for Picker {
     }
 
     fn handle_command(&mut self, cmd: &CommandId, _cx: &mut PluginContext<'_>) -> bool {
-        if cmd.as_str() == FILES_COMMAND {
-            self.open();
-            true
-        } else {
-            false
+        match cmd.as_str() {
+            FILES_COMMAND => self.open(),
+            GREP_COMMAND => self.open_grep(),
+            _ => return false,
         }
+        true
     }
 
     fn has_focus(&self) -> bool {
@@ -466,6 +664,16 @@ mod tests {
             self.host
                 .handle_key(key, &self.editor, &self.registry, (100, 30))
                 .expect("picker has focus")
+        }
+
+        fn open_grep(&mut self) {
+            let reqs = self.host.dispatch_command(
+                &CommandId::new(GREP_COMMAND),
+                &self.editor,
+                &self.registry,
+                (100, 30),
+            );
+            assert_eq!(reqs, Some(vec![]));
         }
 
         fn type_text(&mut self, text: &str) {
@@ -616,5 +824,54 @@ mod tests {
         let mut outside = super::super::FileTree::new(rig.root.clone(), FloatId(2), false);
         outside.reveal(Path::new("/definitely/elsewhere.rs"));
         assert!(!outside.is_open());
+    }
+
+    #[test]
+    fn grep_searches_live_and_enter_jumps_to_the_line() {
+        let mut rig = Rig::new();
+        fs::write(rig.root.join("src/main.rs"), "fn main() {\n    run();\n}\n").unwrap();
+        fs::write(rig.root.join("src/lib.rs"), "pub fn run() {}\n").unwrap();
+        rig.open_grep();
+        assert!(rig.picker().is_grep());
+        assert!(rig.picker().grep_lines().is_empty());
+        rig.type_text("run");
+        assert_eq!(
+            rig.picker().grep_lines(),
+            [("src/lib.rs", 1), ("src/main.rs", 2)]
+        );
+        rig.type_text("()");
+        assert_eq!(rig.picker().grep_lines().len(), 2);
+        rig.type_text(";");
+        assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 2)]);
+        let reqs = rig.key(special(KeyCode::Enter));
+        assert_eq!(
+            reqs,
+            vec![HostRequest::OpenFileAt {
+                path: rig.root.join("src/main.rs"),
+                row: 1,
+                col: 4,
+            }]
+        );
+        assert!(!rig.host.has_focus());
+    }
+
+    #[test]
+    fn grep_renders_path_line_and_text_and_files_mode_is_unaffected() {
+        let mut rig = Rig::new();
+        fs::write(rig.root.join("src/lib.rs"), "    pub fn run() {}\n").unwrap();
+        rig.open_grep();
+        rig.type_text("run");
+        let mut grid = CellGrid::new(100, 30);
+        rig.host.render(&mut grid, &UiTheme::default());
+        let joined: String = (0..30)
+            .map(|r| grid.row_text(r))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("Grep"), "{joined}");
+        assert!(joined.contains("src/lib.rs:1  pub fn run() {}"), "{joined}");
+        rig.key(special(KeyCode::Esc));
+        rig.open();
+        assert!(!rig.picker().is_grep());
+        assert_eq!(rig.picker().visible_files().len(), 4);
     }
 }
