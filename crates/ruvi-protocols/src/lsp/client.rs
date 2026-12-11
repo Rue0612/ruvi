@@ -8,28 +8,30 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use lsp_types::notification::{
-    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Exit, Initialized,
-    Notification,
+    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument, Exit,
+    Initialized, Notification,
 };
 use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
     ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, GeneralClientCapabilities, HoverClientCapabilities,
-    InitializeParams, InitializeResult, InitializedParams, MarkupKind,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, GeneralClientCapabilities,
+    HoverClientCapabilities, InitializeParams, InitializeResult, InitializedParams, MarkupKind,
     PublishDiagnosticsClientCapabilities, ServerCapabilities, ServerInfo,
     TextDocumentClientCapabilities, TextDocumentContentChangeEvent, TextDocumentIdentifier,
     TextDocumentItem, TextDocumentSyncClientCapabilities, Uri, VersionedTextDocumentIdentifier,
     WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceFolder,
 };
+use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use serde_json::Value;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
 
-use super::connection::{Connection, Incoming, RequestError};
+use super::capabilities::{Registrations, SavePolicy, save_policy};
+use super::connection::{Connection, RequestError};
 use super::encoding::PositionEncoding;
+use super::mailbox::IncomingReceiver;
 use super::uri::path_to_uri;
 use crate::jsonrpc::{RequestId, ResponseError};
 
@@ -92,6 +94,7 @@ pub struct LspClient {
     conn: Connection,
     child: Option<Child>,
     capabilities: ServerCapabilities,
+    registrations: Mutex<Registrations>,
     server_info: Option<ServerInfo>,
     encoding: PositionEncoding,
     documents: Mutex<HashMap<Uri, i32>>,
@@ -110,7 +113,7 @@ impl LspClient {
     pub async fn spawn(
         command: &ServerCommand,
         options: ClientOptions,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Incoming>), StartError> {
+    ) -> Result<(Self, IncomingReceiver), StartError> {
         if !options.root.is_absolute() {
             return Err(StartError::BadRoot(options.root));
         }
@@ -154,7 +157,7 @@ impl LspClient {
         reader: R,
         writer: W,
         options: ClientOptions,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Incoming>), StartError>
+    ) -> Result<(Self, IncomingReceiver), StartError>
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -183,6 +186,7 @@ impl LspClient {
             conn,
             child: None,
             capabilities: result.capabilities,
+            registrations: Mutex::default(),
             server_info: result.server_info,
             encoding,
             documents: Mutex::default(),
@@ -196,10 +200,33 @@ impl LspClient {
         &self.name
     }
 
-    /// What the server said it can do.
+    /// What the server said it can do in `initialize`. Features it
+    /// registers later are in [`LspClient::is_registered`].
     #[must_use]
     pub const fn capabilities(&self) -> &ServerCapabilities {
         &self.capabilities
+    }
+
+    /// Whether the server registered `method` at run time.
+    #[must_use]
+    pub fn is_registered(&self, method: &str) -> bool {
+        lock(&self.registrations).has(method)
+    }
+
+    /// Applies and answers a `client/registerCapability` or
+    /// `client/unregisterCapability` request; `None` for other methods.
+    pub fn handle_registration(
+        &self,
+        method: &str,
+        params: Option<&Value>,
+    ) -> Option<Result<Value, ResponseError>> {
+        lock(&self.registrations).handle_request(method, params)
+    }
+
+    /// Whether and how the server wants `textDocument/didSave`.
+    #[must_use]
+    pub fn save_policy(&self) -> Option<SavePolicy> {
+        save_policy(&self.capabilities, &lock(&self.registrations))
     }
 
     /// The server's self-reported name and version.
@@ -264,7 +291,7 @@ impl LspClient {
         self.conn.notify(N::METHOD, Some(to_value(&params)))
     }
 
-    /// Answers a server-to-client request from the [`Incoming`] channel.
+    /// Answers a server-to-client request from the [`IncomingReceiver`] mailbox.
     ///
     /// # Errors
     ///
@@ -323,6 +350,22 @@ impl LspClient {
         self.notify::<DidChangeTextDocument>(DidChangeTextDocumentParams {
             text_document: VersionedTextDocumentIdentifier { uri, version },
             content_changes,
+        })
+    }
+
+    /// Sends `textDocument/didSave` if the server asked for it, with the
+    /// saved `text` if it asked for that too. Does nothing otherwise.
+    ///
+    /// # Errors
+    ///
+    /// [`RequestError::Closed`] if the connection is gone.
+    pub fn did_save(&self, uri: Uri, text: &Rope) -> Result<(), RequestError> {
+        let Some(policy) = self.save_policy() else {
+            return Ok(());
+        };
+        self.notify::<DidSaveTextDocument>(DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: policy.include_text.then(|| text.to_string()),
         })
     }
 
@@ -397,6 +440,8 @@ pub fn client_capabilities() -> ClientCapabilities {
         }),
         text_document: Some(TextDocumentClientCapabilities {
             synchronization: Some(TextDocumentSyncClientCapabilities {
+                // Servers may register didSave (and its includeText) later.
+                dynamic_registration: Some(true),
                 did_save: Some(true),
                 ..TextDocumentSyncClientCapabilities::default()
             }),

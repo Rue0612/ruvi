@@ -1,25 +1,25 @@
-//! Positions and text edits over whole-document text, and formatting.
+//! Text edits over a document snapshot, and formatting.
 //!
-//! LSP positions are `(line, character)` in the negotiated
-//! [`PositionEncoding`]; Ruvi buffers index bytes. These helpers convert
-//! between the two on a `&str` snapshot of the document and apply
-//! `TextEdit` lists (formatting results, code actions, renames) the way
-//! servers expect: all ranges refer to the original text, and edits that
-//! start at the same position are applied in the order given.
+//! These helpers resolve and apply `TextEdit` lists (formatting results,
+//! code actions, renames) the way servers expect: all ranges refer to the
+//! original text, and edits that start at the same position are applied in
+//! the order given. Positions convert through [`super::position`].
 
 use std::time::Duration;
 
 use lsp_types::request::Formatting;
 use lsp_types::{
-    DocumentFormattingParams, FormattingOptions, OneOf, Position, Range, TextDocumentIdentifier,
-    TextEdit, Uri, WorkDoneProgressParams,
+    DocumentFormattingParams, FormattingOptions, OneOf, TextDocumentIdentifier, TextEdit, Uri,
+    WorkDoneProgressParams,
 };
+use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use thiserror::Error;
 
 use super::client::LspClient;
 use super::connection::RequestError;
 use super::encoding::PositionEncoding;
+use super::position::position_to_byte;
 
 /// Format-on-save timeout, as `timeout_ms = 500` in Rue's conform setup.
 pub const FORMAT_ON_SAVE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -41,71 +41,6 @@ pub enum EditError {
     },
 }
 
-/// Byte offset where each line starts (always at least one entry).
-fn line_starts(text: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
-        .collect()
-}
-
-/// The content of line `idx` (without `\n` or `\r\n`) and its start byte.
-fn line_at<'a>(text: &'a str, starts: &[usize], idx: usize) -> (&'a str, usize) {
-    let start = starts[idx];
-    let end = starts.get(idx + 1).map_or(text.len(), |next| next - 1);
-    let line = &text[start..end];
-    (line.strip_suffix('\r').unwrap_or(line), start)
-}
-
-/// Converts an LSP position to a byte offset in `text`.
-///
-/// Lines past the end clamp to the end of the text; characters past the end
-/// of a line clamp to the end of that line (before its line break).
-#[must_use]
-pub fn position_to_byte(text: &str, position: Position, encoding: PositionEncoding) -> usize {
-    let starts = line_starts(text);
-    position_to_byte_with(text, &starts, position, encoding)
-}
-
-fn position_to_byte_with(
-    text: &str,
-    starts: &[usize],
-    position: Position,
-    encoding: PositionEncoding,
-) -> usize {
-    let line = position.line as usize;
-    if line >= starts.len() {
-        return text.len();
-    }
-    let (content, start) = line_at(text, starts, line);
-    start + encoding.byte_from_character(content, position.character)
-}
-
-/// Converts a byte offset in `text` to an LSP position (clamped to the text).
-#[must_use]
-pub fn byte_to_position(text: &str, byte: usize, encoding: PositionEncoding) -> Position {
-    let byte = byte.min(text.len());
-    let starts = line_starts(text);
-    let line = starts.partition_point(|&s| s <= byte) - 1;
-    let (content, start) = line_at(text, &starts, line);
-    let col = (byte - start).min(content.len());
-    Position::new(
-        u32::try_from(line).unwrap_or(u32::MAX),
-        encoding.character_from_byte(content, col),
-    )
-}
-
-/// Converts an LSP range to a byte range in `text`.
-#[must_use]
-pub fn range_to_bytes(
-    text: &str,
-    range: Range,
-    encoding: PositionEncoding,
-) -> std::ops::Range<usize> {
-    let starts = line_starts(text);
-    position_to_byte_with(text, &starts, range.start, encoding)
-        ..position_to_byte_with(text, &starts, range.end, encoding)
-}
-
 /// A text edit resolved to bytes of the original text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ByteEdit {
@@ -121,15 +56,14 @@ pub struct ByteEdit {
 /// # Errors
 /// [`EditError`] if an edit is reversed or two edits overlap.
 pub fn resolve_edits(
-    text: &str,
+    text: &Rope,
     edits: &[TextEdit],
     encoding: PositionEncoding,
 ) -> Result<Vec<ByteEdit>, EditError> {
-    let starts = line_starts(text);
     let mut resolved: Vec<(u32, ByteEdit)> = Vec::with_capacity(edits.len());
     for edit in edits {
-        let start = position_to_byte_with(text, &starts, edit.range.start, encoding);
-        let end = position_to_byte_with(text, &starts, edit.range.end, encoding);
+        let start = position_to_byte(text, edit.range.start, encoding);
+        let end = position_to_byte(text, edit.range.end, encoding);
         if end < start {
             return Err(EditError::Reversed {
                 line: edit.range.start.line,
@@ -156,22 +90,25 @@ pub fn resolve_edits(
 
 /// Applies `edits` to `text` and returns the new text.
 ///
+/// The input is untouched: ropes share their unchanged chunks, so the copy
+/// costs `O(log n)` per edit rather than a copy of the document.
+///
 /// # Errors
 /// [`EditError`] if an edit is reversed or two edits overlap.
 pub fn apply_text_edits(
-    text: &str,
+    text: &Rope,
     edits: &[TextEdit],
     encoding: PositionEncoding,
-) -> Result<String, EditError> {
+) -> Result<Rope, EditError> {
     let resolved = resolve_edits(text, edits, encoding)?;
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for edit in &resolved {
-        out.push_str(&text[cursor..edit.range.start]);
-        out.push_str(&edit.new_text);
-        cursor = edit.range.end;
+    let mut out = text.clone();
+    // Back to front, so earlier offsets stay valid.
+    for edit in resolved.iter().rev() {
+        let start = out.byte_to_char(edit.range.start);
+        let end = out.byte_to_char(edit.range.end);
+        out.remove(start..end);
+        out.insert(start, &edit.new_text);
     }
-    out.push_str(&text[cursor..]);
     Ok(out)
 }
 
@@ -237,56 +174,23 @@ pub fn formatting_options(tab_size: u32, insert_spaces: bool) -> FormattingOptio
 
 #[cfg(test)]
 mod tests {
+    use lsp_types::{Position, Range};
+
     use super::*;
+
+    fn apply(
+        text: &str,
+        edits: &[TextEdit],
+        encoding: PositionEncoding,
+    ) -> Result<String, EditError> {
+        apply_text_edits(&Rope::from_str(text), edits, encoding).map(String::from)
+    }
 
     fn edit(sl: u32, sc: u32, el: u32, ec: u32, text: &str) -> TextEdit {
         TextEdit {
             range: Range::new(Position::new(sl, sc), Position::new(el, ec)),
             new_text: text.into(),
         }
-    }
-
-    #[test]
-    fn positions_round_trip_across_lines_and_encodings() {
-        let text = "fn é() {\r\n    𝄞\n}";
-        for enc in [
-            PositionEncoding::Utf8,
-            PositionEncoding::Utf16,
-            PositionEncoding::Utf32,
-        ] {
-            for byte in [0, 3, 5, 12, 16, 20, text.len()] {
-                if !text.is_char_boundary(byte) {
-                    continue;
-                }
-                let pos = byte_to_position(text, byte, enc);
-                assert_eq!(
-                    position_to_byte(text, pos, enc),
-                    byte,
-                    "{enc:?} byte {byte} -> {pos:?}"
-                );
-            }
-        }
-        // The \r of a CRLF is part of the line break.
-        assert_eq!(
-            byte_to_position(text, 10, PositionEncoding::Utf8),
-            Position::new(0, 9)
-        );
-        assert_eq!(
-            position_to_byte(text, Position::new(0, 99), PositionEncoding::Utf8),
-            9
-        );
-        assert_eq!(
-            position_to_byte(text, Position::new(9, 0), PositionEncoding::Utf8),
-            text.len()
-        );
-        assert_eq!(
-            byte_to_position(text, 15, PositionEncoding::Utf16),
-            Position::new(1, 4)
-        );
-        assert_eq!(
-            byte_to_position(text, 19, PositionEncoding::Utf16),
-            Position::new(1, 6)
-        );
     }
 
     #[test]
@@ -300,13 +204,10 @@ mod tests {
             edit(0, 10, 0, 10, " "),
         ];
         assert_eq!(
-            apply_text_edits(text, &edits, PositionEncoding::Utf16).unwrap(),
+            apply(text, &edits, PositionEncoding::Utf16).unwrap(),
             "fn main() {\n    let x = 1;\n}\n"
         );
-        assert_eq!(
-            apply_text_edits(text, &[], PositionEncoding::Utf16).unwrap(),
-            text
-        );
+        assert_eq!(apply(text, &[], PositionEncoding::Utf16).unwrap(), text);
     }
 
     #[test]
@@ -318,18 +219,15 @@ mod tests {
             edit(0, 0, 0, 2, ""),
         ];
         assert!(matches!(
-            apply_text_edits(text, &edits, PositionEncoding::Utf8),
+            apply(text, &edits, PositionEncoding::Utf8),
             Err(EditError::Overlap { .. })
         ));
         let edits = vec![edit(0, 1, 0, 1, "1"), edit(0, 1, 0, 1, "2")];
-        assert_eq!(
-            apply_text_edits(text, &edits, PositionEncoding::Utf8).unwrap(),
-            "a12b"
-        );
+        assert_eq!(apply(text, &edits, PositionEncoding::Utf8).unwrap(), "a12b");
         // jsonls/taplo often replace everything with one edit ending past the end.
         let all = vec![edit(0, 0, 99, 0, "{\n  \"a\": 1\n}\n")];
         assert_eq!(
-            apply_text_edits("{\"a\":1}", &all, PositionEncoding::Utf16).unwrap(),
+            apply("{\"a\":1}", &all, PositionEncoding::Utf16).unwrap(),
             "{\n  \"a\": 1\n}\n"
         );
     }
@@ -341,20 +239,14 @@ mod tests {
         let utf16 = [edit(0, 11, 0, 12, "e")];
         let utf8 = [edit(0, 13, 0, 15, "e")];
         let want = "let s = \"𝄞e\";";
-        assert_eq!(
-            apply_text_edits(text, &utf16, PositionEncoding::Utf16).unwrap(),
-            want
-        );
-        assert_eq!(
-            apply_text_edits(text, &utf8, PositionEncoding::Utf8).unwrap(),
-            want
-        );
+        assert_eq!(apply(text, &utf16, PositionEncoding::Utf16).unwrap(), want);
+        assert_eq!(apply(text, &utf8, PositionEncoding::Utf8).unwrap(), want);
     }
 
     #[test]
     fn rejects_reversed_ranges() {
         assert_eq!(
-            apply_text_edits("abc", &[edit(0, 2, 0, 1, "")], PositionEncoding::Utf8),
+            apply("abc", &[edit(0, 2, 0, 1, "")], PositionEncoding::Utf8),
             Err(EditError::Reversed { line: 0 })
         );
     }

@@ -66,14 +66,7 @@ fn options() -> ClientOptions {
 
 /// Starts a client against a mock server answering `initialize` with
 /// `capabilities`, and returns both ends after the handshake.
-async fn connect(
-    capabilities: Value,
-) -> (
-    LspClient,
-    tokio::sync::mpsc::UnboundedReceiver<Incoming>,
-    MockServer,
-    Value,
-) {
+async fn connect(capabilities: Value) -> (LspClient, IncomingReceiver, MockServer, Value) {
     let (client_end, server_end) = tokio::io::duplex(1024);
     let (client_read, client_write) = tokio::io::split(client_end);
     let (server_read, server_write) = tokio::io::split(server_end);
@@ -297,7 +290,7 @@ async fn document_requests_drop_results_for_old_versions() {
 }
 
 #[tokio::test]
-async fn server_requests_and_notifications_reach_the_incoming_channel() {
+async fn server_requests_and_notifications_reach_the_incoming_mailbox() {
     let (client, mut incoming, mut server, _) = connect(json!({})).await;
     server
         .send(Message::notification(
@@ -327,6 +320,74 @@ async fn server_requests_and_notifications_reach_the_incoming_channel() {
         server.recv().await,
         Message::response_ok(RequestId::String("cfg-1".into()), json!([]))
     );
+}
+
+#[tokio::test]
+async fn a_progress_flood_leaves_one_report_per_token() {
+    let (_client, mut incoming, mut server, _) = connect(json!({})).await;
+    for n in 0..10_000 {
+        server
+            .send(Message::notification(
+                "$/progress",
+                Some(json!({"token": "rustAnalyzer/Indexing", "value": {"kind": "report", "percentage": n}})),
+            ))
+            .await;
+    }
+    // A request is never coalesced, so it marks the end of the flood.
+    server
+        .send(Message::request(
+            RequestId::Number(1),
+            "workspace/applyEdit",
+            Some(json!({"edit": {}})),
+        ))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while incoming.len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the client never read the flood");
+
+    assert_eq!(incoming.len(), 2);
+    let Some(Incoming::Notification(note)) = incoming.recv().await else {
+        panic!("expected the progress report");
+    };
+    assert_eq!(note.params.unwrap()["value"]["percentage"], 9_999);
+    let Some(Incoming::Request(req)) = incoming.recv().await else {
+        panic!("expected the request");
+    };
+    assert_eq!(req.method, "workspace/applyEdit");
+}
+
+#[tokio::test]
+async fn did_save_follows_the_static_save_option() {
+    let text = ropey::Rope::from_str("fn main() {}\n");
+
+    // No save option: nothing is sent, so the next message is the marker.
+    let (client, _incoming, mut server, _) = connect(json!({"textDocumentSync": 2})).await;
+    client.did_save(uri(), &text).unwrap();
+    client.notify::<lsp_types::notification::Exit>(()).unwrap();
+    server.expect_notification("exit").await;
+
+    let (client, _incoming, mut server, _) =
+        connect(json!({"textDocumentSync": {"save": {"includeText": true}}})).await;
+    client.did_save(uri(), &text).unwrap();
+    let params = server
+        .expect_notification("textDocument/didSave")
+        .await
+        .unwrap();
+    assert_eq!(params["textDocument"]["uri"], uri().as_str());
+    assert_eq!(params["text"], "fn main() {}\n");
+
+    let (client, _incoming, mut server, _) =
+        connect(json!({"textDocumentSync": {"save": true}})).await;
+    client.did_save(uri(), &text).unwrap();
+    let params = server
+        .expect_notification("textDocument/didSave")
+        .await
+        .unwrap();
+    assert!(params.get("text").is_none());
 }
 
 #[tokio::test]
@@ -563,6 +624,39 @@ mod manager_tests {
             server.recv().await,
             Message::response_ok(RequestId::Number(40), json!([settings["rust-analyzer"]]))
         );
+        // Registrations are applied to the client before they are answered.
+        assert_eq!(shared.save_policy(), None);
+        server
+            .send(Message::request(
+                RequestId::Number(41),
+                "client/registerCapability",
+                Some(json!({"registrations": [{
+                    "id": "save-1",
+                    "method": "textDocument/didSave",
+                    "registerOptions": {"includeText": false, "documentSelector": null},
+                }]})),
+            ))
+            .await;
+        assert_eq!(
+            server.recv().await,
+            Message::response_ok(RequestId::Number(41), Value::Null)
+        );
+        assert!(shared.is_registered("textDocument/didSave"));
+        shared.did_save(uri(), &ropey::Rope::from_str("x")).unwrap();
+        server.expect_notification("textDocument/didSave").await;
+        server
+            .send(Message::request(
+                RequestId::Number(42),
+                "client/unregisterCapability",
+                Some(json!({"unregisterations": [{"id": "save-1", "method": "textDocument/didSave"}]})),
+            ))
+            .await;
+        assert_eq!(
+            server.recv().await,
+            Message::response_ok(RequestId::Number(42), Value::Null)
+        );
+        assert!(!shared.is_registered("textDocument/didSave"));
+
         // ...everything else reaches the editor tagged with its server.
         server
             .send(Message::notification(
