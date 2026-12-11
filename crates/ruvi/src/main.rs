@@ -94,6 +94,9 @@ pub enum AppEvent {
     WatcherWake,
     /// Grammar packages were installed in the background; re-detect languages.
     GrammarsChanged,
+    /// A language server was installed, updated, removed or rolled back;
+    /// attach (or detach) the open files.
+    ServersChanged,
     /// A language server Ruvi cannot install is missing; the text says how
     /// the user can install it (shown as a status message).
     ServerMissing(String),
@@ -378,6 +381,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
             &config,
             event_tx.clone(),
             AppEvent::GrammarsChanged,
+            AppEvent::ServersChanged,
             AppEvent::ServerMissing,
         );
     }
@@ -536,11 +540,11 @@ fn init_post_frame1_services(
                     let _ = wake_tx.try_send(AppEvent::Redraw);
                 }),
                 on_changed: Arc::new(move |kind| {
-                    // Server changes need no reload yet; the LSP service picks
-                    // new servers up when a file opens.
-                    if kind == ruvi_core::packages::manager::Kind::Grammar {
-                        let _ = change_tx.try_send(AppEvent::GrammarsChanged);
-                    }
+                    use ruvi_core::packages::manager::Kind;
+                    let _ = change_tx.try_send(match kind {
+                        Kind::Grammar => AppEvent::GrammarsChanged,
+                        Kind::Server => AppEvent::ServersChanged,
+                    });
                 }),
             },
         ));
@@ -762,6 +766,11 @@ fn event_loop(
                         editor.set_grammar_registry(grammar_registry(paths, config));
                     }
                     needs_redraw = true;
+                }
+                AppEvent::ServersChanged => {
+                    if let Some(lsp) = services.lsp.as_ref() {
+                        lsp.servers_changed();
+                    }
                 }
                 AppEvent::ServerMissing(message) => {
                     modal.set_status_message(Some(message));
@@ -1808,6 +1817,11 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
             AppEvent::GrammarsChanged => {
                 if !out.contains(&AppEvent::GrammarsChanged) {
                     out.push(AppEvent::GrammarsChanged);
+                }
+            }
+            AppEvent::ServersChanged => {
+                if !out.contains(&AppEvent::ServersChanged) {
+                    out.push(AppEvent::ServersChanged);
                 }
             }
             AppEvent::Input(_) | AppEvent::ServerMissing(_) => out.push(ev.clone()),

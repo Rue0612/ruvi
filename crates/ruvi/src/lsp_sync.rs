@@ -116,6 +116,12 @@ impl DocTracker {
         out
     }
 
+    /// Forgets every file, so the next [`poll`](Self::poll) announces them
+    /// all again (the installed servers changed).
+    pub fn forget_all(&mut self) {
+        self.docs.clear();
+    }
+
     /// Forgets the files under `root`, so the next [`poll`](Self::poll)
     /// announces them again (their servers could not start before).
     pub fn forget_under(&mut self, root: &Path) {
@@ -229,6 +235,7 @@ pub struct LspSync {
     handle: SyncHandle,
     trusted: Arc<RwLock<TrustedRoots>>,
     trusted_file: PathBuf,
+    paths: XdgPaths,
     prompts: TrustPrompts,
     /// Whether the current prompt is on the screen.
     shown: bool,
@@ -249,6 +256,7 @@ impl LspSync {
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
         let shared = Arc::clone(&trusted);
+        let reload_paths = paths.clone();
         let setup: Setup = Box::new(move || {
             let trust: Arc<dyn WorkspaceTrust> = Arc::new(move |root: &Path| {
                 shared.read().is_ok_and(|roots| roots.is_trusted(root))
@@ -260,6 +268,7 @@ impl LspSync {
             handle: SyncHandle::spawn(setup)?,
             trusted,
             trusted_file,
+            paths: reload_paths,
             prompts: TrustPrompts::default(),
             shown: false,
             pending_diagnostics: Vec::new(),
@@ -286,6 +295,7 @@ impl LspSync {
                     self.pending_diagnostics.push(update);
                 }
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
+                SyncNotice::Reloaded => self.tracker.forget_all(),
             }
         }
         if !typing {
@@ -295,6 +305,18 @@ impl LspSync {
         }
         editor.rebase_diagnostics();
         changed
+    }
+
+    /// A server was installed, updated, removed or rolled back: reads the
+    /// catalog again (off the editor thread), restarts the servers that
+    /// changed and attaches the open files to the new ones, without
+    /// reopening anything. Untrusted roots still wait for the user's answer.
+    pub fn servers_changed(&self) {
+        let sender = self.handle.sender();
+        let paths = self.paths.clone();
+        let _ = std::thread::Builder::new()
+            .name("ruvi-lsp-reload".to_owned())
+            .spawn(move || sender.send(SyncCommand::Reload(definitions(&paths))));
     }
 
     /// Asks the servers about the symbol under the cursor (`K`, `grd`, ...).
@@ -531,6 +553,20 @@ mod tests {
             prompts.current().is_none(),
             "a declined root is not asked again"
         );
+    }
+
+    #[test]
+    fn forgetting_everything_announces_all_files_again() {
+        let mut ed = editor();
+        ed.open_text("fn a() {}\n", Some(PathBuf::from("/w/a.rs")));
+        let mut tracker = DocTracker::default();
+        assert_eq!(tracker.poll(&ed).len(), 1);
+        assert!(tracker.poll(&ed).is_empty());
+        tracker.forget_all();
+        assert!(matches!(
+            tracker.poll(&ed).as_slice(),
+            [SyncCommand::Open { .. }]
+        ));
     }
 
     #[test]
