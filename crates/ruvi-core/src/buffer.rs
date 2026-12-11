@@ -689,18 +689,29 @@ impl Buffer {
         apply_changeset_unchecked(&mut self.rope, &tx.changes);
         self.syntax_journal.record(&input_edits);
         let extmarks_before = self.extmarks.apply_changes(&tx.changes);
-        let max_bytes = self.rope.len_bytes();
         for edit in tx.changes.edits().iter().rev() {
             if edit.is_no_op() {
                 continue;
             }
             for pos in self.local_marks.values_mut() {
-                pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+                pos.0 = shift_byte_left(pos.0, edit);
             }
             for (&name, pos) in &mut self.special_marks {
                 if matches!(name, '\'' | '`' | '<' | '>') {
-                    pos.0 = shift_byte_left(pos.0, edit).min(max_bytes);
+                    pos.0 = shift_byte_left(pos.0, edit);
                 }
+            }
+        }
+        // Clamp only once every edit has been applied: positions are still in
+        // intermediate coordinates while the loop runs, so clamping inside it
+        // would collapse marks that sit past the final buffer length mid-way.
+        let max_bytes = self.rope.len_bytes();
+        for pos in self.local_marks.values_mut() {
+            pos.0 = pos.0.min(max_bytes);
+        }
+        for (&name, pos) in &mut self.special_marks {
+            if matches!(name, '\'' | '`' | '<' | '>') {
+                pos.0 = pos.0.min(max_bytes);
             }
         }
         self.version = self.version.next();
