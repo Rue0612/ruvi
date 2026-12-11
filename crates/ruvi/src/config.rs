@@ -317,6 +317,8 @@ pub struct RuviConfig {
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// Tell installed language servers about the open files (`true`).
+    pub lsp: bool,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -385,6 +387,7 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            lsp: true,
             showtabline: 1,
             updatetime: 250,
             timeoutlen: 300,
@@ -702,6 +705,7 @@ mod tests {
         assert!(cfg.transparent_background);
         assert!(cfg.which_key);
         assert!(cfg.file_tree);
+        assert!(cfg.lsp);
         assert_eq!(cfg.showtabline, 1);
         assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
@@ -735,6 +739,7 @@ relativenumber = true
 timeoutlen = 450
 transparent_background = false
 file_tree = false
+lsp = false
 showtabline = 2
 yank_highlight = 0
 autopairs = false
@@ -760,6 +765,7 @@ enabled = false
         assert_eq!(cfg_override.timeoutlen, 450);
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
+        assert!(!cfg_override.lsp);
         assert_eq!(cfg_override.showtabline, 2);
         assert_eq!(cfg_override.yank_highlight, 0);
         assert!(!cfg_override.autopairs);

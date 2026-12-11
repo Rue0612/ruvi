@@ -219,6 +219,24 @@ pinned to exact versions (checksums are verified before unpacking):
   installed by Ruvi, found in `$PATH` (system packages, rustup, Mason), or
   missing with the command to install it.
 
+### Open files and servers
+
+With `lsp = true` (default) Ruvi tells installed servers about the files
+you open: it sends the text when a file opens, every edit (only the changed
+part, or the whole text when the server wants it, or after a reload from
+disk), a note when you save, and a note when you close the buffer. The first
+open file of a filetype starts its server in the project root, at most one
+per root, and only in roots you trust (listed in
+`~/.local/share/ruvi/trusted_roots.toml`; a prompt to trust a root comes
+later). Servers run on a background thread, so typing never waits for one,
+and nothing starts unless a server for the filetype is installed. Set
+`lsp = false` to turn all of it off. Diagnostics, hover and the other
+server features come in later steps.
+
+```toml
+lsp = true
+```
+
 A server Ruvi installed is preferred over one in `$PATH`. Add or override
 servers in `~/.config/ruvi/servers.toml` with the same format as the
 built-in catalog:

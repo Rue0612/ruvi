@@ -7,6 +7,7 @@
 //! - [`mailbox`]: server messages queued so the newest replaces stale ones.
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
+//! - [`sync`]: didOpen/didChange/didSave/didClose from the editor, on a background thread.
 //! - [`position`]: LSP positions to rope byte offsets and back.
 //! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
@@ -28,6 +29,7 @@ pub mod hover;
 pub mod mailbox;
 pub mod manager;
 pub mod position;
+pub mod sync;
 pub mod uri;
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod grammars;
 pub mod help;
+pub mod lsp_sync;
 pub mod plugin;
 pub mod plugins;
 pub mod servers;
@@ -174,10 +175,12 @@ struct RuntimeServices {
     theme: UiTheme,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
+    /// Keeps language servers in step with the open files (`lsp = false` turns it off).
+    lsp: Option<lsp_sync::LspSync>,
 }
 
 fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, config, ui_theme, _trusted_roots) = match XdgPaths::resolve() {
+    let (xdg_paths, config, ui_theme, trusted_roots) = match XdgPaths::resolve() {
         Ok(paths) => {
             let _ = init_tracing(&paths);
             let cfg = RuviConfig::load(&paths);
@@ -279,6 +282,14 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         event_tx.clone(),
         startup_error.is_none(),
     );
+    if config.lsp
+        && let Some(paths) = services.xdg_paths.clone()
+    {
+        services.lsp = lsp_sync::LspSync::start(paths, trusted_roots);
+        if let Some(lsp) = services.lsp.as_mut() {
+            lsp.sync(&editor);
+        }
+    }
 
     // `BufReadPost` for the files opened on the command line.
     flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);
@@ -459,6 +470,7 @@ fn init_post_frame1_services(
         theme,
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
+        lsp: None,
     };
 
     sync_buffer_services(
@@ -597,6 +609,9 @@ fn event_loop(
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
             }
+            if let Some(lsp) = services.lsp.as_mut() {
+                lsp.sync(editor);
+            }
             if needs_redraw {
                 render_frame_with_tree(
                     editor,
@@ -719,6 +734,9 @@ fn event_loop(
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
         }
+        if let Some(lsp) = services.lsp.as_mut() {
+            lsp.sync(editor);
+        }
 
         if needs_redraw {
             render_frame_with_tree(
@@ -790,6 +808,9 @@ fn execute_actions(
                 match outcome {
                     DispatchOutcome::Quit => {
                         persist_state_on_exit(editor, modal, services, config);
+                        if let Some(lsp) = services.lsp.take() {
+                            lsp.shutdown();
+                        }
                         return Ok(Some(0));
                     }
                     DispatchOutcome::CQuit => return Ok(Some(1)),
@@ -1163,6 +1184,9 @@ fn on_buffer_saved(
         buffer: bid,
         path: path.clone(),
     });
+    if let Some(lsp) = services.lsp.as_mut() {
+        lsp.saved(editor, bid);
+    }
 
     let norm = normalize_watch_path(path);
     services.persistent_state.record_mru(norm.clone());
@@ -1966,6 +1990,7 @@ mod tests {
             theme: UiTheme::default(),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
+            lsp: None,
         };
         let mut editor = EditorState::new();
         editor.open_text("hello\n", None);
