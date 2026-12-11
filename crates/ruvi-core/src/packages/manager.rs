@@ -197,12 +197,23 @@ pub struct Manager<'a> {
     grammars: &'a Catalog,
     servers: &'a ServerCatalog,
     platform: String,
-    _guard: File,
+    guard: File,
 }
 
 impl fmt::Debug for Manager<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Manager").field("dirs", self.dirs).finish()
+    }
+}
+
+impl Drop for Manager<'_> {
+    /// Unlocks explicitly instead of relying on closing the file. `flock`
+    /// locks belong to the open file description, so a child process forked
+    /// by another thread (for example a `git` spawned by a parallel install)
+    /// can hold a copy of the descriptor for a moment and keep the lock alive
+    /// after this manager is gone, making the next `open` fail with `Busy`.
+    fn drop(&mut self) {
+        let _ = self.guard.unlock();
     }
 }
 
@@ -257,7 +268,7 @@ impl<'a> Manager<'a> {
             grammars,
             servers,
             platform,
-            _guard: guard,
+            guard,
         })
     }
 
