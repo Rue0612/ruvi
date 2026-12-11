@@ -28,9 +28,12 @@ pub struct CliArgs {
     /// Uninstall Tree-sitter grammar packages, then exit.
     #[arg(long, value_name = "LANG", value_delimiter = ',', num_args = 1..)]
     pub remove_grammar: Vec<String>,
-    /// Reinstall installed grammar packages from the catalog (`rust,lua` or `all`), then exit.
+    /// Update installed grammars to the catalog's pinned commits (`rust,lua` or `all`), then exit.
     #[arg(long, value_name = "LANG|all", value_delimiter = ',', num_args = 1..)]
     pub update_grammar: Vec<String>,
+    /// Swap grammars back to their previous version (undo an update or removal), then exit.
+    #[arg(long, value_name = "LANG", value_delimiter = ',', num_args = 1..)]
+    pub rollback_grammar: Vec<String>,
     /// List installed and installable Tree-sitter grammars, then exit.
     #[arg(long)]
     pub list_grammars: bool,
@@ -40,6 +43,15 @@ pub struct CliArgs {
     /// Uninstall language servers installed by Ruvi, then exit.
     #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
     pub remove_server: Vec<String>,
+    /// Update installed language servers to the catalog's pinned versions (`taplo` or `all`), then exit.
+    #[arg(long, value_name = "SERVER|all", value_delimiter = ',', num_args = 1..)]
+    pub update_server: Vec<String>,
+    /// Swap language servers back to their previous version, then exit.
+    #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
+    pub rollback_server: Vec<String>,
+    /// Install everything `config.toml` and `packages.lock` ask for, at the locked versions, then exit.
+    #[arg(long)]
+    pub sync: bool,
     /// List known language servers and where each one was found, then exit.
     #[arg(long)]
     pub list_servers: bool,
@@ -54,6 +66,8 @@ pub enum GrammarCommand {
     Remove(Vec<String>),
     /// `--update-grammar` (`all` = every installed catalog grammar).
     Update(Vec<String>),
+    /// `--rollback-grammar`.
+    Rollback(Vec<String>),
     /// `--list-grammars`.
     List,
 }
@@ -65,6 +79,10 @@ pub enum ServerCommand {
     Install(Vec<String>),
     /// `--remove-server`.
     Remove(Vec<String>),
+    /// `--update-server` (`all` = every installed server).
+    Update(Vec<String>),
+    /// `--rollback-server`.
+    Rollback(Vec<String>),
     /// `--list-servers`.
     List,
 }
@@ -93,6 +111,8 @@ pub struct ParsedCli {
     pub grammar_command: Option<GrammarCommand>,
     /// Language-server command to run instead of opening the editor.
     pub server_command: Option<ServerCommand>,
+    /// `--sync`: install what `config.toml` and `packages.lock` ask for, then exit.
+    pub sync_packages: bool,
 }
 
 impl ParsedCli {
@@ -167,6 +187,8 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         Some(GrammarCommand::Remove(args.remove_grammar.clone()))
     } else if !args.update_grammar.is_empty() {
         Some(GrammarCommand::Update(args.update_grammar.clone()))
+    } else if !args.rollback_grammar.is_empty() {
+        Some(GrammarCommand::Rollback(args.rollback_grammar.clone()))
     } else if args.list_grammars {
         Some(GrammarCommand::List)
     } else {
@@ -177,6 +199,10 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         Some(ServerCommand::Install(args.install_server.clone()))
     } else if !args.remove_server.is_empty() {
         Some(ServerCommand::Remove(args.remove_server.clone()))
+    } else if !args.update_server.is_empty() {
+        Some(ServerCommand::Update(args.update_server.clone()))
+    } else if !args.rollback_server.is_empty() {
+        Some(ServerCommand::Rollback(args.rollback_server.clone()))
     } else if args.list_servers {
         Some(ServerCommand::List)
     } else {
@@ -189,6 +215,7 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         initial_line,
         grammar_command,
         server_command,
+        sync_packages: args.sync,
     }
 }
 

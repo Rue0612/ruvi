@@ -6,7 +6,8 @@
 - **Target Platforms:** Cross-platform compatibility across **Linux**, **macOS**, and **Windows**, with **Linux (CachyOS / Niri)** as the primary target/focus; Unix/Linux-specific syscalls, file modes (`0700`/`0600`), signals, sockets, and sandboxing must be cleanly gated behind `#[cfg(unix)]` / `#[cfg(target_os = "linux")]` with safe cross-platform fallbacks.
 - **XDG Paths (via `etcetera`):**
   - Config: `~/.config/ruvi/` (`config.toml`, `themes/*.toml`, v1 `src/main.rs`)
-  - Data: `~/.local/share/ruvi/` (`undo/`, `recovery/`, `state.bin`, `trusted_roots.toml`, `plugins/`, `plugins.lock`)
+  - Data: `~/.local/share/ruvi/` (`undo/`, `recovery/`, `state.bin`, `trusted_roots.toml`, `grammars/`, `servers/`, `plugins/`)
+  - Lockfile: `~/.config/ruvi/packages.lock` (generated, cargo-style: exact commit or release + SHA-256 of every installed package, kept with the user's dotfiles)
   - Logs: `~/.local/state/ruvi/ruvi.log` (`tracing`, controlled by `RUVI_LOG`; never writes to `stderr` while TUI is active)
   - Runtime Socket: `$XDG_RUNTIME_DIR/ruvi/<pid>.sock` (fallback `/tmp/ruvi-<uid>/<pid>.sock`, `0700` dir created *before* bind + UID/mode verified)
 - **Adopted Pure-Rust & Mature Crates (Zero Wheel-Reinventing):**
