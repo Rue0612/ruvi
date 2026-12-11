@@ -157,41 +157,73 @@ fn incremental_parse_matches_a_fresh_parse() {
     assert!(has(&spans(&syntax, buf.rope()), "let", "keyword"));
 }
 
-#[test]
-fn parse_times_out_and_keeps_the_old_tree() {
-    let text: String = (0..20_000)
+fn big_rust(fns: usize) -> String {
+    (0..fns)
         .map(|i| format!("fn f{i}() {{ let x = {i}; }}\n"))
-        .collect();
-    let big = Rope::from_str(&text);
+        .collect()
+}
 
-    // A large input with a zero budget must be cancelled by `progress_callback`.
-    let mut fresh = Syntax::new(LanguageId::Rust).unwrap();
-    assert_eq!(fresh.parse(&big, Duration::ZERO), Err(SyntaxError::Timeout));
-    assert!(fresh.tree().is_none());
-
-    // After a timeout the parser is reset, so a generous budget succeeds.
-    fresh.parse(&big, BUDGET).unwrap();
-    assert_eq!(fresh.tree().unwrap().root_node().child_count(), 20_000);
-
-    // Prepend a huge block: the re-parse times out but the edited old tree stays.
-    let mut buf = Buffer::from_rope(big);
-    let prefix: String = (0..20_000)
-        .map(|i| format!("struct S{i} {{ a: u8 }}\n"))
-        .collect();
-    let tx = Transaction::new(
-        ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), prefix), buf.rope()).unwrap(),
-        None,
-        None,
-        None,
-        TxOrigin::User,
-    );
-    let edits = buf.commit(tx).unwrap();
-    fresh.edit(&edits);
+#[test]
+fn parse_pauses_on_timeout_and_resumes_across_calls() {
+    let big = Rope::from_str(&big_rust(20_000));
+    let mut syntax = Syntax::new(LanguageId::Rust).unwrap();
     assert_eq!(
-        fresh.parse(buf.rope(), Duration::ZERO),
+        syntax.parse(&big, Duration::ZERO),
         Err(SyntaxError::Timeout)
     );
-    assert!(fresh.tree().is_some(), "old tree is kept after a timeout");
+    assert!(syntax.is_paused());
+    assert!(syntax.tree().is_none());
+
+    // Tiny budgets eventually finish because each call resumes the paused parse.
+    let mut calls = 1;
+    while syntax.parse(&big, Duration::from_micros(500)).is_err() {
+        calls += 1;
+        assert!(calls < 100_000, "parse never finished");
+    }
+    assert!(calls > 1, "the parse should have needed several slices");
+    assert!(!syntax.is_paused());
+    assert_eq!(syntax.tree().unwrap().root_node().child_count(), 20_000);
+}
+
+#[test]
+fn edit_discards_a_paused_parse_and_keeps_the_old_tree() {
+    let mut buf = Buffer::from_rope(Rope::from_str("fn a() {}\n"));
+    let mut syntax = Syntax::new(LanguageId::Rust).unwrap();
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let commit = |buf: &mut Buffer, at: usize, text: String| {
+        let tx = Transaction::new(
+            ChangeSet::single(Edit::new(ByteIdx(at), ByteIdx(at), text), buf.rope()).unwrap(),
+            None,
+            None,
+            None,
+            TxOrigin::User,
+        );
+        buf.commit(tx).unwrap()
+    };
+
+    let edits = commit(&mut buf, 0, big_rust(20_000));
+    syntax.edit(&edits);
+    assert_eq!(
+        syntax.parse(buf.rope(), Duration::ZERO),
+        Err(SyntaxError::Timeout)
+    );
+    assert!(syntax.tree().is_some(), "old tree is kept while paused");
+
+    // Editing while paused must restart from the new text, not resume stale work.
+    let len = buf.rope().len_bytes();
+    let edits = commit(&mut buf, len, "fn z() {}\n".to_owned());
+    syntax.edit(&edits);
+    assert!(!syntax.is_paused());
+    syntax.parse(buf.rope(), BUDGET).unwrap();
+
+    let mut fresh = Syntax::new(LanguageId::Rust).unwrap();
+    fresh.parse(buf.rope(), BUDGET).unwrap();
+    assert_eq!(
+        syntax.tree().unwrap().root_node().to_sexp(),
+        fresh.tree().unwrap().root_node().to_sexp()
+    );
+    assert_eq!(syntax.tree().unwrap().root_node().child_count(), 20_002);
 }
 
 #[test]

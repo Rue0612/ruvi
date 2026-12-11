@@ -29,9 +29,10 @@ pub enum SyntaxError {
     /// The grammar's ABI is incompatible with the linked Tree-sitter runtime.
     #[error("incompatible tree-sitter grammar `{0}`")]
     IncompatibleGrammar(&'static str),
-    /// The parse ran out of its time budget and was cancelled.
+    /// The parse ran out of its time budget and was paused.
     ///
-    /// The previous (edited) tree is kept so highlighting stays approximately correct.
+    /// The previous (edited) tree is kept so highlighting stays approximately
+    /// correct; calling [`Syntax::parse`] again with the same text resumes.
     #[error("tree-sitter parse exceeded its time budget")]
     Timeout,
 }
@@ -52,6 +53,8 @@ pub struct Syntax {
     config: Arc<LanguageConfig>,
     parser: Parser,
     tree: Option<Tree>,
+    /// A budgeted parse was paused and can be resumed with unchanged text.
+    paused: bool,
 }
 
 impl std::fmt::Debug for Syntax {
@@ -59,6 +62,7 @@ impl std::fmt::Debug for Syntax {
         f.debug_struct("Syntax")
             .field("language", &self.config.id())
             .field("has_tree", &self.tree.is_some())
+            .field("paused", &self.paused)
             .finish_non_exhaustive()
     }
 }
@@ -84,6 +88,7 @@ impl Syntax {
             config,
             parser,
             tree: None,
+            paused: false,
         })
     }
 
@@ -110,10 +115,32 @@ impl Syntax {
             .unwrap_or("")
     }
 
+    /// Returns `true` while a budgeted parse is paused and the tree is stale.
+    #[must_use]
+    pub const fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Drops the tree and any paused parse, forcing a full parse next time
+    /// (for example after the buffer was reloaded from disk).
+    pub fn invalidate(&mut self) {
+        self.parser.reset();
+        self.paused = false;
+        self.tree = None;
+    }
+
     /// Applies buffer edits to the current tree so the next parse is incremental.
     ///
     /// Pass the [`InputEdit`] deltas returned by `Buffer::commit` (and undo/redo) in order.
+    /// A paused parse cannot resume over changed text, so it is discarded.
     pub fn edit(&mut self, edits: &[InputEdit]) {
+        if edits.is_empty() {
+            return;
+        }
+        if self.paused {
+            self.parser.reset();
+            self.paused = false;
+        }
         if let Some(tree) = self.tree.as_mut() {
             for edit in edits {
                 tree.edit(&(*edit).into());
@@ -121,11 +148,14 @@ impl Syntax {
         }
     }
 
-    /// Re-parses `rope`, reusing the previous tree, and gives up after `budget`.
+    /// Re-parses `rope`, reusing the previous tree, and pauses after `budget`.
+    ///
+    /// Large files can be parsed across several frames: when the budget runs
+    /// out the parse is paused, and the next call resumes it as long as the
+    /// text is unchanged (any [`Syntax::edit`] discards the paused work).
     ///
     /// # Errors
-    /// Returns [`SyntaxError::Timeout`] when the budget runs out. The parser is
-    /// reset so the next call starts fresh, and the old tree is kept.
+    /// Returns [`SyntaxError::Timeout`] when the budget runs out; the old tree is kept.
     pub fn parse(&mut self, rope: &Rope, budget: Duration) -> Result<(), SyntaxError> {
         let len = rope.len_bytes();
         let mut read = |byte: usize, _point: tree_sitter::Point| -> &[u8] {
@@ -143,9 +173,10 @@ impl Syntax {
             .parse_with_options(&mut read, self.tree.as_ref(), Some(options));
         if let Some(tree) = parsed {
             self.tree = Some(tree);
+            self.paused = false;
             Ok(())
         } else {
-            self.parser.reset();
+            self.paused = true;
             Err(SyntaxError::Timeout)
         }
     }
