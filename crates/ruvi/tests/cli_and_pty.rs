@@ -31,7 +31,11 @@ fn run_ruvi_in_pty(
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n").unwrap();
+        std::fs::write(
+            &config_file,
+            "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n",
+        )
+        .unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");

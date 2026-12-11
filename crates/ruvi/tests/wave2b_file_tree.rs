@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[allow(dead_code)]
-#[path = "../src/plugin.rs"]
-mod plugin;
-#[allow(dead_code)]
 #[path = "../src/plugins/file_tree.rs"]
 mod file_tree;
+#[allow(dead_code)]
+#[path = "../src/plugin.rs"]
+mod plugin;
 
 use compact_str::CompactString;
 use file_tree::{
@@ -134,7 +134,10 @@ fn select_name(tree: &mut FileTree, registry: &ruvi_modal::KeymapRegistry, name:
         }
         let _ = tree.handle_popup_key(KeyPress::char('j'), registry);
     }
-    panic!("entry {name:?} not found in visible tree: {:?}", tree.visible_paths());
+    panic!(
+        "entry {name:?} not found in visible tree: {:?}",
+        tree.visible_paths()
+    );
 }
 
 fn type_str(tree: &mut FileTree, text: &str) -> FileTreeOutcome {
@@ -197,9 +200,10 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
 
     // Verify `Popup` scope precedence over Global Normal bindings (e.g., `d`, `c`, `r`, `x`, `y`).
     let popup_ctx = ctx.with_popup(float_id);
-    let resolved_d = modal
-        .registry()
-        .resolve(&popup_ctx.scopes_in_order(Mode::Normal), &[KeyPress::char('d')]);
+    let resolved_d = modal.registry().resolve(
+        &popup_ctx.scopes_in_order(Mode::Normal),
+        &[KeyPress::char('d')],
+    );
     assert_eq!(
         resolved_d,
         ruvi_modal::KeyResolution::Exact(Action::Custom(CommandId::new("file_tree.delete")))
@@ -212,7 +216,10 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
         "alpha.rs"
     );
     let _ = tree.handle_popup_key(KeyPress::char('j'), modal.registry());
-    assert_eq!(tree.selected_path().unwrap().file_name().unwrap(), "beta.rs");
+    assert_eq!(
+        tree.selected_path().unwrap().file_name().unwrap(),
+        "beta.rs"
+    );
     let _ = tree.handle_popup_key(KeyPress::char('g'), modal.registry());
     let _ = tree.handle_popup_key(KeyPress::char('g'), modal.registry());
     assert_eq!(
@@ -220,7 +227,10 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
         "alpha.rs"
     );
     let _ = tree.handle_popup_key(KeyPress::char('G'), modal.registry());
-    assert_eq!(tree.selected_path().unwrap().file_name().unwrap(), "beta.rs");
+    assert_eq!(
+        tree.selected_path().unwrap().file_name().unwrap(),
+        "beta.rs"
+    );
 
     let open_outcome = tree.handle_popup_key(
         KeyPress::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -304,7 +314,10 @@ fn sorting_hidden_toggle_expand_collapse_and_filter() {
     // Expand `Alpha` with `l`, move to `nested.txt`, then `h` jumps to parent `Alpha`, `h` collapses `Alpha`.
     select_name(&mut tree, modal.registry(), "Alpha");
     let _ = tree.handle_popup_key(KeyPress::char('l'), modal.registry());
-    assert!(tree.visible_paths().contains(&dir.path().join("Alpha/nested.txt")));
+    assert!(
+        tree.visible_paths()
+            .contains(&dir.path().join("Alpha/nested.txt"))
+    );
 
     let _ = tree.handle_popup_key(KeyPress::char('j'), modal.registry());
     assert_eq!(
@@ -314,7 +327,11 @@ fn sorting_hidden_toggle_expand_collapse_and_filter() {
     let _ = tree.handle_popup_key(KeyPress::char('h'), modal.registry());
     assert_eq!(tree.selected_path().unwrap(), dir.path().join("Alpha"));
     let _ = tree.handle_popup_key(KeyPress::char('h'), modal.registry());
-    assert!(!tree.visible_paths().contains(&dir.path().join("Alpha/nested.txt")));
+    assert!(
+        !tree
+            .visible_paths()
+            .contains(&dir.path().join("Alpha/nested.txt"))
+    );
 
     // `/` incremental filter: typing "APP" matches "apple.rs", `<CR>` commits, `/` + `<Esc>` clears.
     let _ = tree.handle_popup_key(KeyPress::char('/'), modal.registry());
@@ -525,7 +542,9 @@ fn delete_uses_mock_trash_backend_and_handles_cancel_and_errors() {
     );
 
     // Failing TrashBackend reports error cleanly and never falls back to destructive deletion
-    tree.set_trash_backend(Box::new(MockTrashBackend::failing("trash daemon unavailable")));
+    tree.set_trash_backend(Box::new(MockTrashBackend::failing(
+        "trash daemon unavailable",
+    )));
     select_name(&mut tree, modal.registry(), "keep.txt");
     let _ = tree.handle_popup_key(KeyPress::char('d'), modal.registry());
     let err_outcome = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -660,7 +679,11 @@ fn badge_priority_rendering_and_control_bidi_sanitization_in_cell_grid() {
     assert!(full_text.contains("evil_[31m2Jtxt.rs"));
     // Ensure highest-priority badge (sanitized "E[31m") wins over lower-priority "M"
     assert!(full_text.contains("E[31m"));
-    assert!(!full_text.lines().any(|l| l.contains("main.rs") && l.trim_end().ends_with('M')));
+    assert!(
+        !full_text
+            .lines()
+            .any(|l| l.contains("main.rs") && l.trim_end().ends_with('M'))
+    );
 
     // Verify Bar cursor placement when prompt is active
     let _ = tree.handle_command(&CommandId::new("file_tree.create"));
@@ -725,7 +748,10 @@ fn wide_graphemes_combining_marks_and_prompt_cursor_display_width() {
                 }
             }
         }
-        panic!("expected grapheme {needle:?} in rendered grid:\n{}", grid.snapshot_text());
+        panic!(
+            "expected grapheme {needle:?} in rendered grid:\n{}",
+            grid.snapshot_text()
+        );
     };
 
     let (crab_row, crab_col) = find_cell("🦀");

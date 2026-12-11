@@ -260,7 +260,11 @@ pub fn resolve_editorconfig(file_path: &Path) -> Result<EditorConfigOptions, Pro
 /// `trim_trailing_whitespace`, `insert_final_newline`), clamps width settings to `1..=64`,
 /// updates `win_opts.tabstop`, and applies `end_of_line` / `charset` (`Utf8` / `Utf8Bom`)
 /// safely when `buf` is clean (`!buf.is_dirty()`).
-pub fn apply_editorconfig(ec: &EditorConfigOptions, win_opts: &mut WindowOptions, buf: &mut Buffer) {
+pub fn apply_editorconfig(
+    ec: &EditorConfigOptions,
+    win_opts: &mut WindowOptions,
+    buf: &mut Buffer,
+) {
     if let Some(tw) = ec.tab_width {
         let clamped = tw.clamp(1, 64);
         win_opts.tabstop = clamped;

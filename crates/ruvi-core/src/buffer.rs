@@ -578,7 +578,10 @@ impl Buffer {
         self.current_state_id = history.current_state_id;
         self.saved_state_id = history.saved_state_id;
         self.next_state_id = history.next_state_id.max(max_state.saturating_add(1));
-        self.next_undo_group = history.next_undo_group.max(max_group.saturating_add(1)).max(1);
+        self.next_undo_group = history
+            .next_undo_group
+            .max(max_group.saturating_add(1))
+            .max(1);
         Ok(())
     }
 
@@ -735,7 +738,10 @@ impl Buffer {
             let last_start = self.snap_char_boundary_down(last_edit.start_byte);
             let change_end_raw = last_edit.new_end_byte.min(max_bytes);
             let change_end = if change_end_raw > last_start {
-                ByteIdx(self.snap_char_boundary_down(change_end_raw - 1).max(last_start))
+                ByteIdx(
+                    self.snap_char_boundary_down(change_end_raw - 1)
+                        .max(last_start),
+                )
             } else {
                 ByteIdx(last_start)
             };

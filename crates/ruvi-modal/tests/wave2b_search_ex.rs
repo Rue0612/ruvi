@@ -117,8 +117,8 @@ fn find_next_wrapscan_counts_and_incsearch_inclusive() {
     assert_eq!(j1.total_matches, 3);
 
     // Inclusive search (incsearch) from byte 0 stays on byte 0
-    let inc = find_next_with_mode(&buf, &re, "foo", 0, SearchDirection::Forward, 1, true, true)
-        .unwrap();
+    let inc =
+        find_next_with_mode(&buf, &re, "foo", 0, SearchDirection::Forward, 1, true, true).unwrap();
     assert_eq!(inc.match_info.start_byte, 0);
 
     // Count=2 from byte 0 jumps to byte 16
@@ -337,8 +337,13 @@ fn substitute_flags_n_i_case_marks_and_last_search_reuse() {
             ..SubstituteFlags::default()
         },
     };
-    let out =
-        execute_substitute(&mut editor, &spec_range, Some("foo"), SearchOptions::default()).unwrap();
+    let out = execute_substitute(
+        &mut editor,
+        &spec_range,
+        Some("foo"),
+        SearchOptions::default(),
+    )
+    .unwrap();
     assert!(matches!(
         out,
         SubstituteOutcome::Applied {
@@ -372,7 +377,8 @@ fn inccommand_split_live_preview_is_pure_read_only() {
     let live_empty = parse_live_substitute(":%s/foo/").unwrap();
     assert_eq!(live_empty.replacement, "");
 
-    let preview = compute_substitute_preview(&buf, &live, None, SearchOptions::default(), 2).unwrap();
+    let preview =
+        compute_substitute_preview(&buf, &live, None, SearchOptions::default(), 2).unwrap();
     assert_eq!(preview.total_matches, 3); // 1 per line without `g`
     assert_eq!(preview.affected_lines, 3);
     assert_eq!(preview.lines.len(), 2); // capped at max_preview_lines = 2
@@ -419,11 +425,20 @@ fn confirm_substitute_session_steps_y_n_a_l_q_and_commits_atomically() {
     assert!(session.prompt_message().contains("replace with \"dog\""));
 
     // 1: y (accept)
-    assert_eq!(session.handle_key(KeyPress::char('y')), ConfirmSubStep::Continue);
+    assert_eq!(
+        session.handle_key(KeyPress::char('y')),
+        ConfirmSubStep::Continue
+    );
     // 2: n (skip)
-    assert_eq!(session.handle_key(KeyPress::char('n')), ConfirmSubStep::Continue);
+    assert_eq!(
+        session.handle_key(KeyPress::char('n')),
+        ConfirmSubStep::Continue
+    );
     // 3: l (accept current and finish)
-    assert_eq!(session.handle_key(KeyPress::char('l')), ConfirmSubStep::Done);
+    assert_eq!(
+        session.handle_key(KeyPress::char('l')),
+        ConfirmSubStep::Done
+    );
     assert!(session.is_finished());
 
     let applied = session.commit(&mut editor).unwrap();
