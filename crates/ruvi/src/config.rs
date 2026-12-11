@@ -92,6 +92,18 @@ impl XdgPaths {
         self.data_dir.join("trusted_roots.toml")
     }
 
+    /// Path to `~/.local/share/ruvi/grammars` (installed Tree-sitter grammar packages).
+    #[must_use]
+    pub fn grammars_dir(&self) -> PathBuf {
+        self.data_dir.join("grammars")
+    }
+
+    /// Path to `~/.config/ruvi/grammars.toml` (user additions to the grammar catalog).
+    #[must_use]
+    pub fn grammar_catalog_file(&self) -> PathBuf {
+        self.config_dir.join("grammars.toml")
+    }
+
     /// Path to `~/.local/state/ruvi/ruvi.log`.
     #[must_use]
     pub fn log_file(&self) -> PathBuf {
@@ -117,6 +129,25 @@ impl Default for ListCharsConfig {
             tab: "» ".to_owned(),
             trail: '·',
             nbsp: '␣',
+        }
+    }
+}
+
+/// Tree-sitter grammar package settings (`[treesitter]` in `config.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreesitterConfig {
+    /// Grammars installed automatically when missing (`["rust"]`).
+    pub ensure_installed: Vec<String>,
+    /// Installed grammars to keep turned off (`[]`).
+    pub disabled: Vec<String>,
+}
+
+impl Default for TreesitterConfig {
+    fn default() -> Self {
+        Self {
+            ensure_installed: vec!["rust".to_owned()],
+            disabled: Vec::new(),
         }
     }
 }
@@ -185,6 +216,8 @@ pub struct RuviConfig {
     pub theme: String,
     /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
     pub transparent_background: bool,
+    /// Tree-sitter grammar packages (`[treesitter]`).
+    pub treesitter: TreesitterConfig,
 }
 
 impl Default for RuviConfig {
@@ -220,6 +253,7 @@ impl Default for RuviConfig {
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),
             transparent_background: true,
+            treesitter: TreesitterConfig::default(),
         }
     }
 }

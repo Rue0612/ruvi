@@ -13,6 +13,8 @@ pub mod editor;
 pub mod extmarks;
 pub mod io;
 pub mod layout;
+#[cfg(feature = "treesitter")]
+pub mod packages;
 pub mod persistence;
 pub mod project;
 pub mod quickfix;

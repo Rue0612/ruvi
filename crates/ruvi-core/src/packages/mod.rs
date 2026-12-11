@@ -1,0 +1,332 @@
+//! Package layer: a catalog of known packages, pinned git fetching, and
+//! installation into Ruvi's data directory.
+//!
+//! Today the only package kind is a Tree-sitter grammar
+//! ([`GrammarSpec`]); the catalog format and [`GitSource::fetch`] are shared
+//! so other kinds (such as language servers) can be added as new catalog
+//! tables without changing how packages are fetched.
+//!
+//! Fetching only ever runs `git` through [`std::process::Command`] (no
+//! shell), checks out the exact pinned commit, and verifies it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+
+use crate::treesitter::{GrammarManifest, GrammarRegistry, install_package};
+
+/// Errors from reading catalogs, fetching or installing packages.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PackageError {
+    /// The catalog file is not valid TOML or has invalid entries.
+    #[error("invalid package catalog: {0}")]
+    Catalog(String),
+    /// No catalog entry has this name.
+    #[error("unknown package `{0}` (not in the catalog)")]
+    Unknown(String),
+    /// Running `git` failed.
+    #[error("git failed for {url}: {message}")]
+    Git {
+        /// Repository URL.
+        url: String,
+        /// What went wrong (stderr or I/O error).
+        message: String,
+    },
+    /// The fetched commit is not the pinned one.
+    #[error("{url}: expected commit {expected}, got {actual}")]
+    RevMismatch {
+        /// Repository URL.
+        url: String,
+        /// Pinned commit.
+        expected: String,
+        /// Commit actually checked out.
+        actual: String,
+    },
+    /// Copying files or compiling the package failed.
+    #[error("installing `{name}` failed: {message}")]
+    Install {
+        /// Package name.
+        name: String,
+        /// What went wrong.
+        message: String,
+    },
+}
+
+/// A git repository pinned to one commit.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GitSource {
+    /// Clone URL (`https://...`, or a local path in tests).
+    pub url: String,
+    /// Full 40-character commit hash to check out.
+    pub rev: String,
+    /// Human-readable tag the commit corresponds to (informational).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+}
+
+impl GitSource {
+    /// Fetches exactly `rev` (depth 1) into the empty or missing directory `dest`.
+    ///
+    /// # Errors
+    /// Fails when `git` is missing, the fetch fails, or the checked-out
+    /// commit differs from `rev`.
+    pub fn fetch(&self, dest: &Path) -> Result<(), PackageError> {
+        let git_err = |message: String| PackageError::Git {
+            url: self.url.clone(),
+            message,
+        };
+        let is_hash = self.rev.len() == 40 && self.rev.chars().all(|c| c.is_ascii_hexdigit());
+        if !is_hash {
+            return Err(git_err(format!("`{}` is not a full commit hash", self.rev)));
+        }
+        if self.url.starts_with('-') {
+            return Err(git_err("invalid repository url".into()));
+        }
+        std::fs::create_dir_all(dest).map_err(|e| git_err(e.to_string()))?;
+        let git = |args: &[&str]| -> Result<String, PackageError> {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(dest)
+                // Never run hooks or prompt for credentials while fetching packages.
+                .args([
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "advice.detachedHead=false",
+                ])
+                .args(args)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .output()
+                .map_err(|e| git_err(format!("could not run git: {e}")))?;
+            if output.status.success() {
+                Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            } else {
+                Err(git_err(
+                    String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                ))
+            }
+        };
+        git(&["init", "--quiet"])?;
+        git(&[
+            "fetch", "--quiet", "--depth", "1", "--", &self.url, &self.rev,
+        ])?;
+        git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
+        let actual = git(&["rev-parse", "HEAD"])?;
+        if !actual.eq_ignore_ascii_case(&self.rev) {
+            return Err(PackageError::RevMismatch {
+                url: self.url.clone(),
+                expected: self.rev.clone(),
+                actual,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Catalog entry for a Tree-sitter grammar package.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GrammarSpec {
+    /// Grammar / filetype name.
+    pub name: String,
+    /// Where to fetch it from.
+    #[serde(flatten)]
+    pub git: GitSource,
+    /// Directory inside the repository that contains `src/parser.c` (default: root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Directory inside the repository with `highlights.scm` (default: `<path>/queries`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queries: Option<String>,
+    /// File extensions handled by this grammar.
+    #[serde(default)]
+    pub file_types: Vec<String>,
+    /// Exact file names handled by this grammar.
+    #[serde(default)]
+    pub file_names: Vec<String>,
+    /// C symbol suffix when it differs from `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// Grammars whose highlights are appended to this one's (also installed).
+    #[serde(default)]
+    pub inherits: Vec<String>,
+    /// Grammars installed alongside this one (for example injected languages).
+    #[serde(default)]
+    pub requires: Vec<String>,
+}
+
+impl GrammarSpec {
+    fn manifest(&self) -> GrammarManifest {
+        GrammarManifest {
+            name: self.name.clone(),
+            file_types: self.file_types.clone(),
+            file_names: self.file_names.clone(),
+            symbol: self.symbol.clone(),
+            inherits: self.inherits.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CatalogFile {
+    #[serde(default)]
+    grammar: Vec<GrammarSpec>,
+}
+
+/// The set of packages Ruvi knows how to install.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Catalog {
+    grammars: BTreeMap<String, GrammarSpec>,
+}
+
+impl Catalog {
+    /// Ruvi's built-in catalog (`catalog.toml`, pinned commits of official grammars).
+    #[must_use]
+    pub fn builtin() -> Self {
+        Self::from_toml(include_str!("catalog.toml")).unwrap_or_default()
+    }
+
+    /// Parses a catalog in the `catalog.toml` format.
+    ///
+    /// # Errors
+    /// Returns [`PackageError::Catalog`] for invalid TOML, fields or names.
+    pub fn from_toml(text: &str) -> Result<Self, PackageError> {
+        let file: CatalogFile =
+            toml::from_str(text).map_err(|e| PackageError::Catalog(e.to_string()))?;
+        let mut catalog = Self::default();
+        for spec in file.grammar {
+            let valid = |s: &str| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            };
+            if !valid(&spec.name) {
+                return Err(PackageError::Catalog(format!(
+                    "invalid name `{}`",
+                    spec.name
+                )));
+            }
+            catalog.grammars.insert(spec.name.clone(), spec);
+        }
+        Ok(catalog)
+    }
+
+    /// Adds or replaces entries from `other` (user catalogs override the built-in one).
+    pub fn merge(&mut self, other: Self) {
+        self.grammars.extend(other.grammars);
+    }
+
+    /// Looks up a grammar entry.
+    #[must_use]
+    pub fn grammar(&self, name: &str) -> Option<&GrammarSpec> {
+        self.grammars.get(name)
+    }
+
+    /// Names of all grammars in the catalog, sorted.
+    #[must_use]
+    pub fn grammar_names(&self) -> Vec<&str> {
+        self.grammars.keys().map(String::as_str).collect()
+    }
+
+    /// `name` plus everything it inherits or requires, dependencies first.
+    ///
+    /// # Errors
+    /// Returns [`PackageError::Unknown`] if any of them is not in the catalog.
+    pub fn grammar_install_order(&self, name: &str) -> Result<Vec<&GrammarSpec>, PackageError> {
+        fn visit<'a>(
+            catalog: &'a Catalog,
+            name: &str,
+            order: &mut Vec<&'a GrammarSpec>,
+        ) -> Result<(), PackageError> {
+            if order.iter().any(|s| s.name == name) {
+                return Ok(());
+            }
+            let spec = catalog
+                .grammar(name)
+                .ok_or_else(|| PackageError::Unknown(name.to_owned()))?;
+            // Mark before recursing so cycles terminate.
+            order.push(spec);
+            let at = order.len() - 1;
+            for dep in spec.inherits.iter().chain(&spec.requires) {
+                visit(catalog, dep, order)?;
+            }
+            // Move `spec` after its dependencies.
+            let spec = order.remove(at);
+            order.push(spec);
+            Ok(())
+        }
+        let mut order = Vec::new();
+        visit(self, name, &mut order)?;
+        Ok(order)
+    }
+}
+
+/// Fetches, installs and compiles grammar `name` (and its dependencies) into `packages_dir`.
+///
+/// Returns the names that were installed, dependencies first. Each grammar
+/// is compiled right away so opening a file never waits on the C compiler.
+///
+/// # Errors
+/// Fails if a grammar is unknown, cannot be fetched, or does not compile.
+pub fn install_grammar(
+    catalog: &Catalog,
+    packages_dir: &Path,
+    name: &str,
+) -> Result<Vec<String>, PackageError> {
+    let order = catalog.grammar_install_order(name)?;
+    let mut installed = Vec::new();
+    for spec in order {
+        install_one(spec, packages_dir)?;
+        installed.push(spec.name.clone());
+    }
+    let registry = GrammarRegistry::new(Some(packages_dir.to_path_buf()));
+    for name in &installed {
+        registry.load(name).map_err(|e| PackageError::Install {
+            name: name.clone(),
+            message: e.to_string(),
+        })?;
+    }
+    Ok(installed)
+}
+
+fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, PackageError> {
+    let install_err = |message: String| PackageError::Install {
+        name: spec.name.clone(),
+        message,
+    };
+    std::fs::create_dir_all(packages_dir).map_err(|e| install_err(e.to_string()))?;
+    // Fetch next to the destination so the final copy never crosses filesystems.
+    let checkout = tempfile::Builder::new()
+        .prefix(".fetch-")
+        .tempdir_in(packages_dir)
+        .map_err(|e| install_err(e.to_string()))?;
+    spec.git.fetch(checkout.path())?;
+
+    let inside = |rel: Option<&str>, default: &Path| -> Result<PathBuf, PackageError> {
+        let Some(rel) = rel else {
+            return Ok(default.to_path_buf());
+        };
+        let rel = Path::new(rel);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(install_err(format!(
+                "path `{}` escapes the repository",
+                rel.display()
+            )));
+        }
+        Ok(checkout.path().join(rel))
+    };
+    let source = inside(spec.path.as_deref(), checkout.path())?;
+    let queries = inside(spec.queries.as_deref(), &source.join("queries"))?;
+    install_package(packages_dir, &source, Some(&queries), &spec.manifest())
+        .map_err(|e| install_err(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests;
