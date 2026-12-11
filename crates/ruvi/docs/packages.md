@@ -86,8 +86,9 @@ version = "1.2"
 ## The `:Packages` screen
 
 `:Packages` opens a float that lists every grammar and language server Ruvi
-knows, plus anything installed that the catalog no longer lists. Each row
-shows where the package stands:
+knows, every `[[plugin]]` entry of `config.toml`, plus anything installed that
+the catalog or `config.toml` no longer lists. Each row shows where the package
+stands:
 
 - `installed` — Installed by Ruvi at the version the catalog pins
 - `update available` — Installed, but the catalog pins another version
@@ -97,6 +98,8 @@ shows where the package stands:
   and does not install its own (press `i` to install Ruvi's copy anyway)
 - `no build for this platform` — Ruvi cannot install this server here
 - `not in catalog` — Installed, but the catalog does not list it
+- `not in config` — A plugin that is installed but has no `[[plugin]]` entry
+  (it can only be removed or rolled back)
 - `failed` — The last install or update failed; the error is shown under the
   list while the row is selected
 
@@ -104,11 +107,20 @@ Keys:
 
 - `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move (`g` / `G`: first / last)
 - `i` — Install the selected package
-- `u` — Update the selected package to the catalog's pinned version
-- `U` — Update every package with an update available
+- `u` — Update the selected package to the catalog's pinned version. A
+  plugin moves to the newest release that its `version` allows
+- `U` — Update every package with an update available, and check every
+  plugin for a newer release
 - `X` — Remove the selected package (kept as the previous version)
 - `r` — Roll back to the previous version, or bring back a removed package
 - `q` / `<Esc>` — Close
+
+Plugins are judged without the network: a plugin is `installed` while it is
+from the entry's repository and its release satisfies `version` (or it is at
+`rev`), and `update available (1.0.0 (wants 2))` when you changed the entry and
+the install has not followed yet. A newer release inside the range is found
+when you press `u` or `U`, because that is when Ruvi asks the repository.
+Install only fetches the source; nothing in a plugin is built or run.
 
 Changes run on a background thread through the same package manager as the
 command line, so the editor stays responsive and you can close the screen
