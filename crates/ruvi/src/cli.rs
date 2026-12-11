@@ -22,6 +22,26 @@ pub struct CliArgs {
     /// Positional file targets (`file`, `file:line`, `file:line:col`) and `+line` jumps.
     #[arg(value_name = "FILE[:LINE[:COL]]")]
     pub specs: Vec<String>,
+    /// Install Tree-sitter grammar packages from the catalog (e.g. `rust,lua`), then exit.
+    #[arg(long, value_name = "LANG", value_delimiter = ',', num_args = 1..)]
+    pub install_grammar: Vec<String>,
+    /// Uninstall Tree-sitter grammar packages, then exit.
+    #[arg(long, value_name = "LANG", value_delimiter = ',', num_args = 1..)]
+    pub remove_grammar: Vec<String>,
+    /// List installed and installable Tree-sitter grammars, then exit.
+    #[arg(long)]
+    pub list_grammars: bool,
+}
+
+/// A grammar-package command that runs instead of the editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GrammarCommand {
+    /// `--install-grammar`.
+    Install(Vec<String>),
+    /// `--remove-grammar`.
+    Remove(Vec<String>),
+    /// `--list-grammars`.
+    List,
 }
 
 /// A parsed file target with optional 1-based line and column coordinates.
@@ -44,6 +64,8 @@ pub struct ParsedCli {
     pub pending_tree_dir: Option<PathBuf>,
     /// Optional `+line` jump supplied as a standalone argument.
     pub initial_line: Option<usize>,
+    /// Grammar-package command to run instead of opening the editor.
+    pub grammar_command: Option<GrammarCommand>,
 }
 
 impl ParsedCli {
@@ -112,10 +134,21 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         first.line = Some(jump_line);
     }
 
+    let grammar_command = if !args.install_grammar.is_empty() {
+        Some(GrammarCommand::Install(args.install_grammar.clone()))
+    } else if !args.remove_grammar.is_empty() {
+        Some(GrammarCommand::Remove(args.remove_grammar.clone()))
+    } else if args.list_grammars {
+        Some(GrammarCommand::List)
+    } else {
+        None
+    };
+
     ParsedCli {
         files,
         pending_tree_dir,
         initial_line,
+        grammar_command,
     }
 }
 
@@ -253,5 +286,19 @@ mod tests {
         assert_eq!(parsed.files[0].path, PathBuf::from("lib.rs"));
         assert_eq!(parsed.files[0].line, Some(99));
         assert_eq!(parsed.files[0].col, Some(4));
+    }
+
+    #[test]
+    fn grammar_flags_parse_into_commands() {
+        let parsed = parse_cli_from(["ruvi", "--install-grammar", "rust,lua", "toml"]).unwrap();
+        assert_eq!(
+            parsed.grammar_command,
+            Some(GrammarCommand::Install(vec!["rust".into(), "lua".into(), "toml".into()]))
+        );
+        let parsed = parse_cli_from(["ruvi", "--remove-grammar", "lua"]).unwrap();
+        assert_eq!(parsed.grammar_command, Some(GrammarCommand::Remove(vec!["lua".into()])));
+        let parsed = parse_cli_from(["ruvi", "--list-grammars"]).unwrap();
+        assert_eq!(parsed.grammar_command, Some(GrammarCommand::List));
+        assert_eq!(parse_cli_from(["ruvi", "a.rs"]).unwrap().grammar_command, None);
     }
 }

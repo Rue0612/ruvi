@@ -1,0 +1,140 @@
+# Ruvi's built-in catalog of known Tree-sitter grammar packages.
+#
+# `rev` pins an exact commit (checked after fetching); `tag` is informational.
+# `path` is where `src/parser.c` lives inside the repository, `queries` where
+# `highlights.scm` lives (both default to the repository root / `queries`).
+# `inherits` appends another grammar's highlights (e.g. C++ reuses C) and
+# installs it too; `requires` only installs it (e.g. Markdown's inline grammar).
+# TypeScript/TSX are not listed yet: their scanners include `../../common/`,
+# which needs repository layout support in packages.
+# Users can add or override entries in `$XDG_CONFIG_HOME/ruvi/grammars.toml`.
+
+[[grammar]]
+name = "bash"
+url = "https://github.com/tree-sitter/tree-sitter-bash"
+rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7"
+tag = "v0.25.1"
+file_types = ["sh", "bash"]
+file_names = [".bashrc", ".bash_profile", ".bash_logout", ".profile", "PKGBUILD"]
+
+[[grammar]]
+name = "c"
+url = "https://github.com/tree-sitter/tree-sitter-c"
+rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d"
+tag = "v0.24.2"
+file_types = ["c", "h"]
+
+[[grammar]]
+name = "cpp"
+url = "https://github.com/tree-sitter/tree-sitter-cpp"
+rev = "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02"
+tag = "v0.23.4"
+file_types = ["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx", "h++", "ipp", "tpp"]
+inherits = ["c"]
+
+[[grammar]]
+name = "css"
+url = "https://github.com/tree-sitter/tree-sitter-css"
+rev = "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f"
+tag = "v0.25.0"
+file_types = ["css"]
+
+[[grammar]]
+name = "diff"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-diff"
+rev = "ada384ac7bfc1307f32de474620120add29998fb"
+tag = "v0.2.0"
+file_types = ["diff", "patch"]
+
+[[grammar]]
+name = "go"
+url = "https://github.com/tree-sitter/tree-sitter-go"
+rev = "1547678a9da59885853f5f5cc8a99cc203fa2e2c"
+tag = "v0.25.0"
+file_types = ["go"]
+
+[[grammar]]
+name = "html"
+url = "https://github.com/tree-sitter/tree-sitter-html"
+rev = "5a5ca8551a179998360b4a4ca2c0f366a35acc03"
+tag = "v0.23.2"
+file_types = ["html", "htm", "xhtml"]
+
+[[grammar]]
+name = "javascript"
+url = "https://github.com/tree-sitter/tree-sitter-javascript"
+rev = "44c892e0be055ac465d5eeddae6d3e194424e7de"
+tag = "v0.25.0"
+file_types = ["js", "mjs", "cjs", "jsx"]
+
+[[grammar]]
+name = "json"
+url = "https://github.com/tree-sitter/tree-sitter-json"
+rev = "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24"
+tag = "v0.24.8"
+file_types = ["json", "jsonc"]
+
+[[grammar]]
+name = "lua"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-lua"
+rev = "10fe0054734eec83049514ea2e718b2a56acd0c9"
+tag = "v0.5.0"
+file_types = ["lua"]
+
+[[grammar]]
+name = "luadoc"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-luadoc"
+rev = "818acda56809f994274de64a42f97f509b3c0ad2"
+tag = "v1.1.0"
+
+[[grammar]]
+name = "markdown"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-markdown"
+rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f"
+tag = "v0.5.4"
+path = "tree-sitter-markdown"
+file_types = ["md", "markdown", "mkd"]
+requires = ["markdown_inline"]
+
+[[grammar]]
+name = "markdown_inline"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-markdown"
+rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f"
+tag = "v0.5.4"
+path = "tree-sitter-markdown-inline"
+
+[[grammar]]
+name = "python"
+url = "https://github.com/tree-sitter/tree-sitter-python"
+rev = "293fdc02038ee2bf0e2e206711b69c90ac0d413f"
+tag = "v0.25.0"
+file_types = ["py", "pyi"]
+
+[[grammar]]
+name = "query"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-query"
+rev = "a225e21d81201be77da58de614e2b7851735677a"
+tag = "v0.8.0"
+file_types = ["scm"]
+
+[[grammar]]
+name = "rust"
+url = "https://github.com/tree-sitter/tree-sitter-rust"
+rev = "77a3747266f4d621d0757825e6b11edcbf991ca5"
+tag = "v0.24.2"
+file_types = ["rs"]
+
+[[grammar]]
+name = "toml"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-toml"
+rev = "64b56832c2cffe41758f28e05c756a3a98d16f41"
+tag = "v0.7.0"
+file_types = ["toml"]
+file_names = ["Cargo.lock"]
+
+[[grammar]]
+name = "yaml"
+url = "https://github.com/tree-sitter-grammars/tree-sitter-yaml"
+rev = "7708026449bed86239b1cd5bce6e3c34dbca6415"
+tag = "v0.7.2"
+file_types = ["yaml", "yml"]

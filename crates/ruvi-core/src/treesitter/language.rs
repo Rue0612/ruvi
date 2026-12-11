@@ -120,6 +120,10 @@ pub struct GrammarManifest {
     /// C symbol suffix when it differs from `name` (`tree_sitter_<symbol>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
+    /// Installed grammars whose `highlights.scm` is appended to this one's
+    /// (C++ reuses C, TypeScript reuses JavaScript).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inherits: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -275,14 +279,16 @@ impl GrammarRegistry {
 /// Installs a grammar package into `packages_dir/<name>/` from a grammar's
 /// source checkout (a directory with `src/parser.c` and usually `queries/`).
 ///
-/// Copies `src/` and `queries/`, writes `grammar.toml`, and replaces any
-/// previous install of the same name. The parser is compiled on first load.
+/// Copies `src/` and the queries directory (`queries`, default
+/// `<source>/queries`), writes `grammar.toml`, and replaces any previous
+/// install of the same name. The parser is compiled on first load.
 ///
 /// # Errors
 /// Fails when the manifest is invalid, `src/parser.c` is missing, or a copy fails.
 pub fn install_package(
     packages_dir: &Path,
     source: &Path,
+    queries: Option<&Path>,
     manifest: &GrammarManifest,
 ) -> Result<PathBuf, GrammarError> {
     let target = packages_dir.join(&manifest.name);
@@ -299,7 +305,7 @@ pub fn install_package(
         std::fs::remove_dir_all(&target).map_err(io)?;
     }
     copy_dir(&source.join("src"), &target.join("src")).map_err(io)?;
-    let queries = source.join("queries");
+    let queries = queries.map_or_else(|| source.join("queries"), Path::to_path_buf);
     if queries.is_dir() {
         copy_dir(&queries, &target.join("queries")).map_err(io)?;
     }
@@ -358,6 +364,9 @@ fn validate_manifest(manifest: &GrammarManifest) -> Result<(), String> {
     {
         return Err(format!("invalid symbol `{symbol}`"));
     }
+    if let Some(bad) = manifest.inherits.iter().find(|n| !valid_ident(n)) {
+        return Err(format!("invalid inherited grammar `{bad}`"));
+    }
     Ok(())
 }
 
@@ -396,6 +405,13 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
         name: name.clone(),
         message,
     };
+    // `tree-sitter-loader` guards compiles with a lock file keyed only by the
+    // grammar name, so two same-named compiles into different directories
+    // would race (one skips compiling). Serialize compiles in this process.
+    static COMPILE: Mutex<()> = Mutex::new(());
+    let _compiling = COMPILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let src = package.dir.join("src");
     let loader = tree_sitter_loader::Loader::with_parser_lib_path(package.dir.join("lib"));
     let mut config = tree_sitter_loader::CompileConfig::new(&src, None, None);
@@ -407,7 +423,21 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
     let language = loader
         .load_language_at_path_with_name(config)
         .map_err(|e| load_err(format!("{e:#}")))?;
-    let highlights_path = package.dir.join("queries").join("highlights.scm");
-    let highlights = std::fs::read_to_string(&highlights_path).unwrap_or_default();
+    // Own patterns first so they take precedence over inherited ones.
+    let read_highlights =
+        |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));
+    let mut highlights = read_highlights(&package.dir).unwrap_or_default();
+    for parent in &package.manifest.inherits {
+        let parent_dir = package.dir.parent().unwrap_or(&package.dir).join(parent);
+        match read_highlights(&parent_dir) {
+            Ok(text) => {
+                highlights.push('\n');
+                highlights.push_str(&text);
+            }
+            Err(_) => {
+                tracing::warn!("grammar `{name}` inherits `{parent}`, which is not installed")
+            }
+        }
+    }
     LanguageConfig::new(name, language, &highlights)
 }

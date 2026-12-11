@@ -9,6 +9,7 @@
 pub mod cli;
 pub mod clipboard;
 pub mod config;
+pub mod grammars;
 pub mod help;
 pub mod plugins;
 pub mod theme;
@@ -83,6 +84,26 @@ fn main() {
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
+
+    if let Some(command) = &parsed_cli.grammar_command {
+        let code = match XdgPaths::resolve() {
+            Ok(paths) => {
+                let config = RuviConfig::load(&paths);
+                grammars::run(
+                    command,
+                    &paths,
+                    &config,
+                    &mut std::io::stdout(),
+                    &mut std::io::stderr(),
+                )
+            }
+            Err(err) => {
+                eprintln!("ruvi: {err}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
 
     if !std::io::stdout().is_terminal() {
         eprintln!("ruvi: stdout is not a terminal");

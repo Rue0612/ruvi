@@ -25,7 +25,7 @@ fn json_manifest() -> GrammarManifest {
 /// A temporary packages directory with the JSON grammar package installed.
 fn packages_with_json() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
-    install_package(tmp.path(), &fixture(), &json_manifest()).unwrap();
+    install_package(tmp.path(), &fixture(), None, &json_manifest()).unwrap();
     let dir = tmp.path().to_path_buf();
     (tmp, dir)
 }
@@ -153,7 +153,7 @@ fn install_and_remove_packages() {
     let mut registry = GrammarRegistry::new(Some(tmp.path().to_path_buf()));
     assert!(registry.available().is_empty());
 
-    let dir = install_package(tmp.path(), &fixture(), &json_manifest()).unwrap();
+    let dir = install_package(tmp.path(), &fixture(), None, &json_manifest()).unwrap();
     assert!(dir.join("src/parser.c").is_file());
     assert!(dir.join("queries/highlights.scm").is_file());
     assert_eq!(read_manifest(&dir).unwrap(), json_manifest());
@@ -174,9 +174,9 @@ fn invalid_packages_are_rejected_or_skipped() {
         name: "../evil".into(),
         ..GrammarManifest::default()
     };
-    assert!(install_package(&packages, &fixture(), &bad_name).is_err());
+    assert!(install_package(&packages, &fixture(), None, &bad_name).is_err());
     let no_source = tempfile::tempdir().unwrap();
-    assert!(install_package(&packages, no_source.path(), &json_manifest()).is_err());
+    assert!(install_package(&packages, no_source.path(), None, &json_manifest()).is_err());
 
     // A directory with a broken manifest is ignored instead of failing everything.
     std::fs::create_dir_all(packages.join("broken")).unwrap();
