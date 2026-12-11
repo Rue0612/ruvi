@@ -13,6 +13,7 @@ compact_str = { workspace = true }
 etcetera = { workspace = true }
 ruvi-core = { workspace = true, features = ["treesitter"] }
 ruvi-modal = { workspace = true }
+ruvi-plugin-api = { workspace = true }
 ruvi-protocols = { workspace = true }
 ruvi-tui = { workspace = true }
 serde = { workspace = true }

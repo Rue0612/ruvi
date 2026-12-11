@@ -11,7 +11,7 @@ pub mod clipboard;
 pub mod config;
 pub mod grammars;
 pub mod help;
-pub mod plugin;
+pub use ruvi_plugin_api as plugin;
 pub mod plugins;
 pub mod theme;
 

@@ -1,0 +1,16 @@
+[package]
+name = "ruvi-plugin-api"
+description = "Plugin trait, lifecycle events and host requests for Ruvi plugins."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ruvi-core = { workspace = true }
+ruvi-modal = { workspace = true }
+ruvi-tui = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

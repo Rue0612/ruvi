@@ -1,5 +1,9 @@
 //! `Plugin` trait and lifecycle event bus (ARCHITECTURE.md contract 5).
 //!
+//! This crate is the stable surface plugins build against, so a plugin can
+//! live in its own repository and depend only on `ruvi-plugin-api`. The
+//! editor, key and drawing types a plugin touches are re-exported below.
+//!
 //! Built-in UI features (file tree, statusline, which-key, ...) implement
 //! [`Plugin`] and live in a [`PluginHost`]. The host:
 //!
@@ -14,8 +18,15 @@
 //! [`PluginContext`] and ask the host for changes with [`HostRequest`]s, which
 //! the event loop applies in order.
 
+#![forbid(unsafe_code)]
+
 use std::any::Any;
 use std::path::PathBuf;
+
+/// Editor, modal and UI crates plugins read from and draw with.
+pub use ruvi_core as core;
+pub use ruvi_modal as modal;
+pub use ruvi_tui as tui;
 
 use ruvi_core::editor::{BufferId, EditorState, YankEvent};
 use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};

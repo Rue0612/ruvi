@@ -5,6 +5,7 @@ members = [
     "crates/ruvi-modal",
     "crates/ruvi-tui",
     "crates/ruvi-protocols",
+    "crates/ruvi-plugin-api",
     "crates/ruvi",
 ]
 
@@ -31,6 +32,7 @@ ruvi-core = { version = "0.1.0", path = "crates/ruvi-core" }
 ruvi-modal = { version = "0.1.0", path = "crates/ruvi-modal" }
 ruvi-tui = { version = "0.1.0", path = "crates/ruvi-tui" }
 ruvi-protocols = { version = "0.1.0", path = "crates/ruvi-protocols" }
+ruvi-plugin-api = { version = "0.1.0", path = "crates/ruvi-plugin-api" }
 
 # Text / Diff / Unicode
 ropey = "1.6"

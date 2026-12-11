@@ -534,9 +534,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 12, 0), Some(t2));
 }
 
-#[allow(dead_code)]
-#[path = "../src/plugin.rs"]
-mod plugin;
+use ruvi_plugin_api as plugin;
 #[allow(dead_code)]
 #[path = "../src/plugins/file_tree.rs"]
 mod file_tree;

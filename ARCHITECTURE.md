@@ -17,7 +17,7 @@
 
 ---
 
-## 2. Five-Crate Workspace Architecture
+## 2. Six-Crate Workspace Architecture
 
 A synchronous, headless core (`ruvi-core` + `ruvi-modal`) keeps editing deterministic (< 1 ms) and free of terminal or `tokio` dependencies; `tokio` async tasks run strictly at I/O edges inside `ruvi-protocols` and `ruvi`.
 
@@ -28,11 +28,16 @@ flowchart TD
     MODAL["ruvi-modal (Vim Grammar, KeymapRegistry, Search/Ex, Oracle Harness)"]
     TUI["ruvi-tui (No Tokio | ui: Frontend, CellGrid, Anim | tui: crossterm, DEC 2026, Kitty)"]
     PROTO["ruvi-protocols (Shared Content-Length Codec + NDJSON + v1 MsgPack: LSP, DAP, RPC, MCP, AgentStream, Tools)"]
+    API["ruvi-plugin-api (Plugin trait, PluginHost, lifecycle events, HostRequest)"]
 
     BIN --> CORE
     BIN --> MODAL
     BIN --> TUI
     BIN --> PROTO
+    BIN --> API
+    API --> CORE
+    API --> MODAL
+    API --> TUI
     MODAL --> CORE
     TUI --> CORE
     PROTO --> CORE
@@ -44,6 +49,7 @@ flowchart TD
 | **`ruvi-modal`** | Composable Vim grammar (`[count]["reg]<op>[count]<motion\|textobj>`), `Normal`/`Insert`/`Visual(Char\|Line\|Block)`/`OperatorPending`/`Command`/`Select`, `gj`/`gk` soft-wrap motion, `KeymapRegistry` + typed `Action`/`CommandId` + custom operator hooks (`sa`/`sd`/`sr`, `go`/`goo`), layered scopes (`Popup > Buffer > Mode/FT > Global`), dot-repeat, macros `q`/`@`, marks, registers, Rust `regex` (`ignorecase`/`smartcase`), `:ex` + `inccommand=split`, `:confirm` (`[S]ave/[D]iscard/[C]ancel`), `:cq`, `RUVI_VIM_ORACLE=1` (always `nvim --headless --clean -u NONE`). |
 | **`ruvi-tui`** | **Zero `tokio` dependency.** **`ui` module:** `Frontend` trait (future `ruvi-gui` target), zero-alloc `CellGrid` (`CompactString` + rare grapheme interning), rounded floats, transparent `tabline` (`<leader>bd/bo/tn/tc`, `[b`/`]b`), `anim.rs` interruptible 60–120 Hz animations (0% idle CPU: smooth scroll, `smear-cursor`, yank fade, jump pulse, float slide, tab indicator). **`tui` module:** `crossterm` (`use-dev-tty`) single-`Vec<u8>` flush, `Color::Reset` transparent bg, colored undercurls, DEC 2026, Kitty `CSI u`, Bracketed Paste (atomic commit bypassing `autopairs`), Focus Events, `EnableMouseCapture` (`mouse = "a"`), `listchars` (`» `/`·`/`␣`), C0/C1/BiDi escape sanitizer, panic hook & `rustix` `SIGTSTP`. |
 | **`ruvi-protocols`** | Shared `Content-Length` byte-framing codec over `AsyncRead + AsyncWrite` (LSP stdio, TCP `codelldb --port`, JSON-RPC `ruvi.sock`), plus NDJSON (`rmcp` + `schemars`) and v1 MessagePack child IPC (`rmp-serde`): **`lsp`** (`lsp-types` `proposed`, Workspace Trust, `BufferVersion`, `$/cancelRequest`, `positionEncoding`, multi-server routing, semantic tokens, diagnostics, inlay hints, `CursorHold`); **`dap`** (lean custom `serde` `codelldb` schema in `dap/types.rs`, logpoints, breakpoints); **`rpc`** (`$XDG_RUNTIME_DIR/ruvi/<pid>.sock`, `SO_PEERCRED`, 8 MB cap, allowlist, `ruvi.info`, `ruvi rpc reload`, gated `debug.*`); **`mcp`** (`rmcp` stdio bridge w/ `ruvi.info` multi-instance discovery & `--socket`/`list_instances`); **`agent_stream`** (v1 typed `StreamStart`/`EditStreamChunk`/`StreamEnd`/`StreamCancel` RPC ops); **`tools`** (Beta `:Tools`/`:CheckHealth` scanning `\$PATH` + `tools.extra_paths` incl. optional `~/.local/share/nvim/mason/bin`, 1-command native install hints — never inline `sudo pacman`; `codelldb` GitHub/AUR recipe; full Mason Registry in v1). |
+| **`ruvi-plugin-api`** | The surface plugins build against (contract 5): `Plugin` trait, `PluginSpec` (startup/lazy), `PluginHost`, lifecycle `PluginEvent`s, `HostRequest`s, re-exporting `ruvi-core`/`ruvi-modal`/`ruvi-tui`. First-party UI plugins (file tree, which-key, statusline, tabline, statuscolumn) are moving to their own repositories as crates depending on it, pulled into `ruvi` as pinned git dependencies behind default-on cargo features (no IPC, so the startup and key-to-frame budgets hold); runtime RPC plugins (§5) stay reserved for v1 AI integrations. |
 | **`ruvi`** | Sync `fn main()` (First-Frame-First boot < 15 ms before Tokio reactor boots) + `AppEvent` coalescing + `SIGCONT` raw-mode/Kitty/mouse re-arm & full `CellGrid` invalidation, CLI `\$EDITOR` (`file:line:col`, `+line`, `stdin` drained via `IsTerminal` + `/dev/tty`, non-TTY stdout error, `:cq`), `clipboard.rs` (long-lived lazy `arboard`), `help.rs` (`include_str!` embedded Markdown), 3-layer `config` + `themes/*.toml` (`inherits` + hot-reload) + `trusted_roots.toml`, `plugin` trait & lifecycle hooks, first-party `plugins/*` (`lsp.rs`, `tools_ui.rs`, `dap.rs`, `agent_debug.rs`, `rust_workflow.rs`, v1 `agent_harness.rs`), v1 `ruvi --sandbox-exec` safe self-re-exec trampoline (`landlock` RO+EXEC on plugin bin & dynamic linker `/lib`/`/usr/lib`/`/etc/ld.so.cache` + `rlimit::setrlimit` + `CommandExt::exec()`), `:WhySlow`/`:FlightRecorder`. |
 
 ---
