@@ -17,6 +17,8 @@ pub mod persistence;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
+#[cfg(feature = "treesitter")]
+pub mod treesitter;
 pub mod tx;
 pub mod watcher;
 

@@ -9,6 +9,18 @@ rust-version.workspace = true
 [features]
 default = []
 treesitter = ["dep:tree-sitter"]
+# Bundled static grammars (markdown + markdown_inline both come from `tree-sitter-md`).
+grammars = ["ts-bash", "ts-c", "ts-cpp", "ts-diff", "ts-html", "ts-json", "ts-lua", "ts-md", "ts-rust", "ts-toml"]
+ts-bash = ["treesitter", "dep:tree-sitter-bash"]
+ts-c = ["treesitter", "dep:tree-sitter-c"]
+ts-cpp = ["treesitter", "dep:tree-sitter-cpp"]
+ts-diff = ["treesitter", "dep:tree-sitter-diff"]
+ts-html = ["treesitter", "dep:tree-sitter-html"]
+ts-json = ["treesitter", "dep:tree-sitter-json"]
+ts-lua = ["treesitter", "dep:tree-sitter-lua"]
+ts-md = ["treesitter", "dep:tree-sitter-md"]
+ts-rust = ["treesitter", "dep:tree-sitter-rust"]
+ts-toml = ["treesitter", "dep:tree-sitter-toml-ng"]
 
 [dependencies]
 compact_str = { workspace = true }
@@ -24,6 +36,16 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tree-sitter = { workspace = true, optional = true }
+tree-sitter-bash = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-cpp = { workspace = true, optional = true }
+tree-sitter-diff = { workspace = true, optional = true }
+tree-sitter-html = { workspace = true, optional = true }
+tree-sitter-json = { workspace = true, optional = true }
+tree-sitter-lua = { workspace = true, optional = true }
+tree-sitter-md = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-toml-ng = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true }
 unicode-width = { workspace = true }
 
