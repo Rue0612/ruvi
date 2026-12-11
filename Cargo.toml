@@ -33,7 +33,9 @@ ruvi-tui = { version = "0.1.0", path = "crates/ruvi-tui" }
 ruvi-protocols = { version = "0.1.0", path = "crates/ruvi-protocols" }
 
 # Text / Diff / Unicode
-ropey = "1.6"
+# Without `unicode_lines`, only LF, CR and CRLF end a line, as in the LSP
+# specification. U+2028 and friends stay inside the line, as in Neovim.
+ropey = { version = "1.6", default-features = false, features = ["simd", "cr_lines"] }
 regex = "1.12"
 gix-imara-diff = { version = "0.3", default-features = false }
 compact_str = "0.10"

@@ -927,6 +927,27 @@ mod tests {
     use crate::extmarks::{Gravity, NamespaceId};
     use crate::tx::{ChangeSet, Edit};
 
+    /// Only LF, CRLF and a lone CR end a line, as in the LSP specification.
+    /// Unicode separators such as U+2028 stay inside the line, as in Neovim;
+    /// otherwise buffer rows would disagree with LSP positions.
+    #[test]
+    fn only_lf_cr_and_crlf_break_lines() {
+        for sep in ['\u{000B}', '\u{000C}', '\u{0085}', '\u{2028}', '\u{2029}'] {
+            let text = format!("a{sep}b\nc");
+            let buf = Buffer::from_text(&text);
+            assert_eq!(buf.len_lines(), 2, "{sep:?} must not break a line");
+            assert_eq!(
+                buf.line(BufferRow(0)).unwrap().to_string(),
+                format!("a{sep}b\n")
+            );
+        }
+
+        let buf = Buffer::from_text("a\r\nb\rc\nd");
+        assert_eq!(buf.len_lines(), 4);
+        assert_eq!(buf.line(BufferRow(0)).unwrap().to_string(), "a\r\n");
+        assert_eq!(buf.line(BufferRow(1)).unwrap().to_string(), "b\r");
+    }
+
     #[test]
     fn insert_group_coalescing_version_extmarks_and_dirty_tracking() {
         let mut buf = Buffer::from_text("hello world");

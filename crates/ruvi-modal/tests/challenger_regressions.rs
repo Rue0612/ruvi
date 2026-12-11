@@ -867,3 +867,14 @@ fn bug_wave2b_substitute_escaped_dollar_in_replacement() {
     .unwrap();
     assert_eq!(editor.active_buffer().rope().to_string(), "$1");
 }
+
+#[test]
+fn unicode_line_separators_stay_inside_the_line() {
+    // Neovim and LSP only end a line at LF (and CR/CRLF for LSP); U+2028,
+    // U+2029, U+0085, VT and FF are ordinary characters inside the line.
+    for sep in ['\u{000B}', '\u{000C}', '\u{0085}', '\u{2028}', '\u{2029}'] {
+        let init = format!("a{sep}b\nc");
+        assert_oracle(&format!("dd_keeps_{sep:?}_in_line"), &init, "dd", "c", 0, 0);
+        assert_oracle(&format!("G_skips_{sep:?}"), &init, "G", &init, 1, 0);
+    }
+}
