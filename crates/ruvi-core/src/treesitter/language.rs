@@ -1,182 +1,95 @@
-//! Bundled Tree-sitter languages, their vendored queries, and file-type detection.
+//! Grammar registry: every language is an installable grammar package,
+//! loaded lazily the first time a file of that language is opened.
+//!
+//! # Grammar packages
+//!
+//! Any Tree-sitter grammar can be installed as a package directory under the
+//! registry's packages directory (Ruvi uses `$XDG_DATA_HOME/ruvi/grammars/`):
+//!
+//! ```text
+//! grammars/<name>/
+//!   grammar.toml          # name, file_types, file_names, optional symbol
+//!   src/parser.c          # generated parser (+ optional scanner.c, tree_sitter/*.h)
+//!   queries/highlights.scm
+//!   lib/                  # compiled parser cache, created on first load
+//! ```
+//!
+//! The parser is compiled once with the system C compiler and cached in
+//! `lib/`; later loads just open the cached library, and only when a file of
+//! that language is opened. Removing the directory uninstalls the language;
+//! listing it in `disabled` turns it off without removing it.
 
-use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use tree_sitter::{Language, Query, QueryError};
+use serde::{Deserialize, Serialize};
+use tree_sitter::{Language, Query};
 
-/// Identifier for every grammar Ruvi knows about.
-///
-/// A variant always exists, but its grammar is only linked when the matching
-/// `ts-<lang>` cargo feature is enabled; see [`LanguageId::is_available`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum LanguageId {
-    /// Bash / POSIX shell scripts.
-    Bash,
-    /// C sources and headers.
-    C,
-    /// C++ sources and headers.
-    Cpp,
-    /// Unified diffs and patches.
-    Diff,
-    /// HTML documents.
-    Html,
-    /// JSON documents.
-    Json,
-    /// Lua scripts.
-    Lua,
-    /// Markdown block structure.
-    Markdown,
-    /// Markdown inline content (emphasis, links, code spans).
-    MarkdownInline,
-    /// Rust sources.
-    Rust,
-    /// TOML documents.
-    Toml,
+/// Errors raised while finding, compiling or loading a grammar.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GrammarError {
+    /// No installed grammar has this name.
+    #[error("no tree-sitter grammar named `{0}` is installed")]
+    NotFound(String),
+    /// The grammar is listed in the `disabled` set.
+    #[error("tree-sitter grammar `{0}` is disabled")]
+    Disabled(String),
+    /// The package's `grammar.toml` is missing or invalid.
+    #[error("invalid grammar manifest {path}: {message}")]
+    Manifest {
+        /// Path of the manifest.
+        path: PathBuf,
+        /// What went wrong.
+        message: String,
+    },
+    /// Compiling or opening the package's parser failed.
+    #[error("failed to load tree-sitter grammar `{name}`: {message}")]
+    Load {
+        /// Grammar name.
+        name: String,
+        /// Loader error text.
+        message: String,
+    },
+    /// A highlight query failed to compile.
+    #[error("invalid tree-sitter query for `{name}`: {message}")]
+    Query {
+        /// Grammar name.
+        name: String,
+        /// Tree-sitter's error message.
+        message: String,
+    },
 }
-
-impl LanguageId {
-    /// Every known language, in a stable order.
-    pub const ALL: [Self; 11] = [
-        Self::Bash,
-        Self::C,
-        Self::Cpp,
-        Self::Diff,
-        Self::Html,
-        Self::Json,
-        Self::Lua,
-        Self::Markdown,
-        Self::MarkdownInline,
-        Self::Rust,
-        Self::Toml,
-    ];
-
-    /// Canonical lowercase name (matches the `queries/<name>/` directory and Neovim's filetype).
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Bash => "bash",
-            Self::C => "c",
-            Self::Cpp => "cpp",
-            Self::Diff => "diff",
-            Self::Html => "html",
-            Self::Json => "json",
-            Self::Lua => "lua",
-            Self::Markdown => "markdown",
-            Self::MarkdownInline => "markdown_inline",
-            Self::Rust => "rust",
-            Self::Toml => "toml",
-        }
-    }
-
-    /// Looks a language up by its canonical name or a common alias (`sh`, `md`, `c++`, ...).
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        let lang = match name.to_ascii_lowercase().as_str() {
-            "bash" | "sh" | "zsh" | "shell" => Self::Bash,
-            "c" => Self::C,
-            "cpp" | "c++" | "cxx" => Self::Cpp,
-            "diff" | "patch" => Self::Diff,
-            "html" => Self::Html,
-            "json" => Self::Json,
-            "lua" => Self::Lua,
-            "markdown" | "md" => Self::Markdown,
-            "markdown_inline" => Self::MarkdownInline,
-            "rust" | "rs" => Self::Rust,
-            "toml" => Self::Toml,
-            _ => return None,
-        };
-        Some(lang)
-    }
-
-    /// Detects the language of a file from its name or extension.
-    #[must_use]
-    pub fn from_path(path: &Path) -> Option<Self> {
-        let file_name = path.file_name()?.to_str()?;
-        let by_name = match file_name {
-            ".bashrc" | ".bash_profile" | ".bash_logout" | ".profile" | "PKGBUILD" => {
-                Some(Self::Bash)
-            }
-            "Cargo.lock" => Some(Self::Toml),
-            _ => None,
-        };
-        if by_name.is_some() {
-            return by_name;
-        }
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        let lang = match ext.as_str() {
-            "sh" | "bash" => Self::Bash,
-            "c" | "h" => Self::C,
-            "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "tpp" => {
-                Self::Cpp
-            }
-            "diff" | "patch" => Self::Diff,
-            "html" | "htm" | "xhtml" => Self::Html,
-            "json" => Self::Json,
-            "lua" => Self::Lua,
-            "md" | "markdown" | "mkd" => Self::Markdown,
-            "rs" => Self::Rust,
-            "toml" => Self::Toml,
-            _ => return None,
-        };
-        Some(lang)
-    }
-
-    /// Returns `true` when this grammar was compiled into the binary.
-    #[must_use]
-    pub fn is_available(self) -> bool {
-        grammar(self).is_some()
-    }
-
-    /// Returns the shared, lazily compiled configuration for this language.
-    ///
-    /// Returns `Ok(None)` when the grammar's cargo feature is disabled. The
-    /// configuration is built once per process and then shared.
-    ///
-    /// # Errors
-    /// Returns the [`QueryError`] if a vendored query fails to compile, which
-    /// indicates a bug in the bundled `.scm` files.
-    pub fn config(self) -> ConfigResult {
-        static CONFIGS: [OnceLock<ConfigResult>; 11] = [const { OnceLock::new() }; 11];
-        let idx = Self::ALL
-            .iter()
-            .position(|&lang| lang == self)
-            .unwrap_or_default();
-        CONFIGS[idx]
-            .get_or_init(|| LanguageConfig::build(self).map(|cfg| cfg.map(Arc::new)))
-            .clone()
-    }
-}
-
-/// Result of building a [`LanguageConfig`] once per process.
-type ConfigResult = Result<Option<Arc<LanguageConfig>>, Arc<QueryError>>;
 
 /// A grammar together with its compiled queries.
 #[derive(Debug)]
 pub struct LanguageConfig {
-    id: LanguageId,
+    name: String,
     language: Language,
     highlights: Query,
 }
 
 impl LanguageConfig {
-    fn build(id: LanguageId) -> Result<Option<Self>, Arc<QueryError>> {
-        let Some(language) = grammar(id) else {
-            return Ok(None);
-        };
-        let source = highlights_source(id);
-        let highlights = Query::new(&language, &source).map_err(Arc::new)?;
-        Ok(Some(Self {
-            id,
+    /// Compiles `highlights` against `language`.
+    ///
+    /// # Errors
+    /// Returns [`GrammarError::Query`] when the query does not compile.
+    pub fn new(name: &str, language: Language, highlights: &str) -> Result<Self, GrammarError> {
+        let highlights = Query::new(&language, highlights).map_err(|err| GrammarError::Query {
+            name: name.to_owned(),
+            message: err.to_string(),
+        })?;
+        Ok(Self {
+            name: name.to_owned(),
             language,
             highlights,
-        }))
+        })
     }
 
-    /// The language this configuration belongs to.
+    /// The grammar's name (also its filetype, e.g. `rust`).
     #[must_use]
-    pub const fn id(&self) -> LanguageId {
-        self.id
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// The Tree-sitter grammar.
@@ -192,62 +105,309 @@ impl LanguageConfig {
     }
 }
 
-/// Vendored `highlights.scm` text for a language. C++ inherits C's patterns.
-fn highlights_source(id: LanguageId) -> std::borrow::Cow<'static, str> {
-    const BASH: &str = include_str!("../../queries/bash/highlights.scm");
-    const C: &str = include_str!("../../queries/c/highlights.scm");
-    const CPP: &str = include_str!("../../queries/cpp/highlights.scm");
-    const DIFF: &str = include_str!("../../queries/diff/highlights.scm");
-    const HTML: &str = include_str!("../../queries/html/highlights.scm");
-    const JSON: &str = include_str!("../../queries/json/highlights.scm");
-    const LUA: &str = include_str!("../../queries/lua/highlights.scm");
-    const MARKDOWN: &str = include_str!("../../queries/markdown/highlights.scm");
-    const MARKDOWN_INLINE: &str = include_str!("../../queries/markdown_inline/highlights.scm");
-    const RUST: &str = include_str!("../../queries/rust/highlights.scm");
-    const TOML: &str = include_str!("../../queries/toml/highlights.scm");
-    match id {
-        LanguageId::Bash => BASH.into(),
-        LanguageId::C => C.into(),
-        // C++-specific patterns first so they win over the inherited C ones.
-        LanguageId::Cpp => format!("{CPP}\n{C}").into(),
-        LanguageId::Diff => DIFF.into(),
-        LanguageId::Html => HTML.into(),
-        LanguageId::Json => JSON.into(),
-        LanguageId::Lua => LUA.into(),
-        LanguageId::Markdown => MARKDOWN.into(),
-        LanguageId::MarkdownInline => MARKDOWN_INLINE.into(),
-        LanguageId::Rust => RUST.into(),
-        LanguageId::Toml => TOML.into(),
+/// `grammar.toml` contents of an installed grammar package.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GrammarManifest {
+    /// Grammar / filetype name, e.g. `python`.
+    pub name: String,
+    /// File extensions without the dot, e.g. `["py", "pyi"]`.
+    #[serde(default)]
+    pub file_types: Vec<String>,
+    /// Exact file names, e.g. `["SConstruct"]`.
+    #[serde(default)]
+    pub file_names: Vec<String>,
+    /// C symbol suffix when it differs from `name` (`tree_sitter_<symbol>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+}
+
+#[derive(Debug)]
+struct Package {
+    dir: PathBuf,
+    manifest: GrammarManifest,
+}
+
+type LoadResult = Result<Arc<LanguageConfig>, GrammarError>;
+
+/// Finds and lazily loads grammars by name or file path.
+///
+/// Cheap to create: nothing is read from disk until the first lookup, and a
+/// grammar is only compiled/opened the first time it is requested.
+#[derive(Debug, Default)]
+pub struct GrammarRegistry {
+    packages_dir: Option<PathBuf>,
+    disabled: HashSet<String>,
+    packages: OnceLock<Vec<Package>>,
+    loaded: Mutex<HashMap<String, LoadResult>>,
+}
+
+impl GrammarRegistry {
+    /// Creates a registry for the packages under `packages_dir` (`None` = no grammars).
+    #[must_use]
+    pub fn new(packages_dir: Option<PathBuf>) -> Self {
+        Self {
+            packages_dir,
+            ..Self::default()
+        }
+    }
+
+    /// Turns off the named grammars without uninstalling them.
+    #[must_use]
+    pub fn with_disabled<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.disabled = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Names of all installed, enabled grammars, sorted.
+    #[must_use]
+    pub fn available(&self) -> Vec<String> {
+        self.packages()
+            .iter()
+            .map(|p| p.manifest.name.clone())
+            .filter(|name| !self.disabled.contains(name))
+            .collect()
+    }
+
+    /// Forgets the scanned package list so newly installed or removed packages are seen.
+    ///
+    /// Grammars that were already loaded stay loaded.
+    pub fn rescan(&mut self) {
+        self.packages = OnceLock::new();
+        self.loaded
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, result| result.is_ok());
+    }
+
+    /// Detects the grammar for a file from its exact name, then its extension.
+    ///
+    /// Disabled grammars are skipped.
+    #[must_use]
+    pub fn detect(&self, path: &Path) -> Option<String> {
+        let file_name = path.file_name()?.to_str()?;
+        let ext = path.extension().and_then(|e| e.to_str());
+        let enabled = self
+            .packages()
+            .iter()
+            .map(|p| &p.manifest)
+            .filter(|m| !self.disabled.contains(&m.name));
+        let mut by_ext = None;
+        for manifest in enabled {
+            if manifest.file_names.iter().any(|n| n == file_name) {
+                return Some(manifest.name.clone());
+            }
+            if by_ext.is_none()
+                && let Some(ext) = ext
+                && manifest
+                    .file_types
+                    .iter()
+                    .any(|t| t.eq_ignore_ascii_case(ext))
+            {
+                by_ext = Some(manifest.name.clone());
+            }
+        }
+        by_ext
+    }
+
+    /// Loads (once) and returns the grammar called `name`.
+    ///
+    /// # Errors
+    /// Fails when the grammar is unknown, disabled, cannot be compiled or
+    /// opened, or its highlight query is invalid. Failures are cached too, so
+    /// a broken package is not recompiled on every call.
+    pub fn load(&self, name: &str) -> LoadResult {
+        if self.disabled.contains(name) {
+            return Err(GrammarError::Disabled(name.to_owned()));
+        }
+        let mut loaded = self
+            .loaded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(result) = loaded.get(name) {
+            return result.clone();
+        }
+        let result = self.load_uncached(name).map(Arc::new);
+        loaded.insert(name.to_owned(), result.clone());
+        result
+    }
+
+    fn load_uncached(&self, name: &str) -> Result<LanguageConfig, GrammarError> {
+        let package = self
+            .packages()
+            .iter()
+            .find(|p| p.manifest.name == name)
+            .ok_or_else(|| GrammarError::NotFound(name.to_owned()))?;
+        load_package(package)
+    }
+
+    /// Scans the packages directory once. Unreadable manifests are skipped with a warning.
+    fn packages(&self) -> &[Package] {
+        self.packages.get_or_init(|| {
+            let Some(dir) = self.packages_dir.as_deref() else {
+                return Vec::new();
+            };
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return Vec::new();
+            };
+            let mut packages: Vec<Package> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .filter_map(|dir| match read_manifest(&dir) {
+                    Ok(manifest) => Some(Package { dir, manifest }),
+                    Err(err) => {
+                        tracing::warn!("skipping grammar package: {err}");
+                        None
+                    }
+                })
+                .collect();
+            packages.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+            packages
+        })
     }
 }
 
-/// Returns the statically linked grammar, if its feature is enabled.
-#[allow(clippy::match_same_arms)]
-fn grammar(id: LanguageId) -> Option<Language> {
-    match id {
-        #[cfg(feature = "ts-bash")]
-        LanguageId::Bash => Some(tree_sitter_bash::LANGUAGE.into()),
-        #[cfg(feature = "ts-c")]
-        LanguageId::C => Some(tree_sitter_c::LANGUAGE.into()),
-        #[cfg(feature = "ts-cpp")]
-        LanguageId::Cpp => Some(tree_sitter_cpp::LANGUAGE.into()),
-        #[cfg(feature = "ts-diff")]
-        LanguageId::Diff => Some(tree_sitter_diff::LANGUAGE.into()),
-        #[cfg(feature = "ts-html")]
-        LanguageId::Html => Some(tree_sitter_html::LANGUAGE.into()),
-        #[cfg(feature = "ts-json")]
-        LanguageId::Json => Some(tree_sitter_json::LANGUAGE.into()),
-        #[cfg(feature = "ts-lua")]
-        LanguageId::Lua => Some(tree_sitter_lua::LANGUAGE.into()),
-        #[cfg(feature = "ts-md")]
-        LanguageId::Markdown => Some(tree_sitter_md::LANGUAGE.into()),
-        #[cfg(feature = "ts-md")]
-        LanguageId::MarkdownInline => Some(tree_sitter_md::INLINE_LANGUAGE.into()),
-        #[cfg(feature = "ts-rust")]
-        LanguageId::Rust => Some(tree_sitter_rust::LANGUAGE.into()),
-        #[cfg(feature = "ts-toml")]
-        LanguageId::Toml => Some(tree_sitter_toml_ng::LANGUAGE.into()),
-        #[allow(unreachable_patterns)]
-        _ => None,
+/// Installs a grammar package into `packages_dir/<name>/` from a grammar's
+/// source checkout (a directory with `src/parser.c` and usually `queries/`).
+///
+/// Copies `src/` and `queries/`, writes `grammar.toml`, and replaces any
+/// previous install of the same name. The parser is compiled on first load.
+///
+/// # Errors
+/// Fails when the manifest is invalid, `src/parser.c` is missing, or a copy fails.
+pub fn install_package(
+    packages_dir: &Path,
+    source: &Path,
+    manifest: &GrammarManifest,
+) -> Result<PathBuf, GrammarError> {
+    let target = packages_dir.join(&manifest.name);
+    let err = |message: String| GrammarError::Manifest {
+        path: target.join("grammar.toml"),
+        message,
+    };
+    validate_manifest(manifest).map_err(err)?;
+    if !source.join("src").join("parser.c").is_file() {
+        return Err(err(format!("{} has no src/parser.c", source.display())));
     }
+    let io = |e: std::io::Error| err(e.to_string());
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(io)?;
+    }
+    copy_dir(&source.join("src"), &target.join("src")).map_err(io)?;
+    let queries = source.join("queries");
+    if queries.is_dir() {
+        copy_dir(&queries, &target.join("queries")).map_err(io)?;
+    }
+    let text = toml::to_string(manifest).map_err(|e| err(e.to_string()))?;
+    std::fs::write(target.join("grammar.toml"), text).map_err(io)?;
+    Ok(target)
+}
+
+/// Uninstalls the grammar package `name`. Returns `false` if it was not installed.
+///
+/// # Errors
+/// Fails when `name` is not a valid grammar name or the directory cannot be removed.
+pub fn remove_package(packages_dir: &Path, name: &str) -> Result<bool, GrammarError> {
+    let target = packages_dir.join(name);
+    if !valid_ident(name) {
+        return Err(GrammarError::NotFound(name.to_owned()));
+    }
+    if !target.join("grammar.toml").is_file() {
+        return Ok(false);
+    }
+    std::fs::remove_dir_all(&target).map_err(|e| GrammarError::Manifest {
+        path: target,
+        message: e.to_string(),
+    })?;
+    Ok(true)
+}
+
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let target = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+        // Symlinks are skipped so a package can never point outside itself.
+    }
+    Ok(())
+}
+
+fn valid_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn validate_manifest(manifest: &GrammarManifest) -> Result<(), String> {
+    if !valid_ident(&manifest.name) {
+        return Err(format!("invalid grammar name `{}`", manifest.name));
+    }
+    if let Some(symbol) = &manifest.symbol
+        && !valid_ident(symbol)
+    {
+        return Err(format!("invalid symbol `{symbol}`"));
+    }
+    Ok(())
+}
+
+/// Reads and validates `<dir>/grammar.toml`.
+///
+/// # Errors
+/// Returns [`GrammarError::Manifest`] when the file is missing or invalid.
+pub fn read_manifest(dir: &Path) -> Result<GrammarManifest, GrammarError> {
+    let path = dir.join("grammar.toml");
+    let err = |message: String| GrammarError::Manifest {
+        path: path.clone(),
+        message,
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
+    let manifest: GrammarManifest = toml::from_str(&text).map_err(|e| err(e.to_string()))?;
+    let valid_ident = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if !valid_ident(&manifest.name) {
+        return Err(err(format!("invalid grammar name `{}`", manifest.name)));
+    }
+    if let Some(symbol) = &manifest.symbol
+        && !valid_ident(symbol)
+    {
+        return Err(err(format!("invalid symbol `{symbol}`")));
+    }
+    Ok(manifest)
+}
+
+/// Compiles (if the cached library is missing or stale) and opens a package's parser.
+fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
+    let name = &package.manifest.name;
+    let load_err = |message: String| GrammarError::Load {
+        name: name.clone(),
+        message,
+    };
+    let src = package.dir.join("src");
+    let loader = tree_sitter_loader::Loader::with_parser_lib_path(package.dir.join("lib"));
+    let mut config = tree_sitter_loader::CompileConfig::new(&src, None, None);
+    config.name = package
+        .manifest
+        .symbol
+        .clone()
+        .unwrap_or_else(|| name.replace('-', "_"));
+    let language = loader
+        .load_language_at_path_with_name(config)
+        .map_err(|e| load_err(format!("{e:#}")))?;
+    let highlights_path = package.dir.join("queries").join("highlights.scm");
+    let highlights = std::fs::read_to_string(&highlights_path).unwrap_or_default();
+    LanguageConfig::new(name, language, &highlights)
 }

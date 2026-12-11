@@ -72,18 +72,7 @@ clap = { version = "4.6", features = ["derive"] }
 crossterm = { version = "0.29", features = ["use-dev-tty"] }
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "io-util", "net", "process", "sync", "time"] }
 tree-sitter = "0.25"
-tree-sitter-bash = "0.25"
-tree-sitter-c = "0.24"
-tree-sitter-cpp = "0.23"
-tree-sitter-diff = "0.1"
-tree-sitter-html = "0.23"
-tree-sitter-json = "0.24"
-tree-sitter-lua = "0.5"
-tree-sitter-luadoc = "1.1"
-tree-sitter-md = "0.5"
-tree-sitter-query = "0.1"
-tree-sitter-rust = "0.24"
-tree-sitter-toml-ng = "0.7"
+tree-sitter-loader = { version = "0.25", default-features = false }
 lsp-types = { version = "0.97", features = ["proposed"] }
 rmcp = { version = "3.12", features = ["server", "client", "macros", "schemars"] }
 schemars = "1.2"

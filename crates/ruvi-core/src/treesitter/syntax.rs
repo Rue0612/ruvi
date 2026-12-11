@@ -9,26 +9,15 @@ use tree_sitter::{
     Node, ParseOptions, Parser, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
 };
 
-use super::language::{LanguageConfig, LanguageId};
+use super::language::LanguageConfig;
 use crate::tx::InputEdit;
 
 /// Errors raised while setting up or running a parse.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SyntaxError {
-    /// The grammar's cargo feature is disabled in this build.
-    #[error("tree-sitter grammar `{0}` is not compiled into this build")]
-    Unavailable(&'static str),
-    /// A vendored query failed to compile (a bug in the bundled `.scm` files).
-    #[error("invalid tree-sitter query for `{lang}`: {message}")]
-    Query {
-        /// Language whose query failed.
-        lang: &'static str,
-        /// Tree-sitter's error message.
-        message: String,
-    },
     /// The grammar's ABI is incompatible with the linked Tree-sitter runtime.
     #[error("incompatible tree-sitter grammar `{0}`")]
-    IncompatibleGrammar(&'static str),
+    IncompatibleGrammar(String),
     /// The parse ran out of its time budget and was paused.
     ///
     /// The previous (edited) tree is kept so highlighting stays approximately
@@ -60,7 +49,7 @@ pub struct Syntax {
 impl std::fmt::Debug for Syntax {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Syntax")
-            .field("language", &self.config.id())
+            .field("language", &self.config.name())
             .field("has_tree", &self.tree.is_some())
             .field("paused", &self.paused)
             .finish_non_exhaustive()
@@ -68,22 +57,15 @@ impl std::fmt::Debug for Syntax {
 }
 
 impl Syntax {
-    /// Creates an empty syntax state for `lang`. Call [`Syntax::parse`] next.
+    /// Creates an empty syntax state for a loaded grammar. Call [`Syntax::parse`] next.
     ///
     /// # Errors
-    /// Fails when the grammar is not compiled in or its queries are invalid.
-    pub fn new(lang: LanguageId) -> Result<Self, SyntaxError> {
-        let config = lang
-            .config()
-            .map_err(|err| SyntaxError::Query {
-                lang: lang.name(),
-                message: err.to_string(),
-            })?
-            .ok_or(SyntaxError::Unavailable(lang.name()))?;
+    /// Fails when the grammar's ABI is incompatible with the Tree-sitter runtime.
+    pub fn new(config: Arc<LanguageConfig>) -> Result<Self, SyntaxError> {
         let mut parser = Parser::new();
         parser
             .set_language(config.language())
-            .map_err(|_| SyntaxError::IncompatibleGrammar(lang.name()))?;
+            .map_err(|_| SyntaxError::IncompatibleGrammar(config.name().to_owned()))?;
         Ok(Self {
             config,
             parser,
@@ -92,10 +74,10 @@ impl Syntax {
         })
     }
 
-    /// The language being parsed.
+    /// The grammar in use.
     #[must_use]
-    pub fn language(&self) -> LanguageId {
-        self.config.id()
+    pub fn config(&self) -> &Arc<LanguageConfig> {
+        &self.config
     }
 
     /// The current tree, if a parse has completed.

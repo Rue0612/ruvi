@@ -17,7 +17,7 @@ flowchart LR
     W1C --> W1D["1D: T1.5 Binary+Config+Clipboard"]
     W1D --> W2A["2A (Parallel): T2.1 SingleBuf Vim+Oracle | T2.2 Splits+QF+Diff"]
     W2A --> W2B["2B (Parallel): T2.3 Persist | T2.4 Search+Ex+Confirm+Help | T2.5 Watch+EC | T2.6 FileTree"]
-    W2B --> W3A["3A (Parallel): T3.1 TS(13)+Foldtext | T3.2a PluginTrait+Chrome"]
+    W2B --> W3A["3A (Parallel): T3.1 TS Grammar Packages+Foldtext | T3.2a PluginTrait+Chrome"]
     W3A --> W3B["3B (Parallel): T3.2b EditKit+Term | T3.3 Picker | T3.5 Gitsigns"]
     W3B --> W4A["4A: T4.1 Protocols+LSP+Tools"]
     W4A --> W4B["4B (Parallel): T4.2a LSP+ToolsUI | T4.2b Comp+Format+Lint [Beta 0.1]"]
@@ -56,7 +56,7 @@ flowchart LR
 ### M3: Tree-sitter, Navigation & Git
 | ID | Owned Paths | Depends On | Wave | Deliverable | Verify |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `T3.1` | `crates/ruvi-core/src/treesitter/**`, `crates/ruvi-core/src/foldtext.rs`, `crates/ruvi-core/queries/**` | `T2.3`–`T2.6` | `3A` | 13 crates.io static grammars (feature-gated) + vendored `.scm` queries, `ParseOptions::progress_callback` + viewport-only `QueryCursor::*_with_options`, folds (`<leader>z/Z/O`) + indent, Rue's `foldtext` (all 9 `fold_summary_check.lua` cases, semantic-token provider trait, `MAX_CACHED_FOLDS=256`) + fold oracle tests. | Highlight, 9 `fold_summary` cases, `progress_callback` timeout & fold oracle pass. |
+| `T3.1` | `crates/ruvi-core/src/treesitter/**`, `crates/ruvi-core/src/foldtext.rs` | `T2.3`–`T2.6` | `3A` | No grammars in the binary: installable grammar packages (`$XDG_DATA_HOME/ruvi/grammars/<lang>/` with `grammar.toml` + `src/parser.c` + `queries/*.scm`, compiled once via `tree-sitter-loader` with the system C compiler, loaded lazily per filetype, removable or `disabled`; `rust` installed by default), `ruvi grammar install/remove`, `ParseOptions::progress_callback` + viewport-only `QueryCursor::*_with_options`, folds (`<leader>z/Z/O`) + indent, Rue's `foldtext` (all 9 `fold_summary_check.lua` cases, semantic-token provider trait, `MAX_CACHED_FOLDS=256`) + fold oracle tests. | Highlight, 9 `fold_summary` cases, `progress_callback` timeout & fold oracle pass. |
 | `T3.2a` | `crates/ruvi/src/plugin.rs`, `crates/ruvi/src/plugins/{which_key,statusline,tabline,statuscolumn}.rs` | `T2.3`–`T2.6` | `3A` | `Plugin` trait, lifecycle event bus (adapting `file_tree` onto `Plugin` bus), `which_key` (0 ms, 9 groups), `statusline`, transparent `tabline` (`<leader>bd/bo/tn/tc`, `[b`/`]b`/`<S-Left>`/`<S-Right>`), `statuscolumn`. | Scheduler + snapshot + non-destructive `<leader>bd` tests pass. |
 | `T3.2b` | `crates/ruvi/src/plugins/editing_kit/**`, `crates/ruvi/src/plugins/external_term.rs` | `T3.2a` | `3B` | Modular `editing_kit` (`ai` `n_lines=500`, `surround` `sa/sd/sr` keeping core `s`, `autopairs`, `guess_indent`, `ibl`, `todo_comments` `signs=false`, `yank_hl`) + `external_term` (`<leader>tt` in `% :p:h` via `Command::new`). | Textobject, surround `sa/sd/sr` & `% :p:h` launcher tests pass. |
 | `T3.3` | `crates/ruvi/src/plugins/snacks_picker.rs` | `T3.1`, `T3.2a` | `3B` | `grep-searcher`+`grep-regex`+`ignore`+`nucleo` picker (`<leader>sf/sg/sw(n,v)/sh/sk/sc/ss/sd/sr/s./sT/sn/<leader>//s/`, `git_status` picker, live theme preview, `:help`), `ui_select`, auto-wrap `ui_input` (max 60x10). | Ranking, `ui_input` wrap, live theme preview & `Popup` scope tests pass. |
