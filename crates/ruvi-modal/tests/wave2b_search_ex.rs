@@ -507,10 +507,7 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
         ExCommand::EditForce(Some("main.rs".to_owned()))
     );
     assert_eq!(parse_ex_command(":h").unwrap(), ExCommand::Help(None));
-    assert_eq!(
-        parse_ex_command(":Packages").unwrap(),
-        ExCommand::Packages
-    );
+    assert_eq!(parse_ex_command(":Packages").unwrap(), ExCommand::Packages);
     assert!(parse_ex_command(":Packages now").is_err());
     assert_eq!(
         parse_ex_command(":help search").unwrap(),
