@@ -5,7 +5,8 @@
 //!   document versions with stale-result dropping, shutdown.
 //! - [`manager`]: which servers run for a file, workspace roots, the
 //!   Workspace Trust gate, routine server requests.
-//! - [`edits`]: positions, `TextEdit` application, format-on-save.
+//! - [`position`]: LSP positions to rope byte offsets and back.
+//! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
 //! - [`hover`]: hover contents as Markdown.
 //! - [`completion`]: menu entries, accepting items, snippet text.
@@ -22,6 +23,7 @@ pub mod edits;
 pub mod encoding;
 pub mod hover;
 pub mod manager;
+pub mod position;
 pub mod uri;
 
 #[cfg(test)]

@@ -12,6 +12,8 @@ use lsp_types::{
     TextEdit,
 };
 
+use ropey::Rope;
+
 use super::edits::{ByteEdit, EditError, resolve_edits};
 use super::encoding::PositionEncoding;
 
@@ -99,11 +101,12 @@ fn is_word_byte(c: char) -> bool {
 /// [`EditError`] if the item's edits are invalid or overlap.
 pub fn accept(
     item: &CompletionItem,
-    text: &str,
+    text: &Rope,
     cursor: usize,
     encoding: PositionEncoding,
 ) -> Result<Accept, EditError> {
-    let cursor = cursor.min(text.len());
+    // Clamp to the text, then back to a character boundary.
+    let cursor = text.char_to_byte(text.byte_to_char(cursor.min(text.len_bytes())));
     let snippet = item.insert_text_format == Some(InsertTextFormat::SNIPPET);
     let (range, raw) = match &item.text_edit {
         Some(CompletionTextEdit::Edit(edit)) => (Some(edit.range), edit.new_text.clone()),
@@ -128,12 +131,13 @@ pub fn accept(
         Some(range) => resolve_edits(text, &[TextEdit { range, new_text }], encoding)?.remove(0),
         None => {
             // Replace the word before the cursor.
-            let start = text[..cursor]
-                .char_indices()
-                .rev()
-                .take_while(|(_, c)| is_word_byte(*c))
-                .last()
-                .map_or(cursor, |(i, _)| i);
+            let word: usize = text
+                .chars_at(text.byte_to_char(cursor))
+                .reversed()
+                .take_while(|c| is_word_byte(*c))
+                .map(char::len_utf8)
+                .sum();
+            let start = cursor - word;
             ByteEdit {
                 range: start..cursor,
                 new_text,
@@ -303,12 +307,24 @@ mod tests {
     #[test]
     fn plain_items_replace_the_word_before_the_cursor() {
         let text = "let v = vec.pu";
-        let accepted = accept(&item("push"), text, text.len(), PositionEncoding::Utf16).unwrap();
+        let accepted = accept(
+            &item("push"),
+            &Rope::from_str(text),
+            text.len(),
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
         assert_eq!(apply(text, &accepted), "let v = vec.push");
         assert_eq!(accepted.cursor, "let v = vec.push".len());
 
         let text = "ação.";
-        let accepted = accept(&item("len"), text, text.len(), PositionEncoding::Utf16).unwrap();
+        let accepted = accept(
+            &item("len"),
+            &Rope::from_str(text),
+            text.len(),
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
         assert_eq!(apply(text, &accepted), "ação.len");
     }
 
@@ -326,7 +342,7 @@ mod tests {
             range: Range::new(Position::new(0, 0), Position::new(0, 0)),
             new_text: "use std::collections::HashMap;\n\n".into(),
         }]);
-        let accepted = accept(&it, text, 28, PositionEncoding::Utf8).unwrap();
+        let accepted = accept(&it, &Rope::from_str(text), 28, PositionEncoding::Utf8).unwrap();
         let after = apply(text, &accepted);
         assert_eq!(
             after,
@@ -345,7 +361,7 @@ mod tests {
             insert: Range::new(Position::new(0, 4), Position::new(0, 7)),
             replace: Range::new(Position::new(0, 4), Position::new(0, 10)),
         }));
-        let accepted = accept(&it, text, 7, PositionEncoding::Utf16).unwrap();
+        let accepted = accept(&it, &Rope::from_str(text), 7, PositionEncoding::Utf16).unwrap();
         assert_eq!(apply(text, &accepted), "foo.bar_xbaz");
     }
 
