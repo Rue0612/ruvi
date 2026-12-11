@@ -97,6 +97,9 @@ pub enum AppEvent {
     /// A language server was installed, updated, removed or rolled back;
     /// attach (or detach) the open files.
     ServersChanged,
+    /// A language server Ruvi cannot install is missing; the text says how
+    /// the user can install it (shown as a status message).
+    ServerMissing(String),
 }
 
 fn main() {
@@ -359,6 +362,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
             event_tx.clone(),
             AppEvent::GrammarsChanged,
             AppEvent::ServersChanged,
+            AppEvent::ServerMissing,
         );
     }
 
@@ -747,6 +751,10 @@ fn event_loop(
                     if let Some(lsp) = services.lsp.as_ref() {
                         lsp.servers_changed();
                     }
+                }
+                AppEvent::ServerMissing(message) => {
+                    modal.set_status_message(Some(message));
+                    needs_redraw = true;
                 }
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {
@@ -1796,7 +1804,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                     out.push(AppEvent::ServersChanged);
                 }
             }
-            AppEvent::Input(_) => out.push(ev.clone()),
+            AppEvent::Input(_) | AppEvent::ServerMissing(_) => out.push(ev.clone()),
         }
     }
 }

@@ -101,6 +101,9 @@ pub enum Outcome {
     RolledBack(Option<String>),
     /// A server that Ruvi did not install was found here, so nothing was installed.
     FoundInPath(PathBuf),
+    /// Ruvi cannot install this server (no release or crate); the text tells
+    /// the user how to install it themselves. A warning, not a failure.
+    Missing(String),
     /// It failed; the installed version (if any) is unchanged.
     Failed(PackageError),
 }
@@ -134,6 +137,7 @@ impl fmt::Display for Change {
             Outcome::FoundInPath(path) => {
                 write!(f, "{kind} {name} found at {}", path.display())
             }
+            Outcome::Missing(message) => write!(f, "{message}"),
             Outcome::Failed(err) => write!(f, "{kind} {name}: {err}"),
         }
     }
@@ -170,6 +174,14 @@ impl Report {
         })
     }
 
+    /// Servers Ruvi could not install, with what to tell the user.
+    pub fn missing(&self) -> impl Iterator<Item = &str> {
+        self.changes.iter().filter_map(|c| match &c.outcome {
+            Outcome::Missing(message) => Some(message.as_str()),
+            _ => None,
+        })
+    }
+
     fn push(&mut self, kind: Kind, name: &str, outcome: Outcome) {
         self.changes.push(Change {
             kind,
@@ -185,12 +197,23 @@ pub struct Manager<'a> {
     grammars: &'a Catalog,
     servers: &'a ServerCatalog,
     platform: String,
-    _guard: File,
+    guard: File,
 }
 
 impl fmt::Debug for Manager<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Manager").field("dirs", self.dirs).finish()
+    }
+}
+
+impl Drop for Manager<'_> {
+    /// Unlocks explicitly instead of relying on closing the file. `flock`
+    /// locks belong to the open file description, so a child process forked
+    /// by another thread (for example a `git` spawned by a parallel install)
+    /// can hold a copy of the descriptor for a moment and keep the lock alive
+    /// after this manager is gone, making the next `open` fail with `Busy`.
+    fn drop(&mut self) {
+        let _ = self.guard.unlock();
     }
 }
 
@@ -245,7 +268,7 @@ impl<'a> Manager<'a> {
             grammars,
             servers,
             platform,
-            _guard: guard,
+            guard,
         })
     }
 
@@ -291,7 +314,7 @@ impl<'a> Manager<'a> {
             let locked = lock.server(&name);
             match (installed, locked) {
                 (Some(m), Some(l)) if m.version == l.version => {}
-                (Some(m), None) if !m.download.is_empty() || m.npm.is_some() => {}
+                (Some(m), None) if !m.download.is_empty() || m.cargo.is_some() => {}
                 (None, None) => {
                     let system = self.servers.get(&name).and_then(|spec| {
                         locate_server(spec, &self.dirs.servers, &wanted.extra_paths)
@@ -379,7 +402,7 @@ impl<'a> Manager<'a> {
                         continue;
                     };
                     let current = self.servers.get(&name).is_some_and(|spec| {
-                        spec.version == m.version && (!m.download.is_empty() || m.npm.is_some())
+                        spec.version == m.version && (!m.download.is_empty() || m.cargo.is_some())
                     });
                     if current {
                         report.push(kind, &name, Outcome::UpToDate(m.version));
@@ -579,6 +602,7 @@ impl<'a> Manager<'a> {
             lock,
         ) {
             Ok(m) => installed_outcome(from, m.version),
+            Err(PackageError::NotInstallable { message, .. }) => Outcome::Missing(message),
             Err(e) => Outcome::Failed(e),
         };
         report.push(Kind::Server, name, outcome);
