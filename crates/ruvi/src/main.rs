@@ -37,6 +37,7 @@ use ruvi_core::persistence::{
 use ruvi_core::project::{
     apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
 };
+use ruvi_core::statusline::{StatuslineSettings, read_git_head};
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_core::watcher::{
     DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
@@ -182,6 +183,11 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let mut modal = ModalEngine::new();
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
+    editor.set_statusline_settings(StatuslineSettings {
+        style: config.statusline.style.into(),
+        icons: config.have_nerd_font,
+        ..StatuslineSettings::default()
+    });
     modal.set_search_options(config.to_search_options());
     modal.set_inccommand(config.inccommand_mode());
     modal.set_autoread(config.autoread);
@@ -362,6 +368,19 @@ fn init_post_frame1_services(
         detect_project_root(&tree_start)
     };
 
+    let project_git_dir = find_git_dir(&project_root);
+    {
+        let cwd = std::env::current_dir().ok();
+        let mut statusline = editor.statusline_settings().clone();
+        statusline.git_head = project_git_dir.as_deref().and_then(read_git_head);
+        statusline.git_root = project_git_dir.as_ref().map(|_| match cwd.as_deref() {
+            Some(cwd) if project_root.is_relative() => cwd.join(&project_root),
+            _ => project_root.clone(),
+        });
+        statusline.cwd = cwd;
+        editor.set_statusline_settings(statusline);
+    }
+
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
     if config.file_tree {
@@ -389,8 +408,8 @@ fn init_post_frame1_services(
     });
     let mut watcher = FileWatcher::new(DEFAULT_DEBOUNCE, Some(wake_cb)).ok();
     if let Some(ref mut w) = watcher {
-        if let Some(git_dir) = find_git_dir(&project_root) {
-            let _ = w.watch_git_dir(&git_dir);
+        if let Some(ref git_dir) = project_git_dir {
+            let _ = w.watch_git_dir(git_dir);
         }
         if let Some(ref xp) = xdg_paths {
             let _ = w.watch_themes_dir(&xp.themes_dir());
@@ -1234,7 +1253,15 @@ fn process_watcher_events(
                     changed = true;
                 }
             }
-            WatchEvent::GitStateChanged(_) => {}
+            WatchEvent::GitStateChanged(path) => {
+                if path.file_name().is_some_and(|n| n == "HEAD") {
+                    let head = path.parent().and_then(read_git_head);
+                    if editor.statusline_settings().git_head != head {
+                        editor.set_git_head(head);
+                        changed = true;
+                    }
+                }
+            }
         }
     }
 

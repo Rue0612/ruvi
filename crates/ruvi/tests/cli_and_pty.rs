@@ -31,7 +31,7 @@ fn run_ruvi_in_pty(
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n").unwrap();
+        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n").unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
@@ -264,7 +264,11 @@ fn pty_leader_shows_key_hints_and_escape_closes_them() {
     let xdg = tempdir().unwrap();
     let config = xdg.path().join("config").join("ruvi").join("config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "foldcolumn = false\nhave_nerd_font = false\n").unwrap();
+    std::fs::write(
+        &config,
+        "foldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
+    )
+    .unwrap();
     let res = run_ruvi_in_pty(
         &[],
         xdg.path(),

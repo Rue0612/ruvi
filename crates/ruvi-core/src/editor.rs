@@ -311,6 +311,10 @@ pub struct WindowRenderSnapshot {
     pub syntax_highlights: BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     /// Visible rows where a fold starts: `true` when that fold is closed.
     pub fold_markers: BTreeMap<BufferRow, bool>,
+    /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
+    pub filetype: Option<String>,
+    /// Line ending the displayed buffer is saved with.
+    pub line_ending: crate::buffer::LineEnding,
 }
 
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
@@ -360,6 +364,8 @@ pub struct RenderSnapshot {
     pub substitute_preview: Option<SubstitutePreviewSnapshot>,
     /// Active `:confirm` prompt text displayed on the command-line row, if any.
     pub confirm_prompt: Option<String>,
+    /// Statusline style and data set by the host.
+    pub statusline: crate::statusline::StatuslineSettings,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -504,6 +510,7 @@ pub struct EditorState {
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
     syntax_pending: bool,
+    statusline: crate::statusline::StatuslineSettings,
 }
 
 impl Default for EditorState {
@@ -578,6 +585,7 @@ impl EditorState {
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
             syntax_pending: false,
+            statusline: crate::statusline::StatuslineSettings::default(),
         }
     }
 
@@ -2377,6 +2385,8 @@ impl EditorState {
                     current_search_match,
                     syntax_highlights,
                     fold_markers,
+                    filetype: self.buffer_filetype(w.buffer_id, b),
+                    line_ending: b.line_ending(),
                 })
             })
             .collect();
@@ -2404,7 +2414,40 @@ impl EditorState {
             visual_selection: self.visual_selection.clone(),
             substitute_preview: self.substitute_preview.clone(),
             confirm_prompt: self.confirm_prompt.clone(),
+            statusline: self.statusline.clone(),
         }
+    }
+
+    /// File type shown in the statusline: the buffer's own, then the attached
+    /// grammar, then a guess from the file name.
+    fn buffer_filetype(&self, id: BufferId, buf: &Buffer) -> Option<String> {
+        if let Some(ft) = buf.filetype() {
+            return Some(ft.to_owned());
+        }
+        #[cfg(feature = "treesitter")]
+        if let Some(lang) = self.syntax_map.language(id) {
+            return Some(lang.to_owned());
+        }
+        #[cfg(not(feature = "treesitter"))]
+        let _ = id;
+        buf.path()
+            .and_then(|p| crate::statusline::guess_filetype(p))
+    }
+
+    /// Statusline settings projected into every [`RenderSnapshot`].
+    #[must_use]
+    pub const fn statusline_settings(&self) -> &crate::statusline::StatuslineSettings {
+        &self.statusline
+    }
+
+    /// Replaces the statusline settings (style, icons, git branch).
+    pub fn set_statusline_settings(&mut self, settings: crate::statusline::StatuslineSettings) {
+        self.statusline = settings;
+    }
+
+    /// Updates only the git branch shown in the statusline.
+    pub fn set_git_head(&mut self, head: Option<String>) {
+        self.statusline.git_head = head;
     }
 
     fn insert_and_focus_buffer(&mut self, buf: Buffer) -> BufferId {

@@ -121,6 +121,20 @@ pub struct ThemeFile {
     pub which_key_desc_fg: Option<String>,
     /// Key hint popup separator and value color.
     pub which_key_separator_fg: Option<String>,
+    /// Statusline mode color in Insert mode.
+    pub statusline_insert_bg: Option<String>,
+    /// Statusline mode color in Visual modes.
+    pub statusline_visual_bg: Option<String>,
+    /// Statusline mode color in Replace mode.
+    pub statusline_replace_bg: Option<String>,
+    /// Statusline mode color in Command mode.
+    pub statusline_command_bg: Option<String>,
+    /// Statusline mode color in other modes (Select, Terminal, ...).
+    pub statusline_other_bg: Option<String>,
+    /// Statusline git/diagnostics and file info text color.
+    pub statusline_devinfo_fg: Option<String>,
+    /// Statusline git/diagnostics and file info background color.
+    pub statusline_devinfo_bg: Option<String>,
     /// Warning undercurl color.
     pub undercurl_warn: Option<String>,
     /// Error undercurl color.
@@ -384,6 +398,41 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.which_key_separator_fg,
         file.which_key_separator_fg.as_deref(),
         "which_key_separator_fg",
+    )?;
+    apply_color(
+        &mut theme.statusline_insert_bg,
+        file.statusline_insert_bg.as_deref(),
+        "statusline_insert_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_visual_bg,
+        file.statusline_visual_bg.as_deref(),
+        "statusline_visual_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_replace_bg,
+        file.statusline_replace_bg.as_deref(),
+        "statusline_replace_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_command_bg,
+        file.statusline_command_bg.as_deref(),
+        "statusline_command_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_other_bg,
+        file.statusline_other_bg.as_deref(),
+        "statusline_other_bg",
+    )?;
+    apply_color(
+        &mut theme.statusline_devinfo_fg,
+        file.statusline_devinfo_fg.as_deref(),
+        "statusline_devinfo_fg",
+    )?;
+    apply_color(
+        &mut theme.statusline_devinfo_bg,
+        file.statusline_devinfo_bg.as_deref(),
+        "statusline_devinfo_bg",
     )?;
     apply_color(
         &mut theme.undercurl_warn,

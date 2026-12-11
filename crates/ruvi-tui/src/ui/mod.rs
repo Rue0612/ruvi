@@ -2,8 +2,10 @@
 
 pub mod frontend;
 pub mod grid;
+pub mod icons;
 pub mod render;
 pub mod sanitize;
+mod statusline;
 
 pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
@@ -13,6 +15,7 @@ pub use grid::{
     Cell, CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, GraphemeInterner,
     InternedGraphemeId,
 };
+pub use icons::file_icon;
 pub use render::{
     FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, tabline_hit_test,
     viewport_text_size,
