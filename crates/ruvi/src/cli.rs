@@ -52,7 +52,7 @@ pub struct CliArgs {
     /// Install external plugins listed as `[[plugin]]` in `config.toml` (`harness` or `all`), then exit.
     #[arg(long, value_name = "PLUGIN|all", value_delimiter = ',', num_args = 1..)]
     pub install_plugin: Vec<String>,
-    /// Move installed plugins to the `rev` in `config.toml` (`harness` or `all`), then exit.
+    /// Move installed plugins to the newest release matching `version` in `config.toml` (`harness` or `all`), then exit.
     #[arg(long, value_name = "PLUGIN|all", value_delimiter = ',', num_args = 1..)]
     pub update_plugin: Vec<String>,
     /// Uninstall external plugins (kept as the previous version), then exit.

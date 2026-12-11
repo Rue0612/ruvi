@@ -1,11 +1,20 @@
 use std::process::Command;
 
 use super::*;
+use crate::packages::lock::LockedPlugin;
 
 fn spec(url: &str, rev: &str) -> PluginSpec {
     PluginSpec {
         name: "harness".into(),
         url: url.into(),
+        version: None,
+        rev: Some(rev.into()),
+    }
+}
+
+fn resolved(rev: &str) -> Resolved {
+    Resolved {
+        version: None,
         rev: rev.into(),
     }
 }
@@ -47,6 +56,28 @@ fn entries_are_validated_before_anything_runs() {
             .unwrap_err();
         assert!(err.to_string().contains("40-character"), "{err}");
     }
+    // Exactly one of `version` and `rev`; the version must parse.
+    let mut both = spec("https://example.com/p", &hash);
+    both.version = Some("1".into());
+    assert!(
+        both.validate()
+            .unwrap_err()
+            .to_string()
+            .contains("not both")
+    );
+    let mut neither = spec("https://example.com/p", &hash);
+    neither.rev = None;
+    assert!(
+        neither
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("needs")
+    );
+    neither.version = Some("1.2".into());
+    assert!(neither.validate().is_ok());
+    neither.version = Some("one".into());
+    assert!(neither.validate().is_err());
     for bad_name in ["", ".prev", "-x", "a/b", "../x", "a b"] {
         let mut s = spec("https://example.com/p", &hash);
         s.name = bad_name.into();
@@ -76,7 +107,7 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
 
     let root = tmp.path().join("plugins");
     let url = repo.display().to_string();
-    let m = install_plugin(&root, &spec(&url, &rev1)).unwrap();
+    let m = install_plugin(&root, &spec(&url, &rev1), &resolved(&rev1)).unwrap();
     assert_eq!(m.rev, rev1);
     assert_eq!(read_manifest(&root, "harness").unwrap(), m);
     assert_eq!(
@@ -87,7 +118,7 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
     assert!(!source_dir(&root, "harness").join("target").exists());
 
     // Moving to another commit keeps the old one for rollback.
-    install_plugin(&root, &spec(&url, &rev2)).unwrap();
+    install_plugin(&root, &spec(&url, &rev2), &resolved(&rev2)).unwrap();
     assert_eq!(
         std::fs::read_to_string(source_dir(&root, "harness").join("one")).unwrap(),
         "2"
@@ -96,7 +127,12 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
     assert_eq!(read_manifest(&root, "harness").unwrap().rev, rev1);
 
     // A commit that does not exist fails and leaves the install as it was.
-    let err = install_plugin(&root, &spec(&url, &"c".repeat(40))).unwrap_err();
+    let err = install_plugin(
+        &root,
+        &spec(&url, &"c".repeat(40)),
+        &resolved(&"c".repeat(40)),
+    )
+    .unwrap_err();
     assert!(matches!(err, PackageError::Git { .. }), "{err}");
     assert_eq!(read_manifest(&root, "harness").unwrap().rev, rev1);
     // No staging leftovers.
@@ -106,4 +142,92 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
         .filter(|e| e.file_name().to_string_lossy().starts_with(".staging-"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn ls_remote_output_gives_semver_releases_with_annotated_tags_peeled() {
+    let a = "a".repeat(40);
+    let b = "b".repeat(40);
+    let c = "c".repeat(40);
+    let out = format!(
+        "{a}\trefs/tags/v1.0.0\n{b}\trefs/tags/v1.1.0\n{c}\trefs/tags/v1.1.0^{{}}\n\
+         {a}\trefs/tags/latest\n{a}\trefs/tags/2.0.0-rc.1\n{a}\trefs/heads/main\n"
+    );
+    let releases = parse_releases(&out);
+    let seen: Vec<_> = releases
+        .iter()
+        .map(|(v, h)| (v.to_string(), h.clone()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("1.0.0".to_owned(), a.clone()),
+            ("1.1.0".to_owned(), c),
+            ("2.0.0-rc.1".to_owned(), a),
+        ]
+    );
+}
+
+#[test]
+fn resolve_picks_the_newest_match_skips_prereleases_and_follows_the_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    let mut revs = Vec::new();
+    for (i, tag) in ["v1.0.0", "v1.1.0", "v2.0.0", "v2.1.0-beta.1"]
+        .iter()
+        .enumerate()
+    {
+        std::fs::write(repo.join("f"), i.to_string()).unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "--quiet", "-m", tag]);
+        git(&repo, &["tag", "-a", "-m", tag, tag]);
+        revs.push(git(&repo, &["rev-parse", "HEAD"]));
+    }
+    let url = repo.display().to_string();
+    let with = |req: &str| PluginSpec {
+        name: "harness".into(),
+        url: url.clone(),
+        version: Some(req.into()),
+        rev: None,
+    };
+    let pick = |req: &str| resolve(&with(req), None, false).map(|r| (r.version, r.rev));
+    // `1` is `^1`, `2` stays on the stable 2.0.0 (prereleases are not matched).
+    assert_eq!(pick("1").unwrap(), (Some("1.1.0".into()), revs[1].clone()));
+    assert_eq!(pick("2").unwrap(), (Some("2.0.0".into()), revs[2].clone()));
+    assert_eq!(
+        pick("=1.0.0").unwrap(),
+        (Some("1.0.0".into()), revs[0].clone())
+    );
+    assert_eq!(pick(">=1, <2").unwrap().0.as_deref(), Some("1.1.0"));
+    let err = pick("3").unwrap_err().to_string();
+    assert!(
+        err.contains("no release matches") && err.contains("1.0.0"),
+        "{err}"
+    );
+
+    // A locked release that still fits is kept, newest or not decides updates.
+    let lock = LockedPlugin {
+        name: "harness".into(),
+        url: url.clone(),
+        version: Some("1.0.0".into()),
+        rev: revs[0].clone(),
+    };
+    let kept = resolve(&with("1"), Some(&lock), false).unwrap();
+    assert_eq!(kept.version.as_deref(), Some("1.0.0"));
+    let moved = resolve(&with("1"), Some(&lock), true).unwrap();
+    assert_eq!(moved.version.as_deref(), Some("1.1.0"));
+    // A requirement the lock no longer satisfies re-resolves.
+    let again = resolve(&with("2"), Some(&lock), false).unwrap();
+    assert_eq!(again.version.as_deref(), Some("2.0.0"));
+    // The lock says 1.0.0 is another commit: the tag moved.
+    let bad = LockedPlugin {
+        rev: revs[3].clone(),
+        ..lock
+    };
+    let err = resolve(&with("1"), Some(&bad), false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("was moved") && err.contains("1.0.0"), "{err}");
 }

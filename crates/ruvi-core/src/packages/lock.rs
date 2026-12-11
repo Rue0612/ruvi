@@ -66,7 +66,10 @@ pub struct LockedPlugin {
     pub name: String,
     /// Repository URL.
     pub url: String,
-    /// Full commit hash.
+    /// Release version it resolved to (`None` for a plugin pinned by `rev`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Full commit hash. It identifies the exact content, so it is the checksum.
     pub rev: String,
 }
 
@@ -278,6 +281,7 @@ fn installed_plugins(plugins_dir: &Path) -> Vec<LockedPlugin> {
         .map(|m| LockedPlugin {
             name: m.name,
             url: m.url,
+            version: m.version,
             rev: m.rev,
         })
         .collect()
@@ -309,6 +313,7 @@ mod tests {
             plugins: vec![LockedPlugin {
                 name: "harness".into(),
                 url: "https://example.com/p".into(),
+                version: Some("1.2.3".into()),
                 rev: "b".repeat(40),
             }],
         };

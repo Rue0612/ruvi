@@ -202,6 +202,18 @@ pub fn run_plugins(
     }
 }
 
+fn plugin_matches(spec: &PluginSpec, m: &plugins::PluginManifest) -> bool {
+    m.url == spec.url
+        && match (&spec.rev, &spec.version) {
+            (Some(rev), _) => m.rev == *rev,
+            (None, Some(req)) => m
+                .version
+                .as_deref()
+                .is_some_and(|v| plugins::satisfies(req, v)),
+            (None, None) => false,
+        }
+}
+
 fn list_plugins(dirs: &Dirs, config: &RuviConfig, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let problems = config_problems(config);
     for problem in &problems {
@@ -212,12 +224,17 @@ fn list_plugins(dirs: &Dirs, config: &RuviConfig, out: &mut dyn Write, err: &mut
     let mut any = false;
     for spec in plugin_specs(config) {
         any = true;
-        let short = plugins::short_rev(&spec.rev);
+        let wants = spec.version.as_ref().map_or_else(
+            || plugins::short_rev(spec.rev.as_deref().unwrap_or_default()),
+            |v| format!("version {v}"),
+        );
         let status = match installed(&spec.name) {
-            Some(m) if m.rev == spec.rev => format!("installed {short}"),
+            Some(m) if plugin_matches(&spec, &m) => {
+                format!("installed {}", plugins::label(m.version.as_deref(), &m.rev))
+            }
             Some(m) => format!(
-                "installed {}, config.toml wants {short}: run `ruvi --update-plugin {}`",
-                plugins::short_rev(&m.rev),
+                "installed {}, config.toml wants {wants}: run `ruvi --update-plugin {}`",
+                plugins::label(m.version.as_deref(), &m.rev),
                 spec.name
             ),
             None => format!("not installed: run `ruvi --install-plugin {}`", spec.name),
@@ -238,7 +255,7 @@ fn list_plugins(dirs: &Dirs, config: &RuviConfig, out: &mut dyn Write, err: &mut
                     out,
                     "  {:<16} installed {} (not in config.toml)",
                     name,
-                    plugins::short_rev(&m.rev)
+                    plugins::label(m.version.as_deref(), &m.rev)
                 );
             }
         }
@@ -409,7 +426,8 @@ rev = "{}"
         let entry = |rev: &str| PluginSpec {
             name: "harness".into(),
             url: repo.display().to_string(),
-            rev: rev.into(),
+            version: None,
+            rev: Some(rev.into()),
         };
         let run = |cmd: PluginCommand, config: &RuviConfig| {
             let (mut out, mut err) = (Vec::new(), Vec::new());

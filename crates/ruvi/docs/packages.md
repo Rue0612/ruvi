@@ -41,33 +41,43 @@ versions in its catalog; `ruvi --update-grammar all` and
 ## External plugins
 
 Everything every editor user needs is built into Ruvi. A plugin is only for
-an optional, external integration (an AI harness, for example). Declare it in
-`config.toml`:
+an optional, external integration (an AI harness, for example). Plugins work
+by **releases**, like crates in cargo. Declare one in `config.toml`:
 
 ```toml
 [[plugin]]
-name = "harness"
-url  = "https://github.com/someone/ruvi-harness"
-rev  = "0123456789abcdef0123456789abcdef01234567"
+name    = "harness"
+url     = "https://github.com/someone/ruvi-harness"
+version = "1.2"
 ```
 
-- `rev` must be a full 40-character commit hash. Tags and branches are not
-  accepted because they can move. Ruvi checks that the fetched commit is
-  exactly that hash and fails otherwise.
+- `version` is a semver requirement, written like in `Cargo.toml`: `"1.2"`
+  means `^1.2` (any `1.x` from `1.2.0`), `"=1.2.3"` is exact, `">=1, <2"`
+  works too. It is matched against the repository's release tags (`v1.2.3`
+  or `1.2.3`). Pre-releases (`1.3.0-beta.1`) are never picked unless the
+  requirement names one. Branches are not supported.
+- Ruvi resolves the newest matching release once and records the release and
+  its full commit hash in `packages.lock`. After that, `ruvi --sync` and
+  startup install exactly the locked commit, so a new release never upgrades
+  you by surprise.
+- If the release tag was **moved** to another commit since it was locked,
+  Ruvi refuses to install it and says so. Only `ruvi --update-plugin <name>`
+  moves to the newest release that matches `version`, and rewrites the lock.
+- No release tags? Use `rev = "<full 40-character commit hash>"` instead of
+  `version` (not both). Short hashes, tags and branches are refused there.
 - `url` is `https://...`, `ssh://...`, `git@host:path`, or an absolute path.
-- `name` is letters, digits, `_` and `-`.
+  `name` is letters, digits, `_` and `-`.
 - Installing **only fetches the source** into
   `~/.local/share/ruvi/plugins/<name>/source/`. Ruvi builds nothing and runs
   nothing from a plugin, and git hooks are disabled. Running plugins comes
   with the plugin sandbox, which is not built yet; until then installed
   plugins are inert.
-- To move a plugin, change its `rev` and run `ruvi --update-plugin <name>`
-  (or `ruvi --sync`). The old version is kept for `--rollback-plugin`.
-- A plugin that is installed but no longer in `config.toml` is left alone
-  until you run `ruvi --remove-plugin <name>`.
-- Bad entries (missing `rev`, a branch instead of a hash, a name used twice)
-  are reported with the entry number and are not installed; the others still
-  are.
+- The previous version is kept for `--rollback-plugin`. A plugin that is
+  installed but no longer in `config.toml` is left alone until you run
+  `ruvi --remove-plugin <name>`.
+- Bad entries (no `version` or `rev`, both, an invalid requirement, a name
+  used twice, no matching release) are reported with the entry and are not
+  installed; the other packages still are.
 
 ## Commands
 

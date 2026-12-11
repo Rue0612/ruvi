@@ -1637,6 +1637,7 @@ dependencies = [
  "proptest",
  "ropey",
  "rustix 1.1.6",
+ "semver",
  "serde",
  "sha2",
  "tempfile",

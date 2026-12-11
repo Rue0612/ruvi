@@ -338,7 +338,7 @@ impl<'a> Manager<'a> {
                 .cloned()
                 .or_else(|| lock.plugin(&name).map(locked_spec));
             if let Some(spec) = spec {
-                self.install_plugin(&spec, &mut report);
+                self.install_plugin(&spec, &lock, false, &mut report);
             }
         }
 
@@ -360,7 +360,7 @@ impl<'a> Manager<'a> {
                     self.install_grammar(&name, Some(&lock), &mut report);
                 }
                 Kind::Server => self.install_server(&name, Some(&lock), &mut report),
-                Kind::Plugin => self.install_named_plugin(&name, &lock, &mut report),
+                Kind::Plugin => self.install_named_plugin(&name, &lock, false, &mut report),
             }
         }
         self.write_lock(&lock, &[])?;
@@ -432,7 +432,7 @@ impl<'a> Manager<'a> {
                             Outcome::Failed(PackageError::NotInstalled(name.clone())),
                         );
                     } else {
-                        self.install_named_plugin(&name, &lock, &mut report);
+                        self.install_named_plugin(&name, &lock, true, &mut report);
                     }
                 }
             }
@@ -552,7 +552,7 @@ impl<'a> Manager<'a> {
             Kind::Server => read_server_manifest(&self.dirs.servers, name).map(|m| m.version),
             Kind::Plugin => self
                 .plugin_manifest(name)
-                .map(|m| plugins::short_rev(&m.rev)),
+                .map(|m| plugins::label(m.version.as_deref(), &m.rev)),
         }
     }
 
@@ -561,7 +561,7 @@ impl<'a> Manager<'a> {
     }
 
     /// Installs a plugin from its `[[plugin]]` entry (or, without one, the lock).
-    fn install_named_plugin(&self, name: &str, lock: &Lockfile, report: &mut Report) {
+    fn install_named_plugin(&self, name: &str, lock: &Lockfile, newest: bool, report: &mut Report) {
         let spec = self
             .plugin_specs
             .iter()
@@ -569,7 +569,7 @@ impl<'a> Manager<'a> {
             .cloned()
             .or_else(|| lock.plugin(name).map(locked_spec));
         match spec {
-            Some(spec) => self.install_plugin(&spec, report),
+            Some(spec) => self.install_plugin(&spec, lock, newest, report),
             None => report.push(
                 Kind::Plugin,
                 name,
@@ -578,24 +578,62 @@ impl<'a> Manager<'a> {
         }
     }
 
-    /// Makes the installed plugin match `spec`: installs it, moves it to
-    /// another commit, or leaves it when it is already there.
-    fn install_plugin(&self, spec: &PluginSpec, report: &mut Report) {
+    /// Makes the installed plugin match `spec`. A plain install or sync
+    /// keeps what is installed while it still satisfies the entry and the
+    /// lock; only `newest` (update) moves to the newest matching release.
+    fn install_plugin(
+        &self,
+        spec: &PluginSpec,
+        lock: &Lockfile,
+        newest: bool,
+        report: &mut Report,
+    ) {
         let installed = self.plugin_manifest(&spec.name);
-        if let Some(m) = &installed
-            && m.rev == spec.rev
-            && m.url == spec.url
-        {
+        let locked = lock.plugin(&spec.name);
+        let current = installed.as_ref().is_some_and(|m| {
+            m.url == spec.url
+                && match (&spec.rev, &spec.version) {
+                    (Some(rev), _) => m.rev == *rev,
+                    (None, Some(req)) => {
+                        !newest
+                            && m.version
+                                .as_deref()
+                                .is_some_and(|v| plugins::satisfies(req, v))
+                            && locked.is_none_or(|l| {
+                                l.url != spec.url
+                                    || l.version
+                                        .as_deref()
+                                        .is_none_or(|v| !plugins::satisfies(req, v))
+                                    || l.rev == m.rev
+                            })
+                    }
+                    (None, None) => false,
+                }
+        });
+        if let (Some(m), true) = (&installed, current) {
             report.push(
                 Kind::Plugin,
                 &spec.name,
-                Outcome::UpToDate(plugins::short_rev(&m.rev)),
+                Outcome::UpToDate(plugins::label(m.version.as_deref(), &m.rev)),
             );
             return;
         }
-        let from = installed.map(|m| plugins::short_rev(&m.rev));
-        let outcome = match plugins::install_plugin(&self.dirs.plugins, spec) {
-            Ok(m) => installed_outcome(from, plugins::short_rev(&m.rev)),
+        let from = installed
+            .as_ref()
+            .map(|m| plugins::label(m.version.as_deref(), &m.rev));
+        let result = plugins::resolve(spec, locked, newest).and_then(|resolved| {
+            if newest
+                && installed
+                    .as_ref()
+                    .is_some_and(|m| m.url == spec.url && m.rev == resolved.rev)
+            {
+                return Ok(None);
+            }
+            plugins::install_plugin(&self.dirs.plugins, spec, &resolved).map(Some)
+        });
+        let outcome = match result {
+            Ok(Some(m)) => installed_outcome(from, plugins::label(m.version.as_deref(), &m.rev)),
+            Ok(None) => Outcome::UpToDate(from.unwrap_or_default()),
             Err(e) => Outcome::Failed(e),
         };
         report.push(Kind::Plugin, &spec.name, outcome);
@@ -711,7 +749,9 @@ fn locked_spec(l: &super::lock::LockedPlugin) -> PluginSpec {
     PluginSpec {
         name: l.name.clone(),
         url: l.url.clone(),
-        rev: l.rev.clone(),
+        // A locked release is asked for exactly; the lock also checks its tag.
+        version: l.version.as_ref().map(|v| format!("={v}")),
+        rev: l.version.is_none().then(|| l.rev.clone()),
     }
 }
 

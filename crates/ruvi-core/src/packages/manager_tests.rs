@@ -331,7 +331,17 @@ fn plugin(w: &World, rev: &str) -> plugins::PluginSpec {
     plugins::PluginSpec {
         name: "harness".into(),
         url: w.repo.display().to_string(),
-        rev: rev.into(),
+        version: None,
+        rev: Some(rev.into()),
+    }
+}
+
+fn release(w: &World, req: &str) -> plugins::PluginSpec {
+    plugins::PluginSpec {
+        name: "harness".into(),
+        url: w.repo.display().to_string(),
+        version: Some(req.into()),
+        rev: None,
     }
 }
 
@@ -432,4 +442,80 @@ fn install_and_update_use_the_config_entries_and_bad_entries_fail_clearly() {
         outcomes(&report)
     );
     assert!(!w.dirs.plugins.join("bad").exists());
+}
+
+#[test]
+fn releases_resolve_like_cargo_sync_never_upgrades_and_moved_tags_are_refused() {
+    let w = World::new();
+    let (g, s) = (w.grammars(&w.rev1), w.servers("1.0", "v1"));
+    git(&w.repo, &["tag", "v1.0.0", &w.rev1]);
+    let wanted = |req: &str| Wanted {
+        plugins: vec![release(&w, req)],
+        ..Wanted::default()
+    };
+
+    let m = open(&w.dirs, &g, &s);
+    let report = m.sync(&wanted("1.0")).unwrap();
+    assert!(!report.failed(), "{:?}", outcomes(&report));
+    assert_eq!(outcomes(&report), ["installed plugin harness 1.0.0"]);
+    let locked = w.lock().plugin("harness").unwrap().clone();
+    assert_eq!(
+        (locked.version.as_deref(), locked.rev.as_str()),
+        (Some("1.0.0"), w.rev1.as_str())
+    );
+
+    // A newer release appears. Sync keeps the locked one.
+    git(&w.repo, &["tag", "v1.1.0", &w.rev2]);
+    let report = m.sync(&wanted("1.0")).unwrap();
+    assert_eq!(outcomes(&report), ["plugin harness 1.0.0 is up to date"]);
+
+    // A fresh machine with the same lockfile also gets 1.0.0.
+    let other = World::dirs_in(&w.tmp.path().join("other"));
+    std::fs::create_dir_all(other.lock_file.parent().unwrap()).unwrap();
+    std::fs::copy(&w.dirs.lock_file, &other.lock_file).unwrap();
+    drop(m);
+    {
+        let m2 = open(&other, &g, &s);
+        let report = m2.sync(&wanted("1.0")).unwrap();
+        assert_eq!(outcomes(&report), ["installed plugin harness 1.0.0"]);
+        assert_eq!(
+            plugins::read_manifest(&other.plugins, "harness")
+                .unwrap()
+                .rev,
+            w.rev1
+        );
+    }
+
+    // Update moves to the newest matching release; a requirement that
+    // excludes it does not.
+    let m = open(&w.dirs, &g, &s).with_plugins(vec![release(&w, "1.0")]);
+    let report = m.update(Kind::Plugin, &["all".into()]).unwrap();
+    assert_eq!(outcomes(&report), ["updated plugin harness 1.0.0 -> 1.1.0"]);
+    assert_eq!(w.lock().plugin("harness").unwrap().rev, w.rev2);
+    let report = m.update(Kind::Plugin, &["all".into()]).unwrap();
+    assert_eq!(outcomes(&report), ["plugin harness 1.1.0 is up to date"]);
+    drop(m);
+
+    // The 1.0.0 tag is moved to another commit. A machine installing from
+    // the old lockfile refuses it.
+    git(&w.repo, &["tag", "-f", "v1.0.0", &w.rev2]);
+    let third = World::dirs_in(&w.tmp.path().join("third"));
+    std::fs::create_dir_all(third.lock_file.parent().unwrap()).unwrap();
+    std::fs::copy(&other.lock_file, &third.lock_file).unwrap();
+    let report = open(&third, &g, &s).sync(&wanted("=1.0.0")).unwrap();
+    assert!(report.failed());
+    let text = outcomes(&report).join("\n");
+    assert!(
+        text.contains("was moved") && text.contains("Refusing"),
+        "{text}"
+    );
+    assert!(!third.plugins.join("harness").exists());
+
+    // No release matches.
+    let report = open(&w.dirs, &g, &s).sync(&wanted("9")).unwrap();
+    assert!(
+        outcomes(&report)[0].contains("no release matches"),
+        "{:?}",
+        outcomes(&report)
+    );
 }
