@@ -14,7 +14,7 @@ pub use grid::{
     InternedGraphemeId,
 };
 pub use render::{
-    SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box, gutter_width, render_snapshot_to_grid, tabline_hit_test,
     viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
