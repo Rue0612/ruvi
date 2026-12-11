@@ -34,6 +34,15 @@ pub struct CliArgs {
     /// List installed and installable Tree-sitter grammars, then exit.
     #[arg(long)]
     pub list_grammars: bool,
+    /// Install language servers from the catalog (e.g. `rust_analyzer,lua_ls`), then exit.
+    #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
+    pub install_server: Vec<String>,
+    /// Uninstall language servers installed by Ruvi, then exit.
+    #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
+    pub remove_server: Vec<String>,
+    /// List known language servers and where each one was found, then exit.
+    #[arg(long)]
+    pub list_servers: bool,
 }
 
 /// A grammar-package command that runs instead of the editor.
@@ -46,6 +55,17 @@ pub enum GrammarCommand {
     /// `--update-grammar` (`all` = every installed catalog grammar).
     Update(Vec<String>),
     /// `--list-grammars`.
+    List,
+}
+
+/// A language-server command that runs instead of the editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerCommand {
+    /// `--install-server`.
+    Install(Vec<String>),
+    /// `--remove-server`.
+    Remove(Vec<String>),
+    /// `--list-servers`.
     List,
 }
 
@@ -71,6 +91,8 @@ pub struct ParsedCli {
     pub initial_line: Option<usize>,
     /// Grammar-package command to run instead of opening the editor.
     pub grammar_command: Option<GrammarCommand>,
+    /// Language-server command to run instead of opening the editor.
+    pub server_command: Option<ServerCommand>,
 }
 
 impl ParsedCli {
@@ -151,11 +173,22 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         None
     };
 
+    let server_command = if !args.install_server.is_empty() {
+        Some(ServerCommand::Install(args.install_server.clone()))
+    } else if !args.remove_server.is_empty() {
+        Some(ServerCommand::Remove(args.remove_server.clone()))
+    } else if args.list_servers {
+        Some(ServerCommand::List)
+    } else {
+        None
+    };
+
     ParsedCli {
         files,
         pending_tree_dir,
         initial_line,
         grammar_command,
+        server_command,
     }
 }
 

@@ -13,7 +13,7 @@ Run `:help <topic>` (or `:h <topic>`) to open any topic below:
 - `ex` (`commands`, `confirm`, `cquit`, `set`) — Ex commands, `:confirm`, `:cq`, and `:set`
 - `splits` (`windows`, `tabs`, `quickfix`, `diff`) — Windows, tabpages, quickfix/loclist, and diff mode
 - `files` (`file_tree`, `persistence`, `editorconfig`, `watcher`) — File Tree (`\`), undofile, recovery, and `.editorconfig`
-- `config` (`themes`, `keymaps`) — `config.toml`, XDG directories, themes, and keybindings
+- `config` (`themes`, `keymaps`, `lsp`, `servers`) — `config.toml`, XDG directories, themes, keybindings, and language servers
 
 ## Quick Keybindings
 
