@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use super::manager::{Dirs, Kind};
+use super::plugins::{self, PluginSpec};
 use super::servers::{ServerCatalog, current_platform, installed_servers, locate_server};
 use super::{Catalog, store};
 use crate::treesitter::{PACKAGE_FORMAT, read_manifest};
@@ -32,7 +33,7 @@ pub enum State {
 /// One row of the package list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
-    /// Grammar or server.
+    /// Grammar, server or plugin.
     pub kind: Kind,
     /// Package name.
     pub name: String,
@@ -64,8 +65,9 @@ fn short_rev(rev: &str, tag: Option<&str>) -> String {
     tag.map_or_else(|| rev.chars().take(12).collect(), str::to_owned)
 }
 
-/// Lists every grammar and server in the catalogs or installed, servers
-/// first, each group sorted by name.
+/// Lists every grammar and server in the catalogs, every `[[plugin]]` entry,
+/// and everything installed, servers first, then grammars, then plugins, each
+/// group sorted by name.
 ///
 /// `extra_paths` are searched (before `$PATH`) for servers that were
 /// installed some other way.
@@ -74,10 +76,82 @@ pub fn snapshot(
     dirs: &Dirs,
     grammars: &Catalog,
     servers: &ServerCatalog,
+    plugin_specs: &[PluginSpec],
     extra_paths: &[PathBuf],
 ) -> Vec<Entry> {
     let mut out = server_entries(dirs, servers, extra_paths);
     out.extend(grammar_entries(dirs, grammars));
+    out.extend(plugin_entries(dirs, plugin_specs));
+    out
+}
+
+/// What a `[[plugin]]` entry asks for, as shown next to the installed version:
+/// the release requirement, or the short commit.
+fn wanted_label(spec: &PluginSpec) -> String {
+    match (&spec.version, &spec.rev) {
+        (Some(req), _) => req.clone(),
+        (None, Some(rev)) => plugins::short_rev(rev),
+        (None, None) => String::new(),
+    }
+}
+
+/// Plugins are judged offline: an installed plugin is current while it still
+/// matches its `[[plugin]]` entry (same repository, and a release that
+/// satisfies `version` or the exact `rev`). It is outdated when the entry
+/// changed and the install did not follow; `update` then fetches the newest
+/// matching release. Newer releases are only looked up when updating.
+fn plugin_entries(dirs: &Dirs, specs: &[PluginSpec]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for spec in specs {
+        if out.iter().any(|e| e.name == spec.name) {
+            continue;
+        }
+        let manifest = plugins::read_manifest(&dirs.plugins, &spec.name);
+        let (state, installed) = match &manifest {
+            None => (State::Available, None),
+            Some(m) => {
+                let matches = m.url == spec.url
+                    && match (&spec.rev, &spec.version) {
+                        (Some(rev), _) => m.rev == *rev,
+                        (None, Some(req)) => m
+                            .version
+                            .as_deref()
+                            .is_some_and(|v| plugins::satisfies(req, v)),
+                        (None, None) => false,
+                    };
+                let state = if matches {
+                    State::Installed
+                } else {
+                    State::Outdated
+                };
+                (state, Some(plugins::label(m.version.as_deref(), &m.rev)))
+            }
+        };
+        out.push(Entry {
+            kind: Kind::Plugin,
+            name: spec.name.clone(),
+            state,
+            installed,
+            available: Some(wanted_label(spec)),
+            previous: store::has_previous(&dirs.plugins, &spec.name),
+        });
+    }
+    for name in installed_names(&dirs.plugins) {
+        if out.iter().any(|e| e.name == name) {
+            continue;
+        }
+        if let Some(m) = plugins::read_manifest(&dirs.plugins, &name) {
+            out.push(Entry {
+                kind: Kind::Plugin,
+                previous: store::has_previous(&dirs.plugins, &name),
+                state: State::Unlisted,
+                installed: Some(plugins::label(m.version.as_deref(), &m.rev)),
+                available: None,
+                name,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
@@ -130,7 +204,7 @@ fn server_entries(dirs: &Dirs, catalog: &ServerCatalog, extra_paths: &[PathBuf])
     out
 }
 
-fn installed_grammar_names(root: &Path) -> Vec<String> {
+fn installed_names(root: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
@@ -147,7 +221,7 @@ fn grammar_entries(dirs: &Dirs, catalog: &Catalog) -> Vec<Entry> {
         .into_iter()
         .map(str::to_owned)
         .collect();
-    for name in installed_grammar_names(&dirs.grammars) {
+    for name in installed_names(&dirs.grammars) {
         if !names.contains(&name) {
             names.push(name);
         }
@@ -253,19 +327,19 @@ mod tests {
         let catalog = server_catalog();
         let found = |snap: &[Entry], n: &str| snap.iter().find(|e| e.name == n).unwrap().clone();
 
-        let snap = snapshot(&d, &Catalog::default(), &catalog, &[]);
+        let snap = snapshot(&d, &Catalog::default(), &catalog, &[], &[]);
         assert_eq!(found(&snap, "alpha").state, State::Available);
         assert_eq!(found(&snap, "beta").state, State::Unsupported);
 
         write_server(&d, "alpha", "1.0.0");
-        let snap = snapshot(&d, &Catalog::default(), &catalog, &[]);
+        let snap = snapshot(&d, &Catalog::default(), &catalog, &[], &[]);
         let alpha = found(&snap, "alpha");
         assert_eq!(alpha.state, State::Outdated);
         assert_eq!(alpha.installed.as_deref(), Some("1.0.0"));
         assert_eq!(alpha.available.as_deref(), Some("2.0.0"));
 
         write_server(&d, "alpha", "2.0.0");
-        let snap = snapshot(&d, &Catalog::default(), &catalog, &[]);
+        let snap = snapshot(&d, &Catalog::default(), &catalog, &[], &[]);
         assert_eq!(found(&snap, "alpha").state, State::Installed);
     }
 
@@ -282,7 +356,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let snap = snapshot(&d, &Catalog::default(), &server_catalog(), &[bin]);
+        let snap = snapshot(&d, &Catalog::default(), &server_catalog(), &[], &[bin]);
         let beta = snap.iter().find(|e| e.name == "beta").unwrap();
         assert_eq!(beta.state, State::InPath(exe));
         assert!(!beta.is_installed());
@@ -293,7 +367,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let d = dirs(tmp.path());
         std::fs::create_dir_all(store::prev_path(&d.servers, "alpha")).unwrap();
-        let snap = snapshot(&d, &Catalog::default(), &server_catalog(), &[]);
+        let snap = snapshot(&d, &Catalog::default(), &server_catalog(), &[], &[]);
         let alpha = snap.iter().find(|e| e.name == "alpha").unwrap();
         assert!(alpha.previous);
         assert_eq!(alpha.state, State::Available);
@@ -308,7 +382,7 @@ mod tests {
             "[[grammar]]\nname = \"toy\"\nurl = \"https://example.invalid/toy\"\nrev = \"{rev}\"\ntag = \"v1.2\"\n"
         ))
         .unwrap();
-        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[]);
+        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[], &[]);
         let toy = &snap[0];
         assert_eq!((toy.name.as_str(), &toy.state), ("toy", &State::Available));
         assert_eq!(toy.available.as_deref(), Some("v1.2"));
@@ -319,7 +393,7 @@ mod tests {
             format!("name = \"toy\"\nformat = {format}\nrev = \"{rev}\"\n")
         };
         std::fs::write(pkg.join("grammar.toml"), manifest(&rev, PACKAGE_FORMAT)).unwrap();
-        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[]);
+        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[], &[]);
         assert_eq!(snap[0].state, State::Installed);
         assert_eq!(snap[0].installed.as_deref(), Some("v1.2"));
 
@@ -328,12 +402,12 @@ mod tests {
             manifest(&"b".repeat(40), PACKAGE_FORMAT),
         )
         .unwrap();
-        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[]);
+        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[], &[]);
         assert_eq!(snap[0].state, State::Outdated);
         assert_eq!(snap[0].installed.as_deref(), Some("bbbbbbbbbbbb"));
 
         std::fs::write(pkg.join("grammar.toml"), manifest(&rev, 1)).unwrap();
-        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[]);
+        let snap = snapshot(&d, &catalog, &ServerCatalog::default(), &[], &[]);
         assert_eq!(snap[0].state, State::Outdated);
     }
 
@@ -348,10 +422,102 @@ mod tests {
             format!("name = \"odd\"\nformat = {PACKAGE_FORMAT}\n"),
         )
         .unwrap();
-        let snap = snapshot(&d, &Catalog::default(), &ServerCatalog::default(), &[]);
+        let snap = snapshot(&d, &Catalog::default(), &ServerCatalog::default(), &[], &[]);
         assert_eq!(snap.len(), 1);
         assert_eq!(snap[0].state, State::Unlisted);
         assert!(snap[0].is_installed());
         assert_eq!(snap[0].installed.as_deref(), Some("unpinned"));
+    }
+
+    fn plugin_spec(version: &str) -> PluginSpec {
+        PluginSpec {
+            name: "toy".to_owned(),
+            url: "https://example.invalid/toy".to_owned(),
+            version: Some(version.to_owned()),
+            rev: None,
+        }
+    }
+
+    fn write_plugin(d: &Dirs, version: &str) {
+        let pkg = d.plugins.join("toy");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(
+            pkg.join(plugins::MANIFEST_FILE),
+            format!(
+                "format = 1\nname = \"toy\"\nurl = \"https://example.invalid/toy\"\n\
+                 rev = \"{}\"\nversion = \"{version}\"\n",
+                "c".repeat(40)
+            ),
+        )
+        .unwrap();
+    }
+
+    fn plugin_snapshot(d: &Dirs, specs: &[PluginSpec]) -> Vec<Entry> {
+        snapshot(
+            d,
+            &Catalog::default(),
+            &ServerCatalog::default(),
+            specs,
+            &[],
+        )
+    }
+
+    #[test]
+    fn plugins_follow_their_config_entry_without_the_network() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(tmp.path());
+        let specs = [plugin_spec("1.2")];
+
+        let snap = plugin_snapshot(&d, &specs);
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].kind, Kind::Plugin);
+        assert_eq!(snap[0].state, State::Available);
+        assert_eq!(snap[0].available.as_deref(), Some("1.2"));
+
+        write_plugin(&d, "1.4.0");
+        let snap = plugin_snapshot(&d, &specs);
+        assert_eq!(snap[0].state, State::Installed);
+        assert_eq!(snap[0].installed.as_deref(), Some("1.4.0"));
+
+        // The entry now asks for a release the install does not satisfy.
+        let snap = plugin_snapshot(&d, &[plugin_spec("2")]);
+        assert_eq!(snap[0].state, State::Outdated);
+        assert!(snap[0].is_installed());
+
+        // Another repository means a different plugin: reinstall.
+        let mut moved = plugin_spec("1");
+        moved.url = "https://example.invalid/other".to_owned();
+        assert_eq!(plugin_snapshot(&d, &[moved])[0].state, State::Outdated);
+    }
+
+    #[test]
+    fn a_rev_plugin_is_current_only_at_that_commit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(tmp.path());
+        let rev_spec = |c: &str| PluginSpec {
+            version: None,
+            rev: Some(c.repeat(40)),
+            ..plugin_spec("1")
+        };
+        write_plugin(&d, "1.0.0");
+        assert_eq!(
+            plugin_snapshot(&d, &[rev_spec("c")])[0].state,
+            State::Installed
+        );
+        let snap = plugin_snapshot(&d, &[rev_spec("d")]);
+        assert_eq!(snap[0].state, State::Outdated);
+        assert_eq!(snap[0].available.as_deref(), Some("dddddddddddd"));
+    }
+
+    #[test]
+    fn an_installed_plugin_without_an_entry_is_unlisted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dirs(tmp.path());
+        write_plugin(&d, "1.0.0");
+        std::fs::create_dir_all(d.plugins.join(".staging-x")).unwrap();
+        let snap = plugin_snapshot(&d, &[]);
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].state, State::Unlisted);
+        assert_eq!(snap[0].installed.as_deref(), Some("1.0.0"));
     }
 }
