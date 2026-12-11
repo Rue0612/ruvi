@@ -72,8 +72,7 @@ use motions::{
     char_idx_to_row_char_col, clamp_cursor_to_normal_grapheme, current_display_col,
     cursor_row_char_col, execute_motion, is_line_all_vim_blank, leading_indent_string,
     line_content_char_len, linewise_range, resolve_motion_range, resolve_text_object,
-    scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines,
-    set_cursor_row_char_col,
+    scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
 
 /// `mini.surround`'s default `n_lines`.
@@ -150,10 +149,7 @@ impl ExCommand {
             Self::Only => Some(Action::OnlyWindow),
             Self::TabNext => Some(Action::NextTab(1)),
             Self::TabPrev => Some(Action::PrevTab(1)),
-            Self::ForceWrite(_)
-            | Self::ForceWriteQuit
-            | Self::Exit
-            | Self::ForceExit => None,
+            Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
             other => Some(Action::RunEx(other.clone())),
         }
     }
@@ -185,11 +181,28 @@ enum CmdlineKind {
 
 #[derive(Clone, Debug)]
 enum ActiveInsertKind {
-    Normal { pos: InsertPos, count: usize },
-    ChangeTarget { register: Option<RegisterName>, count: usize, target: OperatorTarget },
-    SubstituteChars { register: Option<RegisterName>, count: usize },
-    SubstituteLines { register: Option<RegisterName>, count: usize },
-    VisualChange { kind: VisualKind, row_span: usize, col_span: usize },
+    Normal {
+        pos: InsertPos,
+        count: usize,
+    },
+    ChangeTarget {
+        register: Option<RegisterName>,
+        count: usize,
+        target: OperatorTarget,
+    },
+    SubstituteChars {
+        register: Option<RegisterName>,
+        count: usize,
+    },
+    SubstituteLines {
+        register: Option<RegisterName>,
+        count: usize,
+    },
+    VisualChange {
+        kind: VisualKind,
+        row_span: usize,
+        col_span: usize,
+    },
     BlockInsert(BlockInsertSession),
 }
 
@@ -455,7 +468,10 @@ impl ModalEngine {
 
     /// Returns the active Visual selection projected for `editor` rendering, if in Visual mode.
     #[must_use]
-    pub fn visual_selection_snapshot(&self, editor: &EditorState) -> Option<VisualSelectionSnapshot> {
+    pub fn visual_selection_snapshot(
+        &self,
+        editor: &EditorState,
+    ) -> Option<VisualSelectionSnapshot> {
         if !self.mode.is_visual() {
             return None;
         }
@@ -1552,9 +1568,7 @@ impl ModalEngine {
             }
             Action::CloseWindow => {
                 self.exit_visual_on_focus_change();
-                editor
-                    .close_active_window()
-                    .map_err(map_layout_error)?;
+                editor.close_active_window().map_err(map_layout_error)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::OnlyWindow => {
@@ -1714,7 +1728,14 @@ impl ModalEngine {
         allow_eol: bool,
         vkind: Option<VisualKind>,
     ) {
-        let _ = execute_motion(kind, count, editor, &mut self.motion_state, allow_eol, vkind);
+        let _ = execute_motion(
+            kind,
+            count,
+            editor,
+            &mut self.motion_state,
+            allow_eol,
+            vkind,
+        );
         if self.mode == Mode::Insert {
             self.pending_autoindent_row = None;
         }
@@ -1933,7 +1954,11 @@ impl ModalEngine {
     /// Moves the cursor `n` characters right (or left) along the current line.
     fn shift_insert_cursor(editor: &mut EditorState, right: bool, n: usize) {
         let (row, col) = cursor_row_char_col(editor);
-        let col = if right { col + n } else { col.saturating_sub(n) };
+        let col = if right {
+            col + n
+        } else {
+            col.saturating_sub(n)
+        };
         set_cursor_row_char_col(editor, row, col);
     }
 
@@ -2303,7 +2328,11 @@ impl ModalEngine {
         self.grammar.ai_textobjects = n_lines.is_some();
     }
 
-    fn execute_visual_swap_end(&mut self, editor: &mut EditorState, horizontal_only_in_block: bool) {
+    fn execute_visual_swap_end(
+        &mut self,
+        editor: &mut EditorState,
+        horizontal_only_in_block: bool,
+    ) {
         let Some(ref mut vis) = self.visual else {
             return;
         };
@@ -2326,12 +2355,10 @@ impl ModalEngine {
 
             let new_a_g = a_lg.display_col_to_grapheme(c_dcol, tabstop);
             let new_c_g = c_lg.display_col_to_grapheme(a_dcol, tabstop);
-            let new_anchor = CharIdx(
-                buf.rope().line_to_char(a_row) + a_lg.grapheme_to_char_col(new_a_g, false),
-            );
-            let new_cur = CharIdx(
-                buf.rope().line_to_char(c_row) + c_lg.grapheme_to_char_col(new_c_g, false),
-            );
+            let new_anchor =
+                CharIdx(buf.rope().line_to_char(a_row) + a_lg.grapheme_to_char_col(new_a_g, false));
+            let new_cur =
+                CharIdx(buf.rope().line_to_char(c_row) + c_lg.grapheme_to_char_col(new_c_g, false));
             vis.anchor = new_anchor;
             editor.set_cursor(new_cur);
         } else {
@@ -2351,7 +2378,13 @@ impl ModalEngine {
         };
         let buf = editor.active_buffer();
         let tabstop = editor.active_window().options.tabstop;
-        let geom = compute_block_geometry(buf, vis.anchor, editor.cursor(), vis.block_want_eol, tabstop);
+        let geom = compute_block_geometry(
+            buf,
+            vis.anchor,
+            editor.cursor(),
+            vis.block_want_eol,
+            tabstop,
+        );
         record_visual_marks(editor, vis.anchor, editor.cursor());
         self.last_visual = Some(LastVisualState {
             kind: VisualKind::Block,
@@ -2376,9 +2409,8 @@ impl ModalEngine {
                 col
             } else {
                 let target_dcol = geom.max_dcol + 1;
-                let line_w =
-                    LineGraphemes::for_line(editor.active_buffer(), geom.min_row)
-                        .total_display_width(tabstop);
+                let line_w = LineGraphemes::for_line(editor.active_buffer(), geom.min_row)
+                    .total_display_width(tabstop);
                 if line_w < target_dcol {
                     // Pad min_row with spaces so cursor visibly sits at `max_dcol + 1`
                     let pad = " ".repeat(target_dcol - line_w);
@@ -2404,7 +2436,8 @@ impl ModalEngine {
                 } else {
                     let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
                     let col = display_col_to_insert_char_col(&lg, target_dcol, tabstop);
-                    let pos = CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
+                    let pos =
+                        CharIdx(editor.active_buffer().rope().line_to_char(geom.min_row) + col);
                     editor.set_cursor(pos);
                     col
                 }
@@ -2740,7 +2773,8 @@ impl ModalEngine {
         want_eol: bool,
     ) -> Result<(), ModalError> {
         let tabstop = editor.active_window().options.tabstop;
-        let geom = compute_block_geometry(editor.active_buffer(), anchor, cursor, want_eol, tabstop);
+        let geom =
+            compute_block_geometry(editor.active_buffer(), anchor, cursor, want_eol, tabstop);
         let row_span = geom.max_row.saturating_sub(geom.min_row);
         let col_span = geom.max_dcol.saturating_sub(geom.min_dcol) + 1;
 
@@ -3006,8 +3040,8 @@ impl ModalEngine {
             };
             let (sb, eb, cur) = if is_linewise {
                 let line_start = rope.line_to_char(range.start_row);
-                let end_content = rope.line_to_char(range.end_row)
-                    + line_content_char_len(buf, range.end_row);
+                let end_content =
+                    rope.line_to_char(range.end_row) + line_content_char_len(buf, range.end_row);
                 (
                     rope.char_to_byte(line_start),
                     rope.char_to_byte(end_content),
@@ -3076,8 +3110,8 @@ impl ModalEngine {
                     block_width: None,
                 };
                 let line_start = rope.line_to_char(range.start_row);
-                let end_content = rope.line_to_char(range.end_row)
-                    + line_content_char_len(buf, range.end_row);
+                let end_content =
+                    rope.line_to_char(range.end_row) + line_content_char_len(buf, range.end_row);
                 (
                     entry,
                     rope.char_to_byte(line_start),
@@ -3188,10 +3222,8 @@ impl ModalEngine {
                 let s_char = line_start_char + lg.grapheme_char_start(g_col);
                 let e_char = line_start_char + lg.grapheme_char_end(g_col + del_count - 1);
                 let deleted = rope.slice(s_char..e_char).to_string();
-                let cs = ChangeSet::single(
-                    Edit::new(ByteIdx(start_byte), ByteIdx(end_byte), ""),
-                    rope,
-                )?;
+                let cs =
+                    ChangeSet::single(Edit::new(ByteIdx(start_byte), ByteIdx(end_byte), ""), rope)?;
                 let tx = Transaction::new(
                     cs,
                     Some(orig_cursor),
@@ -3235,13 +3267,7 @@ impl ModalEngine {
             row,
             row.saturating_add(count.saturating_sub(1)),
         );
-        self.change_resolved_range(
-            editor,
-            register,
-            range,
-            OperatorTarget::Linewise,
-            count,
-        )?;
+        self.change_resolved_range(editor, register, range, OperatorTarget::Linewise, count)?;
         if !self.replaying_dot {
             self.active_insert_kind = Some(ActiveInsertKind::SubstituteLines { register, count });
         }
@@ -3269,8 +3295,13 @@ impl ModalEngine {
             self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
-                let geom =
-                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                let geom = compute_block_geometry(
+                    editor.active_buffer(),
+                    vis.anchor,
+                    cur,
+                    vis.block_want_eol,
+                    tabstop,
+                );
                 self.replace_block(editor, &geom, ch, tabstop)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
@@ -3485,7 +3516,8 @@ impl ModalEngine {
         let mut edits = Vec::new();
         for row in geom.min_row..=geom.max_row {
             let lg = LineGraphemes::for_line(buf, row);
-            if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop) {
+            if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop)
+            {
                 let line_start_byte = rope.line_to_byte(row);
                 edits.push(Edit::new(
                     ByteIdx(line_start_byte + sb),
@@ -3555,8 +3587,13 @@ impl ModalEngine {
             self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
-                let geom =
-                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                let geom = compute_block_geometry(
+                    editor.active_buffer(),
+                    vis.anchor,
+                    cur,
+                    vis.block_want_eol,
+                    tabstop,
+                );
                 let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
                 self.delete_block(editor, &geom, tabstop, None)?;
                 editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
@@ -3566,8 +3603,7 @@ impl ModalEngine {
                 let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
                 self.delete_resolved_range(editor, None, range)?;
                 if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
-                    let deleted_all =
-                        range.start_row == 0 && range.end_row + 1 >= old_total_lines;
+                    let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
                     let deleted_at_eof =
                         range.end_row + 1 >= old_total_lines && range.start_row > 0;
                     if deleted_all {
@@ -3641,10 +3677,14 @@ impl ModalEngine {
                 let ins_col = if lg.is_empty() {
                     0
                 } else if after {
-                    let g = lg.char_col_to_grapheme(char_col).min(lg.max_normal_grapheme());
+                    let g = lg
+                        .char_col_to_grapheme(char_col)
+                        .min(lg.max_normal_grapheme());
                     lg.grapheme_char_end(g)
                 } else {
-                    let g = lg.char_col_to_grapheme(char_col).min(lg.max_normal_grapheme());
+                    let g = lg
+                        .char_col_to_grapheme(char_col)
+                        .min(lg.max_normal_grapheme());
                     lg.grapheme_char_start(g)
                 };
                 let ins_char = rope.line_to_char(row) + ins_col;
@@ -3683,7 +3723,10 @@ impl ModalEngine {
                     let b = rope.line_to_byte(row);
                     (b, format!("{repeated}\n"), row)
                 };
-                let cs = ChangeSet::single(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), payload), rope)?;
+                let cs = ChangeSet::single(
+                    Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), payload),
+                    rope,
+                )?;
                 let tx = Transaction::new(
                     cs,
                     Some(orig_cursor),
@@ -3706,7 +3749,9 @@ impl ModalEngine {
                 let target_dcol = if lg0.is_empty() {
                     0
                 } else {
-                    let g = lg0.char_col_to_grapheme(char_col).min(lg0.max_normal_grapheme());
+                    let g = lg0
+                        .char_col_to_grapheme(char_col)
+                        .min(lg0.max_normal_grapheme());
                     let (ds, de) = lg0.grapheme_display_bounds(g, tabstop);
                     if after { de } else { ds }
                 };
@@ -3722,9 +3767,8 @@ impl ModalEngine {
                         let r_lg = LineGraphemes::for_line(buf, r);
                         let line_w = r_lg.total_display_width(tabstop);
                         if line_w < target_dcol {
-                            let content_end_byte = rope.char_to_byte(
-                                rope.line_to_char(r) + line_content_char_len(buf, r),
-                            );
+                            let content_end_byte = rope
+                                .char_to_byte(rope.line_to_char(r) + line_content_char_len(buf, r));
                             let pad = " ".repeat(target_dcol - line_w);
                             edits.push(Edit::new(
                                 ByteIdx(content_end_byte),
@@ -3732,14 +3776,10 @@ impl ModalEngine {
                                 format!("{pad}{seg}"),
                             ));
                         } else {
-                            let ins_col = display_col_to_insert_char_col(&r_lg, target_dcol, tabstop);
-                            let ins_byte =
-                                rope.char_to_byte(rope.line_to_char(r) + ins_col);
-                            edits.push(Edit::new(
-                                ByteIdx(ins_byte),
-                                ByteIdx(ins_byte),
-                                seg,
-                            ));
+                            let ins_col =
+                                display_col_to_insert_char_col(&r_lg, target_dcol, tabstop);
+                            let ins_byte = rope.char_to_byte(rope.line_to_char(r) + ins_col);
+                            edits.push(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), seg));
                         }
                     } else {
                         eof_append.push('\n');
@@ -3931,8 +3971,7 @@ impl ModalEngine {
             }
             joined_len += sep.chars().count() + trimmed_next_len;
             if trimmed_next_len > 0 {
-                accumulated_last_char =
-                    Some(rope.char(next_start_char + next_content_len - 1));
+                accumulated_last_char = Some(rope.char(next_start_char + next_content_len - 1));
             }
             edits.push(Edit::new(
                 ByteIdx(eol_byte),
@@ -3990,14 +4029,21 @@ impl ModalEngine {
             self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
-                let geom =
-                    compute_block_geometry(editor.active_buffer(), vis.anchor, cur, vis.block_want_eol, tabstop);
+                let geom = compute_block_geometry(
+                    editor.active_buffer(),
+                    vis.anchor,
+                    cur,
+                    vis.block_want_eol,
+                    tabstop,
+                );
                 let buf = editor.active_buffer();
                 let rope = buf.rope();
                 let mut edits = Vec::new();
                 for row in geom.min_row..=geom.max_row {
                     let lg = LineGraphemes::for_line(buf, row);
-                    if let Some((sb, eb)) = block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop) {
+                    if let Some((sb, eb)) =
+                        block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop)
+                    {
                         let line_b = rope.line_to_byte(row);
                         let orig_str = &lg.line_text[sb..eb];
                         let toggled = toggle_case_str(orig_str);
@@ -4029,7 +4075,8 @@ impl ModalEngine {
                 let orig = rope.slice(s_char..e_char).to_string();
                 let toggled = toggle_case_str(&orig);
                 let cs = ChangeSet::single(Edit::new(ByteIdx(sb), ByteIdx(eb), toggled), rope)?;
-                let tx = Transaction::new(cs, Some(cur), Some(CharIdx(s_char)), None, TxOrigin::User);
+                let tx =
+                    Transaction::new(cs, Some(cur), Some(CharIdx(s_char)), None, TxOrigin::User);
                 editor.commit_active(tx)?;
                 clamp_cursor_to_normal_grapheme(editor);
             }
@@ -4228,7 +4275,9 @@ impl ModalEngine {
                 if kind == VisualKind::Block {
                     let tabstop = editor.active_window().options.tabstop;
                     let lg0 = LineGraphemes::for_line(editor.active_buffer(), cur_row);
-                    let g0 = lg0.char_col_to_grapheme(cur_col).min(lg0.max_normal_grapheme());
+                    let g0 = lg0
+                        .char_col_to_grapheme(cur_col)
+                        .min(lg0.max_normal_grapheme());
                     let (min_dcol, _) = lg0.grapheme_display_bounds(g0, tabstop);
                     let max_dcol = min_dcol + col_span.saturating_sub(1);
                     let geom = BlockGeometry {
@@ -4247,11 +4296,17 @@ impl ModalEngine {
                         VisualRepeatOp::ReplaceChar(ch) => {
                             self.replace_block(editor, &geom, ch, tabstop)?;
                         }
-                        VisualRepeatOp::BlockInsert { after, want_eol, keys } => {
+                        VisualRepeatOp::BlockInsert {
+                            after,
+                            want_eol,
+                            keys,
+                        } => {
                             let end_lg = LineGraphemes::for_line(editor.active_buffer(), end_row);
                             let end_g = end_lg.display_col_to_grapheme(max_dcol, tabstop);
                             let end_c = end_lg.grapheme_to_char_col(end_g, false);
-                            let end_cursor = CharIdx(editor.active_buffer().rope().line_to_char(end_row) + end_c);
+                            let end_cursor = CharIdx(
+                                editor.active_buffer().rope().line_to_char(end_row) + end_c,
+                            );
                             self.mode = Mode::Visual(VisualKind::Block);
                             self.visual = Some(VisualState {
                                 kind: VisualKind::Block,
@@ -4266,7 +4321,9 @@ impl ModalEngine {
                             let end_lg = LineGraphemes::for_line(editor.active_buffer(), end_row);
                             let end_g = end_lg.display_col_to_grapheme(max_dcol, tabstop);
                             let end_c = end_lg.grapheme_to_char_col(end_g, false);
-                            let end_cursor = CharIdx(editor.active_buffer().rope().line_to_char(end_row) + end_c);
+                            let end_cursor = CharIdx(
+                                editor.active_buffer().rope().line_to_char(end_row) + end_c,
+                            );
                             self.execute_block_visual_operator(
                                 editor,
                                 OperatorKind::Change,
@@ -4284,7 +4341,10 @@ impl ModalEngine {
                     let end_cursor = if kind == VisualKind::Line {
                         CharIdx(editor.active_buffer().rope().line_to_char(end_row))
                     } else {
-                        CharIdx((anchor.0 + col_span.saturating_sub(1)).min(editor.active_buffer().len_chars()))
+                        CharIdx(
+                            (anchor.0 + col_span.saturating_sub(1))
+                                .min(editor.active_buffer().len_chars()),
+                        )
                     };
                     self.mode = Mode::Visual(kind);
                     self.visual = Some(VisualState {
@@ -4316,7 +4376,8 @@ impl ModalEngine {
                             self.execute_visual_operator(editor, OperatorKind::Change, None, 1)?;
                             self.replay_insert_keys(&keys, editor)?;
                         }
-                        VisualRepeatOp::BlockInsert { .. } | VisualRepeatOp::BlockChange { .. } => {}
+                        VisualRepeatOp::BlockInsert { .. } | VisualRepeatOp::BlockChange { .. } => {
+                        }
                     }
                 }
             }
@@ -4373,7 +4434,9 @@ impl ModalEngine {
                         let outcome = self.execute_action(action, editor)?;
                         if matches!(
                             outcome,
-                            DispatchOutcome::Quit | DispatchOutcome::CQuit | DispatchOutcome::Suspend
+                            DispatchOutcome::Quit
+                                | DispatchOutcome::CQuit
+                                | DispatchOutcome::Suspend
                         ) {
                             return Ok(outcome);
                         }
@@ -4449,9 +4512,7 @@ impl ModalEngine {
             ExCommand::Quit => {
                 if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
                     self.exit_visual_on_focus_change();
-                    editor
-                        .close_active_window()
-                        .map_err(map_layout_error)?;
+                    editor.close_active_window().map_err(map_layout_error)?;
                     Ok(DispatchOutcome::Continue)
                 } else if editor.any_dirty() {
                     if self.confirm_on_ex {
@@ -4467,9 +4528,7 @@ impl ModalEngine {
             ExCommand::ForceQuit => {
                 if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
                     self.exit_visual_on_focus_change();
-                    editor
-                        .close_active_window()
-                        .map_err(map_layout_error)?;
+                    editor.close_active_window().map_err(map_layout_error)?;
                     Ok(DispatchOutcome::Continue)
                 } else {
                     Ok(DispatchOutcome::Quit)
@@ -4546,9 +4605,7 @@ impl ModalEngine {
             }
             ExCommand::Close => {
                 self.exit_visual_on_focus_change();
-                editor
-                    .close_active_window()
-                    .map_err(map_layout_error)?;
+                editor.close_active_window().map_err(map_layout_error)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Only => {
@@ -4617,10 +4674,7 @@ impl ModalEngine {
             }
             ExCommand::CC(idx) => {
                 let entry = match idx {
-                    Some(n) => editor
-                        .quickfix_mut()
-                        .select(n.saturating_sub(1))
-                        .cloned(),
+                    Some(n) => editor.quickfix_mut().select(n.saturating_sub(1)).cloned(),
                     None => editor.quickfix().current().cloned(),
                 }
                 .ok_or(ModalError::NoQuickfixEntry)?;
@@ -4882,12 +4936,8 @@ impl ModalEngine {
                 let prompt = session.prompt_message();
                 let highlight = session.current_highlight();
                 if let Some(cand) = session.current_candidate() {
-                    let char_pos = CharIdx(
-                        editor
-                            .active_buffer()
-                            .rope()
-                            .byte_to_char(cand.abs_start.0),
-                    );
+                    let char_pos =
+                        CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
                     editor.set_cursor(char_pos);
                 }
                 editor.set_confirm_prompt(Some(prompt.clone()));
@@ -5081,12 +5131,8 @@ impl ModalEngine {
                     let prompt = session.prompt_message();
                     let highlight = session.current_highlight();
                     if let Some(cand) = session.current_candidate() {
-                        let char_pos = CharIdx(
-                            editor
-                                .active_buffer()
-                                .rope()
-                                .byte_to_char(cand.abs_start.0),
-                        );
+                        let char_pos =
+                            CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
                         editor.set_cursor(char_pos);
                     }
                     editor.set_confirm_prompt(Some(prompt.clone()));
@@ -5155,9 +5201,11 @@ impl ModalEngine {
                     dir,
                 ) {
                     editor.set_cursor(jump.match_info.start_char);
-                    if let Ok(regex) =
-                        search::compile_search_regex(&self.cmdline, self.search_engine.options(), false)
-                    {
+                    if let Ok(regex) = search::compile_search_regex(
+                        &self.cmdline,
+                        self.search_engine.options(),
+                        false,
+                    ) {
                         let matches = search::find_all_matches(editor.active_buffer(), &regex);
                         let (hl, cur) = search::project_matches_to_highlights(
                             editor.active_buffer(),
@@ -5256,7 +5304,10 @@ impl ModalEngine {
         self.sync_search_highlights(editor, self.last_current_match);
     }
 
-    fn submit_command_mode(&mut self, editor: &mut EditorState) -> Result<DispatchOutcome, ModalError> {
+    fn submit_command_mode(
+        &mut self,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
         let raw = std::mem::take(&mut self.cmdline);
         self.cmdline_cursor = 0;
         self.history_cursor = None;
@@ -5297,7 +5348,8 @@ impl ModalEngine {
             editor.set_cursor(orig_cursor);
         }
         let rope_len = editor.active_buffer().len_chars();
-        let orig_cursor = origin.map_or_else(|| editor.cursor(), |(c, _)| CharIdx(c.0.min(rope_len)));
+        let orig_cursor =
+            origin.map_or_else(|| editor.cursor(), |(c, _)| CharIdx(c.0.min(rope_len)));
         let from_byte = editor
             .active_buffer()
             .rope()
@@ -5487,11 +5539,7 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
-    fn sync_search_highlights(
-        &self,
-        editor: &mut EditorState,
-        current_match: Option<SearchMatch>,
-    ) {
+    fn sync_search_highlights(&self, editor: &mut EditorState, current_match: Option<SearchMatch>) {
         if !self.search_engine.highlight_active() {
             editor.clear_search_highlights();
             return;
@@ -5526,9 +5574,9 @@ impl ModalEngine {
             if let Some(target) = origin
                 .filter(|&id| id != qf_win_id && active_tab_wids.contains(&id))
                 .or_else(|| {
-                    active_tab_wids
-                        .into_iter()
-                        .find(|&id| id != qf_win_id && editor.window(id).is_some_and(|w| w.qf_kind.is_none()))
+                    active_tab_wids.into_iter().find(|&id| {
+                        id != qf_win_id && editor.window(id).is_some_and(|w| w.qf_kind.is_none())
+                    })
                 })
             {
                 editor.focus_window(target);
@@ -5668,8 +5716,7 @@ impl ModalEngine {
             let typed_end = insert_keys
                 .iter()
                 .rposition(|&k| {
-                    k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)
-                        || k == KeyPress::ctrl('[')
+                    k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE) || k == KeyPress::ctrl('[')
                 })
                 .unwrap_or(insert_keys.len());
             let typed_keys = &insert_keys[..typed_end];
@@ -5730,7 +5777,10 @@ impl ModalEngine {
         if let Some(ActiveInsertKind::BlockInsert(mut session)) = insert_kind {
             self.finish_block_insert(editor, &session, &insert_text, gid)?;
             if !self.replaying_dot {
-                if !insert_keys.iter().any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)) {
+                if !insert_keys
+                    .iter()
+                    .any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE))
+                {
                     insert_keys.push(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
                 }
                 session.keys = insert_keys;
@@ -5756,7 +5806,10 @@ impl ModalEngine {
         if !self.replaying_dot
             && let Some(kind) = insert_kind
         {
-            if !insert_keys.iter().any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)) {
+            if !insert_keys
+                .iter()
+                .any(|k| *k == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE))
+            {
                 insert_keys.push(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
             }
             self.last_change = Some(match kind {
@@ -5819,7 +5872,9 @@ impl ModalEngine {
         gid: Option<UndoGroupId>,
     ) -> Result<(), ModalError> {
         let (row, _) = cursor_row_char_col(editor);
-        if self.pending_autoindent_row == Some(row) && is_line_all_vim_blank(editor.active_buffer(), row) {
+        if self.pending_autoindent_row == Some(row)
+            && is_line_all_vim_blank(editor.active_buffer(), row)
+        {
             let buf = editor.active_buffer();
             let line_start_char = buf.rope().line_to_char(row);
             let content_chars = line_content_char_len(buf, row);
@@ -5891,14 +5946,19 @@ impl ModalEngine {
 
         if !inserted.is_empty() && session.max_row > session.min_row {
             let mut edits = Vec::new();
-            for r in (session.min_row + 1)..=session.max_row.min(buf.len_lines().saturating_sub(1)) {
+            for r in (session.min_row + 1)..=session.max_row.min(buf.len_lines().saturating_sub(1))
+            {
                 let lg = LineGraphemes::for_line(buf, r);
                 let line_w = lg.total_display_width(tabstop);
                 if session.after {
                     if session.want_eol {
                         let eol_char = rope.line_to_char(r) + line_content_char_len(buf, r);
                         let eol_byte = rope.char_to_byte(eol_char);
-                        edits.push(Edit::new(ByteIdx(eol_byte), ByteIdx(eol_byte), inserted.clone()));
+                        edits.push(Edit::new(
+                            ByteIdx(eol_byte),
+                            ByteIdx(eol_byte),
+                            inserted.clone(),
+                        ));
                     } else {
                         let target_dcol = session.max_dcol + 1;
                         if line_w < target_dcol {
@@ -5913,7 +5973,11 @@ impl ModalEngine {
                         } else {
                             let col = display_col_to_insert_char_col(&lg, target_dcol, tabstop);
                             let ins_byte = rope.char_to_byte(rope.line_to_char(r) + col);
-                            edits.push(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), inserted.clone()));
+                            edits.push(Edit::new(
+                                ByteIdx(ins_byte),
+                                ByteIdx(ins_byte),
+                                inserted.clone(),
+                            ));
                         }
                     }
                 } else {
@@ -5922,7 +5986,11 @@ impl ModalEngine {
                     }
                     let col = display_col_to_insert_char_col(&lg, session.min_dcol, tabstop);
                     let ins_byte = rope.char_to_byte(rope.line_to_char(r) + col);
-                    edits.push(Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), inserted.clone()));
+                    edits.push(Edit::new(
+                        ByteIdx(ins_byte),
+                        ByteIdx(ins_byte),
+                        inserted.clone(),
+                    ));
                 }
             }
             if !edits.is_empty() {
@@ -6578,7 +6646,9 @@ fn compute_block_geometry(
         }
         max_w.max(min_dcol)
     } else {
-        a_de.saturating_sub(1).max(c_de.saturating_sub(1)).max(min_dcol)
+        a_de.saturating_sub(1)
+            .max(c_de.saturating_sub(1))
+            .max(min_dcol)
     };
     BlockGeometry {
         min_row: a_row.min(c_row),
@@ -7318,9 +7388,7 @@ mod tests {
 
         for ctrl_ch in ['\x00', '\x01', '\x08', '\x1b', '\x7f', '\u{0085}'] {
             assert!(
-                engine
-                    .handle_key(KeyPress::char(ctrl_ch), &c)
-                    .is_empty(),
+                engine.handle_key(KeyPress::char(ctrl_ch), &c).is_empty(),
                 "control char {ctrl_ch:?} must not insert in Insert mode"
             );
         }

@@ -1,8 +1,6 @@
 use ruvi_modal::{DispatchOutcome, ModalError};
 
-use super::harness::{
-    assert_matches_oracle, oracle_enabled, run_nvim_ex_on_file, run_ruvi,
-};
+use super::harness::{assert_matches_oracle, oracle_enabled, run_nvim_ex_on_file, run_ruvi};
 
 #[test]
 fn oracle_forward_and_backward_search_and_repeat_n_big_n() {

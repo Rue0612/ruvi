@@ -21,7 +21,11 @@ fn run_ruvi_pty_screen(
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        std::fs::write(&config_file, "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n").unwrap();
+        std::fs::write(
+            &config_file,
+            "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n",
+        )
+        .unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");
@@ -485,7 +489,9 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
 
     // 4. C0/C1/BiDi escape injection across tabline, split filenames, diff lines, and quickfix
     let dir = tempdir().unwrap();
-    let evil_path = dir.path().join("evil\x1b[31m\x07\u{009B}2J\u{202E}file.txt");
+    let evil_path = dir
+        .path()
+        .join("evil\x1b[31m\x07\u{009B}2J\u{202E}file.txt");
     fs::write(&evil_path, "safe\x1b[31m\u{0085}\u{202E}line\nsecond").unwrap();
     let mut ed_sec = EditorState::new();
     let b1 = ed_sec.open_file(&evil_path).unwrap();
@@ -535,11 +541,11 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
 }
 
 #[allow(dead_code)]
-#[path = "../src/plugin.rs"]
-mod plugin;
-#[allow(dead_code)]
 #[path = "../src/plugins/file_tree.rs"]
 mod file_tree;
+#[allow(dead_code)]
+#[path = "../src/plugin.rs"]
+mod plugin;
 
 /// Reproducible bug (`T2.6`): `FileTree::render_into_grid` (`write_sanitized_chars`)
 /// writes each character with `off += 1` without checking grapheme display width or

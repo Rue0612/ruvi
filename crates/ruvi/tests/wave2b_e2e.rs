@@ -381,10 +381,7 @@ fn pty_confirm_prompt_discard_cancel_and_cquit_exit_code() {
         xdg.path(),
         20,
         80,
-        &[
-            (b"\x1b[?2026l", b"iunsaved_\x1b"),
-            (b"NORMAL", b":cq\r"),
-        ],
+        &[(b"\x1b[?2026l", b"iunsaved_\x1b"), (b"NORMAL", b":cq\r")],
     );
     assert_eq!(rc_cq, 1);
     assert_eq!(fs::read_to_string(&file).unwrap(), "original\n");
@@ -537,10 +534,7 @@ fn pty_persistence_undofile_and_state_across_runs() {
         xdg.path(),
         16,
         80,
-        &[
-            (b"\x1b[?2026l", b"A_added\x1b"),
-            (b"NORMAL", b":wq\r"),
-        ],
+        &[(b"\x1b[?2026l", b"A_added\x1b"), (b"NORMAL", b":wq\r")],
     );
     assert_eq!(rc1, 0);
     assert_eq!(fs::read_to_string(&file).unwrap(), "line1_added\n");
@@ -552,7 +546,10 @@ fn pty_persistence_undofile_and_state_across_runs() {
         fs::read_dir(&undo_dir)
             .unwrap()
             .filter_map(Result::ok)
-            .any(|e| PathBuf::from(e.file_name()).extension().and_then(|s| s.to_str()) == Some("undo")),
+            .any(|e| PathBuf::from(e.file_name())
+                .extension()
+                .and_then(|s| s.to_str())
+                == Some("undo")),
         "expected an .undo file in {}",
         undo_dir.display()
     );
@@ -570,10 +567,7 @@ fn pty_persistence_undofile_and_state_across_runs() {
         xdg.path(),
         16,
         80,
-        &[
-            (b"\x1b[?2026l", b"u"),
-            (b"__IDLE__", b":wq\r"),
-        ],
+        &[(b"\x1b[?2026l", b"u"), (b"__IDLE__", b":wq\r")],
     );
     assert_eq!(rc2, 0);
     assert_eq!(fs::read_to_string(&file).unwrap(), "line1\n");

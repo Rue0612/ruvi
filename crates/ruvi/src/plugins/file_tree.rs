@@ -13,13 +13,13 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::{FloatId, FloatSnapshot};
 use ruvi_modal::{
     Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry, Mode,
 };
-use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::{
@@ -455,7 +455,11 @@ impl FileTree {
 
     /// Resolves `key` exclusively against `KeyScope::Popup(self.float_id)` in `registry`
     /// (preserving local `gg` pending state) without touching `ModalEngine`.
-    pub fn handle_popup_key(&mut self, key: KeyPress, registry: &KeymapRegistry) -> FileTreeOutcome {
+    pub fn handle_popup_key(
+        &mut self,
+        key: KeyPress,
+        registry: &KeymapRegistry,
+    ) -> FileTreeOutcome {
         if self.is_prompt_active() {
             return self.handle_prompt_key(key);
         }
@@ -751,7 +755,12 @@ impl FileTree {
             inner_rows
         };
 
-        let scroll = effective_scroll(self.scroll_offset, self.selected, self.entries.len(), list_rows);
+        let scroll = effective_scroll(
+            self.scroll_offset,
+            self.selected,
+            self.entries.len(),
+            list_rows,
+        );
         let mut lines = Vec::with_capacity(inner_rows);
 
         for entry in self.entries.iter().skip(scroll).take(list_rows) {
@@ -840,15 +849,14 @@ impl FileTree {
             inner_rows
         };
 
-        let scroll = effective_scroll(self.scroll_offset, self.selected, self.entries.len(), list_rows);
+        let scroll = effective_scroll(
+            self.scroll_offset,
+            self.selected,
+            self.entries.len(),
+            list_rows,
+        );
 
-        for (vis_idx, entry) in self
-            .entries
-            .iter()
-            .skip(scroll)
-            .take(list_rows)
-            .enumerate()
-        {
+        for (vis_idx, entry) in self.entries.iter().skip(scroll).take(list_rows).enumerate() {
             let entry_idx = scroll + vis_idx;
             let row = geom
                 .row
@@ -871,7 +879,15 @@ impl FileTree {
                 if c >= grid.width() {
                     break;
                 }
-                grid.set_cell_with_char(row, c, ' ', theme.float_fg, row_bg, None, CellModifiers::NONE);
+                grid.set_cell_with_char(
+                    row,
+                    c,
+                    ' ',
+                    theme.float_fg,
+                    row_bg,
+                    None,
+                    CellModifiers::NONE,
+                );
             }
 
             let badge = self.highest_priority_badge(&entry.path, entry.is_dir);
@@ -994,7 +1010,8 @@ impl FileTree {
 
                 if let Some((prefix_len, input_str, cursor_byte)) = self.active_text_prompt_cursor()
                 {
-                    let clean_prefix = sanitize_text(&input_str[..cursor_byte.min(input_str.len())]);
+                    let clean_prefix =
+                        sanitize_text(&input_str[..cursor_byte.min(input_str.len())]);
                     let cursor_off = prefix_len
                         .saturating_add(display_width(clean_prefix.as_ref()))
                         .min(inner_cols.saturating_sub(1));
@@ -1075,7 +1092,7 @@ impl FileTree {
             items.push((path, name, is_dir));
         }
 
-        items.sort_by(|( _, name_a, dir_a), (_, name_b, dir_b)| {
+        items.sort_by(|(_, name_a, dir_a), (_, name_b, dir_b)| {
             dir_b
                 .cmp(dir_a)
                 .then_with(|| name_a.to_lowercase().cmp(&name_b.to_lowercase()))
@@ -1091,12 +1108,15 @@ impl FileTree {
             let mut child_matched = false;
             if expanded {
                 let canon_opt = fs::canonicalize(&path).ok();
-                let can_descend = canon_opt
-                    .as_ref()
-                    .is_none_or(|c| visited.insert(c.clone()));
+                let can_descend = canon_opt.as_ref().is_none_or(|c| visited.insert(c.clone()));
                 if can_descend {
-                    child_matched =
-                        self.collect_dir_entries(&path, depth + 1, query_lower, visited, &mut children);
+                    child_matched = self.collect_dir_entries(
+                        &path,
+                        depth + 1,
+                        query_lower,
+                        visited,
+                        &mut children,
+                    );
                     if let Some(c) = canon_opt {
                         visited.remove(&c);
                     }
@@ -1201,7 +1221,11 @@ impl FileTree {
                 self.status_message = Some(msg.clone());
                 return FileTreeOutcome::Message(msg);
             }
-            if let Err(err) = OpenOptions::new().write(true).create_new(true).open(&target) {
+            if let Err(err) = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+            {
                 let msg = format!("Create file failed: {err}");
                 self.status_message = Some(msg.clone());
                 return FileTreeOutcome::Message(msg);
@@ -1439,7 +1463,9 @@ impl FileTree {
         let mut best: Option<FileBadge> = None;
         for provider in &self.badge_providers {
             if let Some(candidate) = provider.badge_for(path, is_dir)
-                && best.as_ref().is_none_or(|b| candidate.priority > b.priority)
+                && best
+                    .as_ref()
+                    .is_none_or(|b| candidate.priority > b.priority)
             {
                 best = Some(candidate);
             }
@@ -1492,9 +1518,10 @@ impl FileTree {
             Some(PromptState::Create { input, .. }) => format!("Create: {input}"),
             Some(PromptState::Rename { input, .. }) => format!("Rename: {input}"),
             Some(PromptState::DeleteConfirm { target, is_dir }) => {
-                let name = target
-                    .file_name()
-                    .map_or_else(|| target.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+                let name = target.file_name().map_or_else(
+                    || target.to_string_lossy().into_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
                 let suffix = if *is_dir { "/" } else { "" };
                 format!("Trash {name}{suffix}? [y/N]")
             }

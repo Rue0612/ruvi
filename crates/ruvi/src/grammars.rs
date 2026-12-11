@@ -189,7 +189,11 @@ mod tests {
             &mut Vec::new(),
         );
         assert_eq!(code, 0);
-        assert!(String::from_utf8(out).unwrap().contains("Nothing to update"));
+        assert!(
+            String::from_utf8(out)
+                .unwrap()
+                .contains("Nothing to update")
+        );
     }
 
     #[test]

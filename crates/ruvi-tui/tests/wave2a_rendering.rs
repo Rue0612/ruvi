@@ -404,7 +404,10 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     };
     editor.set_window_options(opts);
     let left_win = editor.active_window_id();
-    editor.open_text("same\ndeleted line\nend\ncafé", Some(PathBuf::from("old.txt")));
+    editor.open_text(
+        "same\ndeleted line\nend\ncafé",
+        Some(PathBuf::from("old.txt")),
+    );
 
     let right_win = editor.split_active(SplitAxis::Vertical, true);
     editor.open_text("same\nend\ncafé+", Some(PathBuf::from("new.txt")));
@@ -559,7 +562,11 @@ fn syntax_highlights_color_text_and_yield_to_visual_selection() {
     let cell = |col| grid.get(0, col).unwrap().clone();
     assert_eq!(cell(0).fg, keyword.fg.unwrap());
     assert_eq!(cell(1).fg, keyword.fg.unwrap());
-    assert_eq!(cell(3).fg, theme.fg, "group without a style keeps the text color");
+    assert_eq!(
+        cell(3).fg,
+        theme.fg,
+        "group without a style keeps the text color"
+    );
     assert_eq!(cell(10).fg, comment.fg.unwrap());
     assert!(cell(10).modifiers.contains(CellModifiers::ITALIC));
     assert_eq!(cell(2).fg, theme.fg, "unhighlighted space");

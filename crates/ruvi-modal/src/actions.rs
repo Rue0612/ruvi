@@ -1,5 +1,8 @@
 //! Typed modal editing modes, actions, Ex commands, errors, and extensible operator hooks.
 
+use crate::ex::SubstituteSpec;
+use crate::scopes::KeyPress;
+use crate::search::SearchDirection;
 use compact_str::CompactString;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
@@ -7,9 +10,6 @@ use ruvi_core::io::IoError;
 use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::registers::RegisterName;
 use ruvi_core::tx::TxError;
-use crate::ex::SubstituteSpec;
-use crate::scopes::KeyPress;
-use crate::search::SearchDirection;
 use thiserror::Error;
 
 /// Errors produced by keymap parsing, command execution, or modal operations.

@@ -4,11 +4,11 @@
 use std::fs;
 
 #[allow(dead_code)]
-#[path = "../src/plugin.rs"]
-mod plugin;
-#[allow(dead_code)]
 #[path = "../src/plugins/file_tree.rs"]
 mod file_tree;
+#[allow(dead_code)]
+#[path = "../src/plugin.rs"]
+mod plugin;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
@@ -30,7 +30,10 @@ fn find_name(grid: &CellGrid, name: &str) -> (u16, usize) {
     let chars: Vec<String> = name.chars().map(String::from).collect();
     for row in 0..grid.height() {
         let cells = row_cells(grid, row);
-        if let Some(col) = cells.windows(chars.len()).position(|w| w == chars.as_slice()) {
+        if let Some(col) = cells
+            .windows(chars.len())
+            .position(|w| w == chars.as_slice())
+        {
             // Must be the whole name, not a prefix of a longer one.
             if cells.get(col + chars.len()).is_none_or(|c| c == " ") {
                 return (row, col);
@@ -84,7 +87,9 @@ fn file_icons_use_theme_colors_per_type() {
     fs::write(dir.path().join("data.json"), "").unwrap();
 
     let mut theme = UiTheme::default();
-    theme.file_icons.set(FileIconKind::Rust, Color::Rgb(1, 2, 3));
+    theme
+        .file_icons
+        .set(FileIconKind::Rust, Color::Rgb(1, 2, 3));
     let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), true);
     tree.open(None);
     let grid = render(&tree, &theme);
@@ -94,9 +99,18 @@ fn file_icons_use_theme_colors_per_type() {
         grid.get(row, u16::try_from(col - 2).unwrap()).unwrap().fg
     };
     assert_eq!(icon_fg("main.rs"), Color::Rgb(1, 2, 3));
-    assert_eq!(icon_fg("README.md"), theme.file_icons.get(FileIconKind::Markdown));
-    assert_eq!(icon_fg("deny.toml"), theme.file_icons.get(FileIconKind::Config));
-    assert_eq!(icon_fg("data.json"), theme.file_icons.get(FileIconKind::Json));
+    assert_eq!(
+        icon_fg("README.md"),
+        theme.file_icons.get(FileIconKind::Markdown)
+    );
+    assert_eq!(
+        icon_fg("deny.toml"),
+        theme.file_icons.get(FileIconKind::Config)
+    );
+    assert_eq!(
+        icon_fg("data.json"),
+        theme.file_icons.get(FileIconKind::Json)
+    );
 
     // Different file types get different colors in the default theme.
     let defaults = UiTheme::default().file_icons;
@@ -109,7 +123,11 @@ fn file_icons_use_theme_colors_per_type() {
     ];
     for (i, a) in kinds.iter().enumerate() {
         for b in &kinds[i + 1..] {
-            assert_ne!(defaults.get(*a), defaults.get(*b), "{a:?} and {b:?} share a color");
+            assert_ne!(
+                defaults.get(*a),
+                defaults.get(*b),
+                "{a:?} and {b:?} share a color"
+            );
         }
     }
 }

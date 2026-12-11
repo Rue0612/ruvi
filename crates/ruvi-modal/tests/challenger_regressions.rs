@@ -349,7 +349,14 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     assert_oracle("dw_leading_ws", "   abc", "dw", "abc", 0, 0);
     assert_oracle("cw_eol_ws", "abc   \ndef", "cwX<Esc>", "X   \ndef", 0, 0);
     assert_oracle("cw_mid_word", "abcdef", "2lcwX<Esc>", "abX", 0, 2);
-    assert_oracle("cW_punct_eol", "foo.bar   \nbaz", "cWX<Esc>", "X   \nbaz", 0, 0);
+    assert_oracle(
+        "cW_punct_eol",
+        "foo.bar   \nbaz",
+        "cWX<Esc>",
+        "X   \nbaz",
+        0,
+        0,
+    );
 
     // "Ay / "Ad vs "0 / ""
     assert_oracle(
@@ -373,10 +380,38 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     assert_oracle("u_after_A", "abc", "Adef<Esc>u", "abc", 0, 2);
     assert_oracle("u_after_o", "abc", "oXYZ<Esc>u", "abc", 0, 0);
     assert_oracle("u_after_CR", "abc", "A<CR>def<Esc>u", "abc", 0, 2);
-    assert_oracle("vblock_gv_dollar", "ab\ncdef", "<C-v>j$<Esc>gvI!<Esc>", "!ab\n!cdef", 0, 0);
-    assert_oracle("changelist_gsemi", "one\ntwo\nthree", "ix<Esc>jix<Esc>G0g;", "xone\nxtwo\nthree", 1, 0);
-    assert_oracle("changelist_gsemi2", "one\ntwo\nthree", "ix<Esc>jix<Esc>G0g;g;", "xone\nxtwo\nthree", 0, 0);
-    assert_oracle("mark_undo_restore_u", "one\ntwo\nthree", "2jma0ggddu`a", "one\ntwo\nthree", 2, 0);
+    assert_oracle(
+        "vblock_gv_dollar",
+        "ab\ncdef",
+        "<C-v>j$<Esc>gvI!<Esc>",
+        "!ab\n!cdef",
+        0,
+        0,
+    );
+    assert_oracle(
+        "changelist_gsemi",
+        "one\ntwo\nthree",
+        "ix<Esc>jix<Esc>G0g;",
+        "xone\nxtwo\nthree",
+        1,
+        0,
+    );
+    assert_oracle(
+        "changelist_gsemi2",
+        "one\ntwo\nthree",
+        "ix<Esc>jix<Esc>G0g;g;",
+        "xone\nxtwo\nthree",
+        0,
+        0,
+    );
+    assert_oracle(
+        "mark_undo_restore_u",
+        "one\ntwo\nthree",
+        "2jma0ggddu`a",
+        "one\ntwo\nthree",
+        2,
+        0,
+    );
 
     // Literal `q` in `rq` and `mq` inside `qa...q`
     assert_oracle("macro_rq", "abc", "qarq$q@a", "qbq", 0, 2);
@@ -386,7 +421,10 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     let mut engine = ModalEngine::new();
     let mut editor = EditorState::new();
     editor.open_text("first\nsecond", None);
-    for &kp in KeySequence::parse("qa:vsplit<CR>ia<Esc><C-w>hq@a").unwrap().as_slice() {
+    for &kp in KeySequence::parse("qa:vsplit<CR>ia<Esc><C-w>hq@a")
+        .unwrap()
+        .as_slice()
+    {
         let ctx = ScopeContext::new(editor.active_buffer_id());
         for a in engine.handle_key(kp, &ctx) {
             engine.execute_action(a, &mut editor).unwrap();
@@ -397,7 +435,10 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     let mut eng_tab = ModalEngine::new();
     let mut ed_tab = EditorState::new();
     ed_tab.open_text("base", None);
-    for &kp in KeySequence::parse("qb:tabnew<CR>ib<Esc>q2@b").unwrap().as_slice() {
+    for &kp in KeySequence::parse("qb:tabnew<CR>ib<Esc>q2@b")
+        .unwrap()
+        .as_slice()
+    {
         let ctx = ScopeContext::new(ed_tab.active_buffer_id());
         for a in eng_tab.handle_key(kp, &ctx) {
             eng_tab.execute_action(a, &mut ed_tab).unwrap();
@@ -408,7 +449,10 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     let mut eng_err = ModalEngine::new();
     let mut ed_err = EditorState::new();
     ed_err.open_text("one", None);
-    for &kp in KeySequence::parse(":split<CR>:split<CR>:split<CR>qc:close<CR>q").unwrap().as_slice() {
+    for &kp in KeySequence::parse(":split<CR>:split<CR>:split<CR>qc:close<CR>q")
+        .unwrap()
+        .as_slice()
+    {
         let ctx = ScopeContext::new(ed_err.active_buffer_id());
         for a in eng_err.handle_key(kp, &ctx) {
             eng_err.execute_action(a, &mut ed_err).unwrap();
@@ -430,7 +474,10 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     let mut ed_dirty = EditorState::new();
     ed_dirty.open_text("one", None);
     let mut dirty_err = None;
-    for &kp in KeySequence::parse("ix<Esc>qd:q<CR>q5@d").unwrap().as_slice() {
+    for &kp in KeySequence::parse("ix<Esc>qd:q<CR>q5@d")
+        .unwrap()
+        .as_slice()
+    {
         let ctx = ScopeContext::new(ed_dirty.active_buffer_id());
         for a in eng_dirty.handle_key(kp, &ctx) {
             if let Err(e) = eng_dirty.execute_action(a, &mut ed_dirty) {
@@ -446,9 +493,30 @@ fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
 /// suppresses `BlockInsertSession` creation when `self.replaying_dot == true`.
 #[test]
 fn bug_vblock_dot_repeat_after_insert_append_and_eol() {
-    assert_oracle("vblock_I_dot", "aa\nbb\ncc\ndd", "<C-v>jI><Esc>2j.", ">aa\n>bb\n>cc\n>dd", 2, 0);
-    assert_oracle("vblock_A_dot", "aa\nbb\ncc\ndd", "<C-v>jA!<Esc>2j.", "a!a\nb!b\nc!c\nd!d", 2, 0);
-    assert_oracle("vblock_A_eol_dot", "a\nbbb\ncc\ndddd", "<C-v>j$A!<Esc>2j.", "a!\nbbb!\ncc!\ndddd!", 2, 0);
+    assert_oracle(
+        "vblock_I_dot",
+        "aa\nbb\ncc\ndd",
+        "<C-v>jI><Esc>2j.",
+        ">aa\n>bb\n>cc\n>dd",
+        2,
+        0,
+    );
+    assert_oracle(
+        "vblock_A_dot",
+        "aa\nbb\ncc\ndd",
+        "<C-v>jA!<Esc>2j.",
+        "a!a\nb!b\nc!c\nd!d",
+        2,
+        0,
+    );
+    assert_oracle(
+        "vblock_A_eol_dot",
+        "a\nbbb\ncc\ndddd",
+        "<C-v>j$A!<Esc>2j.",
+        "a!\nbbb!\ncc!\ndddd!",
+        2,
+        0,
+    );
 }
 
 /// Reproducible bug: Visual Block `c` (`<C-v>...c...<Esc>`) records `max_dcol: geom.min_dcol`
@@ -456,8 +524,22 @@ fn bug_vblock_dot_repeat_after_insert_append_and_eol() {
 /// and leaves the cursor at `min_dcol` instead of the end of the inserted text.
 #[test]
 fn bug_vblock_change_cursor_and_dot_repeat() {
-    assert_oracle("vblock_c_basic", "abcd\nefgh\nijkl", "<C-v>jlcXY<Esc>", "XYcd\nXYgh\nijkl", 0, 1);
-    assert_oracle("vblock_c_dot", "abcd\nefgh\nijkl\nmnop", "<C-v>jlcXY<Esc>2j.", "XYcd\nXYgh\niXYl\nmXYp", 2, 2);
+    assert_oracle(
+        "vblock_c_basic",
+        "abcd\nefgh\nijkl",
+        "<C-v>jlcXY<Esc>",
+        "XYcd\nXYgh\nijkl",
+        0,
+        1,
+    );
+    assert_oracle(
+        "vblock_c_dot",
+        "abcd\nefgh\nijkl\nmnop",
+        "<C-v>jlcXY<Esc>2j.",
+        "XYcd\nXYgh\niXYl\nmXYp",
+        2,
+        2,
+    );
 }
 
 /// Reproducible bug: `delete_block` and `replace_block` do not update `motion_state.curswant`,
@@ -465,8 +547,22 @@ fn bug_vblock_change_cursor_and_dot_repeat() {
 /// pre-operation Visual column instead of staying at `min_dcol`.
 #[test]
 fn bug_vblock_d_and_r_leave_stale_curswant_before_dot() {
-    assert_oracle("vblock_d_dot", "abcd\nefgh\nijkl\nmnop", "<C-v>jld2j.", "cd\ngh\nkl\nop", 2, 0);
-    assert_oracle("vblock_r_dot", "abcd\nefgh\nijkl\nmnop", "<C-v>jlrZ2j.", "ZZcd\nZZgh\nZZkl\nZZop", 2, 0);
+    assert_oracle(
+        "vblock_d_dot",
+        "abcd\nefgh\nijkl\nmnop",
+        "<C-v>jld2j.",
+        "cd\ngh\nkl\nop",
+        2,
+        0,
+    );
+    assert_oracle(
+        "vblock_r_dot",
+        "abcd\nefgh\nijkl\nmnop",
+        "<C-v>jlrZ2j.",
+        "ZZcd\nZZgh\nZZkl\nZZop",
+        2,
+        0,
+    );
 }
 
 /// Reproducible bug: vertical `j`/`k` `curswant` uses grapheme index instead of `DisplayCol`,
@@ -474,8 +570,22 @@ fn bug_vblock_d_and_r_leave_stale_curswant_before_dot() {
 #[test]
 fn bug_cjk_display_col_curswant_and_vblock_cjk() {
     assert_oracle("cjk_l_j", "你a好\nxy你z", "lj", "你a好\nxy你z", 1, 2);
-    assert_oracle("vblock_cjk_I", "你a好\nxy你z", "l<C-v>jI!<Esc>", "你!a好\nxy!你z", 0, 3);
-    assert_oracle("vblock_cjk_r", "你a好\nxy你z", "<C-v>jlrZ", "ZZa好\nZZ你z", 0, 0);
+    assert_oracle(
+        "vblock_cjk_I",
+        "你a好\nxy你z",
+        "l<C-v>jI!<Esc>",
+        "你!a好\nxy!你z",
+        0,
+        3,
+    );
+    assert_oracle(
+        "vblock_cjk_r",
+        "你a好\nxy你z",
+        "<C-v>jlrZ",
+        "ZZa好\nZZ你z",
+        0,
+        0,
+    );
 }
 
 /// Reproducible bug: Normal `[count]` on `i`/`a`/`I`/`A`/`o`/`O` (`2iX<Esc>`) and override
@@ -483,7 +593,14 @@ fn bug_cjk_display_col_curswant_and_vblock_cjk() {
 #[test]
 fn bug_insert_session_count_and_dot_override_count() {
     assert_oracle("2i_count_insert", "abc", "2iX<Esc>", "XXabc", 0, 1);
-    assert_oracle("dot_override_insert", "abc\ndef", "iX<Esc>j2.", "Xabc\nXXdef", 1, 1);
+    assert_oracle(
+        "dot_override_insert",
+        "abc\ndef",
+        "iX<Esc>j2.",
+        "Xabc\nXXdef",
+        1,
+        1,
+    );
 }
 
 /// Follow-up verification of newly fixed paths: counted `o`/`O`/`s`/`a`/`I`/`A`,
@@ -496,12 +613,47 @@ fn followup_counted_insert_vblock_cjk_and_wide_r() {
     assert_oracle("2o_count", "abc", "2oX<Esc>", "abc\nX\nX", 2, 0);
     assert_oracle("2O_count", "abc", "2OX<Esc>", "X\nX\nabc", 1, 0);
     assert_oracle("2s_count", "abcdef", "2sX<Esc>", "Xcdef", 0, 0);
-    assert_oracle("o_2dot", "abc\ndef", "oX<Esc>j2.", "abc\nX\ndef\nX\nX", 4, 0);
-    assert_oracle("vblock_c_cjk", "你a好\nxy你z", "<C-v>jcXY<Esc>", "XYa好\nXY你z", 0, 1);
-    assert_oracle("vblock_I_2dot", "aa\nbb\ncc\ndd\nee", "<C-v>jI><Esc>2j2.", ">aa\n>bb\n>cc\n>dd\nee", 2, 0);
-    assert_oracle("vblock_A_2dot", "aa\nbb\ncc\ndd\nee", "<C-v>jA!<Esc>2j2.", "a!a\nb!b\nc!c\nd!d\nee", 2, 0);
+    assert_oracle(
+        "o_2dot",
+        "abc\ndef",
+        "oX<Esc>j2.",
+        "abc\nX\ndef\nX\nX",
+        4,
+        0,
+    );
+    assert_oracle(
+        "vblock_c_cjk",
+        "你a好\nxy你z",
+        "<C-v>jcXY<Esc>",
+        "XYa好\nXY你z",
+        0,
+        1,
+    );
+    assert_oracle(
+        "vblock_I_2dot",
+        "aa\nbb\ncc\ndd\nee",
+        "<C-v>jI><Esc>2j2.",
+        ">aa\n>bb\n>cc\n>dd\nee",
+        2,
+        0,
+    );
+    assert_oracle(
+        "vblock_A_2dot",
+        "aa\nbb\ncc\ndd\nee",
+        "<C-v>jA!<Esc>2j2.",
+        "a!a\nb!b\nc!c\nd!d\nee",
+        2,
+        0,
+    );
     assert_oracle("2r_wide_cjk", "abcd", "2r你", "你你cd", 0, 3);
-    assert_oracle("tab_l_j", "\tab\n1234567890", "lj", "\tab\n1234567890", 1, 8);
+    assert_oracle(
+        "tab_l_j",
+        "\tab\n1234567890",
+        "lj",
+        "\tab\n1234567890",
+        1,
+        8,
+    );
 }
 
 /// Brand-new reproducible bug found on post-fix follow-up probe:
@@ -511,11 +663,46 @@ fn followup_counted_insert_vblock_cjk_and_wide_r() {
 /// has display width 2 (e.g. `'你'`).
 #[test]
 fn bug_vblock_replace_with_wide_char() {
-    assert_oracle("vblock_r_wide_cjk", "abcd\nefgh", "<C-v>jlr你", "你cd\n你gh", 0, 0);
-    assert_oracle("vblock_cjk_r_wide", "你a好\nxy你z", "<C-v>jlr你", "你a好\n你你z", 0, 0);
-    assert_oracle("vblock_3col_r_wide", "abcd\nefgh", "<C-v>j2lr你", "你 d\n你 h", 0, 0);
-    assert_oracle("vblock_1col_r_wide", "abcd\nefgh", "<C-v>jr你", " bcd\n fgh", 0, 0);
-    assert_oracle("vblock_tab_r_wide", "\tab\n1234567890", "<C-v>jr你", "你你你你ab\n你你你你90", 0, 0);
+    assert_oracle(
+        "vblock_r_wide_cjk",
+        "abcd\nefgh",
+        "<C-v>jlr你",
+        "你cd\n你gh",
+        0,
+        0,
+    );
+    assert_oracle(
+        "vblock_cjk_r_wide",
+        "你a好\nxy你z",
+        "<C-v>jlr你",
+        "你a好\n你你z",
+        0,
+        0,
+    );
+    assert_oracle(
+        "vblock_3col_r_wide",
+        "abcd\nefgh",
+        "<C-v>j2lr你",
+        "你 d\n你 h",
+        0,
+        0,
+    );
+    assert_oracle(
+        "vblock_1col_r_wide",
+        "abcd\nefgh",
+        "<C-v>jr你",
+        " bcd\n fgh",
+        0,
+        0,
+    );
+    assert_oracle(
+        "vblock_tab_r_wide",
+        "\tab\n1234567890",
+        "<C-v>jr你",
+        "你你你你ab\n你你你你90",
+        0,
+        0,
+    );
 }
 
 /// Regression tests for the 5 Wave 2A audit fixes against headless Neovim:
@@ -527,8 +714,22 @@ fn bug_vblock_replace_with_wide_char() {
 #[test]
 fn wave2a_audit_fixes_parity() {
     // 1 + 3: `3gJ`, `3J`, and empty-line `3J` cursor column & join rules
-    assert_oracle("3gJ_count_and_col", "aaa\nbbb\nccc", "3gJ", "aaabbbccc", 0, 6);
-    assert_oracle("3J_count_and_col", "aaa\nbbb\nccc", "3J", "aaa bbb ccc", 0, 7);
+    assert_oracle(
+        "3gJ_count_and_col",
+        "aaa\nbbb\nccc",
+        "3gJ",
+        "aaabbbccc",
+        0,
+        6,
+    );
+    assert_oracle(
+        "3J_count_and_col",
+        "aaa\nbbb\nccc",
+        "3J",
+        "aaa bbb ccc",
+        0,
+        7,
+    );
     assert_oracle("3J_empty_mid_line", "aaa\n\nccc", "3J", "aaa ccc", 0, 3);
 
     // 1 (changelist count): `2g;` and `2g,`
@@ -554,8 +755,22 @@ fn wave2a_audit_fixes_parity() {
     assert_oracle("V_S_linewise", "abc\ndef", "VSxyz<Esc>", "xyz\ndef", 0, 2);
 
     // 4: Visual Line `Vp` on last line and full buffer
-    assert_oracle("V_p_last_line", "one\ntwo\nthree", "yyGVp", "one\ntwo\none", 2, 0);
-    assert_oracle("V_p_last_two_lines", "one\ntwo\nthree", "yyjVjp", "one\none", 1, 0);
+    assert_oracle(
+        "V_p_last_line",
+        "one\ntwo\nthree",
+        "yyGVp",
+        "one\ntwo\none",
+        2,
+        0,
+    );
+    assert_oracle(
+        "V_p_last_two_lines",
+        "one\ntwo\nthree",
+        "yyjVjp",
+        "one\none",
+        1,
+        0,
+    );
     assert_oracle("V_p_full_buffer", "only", "yyVp", "only", 0, 0);
 
     // 5: Register prefixes on `x` and `X`
@@ -643,7 +858,12 @@ fn bug_wave2b_substitute_escaped_dollar_in_replacement() {
     let spec = ruvi_modal::parse_substitute(r":%s/(foo)/\$1/g").unwrap();
     let mut editor = EditorState::new();
     editor.open_text("foo", None);
-    ruvi_modal::execute_substitute(&mut editor, &spec, None, ruvi_modal::SearchOptions::default())
-        .unwrap();
+    ruvi_modal::execute_substitute(
+        &mut editor,
+        &spec,
+        None,
+        ruvi_modal::SearchOptions::default(),
+    )
+    .unwrap();
     assert_eq!(editor.active_buffer().rope().to_string(), "$1");
 }

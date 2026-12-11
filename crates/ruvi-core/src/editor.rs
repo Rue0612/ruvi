@@ -1873,7 +1873,8 @@ impl EditorState {
         self.next_window_id = self.next_window_id.saturating_add(1);
 
         let cur = &self.windows[&self.active_window];
-        let mut new_win = WindowState::new(new_id, cur.buffer_id, cur.options.clone(), cur.viewport);
+        let mut new_win =
+            WindowState::new(new_id, cur.buffer_id, cur.options.clone(), cur.viewport);
         new_win.alternate_buffer = cur.alternate_buffer;
         new_win.cursor = cur.cursor;
         new_win.top_visual_row = cur.top_visual_row;
@@ -1988,7 +1989,8 @@ impl EditorState {
             .tab_pages
             .get_mut(&self.active_tab)
             .expect("active tab must exist");
-        tab.root.resize_split(self.active_window, axis, delta_permille)
+        tab.root
+            .resize_split(self.active_window, axis, delta_permille)
     }
 
     /// Equalizes all split ratios in the active tabpage (`<C-w>=`).
@@ -3018,9 +3020,7 @@ impl EditorState {
             .root
             .window_ids()
             .into_iter()
-            .filter(|&wid| {
-                wid != source_id && self.windows.get(&wid).is_some_and(|w| w.scrollbind)
-            })
+            .filter(|&wid| wid != source_id && self.windows.get(&wid).is_some_and(|w| w.scrollbind))
             .collect();
         if sibling_ids.is_empty() {
             return;
@@ -3075,8 +3075,8 @@ impl EditorState {
                 let sib_win = self.windows.get_mut(&sib_id).unwrap();
                 rebuild_window_display_map(sib_win, sib_buf);
                 let max_vrow = sib_win.display_map.visual_line_count().saturating_sub(1);
-                let shifted =
-                    (sib_win.top_visual_row.0 as isize + delta).clamp(0, max_vrow as isize) as usize;
+                let shifted = (sib_win.top_visual_row.0 as isize + delta)
+                    .clamp(0, max_vrow as isize) as usize;
                 VisualRow(shifted)
             };
 

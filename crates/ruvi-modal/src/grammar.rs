@@ -16,11 +16,15 @@ pub(crate) enum LiteralArg {
     FindChar(FindCharKind),
     ReplaceChar,
     SetMark,
-    JumpMark { linewise: bool },
+    JumpMark {
+        linewise: bool,
+    },
     Register,
     RecordMacro,
     PlayMacro,
-    TextObject { inner: bool },
+    TextObject {
+        inner: bool,
+    },
     /// `mini.ai` `an`/`in`/`al`/`il`: waits for the textobject id.
     AiTextObject {
         inner: bool,
@@ -54,11 +58,21 @@ pub(crate) enum VisualRepeatOp {
     Indent,
     Dedent,
     ToggleCase,
-    Join { preserve_spaces: bool },
+    Join {
+        preserve_spaces: bool,
+    },
     ReplaceChar(char),
-    Change { keys: Vec<KeyPress> },
-    BlockInsert { after: bool, want_eol: bool, keys: Vec<KeyPress> },
-    BlockChange { keys: Vec<KeyPress> },
+    Change {
+        keys: Vec<KeyPress>,
+    },
+    BlockInsert {
+        after: bool,
+        want_eol: bool,
+        keys: Vec<KeyPress>,
+    },
+    BlockChange {
+        keys: Vec<KeyPress>,
+    },
 }
 
 /// Repeatable edit captured for Normal-mode `.` (dot-repeat).
@@ -200,7 +214,9 @@ pub(crate) fn is_builtin_prefix(key: KeyPress, mode: Mode, has_pending_op: bool)
     }
     match key.code {
         KeyCode::Char('g') => true,
-        KeyCode::Char('z' | ']' | '[') => !has_pending_op && matches!(mode, Mode::Normal | Mode::Visual(_)),
+        KeyCode::Char('z' | ']' | '[') => {
+            !has_pending_op && matches!(mode, Mode::Normal | Mode::Visual(_))
+        }
         _ => false,
     }
 }
@@ -266,7 +282,9 @@ pub(crate) fn resolve_literal_arg(
 
     let arg_char = match key.code {
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => Some(ch),
-        KeyCode::Enter if lit == LiteralArg::ReplaceChar && !key.modifiers.ctrl && !key.modifiers.alt => {
+        KeyCode::Enter
+            if lit == LiteralArg::ReplaceChar && !key.modifiers.ctrl && !key.modifiers.alt =>
+        {
             Some('\n')
         }
         _ => None,
@@ -467,12 +485,8 @@ pub(crate) fn emit_motion_or_operator(
         let reg = grammar.pending_register.take();
         *mode = Mode::Normal;
         let final_motion = match motion {
-            MotionKind::BufferStart(_) => {
-                MotionKind::BufferStart(raw_motion_count.or(op_c))
-            }
-            MotionKind::BufferEnd(_) => {
-                MotionKind::BufferEnd(raw_motion_count.or(op_c))
-            }
+            MotionKind::BufferStart(_) => MotionKind::BufferStart(raw_motion_count.or(op_c)),
+            MotionKind::BufferEnd(_) => MotionKind::BufferEnd(raw_motion_count.or(op_c)),
             other => other,
         };
         let total = op_c
@@ -495,11 +509,7 @@ pub(crate) fn emit_motion_or_operator(
     vec![motion_to_action(motion, raw_motion_count, n)]
 }
 
-fn motion_to_action(
-    motion: MotionKind,
-    raw_count: Option<usize>,
-    n: usize,
-) -> Action {
+fn motion_to_action(motion: MotionKind, raw_count: Option<usize>, n: usize) -> Action {
     match motion {
         MotionKind::Left => Action::MoveLeft(n),
         MotionKind::Down => Action::MoveDown(n),
@@ -698,7 +708,10 @@ pub(crate) fn builtin_multi_key_sequence(
     }
 
     // `z` viewport alignment sequences (Normal & Visual)
-    if seq.len() == 2 && seq[0] == KeyPress::char('z') && matches!(*mode, Mode::Normal | Mode::Visual(_)) {
+    if seq.len() == 2
+        && seq[0] == KeyPress::char('z')
+        && matches!(*mode, Mode::Normal | Mode::Visual(_))
+    {
         let act = match seq[1] {
             k if k == KeyPress::char('z') => Some(Action::ScrollCursorCenter),
             k if k == KeyPress::char('t') => Some(Action::ScrollCursorTop),
@@ -717,38 +730,63 @@ pub(crate) fn builtin_multi_key_sequence(
     }
 
     // `<C-w>` split/window commands
-    if seq.len() == 2 && seq[0] == KeyPress::ctrl('w') && matches!(*mode, Mode::Normal | Mode::Visual(_)) {
+    if seq.len() == 2
+        && seq[0] == KeyPress::ctrl('w')
+        && matches!(*mode, Mode::Normal | Mode::Visual(_))
+    {
         let n = count.take().unwrap_or(1).max(1);
         let k2 = seq[1];
         let act = match k2 {
-            k if k == KeyPress::char('s') || k == KeyPress::ctrl('s') => Some(Action::SplitWindow {
-                axis: SplitAxis::Horizontal,
-                path: None,
-            }),
-            k if k == KeyPress::char('v') || k == KeyPress::ctrl('v') => Some(Action::SplitWindow {
-                axis: SplitAxis::Vertical,
-                path: None,
-            }),
-            k if k == KeyPress::char('c') || k == KeyPress::ctrl('c') || k == KeyPress::char('q') || k == KeyPress::ctrl('q') => {
+            k if k == KeyPress::char('s') || k == KeyPress::ctrl('s') => {
+                Some(Action::SplitWindow {
+                    axis: SplitAxis::Horizontal,
+                    path: None,
+                })
+            }
+            k if k == KeyPress::char('v') || k == KeyPress::ctrl('v') => {
+                Some(Action::SplitWindow {
+                    axis: SplitAxis::Vertical,
+                    path: None,
+                })
+            }
+            k if k == KeyPress::char('c')
+                || k == KeyPress::ctrl('c')
+                || k == KeyPress::char('q')
+                || k == KeyPress::ctrl('q') =>
+            {
                 Some(Action::CloseWindow)
             }
             k if k == KeyPress::char('o') || k == KeyPress::ctrl('o') => Some(Action::OnlyWindow),
-            k if k == KeyPress::char('h') || k == KeyPress::ctrl('h') || k == KeyPress::new(KeyCode::Left, KeyModifiers::NONE) => {
+            k if k == KeyPress::char('h')
+                || k == KeyPress::ctrl('h')
+                || k == KeyPress::new(KeyCode::Left, KeyModifiers::NONE) =>
+            {
                 Some(Action::FocusWindow(Direction::Left))
             }
-            k if k == KeyPress::char('j') || k == KeyPress::ctrl('j') || k == KeyPress::new(KeyCode::Down, KeyModifiers::NONE) => {
+            k if k == KeyPress::char('j')
+                || k == KeyPress::ctrl('j')
+                || k == KeyPress::new(KeyCode::Down, KeyModifiers::NONE) =>
+            {
                 Some(Action::FocusWindow(Direction::Down))
             }
-            k if k == KeyPress::char('k') || k == KeyPress::ctrl('k') || k == KeyPress::new(KeyCode::Up, KeyModifiers::NONE) => {
+            k if k == KeyPress::char('k')
+                || k == KeyPress::ctrl('k')
+                || k == KeyPress::new(KeyCode::Up, KeyModifiers::NONE) =>
+            {
                 Some(Action::FocusWindow(Direction::Up))
             }
-            k if k == KeyPress::char('l') || k == KeyPress::ctrl('l') || k == KeyPress::new(KeyCode::Right, KeyModifiers::NONE) => {
+            k if k == KeyPress::char('l')
+                || k == KeyPress::ctrl('l')
+                || k == KeyPress::new(KeyCode::Right, KeyModifiers::NONE) =>
+            {
                 Some(Action::FocusWindow(Direction::Right))
             }
-            k if k == KeyPress::char('w') || k == KeyPress::ctrl('w') => Some(Action::CycleWindow {
-                forward: true,
-                count: n,
-            }),
+            k if k == KeyPress::char('w') || k == KeyPress::ctrl('w') => {
+                Some(Action::CycleWindow {
+                    forward: true,
+                    count: n,
+                })
+            }
             k if k == KeyPress::char('W') => Some(Action::CycleWindow {
                 forward: false,
                 count: n,
@@ -837,7 +875,7 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                     grammar.literal_arg = Some(LiteralArg::ReplaceChar);
                     return Vec::new();
                 }
-                KeyCode::Char('"' ) => {
+                KeyCode::Char('"') => {
                     grammar.literal_arg = Some(LiteralArg::Register);
                     return Vec::new();
                 }

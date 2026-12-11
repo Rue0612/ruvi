@@ -333,14 +333,27 @@ mod tests {
         let parsed = parse_cli_from(["ruvi", "--install-grammar", "rust,lua", "toml"]).unwrap();
         assert_eq!(
             parsed.grammar_command,
-            Some(GrammarCommand::Install(vec!["rust".into(), "lua".into(), "toml".into()]))
+            Some(GrammarCommand::Install(vec![
+                "rust".into(),
+                "lua".into(),
+                "toml".into()
+            ]))
         );
         let parsed = parse_cli_from(["ruvi", "--remove-grammar", "lua"]).unwrap();
-        assert_eq!(parsed.grammar_command, Some(GrammarCommand::Remove(vec!["lua".into()])));
+        assert_eq!(
+            parsed.grammar_command,
+            Some(GrammarCommand::Remove(vec!["lua".into()]))
+        );
         let parsed = parse_cli_from(["ruvi", "--update-grammar", "all"]).unwrap();
-        assert_eq!(parsed.grammar_command, Some(GrammarCommand::Update(vec!["all".into()])));
+        assert_eq!(
+            parsed.grammar_command,
+            Some(GrammarCommand::Update(vec!["all".into()]))
+        );
         let parsed = parse_cli_from(["ruvi", "--list-grammars"]).unwrap();
         assert_eq!(parsed.grammar_command, Some(GrammarCommand::List));
-        assert_eq!(parse_cli_from(["ruvi", "a.rs"]).unwrap().grammar_command, None);
+        assert_eq!(
+            parse_cli_from(["ruvi", "a.rs"]).unwrap().grammar_command,
+            None
+        );
     }
 }
