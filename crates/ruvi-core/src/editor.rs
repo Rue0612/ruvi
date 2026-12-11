@@ -593,6 +593,9 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    /// Cursor before the user command that is in progress, used as the undo
+    /// cursor of its changes. See [`EditorState::set_undo_origin`].
+    undo_origin: Option<(BufferId, CharIdx)>,
 }
 
 impl Default for EditorState {
@@ -671,6 +674,7 @@ impl EditorState {
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
+            undo_origin: None,
         }
     }
 
@@ -1762,6 +1766,16 @@ impl EditorState {
         buffer_id: BufferId,
         tx: Transaction,
     ) -> Result<Vec<InputEdit>, TxError> {
+        let mut tx = tx;
+        if let Some((origin_buffer, origin)) = self.undo_origin
+            && origin_buffer == buffer_id
+        {
+            // Only the command's first change starts where the command
+            // started; later undo blocks (e.g. after a cursor move in Insert
+            // mode) keep their own starting cursor, as in Neovim.
+            tx.cursor_before = Some(origin);
+            self.undo_origin = None;
+        }
         let cursor_after = tx.cursor_after;
         let edits = {
             let buf = self
@@ -1787,6 +1801,21 @@ impl EditorState {
         }
         self.refresh_diff_cache();
         Ok(edits)
+    }
+
+    /// Marks the active window's cursor as the start of a user command.
+    ///
+    /// The next change committed to the active buffer before
+    /// [`EditorState::clear_undo_origin`] records this position as its undo
+    /// cursor, so undo returns the cursor to where the command started
+    /// (Neovim 0.13 `undo`), not to where the change happened.
+    pub fn set_undo_origin(&mut self) {
+        self.undo_origin = Some((self.active_buffer_id(), self.cursor()));
+    }
+
+    /// Ends the command started by [`EditorState::set_undo_origin`].
+    pub const fn clear_undo_origin(&mut self) {
+        self.undo_origin = None;
     }
 
     /// Undoes the latest entry on the active buffer and updates cursor/display map.
@@ -3359,17 +3388,19 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
         return;
     }
 
-    let mut dm = (*win.display_map).clone();
-    dm.set_folds(
-        live_closed_folds(win, buf)
-            .iter()
-            .map(|&(start, end)| crate::display_map::FoldRegion {
-                start_row: BufferRow(start),
-                end_row: BufferRow(end),
-                text: fold_text(buf, start, end),
-            })
-            .collect(),
-    );
+    let folds = live_closed_folds(win, buf)
+        .iter()
+        .map(|&(start, end)| crate::display_map::FoldRegion {
+            start_row: BufferRow(start),
+            end_row: BufferRow(end),
+            text: fold_text(buf, start, end),
+        })
+        .collect();
+    // The render snapshot drops its `Arc` clone at the end of each frame, so the
+    // map is normally unique here and is updated in place. Cloning only happens
+    // while a snapshot is still alive, which keeps that snapshot unchanged.
+    let dm = Arc::make_mut(&mut win.display_map);
+    dm.set_folds(folds);
     dm.rebuild(
         buf.rope(),
         win.viewport.0,
@@ -3377,7 +3408,6 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
         win.options.breakindent,
         win.options.tabstop,
     );
-    win.display_map = Arc::new(dm);
     win.cached_buffer_id = win.buffer_id;
     win.cached_version = buf.version();
     win.cached_params = params;
@@ -3559,5 +3589,46 @@ mod tests {
         let snap2 = editor.render_snapshot("INSERT", None, None);
         assert!(snap2.dirty);
         assert_eq!(snap2.version, BufferVersion(1));
+    }
+
+    #[test]
+    fn display_map_is_updated_in_place_unless_a_snapshot_holds_it() {
+        fn insert_line_at_start(editor: &mut EditorState) {
+            let tx = Transaction::new(
+                ChangeSet::single(
+                    Edit::new(ByteIdx(0), ByteIdx(0), "new\n"),
+                    editor.active_buffer().rope(),
+                )
+                .unwrap(),
+                Some(CharIdx(0)),
+                Some(CharIdx(0)),
+                None,
+                TxOrigin::User,
+            );
+            editor.commit_active(tx).unwrap();
+        }
+
+        let mut editor = EditorState::new();
+        editor.open_text("alpha\nbeta\n", None);
+        editor.set_viewport(40, 10);
+        let rows = |editor: &EditorState| editor.active_window().display_map.visual_line_count();
+
+        // No snapshot alive: the map is reused, not copied.
+        let before = Arc::as_ptr(&editor.active_window().display_map);
+        let rows_before = rows(&editor);
+        insert_line_at_start(&mut editor);
+        assert_eq!(Arc::as_ptr(&editor.active_window().display_map), before);
+        assert_eq!(rows(&editor), rows_before + 1);
+
+        // A live snapshot keeps the map it was taken with.
+        let snap = editor.render_snapshot("NORMAL", None, None);
+        let held_rows = snap.display_map.visual_line_count();
+        insert_line_at_start(&mut editor);
+        assert_ne!(
+            Arc::as_ptr(&editor.active_window().display_map),
+            Arc::as_ptr(&snap.display_map)
+        );
+        assert_eq!(snap.display_map.visual_line_count(), held_rows);
+        assert_eq!(rows(&editor), held_rows + 1);
     }
 }

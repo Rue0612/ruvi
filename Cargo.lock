@@ -537,6 +537,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "etcetera"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de48cc4d1c1d97a20fd819def54b890cadde72ed3ad0c614822a0a433361be96"
+dependencies = [
+ "cfg-if",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1047,9 +1057,9 @@ dependencies = [
 
 [[package]]
 name = "lz4_flex"
-version = "0.13.2"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a027efd2ad3c4dbb4123b5c018e3efbe7f6236da7c7612f122dad030f5d2de5"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 dependencies = [
  "twox-hash",
 ]
@@ -1592,7 +1602,7 @@ dependencies = [
  "arboard",
  "clap",
  "compact_str",
- "etcetera",
+ "etcetera 0.11.0",
  "ruvi-core",
  "ruvi-modal",
  "ruvi-protocols",
@@ -1648,6 +1658,7 @@ name = "ruvi-protocols"
 version = "0.1.0"
 dependencies = [
  "lsp-types",
+ "ropey",
  "ruvi-core",
  "serde",
  "serde_json",
@@ -2184,7 +2195,7 @@ checksum = "c7070f4e817a1e3ab5103d3404c1c6537577b7a2dd43a41061b08db74116e532"
 dependencies = [
  "anyhow",
  "cc",
- "etcetera",
+ "etcetera 0.8.0",
  "fs4",
  "indoc",
  "libloading",
