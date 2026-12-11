@@ -3289,17 +3289,19 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
         return;
     }
 
-    let mut dm = (*win.display_map).clone();
-    dm.set_folds(
-        live_closed_folds(win, buf)
-            .iter()
-            .map(|&(start, end)| crate::display_map::FoldRegion {
-                start_row: BufferRow(start),
-                end_row: BufferRow(end),
-                text: fold_text(buf, start, end),
-            })
-            .collect(),
-    );
+    let folds = live_closed_folds(win, buf)
+        .iter()
+        .map(|&(start, end)| crate::display_map::FoldRegion {
+            start_row: BufferRow(start),
+            end_row: BufferRow(end),
+            text: fold_text(buf, start, end),
+        })
+        .collect();
+    // The render snapshot drops its `Arc` clone at the end of each frame, so the
+    // map is normally unique here and is updated in place. Cloning only happens
+    // while a snapshot is still alive, which keeps that snapshot unchanged.
+    let dm = Arc::make_mut(&mut win.display_map);
+    dm.set_folds(folds);
     dm.rebuild(
         buf.rope(),
         win.viewport.0,
@@ -3307,7 +3309,6 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
         win.options.breakindent,
         win.options.tabstop,
     );
-    win.display_map = Arc::new(dm);
     win.cached_buffer_id = win.buffer_id;
     win.cached_version = buf.version();
     win.cached_params = params;
@@ -3489,5 +3490,46 @@ mod tests {
         let snap2 = editor.render_snapshot("INSERT", None, None);
         assert!(snap2.dirty);
         assert_eq!(snap2.version, BufferVersion(1));
+    }
+
+    #[test]
+    fn display_map_is_updated_in_place_unless_a_snapshot_holds_it() {
+        fn insert_line_at_start(editor: &mut EditorState) {
+            let tx = Transaction::new(
+                ChangeSet::single(
+                    Edit::new(ByteIdx(0), ByteIdx(0), "new\n"),
+                    editor.active_buffer().rope(),
+                )
+                .unwrap(),
+                Some(CharIdx(0)),
+                Some(CharIdx(0)),
+                None,
+                TxOrigin::User,
+            );
+            editor.commit_active(tx).unwrap();
+        }
+
+        let mut editor = EditorState::new();
+        editor.open_text("alpha\nbeta\n", None);
+        editor.set_viewport(40, 10);
+        let rows = |editor: &EditorState| editor.active_window().display_map.visual_line_count();
+
+        // No snapshot alive: the map is reused, not copied.
+        let before = Arc::as_ptr(&editor.active_window().display_map);
+        let rows_before = rows(&editor);
+        insert_line_at_start(&mut editor);
+        assert_eq!(Arc::as_ptr(&editor.active_window().display_map), before);
+        assert_eq!(rows(&editor), rows_before + 1);
+
+        // A live snapshot keeps the map it was taken with.
+        let snap = editor.render_snapshot("NORMAL", None, None);
+        let held_rows = snap.display_map.visual_line_count();
+        insert_line_at_start(&mut editor);
+        assert_ne!(
+            Arc::as_ptr(&editor.active_window().display_map),
+            Arc::as_ptr(&snap.display_map)
+        );
+        assert_eq!(snap.display_map.visual_line_count(), held_rows);
+        assert_eq!(rows(&editor), held_rows + 1);
     }
 }
