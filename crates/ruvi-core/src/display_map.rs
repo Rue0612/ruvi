@@ -321,13 +321,6 @@ impl DisplayMap {
 
     /// Appends the visual rows of buffer row `row_idx` (no closed fold) to `out`.
     fn layout_line(rope: &Rope, row_idx: usize, layout: LineLayout, out: &mut Vec<VisualRowEntry>) {
-        let LineLayout {
-            ts,
-            wrap,
-            breakindent,
-            effective_width,
-            max_indent,
-        } = layout;
         let line_cow = line_content_str(rope.line(row_idx));
         let line = line_cow.as_ref();
 
@@ -343,9 +336,31 @@ impl DisplayMap {
             return;
         }
 
+        // Printable ASCII: every byte is one column, so rows are plain slices.
+        if line.bytes().all(|b| matches!(b, b' '..=b'~')) {
+            Self::layout_printable_ascii(line, row_idx, layout, out);
+        } else {
+            Self::layout_graphemes(line, row_idx, layout, out);
+        }
+    }
+
+    /// [`DisplayMap::layout_line`] for a non-empty line, grapheme by grapheme.
+    fn layout_graphemes(
+        line: &str,
+        row_idx: usize,
+        layout: LineLayout,
+        out: &mut Vec<VisualRowEntry>,
+    ) {
+        let LineLayout {
+            ts,
+            wrap,
+            breakindent,
+            effective_width,
+            max_indent,
+        } = layout;
         if !wrap {
             let mut total_width = 0usize;
-            for (_, g) in line.grapheme_indices(true) {
+            for (_, g) in line_graphemes(line) {
                 total_width += grapheme_width(g, total_width, ts);
             }
             out.push(VisualRowEntry {
@@ -373,7 +388,7 @@ impl DisplayMap {
         let mut is_continuation = false;
         let mut logical_col = 0usize;
 
-        for (g_start, g) in line.grapheme_indices(true) {
+        for (g_start, g) in line_graphemes(line) {
             let gw = grapheme_width(g, logical_col, ts);
 
             if row_has_graphemes && row_width + gw > effective_width {
@@ -404,6 +419,44 @@ impl DisplayMap {
             display_width: row_width,
             fold_end: None,
         });
+    }
+
+    /// [`DisplayMap::layout_line`] for a non-empty line of printable ASCII,
+    /// without walking it column by column.
+    fn layout_printable_ascii(
+        line: &str,
+        row_idx: usize,
+        layout: LineLayout,
+        out: &mut Vec<VisualRowEntry>,
+    ) {
+        let len = line.len();
+        let row = |range: Range<usize>, indent: usize, is_continuation: bool| VisualRowEntry {
+            buffer_row: BufferRow(row_idx),
+            display_width: indent + range.len(),
+            byte_range: range,
+            breakindent_cols: indent,
+            is_continuation,
+            fold_end: None,
+        };
+        if !layout.wrap {
+            out.push(row(0..len, 0, false));
+            return;
+        }
+        let width = layout.effective_width;
+        let indent = if layout.breakindent {
+            (len - line.trim_start_matches(' ').len()).min(layout.max_indent)
+        } else {
+            0
+        };
+        let mut start = width.min(len);
+        out.push(row(0..start, 0, false));
+        // A continuation row always takes at least one column.
+        let per_row = width.saturating_sub(indent).max(1);
+        while start < len {
+            let end = (start + per_row).min(len);
+            out.push(row(start..end, indent, true));
+            start = end;
+        }
     }
 
     /// Returns the total number of visual rows across the document.
@@ -637,9 +690,41 @@ fn grapheme_width(g: &str, logical_col: usize, tabstop: usize) -> usize {
     grapheme_display_width(g, logical_col, tabstop)
 }
 
+/// Grapheme clusters of one line (without its line ending) with their byte
+/// offsets. ASCII text skips Unicode segmentation: there every byte is its
+/// own cluster, as `\r\n` cannot occur inside a line.
+fn line_graphemes(line: &str) -> LineGraphemes<'_> {
+    if line.is_ascii() {
+        LineGraphemes::Ascii(line, 0)
+    } else {
+        LineGraphemes::Unicode(line.grapheme_indices(true))
+    }
+}
+
+enum LineGraphemes<'a> {
+    Ascii(&'a str, usize),
+    Unicode(unicode_segmentation::GraphemeIndices<'a>),
+}
+
+impl<'a> Iterator for LineGraphemes<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Ascii(line, at) => {
+                let i = *at;
+                let g = line.get(i..i + 1)?;
+                *at += 1;
+                Some((i, g))
+            }
+            Self::Unicode(it) => it.next(),
+        }
+    }
+}
+
 fn compute_leading_indent_cols(line: &str, tabstop: usize) -> usize {
     let mut cols = 0usize;
-    for (_, g) in line.grapheme_indices(true) {
+    for (_, g) in line_graphemes(line) {
         if g == " " {
             cols += 1;
         } else if g == "\t" {
@@ -822,6 +907,38 @@ mod tests {
                 prop_assert_eq!(&dm.rows, &full.rows);
                 prop_assert_eq!(&dm.line_to_first_vrow, &full.line_to_first_vrow);
             }
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn prop_ascii_lines_split_like_unicode_segmentation(line in "[\\x00-\\x09\\x0b\\x0c\\x0e-\\x7f]{0,40}") {
+            let fast: Vec<_> = line_graphemes(&line).collect();
+            let full: Vec<_> = line.grapheme_indices(true).collect();
+            prop_assert_eq!(fast, full);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn prop_printable_ascii_fast_path_matches_grapheme_layout(
+            line in "[ -~]{1,60}",
+            width in 0u16..30,
+            wrap in any::<bool>(),
+            breakindent in any::<bool>(),
+        ) {
+            let effective_width = usize::from(width).max(1);
+            let layout = LineLayout {
+                ts: 4,
+                wrap,
+                breakindent,
+                effective_width,
+                max_indent: effective_width.saturating_sub(2),
+            };
+            let (mut fast, mut slow) = (Vec::new(), Vec::new());
+            DisplayMap::layout_printable_ascii(&line, 3, layout, &mut fast);
+            DisplayMap::layout_graphemes(&line, 3, layout, &mut slow);
+            prop_assert_eq!(fast, slow);
         }
     }
 

@@ -66,7 +66,7 @@ flowchart TD
 
 ### 3.2 Security & Performance Invariants
 - **Security:** `#![forbid(unsafe_code)]`; pure-Rust `gix`/`rustls`; zero `sh -c` (`Command::new` only); `cargo deny`/`audit` in CI; `CellGrid` C0/C1/BiDi escape sanitizer; Workspace Trust Restricted Mode (`trusted_roots.toml`); `0700`/`0600` local data/socket perms; `SO_PEERCRED` + 8 MB cap + method allowlist; `debug.*` default-deny until session approval, distinguishing read-only `stackTrace`/`scopes`/`variables` from confirmed `dap.eval`; v1 Landlock + `PR_SET_NO_NEW_PRIVS` + `RLIMIT_*` + HTTPS/SHA-256 Zip-Slip-safe binary downloads.
-- **Performance:** `--release` cold startup `< 15 ms` to Frame 1 (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, deferred Tokio/`arboard`, viewport-bounded initial Tree-sitter parse); `< 4 ms` p99 key-to-frame (sync core, zero-alloc `CellGrid` + single `write_all` syscall, O(1) `Rope::clone()`, viewport `QueryCursor`); `0.0%` idle CPU; `:WhySlow` / `:FlightRecorder`.
+- **Performance:** `--release` cold startup `< 15 ms` to Frame 1, enforced by the `release_cold_start` test (target: `< 5 ms`, a goal to work toward rather than a CI gate, so runner noise never fails a build) (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, deferred Tokio/`arboard`, viewport-bounded initial Tree-sitter parse); `< 4 ms` p99 key-to-frame (sync core, zero-alloc `CellGrid` + single `write_all` syscall, O(1) `Rope::clone()`, viewport `QueryCursor`); `0.0%` idle CPU; `:WhySlow` / `:FlightRecorder`.
 - **Testing:** `RUVI_VIM_ORACLE=1` (`nvim --headless --clean -u NONE`), `proptest` (`Transaction`/extmarks/`foldtext`), golden `CellGrid` snapshots, mock LSP/DAP/MCP/AgentStream tests.
 
 ---
