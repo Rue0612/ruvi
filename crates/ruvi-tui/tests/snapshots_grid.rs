@@ -237,7 +237,10 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
     );
     render_snapshot_to_grid(&popup, &mut grid, &theme);
     assert_eq!(grid.row_text(term_rows - 1), ":set wr");
-    assert!(grid.row_text(term_rows - 3).contains(" wrap      Soft-wrap"));
+    assert!(
+        grid.row_text(term_rows - 3)
+            .contains(" wrap      Soft-wrap")
+    );
     assert!(grid.row_text(term_rows - 2).contains(" wrapscan"));
     assert_eq!(grid.get(term_rows - 2, 5).unwrap().bg, theme.cursorline_bg);
     assert_eq!(grid.get(term_rows - 3, 5).unwrap().bg, theme.float_bg);

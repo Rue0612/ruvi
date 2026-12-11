@@ -11,13 +11,13 @@ pub mod actions;
 pub(crate) mod ai;
 pub(crate) mod autopairs;
 mod cmdline;
+mod completion;
 mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
 pub mod grammar;
 pub mod hints;
-mod completion;
 mod insert;
 pub(crate) mod lua_pattern;
 pub mod macros;
@@ -49,15 +49,15 @@ pub use actions::{
     OperatorHookId, OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec,
     VisualKind,
 };
+pub use completion::{
+    CmdlineCompleter, CmdlineCompletionSettings, CompletionItem, CompletionResult,
+};
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
     SubstituteFlags, SubstituteOutcome, SubstitutePreview, SubstitutePreviewLine, SubstituteSpec,
     compute_substitute_preview, compute_substitute_preview_at, execute_substitute,
     parse_ex_command, parse_live_substitute, parse_set_option, parse_substitute,
     resolve_line_range, translate_vim_replacement,
-};
-pub use completion::{
-    CmdlineCompleter, CmdlineCompletionSettings, CompletionItem, CompletionResult,
 };
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
@@ -1726,7 +1726,7 @@ impl ModalEngine {
                             self.cmdline_cursor = prev_idx;
                             self.history_cursor = None;
                             self.refresh_completion(editor);
-                    self.on_cmdline_changed(editor);
+                            self.on_cmdline_changed(editor);
                         }
                     }
                 }
@@ -2205,10 +2205,12 @@ fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
         KeyCode::Down if !key.modifiers.ctrl && !key.modifiers.alt => {
             Some(Action::CommandHistory { older: false })
         }
-        KeyCode::Tab if !key.modifiers.ctrl && !key.modifiers.alt => Some(Action::CommandComplete {
-            next: true,
-            history_fallback: false,
-        }),
+        KeyCode::Tab if !key.modifiers.ctrl && !key.modifiers.alt => {
+            Some(Action::CommandComplete {
+                next: true,
+                history_fallback: false,
+            })
+        }
         KeyCode::BackTab if !key.modifiers.ctrl && !key.modifiers.alt => {
             Some(Action::CommandComplete {
                 next: false,
@@ -2940,7 +2942,9 @@ mod tests {
             _editor: &EditorState,
             _max: usize,
         ) -> Option<CompletionResult> {
-            let (start, word) = line.rsplit_once(' ').map_or((0, line), |(a, w)| (a.len() + 1, w));
+            let (start, word) = line
+                .rsplit_once(' ')
+                .map_or((0, line), |(a, w)| (a.len() + 1, w));
             let items: Vec<CompletionItem> = ["write", "wq", "wall"]
                 .iter()
                 .filter(|n| n.starts_with(word))

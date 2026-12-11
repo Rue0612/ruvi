@@ -2743,9 +2743,7 @@ fn render_cmdline_completion(
     let gap = if detail_width > 0 { 2 } else { 0 };
     // One cell of padding on each side.
     let wanted = label_width + gap + detail_width + 2;
-    let width = u16::try_from(wanted)
-        .unwrap_or(u16::MAX)
-        .min(grid.width());
+    let width = u16::try_from(wanted).unwrap_or(u16::MAX).min(grid.width());
     let mut start = text.len().min(completion.start_byte);
     while start > 0 && !text.is_char_boundary(start) {
         start -= 1;
