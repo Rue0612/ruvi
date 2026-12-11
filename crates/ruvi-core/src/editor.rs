@@ -315,6 +315,14 @@ pub struct SubstitutePreviewSnapshot {
     pub affected_lines: usize,
 }
 
+/// The just-yanked text, highlighted until `until` (`vim.hl.on_yank()`).
+#[derive(Clone, Debug)]
+struct YankFlash {
+    buffer_id: BufferId,
+    rows: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    until: std::time::Instant,
+}
+
 /// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.
 #[derive(Clone, Debug)]
 pub struct WindowRenderSnapshot {
@@ -356,6 +364,8 @@ pub struct WindowRenderSnapshot {
     pub diff_filler_eof: u16,
     /// Search match byte ranges `(start, end)` per buffer row.
     pub search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
+    pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
     pub current_search_match: Option<(BufferRow, usize, usize)>,
     /// Tree-sitter highlight spans for the visible rows.
@@ -557,6 +567,8 @@ pub struct EditorState {
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
+    yank_flash: Option<YankFlash>,
+    yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
     last_layout_area: Rect,
@@ -628,6 +640,8 @@ impl EditorState {
             visual_selection: None,
             search_highlights: BTreeMap::new(),
             current_search_match: None,
+            yank_flash: None,
+            yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
             last_layout_area: Rect {
@@ -1316,6 +1330,67 @@ impl EditorState {
     ) {
         self.search_highlights = highlights;
         self.current_search_match = current_match;
+    }
+
+    /// Turns the yank flash on (`Some(duration)`, like `vim.hl.on_yank()`) or off.
+    pub fn set_yank_highlight(&mut self, duration: Option<std::time::Duration>) {
+        self.yank_flash_duration = duration.filter(|d| !d.is_zero());
+        if self.yank_flash_duration.is_none() {
+            self.yank_flash = None;
+        }
+    }
+
+    /// Flashes the yanked text in the active buffer: byte ranges per row.
+    pub fn flash_yank(&mut self, rows: BTreeMap<BufferRow, Vec<(usize, usize)>>) {
+        let Some(duration) = self.yank_flash_duration else {
+            return;
+        };
+        self.yank_flash = Some(YankFlash {
+            buffer_id: self.active_buffer_id(),
+            rows,
+            until: std::time::Instant::now() + duration,
+        });
+    }
+
+    /// Flashes the yanked chars `start..end` (end exclusive) of the active buffer.
+    pub fn flash_yank_chars(&mut self, start: CharIdx, end: CharIdx) {
+        if self.yank_flash_duration.is_none() {
+            return;
+        }
+        let rope = self.active_buffer().rope();
+        let start = start.0.min(rope.len_chars());
+        let end = end.0.min(rope.len_chars());
+        let mut rows = BTreeMap::new();
+        if start < end {
+            let first = rope.char_to_line(start);
+            let last = rope.char_to_line(end - 1);
+            for row in first..=last {
+                let line_start = rope.line_to_char(row);
+                let line = rope.line(row);
+                let s = start.max(line_start) - line_start;
+                let e = (end - line_start).min(line.len_chars());
+                rows.insert(
+                    BufferRow(row),
+                    vec![(line.char_to_byte(s), line.char_to_byte(e))],
+                );
+            }
+        }
+        self.flash_yank(rows);
+    }
+
+    /// When the yank flash ends, if one is showing.
+    #[must_use]
+    pub fn yank_flash_deadline(&self) -> Option<std::time::Instant> {
+        self.yank_flash.as_ref().map(|f| f.until)
+    }
+
+    /// Ends the yank flash once `now` is past its deadline; `true` if it ended.
+    pub fn expire_yank_flash(&mut self, now: std::time::Instant) -> bool {
+        if self.yank_flash.as_ref().is_some_and(|f| now >= f.until) {
+            self.yank_flash = None;
+            return true;
+        }
+        false
     }
 
     /// Clears all search match highlights from [`RenderSnapshot`].
@@ -2456,6 +2531,12 @@ impl EditorState {
                     (BTreeMap::new(), None)
                 };
 
+                let yank_highlights = self
+                    .yank_flash
+                    .as_ref()
+                    .filter(|f| f.buffer_id == w.buffer_id)
+                    .map(|f| f.rows.clone())
+                    .unwrap_or_default();
                 let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
@@ -2481,6 +2562,7 @@ impl EditorState {
                     diff_filler_eof,
                     search_highlights,
                     current_search_match,
+                    yank_highlights,
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
@@ -3212,6 +3294,29 @@ mod tests {
         assert!(ed.tabline_shown(24));
         let (_, _, area) = ed.compute_tab_layout(80, 24);
         assert_eq!(area.row, 1);
+    }
+
+    #[test]
+    fn yank_flash_shows_byte_ranges_until_its_deadline() {
+        let mut editor = EditorState::new();
+        editor.open_text("héllo\nworld\n", None);
+        editor.set_viewport(40, 10);
+        // Off by default.
+        editor.flash_yank_chars(CharIdx(0), CharIdx(3));
+        assert!(editor.yank_flash_deadline().is_none());
+
+        editor.set_yank_highlight(Some(std::time::Duration::from_millis(150)));
+        editor.flash_yank_chars(CharIdx(1), CharIdx(9));
+        let snap = editor.render_snapshot("NORMAL", None, None);
+        let win = &snap.windows[0];
+        assert_eq!(win.yank_highlights.get(&BufferRow(0)), Some(&vec![(1, 7)]));
+        assert_eq!(win.yank_highlights.get(&BufferRow(1)), Some(&vec![(0, 3)]));
+
+        let deadline = editor.yank_flash_deadline().expect("flash");
+        assert!(!editor.expire_yank_flash(deadline - std::time::Duration::from_millis(1)));
+        assert!(editor.expire_yank_flash(deadline));
+        let snap = editor.render_snapshot("NORMAL", None, None);
+        assert!(snap.windows[0].yank_highlights.is_empty());
     }
 
     #[test]

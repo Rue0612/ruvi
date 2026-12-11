@@ -185,6 +185,9 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     modal.set_key_hints_enabled(config.which_key);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
     modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
+    editor.set_yank_highlight(
+        (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
+    );
     editor.set_showtabline(config.showtabline);
     editor.set_statusline_settings(StatuslineSettings {
         style: config.statusline.style.into(),
@@ -489,10 +492,19 @@ fn event_loop(
             .and_then(|w| w.next_debounce_deadline())
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
-        let wait_timeout = [pending_wait, watcher_wait, syntax_wait, hold_wait]
-            .into_iter()
-            .flatten()
-            .min();
+        let yank_wait = editor
+            .yank_flash_deadline()
+            .map(|dl| dl.saturating_duration_since(now));
+        let wait_timeout = [
+            pending_wait,
+            watcher_wait,
+            syntax_wait,
+            hold_wait,
+            yank_wait,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
 
         let first_event = match wait_timeout {
             Some(dur) => match event_rx.recv_timeout(dur) {
@@ -538,6 +550,9 @@ fn event_loop(
                 needs_redraw = true;
             }
             if editor.syntax_pending() {
+                needs_redraw = true;
+            }
+            if editor.expire_yank_flash(Instant::now()) {
                 needs_redraw = true;
             }
             if hold_armed && last_key_at.elapsed() >= updatetime {

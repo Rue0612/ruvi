@@ -664,3 +664,25 @@ fn statuscolumn_shows_marks_then_numbers_then_fold_markers() {
     let snap = editor.render_snapshot("NORMAL", None, None);
     assert!(snap.windows[0].mark_signs.is_empty());
 }
+
+#[test]
+fn yanked_text_flashes_with_the_yank_colors() {
+    let mut editor = EditorState::new();
+    editor.open_text("foo bar\n", None);
+    editor.set_yank_highlight(Some(std::time::Duration::from_millis(150)));
+    editor.sync_visible_viewports(30, 6, gutter_width);
+    editor.flash_yank_chars(CharIdx(4), CharIdx(7));
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(30, 6);
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    let row: Vec<_> = (0..30).map(|c| grid.get(0, c).unwrap().clone()).collect();
+    let start = row
+        .iter()
+        .position(|c| grid.resolve_grapheme(&c.grapheme) == "b")
+        .expect("bar on screen");
+    for cell in &row[start..start + 3] {
+        assert_eq!((cell.fg, cell.bg), (theme.yank_fg, theme.yank_bg));
+    }
+    assert_ne!(row[start - 2].bg, theme.yank_bg);
+}

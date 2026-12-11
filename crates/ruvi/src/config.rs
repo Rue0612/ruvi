@@ -276,6 +276,8 @@ pub struct RuviConfig {
     pub foldcolumn: bool,
     /// Show the key hints popup for multi-key commands, like which-key (`true`).
     pub which_key: bool,
+    /// Flash yanked text for this many milliseconds, like `vim.hl.on_yank()` (`150`; `0` off).
+    pub yank_highlight: u64,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
@@ -342,6 +344,7 @@ impl Default for RuviConfig {
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
             which_key: true,
+            yank_highlight: 150,
             file_tree: true,
             showtabline: 1,
             updatetime: 250,
@@ -689,6 +692,7 @@ timeoutlen = 450
 transparent_background = false
 file_tree = false
 showtabline = 2
+yank_highlight = 0
 
 [statusline]
 style = "classic"
@@ -708,6 +712,7 @@ enabled = false
         assert!(!cfg_override.transparent_background);
         assert!(!cfg_override.file_tree);
         assert_eq!(cfg_override.showtabline, 2);
+        assert_eq!(cfg_override.yank_highlight, 0);
         assert_eq!(cfg_override.statusline.style, StatuslineStyleName::Classic);
         assert!(cfg_override.textobjects.ai);
         assert_eq!(cfg_override.textobjects.n_lines, 50);

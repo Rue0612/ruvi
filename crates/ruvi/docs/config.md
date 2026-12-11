@@ -26,6 +26,7 @@ ignorecase = true
 smartcase = true
 signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
+yank_highlight = 150 # flash yanked text for 150 ms (0 = off)
 updatetime = 250
 timeoutlen = 300
 splitright = true
@@ -74,6 +75,13 @@ folds_open = true # also mark open folds, not only closed ones
 
 Theme keys: `mark_sign_fg` (marks), `sign_fg`, `gutter_fg`,
 `gutter_active_fg` (line numbers), `foldcolumn_fg` (fold markers).
+
+## Yank Highlight
+
+Like `vim.hl.on_yank()` in Rue's Neovim, yanked text flashes for
+`yank_highlight` milliseconds (`150`; `0` turns it off), also after a Visual
+yank, but not while a macro runs. Theme keys: `yank_fg`, `yank_bg`
+(Catppuccin's `IncSearch`).
 
 ## Text Objects
 
