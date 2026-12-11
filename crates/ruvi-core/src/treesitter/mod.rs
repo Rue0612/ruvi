@@ -12,7 +12,7 @@ pub use language::{
     GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, install_package, read_manifest,
     remove_package,
 };
-pub use syntax::{HighlightSpan, Syntax, SyntaxError};
+pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 
 #[cfg(test)]
 mod tests;

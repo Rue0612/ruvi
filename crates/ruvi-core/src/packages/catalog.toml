@@ -9,6 +9,15 @@
 # which needs repository layout support in packages.
 # Users can add or override entries in `$XDG_CONFIG_HOME/ruvi/grammars.toml`.
 
+# Grammar repositories rarely ship fold/indent queries, so they come from
+# nvim-treesitter (Apache-2.0), pinned like the grammars. `; inherits:` lines
+# are resolved at install time.
+[queries]
+url = "https://github.com/nvim-treesitter/nvim-treesitter"
+rev = "a7250f678e38943f12cd72c6d962ad564626c0aa"
+path = "runtime/queries"
+files = ["folds.scm", "indents.scm"]
+
 [[grammar]]
 name = "bash"
 url = "https://github.com/tree-sitter/tree-sitter-bash"

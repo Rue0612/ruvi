@@ -310,3 +310,43 @@ fn edit_discards_a_paused_parse_and_keeps_the_old_tree() {
     assert_eq!(root.to_sexp(), fresh.tree().unwrap().root_node().to_sexp());
     assert_eq!(root.child(0).unwrap().named_child_count(), 40_001);
 }
+
+#[test]
+fn fold_ranges_follow_neovim_rules() {
+    use super::FoldRange;
+    let text = "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": 3,\n  \"c\": {}\n}\n";
+    let rope = Rope::from_str(text);
+    let mut syntax = json_syntax();
+    syntax.parse(&rope, BUDGET).unwrap();
+    // The object spans rows 0..7; `"a": [...]` (pair + array) starts on row 1.
+    // Single-row nodes (`"b": 3`, `{}`) do not fold.
+    assert_eq!(
+        syntax.fold_ranges(&rope),
+        vec![
+            FoldRange {
+                start_row: 0,
+                end_row: 7
+            },
+            FoldRange {
+                start_row: 1,
+                end_row: 4
+            },
+        ]
+    );
+}
+
+#[test]
+fn grammars_without_folds_have_no_ranges() {
+    let rope = Rope::from_str("[\n1\n]\n");
+    let config = json();
+    let bare = LanguageConfig::new("bare", config.language().clone(), "").unwrap();
+    assert!(bare.folds().is_none());
+    // A folds query that does not compile is ignored instead of failing the grammar.
+    let broken = LanguageConfig::new("broken", config.language().clone(), "")
+        .unwrap()
+        .with_folds("(no_such_node) @fold");
+    assert!(broken.folds().is_none());
+    let mut syntax = Syntax::new(Arc::new(bare)).unwrap();
+    syntax.parse(&rope, BUDGET).unwrap();
+    assert!(syntax.fold_ranges(&rope).is_empty());
+}

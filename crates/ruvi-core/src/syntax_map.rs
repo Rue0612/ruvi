@@ -145,6 +145,15 @@ impl SyntaxMap {
         out
     }
 
+    /// Foldable row ranges of buffer `id` (empty without a grammar or `folds.scm`).
+    #[must_use]
+    pub fn fold_ranges(&self, id: BufferId, rope: &Rope) -> Vec<crate::treesitter::FoldRange> {
+        self.entries
+            .get(&id)
+            .and_then(|e| e.syntax.as_ref())
+            .map_or_else(Vec::new, |s| s.fold_ranges(rope))
+    }
+
     /// Grammar name attached to buffer `id`, if any.
     #[must_use]
     pub fn language(&self, id: BufferId) -> Option<&str> {
@@ -280,6 +289,21 @@ mod tests {
             row1.contains(&("42".into(), HighlightGroup::Number)),
             "{row1:?}"
         );
+    }
+
+    #[test]
+    fn exposes_fold_ranges_of_visible_buffers() {
+        let (_tmp, registry) = registry();
+        let (mut editor, id) = editor_with("{\n  \"a\": [\n    1\n  ]\n}\n", "/x/a.json");
+        assert!(editor.fold_ranges(id).is_empty());
+        editor.set_grammar_registry(registry);
+        editor.sync_syntax(BUDGET);
+        let rows: Vec<(usize, usize)> = editor
+            .fold_ranges(id)
+            .iter()
+            .map(|f| (f.start_row, f.end_row))
+            .collect();
+        assert_eq!(rows, [(0, 4), (1, 3)]);
     }
 
     #[test]

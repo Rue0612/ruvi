@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Catalog, GitSource, GrammarSpec, PackageError, install_grammar};
+use super::{Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar};
 use crate::treesitter::{GrammarRegistry, read_manifest};
 
 fn fixture() -> PathBuf {
@@ -227,6 +227,63 @@ fn rejects_wrong_revisions_and_escaping_paths() {
     assert!(!packages.path().join("json").exists());
 }
 
+/// A local "nvim-treesitter-like" repo with `runtime/queries/<lang>/folds.scm`.
+fn query_repo(root: &Path) -> (PathBuf, String) {
+    let repo = root.join("queries-repo");
+    let q = repo.join("runtime/queries");
+    std::fs::create_dir_all(q.join("jsonx")).unwrap();
+    std::fs::create_dir_all(q.join("base")).unwrap();
+    std::fs::create_dir_all(q.join("json")).unwrap();
+    std::fs::write(q.join("jsonx/folds.scm"), "; inherits: (base)\n\n[(array)] @fold\n").unwrap();
+    std::fs::write(q.join("base/folds.scm"), "[(object)] @fold\n").unwrap();
+    std::fs::write(q.join("json/folds.scm"), "(should_not_be_used) @fold\n").unwrap();
+    git(&repo, &["init", "--quiet"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "--quiet", "-m", "queries"]);
+    let rev = git(&repo, &["rev-parse", "HEAD"]);
+    (repo, rev)
+}
+
+#[test]
+fn missing_fold_queries_come_from_the_query_source_with_inherits() {
+    let (tmp, repo, rev) = grammar_repo();
+    let (qrepo, qrev) = query_repo(tmp.path());
+    let packages = tempfile::tempdir().unwrap();
+    let jsonx = GrammarSpec {
+        symbol: Some("json".into()),
+        inherits: vec!["json".into()],
+        queries: Some("none".into()),
+        ..spec("jsonx", &repo, &rev)
+    };
+    let mut catalog = catalog_of(vec![spec("json", &repo, &rev), jsonx]);
+    catalog.queries = Some(QuerySource {
+        git: GitSource {
+            url: qrepo.display().to_string(),
+            rev: qrev,
+            tag: None,
+        },
+        path: "runtime/queries".into(),
+        files: vec!["folds.scm".into(), "../evil.scm".into()],
+    });
+    install_grammar(&catalog, packages.path(), "jsonx").unwrap();
+
+    // The grammar repo's own folds.scm wins over the query source.
+    let own = std::fs::read_to_string(packages.path().join("json/queries/folds.scm")).unwrap();
+    assert!(!own.contains("should_not_be_used"));
+    // jsonx had none, so it was copied with its `; inherits:` parent inlined.
+    let copied = std::fs::read_to_string(packages.path().join("jsonx/queries/folds.scm")).unwrap();
+    assert!(copied.contains("(object)") && copied.contains("(array)"), "{copied}");
+    assert!(!packages.path().join("evil.scm").exists());
+    let leftovers = std::fs::read_dir(packages.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().starts_with(".fetch"));
+    assert!(!leftovers);
+
+    let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
+    assert!(registry.load("jsonx").unwrap().folds().is_some());
+}
+
 /// Installs every built-in catalog grammar from GitHub and checks it compiles
 /// and its queries load. Needs network and a C compiler, so it only runs on demand:
 /// `cargo test -p ruvi-core --features treesitter -- --ignored builtin_catalog_installs`.
@@ -236,11 +293,12 @@ fn builtin_catalog_installs_from_network() {
     let catalog = Catalog::builtin();
     let packages = tempfile::tempdir().unwrap();
     for name in catalog.grammar_names() {
-        install_grammar(&catalog, packages.path(), name)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        install_grammar(&catalog, packages.path(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
     for name in catalog.grammar_names() {
-        registry.load(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        registry
+            .load(name)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }

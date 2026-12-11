@@ -37,6 +37,15 @@ pub struct HighlightSpan {
     pub capture: u32,
 }
 
+/// A foldable range of buffer rows (both inclusive, `end_row > start_row`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FoldRange {
+    /// First row of the fold (stays visible when closed).
+    pub start_row: usize,
+    /// Last row of the fold.
+    pub end_row: usize,
+}
+
 /// The syntax tree of one buffer, kept up to date incrementally.
 pub struct Syntax {
     config: Arc<LanguageConfig>,
@@ -220,6 +229,69 @@ impl Syntax {
             }
         }
         resolve_overlaps(range, found)
+    }
+}
+
+impl Syntax {
+    /// Foldable row ranges from the grammar's `folds.scm` (`@fold` captures).
+    ///
+    /// Follows Neovim's Tree-sitter `foldexpr`: a node folds from its start
+    /// row to its end row (minus one when it ends at column 0), single-row
+    /// nodes are skipped, `#trim!` drops trailing blank rows, and when several
+    /// folds start on one row only the largest is kept. Sorted by start row.
+    #[must_use]
+    pub fn fold_ranges(&self, rope: &Rope) -> Vec<FoldRange> {
+        let (Some(tree), Some(query)) = (self.tree.as_ref(), self.config.folds()) else {
+            return Vec::new();
+        };
+        let Some(fold_ix) = query.capture_index_for_name("fold") else {
+            return Vec::new();
+        };
+        let trims: Vec<bool> = (0..query.pattern_count())
+            .map(|p| {
+                query
+                    .general_predicates(p)
+                    .iter()
+                    .any(|pred| pred.operator.as_ref() == "trim!")
+            })
+            .collect();
+        let text = |node: Node<'_>| {
+            rope.byte_slice(node.byte_range())
+                .chunks()
+                .map(str::as_bytes)
+        };
+        let mut cursor = QueryCursor::new();
+        let mut matches = cursor.matches(query, tree.root_node(), text);
+        let mut by_start: std::collections::BTreeMap<usize, usize> =
+            std::collections::BTreeMap::new();
+        while let Some(m) = matches.next() {
+            for capture in m.captures.iter().filter(|c| c.index == fold_ix) {
+                let start = capture.node.start_position();
+                let end = capture.node.end_position();
+                let mut end_row = if end.column == 0 && end.row > start.row {
+                    end.row - 1
+                } else {
+                    end.row
+                };
+                if trims.get(m.pattern_index).copied().unwrap_or(false) {
+                    while end_row > start.row
+                        && rope
+                            .get_line(end_row)
+                            .is_some_and(|l| l.chars().all(char::is_whitespace))
+                    {
+                        end_row -= 1;
+                    }
+                }
+                if end_row > start.row {
+                    let slot = by_start.entry(start.row).or_insert(end_row);
+                    *slot = (*slot).max(end_row);
+                }
+            }
+        }
+        by_start
+            .into_iter()
+            .map(|(start_row, end_row)| FoldRange { start_row, end_row })
+            .collect()
     }
 }
 

@@ -67,6 +67,7 @@ pub struct LanguageConfig {
     name: String,
     language: Language,
     highlights: Query,
+    folds: Option<Query>,
 }
 
 impl LanguageConfig {
@@ -83,7 +84,29 @@ impl LanguageConfig {
             name: name.to_owned(),
             language,
             highlights,
+            folds: None,
         })
+    }
+
+    /// Adds a `folds.scm` query. A query that does not compile (for example
+    /// one written for another grammar version) is logged and ignored, so
+    /// highlighting still works without folds.
+    #[must_use]
+    pub fn with_folds(mut self, folds: &str) -> Self {
+        if folds.trim().is_empty() {
+            return self;
+        }
+        match Query::new(&self.language, folds) {
+            Ok(query) => self.folds = Some(query),
+            Err(err) => tracing::warn!("ignoring folds.scm for `{}`: {err}", self.name),
+        }
+        self
+    }
+
+    /// The compiled `folds.scm` query, if the package has a valid one.
+    #[must_use]
+    pub const fn folds(&self) -> Option<&Query> {
+        self.folds.as_ref()
     }
 
     /// The grammar's name (also its filetype, e.g. `rust`).
@@ -439,5 +462,7 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
             }
         }
     }
-    LanguageConfig::new(name, language, &highlights)
+    let folds =
+        std::fs::read_to_string(package.dir.join("queries").join("folds.scm")).unwrap_or_default();
+    Ok(LanguageConfig::new(name, language, &highlights)?.with_folds(&folds))
 }
