@@ -4,8 +4,11 @@
 # entries are prebuilt release files with their SHA-256 (checked before
 # unpacking); `archive` is "gz" (single executable), "tar.gz", "zip" or
 # "binary", and `bin` is the executable inside the unpacked package.
-# `[server.npm]` installs an exact npm package version instead (needs npm and
-# node). A server that is not installed by Ruvi is still found in $PATH.
+# `[server.cargo]` (`crate`, `version`, optional `features`) builds an exact
+# crate version with `cargo install --locked` instead. Ruvi never uses npm or a
+# system package manager. A server with neither source is not installed by
+# Ruvi: it warns and shows the `[server.system]` commands (package manager ->
+# package name) and uses the server once it is in $PATH.
 # `[server.init_options]` is sent as `initializationOptions` and
 # `[server.settings]` answers `workspace/configuration`.
 # Users can add or override entries in `$XDG_CONFIG_HOME/ruvi/servers.toml`.
@@ -78,9 +81,10 @@ languages = ["json"]
 command = ["vscode-json-language-server", "--stdio"]
 version = "4.10.0"
 
-[server.npm]
-package = "vscode-langservers-extracted"
-version = "4.10.0"
+# No prebuilt release and not a crate: the user installs it.
+[server.system]
+pacman = "vscode-langservers-extracted"
+brew = "vscode-langservers-extracted"
 
 # Lets jsonls format JSON (Rue's format-on-save falls back to it).
 [server.init_options]

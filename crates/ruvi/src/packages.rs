@@ -67,7 +67,7 @@ pub fn print_report(
         let _ = writeln!(out, "{if_empty}");
     }
     for change in &report.changes {
-        if matches!(change.outcome, Outcome::Failed(_)) {
+        if matches!(change.outcome, Outcome::Failed(_) | Outcome::Missing(_)) {
             let _ = writeln!(err, "ruvi: {change}");
         } else {
             let _ = writeln!(out, "{}", capitalize(&change.to_string()));
@@ -137,13 +137,15 @@ pub fn run_op(
 
 /// Syncs packages in the background after startup, so a new machine with
 /// the user's `config.toml` and `packages.lock` gets the same packages.
-/// Sends `on_grammars` when grammars changed. Skips quietly when another
-/// Ruvi is already changing packages.
+/// Sends `on_grammars` when grammars changed, and `on_missing(message)` for a
+/// server Ruvi cannot install (the message says how the user can). Skips
+/// quietly when another Ruvi is already changing packages.
 pub fn spawn_sync<E: Send + 'static>(
     paths: XdgPaths,
     config: &RuviConfig,
     tx: mpsc::SyncSender<E>,
     on_grammars: E,
+    on_missing: impl Fn(String) -> E + Send + 'static,
 ) {
     let wanted = wanted(config);
     // Everything that touches the disk or network runs off the main thread
@@ -161,11 +163,14 @@ pub fn spawn_sync<E: Send + 'static>(
             match report {
                 Ok(report) => {
                     for change in &report.changes {
-                        if matches!(change.outcome, Outcome::Failed(_)) {
+                        if matches!(change.outcome, Outcome::Failed(_) | Outcome::Missing(_)) {
                             tracing::warn!("{change}");
                         } else {
                             tracing::info!("{change}");
                         }
+                    }
+                    if let Some(message) = report.missing().next() {
+                        let _ = tx.send(on_missing(message.to_owned()));
                     }
                     if report.changed(Kind::Grammar) {
                         let _ = tx.send(on_grammars);

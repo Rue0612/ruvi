@@ -76,10 +76,7 @@ pub fn run(
                     None if spec.installable_on(&platform) => {
                         format!("not installed: run `ruvi --install-server {}`", spec.name)
                     }
-                    None => format!(
-                        "not found: install `{}` and put it in $PATH",
-                        spec.program()
-                    ),
+                    None => format!("not found: {}", spec.missing_message()),
                 };
                 let _ = writeln!(out, "  {:<14} [{languages}] {status}", spec.name);
             }
