@@ -308,6 +308,15 @@ pub struct PluginsConfig {
     pub request_timeout_ms: u64,
     /// Largest message accepted from a plugin, in bytes (`8388608`).
     pub max_message_len: usize,
+    /// Width of a floating plugin window that does not say its own, as a
+    /// percentage of the screen (`60`).
+    pub view_float_width: u8,
+    /// Height of a floating plugin window, as a percentage (`70`).
+    pub view_float_height: u8,
+    /// Width of a plugin panel at the right edge, as a percentage (`40`).
+    pub view_panel_width: u8,
+    /// Height of a plugin panel at the bottom edge, as a percentage (`40`).
+    pub view_panel_height: u8,
 }
 
 impl Default for PluginsConfig {
@@ -323,9 +332,22 @@ impl Default for PluginsConfig {
             shutdown_timeout_ms: ms(host.shutdown_timeout),
             request_timeout_ms: ms(host.request_timeout),
             max_message_len: host.max_message_len,
+            view_float_width: DEFAULT_VIEW_FLOAT_WIDTH,
+            view_float_height: DEFAULT_VIEW_FLOAT_HEIGHT,
+            view_panel_width: DEFAULT_VIEW_PANEL_WIDTH,
+            view_panel_height: DEFAULT_VIEW_PANEL_HEIGHT,
         }
     }
 }
+
+/// Default `plugins.view_float_width` (percent of the screen).
+const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
+/// Default `plugins.view_float_height` (percent of the screen).
+const DEFAULT_VIEW_FLOAT_HEIGHT: u8 = 70;
+/// Default `plugins.view_panel_width` (percent of the screen).
+const DEFAULT_VIEW_PANEL_WIDTH: u8 = 40;
+/// Default `plugins.view_panel_height` (percent of the screen).
+const DEFAULT_VIEW_PANEL_HEIGHT: u8 = 40;
 
 impl PluginsConfig {
     /// The supervisor settings these options describe.

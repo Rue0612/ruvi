@@ -248,6 +248,19 @@ to answer a plugin's call.
 Integer, default `8388608`. Largest message in bytes accepted from a plugin; a
 bigger one ends the connection.
 
+### `plugins.view_float_width`
+Integer, default `60`. Width, in percent of the screen (1-100), of a floating
+plugin window that does not choose its own (`:help plugin-api`, "Views").
+
+### `plugins.view_float_height`
+Integer, default `70`. Height of such a floating window, in percent.
+
+### `plugins.view_panel_width`
+Integer, default `40`. Width of a plugin panel at the right edge, in percent.
+
+### `plugins.view_panel_height`
+Integer, default `40`. Height of a plugin panel at the bottom edge, in percent.
+
 ### `statuscolumn.marks`
 Bool, default `true`. Show marks `a-z` / `A-Z` in the sign column.
 
