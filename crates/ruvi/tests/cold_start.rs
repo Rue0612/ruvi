@@ -1,11 +1,15 @@
 #![forbid(unsafe_code)]
 //! Cold-start latency verification for `--release` `ruvi` binary (< 15 ms to Frame 1).
 
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 
+#[cfg(unix)]
 use tempfile::tempdir;
 
+#[cfg(unix)]
 fn find_release_binary() -> Option<PathBuf> {
     if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
         let candidate = PathBuf::from(target_dir).join("release").join("ruvi");
@@ -24,9 +28,16 @@ fn find_release_binary() -> Option<PathBuf> {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn release_cold_start_to_frame1_under_15ms() {
     let Some(release_bin) = find_release_binary() else {
+        // CI builds the release binary first; a missing binary there means the
+        // gate silently stopped running, which must fail the job.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "target/release/ruvi is missing in CI: build it with `cargo build --release` first"
+        );
         eprintln!(
             "skipping release_cold_start_to_frame1_under_15ms: target/release/ruvi not built yet (run `cargo build --release`)"
         );
@@ -35,7 +46,10 @@ fn release_cold_start_to_frame1_under_15ms() {
 
     let xdg = tempdir().unwrap();
     let work = tempdir().unwrap();
-    let sample = work.path().join("bench.rs");
+    // Plain text on purpose: a source file would trigger the LSP trust prompt
+    // when a server such as rust-analyzer is on PATH, and the prompt would eat
+    // the `:q<CR>` that ends each run.
+    let sample = work.path().join("bench.txt");
     std::fs::write(&sample, "fn main() {\n    println!(\"hello\");\n}\n").unwrap();
 
     let script = r#"
