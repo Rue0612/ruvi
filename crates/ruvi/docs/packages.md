@@ -78,6 +78,9 @@ version = "1.2"
   plugin sandbox (`:help plugin-sandbox`).
 - `allow = ["ui", ...]` grants the plugin capabilities (default: none). See
   `:help plugin-api` for the list and for writing a plugin.
+- `env = ["ANTHROPIC_API_KEY", ...]` passes those environment variables to
+  the plugin (default: none). Otherwise a plugin sees only a few basic ones
+  like `PATH` and `HOME`, never your API keys (`:help plugin-env`).
 - The previous version is kept for `--rollback-plugin`. A plugin that is
   installed but no longer in `config.toml` is left alone until you run
   `ruvi --remove-plugin <name>`.
