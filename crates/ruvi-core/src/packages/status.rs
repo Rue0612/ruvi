@@ -48,6 +48,23 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Where the package stands, in the words `:Packages` and the plugin
+    /// API use (`installed`, `update available`, `not installed`,
+    /// `found in PATH`, `no build for this platform`, `not in config`,
+    /// `not in catalog`).
+    #[must_use]
+    pub const fn status_label(&self) -> &'static str {
+        match (&self.state, self.kind) {
+            (State::Installed, _) => "installed",
+            (State::Outdated, _) => "update available",
+            (State::Available, _) => "not installed",
+            (State::InPath(_), _) => "found in PATH",
+            (State::Unsupported, _) => "no build for this platform",
+            (State::Unlisted, Kind::Plugin) => "not in config",
+            (State::Unlisted, _) => "not in catalog",
+        }
+    }
+
     /// `true` when Ruvi itself has this package installed (so it can update,
     /// remove or roll it back).
     #[must_use]

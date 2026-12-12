@@ -11,9 +11,8 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
 > views and commands (`ui/*`, `command/register`) and editor access
-> (`editor/*`, see "Editor access" below) work too. The package bridge
-> (`packages/*`) arrives in a next release; until then Ruvi answers those
-> calls with error `-32803` ("not available in this version of Ruvi yet").
+> (`editor/*`, see "Editor access" below) and the package bridge
+> (`packages/*`, see "Packages" below) work too.
 > On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
 > the sandbox arrives later, so allow only plugins you trust; on Windows,
 > run Ruvi in WSL to get the Linux sandbox.
@@ -219,6 +218,7 @@ backoff_max_ms = 30000
 startup_timeout_ms = 10000   # time to answer `initialize`
 shutdown_timeout_ms = 2000   # time to answer `shutdown` before the kill
 request_timeout_ms = 30000   # time to finish a command or answer a call
+long_request_timeout_ms = 600000  # time to answer `packages/run` (waits for you)
 max_message_len = 8388608    # largest message accepted, in bytes
 view_float_width = 60        # default size of a plugin window, in percent
 view_float_height = 70
@@ -371,6 +371,34 @@ What `editor/*` returns and accepts, in detail:
     moved, or another buffer became active.
   - `ModeChanged` `{ "mode" }`: the mode changed (names as in
     `editor/state`).
+
+### Packages
+
+`packages/list` answers every grammar, server and plugin Ruvi knows, with the
+words `:Packages` uses in `status`: `installed`, `update available`,
+`not installed`, `found in PATH`, `no build for this platform`, `not in config`
+or `not in catalog`. `installed` and `wanted` are versions (for a plugin, the
+release or commit). Reading is quick and never waits for another Ruvi.
+
+`packages/run` goes through the same package manager as `:Packages` and the
+command line, so a plugin gets the same lockfile, checksums, atomic installs
+and rollback. A plugin can only install what the catalogs and your `[[plugin]]`
+entries already name; it cannot add a download source.
+
+- Names are letters, digits, `.`, `_` and `-` (at most 64 bytes), up to 64
+  names per call. Anything else fails with `-32602`.
+- **Ruvi asks you** (`y`/`n` on the command line) before it removes anything
+  and before any change to a plugin. A `n`, `<Esc>` or `<C-c>` fails the call
+  with `-32010`. Other changes (installing or updating grammars and servers)
+  run without a question.
+- The call **answers when the job ends**: `{ "changes": [{ "name", "ok",
+  "message" }] }`, one entry per package, `ok` false when it failed. It may
+  wait for you, so Ruvi allows `plugins.long_request_timeout_ms` (10 minutes)
+  for it instead of `plugins.request_timeout_ms`.
+- One run at a time: a second call while one is running (or another Ruvi holds
+  the package lock) fails with `-32803`.
+- When packages of a kind changed, Ruvi reloads them (new grammars and
+  servers work at once).
 
 ### Writing in real time
 

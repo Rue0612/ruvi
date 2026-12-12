@@ -263,6 +263,7 @@ impl Actor {
                         name: name.clone(),
                         granted: Arc::clone(&self.granted),
                         request_timeout: self.options.request_timeout,
+                        long_request_timeout: self.options.long_request_timeout,
                         generation: self.generation,
                         inbox: self.inbox.clone(),
                         out: self.out.clone(),
@@ -497,9 +498,15 @@ struct Pump {
     name: String,
     granted: Arc<BTreeSet<Capability>>,
     request_timeout: Duration,
+    long_request_timeout: Duration,
     generation: u64,
     inbox: async_mpsc::UnboundedSender<Msg>,
     out: Out,
+}
+
+/// Calls that answer when a job ends or the user decided, not at once.
+fn method_is_long(method: &str) -> bool {
+    method == methods::PACKAGES_RUN
 }
 
 async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, ctx: Pump) {
@@ -561,6 +568,11 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
         }
         Some(_) => {
             let (reply, answer) = oneshot::channel();
+            let timeout = if method_is_long(&method) {
+                ctx.long_request_timeout
+            } else {
+                ctx.request_timeout
+            };
             ctx.out.send(HostEvent::Call(HostCall {
                 plugin: ctx.name.clone(),
                 granted: Arc::clone(&ctx.granted),
@@ -569,7 +581,6 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
                 reply,
             }));
             let conn = Arc::clone(conn);
-            let timeout = ctx.request_timeout;
             tokio::spawn(async move {
                 let result = match tokio::time::timeout(timeout, answer).await {
                     Ok(Ok(result)) => result,
@@ -865,5 +876,22 @@ impl PluginHost {
 impl Drop for PluginHost {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod long_call_tests {
+    use super::*;
+
+    #[test]
+    fn only_calls_that_wait_for_the_user_get_the_long_timeout() {
+        assert!(method_is_long(methods::PACKAGES_RUN));
+        for m in [
+            methods::PACKAGES_LIST,
+            methods::EDITOR_EDIT,
+            methods::UI_OPEN,
+        ] {
+            assert!(!method_is_long(m), "{m}");
+        }
     }
 }

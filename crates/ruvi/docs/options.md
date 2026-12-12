@@ -244,6 +244,11 @@ before Ruvi kills it.
 Integer, default `30000`. Time a plugin gets to finish a command, and Ruvi gets
 to answer a plugin's call.
 
+### `plugins.long_request_timeout_ms`
+Integer, default `600000` (10 minutes). Time Ruvi has to answer a plugin's
+`packages/run` call, which waits for your y/n and for the download. Other calls
+use `plugins.request_timeout_ms`.
+
 ### `plugins.max_message_len`
 Integer, default `8388608`. Largest message in bytes accepted from a plugin; a
 bigger one ends the connection.

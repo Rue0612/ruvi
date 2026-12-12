@@ -23,6 +23,7 @@ pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
 pub mod plugin_editor;
+pub mod plugin_packages;
 pub mod plugin_stream;
 pub mod plugins;
 pub mod sandbox_exec;
@@ -261,6 +262,16 @@ fn lsp_tick(
     }
 }
 
+/// What the editor does after packages of `kind` changed on disk.
+fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
+    use ruvi_core::packages::manager::Kind;
+    match kind {
+        Kind::Grammar => AppEvent::GrammarsChanged,
+        Kind::Server => AppEvent::ServersChanged,
+        Kind::Plugin => AppEvent::Redraw,
+    }
+}
+
 /// Shows what the external plugins reported and serves their calls. Returns
 /// `true` when the screen needs a redraw.
 fn externals_tick(
@@ -289,6 +300,16 @@ fn externals_tick(
     }
     if let Some(message) = update.messages.last() {
         modal.set_status_message(Some(message.clone()));
+        redraw = true;
+    }
+    // A plugin asks before it removes anything or changes a plugin. Like the
+    // language server trust question, only in Normal mode with no other
+    // question on the screen.
+    if modal.mode() == Mode::Normal
+        && !modal.has_pending_confirm()
+        && let Some(message) = externals.take_package_prompt()
+    {
+        editor.set_confirm_prompt(Some(message));
         redraw = true;
     }
     redraw
@@ -601,6 +622,10 @@ fn init_post_frame1_services(
         && !config.plugin.is_empty()
     {
         let wake = Arc::clone(&external_wake);
+        let changed_tx = wake_tx.clone();
+        let on_packages_changed: plugin_packages::OnChanged = Arc::new(move |kind| {
+            let _ = changed_tx.try_send(packages_changed_event(kind));
+        });
         let (loaded, mut warnings) = match external_plugins::sandbox_trampoline() {
             Ok(sandbox) => external_plugins::Externals::load(
                 config,
@@ -608,6 +633,7 @@ fn init_post_frame1_services(
                 Some(&project_root),
                 sandbox.as_deref(),
                 wake,
+                on_packages_changed,
             ),
             // Never fall back to running plugins without their sandbox.
             Err(err) => (None, vec![format!("Plugins are off: {err}")]),
@@ -684,12 +710,7 @@ fn init_post_frame1_services(
                     let _ = wake_tx.try_send(AppEvent::Redraw);
                 }),
                 on_changed: Arc::new(move |kind| {
-                    use ruvi_core::packages::manager::Kind;
-                    let _ = change_tx.try_send(match kind {
-                        Kind::Grammar => AppEvent::GrammarsChanged,
-                        Kind::Server => AppEvent::ServersChanged,
-                        Kind::Plugin => AppEvent::Redraw,
-                    });
+                    let _ = change_tx.try_send(packages_changed_event(kind));
                 }),
             },
         ));
@@ -946,6 +967,16 @@ fn event_loop(
                                 services.lsp.as_mut().and_then(|lsp| lsp.trust_key(kp))
                             {
                                 // An empty message means the prompt is still open.
+                                if !message.is_empty() {
+                                    editor.set_confirm_prompt(None);
+                                    modal.set_status_message(Some(message));
+                                }
+                                needs_redraw = true;
+                            } else if let Some(message) = services
+                                .externals
+                                .as_mut()
+                                .and_then(|ext| ext.package_key(kp))
+                            {
                                 if !message.is_empty() {
                                     editor.set_confirm_prompt(None);
                                     modal.set_status_message(Some(message));
