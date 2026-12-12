@@ -475,6 +475,20 @@ pub struct UiTheme {
     pub packages_failed_fg: Color,
     /// `:Packages`: the running job in the header (Blue).
     pub packages_busy_fg: Color,
+    /// Highlighted text in plugin views.
+    pub plugin_accent_fg: Color,
+    /// Key names in a plugin view's legend.
+    pub plugin_key_fg: Color,
+    /// Secondary text in plugin views.
+    pub plugin_muted_fg: Color,
+    /// Plugin view text: something went well.
+    pub plugin_ok_fg: Color,
+    /// Plugin view text: needs attention.
+    pub plugin_warn_fg: Color,
+    /// Plugin view text: failed.
+    pub plugin_error_fg: Color,
+    /// Plugin view text: neutral information.
+    pub plugin_info_fg: Color,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -587,6 +601,13 @@ impl UiTheme {
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            plugin_accent_fg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
+            plugin_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            plugin_muted_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
+            plugin_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
+            plugin_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            plugin_error_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
             todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8

@@ -72,6 +72,7 @@ use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
+use crate::plugins::plugin_views::{self, PluginViews};
 use crate::plugins::{FileTree, WhichKey, file_tree, which_key};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
@@ -256,15 +257,27 @@ fn externals_tick(
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    let update = externals.poll(editor, modal);
+    let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
-    match update.messages.last() {
-        Some(message) => {
-            modal.set_status_message(Some(message.clone()));
-            true
-        }
-        None => false,
+    let mut redraw = false;
+    if !update.ui_calls.is_empty()
+        && services.plugins.load(plugin_views::PLUGIN_NAME)
+        && let Some(views) = services.plugins.get_mut::<PluginViews>()
+    {
+        let calls = std::mem::take(&mut update.ui_calls);
+        update
+            .messages
+            .extend(externals.serve_ui(calls, views, modal));
+        redraw = true;
     }
+    if let Some(views) = services.plugins.get_mut::<PluginViews>() {
+        redraw |= externals.flush_views(views);
+    }
+    if let Some(message) = update.messages.last() {
+        modal.set_status_message(Some(message.clone()));
+        redraw = true;
+    }
+    redraw
 }
 
 struct RuntimeServices {
@@ -554,6 +567,12 @@ fn init_post_frame1_services(
 
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
+    let external_wake: Arc<dyn Fn() + Send + Sync> = {
+        let tx = wake_tx.clone();
+        Arc::new(move || {
+            let _ = tx.try_send(AppEvent::Redraw);
+        })
+    };
     keymaps::register_feature_defaults(
         modal.registry_mut(),
         keymaps::Features {
@@ -561,10 +580,25 @@ fn init_post_frame1_services(
             terminal: !config.external_terminal.is_empty(),
         },
     );
+    let mut externals = None;
+    let mut external_warnings: Vec<String> = Vec::new();
+    if let Some(paths) = xdg_paths.as_ref()
+        && !config.plugin.is_empty()
+    {
+        let wake = Arc::clone(&external_wake);
+        let (loaded, mut warnings) =
+            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
+        if let Some(loaded) = loaded {
+            warnings.extend(loaded.bind(modal));
+            externals = Some(loaded);
+        }
+        external_warnings = warnings;
+    }
     let keymap_warnings = keymaps::apply_user_keymaps(
         modal.registry_mut(),
         &config.keymaps,
         config.file_tree.then_some(tree_float_id),
+        &|id| externals.as_ref().is_some_and(|ext| ext.knows_command(id)),
     );
     for warning in &keymap_warnings {
         tracing::warn!("{warning}");
@@ -577,6 +611,15 @@ fn init_post_frame1_services(
             } else {
                 String::new()
             }
+        )));
+    }
+    if let Some(first) = external_warnings.first() {
+        tracing::warn!("{}", external_warnings.join("; "));
+        modal.set_status_message(Some(first.clone()));
+    }
+    if externals.is_some() {
+        plugins.register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
+            &config.plugins,
         )));
     }
     if config.file_tree {
@@ -627,12 +670,6 @@ fn init_post_frame1_services(
         }
     }
 
-    let external_wake: Arc<dyn Fn() + Send + Sync> = {
-        let tx = wake_tx.clone();
-        Arc::new(move || {
-            let _ = tx.try_send(AppEvent::Redraw);
-        })
-    };
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -646,22 +683,6 @@ fn init_post_frame1_services(
         }
     }
 
-    let mut externals = None;
-    if let Some(paths) = xdg_paths.as_ref()
-        && !config.plugin.is_empty()
-    {
-        let wake = Arc::clone(&external_wake);
-        let (loaded, mut warnings) =
-            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
-        if let Some(loaded) = loaded {
-            warnings.extend(loaded.bind(modal));
-            externals = Some(loaded);
-        }
-        if let Some(first) = warnings.first() {
-            tracing::warn!("{}", warnings.join("; "));
-            modal.set_status_message(Some(first.clone()));
-        }
-    }
     if let Some(ext) = externals.as_mut() {
         ext.start_startup_plugins();
     }
