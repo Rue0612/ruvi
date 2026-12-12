@@ -10,10 +10,10 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > Status: this page is the protocol specification (version 1). Installing
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
-> views and commands (`ui/*`, `command/register`) work too. Editor access
-> (`editor/*`) and the package bridge (`packages/*`) arrive in the next
-> releases; until then Ruvi answers those calls with error `-32803` ("not
-> available in this version of Ruvi yet").
+> views and commands (`ui/*`, `command/register`) and editor access
+> (`editor/*`, see "Editor access" below) work too. The package bridge
+> (`packages/*`) arrives in a next release; until then Ruvi answers those
+> calls with error `-32803` ("not available in this version of Ruvi yet").
 > The Linux sandbox arrives later too, so allow only plugins you trust.
 
 ## Install and allow a plugin
@@ -92,7 +92,8 @@ request = ["ui", "packages-read", "packages-write"]
   the plugin's `commands`. You can rebind them in `config.toml` like any key
   (see "Rebinding plugin keys").
 - `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
-  `TextYankPost`, `CursorHold`, `ColorScheme` and `FileDidRename`.
+  `TextYankPost`, `CursorHold`, `ColorScheme`, `FileDidRename`,
+  `TextChanged`, `CursorMoved` and `ModeChanged` (see "Editor access").
 
 ## Protocol
 
@@ -209,7 +210,8 @@ Ex command, so bind it with `":Name"`.
 - `command/run` (request) `{ "name": "Store", "args": "", "range": { "start": 0, "end": 9 } }`.
   Answer `null`; an error answer is shown to you.
 - `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
-  (`oldPath` too for `FileDidRename`).
+  (`oldPath` too for `FileDidRename`; `version`, `cursor` or `mode` for the
+  state events, see "Editor access").
 - `ui/key` (notification) `{ "view": 3, "action": "install", "line": 4 }`.
   Sent when the user presses one of the view's `keys` (`line` only for a
   `list` view). A plugin that is not running misses it; Ruvi never starts a
@@ -231,6 +233,9 @@ Ex command, so bind it with `":Name"`.
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
+| `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
+| `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
+| `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
 
@@ -291,3 +296,69 @@ plugin never picks a color.
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then
 `ui/update` with the new rows.
+
+### Editor access
+
+What `editor/*` returns and accepts, in detail:
+
+- **Buffers** are numbered; `editor/state` lists them with their `path`,
+  `filetype`, `version` and `modified`. `mode` is `normal`, `insert`,
+  `command`, `select`, `visual`, `visual-line` or `visual-block`.
+  `selection` (only in a visual mode) is `[start, end]` with `start` first,
+  whichever end the cursor is on.
+- **Reading.** `editor/text` with `lines: { "start": 10, "end": 20 }` returns
+  lines 10 to 20 inclusive, each ending in `\n` except the buffer's last
+  line. An `end` past the buffer is cut to its last line; a `start` past it
+  fails with `-32602`. A read that would not fit in one message fails: ask
+  for fewer lines.
+- **Columns** count characters. The end of a line is the column just before
+  its line break, so `{ "line": 3, "col": <length of line 3> }` appends to
+  line 3, and a range that ends at `{ "line": 4, "col": 0 }` includes the
+  break of line 3.
+- **Editing.** `editor/edit` takes any number of edits (up to 100000) in any
+  order. They must not overlap and all refer to the text at `version`; Ruvi
+  applies all of them or none, as one undo step, and answers the new
+  `version` so the next edit needs no new read. An empty list changes
+  nothing. A position outside the text or overlapping edits fail with
+  `-32602`; a buffer that changed since `version` fails with `-32011`. The
+  cursor stays on the text it was on.
+- **Events.** `editor/subscribe` sets the full list of events the plugin
+  gets from now on (an unknown name fails with `-32602`). Besides the life
+  cycle events above there are three state events. Ruvi compares the state
+  once per screen update and sends at most one of each per update, so a
+  plugin never sees one event per key typed. They carry no text:
+  - `TextChanged` `{ "buffer", "version" }`: the text of the active buffer
+    changed (by you or by a plugin). Read what you need with `editor/text`.
+  - `CursorMoved` `{ "buffer", "cursor": { "line", "col" } }`: the cursor
+    moved, or another buffer became active.
+  - `ModeChanged` `{ "mode" }`: the mode changed (names as in
+    `editor/state`).
+
+### Writing in real time
+
+To write text as it is generated (an AI answer, for example), use a
+stream instead of a series of `editor/edit` calls:
+
+1. `editor/stream/open` with a buffer and a position marks where the text
+   goes and answers a `stream` id.
+2. `editor/stream/write` adds text after what the stream wrote so far. It
+   needs no `version`: Ruvi keeps the stream's place while you type
+   elsewhere or another plugin edits the buffer, so a write never fails
+   because the text moved.
+3. `editor/stream/close` ends the stream. With `"cancel": true` it removes
+   everything the stream wrote.
+
+Ruvi collects the writes and puts them in the buffer at most once per screen
+update, one insertion per stream, so sending every token as it arrives is
+fine. A write is answered once its text is in the buffer. All writes of a
+stream are **one undo step**: a single `u` removes the whole answer (if you
+change the same buffer in between, the writes after your change are a
+second step). Several streams can be open at once, in one buffer or many,
+each keeping its own place; a plugin may have up to 16 open and can only
+write to its own. A stream ends by itself when its buffer is closed or its
+plugin stops; writing to it then fails with `-32602`, and the text written
+so far stays.
+
+An AI plugin, for example, subscribes to `TextChanged` to keep its context
+fresh, opens a stream at the cursor to write a completion as it arrives,
+and applies a larger change the user accepted with one `editor/edit`.

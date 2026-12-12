@@ -16,20 +16,27 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_core::editor::EditorState;
 use ruvi_core::packages::plugin_manifest::{PluginManifestFile, valid_command_name};
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
+use ruvi_core::plugin_api::{EVENT_NAMES, STATE_EVENT_NAMES};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::{Action, CommandId, KeyScope, ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, CommandRegisterParams, CommandRunParams, EditorEventParams, MessageParams,
-    UiOpenResult, UiUpdateParams, View, ViewRef, methods,
+    StreamCloseParams, StreamRef, StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams,
+    View, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::{
     HostCall, HostEvent, Launch, PluginDef, PluginHost, PluginState,
 };
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+
+use crate::plugin_editor;
+use crate::plugin_stream::Streams;
 
 use crate::config::{RuviConfig, XdgPaths};
 use crate::plugin::PluginEvent;
@@ -65,6 +72,12 @@ pub struct Externals {
     declared: BTreeMap<String, Declared>,
     /// Filetype -> plugins that start on it.
     by_filetype: BTreeMap<String, Vec<String>>,
+    /// Editor state at the last screen update, for the state events.
+    watched: Option<plugin_editor::Watched>,
+    /// Real-time text streams (`editor/stream/*`).
+    streams: Streams,
+    /// `editor/stream/write` calls answered at the next flush.
+    writes: Vec<(HostCall, StreamRef)>,
     /// Ex commands plugins added while running (`command/register`).
     registered: BTreeSet<(String, String)>,
 }
@@ -170,6 +183,9 @@ impl Externals {
             host,
             declared,
             by_filetype,
+            watched: None,
+            streams: Streams::default(),
+            writes: Vec::new(),
             registered: BTreeSet::new(),
         };
         (Some(externals), warnings)
@@ -291,9 +307,48 @@ impl Externals {
         }
     }
 
+    /// Sends `TextChanged`, `CursorMoved` and `ModeChanged` for what changed
+    /// since the last call. Call once per screen update: each event goes out
+    /// at most once per call, however many keys were typed in between.
+    pub fn watch(&mut self, editor: &mut EditorState, modal: &ModalEngine) {
+        if !self.streams.is_empty() {
+            let status = self.host.status();
+            self.streams.retain(editor, |plugin| {
+                status
+                    .get(plugin)
+                    .is_some_and(|s| s.state == PluginState::Running)
+            });
+        }
+        let wanted: Vec<&str> = STATE_EVENT_NAMES
+            .iter()
+            .copied()
+            .filter(|name| self.host.wants_event(name))
+            .collect();
+        if wanted.is_empty() {
+            // Forget the state, so a later subscriber does not get a change
+            // that happened before it asked.
+            self.watched = None;
+            return;
+        }
+        let now = plugin_editor::Watched::take(editor, modal);
+        let events = self
+            .watched
+            .as_ref()
+            .map(|before| plugin_editor::state_events(before, &now))
+            .unwrap_or_default();
+        self.watched = Some(now);
+        for params in events {
+            if wanted.contains(&params.event.as_str()) {
+                let name = params.event.clone();
+                let value = serde_json::to_value(&params).unwrap_or_default();
+                self.host.emit(&name, value);
+            }
+        }
+    }
+
     /// Collects what the plugins did since the last call: messages for the
     /// user, and calls to serve.
-    pub fn poll(&mut self) -> Update {
+    pub fn poll(&mut self, editor: &mut EditorState, modal: &ModalEngine) -> Update {
         let mut update = Update::default();
         for event in self.host.poll() {
             match event {
@@ -304,9 +359,10 @@ impl Externals {
                     }
                 }
                 HostEvent::Call(call) if is_ui_method(&call.method) => update.ui_calls.push(call),
-                HostEvent::Call(call) => Self::serve(call),
+                HostEvent::Call(call) => self.serve(call, editor, modal),
             }
         }
+        self.flush_streams(editor);
         update
     }
 
@@ -416,15 +472,82 @@ impl Externals {
 
     /// Answers a call from a plugin. The host already checked that the method
     /// exists and that the plugin has the permission it needs.
-    fn serve(call: HostCall) {
-        let error = ResponseError::new(
-            error_codes::REQUEST_FAILED,
-            format!(
-                "`{}` is not available in this version of Ruvi yet",
-                call.method
-            ),
-        );
-        call.respond(Err(error));
+    fn serve(&mut self, mut call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
+        let params = std::mem::take(&mut call.params);
+        if call.method == methods::EDITOR_STREAM_WRITE {
+            match take_params::<StreamWriteParams>(params) {
+                Ok(p) => {
+                    let stream = p.stream;
+                    match self.streams.write(&call.plugin, p) {
+                        Ok(()) => self.writes.push((call, stream)),
+                        Err(err) => call.respond(Err(err)),
+                    }
+                }
+                Err(err) => call.respond(Err(err)),
+            }
+            return;
+        }
+        // Everything else sees the text the queued writes produce, in the
+        // order the plugins sent their calls.
+        if call.method.starts_with("editor/") && self.streams.has_pending() {
+            self.flush_streams(editor);
+        }
+        let result = match call.method.as_str() {
+            methods::EDITOR_STATE => to_result(plugin_editor::state(editor, modal)),
+            methods::EDITOR_TEXT => take_params(params)
+                .and_then(|p| plugin_editor::text(editor, &p))
+                .and_then(to_result),
+            methods::EDITOR_EDIT => take_params(params)
+                .and_then(|p| plugin_editor::edit(editor, &p))
+                .and_then(to_result),
+            methods::EDITOR_SUBSCRIBE => take_params::<SubscribeParams>(params).and_then(|p| {
+                self.subscribe(&call.plugin, p)?;
+                Ok(Value::Null)
+            }),
+            methods::EDITOR_STREAM_OPEN => take_params(params)
+                .and_then(|p| self.streams.open(editor, &call.plugin, p))
+                .and_then(to_result),
+            methods::EDITOR_STREAM_CLOSE => take_params::<StreamCloseParams>(params)
+                .and_then(|p| self.streams.close(editor, &call.plugin, p))
+                .map(|()| Value::Null),
+            method => Err(ResponseError::new(
+                error_codes::REQUEST_FAILED,
+                format!("`{method}` is not available in this version of Ruvi yet"),
+            )),
+        };
+        call.respond(result);
+    }
+
+    /// Applies the queued stream writes and answers their calls.
+    fn flush_streams(&mut self, editor: &mut EditorState) {
+        if self.writes.is_empty() {
+            return;
+        }
+        let results = self.streams.flush(editor);
+        for (call, stream) in self.writes.drain(..) {
+            let result = match results.get(&stream) {
+                Some(Err(err)) => Err(err.clone()),
+                _ => Ok(Value::Null),
+            };
+            call.respond(result);
+        }
+    }
+
+    /// `editor/subscribe`: the events `plugin` receives from now on.
+    fn subscribe(&mut self, plugin: &str, params: SubscribeParams) -> Result<(), ResponseError> {
+        if let Some(unknown) = params
+            .events
+            .iter()
+            .find(|e| !EVENT_NAMES.contains(&e.as_str()))
+        {
+            return Err(ResponseError::new(
+                error_codes::INVALID_PARAMS,
+                format!("unknown event `{unknown}`"),
+            ));
+        }
+        self.host
+            .set_subscription(plugin, params.events.into_iter().collect());
+        Ok(())
     }
 
     /// Whether any plugin is registered.
@@ -448,15 +571,23 @@ impl Externals {
     }
 }
 
+/// Reads a call's parameters.
+fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| {
+        ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
+    })
+}
+
+/// Turns a result into the JSON the plugin gets.
+fn to_result<T: Serialize>(result: T) -> Result<Value, ResponseError> {
+    serde_json::to_value(result)
+        .map_err(|err| ResponseError::new(error_codes::INTERNAL_ERROR, err.to_string()))
+}
+
 /// The plugin-facing name and body of an editor event; `None` for the ones
 /// plugins do not see.
 fn event_params(event: &PluginEvent) -> Option<(&'static str, EditorEventParams)> {
-    let base = |event: &str| EditorEventParams {
-        event: event.to_owned(),
-        buffer: None,
-        path: None,
-        old_path: None,
-    };
+    let base = |event: &str| EditorEventParams::named(event);
     let file = |name: &'static str, buffer: ruvi_core::editor::BufferId, path: &PathBuf| {
         (
             name,
@@ -613,7 +744,7 @@ keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut messages = Vec::new();
         while messages.is_empty() && std::time::Instant::now() < deadline {
-            messages = externals.poll().messages;
+            messages = externals.poll(&mut editor, &modal).messages;
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(
@@ -623,6 +754,191 @@ keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
             "{messages:?}"
         );
         externals.shutdown();
+    }
+
+    /// A plugin whose `:Edit <buffer> <version>` inserts `hi` at the start of
+    /// the buffer through `editor/edit`, then reports the answer it got as a
+    /// command error so the test can read it on the command line.
+    const EDIT_FIXTURE: &str = r#"
+send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+read_msg() {
+  len=0
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -z "$line" ] && break
+    case "$line" in Content-Length:*) len=${line#*: } ;; esac
+  done
+  [ "$len" -gt 0 ] || exit 0
+  MSG=$(head -c "$len")
+}
+id_of() { printf '%s' "$MSG" | sed -n 's/.*"id":\([0-9]*\).*/\1/p'; }
+while true; do
+  read_msg
+  case "$MSG" in
+    *'"method":"initialize"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":{\"protocolVersion\":1}}" ;;
+    *'"method":"command/run"'*)
+      run=$(id_of)
+      set -- $(printf '%s' "$MSG" | sed -n 's/.*"args":"\([^"]*\)".*/\1/p')
+      send "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"editor/edit\",\"params\":{\"buffer\":$1,\"version\":$2,\"edits\":[{\"start\":{\"line\":0,\"col\":0},\"end\":{\"line\":0,\"col\":0},\"text\":\"hi \"}]}}"
+      read_msg
+      reply=$(printf '%s' "$MSG" | tr -d '"')
+      send "{\"jsonrpc\":\"2.0\",\"id\":$run,\"error\":{\"code\":-32000,\"message\":\"answer $reply\"}}" ;;
+    *'"method":"shutdown"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":null}" ;;
+    *'"method":"exit"'*) exit 0 ;;
+  esac
+done
+"#;
+
+    /// Like `EDIT_FIXTURE`, but writes `hi ` through a stream in two writes
+    /// and closes it, reporting the answer to the close.
+    const STREAM_FIXTURE: &str = r#"
+send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+read_msg() {
+  len=0
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -z "$line" ] && break
+    case "$line" in Content-Length:*) len=${line#*: } ;; esac
+  done
+  [ "$len" -gt 0 ] || exit 0
+  MSG=$(head -c "$len")
+}
+id_of() { printf '%s' "$MSG" | sed -n 's/.*"id":\([0-9]*\).*/\1/p'; }
+while true; do
+  read_msg
+  case "$MSG" in
+    *'"method":"initialize"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":{\"protocolVersion\":1}}" ;;
+    *'"method":"command/run"'*)
+      run=$(id_of)
+      set -- $(printf '%s' "$MSG" | sed -n 's/.*"args":"\([^"]*\)".*/\1/p')
+      send "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"editor/stream/open\",\"params\":{\"buffer\":$1,\"at\":{\"line\":0,\"col\":0}}}"
+      read_msg
+      s=$(printf '%s' "$MSG" | sed -n 's/.*"stream":\([0-9]*\).*/\1/p')
+      send "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"editor/stream/write\",\"params\":{\"stream\":$s,\"text\":\"h\"}}"
+      read_msg
+      send "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"editor/stream/write\",\"params\":{\"stream\":$s,\"text\":\"i \"}}"
+      read_msg
+      send "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"editor/stream/close\",\"params\":{\"stream\":$s}}"
+      read_msg
+      reply=$(printf '%s' "$MSG" | tr -d '"')
+      send "{\"jsonrpc\":\"2.0\",\"id\":$run,\"error\":{\"code\":-32000,\"message\":\"answer $reply\"}}" ;;
+    *'"method":"shutdown"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":null}" ;;
+    *'"method":"exit"'*) exit 0 ;;
+  esac
+done
+"#;
+
+    /// Installs `EDIT_FIXTURE` as plugin `edit`, requesting `editor-write`
+    /// and allowed `allow`, then runs `:Edit` on a fresh buffer. Returns the
+    /// buffer text afterwards and the message the plugin reported.
+    #[cfg(unix)]
+    fn run_edit_plugin(
+        fixture: &str,
+        allow: Vec<ruvi_core::plugin_api::Capability>,
+    ) -> (String, String) {
+        use ruvi_core::packages::plugins::PluginSpec;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = XdgPaths {
+            config_dir: tmp.path().join("config"),
+            data_dir: tmp.path().join("data"),
+            state_dir: tmp.path().join("state"),
+        };
+        let package = paths.plugins_dir().join("edit");
+        let source = package.join("source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            package.join("installed.toml"),
+            "format = 1\nname = \"edit\"\nurl = \"https://example.com/edit\"\nrev = \"0123456789012345678901234567890123456789\"\n",
+        )
+        .unwrap();
+        std::fs::write(source.join("run.sh"), fixture).unwrap();
+        std::fs::write(
+            source.join("ruvi-plugin.toml"),
+            r#"
+[plugin]
+name = "edit"
+version = "0.1.0"
+protocol = 1
+
+[run]
+command = ["sh", "run.sh"]
+
+[activation]
+commands = [{ name = "Edit", desc = "Insert hi" }]
+
+[permissions]
+request = ["editor-write"]
+"#,
+        )
+        .unwrap();
+        let config = RuviConfig {
+            plugin: vec![PluginSpec {
+                name: "edit".to_owned(),
+                url: "https://example.com/edit".to_owned(),
+                rev: Some("0123456789012345678901234567890123456789".to_owned()),
+                allow,
+                ..PluginSpec::default()
+            }],
+            ..RuviConfig::default()
+        };
+        let (loaded, _) = Externals::load(&config, &paths, None, Arc::new(|| {}));
+        let mut externals = loaded.expect("the plugin is installed");
+        let mut modal = ModalEngine::new();
+        assert!(externals.bind(&mut modal).is_empty());
+
+        let mut editor = ruvi_core::editor::EditorState::new();
+        let buffer = editor.open_text("world\n", None);
+        let version = editor.buffer(buffer).unwrap().version().0;
+        let id = command_id("edit", "Edit");
+        assert!(externals.run_command(&id, format!("{} {version}", buffer.0)));
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut messages: Vec<String> = Vec::new();
+        while !messages.iter().any(|m| m.contains("answer")) && std::time::Instant::now() < deadline
+        {
+            messages.extend(externals.poll(&mut editor, &modal).messages);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        externals.shutdown();
+        let text = editor.buffer(buffer).unwrap().rope().to_string();
+        (text, messages.join("\n"))
+    }
+
+    // Why: the whole path (plugin -> host permission check -> `serve` ->
+    // buffer) must work, and the answer must carry the new version.
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_with_editor_write_edits_a_buffer() {
+        use ruvi_core::plugin_api::Capability;
+        let (text, message) = run_edit_plugin(EDIT_FIXTURE, vec![Capability::EditorWrite]);
+        assert_eq!(text, "hi world\n");
+        assert!(message.contains("version"), "{message}");
+    }
+
+    // Why: the stream path (open, queued writes answered after the per-frame
+    // flush, close) must work end to end through the host.
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_streams_text_into_a_buffer() {
+        use ruvi_core::plugin_api::Capability;
+        let (text, message) = run_edit_plugin(STREAM_FIXTURE, vec![Capability::EditorWrite]);
+        assert_eq!(text, "hi world\n");
+        assert!(message.contains("result"), "{message}");
+    }
+
+    // Why: a plugin the user did not allow `editor-write` must not change
+    // any text, whatever its manifest requests.
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_without_editor_write_cannot_edit() {
+        let (text, message) = run_edit_plugin(EDIT_FIXTURE, Vec::new());
+        assert_eq!(text, "world\n");
+        assert!(message.contains("-32010"), "{message}");
     }
 
     #[test]
@@ -685,7 +1001,8 @@ keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
             .collect();
         for name in ruvi_protocols::plugin::EVENT_NAMES {
             // TextYankPost needs a yank record; it is covered by the match.
-            if *name != "TextYankPost" {
+            // State events come from `Externals::watch`, not lifecycle events.
+            if *name != "TextYankPost" && !STATE_EVENT_NAMES.contains(name) {
                 assert!(names.contains(name), "{name} has no mapping");
             }
         }

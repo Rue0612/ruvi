@@ -81,6 +81,12 @@ pub mod methods {
     pub const EDITOR_EDIT: &str = "editor/edit";
     /// Plugin → Ruvi request: choose which editor events to receive.
     pub const EDITOR_SUBSCRIBE: &str = "editor/subscribe";
+    /// Plugin → Ruvi request: start writing text in real time at a position.
+    pub const EDITOR_STREAM_OPEN: &str = "editor/stream/open";
+    /// Plugin → Ruvi request: write more text at the end of a stream.
+    pub const EDITOR_STREAM_WRITE: &str = "editor/stream/write";
+    /// Plugin → Ruvi request: end a stream, keeping or removing its text.
+    pub const EDITOR_STREAM_CLOSE: &str = "editor/stream/close";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
     pub const PACKAGES_LIST: &str = "packages/list";
     /// Plugin → Ruvi request: install, update, remove or roll back packages.
@@ -113,7 +119,10 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE => {
             Access::Needs(Capability::EditorRead)
         }
-        m::EDITOR_EDIT => Access::Needs(Capability::EditorWrite),
+        m::EDITOR_EDIT
+        | m::EDITOR_STREAM_OPEN
+        | m::EDITOR_STREAM_WRITE
+        | m::EDITOR_STREAM_CLOSE => Access::Needs(Capability::EditorWrite),
         m::PACKAGES_LIST => Access::Needs(Capability::PackagesRead),
         m::PACKAGES_RUN => Access::Needs(Capability::PackagesWrite),
         _ => return None,
@@ -132,6 +141,9 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::EDITOR_TEXT,
     methods::EDITOR_EDIT,
     methods::EDITOR_SUBSCRIBE,
+    methods::EDITOR_STREAM_OPEN,
+    methods::EDITOR_STREAM_WRITE,
+    methods::EDITOR_STREAM_CLOSE,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,
@@ -494,6 +506,70 @@ pub struct EditorEventParams {
     /// Old path for `FileDidRename`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_path: Option<PathBuf>,
+    /// The buffer's new version, for `TextChanged`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
+    /// The cursor in the active window, for `CursorMoved`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Position>,
+    /// The new mode name, for `ModeChanged` (as in `editor/state`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+/// A text stream, as plugins see it (`editor/stream/*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct StreamRef(pub u64);
+
+/// `editor/stream/open` parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamOpenParams {
+    /// Buffer to write into.
+    pub buffer: BufferRef,
+    /// Where the text goes, in the buffer as it is now.
+    pub at: Position,
+}
+
+/// `editor/stream/open` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamOpenResult {
+    /// The new stream.
+    pub stream: StreamRef,
+}
+
+/// `editor/stream/write` parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamWriteParams {
+    /// Stream.
+    pub stream: StreamRef,
+    /// Text to add after what the stream wrote so far.
+    pub text: String,
+}
+
+/// `editor/stream/close` parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamCloseParams {
+    /// Stream.
+    pub stream: StreamRef,
+    /// Remove everything the stream wrote instead of keeping it.
+    #[serde(default)]
+    pub cancel: bool,
+}
+
+impl EditorEventParams {
+    /// An event with only its name set.
+    #[must_use]
+    pub fn named(event: &str) -> Self {
+        Self {
+            event: event.to_owned(),
+            buffer: None,
+            path: None,
+            old_path: None,
+            version: None,
+            cursor: None,
+            mode: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

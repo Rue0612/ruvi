@@ -22,6 +22,8 @@ pub mod lsp_refactor;
 pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
+pub mod plugin_editor;
+pub mod plugin_stream;
 pub mod plugins;
 pub mod servers;
 pub mod theme;
@@ -247,11 +249,16 @@ fn lsp_tick(
 
 /// Shows what the external plugins reported and serves their calls. Returns
 /// `true` when the screen needs a redraw.
-fn externals_tick(modal: &mut ModalEngine, services: &mut RuntimeServices) -> bool {
+fn externals_tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    let mut update = externals.poll();
+    let mut update = externals.poll(editor, modal);
+    externals.watch(editor, modal);
     let mut redraw = false;
     if !update.ui_calls.is_empty()
         && services.plugins.load(plugin_views::PLUGIN_NAME)
@@ -835,7 +842,7 @@ fn event_loop(
             if lsp_tick(editor, modal, services) {
                 needs_redraw = true;
             }
-            if externals_tick(modal, services) {
+            if externals_tick(editor, modal, services) {
                 needs_redraw = true;
             }
             if needs_redraw {
@@ -987,7 +994,7 @@ fn event_loop(
         if lsp_tick(editor, modal, services) {
             needs_redraw = true;
         }
-        if externals_tick(modal, services) {
+        if externals_tick(editor, modal, services) {
             needs_redraw = true;
         }
 

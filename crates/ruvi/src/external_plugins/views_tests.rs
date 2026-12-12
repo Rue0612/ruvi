@@ -124,8 +124,10 @@ impl Rig {
     fn serve_until(&mut self, count: usize) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut messages = Vec::new();
+        // These tests exercise views only; the editor is a blank one.
+        let mut editor = ruvi_core::editor::EditorState::new();
         while messages.len() < count && Instant::now() < deadline {
-            let update = self.externals.poll();
+            let update = self.externals.poll(&mut editor, &self.modal);
             messages.extend(update.messages);
             messages.extend(self.externals.serve_ui(
                 update.ui_calls,
