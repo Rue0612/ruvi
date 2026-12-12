@@ -1,0 +1,184 @@
+# Plugin API (writing an external plugin)
+
+Everything every editor user needs is built into Ruvi. External plugins are
+for optional integrations (an AI harness, a nicer package store, ...). A
+plugin is a **separate program**, written in any language, that Ruvi starts
+when it is first needed and talks to over **JSON-RPC 2.0 on stdin/stdout**,
+framed with `Content-Length` headers exactly like LSP. Its stderr goes to
+Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
+
+> Status: this page is the protocol specification (version 1). Installing
+> plugins works today (`:help packages`). Starting them, the views, editor
+> access, the package bridge and the Linux sandbox arrive in the next
+> releases; until then installed plugins stay inert.
+
+## Install and allow a plugin
+
+```toml
+[[plugin]]
+name    = "store"
+url     = "https://github.com/someone/ruvi-store"
+version = "0.1"
+allow   = ["ui", "packages-read", "packages-write"]
+```
+
+`allow` lists the capabilities you grant. A plugin gets a capability only if
+its manifest **requests** it **and** you **allow** it. The default is
+`allow = []`: the plugin can do nothing. Ruvi tells you when a plugin asks for
+something you have not allowed.
+
+## Capabilities
+
+- `ui` — open windows and panels, show messages, add commands and keys
+- `editor-read` — read your buffers, cursor and mode, and see editor events
+- `editor-write` — change the text of your buffers (each change can be undone)
+- `packages-read` — list grammars, language servers and plugins
+- `packages-write` — install, update, remove and roll back packages. Ruvi
+  still asks you before removing anything and before any change to a plugin.
+- `network` — connect to the network
+- `project-read` — read files in the project
+- `project-write` — create and change files in the project
+- `exec` — start other programs
+
+The first five are checked by Ruvi on every call. The last four are enforced
+by the operating system: on Linux each plugin runs under Landlock with only
+its own directory readable, its data directory writable, and nothing else
+unless granted. On other systems those four cannot be enforced yet; Ruvi says
+so when you allow them.
+
+## `ruvi-plugin.toml`
+
+Every plugin repository has this file at its root:
+
+```toml
+[plugin]
+name        = "store"           # must match the [[plugin]] name
+version     = "0.1.0"
+protocol    = 1                 # protocol version, see below
+description = "A friendlier package store"
+
+[run]
+command = ["target/release/ruvi-store"]          # no shell, ever
+build   = ["cargo", "build", "--release", "--locked"]
+
+[activation]
+commands = [{ name = "Store", desc = "Open the package store" }]
+keys     = [{ mode = "n", lhs = "<leader>ps", command = "Store", desc = "Package store" }]
+filetypes = []
+events    = []
+startup   = false
+
+[permissions]
+request = ["ui", "packages-read", "packages-write"]
+```
+
+- `run.command` is the program and its arguments. A first element with a `/`
+  is a path inside the plugin (`bin/main.py`); without one it is looked up in
+  `$PATH` (`python3`, `node`). Absolute paths and `..` are refused.
+- `run.build` (optional) runs once after install and after each update, in
+  the plugin's source directory, inside the same sandbox.
+- **Lazy start.** The plugin starts on the first of: one of its `commands`
+  is run (or its key pressed), a buffer of one of its `filetypes` opens, or
+  one of its `events` fires. `startup = true` starts it right after the first
+  frame, for plugins that watch something outside Ruvi. A plugin never delays
+  startup.
+- `commands` start with an uppercase letter and use only letters and digits
+  (`Store`, `OpencodeAsk`), so they never shadow a built-in command.
+- `keys` are defaults: `mode` is `n`, `x` or `i`, and `command` must be one of
+  the plugin's `commands`. You can rebind them in `config.toml` like any key.
+- `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
+  `TextYankPost`, `CursorHold`, `ColorScheme` and `FileDidRename`.
+
+## Protocol
+
+Messages are JSON-RPC 2.0 objects, each sent as
+`Content-Length: <bytes>\r\n\r\n<json>`. Batches are not used. Lines and
+columns are 0-based, and a column counts Unicode characters (not bytes or
+UTF-16 units). Messages larger than 8 MiB are refused.
+
+### Life cycle
+
+1. Ruvi → `initialize` (request):
+   `{ "protocolVersion": 1, "ruviVersion": "0.1.0", "name": "store",
+   "granted": ["ui", "packages-read"], "dataDir": "...", "root": "..." }`.
+   `dataDir` is a directory the plugin owns. Answer
+   `{ "protocolVersion": 1, "subscribe": ["BufWritePost"] }`; Ruvi stops a
+   plugin that answers with another version.
+2. Ruvi → `initialized` (notification). From now on the plugin may call Ruvi.
+3. Ruvi → `shutdown` (request), then `exit` (notification) when Ruvi quits or
+   the plugin is disabled. A plugin that does not exit soon after is killed.
+
+A plugin that crashes is restarted on its next use. One that keeps crashing
+is quarantined until you re-enable it.
+
+### Ruvi → plugin
+
+- `command/run` (request) `{ "name": "Store", "args": "", "range": { "start": 0, "end": 9 } }`.
+  Answer `null`; an error answer is shown to you.
+- `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
+  (`oldPath` too for `FileDidRename`).
+- `ui/key` (notification) `{ "view": 3, "action": "install", "line": 4 }`.
+- `ui/closed` (notification) `{ "view": 3 }`.
+
+### Plugin → Ruvi
+
+| Method | Needs | Params → result |
+| :--- | :--- | :--- |
+| `log` (notification) | — | `{ "message", "level" }` |
+| `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
+| `ui/open` | `ui` | a view → `{ "view": id }` |
+| `ui/update` | `ui` | `{ "view": id, ...view }` → `null` |
+| `ui/close` | `ui` | `{ "view": id }` → `null` |
+| `command/register` | `ui` | `{ "name", "desc" }` → `null` |
+| `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
+| `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
+| `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
+| `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
+| `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
+| `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
+
+- A call without the capability fails with error code `-32010`
+  (permission denied); an unknown method with `-32601`.
+- `editor/edit` applies all edits as **one undoable change**. They refer to
+  the buffer at `version`; if you typed since, nothing is applied and the
+  call fails with `-32011` (stale version): read the text again and retry.
+- `packages/run` runs in the background through the same package manager as
+  `:Packages`, and answers when the job ends.
+
+### Views
+
+A view is a float or panel that Ruvi draws for the plugin. The plugin
+describes **what** to show; Ruvi draws it with the **theme's colors**, so a
+plugin never picks a color.
+
+```json
+{
+  "kind": "float",
+  "title": "Store",
+  "width": 60,
+  "height": 70,
+  "list": true,
+  "lines": [
+    [{ "text": "rust", "style": "accent" }, { "text": "  installed", "style": "ok" }],
+    [{ "text": "taplo", "style": "accent" }, { "text": "  available", "style": "muted" }]
+  ],
+  "keys": [
+    { "key": "i", "action": "install", "desc": "install" },
+    { "key": "X", "action": "remove", "desc": "remove" }
+  ]
+}
+```
+
+- `kind`: `float` (centered, rounded border), `panel-right` or `panel-bottom`.
+- `width`/`height`: percent of the screen; omitted means Ruvi's default for
+  that kind of view.
+- `style`: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`,
+  `error` or `info`. Each maps to a key of the active theme. Colors such as
+  `"#ff0000"` are refused.
+- `list: true` gives the view a cursor line; `ui/key` then carries `line`.
+- Ruvi handles scrolling, `q`/`<Esc>` (close), and shows the `keys` as a
+  legend and in which-key. Control characters in `text` are shown escaped.
+
+A "store" plugin, for example, opens a `list` view from `packages/list`,
+and on `ui/key` with action `install` calls `packages/run` and then
+`ui/update` with the new rows.

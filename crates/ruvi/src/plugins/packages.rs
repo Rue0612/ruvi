@@ -1226,6 +1226,7 @@ mod tests {
                 url: repo.display().to_string(),
                 version: Some("1".to_owned()),
                 rev: None,
+                ..Default::default()
             }],
             ..Wanted::default()
         };

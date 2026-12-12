@@ -333,6 +333,7 @@ fn plugin(w: &World, rev: &str) -> plugins::PluginSpec {
         url: w.repo.display().to_string(),
         version: None,
         rev: Some(rev.into()),
+        ..Default::default()
     }
 }
 
@@ -342,6 +343,7 @@ fn release(w: &World, req: &str) -> plugins::PluginSpec {
         url: w.repo.display().to_string(),
         version: Some(req.into()),
         rev: None,
+        ..Default::default()
     }
 }
 
