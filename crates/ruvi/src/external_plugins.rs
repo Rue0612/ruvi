@@ -16,26 +16,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ruvi_core::packages::plugin_manifest::PluginManifestFile;
+use ruvi_core::packages::plugin_manifest::{PluginManifestFile, valid_command_name};
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::{Action, CommandId, KeyScope, ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{BufferRef, CommandRunParams, EditorEventParams};
-use ruvi_protocols::plugin_host::{HostCall, HostEvent, Launch, PluginDef, PluginHost};
+use ruvi_protocols::plugin::{
+    BufferRef, CommandRegisterParams, CommandRunParams, EditorEventParams, MessageParams,
+    UiOpenResult, UiUpdateParams, View, ViewRef, methods,
+};
+use ruvi_protocols::plugin_host::{
+    HostCall, HostEvent, Launch, PluginDef, PluginHost, PluginState,
+};
+use serde_json::Value;
 
 use crate::config::{RuviConfig, XdgPaths};
 use crate::plugin::PluginEvent;
+use crate::plugins::plugin_views::{Outgoing, PluginViews};
 
 /// Command ids of plugin commands start with this: `plugin.<name>.<Command>`.
 pub const COMMAND_PREFIX: &str = "plugin.";
 
 /// What [`Externals::poll`] asks the editor to do.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Update {
     /// Messages for the command line, oldest first.
     pub messages: Vec<String>,
+    /// `ui/*` and `command/register` calls. They need the view host and the
+    /// command table, so the event loop serves them with
+    /// [`Externals::serve_ui`].
+    pub ui_calls: Vec<HostCall>,
 }
 
 /// What the manifest of one plugin declares about when it starts.
@@ -54,6 +65,32 @@ pub struct Externals {
     declared: BTreeMap<String, Declared>,
     /// Filetype -> plugins that start on it.
     by_filetype: BTreeMap<String, Vec<String>>,
+    /// Ex commands plugins added while running (`command/register`).
+    registered: BTreeSet<(String, String)>,
+}
+
+/// Whether `method` is served by [`Externals::serve_ui`].
+fn is_ui_method(method: &str) -> bool {
+    matches!(
+        method,
+        methods::UI_OPEN
+            | methods::UI_UPDATE
+            | methods::UI_CLOSE
+            | methods::UI_NOTIFY
+            | methods::COMMAND_REGISTER
+    )
+}
+
+fn parse<T: serde::de::DeserializeOwned>(params: &Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params.clone()).map_err(|err| invalid(err.to_string()))
+}
+
+fn invalid(message: String) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn to_value<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 /// The command id for `command` of `plugin`.
@@ -133,6 +170,7 @@ impl Externals {
             host,
             declared,
             by_filetype,
+            registered: BTreeSet::new(),
         };
         (Some(externals), warnings)
     }
@@ -180,6 +218,17 @@ impl Externals {
             }
         }
         warnings
+    }
+
+    /// Whether `id` is the id of a command some plugin declares in its
+    /// manifest, so `[keymaps]` may bind a key to it.
+    #[must_use]
+    pub fn knows_command(&self, id: &str) -> bool {
+        split_command_id(id).is_some_and(|(plugin, command)| {
+            self.declared
+                .get(plugin)
+                .is_some_and(|d| d.commands.iter().any(|c| c.name == command))
+        })
     }
 
     /// Starts the plugins that ask for it (`startup = true`). Call after the
@@ -254,10 +303,115 @@ impl Externals {
                         update.messages.push(message);
                     }
                 }
+                HostEvent::Call(call) if is_ui_method(&call.method) => update.ui_calls.push(call),
                 HostEvent::Call(call) => Self::serve(call),
             }
         }
         update
+    }
+
+    /// Answers the `ui/*` and `command/register` calls of [`Update::ui_calls`].
+    /// Returns the messages to show on the command line (`ui/notify`).
+    pub fn serve_ui(
+        &mut self,
+        calls: Vec<HostCall>,
+        views: &mut PluginViews,
+        modal: &mut ModalEngine,
+    ) -> Vec<String> {
+        let mut messages = Vec::new();
+        for call in calls {
+            let plugin = call.plugin.clone();
+            let result = match call.method.as_str() {
+                methods::UI_OPEN => parse::<View>(&call.params).and_then(|view| {
+                    let id = views.open(&plugin, view).map_err(invalid)?;
+                    Ok(to_value(&UiOpenResult { view: id }))
+                }),
+                methods::UI_UPDATE => parse::<UiUpdateParams>(&call.params).and_then(|p| {
+                    views.update(&plugin, p.view, p.content).map_err(invalid)?;
+                    Ok(Value::Null)
+                }),
+                methods::UI_CLOSE => parse::<ViewRef>(&call.params).and_then(|p| {
+                    views.close(&plugin, p.view).map_err(invalid)?;
+                    Ok(Value::Null)
+                }),
+                methods::UI_NOTIFY => parse::<MessageParams>(&call.params).map(|p| {
+                    messages.push(format!("{plugin}: {}", p.message));
+                    Value::Null
+                }),
+                methods::COMMAND_REGISTER => parse::<CommandRegisterParams>(&call.params)
+                    .and_then(|p| self.register_command(&plugin, &p.name, modal)),
+                other => Err(ResponseError::new(
+                    error_codes::METHOD_NOT_FOUND,
+                    format!("`{other}` is not a ui call"),
+                )),
+            };
+            call.respond(result);
+        }
+        messages
+    }
+
+    /// `command/register`: adds `:<name>` for `plugin` while it runs.
+    fn register_command(
+        &mut self,
+        plugin: &str,
+        name: &str,
+        modal: &mut ModalEngine,
+    ) -> Result<Value, ResponseError> {
+        if !valid_command_name(name) {
+            return Err(invalid(format!(
+                "`{name}` is not a valid command name: start with an uppercase letter, then letters and digits"
+            )));
+        }
+        let key = (plugin.to_owned(), name.to_owned());
+        let declared = self
+            .declared
+            .get(plugin)
+            .is_some_and(|d| d.commands.iter().any(|c| c.name == name));
+        if declared || self.registered.contains(&key) {
+            return Ok(Value::Null);
+        }
+        if !modal.register_user_command(name, command_id(plugin, name)) {
+            return Err(ResponseError::new(
+                error_codes::REQUEST_FAILED,
+                format!(":{name} is already a command"),
+            ));
+        }
+        self.registered.insert(key);
+        Ok(Value::Null)
+    }
+
+    /// Sends what the views queued (`ui/key`, `ui/closed`) to the plugins, and
+    /// closes the views of plugins that are no longer running. Returns `true`
+    /// when a view was closed, so the screen needs a redraw.
+    pub fn flush_views(&mut self, views: &mut PluginViews) -> bool {
+        let status = self.host.status();
+        let gone: Vec<String> = views
+            .owners()
+            .into_iter()
+            .filter(|owner| {
+                status
+                    .get(*owner)
+                    .is_none_or(|s| s.state != PluginState::Running)
+            })
+            .map(str::to_owned)
+            .collect();
+        let closed = !gone.is_empty();
+        for owner in gone {
+            views.close_all_of(&owner);
+        }
+        for outgoing in views.take_outgoing() {
+            match outgoing {
+                Outgoing::Key { plugin, params } => {
+                    self.host
+                        .notify(&plugin, methods::UI_KEY, to_value(&params));
+                }
+                Outgoing::Closed { plugin, view } => {
+                    self.host
+                        .notify(&plugin, methods::UI_CLOSED, to_value(&ViewRef { view }));
+                }
+            }
+        }
+        closed
     }
 
     /// Answers a call from a plugin. The host already checked that the method
@@ -332,6 +486,9 @@ fn event_params(event: &PluginEvent) -> Option<(&'static str, EditorEventParams)
         PluginEvent::KeyHints(_) => return None,
     })
 }
+
+#[cfg(all(test, unix))]
+mod views_tests;
 
 #[cfg(test)]
 mod tests {

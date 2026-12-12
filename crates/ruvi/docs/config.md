@@ -264,7 +264,9 @@ q = false
   `file_tree.*` commands: `close`, `down`, `up`, `top`, `bottom`, `activate`,
   `collapse_or_parent`, `create`, `rename`, `delete`, `copy`, `cut`, `paste`,
   `yank_path`, `toggle_hidden`, `filter`, `refresh`); or `":command"` to run
-  an Ex command (`":write"`, `":set wrap!"`).
+  an Ex command (`":write"`, `":set wrap!"`); or the id of an external
+  plugin's command, `plugin.<name>.<Command>` (`:help plugin-api`). A plugin's
+  default keys are bound before yours, so you can move or disable them too.
 - Disabling (`false`) removes a default key. Disabling a key that is
   built into the editing grammar (`x`) makes it do nothing; disabling it in
   `filetype.<ft>.<mode>` hides it only there. `"none"` binds a key to nothing.

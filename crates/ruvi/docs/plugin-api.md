@@ -10,9 +10,10 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > Status: this page is the protocol specification (version 1). Installing
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
-> views (`ui/*`), editor access (`editor/*`) and the package bridge
-> (`packages/*`) arrive in the next releases; until then Ruvi answers those
-> calls with error `-32803` ("not available in this version of Ruvi yet").
+> views and commands (`ui/*`, `command/register`) work too. Editor access
+> (`editor/*`) and the package bridge (`packages/*`) arrive in the next
+> releases; until then Ruvi answers those calls with error `-32803` ("not
+> available in this version of Ruvi yet").
 > The Linux sandbox arrives later too, so allow only plugins you trust.
 
 ## Install and allow a plugin
@@ -88,7 +89,8 @@ request = ["ui", "packages-read", "packages-write"]
 - `commands` start with an uppercase letter and use only letters and digits
   (`Store`, `OpencodeAsk`), so they never shadow a built-in command.
 - `keys` are defaults: `mode` is `n`, `x` or `i`, and `command` must be one of
-  the plugin's `commands`. You can rebind them in `config.toml` like any key.
+  the plugin's `commands`. You can rebind them in `config.toml` like any key
+  (see "Rebinding plugin keys").
 - `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
   `TextYankPost`, `CursorHold`, `ColorScheme` and `FileDidRename`.
 
@@ -179,7 +181,28 @@ startup_timeout_ms = 10000   # time to answer `initialize`
 shutdown_timeout_ms = 2000   # time to answer `shutdown` before the kill
 request_timeout_ms = 30000   # time to finish a command or answer a call
 max_message_len = 8388608    # largest message accepted, in bytes
+view_float_width = 60        # default size of a plugin window, in percent
+view_float_height = 70
+view_panel_width = 40        # default size of a plugin panel, in percent
+view_panel_height = 40
 ```
+
+### Rebinding plugin keys
+
+Every command of a plugin has the id `plugin.<name>.<Command>`, and its
+default keys are bound before your `[keymaps]` are read, so you can move,
+add or disable them like the keys of any other feature:
+
+```toml
+[keymaps.normal]
+"<leader>ps" = false                        # turn the plugin's default key off
+"<leader>pp" = "plugin.store.Store"         # use another key
+"<leader>pr" = ":StoreRefresh"              # a command the plugin registered while running
+```
+
+`:help keymaps` lists the effective keys. Only the commands in the manifest
+can be named by id; a command added with `command/register` is an ordinary
+Ex command, so bind it with `":Name"`.
 
 ### Ruvi → plugin
 
@@ -188,18 +211,22 @@ max_message_len = 8388608    # largest message accepted, in bytes
 - `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
   (`oldPath` too for `FileDidRename`).
 - `ui/key` (notification) `{ "view": 3, "action": "install", "line": 4 }`.
-- `ui/closed` (notification) `{ "view": 3 }`.
+  Sent when the user presses one of the view's `keys` (`line` only for a
+  `list` view). A plugin that is not running misses it; Ruvi never starts a
+  plugin for a key.
+- `ui/closed` (notification) `{ "view": 3 }`. Sent when the user closes the
+  view with `q` or `<Esc>`, not when the plugin closes it itself.
 
 ### Plugin → Ruvi
 
 | Method | Needs | Params → result |
 | :--- | :--- | :--- |
 | `log` (notification) | — | `{ "message", "level" }` |
-| `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
+| `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null`. Shown on the command line as `<plugin>: <message>`. |
 | `ui/open` | `ui` | a view → `{ "view": id }` |
 | `ui/update` | `ui` | `{ "view": id, ...view }` → `null` |
 | `ui/close` | `ui` | `{ "view": id }` → `null` |
-| `command/register` | `ui` | `{ "name", "desc" }` → `null` |
+| `command/register` | `ui` | `{ "name", "desc" }` → `null`. Adds `:Name` while the plugin runs; the rules for names are the manifest's, and a name that is a built-in command fails with `-32803`. Registering a name twice is harmless. |
 | `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
@@ -246,8 +273,20 @@ plugin never picks a color.
   `error` or `info`. Each maps to a key of the active theme. Colors such as
   `"#ff0000"` are refused.
 - `list: true` gives the view a cursor line; `ui/key` then carries `line`.
-- Ruvi handles scrolling, `q`/`<Esc>` (close), and shows the `keys` as a
-  legend and in which-key. Control characters in `text` are shown escaped.
+- Ruvi handles scrolling (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, the
+  mouse wheel) and `q`/`<Esc>` (close; a plugin cannot take these two). It
+  shows the `keys` and `q close` as a legend on the last row. Control
+  characters in `text` are shown escaped. A key is one key in Vim notation
+  (`i`, `<CR>`, `<C-r>`); a sequence such as `gg` is refused.
+- The newest view has the keyboard until it is closed. Panels are drawn over
+  the editor, they do not shrink it.
+- `ui/update` replaces everything in the view; the cursor line stays where it
+  was when it still exists. Views are also closed when their plugin stops.
+- Limits: at most 8 views per plugin and 10,000 lines per view. A bad view
+  (unknown style, a color, a size outside 1-100, a key that is not one key)
+  fails with `-32602` and nothing opens.
+- Default sizes are `plugins.view_float_width` and friends (see above); the
+  colors are the theme's `plugin_*_fg` keys (`:help theme`).
 
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then

@@ -4,6 +4,7 @@ pub mod external_term;
 pub mod file_tree;
 pub mod packages;
 pub mod picker;
+pub mod plugin_views;
 pub mod which_key;
 
 pub use file_tree::{
