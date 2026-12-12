@@ -776,6 +776,7 @@ fn locked_spec(l: &super::lock::LockedPlugin) -> PluginSpec {
         // A locked release is asked for exactly; the lock also checks its tag.
         version: l.version.as_ref().map(|v| format!("={v}")),
         rev: l.version.is_none().then(|| l.rev.clone()),
+        allow: Vec::new(),
     }
 }
 

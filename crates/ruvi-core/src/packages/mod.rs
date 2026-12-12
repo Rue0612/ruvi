@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod lock;
 pub mod manager;
+pub mod plugin_manifest;
 pub mod plugins;
 pub mod servers;
 pub mod status;

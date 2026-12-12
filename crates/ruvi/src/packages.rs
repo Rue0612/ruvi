@@ -437,6 +437,7 @@ rev = "{}"
             url: repo.display().to_string(),
             version: None,
             rev: Some(rev.into()),
+            ..Default::default()
         };
         let run = |cmd: PluginCommand, config: &RuviConfig| {
             let (mut out, mut err) = (Vec::new(), Vec::new());

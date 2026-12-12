@@ -22,6 +22,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 use super::{GitSource, PackageError, store};
+use crate::plugin_api::Capability;
 
 /// Name of the manifest Ruvi writes next to a plugin's source.
 pub const MANIFEST_FILE: &str = "installed.toml";
@@ -47,6 +48,11 @@ pub struct PluginSpec {
     /// not accepted here, because they can move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rev: Option<String>,
+    /// Capabilities the user grants this plugin (`allow = ["ui"]`). The
+    /// plugin gets only those that its `ruvi-plugin.toml` also requests.
+    /// Empty by default: a plugin can do nothing until allowed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<Capability>,
 }
 
 /// What an installed plugin records about itself.
