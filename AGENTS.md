@@ -21,7 +21,7 @@ Canonical project specifications live in `ARCHITECTURE.md`, `TASKS.md`, and `den
 
 - **Answers:** Bottom line up front, no preamble, self-contained (a link alone is not an answer). Ask for missing context (repro, environment, constraints) instead of guessing, and ask about the underlying goal when a request looks like an XY problem.
 - **Calibrate Effort to the Cost of Being Wrong:** Hard-to-reverse decisions (architecture, crate boundaries, public APIs, on-disk formats) get in-depth analysis, explicit trade-offs, and the evidence that would change the conclusion; propose them to Rue instead of deciding alone. Cheap-to-reverse changes (local refactors, naming, tests) are done directly. When work is intentionally partial, say what was left out and why it is enough for now.
-- **Decision Log:** Record each architectural decision Rue makes in `ARCHITECTURE.md` §5 (decision, rationale, rejected alternatives, `Rue, <date>`). Read it before proposing changes to an area it covers, and reopen a decision only with new facts, naming them.
+- **Decision Log:** Record each architectural decision Rue makes as one short file in `docs/decisions/` (context, decision, rationale, rejected alternatives, `Rue, <date>`; see its `README.md`). Older decisions are in `ARCHITECTURE.md` §5. Read both before proposing changes to an area they cover, and reopen a decision only with new facts, naming them.
 
 ## Debugging
 
