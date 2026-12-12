@@ -312,6 +312,17 @@ min_chars = 0
 
 See `:help cmdline-completion`.
 
+## Windows
+
+```toml
+[windows]
+open = "tab"     # "tab" or "split"; where new windows open
+# help = "tab"   # per-kind overrides: help, lists, split
+diff = "split"   # a diff needs both sides visible
+```
+
+See `:help window-placement`.
+
 ## Keymap Scopes
 
 Keybindings resolve strictly in layered precedence:

@@ -41,6 +41,7 @@ use ruvi_core::editor::{
 };
 use ruvi_core::io;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
@@ -1637,7 +1638,7 @@ impl ModalEngine {
                     SplitAxis::Horizontal => editor.splitbelow(),
                     SplitAxis::Vertical => editor.splitright(),
                 };
-                editor.split_active(axis, place_second);
+                editor.open_window(WindowKind::Split, axis, place_second);
                 if let Some(p) = path {
                     editor.open_file(Path::new(&p))?;
                 }
