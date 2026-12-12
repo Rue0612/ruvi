@@ -87,6 +87,10 @@ use motions::{
     scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
 
+/// Start of the custom command id `:Agent {args}` produces; the arguments
+/// follow it.
+pub const AGENT_COMMAND_PREFIX: &str = "agents.run ";
+
 /// Start of the custom command id `:LspRename {name}` produces; the new name
 /// follows it.
 pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";

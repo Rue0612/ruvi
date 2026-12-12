@@ -105,9 +105,9 @@ pub enum AppEvent {
     /// A language server was installed, updated, removed or rolled back;
     /// attach (or detach) the open files.
     ServersChanged,
-    /// A language server Ruvi cannot install is missing; the text says how
-    /// the user can install it (shown as a status message).
-    ServerMissing(String),
+    /// A message from a background job, shown on the command line (e.g. a
+    /// language server Ruvi cannot install, or the result of `:Agent`).
+    StatusMessage(String),
 }
 
 fn main() {
@@ -439,7 +439,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
             event_tx.clone(),
             AppEvent::GrammarsChanged,
             AppEvent::ServersChanged,
-            AppEvent::ServerMissing,
+            AppEvent::StatusMessage,
         );
     }
 
@@ -638,6 +638,18 @@ fn init_post_frame1_services(
         project_root.clone(),
         config.have_nerd_font,
     ));
+    if let Some(paths) = xdg_paths.as_ref() {
+        let message_tx = wake_tx.clone();
+        let root = std::env::current_dir()
+            .map_or_else(|_| project_root.clone(), |cwd| cwd.join(&project_root));
+        plugins.register(plugins::agents::plugin_spec(
+            root,
+            paths.data_dir.clone(),
+            Arc::new(move |message| {
+                let _ = message_tx.try_send(AppEvent::StatusMessage(message));
+            }),
+        ));
+    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
         plugins.register(plugins::packages::plugin_spec(
@@ -890,7 +902,7 @@ fn event_loop(
                         lsp.servers_changed();
                     }
                 }
-                AppEvent::ServerMissing(message) => {
+                AppEvent::StatusMessage(message) => {
                     modal.set_status_message(Some(message));
                     needs_redraw = true;
                 }
@@ -2013,7 +2025,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                     out.push(AppEvent::ServersChanged);
                 }
             }
-            AppEvent::Input(_) | AppEvent::ServerMissing(_) => out.push(ev.clone()),
+            AppEvent::Input(_) | AppEvent::StatusMessage(_) => out.push(ev.clone()),
         }
     }
 }
