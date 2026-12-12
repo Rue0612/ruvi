@@ -14,4 +14,32 @@ Canonical project specifications live in `ARCHITECTURE.md`, `TASKS.md`, and `den
 3. **Dependency Policy:** Add a crate only when it is clearly needed and std or an existing dependency cannot do the job. A new crate must be widely used or from a well-known maintainer or organization (for example BurntSushi, dtolnay, tokio-rs, rust-lang, rustls, tree-sitter), actively maintained (a release within roughly the last year), and licensed under the `deny.toml` allow list. Prefer pure Rust, and disable default features and enable only what is used (an unneeded default feature once pulled in the unmaintained `atomic-polyfill`). Never add a git or path dependency from outside the workspace, never use `[advisories] ignore`, and never commit a crate that `cargo deny` flags as vulnerable, unmaintained or yanked. Justify every new dependency in the PR description.
 4. **Colors Come From The Theme:** Never hardcode a color in UI code. Every color is a named `UiTheme` key that theme files can override, with its default in the built-in Catppuccin Mocha theme; document new keys in `crates/ruvi/docs/config.md`. The test `crates/ruvi/tests/theme_colors_only.rs` enforces this.
 5. **Architecture & Gates:** Preserve Rust 2024 edition, `#![forbid(unsafe_code)]` workspace-wide, zero `tokio` in `ruvi-core`/`ruvi-modal`/`ruvi-tui`, and the `--release` cold-start `< 15 ms` budget.
-5. **Licenses (Rue, 2026-12-11):** Dependencies must be MIT or Apache-2.0 (or a permissive equivalent in the `deny.toml` allow list). No MPL, GPL or other copyleft. CI enforces this with `cargo deny` (`[licenses] allow`, no `exceptions`).
+6. **Licenses (Rue, 2026-12-11):** Dependencies must be MIT or Apache-2.0 (or a permissive equivalent in the `deny.toml` allow list). No MPL, GPL or other copyleft. CI enforces this with `cargo deny` (`[licenses] allow`, no `exceptions`).
+7. **No Magic Numbers:** Every meaningful value is a named constant (colors follow rule 4). A value becomes external configuration only when it genuinely varies between environments or users; otherwise prefer KISS/YAGNI over speculative configurability.
+
+## Working Style
+
+- **Answers:** Bottom line up front, no preamble, self-contained (a link alone is not an answer). Ask for missing context (repro, environment, constraints) instead of guessing, and ask about the underlying goal when a request looks like an XY problem.
+- **Calibrate Effort to the Cost of Being Wrong:** Hard-to-reverse decisions (architecture, crate boundaries, public APIs, on-disk formats) get in-depth analysis, explicit trade-offs, and the evidence that would change the conclusion; propose them to Rue instead of deciding alone. Cheap-to-reverse changes (local refactors, naming, tests) are done directly. When work is intentionally partial, say what was left out and why it is enough for now.
+- **Decision Log:** Record each architectural decision Rue makes in `ARCHITECTURE.md` §5 (decision, rationale, rejected alternatives, `Rue, <date>`). Read it before proposing changes to an area it covers, and reopen a decision only with new facts, naming them.
+
+## Debugging
+
+Before proposing a fix:
+
+1. List the plausible hypotheses, not just the first one.
+2. For each, name the check or test that would confirm or rule it out.
+3. Run the checks, then fix the confirmed cause.
+4. Add a regression test for the bug.
+
+## Tests
+
+Writing tests may be delegated, but every test must make clear what it verifies and why. Summarize what is covered in the PR description.
+
+## Pull Requests
+
+All work goes through pull requests. Hand Rue a PR link only when it is ready to approve: every job in `.github/workflows/ci.yml` passes (`ci-success` green) and nothing is left to fix. Locally, the core checks are:
+
+- `cargo fmt --all --check`
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- `cargo test --workspace --locked` (the Neovim oracle tests need the `nvim` version pinned in CI)

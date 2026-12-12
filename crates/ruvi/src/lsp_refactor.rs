@@ -28,35 +28,6 @@ pub const CODE_ACTION_COMMAND: &str = "lsp.code_action";
 /// Longest action title shown in the menu, in characters.
 const MENU_TITLE_CHARS: usize = 72;
 
-/// The keys of this module: `(keys, command, normal only, description)`.
-const COMMANDS: [(&str, &str, bool, &str); 2] = [
-    ("grn", RENAME_COMMAND, true, "LSP: [R]e[n]ame"),
-    (
-        "gra",
-        CODE_ACTION_COMMAND,
-        false,
-        "LSP: [G]oto Code [A]ction",
-    ),
-];
-
-/// Binds `grn` (Normal) and `gra` (Normal and Visual).
-pub fn register_keymaps(registry: &mut ruvi_modal::KeymapRegistry) {
-    use ruvi_modal::{Action, CommandId, KeyScope, Mode, VisualKind};
-    for (keys, command, normal_only, desc) in COMMANDS {
-        let mut scopes = vec![KeyScope::Global(Mode::Normal)];
-        if !normal_only {
-            scopes.extend(
-                [VisualKind::Char, VisualKind::Line, VisualKind::Block]
-                    .map(|kind| KeyScope::Global(Mode::Visual(kind))),
-            );
-        }
-        for scope in scopes {
-            let _ =
-                registry.bind_notation(scope, keys, Action::Custom(CommandId::new(command)), desc);
-        }
-    }
-}
-
 /// The new name from a `:LspRename {name}` command id.
 #[must_use]
 pub fn rename_target(command: &str) -> Option<&str> {
@@ -506,7 +477,13 @@ mod tests {
         use ruvi_modal::{DispatchOutcome, KeySequence, ModalEngine, ScopeContext};
         let run = |keys: &str, visual: bool| {
             let mut engine = ModalEngine::new();
-            register_keymaps(engine.registry_mut());
+            crate::keymaps::register_feature_defaults(
+                engine.registry_mut(),
+                crate::keymaps::Features {
+                    file_tree: None,
+                    terminal: false,
+                },
+            );
             let mut editor = EditorState::new();
             let id = editor.open_text("fn a() {}\n", None);
             let ctx = ScopeContext::new(id);

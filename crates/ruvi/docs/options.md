@@ -9,11 +9,16 @@ are used. File location: `:help xdg`.
 ## General
 
 ### `leader`
-String, default `" "` (Space). Notation of the leader key. Today the leader
-is always Space; the key is accepted so configs stay forward compatible.
+String, default `" "` (Space). The one key that `<leader>` stands for, in
+default keys and in `[keymaps]` (`:help config`, "Keymaps"). Anything that is
+not one key falls back to Space.
 
 ### `localleader`
-String, default `" "`. Local leader key. Same note as `leader`.
+String, default `" "`. The one key `<localleader>` stands for. Same rules as `leader`.
+
+### `[keymaps]`
+Tables of key bindings: change, add or disable any key, per mode and filetype.
+See `:help config` (Keymaps); `:help keymaps` shows the keys in effect.
 
 ### `have_nerd_font`
 Bool, default `true`. Use Nerd Font icons in the file tree, which-key and the

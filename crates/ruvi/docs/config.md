@@ -230,6 +230,74 @@ closes, `<C-d>` / `<C-u>` scroll a long list. The command line shows the
 keys typed so far (`<leader> » u`). Theme keys: `which_key_group_fg`,
 `which_key_desc_fg`, `which_key_separator_fg`.
 
+## Keymaps
+
+Every key bound by Ruvi's features can be changed, added or disabled in the
+`[keymaps]` section of `config.toml`. `:help keymaps` lists the keys in effect
+right now (the defaults plus your changes); which-key shows the same keys.
+`leader` and `localleader` (one key each, `" "` by default) set what
+`<leader>` and `<localleader>` mean in default keys and in your own.
+
+```toml
+[keymaps.normal]
+"<leader>x" = "fold.toggle"                         # bind a key
+"<leader>w" = { action = ":write", desc = "Save" }  # with your own description
+"<leader>sg" = false                                # disable a key (`""` works too)
+"<leader>sf" = "picker.grep"                        # change what a default key does
+
+[keymaps.file_tree]                                 # keys inside the file tree
+q = false
+"<C-j>" = "file_tree.down"
+
+[keymaps.filetype.rust.normal]                      # only in Rust buffers
+"<leader>x" = "lsp.hover"
+```
+
+- **Contexts** (the sub-table name): `normal`, `insert`, `visual` (all three
+  Visual modes), `command`, `operator_pending`, `select`, the popup name
+  `file_tree`, and `filetype.<filetype>.<mode>` for one filetype.
+- **Keys** use Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
+- **Actions** are one of: a built-in action name (table below); a feature
+  command id (`picker.files`, `picker.grep`, `file_tree.toggle`,
+  `external_term.open`, `lsp.hover`, `lsp.definition`, `lsp.declaration`,
+  `lsp.implementation`, `lsp.type_definition`, `lsp.references`, and the
+  `file_tree.*` commands: `close`, `down`, `up`, `top`, `bottom`, `activate`,
+  `collapse_or_parent`, `create`, `rename`, `delete`, `copy`, `cut`, `paste`,
+  `yank_path`, `toggle_hidden`, `filter`, `refresh`); or `":command"` to run
+  an Ex command (`":write"`, `":set wrap!"`).
+- Disabling (`false`) removes a default key. Disabling a key that is
+  built into the editing grammar (`x`) makes it do nothing; disabling it in
+  `filetype.<ft>.<mode>` hides it only there. `"none"` binds a key to nothing.
+- Your keys win over the defaults, a filetype key over a mode key, and a
+  popup key over both. A mistake (unknown action, bad notation, unknown
+  context) is skipped, shown once in the command line and written to the
+  log; the other keys still apply.
+- Changes apply when Ruvi starts (`config.toml` is not reloaded while running).
+- Not configurable yet: the keys of the grammar itself (`hjkl`, operators,
+  text objects: disable them, or bind a key to an Ex command), keys typed
+  inside the picker, the package screen and prompts, and the which-key popup.
+
+| Action | Does |
+| --- | --- |
+| `search.clear_highlight` | Clear search highlight |
+| `diagnostics.to_loclist` / `diagnostics.float` | Diagnostics in the location list / float |
+| `quickfix.select` | Jump to the quickfix entry |
+| `wrap.toggle` | Toggle line wrap |
+| `fold.toggle` / `fold.open` / `fold.close` | Toggle / open / close the fold under the cursor |
+| `fold.open_all` / `fold.close_all` | Open / close all folds |
+| `window.focus_left` / `_down` / `_up` / `_right` | Focus the window on that side |
+| `window.close` / `window.only` / `window.equalize` | Close / keep only / equalize windows |
+| `tab.next` / `tab.prev` | Next / previous tab |
+| `scroll.center` / `scroll.top` / `scroll.bottom` | Cursor line to center / top / bottom |
+| `scroll.half_down` / `half_up` / `page_down` / `page_up` | Scroll |
+| `edit.undo` / `edit.redo` | Undo / redo |
+| `editor.write` / `editor.quit` / `editor.suspend` | Save / quit / suspend |
+| `mode.command` / `mode.visual` / `mode.visual_line` | Enter command line / Visual / Visual line |
+| `cmdline.complete_next` / `complete_prev` | Next / previous `:` completion (`[keymaps.command]`; built in: `<Tab>` / `<S-Tab>`) |
+| `cmdline.complete_next_or_history` / `complete_prev_or_history` | Same, falling back to history (built in: `<C-n>` / `<C-p>`) |
+| `cmdline.complete_dismiss` | Close the `:` completion popup (built in: `<C-e>`) |
+| `none` | Do nothing |
+
 ## Command-line Completion
 
 ```toml
@@ -246,6 +314,7 @@ See `:help cmdline-completion`.
 
 Keybindings resolve strictly in layered precedence:
 `Popup(float_id)` > `BufferLocal(buf_id)` > `ModeFiletype(mode, ft)` > `Global(mode)` > Built-in modal grammar.
+The `[keymaps]` contexts above fill these scopes.
 
 ## Language Servers
 
