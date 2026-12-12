@@ -7,6 +7,13 @@
 //! policy in a fresh process keeps the editor free of `unsafe` `pre_exec`
 //! hooks (decision 0005).
 //!
+//! When bubblewrap (`bwrap`) is installed, the trampoline itself runs inside
+//! it (decision 0009): a new mount namespace that holds only the policy's
+//! paths (so Unix sockets elsewhere, such as the D-Bus session bus and the
+//! ssh agent, do not exist), a new network namespace unless `network` is
+//! granted (no TCP, UDP or abstract sockets), and the project's `.git`
+//! read-only even with `project-write`. Landlock still applies inside.
+//!
 //! The policy is an allow list. Everything not listed is denied:
 //!
 //! - `read`: read files and list directories.
@@ -49,6 +56,42 @@ pub const ERROR_MARK: &str = "error: ";
 
 /// First Landlock ABI that can restrict TCP (Linux 6.7).
 pub const NETWORK_MIN_LANDLOCK_ABI: u32 = 4;
+
+/// Program name of bubblewrap, looked up on `$PATH`. Ruvi never installs
+/// it (`:help plugin-sandbox`).
+pub const BUBBLEWRAP_PROGRAM: &str = "bwrap";
+/// Prefix of the error lines bubblewrap writes on stderr when it cannot set
+/// up the namespaces.
+pub const BUBBLEWRAP_ERROR_PREFIX: &str = "bwrap: ";
+/// The project's git directory: read-only even with `project-write` when
+/// bubblewrap is used, so a plugin cannot plant hooks or `core.fsmonitor`
+/// that git would run later outside the sandbox.
+pub const GIT_DIR: &str = ".git";
+/// DNS resolver configuration. It is often a link into `/run`, which is
+/// not readable otherwise, so a plugin with `network` gets its target too.
+pub const RESOLV_CONF: &str = "/etc/resolv.conf";
+
+/// bubblewrap: new user, IPC, PID, network, UTS and cgroup namespaces.
+const BWRAP_UNSHARE_ALL: &str = "--unshare-all";
+/// bubblewrap: keep the host network (the `network` grant).
+const BWRAP_SHARE_NET: &str = "--share-net";
+/// bubblewrap: kill the sandbox when Ruvi dies.
+const BWRAP_DIE_WITH_PARENT: &str = "--die-with-parent";
+/// bubblewrap: new session, so the plugin cannot inject input into a
+/// terminal (`TIOCSTI`).
+const BWRAP_NEW_SESSION: &str = "--new-session";
+/// bubblewrap: a minimal `/dev` (`null`, `zero`, `random`, `urandom`...).
+const BWRAP_DEV: &str = "--dev";
+/// bubblewrap: a `/proc` for the new PID namespace.
+const BWRAP_PROC: &str = "--proc";
+/// bubblewrap: read-only bind of a path, skipped when it does not exist.
+const BWRAP_RO_BIND_TRY: &str = "--ro-bind-try";
+/// bubblewrap: read-write bind of a path, skipped when it does not exist.
+const BWRAP_BIND_TRY: &str = "--bind-try";
+/// Where bubblewrap mounts its own `/dev`.
+const DEV_DIR: &str = "/dev";
+/// Where bubblewrap mounts its own `/proc`.
+const PROC_DIR: &str = "/proc";
 
 /// Name of the private temporary directory inside the plugin's data
 /// directory (`TMPDIR` points there; `/tmp` itself is not writable).
@@ -108,6 +151,57 @@ pub struct SandboxPolicy {
     pub execute: Vec<PathBuf>,
     /// TCP connections and listening are allowed.
     pub network: bool,
+    /// Paths kept read-only even inside a `write` path. Landlock cannot
+    /// express this, so only bubblewrap enforces it; it is not part of the
+    /// trampoline arguments.
+    pub protected: Vec<PathBuf>,
+}
+
+/// How a sandboxed program is started: through the `ruvi` trampoline, and
+/// inside bubblewrap when it is installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxLauncher {
+    /// The `ruvi` executable run as `ruvi --sandbox-exec <rules> -- ...`.
+    pub trampoline: PathBuf,
+    /// The `bwrap` executable, when installed.
+    pub bubblewrap: Option<PathBuf>,
+}
+
+impl SandboxLauncher {
+    /// A launcher for `trampoline` that uses bubblewrap when `path_var`
+    /// has it.
+    #[must_use]
+    pub fn new(trampoline: PathBuf, path_var: Option<&OsStr>) -> Self {
+        let bubblewrap = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var);
+        Self {
+            trampoline,
+            bubblewrap,
+        }
+    }
+
+    /// The command line that runs `program` under `policy`: the executable
+    /// first, then its arguments. The caller appends the program's own
+    /// arguments.
+    #[must_use]
+    pub fn command_line(&self, policy: &SandboxPolicy, program: &Path) -> Vec<OsString> {
+        let mut line = Vec::new();
+        if let Some(bwrap) = &self.bubblewrap {
+            line.push(bwrap.as_os_str().to_owned());
+            line.extend(policy.bubblewrap_args(&self.trampoline));
+        }
+        line.push(self.trampoline.as_os_str().to_owned());
+        line.push(OsString::from(SANDBOX_EXEC_FLAG));
+        line.extend(policy.to_args());
+        line.push(program.as_os_str().to_owned());
+        line
+    }
+}
+
+/// How a path is mounted inside bubblewrap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bind {
+    ReadOnly,
+    ReadWrite,
 }
 
 /// What the trampoline was asked to run.
@@ -153,6 +247,70 @@ impl SandboxPolicy {
         }
         if self.network {
             args.push(OsString::from(NETWORK_FLAG));
+        }
+        args.push(OsString::from(PROGRAM_SEPARATOR));
+        args
+    }
+
+    /// The bubblewrap options that build this policy's world, ending with
+    /// `--` (the trampoline command follows). Only the policy's paths
+    /// exist inside: read and execute paths read-only (unless a bound path
+    /// already holds them), write paths read-write, protected paths
+    /// read-only on top. Parents are mounted before what they contain, so
+    /// a deeper bind always wins. `/dev` and `/proc` are bubblewrap's own.
+    #[must_use]
+    pub fn bubblewrap_args(&self, trampoline: &Path) -> Vec<OsString> {
+        let mut args: Vec<OsString> = [BWRAP_UNSHARE_ALL, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION]
+            .map(OsString::from)
+            .to_vec();
+        if self.network {
+            args.push(OsString::from(BWRAP_SHARE_NET));
+        }
+        for (flag, dir) in [(BWRAP_DEV, DEV_DIR), (BWRAP_PROC, PROC_DIR)] {
+            args.extend([flag, dir].map(OsString::from));
+        }
+        let own_mount = |p: &Path| p.starts_with(DEV_DIR) || p.starts_with(PROC_DIR);
+        let mut binds = std::collections::BTreeMap::new();
+        for path in &self.write {
+            if !own_mount(path) {
+                binds.insert(path.clone(), Bind::ReadWrite);
+            }
+        }
+        // A read-only path inside another bound path is already there with
+        // the same content (or, behind a link, cannot be mounted at all:
+        // bubblewrap cannot create a mount point in a read-only directory).
+        let trampoline = trampoline.to_path_buf();
+        let read_only: Vec<&PathBuf> = self
+            .read
+            .iter()
+            .chain(&self.execute)
+            .chain(std::iter::once(&trampoline))
+            .filter(|p| !own_mount(p))
+            .collect();
+        let covered = |path: &Path| {
+            self.write
+                .iter()
+                .chain(read_only.iter().copied())
+                .any(|outer| outer != path && path.starts_with(outer))
+        };
+        for path in read_only.iter().copied() {
+            if !covered(path) {
+                binds.entry(path.clone()).or_insert(Bind::ReadOnly);
+            }
+        }
+        for path in &self.protected {
+            binds.insert(path.clone(), Bind::ReadOnly);
+        }
+        let mut binds: Vec<(PathBuf, Bind)> = binds.into_iter().collect();
+        binds.sort_by_key(|(path, _)| path.components().count());
+        for (path, bind) in binds {
+            let flag = match bind {
+                Bind::ReadOnly => BWRAP_RO_BIND_TRY,
+                Bind::ReadWrite => BWRAP_BIND_TRY,
+            };
+            args.push(OsString::from(flag));
+            args.push(path.as_os_str().to_owned());
+            args.push(path.into_os_string());
         }
         args.push(OsString::from(PROGRAM_SEPARATOR));
         args
@@ -232,24 +390,39 @@ impl SandboxReport {
     }
 
     /// What the user should know about this report, if anything: no
-    /// sandbox at all, or a network that should be blocked but is not.
+    /// sandbox at all, or what stays open. `layered` says the trampoline
+    /// ran inside bubblewrap.
     #[must_use]
-    pub fn warning(self, policy: &SandboxPolicy) -> Option<String> {
+    pub fn warning(self, policy: &SandboxPolicy, layered: bool) -> Option<String> {
         if self.landlock_abi == 0 {
-            return Some(
-                "runs WITHOUT a sandbox: this Linux kernel has no Landlock \
-                 (enable it with the `lsm=landlock,...` boot option)"
-                    .to_owned(),
-            );
-        }
-        if !policy.network && self.landlock_abi < NETWORK_MIN_LANDLOCK_ABI {
+            let what = if layered {
+                "is isolated by bubblewrap only"
+            } else {
+                "runs WITHOUT a sandbox"
+            };
             return Some(format!(
-                "can use the network: blocking it needs Linux 6.7 or newer \
-                 (Landlock ABI {NETWORK_MIN_LANDLOCK_ABI}, this kernel has {})",
-                self.landlock_abi
+                "{what}: this Linux kernel has no Landlock \
+                 (enable it with the `lsm=landlock,...` boot option)"
             ));
         }
-        None
+        if layered {
+            return None;
+        }
+        let mut open = vec!["Unix sockets (such as the D-Bus session bus and the ssh agent)"];
+        if !policy.network {
+            open.push("UDP");
+            if self.landlock_abi < NETWORK_MIN_LANDLOCK_ABI {
+                open.push("TCP (Landlock blocks it from Linux 6.7)");
+            }
+        }
+        if !policy.protected.is_empty() {
+            open.push("the project's `.git`");
+        }
+        Some(format!(
+            "can still reach {}: install bubblewrap (`{BUBBLEWRAP_PROGRAM}`) \
+             with your system package manager to close them",
+            open.join(", ")
+        ))
     }
 }
 
@@ -300,9 +473,13 @@ impl PluginSandbox<'_> {
         if let Some(root) = self.root {
             if has(Capability::ProjectWrite) {
                 policy.write.push(root.to_path_buf());
+                policy.protected.push(root.join(GIT_DIR));
             } else if has(Capability::ProjectRead) {
                 policy.read.push(root.to_path_buf());
             }
+        }
+        if policy.network {
+            policy.read.extend(resolver_target());
         }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.push(self.source.to_path_buf());
@@ -332,6 +509,13 @@ impl PluginSandbox<'_> {
 
 fn paths(list: &[&str]) -> impl Iterator<Item = PathBuf> {
     list.iter().map(PathBuf::from)
+}
+
+/// Where [`RESOLV_CONF`] really is, when it is a link elsewhere (often
+/// into `/run`, which is otherwise closed).
+fn resolver_target() -> Option<PathBuf> {
+    let target = std::fs::canonicalize(RESOLV_CONF).ok()?;
+    (target != Path::new(RESOLV_CONF)).then_some(target)
 }
 
 /// Removes repeated paths, keeping the first of each.
