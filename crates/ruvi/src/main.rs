@@ -38,13 +38,16 @@ use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::FloatId;
-use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
+use ruvi_core::editor::{
+    BufferId, EditorState, GlobalMark, MemoryClipboard, WindowId, WindowState,
+};
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
     read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
 };
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::project::{
     apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
 };
@@ -325,6 +328,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
     );
     editor.set_showtabline(config.showtabline);
+    editor.set_window_placement(config.windows);
     editor.set_statusline_settings(StatuslineSettings {
         style: config.statusline.style.into(),
         icons: config.have_nerd_font,
@@ -1204,12 +1208,18 @@ fn open_help_topic(
 
 /// Shows `text` in the help window (a read-only `help` buffer in a split).
 fn open_help_buffer(text: &str, title: &str, editor: &mut EditorState, modal: &mut ModalEngine) {
-    let active_tab_wids = editor
-        .tabs()
-        .get(&editor.active_tab_id())
-        .cloned()
-        .unwrap_or_default();
-    let existing_help_win = active_tab_wids.into_iter().find(|wid| {
+    // Help in tabs is reused from any tab; help in splits only from this one (Vim).
+    let help_in_tabs = editor.window_placement().mode_for(WindowKind::Help) == WindowOpen::Tab;
+    let candidates: Vec<WindowId> = if help_in_tabs {
+        editor.tabs().values().flatten().copied().collect()
+    } else {
+        editor
+            .tabs()
+            .get(&editor.active_tab_id())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let existing_help_win = candidates.into_iter().find(|wid| {
         editor
             .window(*wid)
             .and_then(|w| editor.buffer(w.buffer_id))
@@ -1219,9 +1229,8 @@ fn open_help_buffer(text: &str, title: &str, editor: &mut EditorState, modal: &m
     if let Some(wid) = existing_help_win {
         editor.focus_window(wid);
     } else {
-        editor.split_active(SplitAxis::Horizontal, false);
+        editor.open_window(WindowKind::Help, SplitAxis::Horizontal, false);
     }
-
     let buf_id = editor.open_text(text, None);
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);

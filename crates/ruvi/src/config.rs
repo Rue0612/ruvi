@@ -16,6 +16,7 @@ use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::placement::WindowPlacement;
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -568,6 +569,8 @@ pub struct RuviConfig {
     pub todo_comments: TodoCommentsConfig,
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
+    /// Where new windows open (`[windows]`): in a new tab by default.
+    pub windows: WindowPlacement,
 }
 
 impl Default for RuviConfig {
@@ -627,6 +630,7 @@ impl Default for RuviConfig {
             indent_guides: IndentGuidesConfig::default(),
             todo_comments: TodoCommentsConfig::default(),
             keymaps: KeymapsConfig::default(),
+            windows: WindowPlacement::default(),
         }
     }
 }
@@ -1088,5 +1092,19 @@ visible_rows = 5
             assert_eq!(dir_mode, 0o700);
             assert_eq!(file_mode, 0o600);
         }
+    }
+
+    /// `[windows]` parses per-kind overrides; unset kinds follow `open`.
+    #[test]
+    fn windows_section_parses_overrides() {
+        use ruvi_core::placement::{WindowKind, WindowOpen};
+        let cfg: RuviConfig =
+            toml::from_str("[windows]\nopen = \"split\"\nlists = \"tab\"\n").unwrap();
+        assert_eq!(cfg.windows.mode_for(WindowKind::Split), WindowOpen::Split);
+        assert_eq!(cfg.windows.mode_for(WindowKind::List), WindowOpen::Tab);
+        // The default keeps one window on screen.
+        let default = RuviConfig::default().windows;
+        assert_eq!(default.mode_for(WindowKind::Help), WindowOpen::Tab);
+        assert_eq!(default.mode_for(WindowKind::Diff), WindowOpen::Split);
     }
 }

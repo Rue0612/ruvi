@@ -19,6 +19,7 @@ use crate::io::{self, IoError};
 use crate::layout::{
     Divider, JumpEntry, JumpList, LayoutError, NavDirection, Rect, SplitAxis, TabPage, WindowRect,
 };
+use crate::placement::{WindowKind, WindowOpen, WindowPlacement};
 use crate::quickfix::{QuickfixEntry, QuickfixList};
 use crate::registers::{RegisterEntry, RegisterName, RegisterReadContext, RegisterStore};
 use crate::tx::{BufferVersion, InputEdit, Transaction, TxError};
@@ -637,6 +638,8 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    /// Where new windows open (`[windows]`); Vim's splits until configured.
+    window_placement: WindowPlacement,
     /// Cursor before the user command that is in progress, used as the undo
     /// cursor of its changes. See [`EditorState::set_undo_origin`].
     undo_origin: Option<(BufferId, CharIdx)>,
@@ -720,6 +723,7 @@ impl EditorState {
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
+            window_placement: WindowPlacement::uniform(WindowOpen::Split),
             undo_origin: None,
         }
     }
@@ -1450,6 +1454,12 @@ impl EditorState {
     #[must_use]
     pub const fn tabs(&self) -> &BTreeMap<TabId, Vec<WindowId>> {
         &self.tabs
+    }
+
+    /// Open tabpages in tabline order.
+    #[must_use]
+    pub fn tab_order(&self) -> &[TabId] {
+        &self.tab_order
     }
 
     /// Returns whether vertical splits place the new window to the right (`splitright`).
@@ -2210,6 +2220,49 @@ impl EditorState {
     /// Splits the active window along `axis`, cloning buffer/cursor/options into the new window
     /// and focusing the new window.
     pub fn split_active(&mut self, axis: SplitAxis, place_second: bool) -> WindowId {
+        let new_id = self.clone_active_window();
+        let tab = self
+            .tab_pages
+            .get_mut(&self.active_tab)
+            .expect("active tab must exist");
+        let _ = tab
+            .root
+            .split_window(self.active_window, new_id, axis, place_second);
+        tab.active_window = new_id;
+        self.active_window = new_id;
+        self.sync_tabs_cache_for(self.active_tab);
+        self.refresh_diff_cache();
+        new_id
+    }
+
+    /// Opens a new window of `kind` showing the active buffer and focuses it.
+    ///
+    /// Where it goes follows [`WindowPlacement`]: a new tabpage after the
+    /// current one (`:tab split`), or a split along `axis` like
+    /// [`Self::split_active`].
+    pub fn open_window(
+        &mut self,
+        kind: WindowKind,
+        axis: SplitAxis,
+        place_second: bool,
+    ) -> WindowId {
+        match self.window_placement.mode_for(kind) {
+            WindowOpen::Split => self.split_active(axis, place_second),
+            WindowOpen::Tab => self.tab_split_active(),
+        }
+    }
+
+    /// Opens the active buffer in a new window in a new tabpage after the
+    /// current one and focuses it (`:tab split`).
+    pub fn tab_split_active(&mut self) -> WindowId {
+        let win_id = self.clone_active_window();
+        self.insert_tab_after_active(win_id);
+        win_id
+    }
+
+    /// Creates a window that copies the active one (buffer, cursor, scroll,
+    /// options, jump list) without placing it in any tabpage.
+    fn clone_active_window(&mut self) -> WindowId {
         let new_id = WindowId(self.next_window_id);
         self.next_window_id = self.next_window_id.saturating_add(1);
 
@@ -2225,19 +2278,26 @@ impl EditorState {
             rebuild_window_display_map(&mut new_win, buf);
         }
         self.windows.insert(new_id, new_win);
-
-        let tab = self
-            .tab_pages
-            .get_mut(&self.active_tab)
-            .expect("active tab must exist");
-        let _ = tab
-            .root
-            .split_window(self.active_window, new_id, axis, place_second);
-        tab.active_window = new_id;
-        self.active_window = new_id;
-        self.sync_tabs_cache_for(self.active_tab);
-        self.refresh_diff_cache();
         new_id
+    }
+
+    /// Puts `win_id` alone in a new tabpage right after the active one and
+    /// focuses it.
+    fn insert_tab_after_active(&mut self, win_id: WindowId) -> TabId {
+        let tab_id = TabId(self.next_tab_id);
+        self.next_tab_id = self.next_tab_id.saturating_add(1);
+        self.tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
+        if let Some(pos) = self.tab_order.iter().position(|&id| id == self.active_tab) {
+            self.tab_order.insert(pos + 1, tab_id);
+        } else {
+            self.tab_order.push(tab_id);
+        }
+        self.tabs.insert(tab_id, vec![win_id]);
+
+        self.active_tab = tab_id;
+        self.active_window = win_id;
+        self.refresh_diff_cache();
+        tab_id
     }
 
     /// Closes the active window (or active tab if it has 1 window and other tabs remain).
@@ -2354,21 +2414,7 @@ impl EditorState {
         let mut win = WindowState::new(win_id, buf_id, self.default_options.clone(), (80, 24));
         rebuild_window_display_map(&mut win, &self.buffers[&buf_id]);
         self.windows.insert(win_id, win);
-
-        let tab_id = TabId(self.next_tab_id);
-        self.next_tab_id = self.next_tab_id.saturating_add(1);
-        self.tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
-        if let Some(pos) = self.tab_order.iter().position(|&id| id == self.active_tab) {
-            self.tab_order.insert(pos + 1, tab_id);
-        } else {
-            self.tab_order.push(tab_id);
-        }
-        self.tabs.insert(tab_id, vec![win_id]);
-
-        self.active_tab = tab_id;
-        self.active_window = win_id;
-        self.refresh_diff_cache();
-        tab_id
+        self.insert_tab_after_active(win_id)
     }
 
     /// Closes the active tabpage and switches to an adjacent tabpage.
@@ -2497,13 +2543,7 @@ impl EditorState {
         self.next_buffer_id = self.next_buffer_id.saturating_add(1);
         self.buffers.insert(qf_buf_id, qf_buf);
 
-        let existing_qf = self.tab_pages[&self.active_tab]
-            .root
-            .window_ids()
-            .into_iter()
-            .find(|wid| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind));
-
-        if let Some(qf_win_id) = existing_qf {
+        if let Some(qf_win_id) = self.find_quickfix_window(kind) {
             let old_buf_id = self.windows[&qf_win_id].buffer_id;
             let preserved_origin = if origin_win == qf_win_id {
                 self.windows[&qf_win_id].qf_origin_window
@@ -2525,7 +2565,7 @@ impl EditorState {
             return qf_win_id;
         }
 
-        let qf_win_id = self.split_active(SplitAxis::Horizontal, true);
+        let qf_win_id = self.open_window(WindowKind::List, SplitAxis::Horizontal, true);
         if let Some(win) = self.windows.get_mut(&qf_win_id) {
             win.buffer_id = qf_buf_id;
             win.alternate_buffer = None;
@@ -2539,37 +2579,76 @@ impl EditorState {
         qf_win_id
     }
 
-    /// Closes an open quickfix or location-list window in the active tab (`:cclose` / `:lclose`).
+    /// The open quickfix or location-list window of `kind`: in the active tab
+    /// when lists open as splits (Vim), in any tab when they open in tabs.
+    fn find_quickfix_window(&self, kind: QfWindowKind) -> Option<WindowId> {
+        let is_match = |wid: &WindowId| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind);
+        match self.window_placement.mode_for(WindowKind::List) {
+            WindowOpen::Split => self.tab_pages[&self.active_tab]
+                .root
+                .window_ids()
+                .into_iter()
+                .find(is_match),
+            WindowOpen::Tab => self.windows.keys().copied().find(is_match),
+        }
+    }
+
+    /// Closes the open quickfix or location-list window (`:cclose` /
+    /// `:lclose`), see [`Self::find_quickfix_window`]. Focus goes back to the
+    /// window the list was opened from when it still exists.
     pub fn close_quickfix_window(&mut self, kind: QfWindowKind) -> bool {
-        let existing_qf = self.tab_pages[&self.active_tab]
-            .root
-            .window_ids()
-            .into_iter()
-            .find(|wid| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind));
-        let Some(qf_win_id) = existing_qf else {
+        let Some(qf_win_id) = self.find_quickfix_window(kind) else {
             return false;
         };
         let origin = self.windows[&qf_win_id].qf_origin_window;
         let qf_buf_id = self.windows[&qf_win_id].buffer_id;
-        let tab = self
-            .tab_pages
-            .get_mut(&self.active_tab)
-            .expect("active tab must exist");
-        let Ok(fallback) = tab.root.close_window(qf_win_id) else {
+        let Some(tab_id) = self.tab_of_window(qf_win_id) else {
             return false;
         };
-        let next_focus = origin
-            .filter(|&id| id != qf_win_id && tab.root.contains_window(id))
-            .unwrap_or(fallback);
-        tab.active_window = next_focus;
-        self.active_window = next_focus;
-        self.windows.remove(&qf_win_id);
+        let alone_in_tab = self.tab_pages[&tab_id].root.window_ids().len() == 1;
+        if alone_in_tab {
+            if self.tab_order.len() <= 1 {
+                return false;
+            }
+            self.switch_tab(tab_id);
+            if self.close_tab().is_err() {
+                return false;
+            }
+            if let Some(origin) = origin.filter(|&id| id != qf_win_id) {
+                self.focus_window(origin);
+            }
+        } else {
+            let tab = self
+                .tab_pages
+                .get_mut(&tab_id)
+                .expect("tab of window exists");
+            let Ok(fallback) = tab.root.close_window(qf_win_id) else {
+                return false;
+            };
+            let next_focus = origin
+                .filter(|&id| id != qf_win_id && tab.root.contains_window(id))
+                .unwrap_or(fallback);
+            tab.active_window = next_focus;
+            self.windows.remove(&qf_win_id);
+            self.sync_tabs_cache_for(tab_id);
+            if tab_id == self.active_tab {
+                self.active_window = next_focus;
+            }
+        }
         if !self.windows.values().any(|w| w.buffer_id == qf_buf_id) {
             self.buffers.remove(&qf_buf_id);
         }
-        self.sync_tabs_cache_for(self.active_tab);
         self.refresh_diff_cache();
         true
+    }
+
+    /// The tabpage that holds window `id`.
+    #[must_use]
+    pub fn tab_of_window(&self, id: WindowId) -> Option<TabId> {
+        self.tab_pages
+            .iter()
+            .find(|(_, tp)| tp.root.contains_window(id))
+            .map(|(&tab_id, _)| tab_id)
     }
 
     /// Jumps to `entry` in the active window, recording the origin in the jump list.
@@ -3108,6 +3187,17 @@ impl EditorState {
     /// Sets the tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
     pub const fn set_showtabline(&mut self, value: u8) {
         self.showtabline = value;
+    }
+
+    /// Sets where new windows open (`[windows]` in `config.toml`).
+    pub const fn set_window_placement(&mut self, placement: WindowPlacement) {
+        self.window_placement = placement;
+    }
+
+    /// Where new windows open.
+    #[must_use]
+    pub const fn window_placement(&self) -> WindowPlacement {
+        self.window_placement
     }
 
     /// Whether the tabline row is shown on a terminal `term_rows` tall.
