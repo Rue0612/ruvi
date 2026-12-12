@@ -14,6 +14,7 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `\` — Toggle the file tree (`:help file_tree`)
 - `<Esc>` — Clear search highlight
 - `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
+- `<S-Tab>` — Switch to the previous window in any tab, like Alt+Tab; quick presses go further back (`:help window-switch`)
 - `<C-z>` — Suspend Ruvi
 - `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows

@@ -35,6 +35,7 @@ pub mod todo_comments;
 pub mod treesitter;
 pub mod tx;
 pub mod watcher;
+pub mod window_mru;
 pub mod worktrees;
 
 /// Returns the crate version string for `ruvi-core`.
