@@ -13,7 +13,9 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > views and commands (`ui/*`, `command/register`) and editor access
 > (`editor/*`, see "Editor access" below) and the package bridge
 > (`packages/*`, see "Packages" below) work too.
-> The Linux sandbox arrives later, so allow only plugins you trust.
+> On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
+> the sandbox arrives later, so allow only plugins you trust; on Windows,
+> run Ruvi in WSL to get the Linux sandbox.
 
 ## Install and allow a plugin
 
@@ -46,8 +48,8 @@ something you have not allowed.
 The first five are checked by Ruvi on every call. The last four are enforced
 by the operating system: on Linux each plugin runs under Landlock with only
 its own directory readable, its data directory writable, and nothing else
-unless granted. On other systems those four cannot be enforced yet; Ruvi says
-so when you allow them.
+unless granted (see "Sandbox" below). On other systems those four cannot be
+enforced yet.
 
 ## `ruvi-plugin.toml`
 
@@ -129,6 +131,42 @@ The encoding is plain JSON; speed comes from sending little:
 
 A plugin that crashes is restarted on its next use. One that keeps crashing
 is quarantined (see "Running plugins").
+
+## Sandbox
+
+On Linux Ruvi starts every plugin through `ruvi --sandbox-exec`, which locks
+the plugin in with [Landlock](https://docs.kernel.org/userspace-api/landlock.html)
+before it runs. The rules are inherited by everything the plugin starts and
+cannot be lifted. What a plugin may touch:
+
+| What | Without grants | Grant that opens more |
+| --- | --- | --- |
+| System files (`/usr`, `/lib`, `/etc`, `/opt`, `/nix/store`) | read | — |
+| Its source directory | read and run | — |
+| Its data directory (`dataDir`) | read and write | — |
+| Temporary files | `$TMPDIR` = `dataDir/.ruvi-tmp`; `/tmp` is closed | — |
+| The project (`root`) | nothing | `project-read` (read), `project-write` (read and write) |
+| Your home directory and everything else | nothing | — |
+| Other programs | only its own program (and its `#!` interpreter) | `exec`: system programs, every directory on `$PATH`, `~/.cargo` and `~/.rustup` |
+| TCP connections and listening | blocked | `network` |
+| Signals to processes outside the sandbox | blocked | — |
+
+Also: the plugin can never gain privileges (`no_new_privs`, so `sudo` and
+setuid programs do not work), it sees only its own `/proc` entry (not the
+environment of your other programs), and it cannot write core dumps.
+
+- A script plugin (`bin/main.py` starting with `#!/usr/bin/env python3`) may
+  run its interpreter without `exec`. A shell script plugin that calls other
+  programs (`sed`, `git`) needs `exec`.
+- The kernel decides how much it can enforce. Without Landlock at all (it is
+  off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
+  the plugin runs **without** a sandbox, and Ruvi tells you so the first
+  time it starts. Blocking TCP needs Linux 6.7 or newer; on older kernels
+  Ruvi tells you when a plugin without `network` could still connect.
+- If the sandbox cannot be set up (bad rules, the `ruvi` binary not found)
+  the plugin does not start; it never falls back to running unsandboxed.
+- UDP and Unix sockets are not covered by Landlock yet.
+- The environment (`$PATH`, `$HOME`, API keys) is passed on unchanged.
 
 ## Running plugins
 

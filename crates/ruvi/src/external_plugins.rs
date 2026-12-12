@@ -121,15 +121,34 @@ pub fn split_command_id(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(COMMAND_PREFIX)?.split_once('.')
 }
 
+/// The executable plugins are started through (`ruvi --sandbox-exec`): this
+/// very binary on Linux, where the Landlock sandbox exists. `None` elsewhere
+/// for now (`:help plugin-sandbox`).
+///
+/// # Errors
+///
+/// On Linux, when the path of the running binary cannot be found.
+pub fn sandbox_trampoline() -> Result<Option<PathBuf>, String> {
+    if cfg!(target_os = "linux") {
+        std::env::current_exe()
+            .map(Some)
+            .map_err(|err| format!("cannot find the ruvi binary for the plugin sandbox: {err}"))
+    } else {
+        Ok(None)
+    }
+}
+
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
     /// Returns `None` when there is nothing to run. Problems with one plugin
     /// (no manifest, invalid manifest) are returned as messages, and the
-    /// plugin is skipped.
+    /// plugin is skipped. Plugins are started through `sandbox` (see
+    /// [`sandbox_trampoline`]); `None` runs them without a sandbox.
     pub fn load(
         config: &RuviConfig,
         paths: &XdgPaths,
         root: Option<&Path>,
+        sandbox: Option<&Path>,
         wake: Arc<dyn Fn() + Send + Sync>,
         on_packages_changed: OnChanged,
     ) -> (Option<Self>, Vec<String>) {
@@ -166,6 +185,7 @@ impl Externals {
                     data_dir: paths.plugin_data_dir(&spec.name),
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
+                    sandbox: sandbox.map(Path::to_path_buf),
                 },
                 activation_events: manifest.activation.events.iter().cloned().collect(),
                 missing: grants.missing.iter().copied().collect(),
@@ -740,8 +760,14 @@ keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, warnings) =
-            Externals::load(&config, &paths, None, Arc::new(|| {}), Arc::new(|_| {}));
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
@@ -914,7 +940,14 @@ request = ["editor-write"]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, _) = Externals::load(&config, &paths, None, Arc::new(|| {}), Arc::new(|_| {}));
+        let (loaded, _) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
         assert!(externals.bind(&mut modal).is_empty());
@@ -985,8 +1018,14 @@ request = ["editor-write"]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, warnings) =
-            Externals::load(&config, &paths, None, Arc::new(|| {}), Arc::new(|_| {}));
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         assert!(loaded.is_none());
         assert!(warnings.is_empty());
     }

@@ -106,8 +106,14 @@ request = [{request}]
         }],
         ..RuviConfig::default()
     };
-    let (loaded, warnings) =
-        Externals::load(&config, &paths, None, Arc::new(|| {}), Arc::new(|_| {}));
+    let (loaded, warnings) = Externals::load(
+        &config,
+        &paths,
+        None,
+        None,
+        Arc::new(|| {}),
+        Arc::new(|_| {}),
+    );
     assert!(warnings.is_empty(), "{warnings:?}");
     Rig {
         _tmp: tmp,
