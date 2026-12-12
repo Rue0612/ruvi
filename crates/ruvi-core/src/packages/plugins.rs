@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
+use crate::plugin_env::valid_env_name;
 
 /// Name of the manifest Ruvi writes next to a plugin's source.
 pub const MANIFEST_FILE: &str = "installed.toml";
@@ -53,6 +54,12 @@ pub struct PluginSpec {
     /// Empty by default: a plugin can do nothing until allowed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<Capability>,
+    /// Names of environment variables passed to the plugin on top of the
+    /// basic ones (`env = ["ANTHROPIC_API_KEY"]`). Values come from Ruvi's
+    /// own environment, never from the config. Empty by default
+    /// (`:help plugin-env`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 /// What an installed plugin records about itself.
@@ -106,6 +113,11 @@ impl PluginSpec {
         }
         if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(bad("url must not contain spaces or control characters"));
+        }
+        if let Some(name) = self.env.iter().find(|name| !valid_env_name(name)) {
+            return Err(bad(&format!(
+                "env: `{name}` is not a variable name (ASCII letters, digits and `_`, not starting with a digit)"
+            )));
         }
         match (&self.version, &self.rev) {
             (Some(_), Some(_)) => {

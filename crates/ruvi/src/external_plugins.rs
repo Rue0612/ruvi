@@ -186,6 +186,7 @@ impl Externals {
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
                     sandbox: sandbox.map(Path::to_path_buf),
+                    env: spec.env.clone(),
                 },
                 activation_events: manifest.activation.events.iter().cloned().collect(),
                 missing: grants.missing.iter().copied().collect(),

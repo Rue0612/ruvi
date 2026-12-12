@@ -777,6 +777,7 @@ fn locked_spec(l: &super::lock::LockedPlugin) -> PluginSpec {
         version: l.version.as_ref().map(|v| format!("={v}")),
         rev: l.version.is_none().then(|| l.rev.clone()),
         allow: Vec::new(),
+        env: Vec::new(),
     }
 }
 

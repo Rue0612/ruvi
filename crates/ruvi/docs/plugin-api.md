@@ -166,7 +166,40 @@ environment of your other programs), and it cannot write core dumps.
 - If the sandbox cannot be set up (bad rules, the `ruvi` binary not found)
   the plugin does not start; it never falls back to running unsandboxed.
 - UDP and Unix sockets are not covered by Landlock yet.
-- The environment (`$PATH`, `$HOME`, API keys) is passed on unchanged.
+- A plugin gets only a few environment variables, never your API keys
+  (see "Environment" below).
+
+## Environment
+
+A plugin does **not** inherit Ruvi's environment, on every system and with or
+without the sandbox. API keys, tokens (`GITHUB_TOKEN`, `ANTHROPIC_API_KEY`)
+and the addresses of the D-Bus session bus and the ssh agent
+(`DBUS_SESSION_BUS_ADDRESS`, `SSH_AUTH_SOCK`, `XDG_RUNTIME_DIR`) stay out.
+A plugin gets only these, when Ruvi has them:
+
+- Linux and macOS: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LANGUAGE`,
+  `LC_*`, `TERM`, `COLORTERM`, `TZ`, `TMPDIR`, `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`. In the sandbox
+  `TMPDIR` is the plugin's own (see "Sandbox").
+- Windows: `PATH`, `PATHEXT`, `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`,
+  `COMSPEC`, `TEMP`, `TMP`, `USERNAME`, `USERPROFILE`, `APPDATA`,
+  `LOCALAPPDATA`, `LANG`, `LC_*`, `TERM`, `COLORTERM`, `TZ`.
+
+To give a plugin more, name the variables in its entry. Only the names go in
+`config.toml`; the values come from the environment Ruvi was started in:
+
+```toml
+[[plugin]]
+name    = "assistant"
+url     = "https://github.com/someone/ruvi-assistant"
+version = "1"
+allow   = ["ui", "editor-read", "network"]
+env     = ["ANTHROPIC_API_KEY"]
+```
+
+A name is ASCII letters, digits and `_`, and does not start with a digit;
+an entry with anything else is reported as a config problem. Pass a secret only to a
+plugin you trust with it: with `network` it can send it anywhere.
 
 ## Running plugins
 

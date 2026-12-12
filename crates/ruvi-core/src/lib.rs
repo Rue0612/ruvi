@@ -23,6 +23,7 @@ pub mod packages;
 pub mod persistence;
 pub mod placement;
 pub mod plugin_api;
+pub mod plugin_env;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
