@@ -595,7 +595,8 @@ pub struct PackageInfo {
     /// Name.
     pub name: String,
     /// Status as `:Packages` words it (`installed`, `update available`,
-    /// `available`, `in PATH`, `failed`, `not in config`).
+    /// `not installed`, `found in PATH`, `no build for this platform`,
+    /// `not in config`, `not in catalog`).
     pub status: String,
     /// Installed version or commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
