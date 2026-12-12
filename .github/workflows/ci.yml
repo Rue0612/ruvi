@@ -176,11 +176,42 @@ jobs:
         run: |
           ./target/release/ruvi --version
           ./target/release/ruvi --help
+      # The 15 ms cold-start gate. Needs the release binary built above; with
+      # RUVI_REQUIRE_COLD_START set, the test fails instead of skipping when
+      # the binary is missing. Other jobs leave it unset and skip the test.
+      - name: Cold-start gate (< 15 ms)
+        env:
+          RUVI_REQUIRE_COLD_START: "1"
+        run: cargo test --release --locked -p ruvi --test cold_start -- --nocapture
+
+  # Portability: ruvi (library, binary and tests) must compile on macOS and
+  # Windows. Running the tests there is a follow-up: many unit tests assume
+  # Unix paths and a Unix sandbox. The oracle and the cold-start gate stay
+  # Linux-only.
+  cross-platform:
+    name: Compile (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check all targets
+        run: cargo check --workspace --all-targets --locked
 
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, lint, test, msrv, deny, build]
+    needs: [fmt, lint, test, msrv, deny, build, cross-platform]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
