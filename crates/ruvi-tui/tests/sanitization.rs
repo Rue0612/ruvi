@@ -201,6 +201,7 @@ fn injection_across_all_ui_surfaces_never_reaches_grid_or_ansi_stream() {
             prompt: '\x1b',
             text: format!("e {MALICIOUS_PAYLOAD}"),
             cursor_byte: 5,
+            completion: None,
         }),
         None,
     );

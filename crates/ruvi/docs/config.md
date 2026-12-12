@@ -293,7 +293,22 @@ q = false
 | `edit.undo` / `edit.redo` | Undo / redo |
 | `editor.write` / `editor.quit` / `editor.suspend` | Save / quit / suspend |
 | `mode.command` / `mode.visual` / `mode.visual_line` | Enter command line / Visual / Visual line |
+| `cmdline.complete_next` / `complete_prev` | Next / previous `:` completion (`[keymaps.command]`; built in: `<Tab>` / `<S-Tab>`) |
+| `cmdline.complete_next_or_history` / `complete_prev_or_history` | Same, falling back to history (built in: `<C-n>` / `<C-p>`) |
+| `cmdline.complete_dismiss` | Close the `:` completion popup (built in: `<C-e>`) |
 | `none` | Do nothing |
+
+## Command-line Completion
+
+```toml
+[cmdline_completion]
+enabled = true       # false turns the `:` popup off
+max_items = 200
+visible_rows = 10
+min_chars = 0
+```
+
+See `:help cmdline-completion`.
 
 ## Keymap Scopes
 

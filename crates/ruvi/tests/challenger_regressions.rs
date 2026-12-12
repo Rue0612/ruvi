@@ -23,7 +23,7 @@ fn run_ruvi_pty_screen(
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n",
+            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
         )
         .unwrap();
     }
@@ -209,17 +209,27 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     fs::write(cfg_dir.join("config.toml"), "number = [broken\n").unwrap();
     let (rc1, scr1) = run_ruvi_pty_screen(&[], dir.path(), 10, 40, &[(b"\x1b[?2026l", b":q\r")]);
     assert_eq!(rc1, 0);
-    assert!(scr1[8].contains("[No Name]"));
+    // A malformed config.toml means defaults, so the `:q` completion popup is
+    // open over the statusline row when the screen is captured.
+    assert!(scr1[8].contains("[No Name]") || scr1[8].contains("quit"));
 
     // Valid config pointing at cyclic theme -> falls back to builtin catppuccin-mocha
-    fs::write(cfg_dir.join("config.toml"), "theme = \"a\"\n").unwrap();
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "theme = \"a\"\n[cmdline_completion]\nenabled = false\n",
+    )
+    .unwrap();
     let (rc2, scr2) = run_ruvi_pty_screen(&[], dir.path(), 10, 40, &[(b"\x1b[?2026l", b":q\r")]);
     assert_eq!(rc2, 0);
     assert!(scr2[8].contains("[No Name]"));
 
     // Missing theme parent -> falls back gracefully
     fs::write(themes_dir.join("orphan.toml"), "inherits = \"missing\"\n").unwrap();
-    fs::write(cfg_dir.join("config.toml"), "theme = \"orphan\"\n").unwrap();
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "theme = \"orphan\"\n[cmdline_completion]\nenabled = false\n",
+    )
+    .unwrap();
     let (rc3, scr3) = run_ruvi_pty_screen(&[], dir.path(), 10, 40, &[(b"\x1b[?2026l", b":q\r")]);
     assert_eq!(rc3, 0);
     assert!(scr3[8].contains("[No Name]"));

@@ -206,6 +206,7 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
             prompt: ':',
             text: "wq!".to_owned(),
             cursor_byte: 2,
+            completion: None,
         }),
         None,
     );
@@ -214,6 +215,35 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
     assert_eq!(grid.row_text(term_rows - 1), ":wq!");
     assert_eq!(grid.cursor_pos(), Some((term_rows - 1, 3)));
     assert_eq!(grid.cursor_shape(), CursorShape::Bar);
+
+    // Completion popup: rows right above the cmdline, under the word being typed.
+    let popup = editor.render_snapshot(
+        "COMMAND",
+        Some(CmdlineSnapshot {
+            prompt: ':',
+            text: "set wr".to_owned(),
+            cursor_byte: 6,
+            completion: Some(ruvi_core::editor::CmdlineCompletionSnapshot {
+                start_byte: 4,
+                items: vec![
+                    ("wrap".to_owned(), "Soft-wrap".to_owned()),
+                    ("wrapscan".to_owned(), String::new()),
+                ],
+                selected: Some(1),
+                total: 2,
+            }),
+        }),
+        None,
+    );
+    render_snapshot_to_grid(&popup, &mut grid, &theme);
+    assert_eq!(grid.row_text(term_rows - 1), ":set wr");
+    assert!(
+        grid.row_text(term_rows - 3)
+            .contains(" wrap      Soft-wrap")
+    );
+    assert!(grid.row_text(term_rows - 2).contains(" wrapscan"));
+    assert_eq!(grid.get(term_rows - 2, 5).unwrap().bg, theme.cursorline_bg);
+    assert_eq!(grid.get(term_rows - 3, 5).unwrap().bg, theme.float_bg);
 }
 
 #[test]

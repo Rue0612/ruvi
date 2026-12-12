@@ -26,7 +26,7 @@ fn run_ruvi_pty(
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[statusline]\nstyle = \"classic\"\n",
+            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
         )
         .unwrap();
     }

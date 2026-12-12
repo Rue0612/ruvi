@@ -164,6 +164,35 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("editor.quit", Action::Quit),
         ("editor.suspend", Action::Suspend),
         ("mode.command", Action::EnterCommand),
+        (
+            "cmdline.complete_next",
+            Action::CommandComplete {
+                next: true,
+                history_fallback: false,
+            },
+        ),
+        (
+            "cmdline.complete_prev",
+            Action::CommandComplete {
+                next: false,
+                history_fallback: false,
+            },
+        ),
+        (
+            "cmdline.complete_next_or_history",
+            Action::CommandComplete {
+                next: true,
+                history_fallback: true,
+            },
+        ),
+        (
+            "cmdline.complete_prev_or_history",
+            Action::CommandComplete {
+                next: false,
+                history_fallback: true,
+            },
+        ),
+        ("cmdline.complete_dismiss", Action::CommandCompleteDismiss),
         ("mode.visual", Action::EnterVisual(VisualKind::Char)),
         ("mode.visual_line", Action::EnterVisual(VisualKind::Line)),
     ]

@@ -11,6 +11,7 @@ pub mod actions;
 pub(crate) mod ai;
 pub(crate) mod autopairs;
 mod cmdline;
+mod completion;
 mod editing_kit;
 mod edits;
 pub mod ex;
@@ -48,6 +49,9 @@ pub use actions::{
     InsertPos, ModalError, Mode, MotionKind, NumberOption, OperatorContext, OperatorHook,
     OperatorHookId, OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec,
     VisualKind,
+};
+pub use completion::{
+    CmdlineCompleter, CmdlineCompletionSettings, CompletionItem, CompletionResult,
 };
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
@@ -269,6 +273,9 @@ pub struct ModalEngine {
     feeding_keys: bool,
     /// Insert-mode auto pairs (`nvim-autopairs` defaults).
     autopairs: bool,
+    completer: Option<Arc<dyn CmdlineCompleter>>,
+    completion_settings: CmdlineCompletionSettings,
+    completion: Option<completion::CompletionState>,
 }
 
 impl Default for ModalEngine {
@@ -338,6 +345,9 @@ impl ModalEngine {
             surround_n_lines: DEFAULT_SURROUND_N_LINES,
             autopairs: false,
             feeding_keys: false,
+            completer: None,
+            completion_settings: CmdlineCompletionSettings::default(),
+            completion: None,
         }
     }
 
@@ -617,6 +627,7 @@ impl ModalEngine {
                 prompt,
                 text: self.cmdline.clone(),
                 cursor_byte: self.cmdline_cursor,
+                completion: self.completion_snapshot(),
             })
         } else {
             None
@@ -1680,6 +1691,23 @@ impl ModalEngine {
                 self.history_draft.clear();
                 self.status_message = None;
                 editor.set_substitute_preview(None);
+                self.refresh_completion(editor);
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::CommandComplete {
+                next,
+                history_fallback,
+            } => {
+                if self.mode == Mode::Command
+                    && !self.cycle_completion(next, editor)
+                    && history_fallback
+                {
+                    self.step_cmdline_history(!next, editor);
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::CommandCompleteDismiss => {
+                self.dismiss_completion();
                 Ok(DispatchOutcome::Continue)
             }
             Action::CommandInput(ch) => {
@@ -1688,6 +1716,7 @@ impl ModalEngine {
                     self.cmdline.insert(pos, ch);
                     self.cmdline_cursor = pos + ch.len_utf8();
                     self.history_cursor = None;
+                    self.refresh_completion(editor);
                     self.on_cmdline_changed(editor);
                 }
                 Ok(DispatchOutcome::Continue)
@@ -1704,6 +1733,7 @@ impl ModalEngine {
                             self.cmdline.remove(prev_idx);
                             self.cmdline_cursor = prev_idx;
                             self.history_cursor = None;
+                            self.refresh_completion(editor);
                             self.on_cmdline_changed(editor);
                         }
                     }
@@ -2103,6 +2133,33 @@ fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
         }
         KeyCode::Down if !key.modifiers.ctrl && !key.modifiers.alt => {
             Some(Action::CommandHistory { older: false })
+        }
+        KeyCode::Tab if !key.modifiers.ctrl && !key.modifiers.alt => {
+            Some(Action::CommandComplete {
+                next: true,
+                history_fallback: false,
+            })
+        }
+        KeyCode::BackTab if !key.modifiers.ctrl && !key.modifiers.alt => {
+            Some(Action::CommandComplete {
+                next: false,
+                history_fallback: false,
+            })
+        }
+        KeyCode::Char('n') if key.modifiers == KeyModifiers::CTRL => {
+            Some(Action::CommandComplete {
+                next: true,
+                history_fallback: true,
+            })
+        }
+        KeyCode::Char('p') if key.modifiers == KeyModifiers::CTRL => {
+            Some(Action::CommandComplete {
+                next: false,
+                history_fallback: true,
+            })
+        }
+        KeyCode::Char('e') if key.modifiers == KeyModifiers::CTRL => {
+            Some(Action::CommandCompleteDismiss)
         }
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt && !ch.is_control() => {
             Some(Action::CommandInput(ch))
@@ -2804,6 +2861,85 @@ mod tests {
         press_seq(&mut engine, &mut utf_ed, "ha!<Esc>");
         assert_eq!(utf_ed.active_buffer().rope().to_string(), "a🦀! c");
         assert_eq!(utf_ed.cursor(), CharIdx(2));
+    }
+
+    struct FakeCompleter;
+    impl CmdlineCompleter for FakeCompleter {
+        fn complete(
+            &self,
+            line: &str,
+            _editor: &EditorState,
+            _max: usize,
+        ) -> Option<CompletionResult> {
+            let (start, word) = line
+                .rsplit_once(' ')
+                .map_or((0, line), |(a, w)| (a.len() + 1, w));
+            let items: Vec<CompletionItem> = ["write", "wq", "wall"]
+                .iter()
+                .filter(|n| n.starts_with(word))
+                .map(|n| CompletionItem {
+                    text: (*n).to_owned(),
+                    label: String::new(),
+                    detail: "d".to_owned(),
+                })
+                .collect();
+            Some(CompletionResult { start, items })
+        }
+    }
+
+    #[test]
+    fn cmdline_completion_cycles_and_keeps_the_candidates() {
+        let mut engine = ModalEngine::new();
+        let mut editor = editor_with("x");
+        engine.set_cmdline_completion(
+            Some(Arc::new(FakeCompleter)),
+            CmdlineCompletionSettings {
+                visible_rows: 2,
+                ..CmdlineCompletionSettings::default()
+            },
+        );
+        press_seq(&mut engine, &mut editor, ":w");
+        let snap = engine.cmdline_snapshot().unwrap().completion.unwrap();
+        assert_eq!((snap.items.len(), snap.total, snap.selected), (2, 3, None));
+        press_seq(&mut engine, &mut editor, "<Tab>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "write");
+        press_seq(&mut engine, &mut editor, "<Tab><Tab>");
+        let snap = engine.cmdline_snapshot().unwrap();
+        assert_eq!(snap.text, "wall");
+        // Scrolled so the selection stays visible.
+        assert_eq!(snap.completion.unwrap().selected, Some(1));
+        // Past the last item the typed text returns, S-Tab goes back.
+        press_seq(&mut engine, &mut editor, "<Tab>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "w");
+        press_seq(&mut engine, &mut editor, "<S-Tab>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "wall");
+        // Typing refilters from what is now on the line.
+        press_seq(&mut engine, &mut editor, "<BS>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "wal");
+        // <C-e> closes the popup; Tab then does nothing.
+        press_seq(&mut engine, &mut editor, "<C-e>");
+        assert!(engine.cmdline_snapshot().unwrap().completion.is_none());
+        press_seq(&mut engine, &mut editor, "<Tab>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "wal");
+    }
+
+    #[test]
+    fn cmdline_completion_off_means_no_popup_and_ctrl_n_steps_history() {
+        let mut engine = ModalEngine::new();
+        let mut editor = editor_with("x");
+        engine.set_cmdline_completion(
+            Some(Arc::new(FakeCompleter)),
+            CmdlineCompletionSettings {
+                enabled: false,
+                ..CmdlineCompletionSettings::default()
+            },
+        );
+        press_seq(&mut engine, &mut editor, ":noh<CR>:w");
+        assert!(engine.cmdline_snapshot().unwrap().completion.is_none());
+        press_seq(&mut engine, &mut editor, "<Tab>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "w");
+        press_seq(&mut engine, &mut editor, "<C-p>");
+        assert_eq!(engine.cmdline_snapshot().unwrap().text, "noh");
     }
 
     #[test]
