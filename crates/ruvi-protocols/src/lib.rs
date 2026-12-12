@@ -15,6 +15,7 @@ pub mod codec;
 pub mod jsonrpc;
 pub mod lsp;
 pub mod plugin;
+pub mod plugin_host;
 
 /// Returns the crate version string for `ruvi-protocols`.
 #[must_use]

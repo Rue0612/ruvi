@@ -273,7 +273,8 @@ runs your system package manager (that needs `sudo` and is not pinned).
   `ruvi --rollback-server <name>` undoes that or the last update.
 - `[[plugin]]` entries (`name`, `url`, and `version` like `"1.2"`, or a full commit `rev`) install external
   plugins; see `:help packages`. `allow = [...]` grants a plugin capabilities (default none); see
-  `:help plugin-api`.
+  `:help plugin-api`. The `[plugins]` table (not `[[plugin]]`) sets how plugins run: restarts,
+  timeouts and message size (`:help plugins.max_restarts`).
 - A server Ruvi cannot install (no release and no crate, like `jsonls`) is
   not an error: Ruvi shows a warning with the command for your package
   manager (for example `sudo pacman -S vscode-langservers-extracted`), and

@@ -16,6 +16,7 @@ use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing_subscriber::EnvFilter;
@@ -115,6 +116,14 @@ impl XdgPaths {
     #[must_use]
     pub fn plugins_dir(&self) -> PathBuf {
         self.data_dir.join("plugins")
+    }
+
+    /// Directory an external plugin owns for its own state
+    /// (`~/.local/share/ruvi/plugin-data/<name>`). It is separate from the
+    /// plugin's source, so updating or reinstalling the plugin keeps it.
+    #[must_use]
+    pub fn plugin_data_dir(&self, name: &str) -> PathBuf {
+        self.data_dir.join("plugin-data").join(name)
     }
 
     /// Path to `~/.config/ruvi/packages.lock` (exact versions of installed packages).
@@ -267,6 +276,72 @@ impl Default for CmdlineCompletionConfig {
             max_items: 200,
             visible_rows: 10,
             min_chars: 0,
+        }
+    }
+}
+
+/// How Ruvi runs external plugins (`[plugins]` in `config.toml`). Not to be
+/// confused with `[[plugin]]`, which says which plugins to install.
+///
+/// Every default is the one in [`HostOptions::default`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// Crashes inside `restart_window_ms` a plugin may have and still be
+    /// restarted; one more turns it off until Ruvi restarts (`3`).
+    pub max_restarts: u32,
+    /// Crashes older than this many milliseconds no longer count (`60000`).
+    pub restart_window_ms: u64,
+    /// Wait after a plugin's first crash, in milliseconds; it doubles with
+    /// each further crash (`500`).
+    pub backoff_ms: u64,
+    /// Longest wait between a crash and the next start, in milliseconds
+    /// (`30000`).
+    pub backoff_max_ms: u64,
+    /// Time a plugin gets to answer `initialize`, in milliseconds (`10000`).
+    pub startup_timeout_ms: u64,
+    /// Time a plugin gets to shut down before it is killed, in milliseconds
+    /// (`2000`).
+    pub shutdown_timeout_ms: u64,
+    /// Time a plugin gets to finish a command, in milliseconds (`30000`).
+    pub request_timeout_ms: u64,
+    /// Largest message accepted from a plugin, in bytes (`8388608`).
+    pub max_message_len: usize,
+}
+
+impl Default for PluginsConfig {
+    fn default() -> Self {
+        let host = HostOptions::default();
+        let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+        Self {
+            max_restarts: host.restart.max_restarts,
+            restart_window_ms: ms(host.restart.window),
+            backoff_ms: ms(host.restart.backoff_initial),
+            backoff_max_ms: ms(host.restart.backoff_max),
+            startup_timeout_ms: ms(host.startup_timeout),
+            shutdown_timeout_ms: ms(host.shutdown_timeout),
+            request_timeout_ms: ms(host.request_timeout),
+            max_message_len: host.max_message_len,
+        }
+    }
+}
+
+impl PluginsConfig {
+    /// The supervisor settings these options describe.
+    #[must_use]
+    pub fn host_options(&self) -> HostOptions {
+        let ms = std::time::Duration::from_millis;
+        HostOptions {
+            restart: RestartPolicy {
+                max_restarts: self.max_restarts,
+                window: ms(self.restart_window_ms),
+                backoff_initial: ms(self.backoff_ms),
+                backoff_max: ms(self.backoff_max_ms),
+            },
+            startup_timeout: ms(self.startup_timeout_ms),
+            shutdown_timeout: ms(self.shutdown_timeout_ms),
+            request_timeout: ms(self.request_timeout_ms),
+            max_message_len: self.max_message_len.max(1),
         }
     }
 }
@@ -431,6 +506,8 @@ pub struct RuviConfig {
     pub servers: ServersConfig,
     /// External plugins (`[[plugin]]`: `name`, `url`, full commit `rev`).
     pub plugin: Vec<PluginSpec>,
+    /// How external plugins run: restarts, timeouts, limits (`[plugins]`).
+    pub plugins: PluginsConfig,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
@@ -495,6 +572,7 @@ impl Default for RuviConfig {
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
             plugin: Vec::new(),
+            plugins: PluginsConfig::default(),
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             cmdline_completion: CmdlineCompletionConfig::default(),

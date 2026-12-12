@@ -183,6 +183,37 @@ Integer, default `10`. Rows of the popup shown at once; it scrolls.
 Integer, default `0`. Characters typed on the line before the popup opens
 (`0` opens it as soon as `:` is typed).
 
+### `plugins.max_restarts`
+Integer, default `3`. How many times an external plugin may crash inside
+`plugins.restart_window_ms` and still be restarted; one more turns it off until
+Ruvi restarts (`:help plugin-api`).
+
+### `plugins.restart_window_ms`
+Integer, default `60000`. Crashes older than this many milliseconds no longer
+count.
+
+### `plugins.backoff_ms`
+Integer, default `500`. Milliseconds a crashed plugin waits before it may be
+started again; the wait doubles with each crash in the window.
+
+### `plugins.backoff_max_ms`
+Integer, default `30000`. Longest wait between a crash and the next start.
+
+### `plugins.startup_timeout_ms`
+Integer, default `10000`. Time a plugin gets to answer `initialize`.
+
+### `plugins.shutdown_timeout_ms`
+Integer, default `2000`. Time a plugin gets to answer `shutdown` and exit
+before Ruvi kills it.
+
+### `plugins.request_timeout_ms`
+Integer, default `30000`. Time a plugin gets to finish a command, and Ruvi gets
+to answer a plugin's call.
+
+### `plugins.max_message_len`
+Integer, default `8388608`. Largest message in bytes accepted from a plugin; a
+bigger one ends the connection.
+
 ### `statuscolumn.marks`
 Bool, default `true`. Show marks `a-z` / `A-Z` in the sign column.
 

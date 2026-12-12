@@ -8,9 +8,12 @@ framed with `Content-Length` headers exactly like LSP. Its stderr goes to
 Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 
 > Status: this page is the protocol specification (version 1). Installing
-> plugins works today (`:help packages`). Starting them, the views, editor
-> access, the package bridge and the Linux sandbox arrive in the next
-> releases; until then installed plugins stay inert.
+> plugins (`:help packages`) and running them work today: Ruvi starts,
+> restarts and stops plugins as described under "Running plugins" below. The
+> views (`ui/*`), editor access (`editor/*`) and the package bridge
+> (`packages/*`) arrive in the next releases; until then Ruvi answers those
+> calls with error `-32803` ("not available in this version of Ruvi yet").
+> The Linux sandbox arrives later too, so allow only plugins you trust.
 
 ## Install and allow a plugin
 
@@ -94,7 +97,8 @@ request = ["ui", "packages-read", "packages-write"]
 Messages are JSON-RPC 2.0 objects, each sent as
 `Content-Length: <bytes>\r\n\r\n<json>`. Batches are not used. Lines and
 columns are 0-based, and a column counts Unicode characters (not bytes or
-UTF-16 units). Messages larger than 8 MiB are refused.
+UTF-16 units). Messages larger than `plugins.max_message_len` (8 MiB) end the
+connection.
 
 ### Life cycle
 
@@ -109,7 +113,60 @@ UTF-16 units). Messages larger than 8 MiB are refused.
    the plugin is disabled. A plugin that does not exit soon after is killed.
 
 A plugin that crashes is restarted on its next use. One that keeps crashing
-is quarantined until you re-enable it.
+is quarantined (see "Running plugins").
+
+## Running plugins
+
+Ruvi starts nothing at startup. An installed plugin (listed in `[[plugin]]`
+and fetched by `ruvi --sync`) is started the first time it is needed:
+
+- you run one of its commands (`:Store`) or press one of its keys;
+- you open a file of one of its `activation.filetypes`;
+- one of its `activation.events` happens (it receives that event);
+- or, with `activation.startup = true`, right after the first screen is drawn.
+
+The commands in `activation.commands` become Ex commands (`:Store args`; what
+follows the name is sent as `args`; a `:'<,'>` range is not sent yet). A name
+that is already a built-in command is refused with a message. The keys in
+`activation.keys` are bound in the modes they name (`n`, `x`, `i`) and show in
+which-key with their `desc`. A plugin never runs through a shell: Ruvi runs
+`run.command` directly in the plugin's source directory. The plugin owns a
+separate `dataDir` (`~/.local/share/ruvi/plugin-data/<name>`) that survives
+updates.
+
+Ruvi checks every call a plugin makes: an unknown method fails with
+`-32601`, and a method that needs a capability the plugin was not granted
+fails with `-32010` (`:help plugin-api` lists which). Calls that are allowed
+reach the editor on its own thread, so a slow plugin never freezes typing.
+Plugins that were asked for permissions the `allow` list does not include get
+one message, the first time they start, naming what to add.
+
+**Crashes.** A plugin that ends without being asked to, or fails to start
+(wrong protocol version, no answer to `initialize`, bad command), has
+crashed. Its next use after a short wait starts it again; using it sooner
+shows "try again in Ns". The wait is `plugins.backoff_ms` after the first
+crash and doubles with every further one up to `plugins.backoff_max_ms`. More
+than `plugins.max_restarts` crashes inside `plugins.restart_window_ms`
+quarantines the plugin: it is not started again until you restart Ruvi.
+
+**Stopping.** When Ruvi quits it sends `shutdown` and `exit` to every running
+plugin and kills the ones that do not exit within
+`plugins.shutdown_timeout_ms`.
+
+Every limit is an option under `[plugins]` in `config.toml`
+(`:help plugins.max_restarts`, ...):
+
+```toml
+[plugins]
+max_restarts = 3             # crashes allowed inside the window
+restart_window_ms = 60000
+backoff_ms = 500             # wait after the first crash; doubles each time
+backoff_max_ms = 30000
+startup_timeout_ms = 10000   # time to answer `initialize`
+shutdown_timeout_ms = 2000   # time to answer `shutdown` before the kill
+request_timeout_ms = 30000   # time to finish a command or answer a call
+max_message_len = 8388608    # largest message accepted, in bytes
+```
 
 ### Ruvi → plugin
 
