@@ -21,6 +21,7 @@ pub mod layout;
 #[cfg(feature = "treesitter")]
 pub mod packages;
 pub mod persistence;
+pub mod placement;
 pub mod plugin_api;
 pub mod project;
 pub mod quickfix;
@@ -33,6 +34,7 @@ pub mod todo_comments;
 pub mod treesitter;
 pub mod tx;
 pub mod watcher;
+pub mod worktrees;
 
 /// Returns the crate version string for `ruvi-core`.
 #[must_use]

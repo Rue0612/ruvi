@@ -16,6 +16,7 @@ use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::placement::WindowPlacement;
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -307,6 +308,15 @@ pub struct PluginsConfig {
     pub request_timeout_ms: u64,
     /// Largest message accepted from a plugin, in bytes (`8388608`).
     pub max_message_len: usize,
+    /// Width of a floating plugin window that does not say its own, as a
+    /// percentage of the screen (`60`).
+    pub view_float_width: u8,
+    /// Height of a floating plugin window, as a percentage (`70`).
+    pub view_float_height: u8,
+    /// Width of a plugin panel at the right edge, as a percentage (`40`).
+    pub view_panel_width: u8,
+    /// Height of a plugin panel at the bottom edge, as a percentage (`40`).
+    pub view_panel_height: u8,
 }
 
 impl Default for PluginsConfig {
@@ -322,9 +332,22 @@ impl Default for PluginsConfig {
             shutdown_timeout_ms: ms(host.shutdown_timeout),
             request_timeout_ms: ms(host.request_timeout),
             max_message_len: host.max_message_len,
+            view_float_width: DEFAULT_VIEW_FLOAT_WIDTH,
+            view_float_height: DEFAULT_VIEW_FLOAT_HEIGHT,
+            view_panel_width: DEFAULT_VIEW_PANEL_WIDTH,
+            view_panel_height: DEFAULT_VIEW_PANEL_HEIGHT,
         }
     }
 }
+
+/// Default `plugins.view_float_width` (percent of the screen).
+const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
+/// Default `plugins.view_float_height` (percent of the screen).
+const DEFAULT_VIEW_FLOAT_HEIGHT: u8 = 70;
+/// Default `plugins.view_panel_width` (percent of the screen).
+const DEFAULT_VIEW_PANEL_WIDTH: u8 = 40;
+/// Default `plugins.view_panel_height` (percent of the screen).
+const DEFAULT_VIEW_PANEL_HEIGHT: u8 = 40;
 
 impl PluginsConfig {
     /// The supervisor settings these options describe.
@@ -568,6 +591,8 @@ pub struct RuviConfig {
     pub todo_comments: TodoCommentsConfig,
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
+    /// Where new windows open (`[windows]`): in a new tab by default.
+    pub windows: WindowPlacement,
 }
 
 impl Default for RuviConfig {
@@ -627,6 +652,7 @@ impl Default for RuviConfig {
             indent_guides: IndentGuidesConfig::default(),
             todo_comments: TodoCommentsConfig::default(),
             keymaps: KeymapsConfig::default(),
+            windows: WindowPlacement::default(),
         }
     }
 }
@@ -1088,5 +1114,19 @@ visible_rows = 5
             assert_eq!(dir_mode, 0o700);
             assert_eq!(file_mode, 0o600);
         }
+    }
+
+    /// `[windows]` parses per-kind overrides; unset kinds follow `open`.
+    #[test]
+    fn windows_section_parses_overrides() {
+        use ruvi_core::placement::{WindowKind, WindowOpen};
+        let cfg: RuviConfig =
+            toml::from_str("[windows]\nopen = \"split\"\nlists = \"tab\"\n").unwrap();
+        assert_eq!(cfg.windows.mode_for(WindowKind::Split), WindowOpen::Split);
+        assert_eq!(cfg.windows.mode_for(WindowKind::List), WindowOpen::Tab);
+        // The default keeps one window on screen.
+        let default = RuviConfig::default().windows;
+        assert_eq!(default.mode_for(WindowKind::Help), WindowOpen::Tab);
+        assert_eq!(default.mode_for(WindowKind::Diff), WindowOpen::Split);
     }
 }

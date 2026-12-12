@@ -163,11 +163,22 @@ impl Out {
 
 enum Msg {
     Run(CommandRunParams),
-    Event { event: String, params: Value },
+    Event {
+        event: String,
+        params: Value,
+    },
     Activate,
+    /// A notification for a plugin that is already running (`ui/key`); it is
+    /// dropped when the plugin is not running, never starts it.
+    Notify {
+        method: &'static str,
+        params: Value,
+    },
     Subscribe(BTreeSet<String>),
     Reset,
-    Ended { generation: u64 },
+    Ended {
+        generation: u64,
+    },
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -340,6 +351,11 @@ impl Actor {
             Msg::Activate => {
                 // Failures are already reported; there is no caller to tell.
                 let _ = self.ensure_started().await;
+            }
+            Msg::Notify { method, params } => {
+                if let Some(conn) = self.running() {
+                    let _ = conn.notify(method, Some(params));
+                }
             }
             Msg::Subscribe(events) => {
                 let name = self.name().to_owned();
@@ -747,6 +763,16 @@ impl PluginHost {
         self.send(Cmd::To {
             plugin: plugin.to_owned(),
             msg: Msg::Activate,
+        });
+    }
+
+    /// Sends a notification (`ui/key`, `ui/closed`) to `plugin` if it is
+    /// running. A plugin that is not running misses it: it is never started
+    /// for a notification.
+    pub fn notify(&mut self, plugin: &str, method: &'static str, params: Value) {
+        self.send(Cmd::To {
+            plugin: plugin.to_owned(),
+            msg: Msg::Notify { method, params },
         });
     }
 

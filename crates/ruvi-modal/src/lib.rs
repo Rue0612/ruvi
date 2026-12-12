@@ -41,6 +41,7 @@ use ruvi_core::editor::{
 };
 use ruvi_core::io;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
@@ -86,6 +87,10 @@ use motions::{
     line_content_char_len, linewise_range, resolve_motion_range, resolve_text_object,
     scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
+
+/// Start of the custom command id `:Agent {args}` produces; the arguments
+/// follow it.
+pub const AGENT_COMMAND_PREFIX: &str = "agents.run ";
 
 /// Start of the custom command id `:LspRename {name}` produces; the new name
 /// follows it.
@@ -1633,7 +1638,7 @@ impl ModalEngine {
                     SplitAxis::Horizontal => editor.splitbelow(),
                     SplitAxis::Vertical => editor.splitright(),
                 };
-                editor.split_active(axis, place_second);
+                editor.open_window(WindowKind::Split, axis, place_second);
                 if let Some(p) = path {
                     editor.open_file(Path::new(&p))?;
                 }

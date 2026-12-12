@@ -128,6 +128,35 @@ Bool, default `true`. Horizontal splits open below.
 Integer, default `1`. `0` never, `1` only with two or more tabs, `2` always
 (`:help tabs`).
 
+### `windows.open`
+String, default `"tab"`. Where new windows open: `"tab"` puts each one in a
+new tab after the current one, so only one window is on screen; `"split"`
+splits the current window like Vim. The keys below override it per kind
+(`:help window-placement`).
+
+```toml
+[windows]
+open = "tab"
+help = "split"   # keep :help next to the code
+```
+
+### `windows.help`
+String, no default (uses `windows.open`). Where `:help` opens. An open help
+window is reused: from any tab with `"tab"`, from the current tab with
+`"split"`.
+
+### `windows.lists`
+String, no default (uses `windows.open`). Where quickfix and location lists
+open (`:copen`, `:lopen`, LSP references, `<leader>q` diagnostics).
+
+### `windows.split`
+String, no default (uses `windows.open`). Where `:split`, `:vsplit`,
+`<C-w>s` and `<C-w>v` open.
+
+### `windows.diff`
+String, default `"split"`. Where `:diffsplit` opens; a diff needs both sides
+on screen.
+
 ## Search & Editing
 
 ### `ignorecase`
@@ -218,6 +247,19 @@ to answer a plugin's call.
 ### `plugins.max_message_len`
 Integer, default `8388608`. Largest message in bytes accepted from a plugin; a
 bigger one ends the connection.
+
+### `plugins.view_float_width`
+Integer, default `60`. Width, in percent of the screen (1-100), of a floating
+plugin window that does not choose its own (`:help plugin-api`, "Views").
+
+### `plugins.view_float_height`
+Integer, default `70`. Height of such a floating window, in percent.
+
+### `plugins.view_panel_width`
+Integer, default `40`. Width of a plugin panel at the right edge, in percent.
+
+### `plugins.view_panel_height`
+Integer, default `40`. Height of a plugin panel at the bottom edge, in percent.
 
 ### `statuscolumn.marks`
 Bool, default `true`. Show marks `a-z` / `A-Z` in the sign column.

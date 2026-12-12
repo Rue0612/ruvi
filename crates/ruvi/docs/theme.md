@@ -89,6 +89,7 @@ rust = "#fab387"
 - `yank_fg` — Just-yanked text foreground (`IncSearch`)
 - `yank_bg` — Just-yanked text background (`IncSearch`)
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages` colors: installed and current, update available, failed and error messages, the running job (`:help packages`)
+- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg` — text styles of windows that external plugins open (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`); the `normal` and `title` styles use `float_fg` and `float_title_fg` (`:help plugin-api`)
 - `indent_guide_fg` — Indent guide color (`IblIndent`)
 - `indent_scope_fg` — Scope guide and underline color (`IblScope`)
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)

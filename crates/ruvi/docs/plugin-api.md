@@ -10,8 +10,9 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > Status: this page is the protocol specification (version 1). Installing
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
-> views (`ui/*`), editor access (`editor/*`) and the package bridge
-> (`packages/*`) arrive in the next releases; until then Ruvi answers those
+> views and commands (`ui/*`, `command/register`) and editor access
+> (`editor/*`, see "Editor access" below) work too. The package bridge
+> (`packages/*`) arrives in a next release; until then Ruvi answers those
 > calls with error `-32803` ("not available in this version of Ruvi yet").
 > The Linux sandbox arrives later too, so allow only plugins you trust.
 
@@ -88,9 +89,11 @@ request = ["ui", "packages-read", "packages-write"]
 - `commands` start with an uppercase letter and use only letters and digits
   (`Store`, `OpencodeAsk`), so they never shadow a built-in command.
 - `keys` are defaults: `mode` is `n`, `x` or `i`, and `command` must be one of
-  the plugin's `commands`. You can rebind them in `config.toml` like any key.
+  the plugin's `commands`. You can rebind them in `config.toml` like any key
+  (see "Rebinding plugin keys").
 - `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
-  `TextYankPost`, `CursorHold`, `ColorScheme` and `FileDidRename`.
+  `TextYankPost`, `CursorHold`, `ColorScheme`, `FileDidRename`,
+  `TextChanged`, `CursorMoved` and `ModeChanged` (see "Editor access").
 
 ## Protocol
 
@@ -179,31 +182,60 @@ startup_timeout_ms = 10000   # time to answer `initialize`
 shutdown_timeout_ms = 2000   # time to answer `shutdown` before the kill
 request_timeout_ms = 30000   # time to finish a command or answer a call
 max_message_len = 8388608    # largest message accepted, in bytes
+view_float_width = 60        # default size of a plugin window, in percent
+view_float_height = 70
+view_panel_width = 40        # default size of a plugin panel, in percent
+view_panel_height = 40
 ```
+
+### Rebinding plugin keys
+
+Every command of a plugin has the id `plugin.<name>.<Command>`, and its
+default keys are bound before your `[keymaps]` are read, so you can move,
+add or disable them like the keys of any other feature:
+
+```toml
+[keymaps.normal]
+"<leader>ps" = false                        # turn the plugin's default key off
+"<leader>pp" = "plugin.store.Store"         # use another key
+"<leader>pr" = ":StoreRefresh"              # a command the plugin registered while running
+```
+
+`:help keymaps` lists the effective keys. Only the commands in the manifest
+can be named by id; a command added with `command/register` is an ordinary
+Ex command, so bind it with `":Name"`.
 
 ### Ruvi → plugin
 
 - `command/run` (request) `{ "name": "Store", "args": "", "range": { "start": 0, "end": 9 } }`.
   Answer `null`; an error answer is shown to you.
 - `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
-  (`oldPath` too for `FileDidRename`).
+  (`oldPath` too for `FileDidRename`; `version`, `cursor` or `mode` for the
+  state events, see "Editor access").
 - `ui/key` (notification) `{ "view": 3, "action": "install", "line": 4 }`.
-- `ui/closed` (notification) `{ "view": 3 }`.
+  Sent when the user presses one of the view's `keys` (`line` only for a
+  `list` view). A plugin that is not running misses it; Ruvi never starts a
+  plugin for a key.
+- `ui/closed` (notification) `{ "view": 3 }`. Sent when the user closes the
+  view with `q` or `<Esc>`, not when the plugin closes it itself.
 
 ### Plugin → Ruvi
 
 | Method | Needs | Params → result |
 | :--- | :--- | :--- |
 | `log` (notification) | — | `{ "message", "level" }` |
-| `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
+| `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null`. Shown on the command line as `<plugin>: <message>`. |
 | `ui/open` | `ui` | a view → `{ "view": id }` |
 | `ui/update` | `ui` | `{ "view": id, ...view }` → `null` |
 | `ui/close` | `ui` | `{ "view": id }` → `null` |
-| `command/register` | `ui` | `{ "name", "desc" }` → `null` |
+| `command/register` | `ui` | `{ "name", "desc" }` → `null`. Adds `:Name` while the plugin runs; the rules for names are the manifest's, and a name that is a built-in command fails with `-32803`. Registering a name twice is harmless. |
 | `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
+| `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
+| `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
+| `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
 
@@ -246,9 +278,87 @@ plugin never picks a color.
   `error` or `info`. Each maps to a key of the active theme. Colors such as
   `"#ff0000"` are refused.
 - `list: true` gives the view a cursor line; `ui/key` then carries `line`.
-- Ruvi handles scrolling, `q`/`<Esc>` (close), and shows the `keys` as a
-  legend and in which-key. Control characters in `text` are shown escaped.
+- Ruvi handles scrolling (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, the
+  mouse wheel) and `q`/`<Esc>` (close; a plugin cannot take these two). It
+  shows the `keys` and `q close` as a legend on the last row. Control
+  characters in `text` are shown escaped. A key is one key in Vim notation
+  (`i`, `<CR>`, `<C-r>`); a sequence such as `gg` is refused.
+- The newest view has the keyboard until it is closed. Panels are drawn over
+  the editor, they do not shrink it.
+- `ui/update` replaces everything in the view; the cursor line stays where it
+  was when it still exists. Views are also closed when their plugin stops.
+- Limits: at most 8 views per plugin and 10,000 lines per view. A bad view
+  (unknown style, a color, a size outside 1-100, a key that is not one key)
+  fails with `-32602` and nothing opens.
+- Default sizes are `plugins.view_float_width` and friends (see above); the
+  colors are the theme's `plugin_*_fg` keys (`:help theme`).
 
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then
 `ui/update` with the new rows.
+
+### Editor access
+
+What `editor/*` returns and accepts, in detail:
+
+- **Buffers** are numbered; `editor/state` lists them with their `path`,
+  `filetype`, `version` and `modified`. `mode` is `normal`, `insert`,
+  `command`, `select`, `visual`, `visual-line` or `visual-block`.
+  `selection` (only in a visual mode) is `[start, end]` with `start` first,
+  whichever end the cursor is on.
+- **Reading.** `editor/text` with `lines: { "start": 10, "end": 20 }` returns
+  lines 10 to 20 inclusive, each ending in `\n` except the buffer's last
+  line. An `end` past the buffer is cut to its last line; a `start` past it
+  fails with `-32602`. A read that would not fit in one message fails: ask
+  for fewer lines.
+- **Columns** count characters. The end of a line is the column just before
+  its line break, so `{ "line": 3, "col": <length of line 3> }` appends to
+  line 3, and a range that ends at `{ "line": 4, "col": 0 }` includes the
+  break of line 3.
+- **Editing.** `editor/edit` takes any number of edits (up to 100000) in any
+  order. They must not overlap and all refer to the text at `version`; Ruvi
+  applies all of them or none, as one undo step, and answers the new
+  `version` so the next edit needs no new read. An empty list changes
+  nothing. A position outside the text or overlapping edits fail with
+  `-32602`; a buffer that changed since `version` fails with `-32011`. The
+  cursor stays on the text it was on.
+- **Events.** `editor/subscribe` sets the full list of events the plugin
+  gets from now on (an unknown name fails with `-32602`). Besides the life
+  cycle events above there are three state events. Ruvi compares the state
+  once per screen update and sends at most one of each per update, so a
+  plugin never sees one event per key typed. They carry no text:
+  - `TextChanged` `{ "buffer", "version" }`: the text of the active buffer
+    changed (by you or by a plugin). Read what you need with `editor/text`.
+  - `CursorMoved` `{ "buffer", "cursor": { "line", "col" } }`: the cursor
+    moved, or another buffer became active.
+  - `ModeChanged` `{ "mode" }`: the mode changed (names as in
+    `editor/state`).
+
+### Writing in real time
+
+To write text as it is generated (an AI answer, for example), use a
+stream instead of a series of `editor/edit` calls:
+
+1. `editor/stream/open` with a buffer and a position marks where the text
+   goes and answers a `stream` id.
+2. `editor/stream/write` adds text after what the stream wrote so far. It
+   needs no `version`: Ruvi keeps the stream's place while you type
+   elsewhere or another plugin edits the buffer, so a write never fails
+   because the text moved.
+3. `editor/stream/close` ends the stream. With `"cancel": true` it removes
+   everything the stream wrote.
+
+Ruvi collects the writes and puts them in the buffer at most once per screen
+update, one insertion per stream, so sending every token as it arrives is
+fine. A write is answered once its text is in the buffer. All writes of a
+stream are **one undo step**: a single `u` removes the whole answer (if you
+change the same buffer in between, the writes after your change are a
+second step). Several streams can be open at once, in one buffer or many,
+each keeping its own place; a plugin may have up to 16 open and can only
+write to its own. A stream ends by itself when its buffer is closed or its
+plugin stops; writing to it then fails with `-32602`, and the text written
+so far stays.
+
+An AI plugin, for example, subscribes to `TextChanged` to keep its context
+fresh, opens a stream at the cursor to write a completion as it arrives,
+and applies a larger change the user accepted with one `editor/edit`.

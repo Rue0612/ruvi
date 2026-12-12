@@ -22,6 +22,8 @@ pub mod lsp_refactor;
 pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
+pub mod plugin_editor;
+pub mod plugin_stream;
 pub mod plugins;
 pub mod servers;
 pub mod theme;
@@ -38,13 +40,16 @@ use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::FloatId;
-use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
+use ruvi_core::editor::{
+    BufferId, EditorState, GlobalMark, MemoryClipboard, WindowId, WindowState,
+};
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
 use ruvi_core::persistence::{
     PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
     read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
 };
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::project::{
     apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
 };
@@ -70,6 +75,7 @@ use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
+use crate::plugins::plugin_views::{self, PluginViews};
 use crate::plugins::{FileTree, WhichKey, file_tree, which_key};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
@@ -102,9 +108,9 @@ pub enum AppEvent {
     /// A language server was installed, updated, removed or rolled back;
     /// attach (or detach) the open files.
     ServersChanged,
-    /// A language server Ruvi cannot install is missing; the text says how
-    /// the user can install it (shown as a status message).
-    ServerMissing(String),
+    /// A message from a background job, shown on the command line (e.g. a
+    /// language server Ruvi cannot install, or the result of `:Agent`).
+    StatusMessage(String),
 }
 
 fn main() {
@@ -246,18 +252,35 @@ fn lsp_tick(
 
 /// Shows what the external plugins reported and serves their calls. Returns
 /// `true` when the screen needs a redraw.
-fn externals_tick(modal: &mut ModalEngine, services: &mut RuntimeServices) -> bool {
+fn externals_tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    let update = externals.poll();
-    match update.messages.last() {
-        Some(message) => {
-            modal.set_status_message(Some(message.clone()));
-            true
-        }
-        None => false,
+    let mut update = externals.poll(editor, modal);
+    externals.watch(editor, modal);
+    let mut redraw = false;
+    if !update.ui_calls.is_empty()
+        && services.plugins.load(plugin_views::PLUGIN_NAME)
+        && let Some(views) = services.plugins.get_mut::<PluginViews>()
+    {
+        let calls = std::mem::take(&mut update.ui_calls);
+        update
+            .messages
+            .extend(externals.serve_ui(calls, views, modal));
+        redraw = true;
     }
+    if let Some(views) = services.plugins.get_mut::<PluginViews>() {
+        redraw |= externals.flush_views(views);
+    }
+    if let Some(message) = update.messages.last() {
+        modal.set_status_message(Some(message.clone()));
+        redraw = true;
+    }
+    redraw
 }
 
 struct RuntimeServices {
@@ -325,6 +348,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
     );
     editor.set_showtabline(config.showtabline);
+    editor.set_window_placement(config.windows);
     editor.set_statusline_settings(StatuslineSettings {
         style: config.statusline.style.into(),
         icons: config.have_nerd_font,
@@ -419,7 +443,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
             event_tx.clone(),
             AppEvent::GrammarsChanged,
             AppEvent::ServersChanged,
-            AppEvent::ServerMissing,
+            AppEvent::StatusMessage,
         );
     }
 
@@ -547,6 +571,12 @@ fn init_post_frame1_services(
 
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
+    let external_wake: Arc<dyn Fn() + Send + Sync> = {
+        let tx = wake_tx.clone();
+        Arc::new(move || {
+            let _ = tx.try_send(AppEvent::Redraw);
+        })
+    };
     keymaps::register_feature_defaults(
         modal.registry_mut(),
         keymaps::Features {
@@ -554,10 +584,25 @@ fn init_post_frame1_services(
             terminal: !config.external_terminal.is_empty(),
         },
     );
+    let mut externals = None;
+    let mut external_warnings: Vec<String> = Vec::new();
+    if let Some(paths) = xdg_paths.as_ref()
+        && !config.plugin.is_empty()
+    {
+        let wake = Arc::clone(&external_wake);
+        let (loaded, mut warnings) =
+            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
+        if let Some(loaded) = loaded {
+            warnings.extend(loaded.bind(modal));
+            externals = Some(loaded);
+        }
+        external_warnings = warnings;
+    }
     let keymap_warnings = keymaps::apply_user_keymaps(
         modal.registry_mut(),
         &config.keymaps,
         config.file_tree.then_some(tree_float_id),
+        &|id| externals.as_ref().is_some_and(|ext| ext.knows_command(id)),
     );
     for warning in &keymap_warnings {
         tracing::warn!("{warning}");
@@ -570,6 +615,15 @@ fn init_post_frame1_services(
             } else {
                 String::new()
             }
+        )));
+    }
+    if let Some(first) = external_warnings.first() {
+        tracing::warn!("{}", external_warnings.join("; "));
+        modal.set_status_message(Some(first.clone()));
+    }
+    if externals.is_some() {
+        plugins.register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
+            &config.plugins,
         )));
     }
     if config.file_tree {
@@ -588,6 +642,18 @@ fn init_post_frame1_services(
         project_root.clone(),
         config.have_nerd_font,
     ));
+    if let Some(paths) = xdg_paths.as_ref() {
+        let message_tx = wake_tx.clone();
+        let root = std::env::current_dir()
+            .map_or_else(|_| project_root.clone(), |cwd| cwd.join(&project_root));
+        plugins.register(plugins::agents::plugin_spec(
+            root,
+            paths.data_dir.clone(),
+            Arc::new(move |message| {
+                let _ = message_tx.try_send(AppEvent::StatusMessage(message));
+            }),
+        ));
+    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
         plugins.register(plugins::packages::plugin_spec(
@@ -620,12 +686,6 @@ fn init_post_frame1_services(
         }
     }
 
-    let external_wake: Arc<dyn Fn() + Send + Sync> = {
-        let tx = wake_tx.clone();
-        Arc::new(move || {
-            let _ = tx.try_send(AppEvent::Redraw);
-        })
-    };
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -639,22 +699,6 @@ fn init_post_frame1_services(
         }
     }
 
-    let mut externals = None;
-    if let Some(paths) = xdg_paths.as_ref()
-        && !config.plugin.is_empty()
-    {
-        let wake = Arc::clone(&external_wake);
-        let (loaded, mut warnings) =
-            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
-        if let Some(loaded) = loaded {
-            warnings.extend(loaded.bind(modal));
-            externals = Some(loaded);
-        }
-        if let Some(first) = warnings.first() {
-            tracing::warn!("{}", warnings.join("; "));
-            modal.set_status_message(Some(first.clone()));
-        }
-    }
     if let Some(ext) = externals.as_mut() {
         ext.start_startup_plugins();
     }
@@ -814,7 +858,7 @@ fn event_loop(
             if lsp_tick(editor, modal, services) {
                 needs_redraw = true;
             }
-            if externals_tick(modal, services) {
+            if externals_tick(editor, modal, services) {
                 needs_redraw = true;
             }
             if needs_redraw {
@@ -862,7 +906,7 @@ fn event_loop(
                         lsp.servers_changed();
                     }
                 }
-                AppEvent::ServerMissing(message) => {
+                AppEvent::StatusMessage(message) => {
                     modal.set_status_message(Some(message));
                     needs_redraw = true;
                 }
@@ -966,7 +1010,7 @@ fn event_loop(
         if lsp_tick(editor, modal, services) {
             needs_redraw = true;
         }
-        if externals_tick(modal, services) {
+        if externals_tick(editor, modal, services) {
             needs_redraw = true;
         }
 
@@ -1204,12 +1248,18 @@ fn open_help_topic(
 
 /// Shows `text` in the help window (a read-only `help` buffer in a split).
 fn open_help_buffer(text: &str, title: &str, editor: &mut EditorState, modal: &mut ModalEngine) {
-    let active_tab_wids = editor
-        .tabs()
-        .get(&editor.active_tab_id())
-        .cloned()
-        .unwrap_or_default();
-    let existing_help_win = active_tab_wids.into_iter().find(|wid| {
+    // Help in tabs is reused from any tab; help in splits only from this one (Vim).
+    let help_in_tabs = editor.window_placement().mode_for(WindowKind::Help) == WindowOpen::Tab;
+    let candidates: Vec<WindowId> = if help_in_tabs {
+        editor.tabs().values().flatten().copied().collect()
+    } else {
+        editor
+            .tabs()
+            .get(&editor.active_tab_id())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let existing_help_win = candidates.into_iter().find(|wid| {
         editor
             .window(*wid)
             .and_then(|w| editor.buffer(w.buffer_id))
@@ -1219,9 +1269,8 @@ fn open_help_buffer(text: &str, title: &str, editor: &mut EditorState, modal: &m
     if let Some(wid) = existing_help_win {
         editor.focus_window(wid);
     } else {
-        editor.split_active(SplitAxis::Horizontal, false);
+        editor.open_window(WindowKind::Help, SplitAxis::Horizontal, false);
     }
-
     let buf_id = editor.open_text(text, None);
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
@@ -1985,7 +2034,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                     out.push(AppEvent::ServersChanged);
                 }
             }
-            AppEvent::Input(_) | AppEvent::ServerMissing(_) => out.push(ev.clone()),
+            AppEvent::Input(_) | AppEvent::StatusMessage(_) => out.push(ev.clone()),
         }
     }
 }

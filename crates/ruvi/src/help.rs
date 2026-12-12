@@ -159,6 +159,12 @@ const TOPICS: &[HelpTopic] = &[
         markdown: include_str!("../docs/plugin-api.md"),
     },
     HelpTopic {
+        name: "agents",
+        title: "Agent Worktrees",
+        aliases: &["agent", "worktrees", "worktree", "ai-agents"],
+        markdown: include_str!("../docs/agents.md"),
+    },
+    HelpTopic {
         name: "cli",
         title: "Command Line",
         aliases: &["command-line", "flags", "install-grammar", "grammars"],
@@ -355,7 +361,7 @@ mod tests {
     #[test]
     fn all_topics_are_embedded_and_non_empty() {
         let topics = all_topics();
-        assert_eq!(topics.len(), 14);
+        assert_eq!(topics.len(), 15);
         for topic in topics {
             assert!(!topic.name.is_empty());
             assert!(!topic.title.is_empty());

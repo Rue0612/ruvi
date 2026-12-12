@@ -178,11 +178,13 @@ pub fn apply_user_keymaps(
     registry: &mut KeymapRegistry,
     config: &KeymapsConfig,
     tree: Option<FloatId>,
+    plugin_command: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
     let popup = popup_of(tree);
+    let known = |id: &str| is_known_command(id) || plugin_command(id);
     let env = BindEnv {
         popup: &popup,
-        is_command: Some(&is_known_command),
+        is_command: Some(&known),
     };
     let mut warnings = Vec::new();
     for (context, keys) in &config.contexts {
@@ -302,6 +304,44 @@ mod tests {
     }
 
     #[test]
+    fn plugin_keys_can_be_rebound_and_disabled_like_any_key() {
+        // The plugin's default key is bound first (as `main` does), then the
+        // user's `[keymaps]` change it: move one, disable another, and bind a
+        // new key to a plugin command. A command no plugin declares is a typo.
+        let known = |id: &str| id == "plugin.store.Store" || id == "plugin.store.Other";
+        let mut r = registry();
+        let normal = KeyScope::Global(Mode::Normal);
+        let store = ruvi_modal::CommandId::new("plugin.store.Store");
+        for keys in ["<leader>ps", "<leader>po"] {
+            r.bind_notation(normal.clone(), keys, Action::Custom(store.clone()), "Store")
+                .unwrap();
+        }
+        let cfg = user(
+            r#"
+            [keymaps.normal]
+            "<leader>ps" = false
+            "<leader>pS" = "plugin.store.Store"
+            "<leader>pO" = { action = "plugin.store.Other", desc = "Other" }
+            "<leader>pX" = "plugin.store.Nope"
+            "#,
+        );
+        let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE), &known);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("plugin.store.Nope"), "{warnings:?}");
+        let cmd = |id: &str| Some(Action::Custom(ruvi_modal::CommandId::new(id)));
+        assert_eq!(exact(&r, normal.clone(), "<leader>ps"), None, "disabled");
+        assert_eq!(
+            exact(&r, normal.clone(), "<leader>po"),
+            cmd("plugin.store.Store")
+        );
+        assert_eq!(
+            exact(&r, normal.clone(), "<leader>pS"),
+            cmd("plugin.store.Store")
+        );
+        assert_eq!(exact(&r, normal, "<leader>pO"), cmd("plugin.store.Other"));
+    }
+
+    #[test]
     fn user_keys_change_add_and_disable_feature_keys() {
         let mut r = registry();
         let cfg = user(
@@ -321,7 +361,7 @@ mod tests {
             "<leader>sf" = "none"
             "#,
         );
-        let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE));
+        let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false);
         assert!(warnings.is_empty(), "{warnings:?}");
         let normal = KeyScope::Global(Mode::Normal);
         let cmd = |id: &str| Some(Action::Custom(ruvi_modal::CommandId::new(id)));
@@ -361,7 +401,7 @@ mod tests {
             x = "fold.toggle"
             "#,
         );
-        let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE));
+        let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false);
         assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert_eq!(
             exact(&r, KeyScope::Global(Mode::Normal), "<leader>c"),
@@ -395,7 +435,7 @@ mod tests {
     fn help_lists_the_effective_keys() {
         let mut r = registry();
         let cfg = user("[keymaps.normal]\n\"<leader>sg\" = false\n\"<leader>w\" = \":write\"\n");
-        apply_user_keymaps(&mut r, &cfg, Some(TREE));
+        apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false);
         let text = describe(&r, Some(TREE));
         assert!(text.contains("## file_tree"), "{text}");
         assert!(text.contains("`<Space>sf`"));
