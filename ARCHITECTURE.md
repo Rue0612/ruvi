@@ -95,6 +95,8 @@ flowchart TD
 
 ## 5. Brief Decision Log
 
+New decisions go in `docs/decisions/` (one file per decision, see its `README.md`); the entries below predate it and stay here.
+
 - **Why built from scratch (vs. Nevi / Duat / Helix / Zed / Lapce / Xi-Editor):** No existing editor combines a decoupled 5-crate Rust TUI, `#![forbid(unsafe_code)]`, full Vim grammar validated against `nvim --headless`, and Rue's workflow. Adopted Nevi's headless oracle & `:WhySlow`, Helix/Zed's atomic `Transaction` + `DisplayMap` + UTF-16 safety, Neovim's `ExtmarkStore` + keymap scopes, and Xi-Editor's sync-core without CRDTs.
 - **Why Rust RPC + Landlock over WASM for v1:** Avoids `wasmtime`/Cranelift binary bloat (+20–30 MB), `wasm32-wasip2` crate incompatibilities (`tokio`/`git2`/threads), and WIT UI/async friction reported by Helix, Zed, Lapce, and Zellij.
 - **Every color comes from the theme (Rue, 2026-12-11):** No UI code picks a color. Every color the editor draws is a named field of `UiTheme` that a theme file (`themes/*.toml`, `inherits`) can override; the built-in `catppuccin-mocha` theme holds the only default values (`UiTheme::catppuccin_mocha_transparent`, `SyntaxPalette::catppuccin_mocha`, `FileIconPalette::catppuccin_mocha`, and the opaque-background swaps in `theme.rs`). New UI elements add a new theme key instead of a literal; `crates/ruvi/tests/theme_colors_only.rs` fails on any other `Color::Rgb` / `Color::Indexed` literal.
