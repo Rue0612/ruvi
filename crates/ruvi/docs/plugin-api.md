@@ -207,6 +207,9 @@ max_message_len = 8388608    # largest message accepted, in bytes
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
+| `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
+| `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
+| `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
 
@@ -293,6 +296,31 @@ What `editor/*` returns and accepts, in detail:
   - `ModeChanged` `{ "mode" }`: the mode changed (names as in
     `editor/state`).
 
+### Writing in real time
+
+To write text as it is generated (an AI answer, for example), use a
+stream instead of a series of `editor/edit` calls:
+
+1. `editor/stream/open` with a buffer and a position marks where the text
+   goes and answers a `stream` id.
+2. `editor/stream/write` adds text after what the stream wrote so far. It
+   needs no `version`: Ruvi keeps the stream's place while you type
+   elsewhere or another plugin edits the buffer, so a write never fails
+   because the text moved.
+3. `editor/stream/close` ends the stream. With `"cancel": true` it removes
+   everything the stream wrote.
+
+Ruvi collects the writes and puts them in the buffer at most once per screen
+update, one insertion per stream, so sending every token as it arrives is
+fine. A write is answered once its text is in the buffer. All writes of a
+stream are **one undo step**: a single `u` removes the whole answer (if you
+change the same buffer in between, the writes after your change are a
+second step). Several streams can be open at once, in one buffer or many,
+each keeping its own place; a plugin may have up to 16 open and can only
+write to its own. A stream ends by itself when its buffer is closed or its
+plugin stops; writing to it then fails with `-32602`, and the text written
+so far stays.
+
 An AI plugin, for example, subscribes to `TextChanged` to keep its context
-fresh, streams its answer into a view, and applies the change the user
-accepts with one `editor/edit`, so a single `u` undoes it.
+fresh, opens a stream at the cursor to write a completion as it arrives,
+and applies a larger change the user accepted with one `editor/edit`.

@@ -13,7 +13,7 @@
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::tx::{ChangeSet, Edit, Gravity, Transaction, TxOrigin};
+use ruvi_core::tx::{ChangeSet, Edit, Gravity, Transaction, TxOrigin, UndoGroupId};
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -202,7 +202,7 @@ pub fn text(
 }
 
 /// Byte offset of `pos` in `rope`, or why it is outside the text.
-fn byte_at(buf: &Buffer, pos: Position) -> Result<usize, String> {
+pub(crate) fn byte_at(buf: &Buffer, pos: Position) -> Result<usize, String> {
     let rope = buf.rope();
     if pos.line >= rope.len_lines() {
         return Err(format!("line {} is past the end of the buffer", pos.line));
@@ -242,7 +242,7 @@ pub fn edit(
         )));
     }
     let id = BufferId(params.buffer.0);
-    let (changes, cursor_byte) = {
+    let changes = {
         let buf = editor.buffer(id).ok_or_else(|| no_buffer(params.buffer))?;
         if buf.version().0 != params.version {
             return Err(ResponseError::new(
@@ -262,26 +262,39 @@ pub fn edit(
             .map(|(i, e)| resolve(buf, e).map_err(|why| invalid(format!("edit {i}: {why}"))))
             .collect::<Result<Vec<_>, _>>()?;
         edits.sort_by_key(|e| (e.start, e.old_end));
-        let changes = ChangeSet::from_edits(edits, rope)
-            .map_err(|err| invalid(format!("the edits do not fit the text: {err}")))?;
-        let cursor_byte = (editor.active_buffer_id() == id)
-            .then(|| rope.char_to_byte(editor.cursor().0.min(rope.len_chars())));
-        (changes, cursor_byte)
+        ChangeSet::from_edits(edits, rope)
+            .map_err(|err| invalid(format!("the edits do not fit the text: {err}")))?
     };
 
+    let version = commit(editor, id, changes, TxOrigin::External, None)?;
+    Ok(EditorEditResult { version })
+}
+
+/// Commits `changes` to buffer `id` and keeps the cursor on the text it was
+/// on. Returns the buffer's version afterwards. Nothing happens for an
+/// empty change.
+///
+/// # Errors
+/// `REQUEST_FAILED` when the buffer refuses the change.
+pub(crate) fn commit(
+    editor: &mut EditorState,
+    id: BufferId,
+    changes: ChangeSet,
+    origin: TxOrigin,
+    group: Option<UndoGroupId>,
+) -> Result<u64, ResponseError> {
+    let version = |editor: &EditorState| editor.buffer(id).map_or(0, |b| b.version().0);
     if changes.is_empty() {
-        let version = editor.buffer(id).map_or(params.version, |b| b.version().0);
-        return Ok(EditorEditResult { version });
+        return Ok(version(editor));
     }
+    let active = editor.active_buffer_id() == id;
     let cursor = editor.cursor();
-    let moved = cursor_byte.map(|byte| changes.map_offset(ByteIdx(byte), Gravity::Left).0);
-    let tx = Transaction::new(
-        changes,
-        (editor.active_buffer_id() == id).then_some(cursor),
-        None,
-        None,
-        TxOrigin::External,
-    );
+    let moved = active.then(|| {
+        let rope = editor.active_buffer().rope();
+        let byte = rope.char_to_byte(cursor.0.min(rope.len_chars()));
+        changes.map_offset(ByteIdx(byte), Gravity::Left).0
+    });
+    let tx = Transaction::new(changes, active.then_some(cursor), None, group, origin);
     editor.commit_buffer(id, tx).map_err(|err| {
         ResponseError::new(
             error_codes::REQUEST_FAILED,
@@ -293,8 +306,7 @@ pub fn edit(
         let byte = byte.min(rope.len_bytes());
         editor.set_cursor(CharIdx(rope.byte_to_char(byte)));
     }
-    let version = editor.buffer(id).map_or(params.version, |b| b.version().0);
-    Ok(EditorEditResult { version })
+    Ok(version(editor))
 }
 
 fn resolve(buf: &Buffer, edit: &TextEdit) -> Result<Edit, String> {

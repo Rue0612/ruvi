@@ -23,6 +23,7 @@ pub mod lsp_sync;
 pub mod packages;
 pub mod plugin;
 pub mod plugin_editor;
+pub mod plugin_stream;
 pub mod plugins;
 pub mod servers;
 pub mod theme;
