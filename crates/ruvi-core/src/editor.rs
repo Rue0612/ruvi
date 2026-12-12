@@ -2594,8 +2594,9 @@ impl EditorState {
     }
 
     /// Closes the open quickfix or location-list window (`:cclose` /
-    /// `:lclose`), see [`Self::find_quickfix_window`]. Focus goes back to the
-    /// window the list was opened from when it still exists.
+    /// `:lclose`): the one in the active tab when lists open as splits, in any
+    /// tab when they open in tabs. Focus goes back to the window the list was
+    /// opened from when it still exists.
     pub fn close_quickfix_window(&mut self, kind: QfWindowKind) -> bool {
         let Some(qf_win_id) = self.find_quickfix_window(kind) else {
             return false;
