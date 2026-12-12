@@ -161,7 +161,15 @@ pub const EVENT_NAMES: &[&str] = &[
     "CursorHold",
     "ColorScheme",
     "FileDidRename",
+    "TextChanged",
+    "CursorMoved",
+    "ModeChanged",
 ];
+
+/// The events of [`EVENT_NAMES`] that report the editor's state rather than
+/// a lifecycle step. Ruvi compares that state once per screen update and
+/// sends at most one of each per update, so typing never floods a plugin.
+pub const STATE_EVENT_NAMES: &[&str] = &["TextChanged", "CursorMoved", "ModeChanged"];
 
 #[cfg(test)]
 mod tests {

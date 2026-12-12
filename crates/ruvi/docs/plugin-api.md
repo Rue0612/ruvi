@@ -10,9 +10,10 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > Status: this page is the protocol specification (version 1). Installing
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
-> views (`ui/*`), editor access (`editor/*`) and the package bridge
-> (`packages/*`) arrive in the next releases; until then Ruvi answers those
-> calls with error `-32803` ("not available in this version of Ruvi yet").
+> editor access (`editor/*`, see "Editor access" below) works too. The views
+> (`ui/*`) and the package bridge (`packages/*`) arrive in the next releases;
+> until then Ruvi answers those calls with error `-32803` ("not available in
+> this version of Ruvi yet").
 > The Linux sandbox arrives later too, so allow only plugins you trust.
 
 ## Install and allow a plugin
@@ -90,7 +91,8 @@ request = ["ui", "packages-read", "packages-write"]
 - `keys` are defaults: `mode` is `n`, `x` or `i`, and `command` must be one of
   the plugin's `commands`. You can rebind them in `config.toml` like any key.
 - `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
-  `TextYankPost`, `CursorHold`, `ColorScheme` and `FileDidRename`.
+  `TextYankPost`, `CursorHold`, `ColorScheme`, `FileDidRename`,
+  `TextChanged`, `CursorMoved` and `ModeChanged` (see "Editor access").
 
 ## Protocol
 
@@ -186,7 +188,8 @@ max_message_len = 8388608    # largest message accepted, in bytes
 - `command/run` (request) `{ "name": "Store", "args": "", "range": { "start": 0, "end": 9 } }`.
   Answer `null`; an error answer is shown to you.
 - `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
-  (`oldPath` too for `FileDidRename`).
+  (`oldPath` too for `FileDidRename`; `version`, `cursor` or `mode` for the
+  state events, see "Editor access").
 - `ui/key` (notification) `{ "view": 3, "action": "install", "line": 4 }`.
 - `ui/closed` (notification) `{ "view": 3 }`.
 
@@ -252,3 +255,44 @@ plugin never picks a color.
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then
 `ui/update` with the new rows.
+
+### Editor access
+
+What `editor/*` returns and accepts, in detail:
+
+- **Buffers** are numbered; `editor/state` lists them with their `path`,
+  `filetype`, `version` and `modified`. `mode` is `normal`, `insert`,
+  `command`, `select`, `visual`, `visual-line` or `visual-block`.
+  `selection` (only in a visual mode) is `[start, end]` with `start` first,
+  whichever end the cursor is on.
+- **Reading.** `editor/text` with `lines: { "start": 10, "end": 20 }` returns
+  lines 10 to 20 inclusive, each ending in `\n` except the buffer's last
+  line. An `end` past the buffer is cut to its last line; a `start` past it
+  fails with `-32602`. A read that would not fit in one message fails: ask
+  for fewer lines.
+- **Columns** count characters. The end of a line is the column just before
+  its line break, so `{ "line": 3, "col": <length of line 3> }` appends to
+  line 3, and a range that ends at `{ "line": 4, "col": 0 }` includes the
+  break of line 3.
+- **Editing.** `editor/edit` takes any number of edits (up to 100000) in any
+  order. They must not overlap and all refer to the text at `version`; Ruvi
+  applies all of them or none, as one undo step, and answers the new
+  `version` so the next edit needs no new read. An empty list changes
+  nothing. A position outside the text or overlapping edits fail with
+  `-32602`; a buffer that changed since `version` fails with `-32011`. The
+  cursor stays on the text it was on.
+- **Events.** `editor/subscribe` sets the full list of events the plugin
+  gets from now on (an unknown name fails with `-32602`). Besides the life
+  cycle events above there are three state events. Ruvi compares the state
+  once per screen update and sends at most one of each per update, so a
+  plugin never sees one event per key typed. They carry no text:
+  - `TextChanged` `{ "buffer", "version" }`: the text of the active buffer
+    changed (by you or by a plugin). Read what you need with `editor/text`.
+  - `CursorMoved` `{ "buffer", "cursor": { "line", "col" } }`: the cursor
+    moved, or another buffer became active.
+  - `ModeChanged` `{ "mode" }`: the mode changed (names as in
+    `editor/state`).
+
+An AI plugin, for example, subscribes to `TextChanged` to keep its context
+fresh, streams its answer into a view, and applies the change the user
+accepts with one `editor/edit`, so a single `u` undoes it.

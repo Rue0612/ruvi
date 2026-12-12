@@ -494,6 +494,31 @@ pub struct EditorEventParams {
     /// Old path for `FileDidRename`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_path: Option<PathBuf>,
+    /// The buffer's new version, for `TextChanged`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
+    /// The cursor in the active window, for `CursorMoved`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Position>,
+    /// The new mode name, for `ModeChanged` (as in `editor/state`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+impl EditorEventParams {
+    /// An event with only its name set.
+    #[must_use]
+    pub fn named(event: &str) -> Self {
+        Self {
+            event: event.to_owned(),
+            buffer: None,
+            path: None,
+            old_path: None,
+            version: None,
+            cursor: None,
+            mode: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
