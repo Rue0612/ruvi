@@ -9,6 +9,7 @@ fn spec(url: &str, rev: &str) -> PluginSpec {
         url: url.into(),
         version: None,
         rev: Some(rev.into()),
+        ..Default::default()
     }
 }
 
@@ -191,6 +192,7 @@ fn resolve_picks_the_newest_match_skips_prereleases_and_follows_the_lock() {
         url: url.clone(),
         version: Some(req.into()),
         rev: None,
+        ..Default::default()
     };
     let pick = |req: &str| resolve(&with(req), None, false).map(|r| (r.version, r.rev));
     // `1` is `^1`, `2` stays on the stable 2.0.0 (prereleases are not matched).

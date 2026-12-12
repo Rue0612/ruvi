@@ -9,10 +9,12 @@
 //!   DAP over TCP and the JSON-RPC control socket.
 //! - [`jsonrpc`]: JSON-RPC 2.0 message types carried inside those frames.
 //! - [`lsp`]: the built-in language server client.
+//! - [`plugin`]: the external plugin protocol (`:help plugin-api`).
 
 pub mod codec;
 pub mod jsonrpc;
 pub mod lsp;
+pub mod plugin;
 
 /// Returns the crate version string for `ruvi-protocols`.
 #[must_use]

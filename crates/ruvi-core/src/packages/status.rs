@@ -435,6 +435,7 @@ mod tests {
             url: "https://example.invalid/toy".to_owned(),
             version: Some(version.to_owned()),
             rev: None,
+            ..Default::default()
         }
     }
 
