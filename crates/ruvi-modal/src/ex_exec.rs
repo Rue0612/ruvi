@@ -33,15 +33,36 @@ impl ModalEngine {
             .cloned()
             .unwrap_or_default();
 
-        let valid_target = |id: WindowId| -> bool {
-            id != qf_win_id
-                && active_tab_wids.contains(&id)
-                && editor.window(id).is_some_and(|w| w.qf_kind.is_none())
+        let is_editing_window = |id: WindowId| -> bool {
+            id != qf_win_id && editor.window(id).is_some_and(|w| w.qf_kind.is_none())
         };
+        // A list in its own tab (`[windows] lists = "tab"`) jumps back to the
+        // window it was opened from, in whatever tab that is.
+        let lists_in_tabs = editor.window_placement().mode_for(WindowKind::List) == WindowOpen::Tab;
+        let reachable = |id: WindowId| lists_in_tabs || active_tab_wids.contains(&id);
 
         let target_win = origin_opt
-            .filter(|&id| valid_target(id))
-            .or_else(|| active_tab_wids.iter().copied().find(|&id| valid_target(id)))
+            .filter(|&id| is_editing_window(id) && reachable(id))
+            .or_else(|| {
+                active_tab_wids
+                    .iter()
+                    .copied()
+                    .find(|&id| is_editing_window(id))
+            })
+            .or_else(|| {
+                lists_in_tabs
+                    .then(|| {
+                        editor.tab_order().iter().find_map(|tab| {
+                            editor
+                                .tabs()
+                                .get(tab)?
+                                .iter()
+                                .copied()
+                                .find(|&id| is_editing_window(id))
+                        })
+                    })
+                    .flatten()
+            })
             .unwrap_or_else(|| editor.split_active(SplitAxis::Horizontal, false));
 
         editor.focus_window(target_win);
@@ -141,7 +162,11 @@ impl ModalEngine {
             }
             ExCommand::Split(path) => {
                 self.exit_visual_on_focus_change();
-                editor.split_active(SplitAxis::Horizontal, editor.splitbelow());
+                editor.open_window(
+                    WindowKind::Split,
+                    SplitAxis::Horizontal,
+                    editor.splitbelow(),
+                );
                 if let Some(p) = path {
                     editor.open_file(Path::new(&p))?;
                 }
@@ -149,7 +174,7 @@ impl ModalEngine {
             }
             ExCommand::VSplit(path) => {
                 self.exit_visual_on_focus_change();
-                editor.split_active(SplitAxis::Vertical, editor.splitright());
+                editor.open_window(WindowKind::Split, SplitAxis::Vertical, editor.splitright());
                 if let Some(p) = path {
                     editor.open_file(Path::new(&p))?;
                 }
@@ -336,7 +361,8 @@ impl ModalEngine {
             ExCommand::DiffSplit(path) => {
                 self.exit_visual_on_focus_change();
                 let left = editor.active_window_id();
-                let right = editor.split_active(SplitAxis::Vertical, editor.splitright());
+                let right =
+                    editor.open_window(WindowKind::Diff, SplitAxis::Vertical, editor.splitright());
                 editor.open_file(Path::new(&path))?;
                 editor.enable_diff_pair(left, right);
                 Ok(DispatchOutcome::Continue)

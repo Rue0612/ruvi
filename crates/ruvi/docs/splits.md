@@ -10,6 +10,29 @@
 - `<C-Left/Down/Up/Right>` / `<C-w>h/j/k/l` — Focus directional split
 - `<C-w><`, `<C-w>>`, `<C-w>+`, `<C-w>-`, `<C-w>=` — Resize and equalize splits
 
+## Where New Windows Open (`window-placement`)
+
+Ruvi keeps one window on screen by default: every new window opens in a new
+tab right after the current one, instead of splitting the screen. This covers
+`:help`, quickfix and location lists (`:copen`, `:lopen`, LSP references,
+`<leader>q` diagnostics) and `:split` / `:vsplit` / `<C-w>s` / `<C-w>v`.
+`:diffsplit` still splits, because a diff needs both sides visible. Floating
+windows and plugin panels are drawn over the editor and are not affected.
+
+`[windows]` in `config.toml` changes this, for every kind with `open` or per
+kind with `help`, `lists`, `split` and `diff`. Each takes `"tab"` or
+`"split"` (`:help windows.open`):
+
+```toml
+[windows]
+open = "split"   # Vim behavior for everything
+lists = "tab"    # except quickfix and LSP lists
+```
+
+With lists in tabs, pressing `<CR>` on an entry jumps back to the window the
+list was opened from, in its own tab, and `:cclose` closes the list's tab.
+An open help window is reused from any tab.
+
 ## Tabpages
 
 - `:tabnew [file]` (`:tabe`) — Open a new tabpage

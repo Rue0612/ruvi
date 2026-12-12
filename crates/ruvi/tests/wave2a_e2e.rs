@@ -20,13 +20,14 @@ fn run_ruvi_pty(
     steps: &[(&[u8], &[u8])],
 ) -> (i32, Vec<u8>) {
     let config_home = xdg_root.join("config");
-    // These tests pin screen columns from before the fold marker column.
+    // These tests pin screen columns from before the fold marker column, and
+    // test Vim splits, so new windows split instead of opening tabs.
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
+            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n[windows]\nopen = \"split\"\n",
         )
         .unwrap();
     }
@@ -437,6 +438,8 @@ fn pty_extended_theme_fields_and_splitright_splitbelow_config() {
 theme = "wave2a"
 splitright = false
 splitbelow = false
+[windows]
+open = "split"
 "#,
     )
     .unwrap();

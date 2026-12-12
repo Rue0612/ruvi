@@ -21,6 +21,7 @@ pub mod layout;
 #[cfg(feature = "treesitter")]
 pub mod packages;
 pub mod persistence;
+pub mod placement;
 pub mod plugin_api;
 pub mod project;
 pub mod quickfix;

@@ -128,6 +128,35 @@ Bool, default `true`. Horizontal splits open below.
 Integer, default `1`. `0` never, `1` only with two or more tabs, `2` always
 (`:help tabs`).
 
+### `windows.open`
+String, default `"tab"`. Where new windows open: `"tab"` puts each one in a
+new tab after the current one, so only one window is on screen; `"split"`
+splits the current window like Vim. The keys below override it per kind
+(`:help window-placement`).
+
+```toml
+[windows]
+open = "tab"
+help = "split"   # keep :help next to the code
+```
+
+### `windows.help`
+String, no default (uses `windows.open`). Where `:help` opens. An open help
+window is reused: from any tab with `"tab"`, from the current tab with
+`"split"`.
+
+### `windows.lists`
+String, no default (uses `windows.open`). Where quickfix and location lists
+open (`:copen`, `:lopen`, LSP references, `<leader>q` diagnostics).
+
+### `windows.split`
+String, no default (uses `windows.open`). Where `:split`, `:vsplit`,
+`<C-w>s` and `<C-w>v` open.
+
+### `windows.diff`
+String, default `"split"`. Where `:diffsplit` opens; a diff needs both sides
+on screen.
+
 ## Search & Editing
 
 ### `ignorecase`
