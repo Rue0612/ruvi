@@ -100,6 +100,19 @@ columns are 0-based, and a column counts Unicode characters (not bytes or
 UTF-16 units). Messages larger than `plugins.max_message_len` (8 MiB) end the
 connection.
 
+### Performance
+
+The encoding is plain JSON; speed comes from sending little:
+
+- Ask only for what you need: `editor/text` with `lines`, not the whole
+  buffer. With `project-read`, read files from disk instead of through Ruvi.
+- Change text with `editor/edit` ranges, never by resending the buffer.
+- When streaming generated text (for example from an AI model), send at most
+  one update per frame (about 16 ms). Ruvi redraws at most once per frame, so
+  smaller batches only cost CPU.
+- Write each header and body in one call, and use a fast JSON library.
+- A message must stay under `plugins.max_message_len` (8 MiB).
+
 ### Life cycle
 
 1. Ruvi → `initialize` (request):
