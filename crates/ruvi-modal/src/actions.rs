@@ -590,6 +590,9 @@ pub enum ExCommand {
     Help(Option<String>),
     /// Open the package manager screen (`:Packages`).
     Packages,
+    /// Manage agent worktrees (`:Agent {subcommand} [args]`); the text after
+    /// the name, parsed by the agents feature.
+    Agent(String),
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
 }

@@ -81,5 +81,6 @@ Every Ex command with its accepted aliases. A leading range works on `:s`.
 - `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
 - `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo`
 - `:h` (`:help`) — Open a topic, option, key or command: `:help scrolloff`, `:help dd`, `:help :s`
+- `:Agent` — Create, list and remove agent worktrees (`:help agents`)
 - `:Packages` — Install, update, remove and roll back grammars and language servers (`:help packages`)
 - `:se` (`:set`) — Options listed above; `:set wrap?`-style queries are not supported
