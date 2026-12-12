@@ -306,6 +306,9 @@ pub struct PluginsConfig {
     pub shutdown_timeout_ms: u64,
     /// Time a plugin gets to finish a command, in milliseconds (`30000`).
     pub request_timeout_ms: u64,
+    /// Time Ruvi has to answer `packages/run`, which waits for the user and
+    /// for the job, in milliseconds (`600000`).
+    pub long_request_timeout_ms: u64,
     /// Largest message accepted from a plugin, in bytes (`8388608`).
     pub max_message_len: usize,
     /// Width of a floating plugin window that does not say its own, as a
@@ -331,6 +334,7 @@ impl Default for PluginsConfig {
             startup_timeout_ms: ms(host.startup_timeout),
             shutdown_timeout_ms: ms(host.shutdown_timeout),
             request_timeout_ms: ms(host.request_timeout),
+            long_request_timeout_ms: ms(host.long_request_timeout),
             max_message_len: host.max_message_len,
             view_float_width: DEFAULT_VIEW_FLOAT_WIDTH,
             view_float_height: DEFAULT_VIEW_FLOAT_HEIGHT,
@@ -364,6 +368,7 @@ impl PluginsConfig {
             startup_timeout: ms(self.startup_timeout_ms),
             shutdown_timeout: ms(self.shutdown_timeout_ms),
             request_timeout: ms(self.request_timeout_ms),
+            long_request_timeout: ms(self.long_request_timeout_ms),
             max_message_len: self.max_message_len.max(1),
         }
     }
@@ -933,6 +938,22 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
+
+    #[test]
+    fn packages_run_gets_its_own_longer_timeout() {
+        let cfg = PluginsConfig::default();
+        assert_eq!(cfg.long_request_timeout_ms, 600_000);
+        let host = cfg.host_options();
+        assert!(host.long_request_timeout > host.request_timeout);
+        let custom = PluginsConfig {
+            long_request_timeout_ms: 1234,
+            ..PluginsConfig::default()
+        };
+        assert_eq!(
+            custom.host_options().long_request_timeout,
+            std::time::Duration::from_millis(1234)
+        );
+    }
 
     #[test]
     fn layer1_defaults_match_rue_nvim_config() {

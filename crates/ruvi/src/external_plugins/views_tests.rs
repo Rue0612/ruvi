@@ -101,7 +101,14 @@ request = ["ui"]
         }],
         ..RuviConfig::default()
     };
-    let (loaded, warnings) = Externals::load(&config, &paths, None, None, Arc::new(|| {}));
+    let (loaded, warnings) = Externals::load(
+        &config,
+        &paths,
+        None,
+        None,
+        Arc::new(|| {}),
+        Arc::new(|_| {}),
+    );
     assert!(warnings.is_empty(), "{warnings:?}");
     let mut modal = ModalEngine::new();
     let externals = loaded.expect("installed");

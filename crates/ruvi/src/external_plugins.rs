@@ -22,7 +22,7 @@ use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::plugin_api::{EVENT_NAMES, STATE_EVENT_NAMES};
 use ruvi_core::statusline::guess_filetype;
-use ruvi_modal::{Action, CommandId, KeyScope, ModalEngine, Mode, VisualKind};
+use ruvi_modal::{Action, CommandId, KeyPress, KeyScope, ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, CommandRegisterParams, CommandRunParams, EditorEventParams, MessageParams,
@@ -36,6 +36,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::plugin_editor;
+use crate::plugin_packages::{OnChanged, PackageBridge};
 use crate::plugin_stream::Streams;
 
 use crate::config::{RuviConfig, XdgPaths};
@@ -80,6 +81,8 @@ pub struct Externals {
     writes: Vec<(HostCall, StreamRef)>,
     /// Ex commands plugins added while running (`command/register`).
     registered: BTreeSet<(String, String)>,
+    /// `packages/list` and `packages/run`.
+    packages: PackageBridge,
 }
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -147,7 +150,14 @@ impl Externals {
         root: Option<&Path>,
         sandbox: Option<&Path>,
         wake: Arc<dyn Fn() + Send + Sync>,
+        on_packages_changed: OnChanged,
     ) -> (Option<Self>, Vec<String>) {
+        let packages = PackageBridge::new(
+            paths.clone(),
+            crate::packages::wanted(config),
+            Arc::clone(&wake),
+            on_packages_changed,
+        );
         let mut host = PluginHost::new(config.plugins.host_options(), wake);
         let mut declared = BTreeMap::new();
         let mut by_filetype: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -207,6 +217,7 @@ impl Externals {
             streams: Streams::default(),
             writes: Vec::new(),
             registered: BTreeSet::new(),
+            packages,
         };
         (Some(externals), warnings)
     }
@@ -492,7 +503,10 @@ impl Externals {
 
     /// Answers a call from a plugin. The host already checked that the method
     /// exists and that the plugin has the permission it needs.
-    fn serve(&mut self, mut call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
+    fn serve(&mut self, call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
+        let Some(mut call) = self.packages.serve(call) else {
+            return;
+        };
         let params = std::mem::take(&mut call.params);
         if call.method == methods::EDITOR_STREAM_WRITE {
             match take_params::<StreamWriteParams>(params) {
@@ -570,6 +584,17 @@ impl Externals {
         Ok(())
     }
 
+    /// The question to show the user now when a plugin asked for a package
+    /// change that needs their yes (once; `None` when nothing is new).
+    pub fn take_package_prompt(&mut self) -> Option<String> {
+        self.packages.take_prompt()
+    }
+
+    /// Feeds a key to that question. See [`PackageBridge::prompt_key`].
+    pub fn package_key(&mut self, key: KeyPress) -> Option<String> {
+        self.packages.prompt_key(key)
+    }
+
     /// Whether any plugin is registered.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -638,6 +663,8 @@ fn event_params(event: &PluginEvent) -> Option<(&'static str, EditorEventParams)
     })
 }
 
+#[cfg(all(test, unix))]
+mod packages_tests;
 #[cfg(all(test, unix))]
 mod views_tests;
 
@@ -733,7 +760,14 @@ keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, warnings) = Externals::load(&config, &paths, None, None, Arc::new(|| {}));
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
@@ -906,7 +940,14 @@ request = ["editor-write"]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, _) = Externals::load(&config, &paths, None, None, Arc::new(|| {}));
+        let (loaded, _) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
         assert!(externals.bind(&mut modal).is_empty());
@@ -977,7 +1018,14 @@ request = ["editor-write"]
             }],
             ..RuviConfig::default()
         };
-        let (loaded, warnings) = Externals::load(&config, &paths, None, None, Arc::new(|| {}));
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
         assert!(loaded.is_none());
         assert!(warnings.is_empty());
     }

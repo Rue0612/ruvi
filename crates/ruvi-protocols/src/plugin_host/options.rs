@@ -22,6 +22,9 @@ pub const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// Default time Ruvi waits for a plugin to answer a request (`command/run`).
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default time Ruvi takes to answer a call that waits for the user or for a
+/// long job (`packages/run`).
+pub const DEFAULT_LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// When a crashing plugin is restarted and when it is given up on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +62,9 @@ pub struct HostOptions {
     pub shutdown_timeout: Duration,
     /// Time allowed for a plugin to answer a request from Ruvi.
     pub request_timeout: Duration,
+    /// Time Ruvi has to answer a call that waits for the user or runs long
+    /// (`packages/run`).
+    pub long_request_timeout: Duration,
     /// Largest message accepted from a plugin, in bytes.
     pub max_message_len: usize,
 }
@@ -70,6 +76,7 @@ impl Default for HostOptions {
             startup_timeout: DEFAULT_STARTUP_TIMEOUT,
             shutdown_timeout: DEFAULT_SHUTDOWN_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            long_request_timeout: DEFAULT_LONG_REQUEST_TIMEOUT,
             max_message_len: DEFAULT_MAX_MESSAGE_LEN,
         }
     }
