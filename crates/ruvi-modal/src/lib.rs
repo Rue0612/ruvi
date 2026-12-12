@@ -1670,6 +1670,11 @@ impl ModalEngine {
                 editor.equalize_windows();
                 Ok(DispatchOutcome::Continue)
             }
+            Action::SwitchRecentWindow => {
+                self.exit_visual_on_focus_change();
+                editor.switch_recent_window(Instant::now());
+                Ok(DispatchOutcome::Continue)
+            }
             Action::NextTab(count) => {
                 self.exit_visual_on_focus_change();
                 for _ in 0..count.max(1) {

@@ -33,6 +33,19 @@ With lists in tabs, pressing `<CR>` on an entry jumps back to the window the
 list was opened from, in its own tab, and `:cclose` closes the list's tab.
 An open help window is reused from any tab.
 
+## Switching Windows (`window-switch`)
+
+`<S-Tab>` in Normal mode works like Alt+Tab: it focuses the window you used
+before the current one, in whatever tab or split it is. Press it again after a
+short pause to come back. Press it several times quickly (each press within
+0.6 seconds of the last) to go further back through the windows you used, most
+recent first; when you stop, the window you landed on becomes the most recent
+one and the window you left is next in line. Closed windows are skipped.
+
+Insert-mode `<S-Tab>` and command-line completion `<S-Tab>` are not affected.
+The action is `window.switch_recent`; bind it to another key or disable
+`<S-Tab>` in `[keymaps]` (`:help config`).
+
 ## Tabpages
 
 - `:tabnew [file]` (`:tabe`) — Open a new tabpage

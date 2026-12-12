@@ -23,6 +23,7 @@ use crate::placement::{WindowKind, WindowOpen, WindowPlacement};
 use crate::quickfix::{QuickfixEntry, QuickfixList};
 use crate::registers::{RegisterEntry, RegisterName, RegisterReadContext, RegisterStore};
 use crate::tx::{BufferVersion, InputEdit, Transaction, TxError};
+use crate::window_mru::WindowMru;
 
 /// Unique identifier for an open [`Buffer`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -640,6 +641,8 @@ pub struct EditorState {
     showtabline: u8,
     /// Where new windows open (`[windows]`); Vim's splits until configured.
     window_placement: WindowPlacement,
+    /// Focus history across all tabpages, for [`EditorState::switch_recent_window`].
+    window_mru: WindowMru,
     /// Cursor before the user command that is in progress, used as the undo
     /// cursor of its changes. See [`EditorState::set_undo_origin`].
     undo_origin: Option<(BufferId, CharIdx)>,
@@ -724,6 +727,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             window_placement: WindowPlacement::uniform(WindowOpen::Split),
+            window_mru: WindowMru::new(win_id),
             undo_origin: None,
         }
     }
@@ -2229,7 +2233,7 @@ impl EditorState {
             .root
             .split_window(self.active_window, new_id, axis, place_second);
         tab.active_window = new_id;
-        self.active_window = new_id;
+        self.set_active_window(new_id);
         self.sync_tabs_cache_for(self.active_tab);
         self.refresh_diff_cache();
         new_id
@@ -2295,7 +2299,7 @@ impl EditorState {
         self.tabs.insert(tab_id, vec![win_id]);
 
         self.active_tab = tab_id;
-        self.active_window = win_id;
+        self.set_active_window(win_id);
         self.refresh_diff_cache();
         tab_id
     }
@@ -2313,7 +2317,7 @@ impl EditorState {
             Ok(next_focus) => {
                 let closed_id = self.active_window;
                 tab.active_window = next_focus;
-                self.active_window = next_focus;
+                self.set_active_window(next_focus);
                 self.windows.remove(&closed_id);
                 self.sync_tabs_cache_for(self.active_tab);
                 self.refresh_diff_cache();
@@ -2376,12 +2380,40 @@ impl EditorState {
             if let Some(tp) = self.tab_pages.get_mut(&tab_id) {
                 tp.active_window = id;
             }
-            self.active_window = id;
+            self.set_active_window(id);
             self.refresh_diff_cache();
             true
         } else {
             false
         }
+    }
+
+    /// Makes `id` the active window and records it in the focus history.
+    fn set_active_window(&mut self, id: WindowId) {
+        self.active_window = id;
+        let windows = &self.windows;
+        self.window_mru.record(id, |w| windows.contains_key(&w));
+    }
+
+    /// Windows from most to least recently focused, across all tabpages.
+    #[must_use]
+    pub fn recent_windows(&self) -> &[WindowId] {
+        self.window_mru.order()
+    }
+
+    /// Focuses the previously used window in any tabpage, like Alt+Tab
+    /// (`window.switch_recent`, `<S-Tab>`). Presses within
+    /// [`crate::window_mru::SWITCH_CHAIN_TIMEOUT`] of each other go further
+    /// back; `now` is the time of the press. Returns the focused window, or
+    /// `None` when no other window is open.
+    pub fn switch_recent_window(&mut self, now: std::time::Instant) -> Option<WindowId> {
+        let tab_pages = &self.tab_pages;
+        let target = self
+            .window_mru
+            .switch_target(self.active_window, now, |w| {
+                tab_pages.values().any(|tp| tp.root.contains_window(w))
+            })?;
+        self.focus_window(target).then_some(target)
     }
 
     /// Resizes the nearest ancestor split along `axis` containing the active window.
@@ -2439,7 +2471,7 @@ impl EditorState {
         let new_pos = pos.min(self.tab_order.len() - 1);
         let next_tab_id = self.tab_order[new_pos];
         self.active_tab = next_tab_id;
-        self.active_window = self.tab_pages[&next_tab_id].active_window;
+        self.set_active_window(self.tab_pages[&next_tab_id].active_window);
         self.refresh_diff_cache();
         Ok(next_tab_id)
     }
@@ -2479,8 +2511,9 @@ impl EditorState {
         let Some(tp) = self.tab_pages.get(&id) else {
             return false;
         };
+        let win_id = tp.active_window;
         self.active_tab = id;
-        self.active_window = tp.active_window;
+        self.set_active_window(win_id);
         self.refresh_diff_cache();
         true
     }
@@ -2633,7 +2666,7 @@ impl EditorState {
             self.windows.remove(&qf_win_id);
             self.sync_tabs_cache_for(tab_id);
             if tab_id == self.active_tab {
-                self.active_window = next_focus;
+                self.set_active_window(next_focus);
             }
         }
         if !self.windows.values().any(|w| w.buffer_id == qf_buf_id) {
