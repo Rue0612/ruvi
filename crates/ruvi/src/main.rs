@@ -25,6 +25,7 @@ pub mod plugin;
 pub mod plugin_editor;
 pub mod plugin_stream;
 pub mod plugins;
+pub mod sandbox_exec;
 pub mod servers;
 pub mod theme;
 
@@ -114,6 +115,16 @@ pub enum AppEvent {
 }
 
 fn main() {
+    // The sandbox trampoline runs before anything else: it must not parse
+    // the program's arguments, read config or touch the terminal.
+    let mut args = std::env::args_os().skip(1);
+    if args
+        .next()
+        .is_some_and(|first| first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG)
+    {
+        std::process::exit(sandbox_exec::run(args));
+    }
+
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
@@ -590,8 +601,17 @@ fn init_post_frame1_services(
         && !config.plugin.is_empty()
     {
         let wake = Arc::clone(&external_wake);
-        let (loaded, mut warnings) =
-            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
+        let (loaded, mut warnings) = match external_plugins::sandbox_trampoline() {
+            Ok(sandbox) => external_plugins::Externals::load(
+                config,
+                paths,
+                Some(&project_root),
+                sandbox.as_deref(),
+                wake,
+            ),
+            // Never fall back to running plugins without their sandbox.
+            Err(err) => (None, vec![format!("Plugins are off: {err}")]),
+        };
         if let Some(loaded) = loaded {
             warnings.extend(loaded.bind(modal));
             externals = Some(loaded);

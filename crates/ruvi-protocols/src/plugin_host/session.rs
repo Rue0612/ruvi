@@ -6,10 +6,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ruvi_core::sandbox::{
+    PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG, SandboxPolicy, SandboxReport,
+    find_program,
+};
 use serde_json::Value;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStderr, Command};
 
 use super::options::HostOptions;
 use crate::lsp::connection::{Connection, ConnectionOptions, RequestError};
@@ -35,6 +39,10 @@ pub struct Launch {
     pub root: Option<PathBuf>,
     /// What the plugin may do, sent in `initialize`.
     pub granted: Vec<Capability>,
+    /// The `ruvi` executable to start the plugin through, as
+    /// `ruvi --sandbox-exec <rules> -- <command>` (`:help plugin-sandbox`).
+    /// `None` runs the plugin directly, without a sandbox.
+    pub sandbox: Option<PathBuf>,
 }
 
 /// Why a plugin could not be started.
@@ -65,6 +73,9 @@ pub enum StartError {
     /// `initialize` failed or its answer was malformed.
     #[error("`initialize` failed: {0}")]
     Initialize(#[from] RequestError),
+    /// The sandbox could not be set up; the plugin did not run.
+    #[error("sandbox: {0}")]
+    Sandbox(String),
     /// The plugin speaks another protocol version.
     #[error("the plugin speaks protocol {found}, Ruvi speaks {PROTOCOL_VERSION}")]
     Version {
@@ -81,6 +92,89 @@ pub struct Session {
     child: Child,
     /// Editor events the plugin asked for in `initialize`.
     pub subscribed: BTreeSet<String>,
+    /// What the user should know about the sandbox (none, or weaker than
+    /// asked), when the kernel could not enforce all of it.
+    pub sandbox_warning: Option<String>,
+}
+
+/// How the process is started: the command to run and, when sandboxed, the
+/// rules (kept to explain what the kernel could not enforce).
+struct Spawn {
+    command: Command,
+    policy: Option<SandboxPolicy>,
+}
+
+/// Builds the command for `launch`: the program itself, or the sandbox
+/// trampoline that runs it.
+fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
+    let Some(trampoline) = &launch.sandbox else {
+        let mut command = Command::new(resolve_program(program, &launch.cwd));
+        command.args(args);
+        return Ok(Spawn {
+            command,
+            policy: None,
+        });
+    };
+    let path_var = std::env::var_os("PATH");
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let resolved = find_program(program, &launch.cwd, path_var.as_deref()).ok_or_else(|| {
+        StartError::Spawn {
+            program: program.to_owned(),
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        }
+    })?;
+    let policy = PluginSandbox {
+        source: &launch.cwd,
+        data_dir: &launch.data_dir,
+        root: launch.root.as_deref(),
+        granted: &launch.granted,
+        program: &resolved,
+        path_var: path_var.as_deref(),
+        home: home.as_deref(),
+    }
+    .policy();
+    let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
+    std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
+        path: tmp.clone(),
+        source,
+    })?;
+    let mut command = Command::new(trampoline);
+    command
+        .arg(SANDBOX_EXEC_FLAG)
+        .args(policy.to_args())
+        .arg(&resolved)
+        .args(args)
+        .env("TMPDIR", &tmp);
+    Ok(Spawn {
+        command,
+        policy: Some(policy),
+    })
+}
+
+/// Reads the trampoline's report, the first line it writes on stderr.
+/// Returns the warning for the user, if any.
+async fn read_report(
+    stderr: &mut BufReader<ChildStderr>,
+    policy: &SandboxPolicy,
+    timeout: Duration,
+) -> Result<Option<String>, StartError> {
+    let mut line = String::new();
+    let read = tokio::time::timeout(timeout, stderr.read_line(&mut line))
+        .await
+        .map_err(|_| StartError::Timeout(timeout))?;
+    if read.is_err() || line.is_empty() {
+        return Err(StartError::Sandbox(
+            "the sandbox ended without a report".to_owned(),
+        ));
+    }
+    match SandboxReport::parse_line(&line) {
+        Some(ReportLine::Report(report)) => Ok(report.warning(policy)),
+        Some(ReportLine::Error(reason)) => Err(StartError::Sandbox(reason)),
+        None => Err(StartError::Sandbox(format!(
+            "unexpected first line: {}",
+            line.trim_end()
+        ))),
+    }
 }
 
 /// Resolves the program: a relative path with a `/` is relative to `cwd`.
@@ -115,8 +209,11 @@ impl Session {
             path: launch.data_dir.clone(),
             source,
         })?;
-        let mut child = Command::new(resolve_program(program, &launch.cwd))
-            .args(args)
+        let Spawn {
+            mut command,
+            policy,
+        } = spawn_command(launch, program, args)?;
+        let mut child = command
             .current_dir(&launch.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -133,10 +230,16 @@ impl Session {
         };
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
+        let mut sandbox_warning = None;
         if let Some(stderr) = child.stderr.take() {
+            let mut stderr = BufReader::new(stderr);
+            if let Some(policy) = &policy {
+                // Dropping `child` on an error kills the process.
+                sandbox_warning = read_report(&mut stderr, policy, options.startup_timeout).await?;
+            }
             let name = launch.name.clone();
             tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
+                let mut lines = stderr.lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::info!(target: "ruvi::plugin", "{name}: {line}");
                 }
@@ -192,6 +295,7 @@ impl Session {
             conn: Arc::new(conn),
             child,
             subscribed,
+            sandbox_warning,
         };
         Ok((session, incoming))
     }
