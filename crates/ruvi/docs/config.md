@@ -288,6 +288,7 @@ q = false
 | `fold.toggle` / `fold.open` / `fold.close` | Toggle / open / close the fold under the cursor |
 | `fold.open_all` / `fold.close_all` | Open / close all folds |
 | `window.focus_left` / `_down` / `_up` / `_right` | Focus the window on that side |
+| `window.switch_recent` | Switch to the previously used window in any tab (`<S-Tab>`) |
 | `window.close` / `window.only` / `window.equalize` | Close / keep only / equalize windows |
 | `tab.next` / `tab.prev` | Next / previous tab |
 | `scroll.center` / `scroll.top` / `scroll.bottom` | Cursor line to center / top / bottom |

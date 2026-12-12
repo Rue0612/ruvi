@@ -865,6 +865,9 @@ pub enum Action {
     },
     /// Equalize split sizes (`<C-w>=`).
     EqualizeWindows,
+    /// Focus the previously used window in any tabpage, like Alt+Tab
+    /// (`<S-Tab>`); quick repeated presses go further back.
+    SwitchRecentWindow,
     /// Switch to next tabpage (`gt`).
     NextTab(usize),
     /// Switch to previous tabpage (`gT`).
