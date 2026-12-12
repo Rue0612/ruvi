@@ -1,6 +1,6 @@
 # 0005. One git worktree and one sandbox per AI agent
 
-- Status: accepted
+- Status: accepted (Windows part superseded by 0006)
 - Decided by: Rue, 2026-12-12
 
 ## Context
