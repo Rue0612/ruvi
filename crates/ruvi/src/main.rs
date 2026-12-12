@@ -14,6 +14,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+pub mod keymaps;
 pub mod lsp_diagnostics;
 pub mod lsp_nav;
 pub mod lsp_refactor;
@@ -35,6 +36,7 @@ use std::time::{Duration, Instant};
 use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
+use ruvi_core::editor::FloatId;
 use ruvi_core::editor::{BufferId, EditorState, GlobalMark, MemoryClipboard, WindowState};
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
@@ -256,6 +258,8 @@ struct RuntimeServices {
     ec_applied: BTreeSet<BufferId>,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp_sync::LspSync>,
+    /// The file tree's popup id, when the tree is on (names its keymap context).
+    tree_float: Option<FloatId>,
 }
 
 fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
@@ -280,7 +284,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
         EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
     editor.set_unnamedplus(config.clipboard == "unnamedplus");
     editor.set_split_options(config.splitright, config.splitbelow);
-    let mut modal = ModalEngine::new();
+    let mut modal = ModalEngine::with_leaders(config.leaders());
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
     modal.set_cmdline_completion(
@@ -524,8 +528,32 @@ fn init_post_frame1_services(
 
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
+    keymaps::register_feature_defaults(
+        modal.registry_mut(),
+        keymaps::Features {
+            file_tree: config.file_tree.then_some(tree_float_id),
+            terminal: !config.external_terminal.is_empty(),
+        },
+    );
+    let keymap_warnings = keymaps::apply_user_keymaps(
+        modal.registry_mut(),
+        &config.keymaps,
+        config.file_tree.then_some(tree_float_id),
+    );
+    for warning in &keymap_warnings {
+        tracing::warn!("{warning}");
+    }
+    if let Some(first) = keymap_warnings.first() {
+        modal.set_status_message(Some(format!(
+            "config.toml: {first}{}",
+            if keymap_warnings.len() > 1 {
+                format!(" (+{} more, see the log)", keymap_warnings.len() - 1)
+            } else {
+                String::new()
+            }
+        )));
+    }
     if config.file_tree {
-        FileTree::register_keymaps(modal.registry_mut(), tree_float_id);
         plugins.register(file_tree::plugin_spec(
             project_root.clone(),
             tree_float_id,
@@ -533,14 +561,10 @@ fn init_post_frame1_services(
         ));
     }
     if !config.external_terminal.is_empty() {
-        plugins::external_term::register_keymaps(modal.registry_mut());
         plugins.register(plugins::external_term::plugin_spec(
             config.external_terminal.clone(),
         ));
     }
-    lsp_nav::register_keymaps(modal.registry_mut());
-    lsp_refactor::register_keymaps(modal.registry_mut());
-    plugins::picker::register_keymaps(modal.registry_mut());
     plugins.register(plugins::picker::plugin_spec(
         project_root.clone(),
         config.have_nerd_font,
@@ -591,6 +615,7 @@ fn init_post_frame1_services(
     }
 
     let mut services = RuntimeServices {
+        tree_float: config.file_tree.then_some(tree_float_id),
         xdg_paths,
         persistence,
         persistent_state,
@@ -1006,7 +1031,7 @@ fn execute_actions(
                         }
                     }
                     DispatchOutcome::OpenHelp(topic) => {
-                        open_help_topic(topic.as_deref(), editor, modal);
+                        open_help_topic(topic.as_deref(), editor, modal, services.tree_float);
                         if viewports_need_sync(editor, grid.width(), grid.height()) {
                             sync_viewport(editor, grid.width(), grid.height());
                         }
@@ -1071,7 +1096,22 @@ fn execute_actions(
     Ok(None)
 }
 
-fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut ModalEngine) {
+fn open_help_topic(
+    query: Option<&str>,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    tree_float: Option<FloatId>,
+) {
+    if query.is_some_and(|q| {
+        matches!(
+            q.trim().to_ascii_lowercase().as_str(),
+            "keymaps" | "mappings" | "keys-effective"
+        )
+    }) {
+        let text = keymaps::describe(modal.registry(), tree_float);
+        open_help_buffer(&text, "Effective keymaps (keymaps)", editor, modal);
+        return;
+    }
     let target = match help::resolve_help(query) {
         Ok(t) => t,
         Err(err_msg) => {
@@ -1080,6 +1120,20 @@ fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut Mo
         }
     };
 
+    let topic = target.topic;
+    open_help_buffer(
+        topic.markdown,
+        &format!("{} ({})", topic.title, topic.name),
+        editor,
+        modal,
+    );
+    if target.line > 0 {
+        editor.set_cursor(CharIdx(target.char_offset()));
+    }
+}
+
+/// Shows `text` in the help window (a read-only `help` buffer in a split).
+fn open_help_buffer(text: &str, title: &str, editor: &mut EditorState, modal: &mut ModalEngine) {
     let active_tab_wids = editor
         .tabs()
         .get(&editor.active_tab_id())
@@ -1098,17 +1152,13 @@ fn open_help_topic(query: Option<&str>, editor: &mut EditorState, modal: &mut Mo
         editor.split_active(SplitAxis::Horizontal, false);
     }
 
-    let topic = target.topic;
-    let buf_id = editor.open_text(topic.markdown, None);
+    let buf_id = editor.open_text(text, None);
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
         buf.set_filetype(Some(CompactString::const_new("help")));
         buf.mark_saved();
     }
-    if target.line > 0 {
-        editor.set_cursor(CharIdx(target.char_offset()));
-    }
-    modal.set_status_message(Some(format!("Help: {} ({})", topic.title, topic.name)));
+    modal.set_status_message(Some(format!("Help: {title}")));
 }
 
 fn apply_host_requests(
@@ -2171,6 +2221,7 @@ mod tests {
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             lsp: None,
+            tree_float: None,
         };
         let mut editor = EditorState::new();
         editor.open_text("hello\n", None);

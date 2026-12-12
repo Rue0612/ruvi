@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ruvi_core::editor::EditorState;
-use ruvi_modal::{Action, CommandId, KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::CommandId;
 
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -27,16 +27,6 @@ pub fn plugin_spec(command: Vec<String>) -> PluginSpec {
         command_prefix: Some("external_term"),
         factory: Box::new(move || Box::new(ExternalTerm { command })),
     }
-}
-
-/// Binds `<leader>tt` in Normal mode.
-pub fn register_keymaps(registry: &mut KeymapRegistry) {
-    let _ = registry.bind_notation(
-        KeyScope::Global(Mode::Normal),
-        "<leader>tt",
-        Action::Custom(CommandId::new(OPEN_COMMAND)),
-        "Open external terminal in current file directory",
-    );
 }
 
 /// The built-in external terminal plugin.

@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::{CommandId, KeyCode, KeyPress};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, CursorShape, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
     file_icon,
@@ -44,22 +44,6 @@ pub fn plugin_spec(root: PathBuf, have_nerd_font: bool) -> PluginSpec {
         command_prefix: Some("picker"),
         factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font))),
     }
-}
-
-/// Binds `<leader>sf` in Normal mode.
-pub fn register_keymaps(registry: &mut KeymapRegistry) {
-    let _ = registry.bind_notation(
-        KeyScope::Global(Mode::Normal),
-        "<leader>sf",
-        Action::Custom(CommandId::new(FILES_COMMAND)),
-        "[S]earch [F]iles",
-    );
-    let _ = registry.bind_notation(
-        KeyScope::Global(Mode::Normal),
-        "<leader>sg",
-        Action::Custom(CommandId::new(GREP_COMMAND)),
-        "[S]earch by [G]rep",
-    );
 }
 
 /// What the picker is searching.
@@ -616,7 +600,7 @@ mod tests {
     use super::*;
     use crate::plugin::PluginHost;
     use ruvi_core::editor::{EditorState, FloatId};
-    use ruvi_modal::KeyModifiers;
+    use ruvi_modal::{KeyModifiers, KeymapRegistry};
     use std::fs;
     use std::path::Path;
 

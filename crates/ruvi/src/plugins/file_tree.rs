@@ -17,9 +17,8 @@ use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::{FloatId, FloatSnapshot};
-use ruvi_modal::{
-    Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry, Mode,
-};
+use ruvi_modal::keymap_spec::{BindEnv, DefaultBinding, register_defaults};
+use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::{
@@ -164,6 +163,70 @@ enum PromptState {
     },
 }
 
+/// Name of the file tree popup context in `[keymaps.file_tree]`.
+pub const CONTEXT: &str = "file_tree";
+
+const fn row(
+    context: &'static str,
+    keys: &'static str,
+    action: &'static str,
+    desc: &'static str,
+) -> DefaultBinding {
+    DefaultBinding {
+        context,
+        keys,
+        action,
+        desc,
+    }
+}
+
+const TREE_OPEN: &str = "Open file or toggle folder";
+const TREE_PARENT: &str = "Collapse folder or go to parent";
+const TREE_CLOSE: &str = "Close file tree";
+const TREE_DOWN: &str = "Move down";
+const TREE_UP: &str = "Move up";
+
+/// Default key that opens the tree, in every buffer.
+pub(crate) const KEYS_GLOBAL: &[DefaultBinding] = &[row(
+    "normal",
+    "<Bslash>",
+    "file_tree.toggle",
+    "Toggle file tree",
+)];
+
+/// Default keys while the file tree has focus.
+pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
+    row(CONTEXT, "<Bslash>", "file_tree.close", TREE_CLOSE),
+    row(CONTEXT, "q", "file_tree.close", TREE_CLOSE),
+    row(CONTEXT, "<Esc>", "file_tree.close", TREE_CLOSE),
+    row(CONTEXT, "j", "file_tree.down", TREE_DOWN),
+    row(CONTEXT, "<Down>", "file_tree.down", TREE_DOWN),
+    row(CONTEXT, "k", "file_tree.up", TREE_UP),
+    row(CONTEXT, "<Up>", "file_tree.up", TREE_UP),
+    row(CONTEXT, "gg", "file_tree.top", "Jump to top"),
+    row(CONTEXT, "G", "file_tree.bottom", "Jump to bottom"),
+    row(CONTEXT, "<CR>", "file_tree.activate", TREE_OPEN),
+    row(CONTEXT, "l", "file_tree.activate", TREE_OPEN),
+    row(CONTEXT, "o", "file_tree.activate", TREE_OPEN),
+    row(CONTEXT, "h", "file_tree.collapse_or_parent", TREE_PARENT),
+    row(CONTEXT, "<BS>", "file_tree.collapse_or_parent", TREE_PARENT),
+    row(CONTEXT, "a", "file_tree.create", "Create file or directory"),
+    row(CONTEXT, "r", "file_tree.rename", "Rename entry"),
+    row(CONTEXT, "d", "file_tree.delete", "Move entry to trash"),
+    row(CONTEXT, "c", "file_tree.copy", "Copy entry"),
+    row(CONTEXT, "x", "file_tree.cut", "Cut entry"),
+    row(CONTEXT, "p", "file_tree.paste", "Paste entry"),
+    row(CONTEXT, "y", "file_tree.yank_path", "Yank entry path"),
+    row(
+        CONTEXT,
+        "H",
+        "file_tree.toggle_hidden",
+        "Toggle hidden dotfiles",
+    ),
+    row(CONTEXT, "/", "file_tree.filter", "Filter entries"),
+    row(CONTEXT, "R", "file_tree.refresh", "Refresh file tree"),
+];
+
 /// Floating rounded directory explorer overlay (`\`).
 pub struct FileTree {
     root: PathBuf,
@@ -210,59 +273,15 @@ impl FileTree {
         }
     }
 
-    /// Registers Global Normal (`\`) and `KeyScope::Popup(float_id)` bindings in `registry`.
+    /// Registers the default keys (`KEYS_GLOBAL`, `KEYS_POPUP`) with the tree's popup id.
     pub fn register_keymaps(registry: &mut KeymapRegistry, float_id: FloatId) {
-        let _ = registry.bind_notation(
-            KeyScope::Global(Mode::Normal),
-            "<Bslash>",
-            Action::Custom(CommandId::new("file_tree.toggle")),
-            "Toggle file tree",
-        );
-
-        let popup = KeyScope::Popup(float_id);
-        let bindings: &[(&str, &str, &str)] = &[
-            ("<Bslash>", "file_tree.close", "Close file tree"),
-            ("q", "file_tree.close", "Close file tree"),
-            ("<Esc>", "file_tree.close", "Close file tree"),
-            ("j", "file_tree.down", "Move down"),
-            ("<Down>", "file_tree.down", "Move down"),
-            ("k", "file_tree.up", "Move up"),
-            ("<Up>", "file_tree.up", "Move up"),
-            ("gg", "file_tree.top", "Jump to top"),
-            ("G", "file_tree.bottom", "Jump to bottom"),
-            ("<CR>", "file_tree.activate", "Open file or toggle folder"),
-            ("l", "file_tree.activate", "Open file or toggle folder"),
-            ("o", "file_tree.activate", "Open file or toggle folder"),
-            (
-                "h",
-                "file_tree.collapse_or_parent",
-                "Collapse folder or go to parent",
-            ),
-            (
-                "<BS>",
-                "file_tree.collapse_or_parent",
-                "Collapse folder or go to parent",
-            ),
-            ("a", "file_tree.create", "Create file or directory"),
-            ("r", "file_tree.rename", "Rename entry"),
-            ("d", "file_tree.delete", "Move entry to trash"),
-            ("c", "file_tree.copy", "Copy entry"),
-            ("x", "file_tree.cut", "Cut entry"),
-            ("p", "file_tree.paste", "Paste entry"),
-            ("y", "file_tree.yank_path", "Yank entry path"),
-            ("H", "file_tree.toggle_hidden", "Toggle hidden dotfiles"),
-            ("/", "file_tree.filter", "Filter entries"),
-            ("R", "file_tree.refresh", "Refresh file tree"),
-        ];
-
-        for &(notation, cmd, desc) in bindings {
-            let _ = registry.bind_notation(
-                popup.clone(),
-                notation,
-                Action::Custom(CommandId::new(cmd)),
-                desc,
-            );
-        }
+        let popup = |name: &str| (name == CONTEXT).then_some(float_id);
+        let env = BindEnv {
+            popup: &popup,
+            is_command: None,
+        };
+        register_defaults(registry, KEYS_GLOBAL, &env);
+        register_defaults(registry, KEYS_POPUP, &env);
     }
 
     /// Returns `true` when the file tree popup is open.
