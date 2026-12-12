@@ -38,6 +38,10 @@ while true; do
       send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":{\"protocolVersion\":$version,\"subscribe\":[\"BufWritePost\"]}}" ;;
     *'"method":"command/run"'*)
       [ "$mode" = crash ] && exit 1
+      if [ "$mode" = env ]; then
+        send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"error\":{\"code\":-32000,\"message\":\"withheld [${CARGO_PKG_NAME:-}] passed [${CARGO_MANIFEST_DIR:-}] path [${PATH:+set}]\"}}"
+        continue
+      fi
       send '{"jsonrpc":"2.0","method":"log","params":{"level":"info","message":"hello"}}'
       send '{"jsonrpc":"2.0","id":7,"method":"ui/notify","params":{"message":"hi"}}'
       send '{"jsonrpc":"2.0","id":8,"method":"editor/edit","params":{}}'
@@ -80,6 +84,7 @@ fn def(name: &str, mode: &str, granted: &[Capability]) -> PluginDef {
             root: None,
             granted: granted.to_vec(),
             sandbox: None,
+            env: Vec::new(),
         },
         activation_events: BTreeSet::new(),
         missing: Vec::new(),
@@ -255,6 +260,37 @@ fn an_activation_event_starts_the_plugin() {
     }
     assert_eq!(state(&host, "a"), PluginState::Running);
     host.shutdown();
+}
+
+/// A plugin does not inherit Ruvi's environment: a variable it was not given
+/// (here `CARGO_PKG_NAME`, standing in for an API key, which `cargo test`
+/// sets in this process) is not visible, one listed in `env` is, and the
+/// basics (`PATH`) still are.
+#[test]
+fn a_plugin_sees_only_the_allowed_environment() {
+    let withheld = std::env::var("CARGO_PKG_NAME").expect("cargo test sets CARGO_PKG_NAME");
+    let passed = std::env::var("CARGO_MANIFEST_DIR").expect("cargo test sets CARGO_MANIFEST_DIR");
+    let (mut host, _) = host();
+    let mut plugin = def("a", "env", &[]);
+    plugin.launch.env = vec!["CARGO_MANIFEST_DIR".to_owned()];
+    host.register(plugin);
+    host.run_command("a", cmd("Hello"));
+    let mut seen = Vec::new();
+    assert!(wait_for(&mut host, &mut seen, finished("a")));
+    host.shutdown();
+    let message = seen
+        .iter()
+        .find_map(|e| match e {
+            HostEvent::CommandFinished { result: Err(m), .. } => Some(m.clone()),
+            _ => None,
+        })
+        .expect("the fixture answers with what it saw");
+    assert!(
+        message.contains("withheld []"),
+        "{withheld} leaked: {message}"
+    );
+    assert!(message.contains(&format!("passed [{passed}]")), "{message}");
+    assert!(message.contains("path [set]"), "{message}");
 }
 
 #[test]

@@ -233,3 +233,19 @@ fn resolve_picks_the_newest_match_skips_prereleases_and_follows_the_lock() {
         .to_string();
     assert!(err.contains("was moved") && err.contains("1.0.0"), "{err}");
 }
+
+/// `env` lists variable names only; anything else (`=`, spaces, an empty
+/// name) is refused so it cannot change the plugin's environment in
+/// unexpected ways.
+#[test]
+fn env_names_are_validated() {
+    let hash = "a".repeat(40);
+    let mut entry = spec("https://example.com/p", &hash);
+    entry.env = vec!["ANTHROPIC_API_KEY".into()];
+    assert!(entry.validate().is_ok());
+    for bad in ["", "A=B", "A B", "1A"] {
+        entry.env = vec![bad.into()];
+        let err = entry.validate().unwrap_err();
+        assert!(err.to_string().contains("env:"), "{bad:?}: {err}");
+    }
+}

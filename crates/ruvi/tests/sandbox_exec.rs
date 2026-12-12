@@ -271,7 +271,7 @@ while true; do
       send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1}}" ;;
     *'"method":"command/run"'*)
       if cat "$1" >/dev/null 2>&1; then seen=read; else seen=denied; fi
-      send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"secret $seen\"}}" ;;
+      send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"secret $seen env [${CARGO_PKG_NAME:-}]\"}}" ;;
     *'"method":"shutdown"'*)
       send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":null}" ;;
     *'"method":"exit"'*) exit 0 ;;
@@ -282,7 +282,8 @@ done
 /// The whole path a real plugin takes: the plugin host starts a shell
 /// plugin through the real trampoline, the handshake works inside the
 /// sandbox (the policy gives a real plugin what it needs), and the plugin
-/// still cannot read a file outside it.
+/// still cannot read a file outside it nor see Ruvi's environment (here
+/// `CARGO_PKG_NAME`, which `cargo test` sets, stands in for an API key).
 #[test]
 fn a_real_plugin_runs_inside_the_sandbox() {
     use std::sync::Arc;
@@ -310,6 +311,7 @@ fn a_real_plugin_runs_inside_the_sandbox() {
             // A shell plugin runs `sed`, `tr` and `head`.
             granted: vec![Capability::Exec],
             sandbox: Some(PathBuf::from(env!("CARGO_BIN_EXE_ruvi"))),
+            env: Vec::new(),
         },
         activation_events: Default::default(),
         missing: Vec::new(),
@@ -337,4 +339,9 @@ fn a_real_plugin_runs_inside_the_sandbox() {
         .expect("the plugin answered")
         .expect_err("the fixture answers an error");
     assert!(message.contains("secret denied"), "{message}");
+    assert!(
+        std::env::var_os("CARGO_PKG_NAME").is_some(),
+        "cargo test sets CARGO_PKG_NAME"
+    );
+    assert!(message.contains("env []"), "environment leaked: {message}");
 }

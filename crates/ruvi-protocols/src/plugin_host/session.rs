@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG, SandboxPolicy, SandboxReport,
     find_program,
@@ -43,6 +44,10 @@ pub struct Launch {
     /// `ruvi --sandbox-exec <rules> -- <command>` (`:help plugin-sandbox`).
     /// `None` runs the plugin directly, without a sandbox.
     pub sandbox: Option<PathBuf>,
+    /// Environment variables passed on top of
+    /// [`ruvi_core::plugin_env::BASE_VARS`] (`[[plugin]] env`). Everything
+    /// else in Ruvi's environment is withheld (`:help plugin-env`).
+    pub env: Vec<String>,
 }
 
 /// Why a plugin could not be started.
@@ -104,12 +109,21 @@ struct Spawn {
     policy: Option<SandboxPolicy>,
 }
 
+/// Gives `command` only the environment `launch` allows: the basic
+/// variables and the names the user listed, never the rest of Ruvi's.
+fn set_env(command: &mut Command, launch: &Launch) {
+    command
+        .env_clear()
+        .envs(plugin_env(std::env::vars_os(), &launch.env));
+}
+
 /// Builds the command for `launch`: the program itself, or the sandbox
 /// trampoline that runs it.
 fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
     let Some(trampoline) = &launch.sandbox else {
         let mut command = Command::new(resolve_program(program, &launch.cwd));
         command.args(args);
+        set_env(&mut command, launch);
         return Ok(Spawn {
             command,
             policy: None,
@@ -139,6 +153,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         source,
     })?;
     let mut command = Command::new(trampoline);
+    set_env(&mut command, launch);
     command
         .arg(SANDBOX_EXEC_FLAG)
         .args(policy.to_args())
