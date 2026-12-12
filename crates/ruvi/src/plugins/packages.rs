@@ -553,12 +553,12 @@ struct RowText {
 
 fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
     let version = |v: &Option<String>| v.clone().unwrap_or_default();
-    let (label, version, color) = match &e.state {
-        _ if failed => ("failed", version(&e.installed), theme.packages_failed_fg),
-        State::Installed => ("installed", version(&e.installed), theme.packages_ok_fg),
+    let label = e.status_label();
+    let (version, color) = match &e.state {
+        _ if failed => (version(&e.installed), theme.packages_failed_fg),
+        State::Installed => (version(&e.installed), theme.packages_ok_fg),
         // A plugin's entry asks for a release range, not one version.
         State::Outdated if e.kind == Kind::Plugin => (
-            "update available",
             format!(
                 "{} (wants {})",
                 version(&e.installed),
@@ -567,22 +567,15 @@ fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
             theme.packages_outdated_fg,
         ),
         State::Outdated => (
-            "update available",
             format!("{} -> {}", version(&e.installed), version(&e.available)),
             theme.packages_outdated_fg,
         ),
-        State::Available => ("not installed", version(&e.available), theme.gutter_fg),
-        State::InPath(path) => (
-            "found in PATH",
-            path.display().to_string(),
-            theme.packages_ok_fg,
-        ),
-        State::Unsupported => ("no build for this platform", String::new(), theme.gutter_fg),
-        State::Unlisted if e.kind == Kind::Plugin => {
-            ("not in config", version(&e.installed), theme.gutter_fg)
-        }
-        State::Unlisted => ("not in catalog", version(&e.installed), theme.gutter_fg),
+        State::Available => (version(&e.available), theme.gutter_fg),
+        State::InPath(path) => (path.display().to_string(), theme.packages_ok_fg),
+        State::Unsupported => (String::new(), theme.gutter_fg),
+        State::Unlisted => (version(&e.installed), theme.gutter_fg),
     };
+    let label = if failed { "failed" } else { label };
     RowText {
         label,
         version,
