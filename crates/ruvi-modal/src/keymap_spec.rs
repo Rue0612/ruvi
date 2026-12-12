@@ -85,6 +85,12 @@ pub const BUILTIN_DEFAULTS: &[DefaultBinding] = &[
         "window.focus_right",
         "Focus right window",
     ),
+    row(
+        "normal",
+        "<S-Tab>",
+        "window.switch_recent",
+        "Switch to the previous window",
+    ),
     row("normal", "<C-z>", "editor.suspend", "Suspend editor"),
     row(
         "visual",
@@ -149,6 +155,7 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("window.close", Action::CloseWindow),
         ("window.only", Action::OnlyWindow),
         ("window.equalize", Action::EqualizeWindows),
+        ("window.switch_recent", Action::SwitchRecentWindow),
         ("tab.next", Action::NextTab(1)),
         ("tab.prev", Action::PrevTab(1)),
         ("scroll.center", Action::ScrollCursorCenter),

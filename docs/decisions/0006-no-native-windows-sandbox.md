@@ -1,0 +1,29 @@
+# 0006. Agent sandbox on Linux and macOS only; Windows users use WSL
+
+- Status: accepted (supersedes the Windows part of 0005)
+- Decided by: Rue, 2026-12-12
+
+## Context
+Decision 0005 planned Job Object limits (`win32job`) for agents on native
+Windows. Job Objects cap processes and memory but do not confine files or
+network, so they protect little. Real isolation on Windows needs `unsafe`
+FFI (restricted tokens, ACLs) and admin setup for firewall rules.
+
+## Decision
+- The agent sandbox exists on Linux (Landlock) and macOS (`sandbox-exec`)
+  only. `win32job` is not added.
+- On native Windows, an agent that needs write access does not start unless
+  the user explicitly allows it, with a warning that recommends running
+  Ruvi under WSL, where it is Linux and uses the Landlock sandbox.
+- If the kernel has no Landlock (an old kernel, or a WSL kernel built
+  without it), Ruvi warns in the same way.
+
+## Rationale
+Rue's platform is Linux. A partial Windows sandbox would look safe without
+being safe. WSL gives Windows users the real Linux sandbox for free.
+
+## Alternatives rejected
+- Job Object limits only (`win32job`): no file or network isolation.
+- An isolated `unsafe` crate with a restricted token and ACLs (the Codex
+  approach): a lot of code and an admin setup step for one platform Rue
+  does not use. It can be reopened later with new facts.
