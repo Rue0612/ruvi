@@ -79,6 +79,7 @@ fn def(name: &str, mode: &str, granted: &[Capability]) -> PluginDef {
             data_dir: dir.join(name),
             root: None,
             granted: granted.to_vec(),
+            sandbox: None,
         },
         activation_events: BTreeSet::new(),
         missing: Vec::new(),
@@ -421,4 +422,70 @@ fn shutdown_stops_the_plugins_and_is_repeatable() {
     );
     host.shutdown();
     assert!(!host.is_running());
+}
+
+/// A stand-in for `ruvi --sandbox-exec`: writes `first_line` on stderr,
+/// skips the rules up to `--` and runs the rest (no Landlock here; the real
+/// trampoline is tested in `crates/ruvi/tests/sandbox_exec.rs`).
+fn fake_trampoline(dir: &std::path::Path, first_line: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("trampoline");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' '{first_line}' >&2\n\
+         [ \"$1\" = {flag} ] || exit 2\n\
+         while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+        flag = ruvi_core::sandbox::SANDBOX_EXEC_FLAG,
+    );
+    std::fs::write(&path, script).expect("write trampoline");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+#[test]
+fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
+    // The plugin is started through the trampoline, and a kernel without
+    // Landlock is reported to the user once, not on every restart.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let report = ruvi_core::sandbox::SandboxReport { landlock_abi: 0 }.to_line();
+    let mut plugin = def("a", "echo", &[]);
+    plugin.launch.sandbox = Some(fake_trampoline(dir.path(), &report));
+    let (mut host, _) = host();
+    host.register(plugin);
+    host.run_command("a", cmd("Hello"));
+    let mut seen = Vec::new();
+    assert!(wait_for(&mut host, &mut seen, finished("a")));
+    let told: Vec<&String> = seen
+        .iter()
+        .filter_map(|e| match e {
+            HostEvent::Notice { message, .. } => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("WITHOUT a sandbox"), "{}", told[0]);
+    assert_eq!(state(&host, "a"), PluginState::Running);
+    host.shutdown();
+}
+
+#[test]
+fn a_sandbox_error_stops_the_plugin_from_starting() {
+    // When the trampoline cannot apply the rules, the plugin does not run
+    // unsandboxed: the start fails with the trampoline's reason.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let error = ruvi_core::sandbox::error_line("no rules for you");
+    let mut plugin = def("a", "echo", &[]);
+    plugin.launch.sandbox = Some(fake_trampoline(dir.path(), &error));
+    let (mut host, _) = host();
+    host.register(plugin);
+    host.run_command("a", cmd("Hello"));
+    let mut seen = Vec::new();
+    assert!(
+        wait_for(&mut host, &mut seen, |e| matches!(
+            e,
+            HostEvent::CommandFinished { result: Err(message), .. } if message.contains("no rules for you")
+        )),
+        "{seen:?}"
+    );
+    assert!(matches!(state(&host, "a"), PluginState::Backoff { .. }));
+    host.shutdown();
 }

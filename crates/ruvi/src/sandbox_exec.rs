@@ -1,0 +1,159 @@
+//! `ruvi --sandbox-exec [rules] -- program args`: the sandbox trampoline.
+//!
+//! Ruvi starts each plugin through this mode of its own binary. The
+//! trampoline applies the rules to itself (Landlock on Linux; they are
+//! inherited and cannot be lifted), writes one report line on stderr, and
+//! then replaces itself with the program (`exec`), which keeps the rules.
+//! Doing this in a fresh process keeps the editor free of `unsafe`
+//! `pre_exec` hooks. The rules come from `ruvi_core::sandbox`.
+
+use std::ffi::OsString;
+
+use ruvi_core::sandbox::{SandboxPolicy, error_line};
+
+/// Exit status when the trampoline cannot run the program.
+pub const SANDBOX_FAILURE_EXIT: i32 = 125;
+
+/// Runs the trampoline with the arguments after `--sandbox-exec`. Returns
+/// only on failure (the program replaces this process), with the exit code.
+pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
+    let command = match SandboxPolicy::parse_args(args) {
+        Ok(command) => command,
+        Err(err) => return fail(&err.to_string()),
+    };
+    match backend::apply(&command.policy) {
+        Ok(report) => eprintln!("{}", report.to_line()),
+        Err(reason) => return fail(&reason),
+    }
+    let err = backend::exec(&command.program, &command.args);
+    // The report line was already written, so this is a second line; it
+    // still reaches the plugin log.
+    eprintln!(
+        "{}",
+        error_line(&format!(
+            "cannot run {}: {err}",
+            command.program.to_string_lossy()
+        ))
+    );
+    SANDBOX_FAILURE_EXIT
+}
+
+fn fail(reason: &str) -> i32 {
+    eprintln!("{}", error_line(reason));
+    SANDBOX_FAILURE_EXIT
+}
+
+#[cfg(target_os = "linux")]
+mod backend {
+    use std::ffi::OsString;
+    use std::os::unix::process::CommandExt;
+    use std::path::Path;
+
+    use landlock::{
+        ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, PathBeneath, PathFd, Ruleset,
+        RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
+    };
+    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+
+    /// Newest Landlock ABI these rules were written and tested for. Older
+    /// kernels get what they support (best effort); newer rights stay
+    /// allowed until this is raised.
+    const TARGET_ABI: ABI = ABI::V6;
+    /// No core dumps: a crashing plugin must not write its memory to disk.
+    const CORE_DUMP_LIMIT: u64 = 0;
+
+    /// Applies `policy` to this process for good.
+    pub fn apply(policy: &SandboxPolicy) -> Result<SandboxReport, String> {
+        no_core_dumps()?;
+        let all = AccessFs::from_all(TARGET_ABI);
+        let execute: BitFlags<AccessFs> = AccessFs::Execute.into();
+        let read = AccessFs::from_read(TARGET_ABI) & !execute;
+        let write = all & !execute;
+        let mut ruleset = Ruleset::default()
+            .handle_access(all)
+            .map_err(|e| e.to_string())?
+            .scope(Scope::from_all(TARGET_ABI))
+            .map_err(|e| e.to_string())?;
+        if !policy.network {
+            ruleset = ruleset
+                .handle_access(AccessNet::from_all(TARGET_ABI))
+                .map_err(|e| e.to_string())?;
+        }
+        let mut created = ruleset.create().map_err(|e| e.to_string())?;
+        for (paths, access) in [
+            (&policy.read, read),
+            (&policy.write, write),
+            (&policy.execute, execute),
+        ] {
+            for path in paths {
+                created = allow(created, path, access)?;
+            }
+        }
+        let status = created.restrict_self().map_err(|e| e.to_string())?;
+        if !status.no_new_privs {
+            return Err("cannot set no_new_privs".to_owned());
+        }
+        let landlock_abi = match status.landlock {
+            LandlockStatus::Available { effective_abi, .. } => effective_abi as u32,
+            _ => 0,
+        };
+        Ok(SandboxReport { landlock_abi })
+    }
+
+    /// Adds one allow rule. A path that cannot be opened (missing, no
+    /// permission) is skipped: leaving out an allow rule only takes access
+    /// away.
+    fn allow(
+        created: RulesetCreated,
+        path: &Path,
+        access: BitFlags<AccessFs>,
+    ) -> Result<RulesetCreated, String> {
+        let Ok(fd) = PathFd::new(path) else {
+            return Ok(created);
+        };
+        // Directory-only rights on a file would make the kernel refuse the
+        // rule, so a file gets only the rights files have.
+        let access = if path.is_dir() {
+            access
+        } else {
+            access & AccessFs::from_file(TARGET_ABI)
+        };
+        if access.is_empty() {
+            return Ok(created);
+        }
+        created
+            .add_rule(PathBeneath::new(fd, access))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn no_core_dumps() -> Result<(), String> {
+        use rustix::process::{Resource, Rlimit, setrlimit};
+        let limit = Rlimit {
+            current: Some(CORE_DUMP_LIMIT),
+            maximum: Some(CORE_DUMP_LIMIT),
+        };
+        setrlimit(Resource::Core, limit).map_err(|e| format!("cannot limit core dumps: {e}"))
+    }
+
+    /// Replaces this process with the program. Returns only on failure.
+    pub fn exec(program: &OsString, args: &[OsString]) -> std::io::Error {
+        std::process::Command::new(program).args(args).exec()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod backend {
+    use std::ffi::OsString;
+
+    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+
+    /// No backend on this system yet (macOS comes in its own change; on
+    /// Windows the sandbox is WSL, decision 0006).
+    pub fn apply(_policy: &SandboxPolicy) -> Result<SandboxReport, String> {
+        Err("the sandbox is not available on this system".to_owned())
+    }
+
+    pub fn exec(_program: &OsString, _args: &[OsString]) -> std::io::Error {
+        std::io::Error::other("the sandbox is not available on this system")
+    }
+}

@@ -40,6 +40,8 @@ See `:help lsp` for the catalog and custom `[[server]]` entries.
 
 See `:help packages` for `[[plugin]]` entries.
 
+`--sandbox-exec` is internal: Ruvi starts plugins through it on Linux (`:help plugin-sandbox`). It is not meant to be typed and is not in `--help`.
+
 ## Sync
 
 - `--sync` — Install everything `config.toml` and `packages.lock` ask for, at the locked versions

@@ -73,9 +73,9 @@ version = "1.2"
   `name` is letters, digits, `_` and `-`.
 - Installing **only fetches the source** into
   `~/.local/share/ruvi/plugins/<name>/source/`. Ruvi builds nothing and runs
-  nothing from a plugin, and git hooks are disabled. Running plugins comes
-  with the plugin sandbox, which is not built yet; until then installed
-  plugins are inert.
+  nothing from a plugin, and git hooks are disabled. Ruvi runs an installed
+  plugin when it is first used (`:help plugin-api`), on Linux inside the
+  plugin sandbox (`:help plugin-sandbox`).
 - `allow = ["ui", ...]` grants the plugin capabilities (default: none). See
   `:help plugin-api` for the list and for writing a plugin.
 - The previous version is kept for `--rollback-plugin`. A plugin that is

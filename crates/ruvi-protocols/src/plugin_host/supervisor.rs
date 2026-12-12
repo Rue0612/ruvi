@@ -218,6 +218,7 @@ struct Actor {
     live: Option<Live>,
     generation: u64,
     told_missing: bool,
+    told_sandbox: bool,
     inbox: async_mpsc::UnboundedSender<Msg>,
     out: Out,
 }
@@ -254,6 +255,7 @@ impl Actor {
                 self.generation += 1;
                 let conn = Arc::clone(&session.conn);
                 let subscribed = session.subscribed.clone();
+                let sandbox_warning = session.sandbox_warning.clone();
                 tokio::spawn(pump(
                     incoming,
                     Arc::clone(&conn),
@@ -275,6 +277,7 @@ impl Actor {
                     s.subscribed = subscribed;
                 });
                 self.tell_missing();
+                self.tell_sandbox(sandbox_warning);
                 Ok(conn)
             }
             Err(err) => {
@@ -303,6 +306,19 @@ impl Actor {
                 self.name()
             ),
         );
+    }
+
+    /// Tells the user once (not on every restart) that the kernel could not
+    /// enforce the whole sandbox.
+    fn tell_sandbox(&mut self, warning: Option<String>) {
+        let Some(warning) = warning else { return };
+        tracing::warn!(target: "ruvi::plugin", plugin = %self.name(), "{warning}");
+        if self.told_sandbox {
+            return;
+        }
+        self.told_sandbox = true;
+        self.out
+            .notice(self.name(), format!("Plugin {} {warning}", self.name()));
     }
 
     /// Records a crash, updates the status and tells the user. Returns the
@@ -461,6 +477,7 @@ async fn actor_main(
         live: None,
         generation: 0,
         told_missing: false,
+        told_sandbox: false,
         inbox,
         out,
     };

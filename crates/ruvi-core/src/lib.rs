@@ -26,6 +26,7 @@ pub mod plugin_api;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
+pub mod sandbox;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
