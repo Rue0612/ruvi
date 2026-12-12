@@ -153,6 +153,8 @@ const TOPICS: &[HelpTopic] = &[
             "capabilities",
             "permissions",
             "rpc",
+            "plugin-supervisor",
+            "quarantine",
         ],
         markdown: include_str!("../docs/plugin-api.md"),
     },

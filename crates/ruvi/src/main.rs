@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+pub mod external_plugins;
 pub mod file_index;
 pub mod grammars;
 pub mod grep;
@@ -243,12 +244,30 @@ fn lsp_tick(
     }
 }
 
+/// Shows what the external plugins reported and serves their calls. Returns
+/// `true` when the screen needs a redraw.
+fn externals_tick(modal: &mut ModalEngine, services: &mut RuntimeServices) -> bool {
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    let update = externals.poll();
+    match update.messages.last() {
+        Some(message) => {
+            modal.set_status_message(Some(message.clone()));
+            true
+        }
+        None => false,
+    }
+}
+
 struct RuntimeServices {
     xdg_paths: Option<XdgPaths>,
     persistence: Option<PersistencePaths>,
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
+    /// Installed external plugins (`[[plugin]]`); `None` when there are none.
+    externals: Option<external_plugins::Externals>,
     /// Lifecycle events waiting for [`flush_plugin_events`].
     plugin_events: Vec<PluginEvent>,
     /// Key hints last sent to the plugins, to send only changes.
@@ -601,6 +620,12 @@ fn init_post_frame1_services(
         }
     }
 
+    let external_wake: Arc<dyn Fn() + Send + Sync> = {
+        let tx = wake_tx.clone();
+        Arc::new(move || {
+            let _ = tx.try_send(AppEvent::Redraw);
+        })
+    };
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -614,6 +639,26 @@ fn init_post_frame1_services(
         }
     }
 
+    let mut externals = None;
+    if let Some(paths) = xdg_paths.as_ref()
+        && !config.plugin.is_empty()
+    {
+        let wake = Arc::clone(&external_wake);
+        let (loaded, mut warnings) =
+            external_plugins::Externals::load(config, paths, Some(&project_root), wake);
+        if let Some(loaded) = loaded {
+            warnings.extend(loaded.bind(modal));
+            externals = Some(loaded);
+        }
+        if let Some(first) = warnings.first() {
+            tracing::warn!("{}", warnings.join("; "));
+            modal.set_status_message(Some(first.clone()));
+        }
+    }
+    if let Some(ext) = externals.as_mut() {
+        ext.start_startup_plugins();
+    }
+
     let mut services = RuntimeServices {
         tree_float: config.file_tree.then_some(tree_float_id),
         xdg_paths,
@@ -621,6 +666,7 @@ fn init_post_frame1_services(
         persistent_state,
         watcher,
         plugins,
+        externals,
         plugin_events: Vec::new(),
         key_hints: None,
         theme,
@@ -766,6 +812,9 @@ fn event_loop(
                 needs_redraw = true;
             }
             if lsp_tick(editor, modal, services) {
+                needs_redraw = true;
+            }
+            if externals_tick(modal, services) {
                 needs_redraw = true;
             }
             if needs_redraw {
@@ -917,6 +966,9 @@ fn event_loop(
         if lsp_tick(editor, modal, services) {
             needs_redraw = true;
         }
+        if externals_tick(modal, services) {
+            needs_redraw = true;
+        }
 
         if needs_redraw {
             render_frame_with_tree(
@@ -991,6 +1043,9 @@ fn execute_actions(
                         if let Some(lsp) = services.lsp.take() {
                             lsp.shutdown();
                         }
+                        if let Some(mut externals) = services.externals.take() {
+                            externals.shutdown();
+                        }
                         return Ok(Some(0));
                     }
                     DispatchOutcome::CQuit => return Ok(Some(1)),
@@ -1062,6 +1117,21 @@ fn execute_actions(
                             if let Some(message) = message {
                                 modal.set_status_message(Some(message));
                             }
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
+                        if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
+                    {
+                        let args = modal.take_custom_args();
+                        let ran = services
+                            .externals
+                            .as_mut()
+                            .is_some_and(|ext| ext.run_command(&cmd_id, args));
+                        if !ran {
+                            modal.set_status_message(Some(format!(
+                                "Plugin command {} is not available",
+                                cmd_id.as_str()
+                            )));
                         }
                     }
                     DispatchOutcome::Custom(cmd_id) => {
@@ -1289,6 +1359,9 @@ fn flush_plugin_events(
         let events = std::mem::take(&mut services.plugin_events);
         let term = (grid.width(), grid.height());
         for event in events {
+            if let Some(externals) = services.externals.as_mut() {
+                externals.on_event(&event);
+            }
             let requests = services
                 .plugins
                 .emit(&event, editor, modal.registry(), term);
@@ -1333,6 +1406,9 @@ fn sync_buffer_services(
             continue;
         };
         if !services.known_buffers.contains_key(&bid) {
+            if let Some(externals) = services.externals.as_mut() {
+                externals.file_opened(path);
+            }
             services.plugin_events.push(PluginEvent::BufReadPost {
                 buffer: bid,
                 path: path.clone(),
@@ -2215,6 +2291,7 @@ mod tests {
             persistent_state: PersistentState::default(),
             watcher: None,
             plugins,
+            externals: None,
             plugin_events: Vec::new(),
             key_hints: None,
             theme: UiTheme::default(),

@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use super::mailbox::{self, IncomingReceiver};
-use crate::codec::{FrameReader, FrameWriter};
+use crate::codec::{DEFAULT_MAX_FRAME_LEN, FrameReader, FrameWriter};
 use crate::jsonrpc::{Message, Notification, Request, RequestId, ResponseError, error_codes};
 
 /// A message the server sent that is not a response to one of ours.
@@ -84,6 +84,25 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Settings of a [`Connection`] that differ between peers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConnectionOptions {
+    /// Largest frame body accepted from the peer; a bigger one closes the
+    /// connection (the stream cannot be resynchronised).
+    pub max_frame_len: usize,
+    /// Name used in log lines (`"lsp"`, `"plugin"`).
+    pub label: &'static str,
+}
+
+impl Default for ConnectionOptions {
+    fn default() -> Self {
+        Self {
+            max_frame_len: DEFAULT_MAX_FRAME_LEN,
+            label: "lsp",
+        }
+    }
+}
+
 /// The client side of a JSON-RPC connection. Cheap to share behind an `Arc`.
 #[derive(Debug)]
 pub struct Connection {
@@ -103,6 +122,23 @@ impl Connection {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        Self::start_with(reader, writer, ConnectionOptions::default())
+    }
+
+    /// Like [`Connection::start`], with explicit [`ConnectionOptions`].
+    pub fn start_with<R, W>(
+        reader: R,
+        writer: W,
+        options: ConnectionOptions,
+    ) -> (Self, IncomingReceiver)
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        let ConnectionOptions {
+            max_frame_len,
+            label,
+        } = options;
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
         let (in_tx, in_rx) = mailbox::mailbox();
         let waiters: Shared = Arc::default();
@@ -110,13 +146,13 @@ impl Connection {
         let reader_waiters = Arc::clone(&waiters);
         let reader_out = out_tx.clone();
         let reader_task = tokio::spawn(async move {
-            let mut reader = FrameReader::new(reader);
+            let mut reader = FrameReader::with_max_frame_len(reader, max_frame_len);
             loop {
                 let body = match reader.read_frame().await {
                     Ok(Some(body)) => body,
                     Ok(None) => break,
                     Err(err) => {
-                        tracing::warn!("lsp: read failed: {err}");
+                        tracing::warn!("{label}: read failed: {err}");
                         break;
                     }
                 };
@@ -130,7 +166,9 @@ impl Connection {
                             Some(tx) => {
                                 let _ = tx.send(resp.result);
                             }
-                            None => tracing::debug!("lsp: response for unknown id {:?}", resp.id),
+                            None => {
+                                tracing::debug!("{label}: response for unknown id {:?}", resp.id)
+                            }
                         }
                     }
                     Ok(Message::Request(req)) => deliver(&in_tx, Incoming::Request(req)),
@@ -138,7 +176,7 @@ impl Connection {
                         deliver(&in_tx, Incoming::Notification(note));
                     }
                     Err(err) => {
-                        tracing::warn!("lsp: bad message from server: {err}");
+                        tracing::warn!("{label}: bad message from peer: {err}");
                         let _ = reader_out.send(Message::response_err(
                             None,
                             ResponseError::new(err.code(), err.to_string()),
@@ -155,7 +193,7 @@ impl Connection {
             let mut writer = FrameWriter::new(writer);
             while let Some(message) = out_rx.recv().await {
                 if let Err(err) = writer.write_frame(&message.to_vec()).await {
-                    tracing::warn!("lsp: write failed: {err}");
+                    tracing::warn!("{label}: write failed: {err}");
                     // The server can no longer hear us, so nothing it says
                     // can complete: close both directions now. Returning
                     // drops `out_rx`, so later sends fail with `Closed`.

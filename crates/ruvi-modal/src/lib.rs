@@ -251,6 +251,11 @@ pub struct ModalEngine {
     action_depth: u32,
     registry: KeymapRegistry,
     operator_hooks: HashMap<OperatorHookId, Arc<dyn OperatorHook>>,
+    /// Ex commands added at run time (plugins): name -> command id.
+    user_commands: HashMap<String, CommandId>,
+    /// What was typed after the user command that produced the last
+    /// [`DispatchOutcome::Custom`].
+    custom_args: Option<String>,
     last_scope_ctx: Option<ScopeContext>,
     last_buffer_id: Option<BufferId>,
     last_cursor: Option<CharIdx>,
@@ -325,6 +330,8 @@ impl ModalEngine {
             action_depth: 0,
             registry,
             operator_hooks: HashMap::new(),
+            user_commands: HashMap::new(),
+            custom_args: None,
             last_scope_ctx: None,
             last_buffer_id: None,
             last_cursor: None,
@@ -593,6 +600,27 @@ impl ModalEngine {
     /// Returns a mutable reference to the [`KeymapRegistry`].
     pub const fn registry_mut(&mut self) -> &mut KeymapRegistry {
         &mut self.registry
+    }
+
+    /// Adds the Ex command `:name`, which dispatches
+    /// [`DispatchOutcome::Custom`]`(id)`; what follows the name is available
+    /// from [`ModalEngine::take_custom_args`].
+    ///
+    /// Returns `false` and changes nothing when `name` is a built-in
+    /// command or already taken, so a plugin can never shadow `:write`.
+    pub fn register_user_command(&mut self, name: &str, id: CommandId) -> bool {
+        let builtin = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
+        if builtin || self.user_commands.contains_key(name) {
+            return false;
+        }
+        self.user_commands.insert(name.to_owned(), id);
+        true
+    }
+
+    /// The text typed after a user command, for the
+    /// [`DispatchOutcome::Custom`] it just produced (empty if none).
+    pub fn take_custom_args(&mut self) -> String {
+        self.custom_args.take().unwrap_or_default()
     }
 
     /// Registers an extensible [`OperatorHook`] keyed by its [`OperatorHookId`].
@@ -2780,6 +2808,36 @@ mod tests {
             .execute_action(Action::SubmitCommand, &mut editor)
             .unwrap_err();
         assert!(matches!(err, ModalError::UnknownCommand(ref c) if c == "nosuchcmd"));
+    }
+
+    #[test]
+    fn user_commands_dispatch_custom_with_their_arguments() {
+        let mut editor = EditorState::new();
+        let mut engine = ModalEngine::new();
+        let id = CommandId::new("plugin.store.Store");
+        assert!(engine.register_user_command("Store", id.clone()));
+        assert!(
+            !engine.register_user_command("Store", CommandId::new("other")),
+            "a taken name stays with its first owner"
+        );
+        assert!(
+            !engine.register_user_command("Packages", CommandId::new("other")),
+            "a built-in command cannot be shadowed"
+        );
+
+        press_seq(&mut engine, &mut editor, ":Store  install foo ");
+        let out = engine
+            .execute_action(Action::SubmitCommand, &mut editor)
+            .unwrap();
+        assert_eq!(out, DispatchOutcome::Custom(id));
+        assert_eq!(engine.take_custom_args(), "install foo");
+        assert_eq!(engine.take_custom_args(), "", "taken once");
+
+        press_seq(&mut engine, &mut editor, ":Store");
+        engine
+            .execute_action(Action::SubmitCommand, &mut editor)
+            .unwrap();
+        assert_eq!(engine.take_custom_args(), "");
     }
 
     #[test]
