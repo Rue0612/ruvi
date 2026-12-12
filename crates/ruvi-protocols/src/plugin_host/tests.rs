@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::plugin::{Capability, CommandRunParams};
+use ruvi_core::sandbox::SandboxLauncher;
 
 /// The fixture plugin. `$1` picks the behaviour.
 const SCRIPT: &str = r#"
@@ -484,7 +485,10 @@ fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
     let dir = tempfile::tempdir().expect("tempdir");
     let report = ruvi_core::sandbox::SandboxReport { landlock_abi: 0 }.to_line();
     let mut plugin = def("a", "echo", &[]);
-    plugin.launch.sandbox = Some(fake_trampoline(dir.path(), &report));
+    plugin.launch.sandbox = Some(SandboxLauncher {
+        trampoline: fake_trampoline(dir.path(), &report),
+        bubblewrap: None,
+    });
     let (mut host, _) = host();
     host.register(plugin);
     host.run_command("a", cmd("Hello"));
@@ -510,7 +514,10 @@ fn a_sandbox_error_stops_the_plugin_from_starting() {
     let dir = tempfile::tempdir().expect("tempdir");
     let error = ruvi_core::sandbox::error_line("no rules for you");
     let mut plugin = def("a", "echo", &[]);
-    plugin.launch.sandbox = Some(fake_trampoline(dir.path(), &error));
+    plugin.launch.sandbox = Some(SandboxLauncher {
+        trampoline: fake_trampoline(dir.path(), &error),
+        bubblewrap: None,
+    });
     let (mut host, _) = host();
     host.register(plugin);
     host.run_command("a", cmd("Hello"));

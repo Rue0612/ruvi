@@ -33,6 +33,7 @@ fn args_round_trip() {
         write: vec![PathBuf::from("/data")],
         execute: vec![PathBuf::from("/usr/bin/sh")],
         network: true,
+        protected: Vec::new(),
     };
     let mut args = policy.to_args();
     args.extend(["prog", "--read", "x"].map(OsString::from));
@@ -78,13 +79,19 @@ fn report_lines() {
     );
 }
 
-/// The user hears about a missing sandbox, and about an unblocked network
-/// only when the plugin was not granted it.
+/// The user hears about a missing sandbox. Without bubblewrap they also
+/// hear what stays open: Unix sockets always, UDP and (on old kernels) TCP
+/// when the plugin has no `network`, and `.git` when it may write the
+/// project. With bubblewrap and Landlock nothing is left to say.
 #[test]
 fn report_warnings() {
     let closed = SandboxPolicy::default();
     let open = SandboxPolicy {
         network: true,
+        ..SandboxPolicy::default()
+    };
+    let writes_project = SandboxPolicy {
+        protected: vec![PathBuf::from("/work/project/.git")],
         ..SandboxPolicy::default()
     };
     let none = SandboxReport { landlock_abi: 0 };
@@ -94,10 +101,22 @@ fn report_warnings() {
     let new = SandboxReport {
         landlock_abi: NETWORK_MIN_LANDLOCK_ABI,
     };
-    assert!(none.warning(&open).is_some());
-    assert!(old.warning(&closed).is_some());
-    assert!(old.warning(&open).is_none());
-    assert!(new.warning(&closed).is_none());
+    let text = |report: SandboxReport, policy: &SandboxPolicy, layered| {
+        report.warning(policy, layered).unwrap_or_default()
+    };
+    assert!(text(none, &open, false).contains("WITHOUT a sandbox"));
+    assert!(text(none, &open, true).contains("bubblewrap only"));
+    assert!(text(old, &closed, false).contains("TCP"));
+    assert!(text(old, &closed, false).contains("UDP"));
+    assert!(!text(old, &open, false).contains("UDP"));
+    assert!(!text(new, &closed, false).contains("TCP"));
+    assert!(text(new, &open, false).contains("Unix sockets"));
+    assert!(text(new, &writes_project, false).contains(".git"));
+    assert!(!text(new, &closed, false).contains(".git"));
+    for policy in [&closed, &open, &writes_project] {
+        assert_eq!(old.warning(policy, true), None);
+        assert_eq!(new.warning(policy, true), None);
+    }
 }
 
 /// With no grants the plugin reads only system files and its own
@@ -131,10 +150,110 @@ fn project_and_network_grants() {
     let read = plugin(src, &[Capability::ProjectRead], program, None).policy();
     assert!(has(&read.read, "/work/project"));
     assert!(!has(&read.write, "/work/project"));
+    assert!(read.protected.is_empty());
     let write = plugin(src, &[Capability::ProjectWrite], program, None).policy();
     assert!(has(&write.write, "/work/project"));
+    assert!(has(&write.protected, "/work/project/.git"));
     let net = plugin(src, &[Capability::Network], program, None).policy();
     assert!(net.network);
+}
+
+/// The bubblewrap world. `pairs` lists each bind as (option, path).
+fn binds(args: &[OsString]) -> Vec<(String, String)> {
+    args.windows(3)
+        .filter(|w| w[0] == BWRAP_RO_BIND_TRY || w[0] == BWRAP_BIND_TRY)
+        .map(|w| {
+            assert_eq!(w[1], w[2], "a path is mounted where it is on the host");
+            (
+                w[0].to_string_lossy().into_owned(),
+                w[1].to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
+
+/// bubblewrap builds a world with only the policy's paths: new namespaces
+/// (network only with the grant), read paths read-only, write paths
+/// read-write, `.git` read-only on top of a writable project, `/dev` and
+/// `/proc` bubblewrap's own, and the trampoline visible so it can run.
+#[test]
+fn bubblewrap_world() {
+    let policy = SandboxPolicy {
+        read: vec![
+            PathBuf::from("/usr"),
+            PathBuf::from("/dev/urandom"),
+            PathBuf::from("/proc/self"),
+            // Inside a write path: already there, read-write.
+            PathBuf::from("/work/project/target/bin"),
+            // Inside a read path: already there.
+            PathBuf::from("/usr/local/bin"),
+        ],
+        write: vec![PathBuf::from("/work/project"), PathBuf::from("/dev/null")],
+        execute: vec![PathBuf::from("/usr/lib")],
+        network: false,
+        protected: vec![PathBuf::from("/work/project/.git")],
+    };
+    let args = policy.bubblewrap_args(Path::new("/opt/ruvi/bin/ruvi"));
+    let has_arg = |a: &str| args.iter().any(|x| x == a);
+    assert!(has_arg(BWRAP_UNSHARE_ALL));
+    assert!(has_arg(BWRAP_DIE_WITH_PARENT));
+    assert!(has_arg(BWRAP_NEW_SESSION));
+    assert!(!has_arg(BWRAP_SHARE_NET), "no network without the grant");
+    assert_eq!(args.last(), Some(&OsString::from(PROGRAM_SEPARATOR)));
+    let ro = BWRAP_RO_BIND_TRY.to_owned();
+    let rw = BWRAP_BIND_TRY.to_owned();
+    let found = binds(&args);
+    let expected = [
+        (ro.clone(), "/usr"),
+        (rw.clone(), "/work/project"),
+        (ro.clone(), "/work/project/.git"),
+        (ro.clone(), "/opt/ruvi/bin/ruvi"),
+    ];
+    for (flag, path) in &expected {
+        assert!(
+            found.contains(&(flag.clone(), (*path).to_owned())),
+            "missing {flag} {path} in {found:?}"
+        );
+    }
+    assert_eq!(found.len(), expected.len(), "{found:?}");
+    let depth = |p: &str| Path::new(p).components().count();
+    let depths: Vec<usize> = found.iter().map(|(_, p)| depth(p)).collect();
+    assert!(depths.is_sorted(), "parents before children: {found:?}");
+    let net = SandboxPolicy {
+        network: true,
+        ..policy
+    };
+    let net_args = net.bubblewrap_args(Path::new("/opt/ruvi/bin/ruvi"));
+    assert!(net_args.iter().any(|x| x == BWRAP_SHARE_NET));
+}
+
+/// The launcher puts bubblewrap in front of the trampoline only when it is
+/// installed, and always ends with the program.
+#[test]
+fn launcher_command_line() {
+    let policy = SandboxPolicy::default();
+    let program = Path::new("/plugin/bin/main");
+    let plain = SandboxLauncher {
+        trampoline: PathBuf::from("/opt/ruvi"),
+        bubblewrap: None,
+    };
+    let line = plain.command_line(&policy, program);
+    assert_eq!(line[0], "/opt/ruvi");
+    assert_eq!(line[1], SANDBOX_EXEC_FLAG);
+    assert_eq!(line.last(), Some(&OsString::from("/plugin/bin/main")));
+    let layered = SandboxLauncher {
+        bubblewrap: Some(PathBuf::from("/usr/bin/bwrap")),
+        ..plain
+    };
+    let line = layered.command_line(&policy, program);
+    assert_eq!(line[0], "/usr/bin/bwrap");
+    let separator = line
+        .iter()
+        .position(|a| a == PROGRAM_SEPARATOR)
+        .expect("bubblewrap's `--`");
+    assert_eq!(line[separator + 1], "/opt/ruvi");
+    assert_eq!(line[separator + 2], SANDBOX_EXEC_FLAG);
+    assert_eq!(line.last(), Some(&OsString::from("/plugin/bin/main")));
 }
 
 /// `exec` allows running system programs, everything on `$PATH` (only

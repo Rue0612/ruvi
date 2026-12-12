@@ -21,6 +21,7 @@ use ruvi_core::packages::plugin_manifest::{PluginManifestFile, valid_command_nam
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::plugin_api::{EVENT_NAMES, STATE_EVENT_NAMES};
+use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::{Action, CommandId, KeyPress, KeyScope, ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -121,18 +122,20 @@ pub fn split_command_id(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(COMMAND_PREFIX)?.split_once('.')
 }
 
-/// The executable plugins are started through (`ruvi --sandbox-exec`): this
-/// very binary on Linux, where the Landlock sandbox exists. `None` elsewhere
-/// for now (`:help plugin-sandbox`).
+/// How plugins are started in their sandbox: through this very binary
+/// (`ruvi --sandbox-exec`) on Linux, where the Landlock sandbox exists, and
+/// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now
+/// (`:help plugin-sandbox`).
 ///
 /// # Errors
 ///
 /// On Linux, when the path of the running binary cannot be found.
-pub fn sandbox_trampoline() -> Result<Option<PathBuf>, String> {
+pub fn sandbox_launcher() -> Result<Option<SandboxLauncher>, String> {
     if cfg!(target_os = "linux") {
-        std::env::current_exe()
-            .map(Some)
-            .map_err(|err| format!("cannot find the ruvi binary for the plugin sandbox: {err}"))
+        let trampoline = std::env::current_exe()
+            .map_err(|err| format!("cannot find the ruvi binary for the plugin sandbox: {err}"))?;
+        let path_var = std::env::var_os("PATH");
+        Ok(Some(SandboxLauncher::new(trampoline, path_var.as_deref())))
     } else {
         Ok(None)
     }
@@ -143,12 +146,12 @@ impl Externals {
     /// Returns `None` when there is nothing to run. Problems with one plugin
     /// (no manifest, invalid manifest) are returned as messages, and the
     /// plugin is skipped. Plugins are started through `sandbox` (see
-    /// [`sandbox_trampoline`]); `None` runs them without a sandbox.
+    /// [`sandbox_launcher`]); `None` runs them without a sandbox.
     pub fn load(
         config: &RuviConfig,
         paths: &XdgPaths,
         root: Option<&Path>,
-        sandbox: Option<&Path>,
+        sandbox: Option<&SandboxLauncher>,
         wake: Arc<dyn Fn() + Send + Sync>,
         on_packages_changed: OnChanged,
     ) -> (Option<Self>, Vec<String>) {
@@ -185,7 +188,7 @@ impl Externals {
                     data_dir: paths.plugin_data_dir(&spec.name),
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
-                    sandbox: sandbox.map(Path::to_path_buf),
+                    sandbox: sandbox.cloned(),
                     env: spec.env.clone(),
                 },
                 activation_events: manifest.activation.events.iter().cloned().collect(),

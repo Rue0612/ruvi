@@ -626,12 +626,12 @@ fn init_post_frame1_services(
         let on_packages_changed: plugin_packages::OnChanged = Arc::new(move |kind| {
             let _ = changed_tx.try_send(packages_changed_event(kind));
         });
-        let (loaded, mut warnings) = match external_plugins::sandbox_trampoline() {
+        let (loaded, mut warnings) = match external_plugins::sandbox_launcher() {
             Ok(sandbox) => external_plugins::Externals::load(
                 config,
                 paths,
                 Some(&project_root),
-                sandbox.as_deref(),
+                sandbox.as_ref(),
                 wake,
                 on_packages_changed,
             ),

@@ -105,6 +105,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The sandbox tests also run plugins inside bubblewrap (decision
+      # 0009) and fail on GitHub Actions when it is missing. Ubuntu 24.04
+      # forbids unprivileged user namespaces through AppArmor, which
+      # bubblewrap needs, so the runner allows them.
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
       # One pass covers the whole workspace: with RUVI_VIM_ORACLE=1, the
       # ruvi-modal tests check their expected values AND compare against
       # headless Neovim, so the oracle needs no second build or test run.

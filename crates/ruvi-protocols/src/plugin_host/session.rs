@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
-    PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG, SandboxPolicy, SandboxReport,
-    find_program,
+    BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SandboxLauncher,
+    SandboxPolicy, SandboxReport, find_program,
 };
 use serde_json::Value;
 use thiserror::Error;
@@ -40,10 +40,10 @@ pub struct Launch {
     pub root: Option<PathBuf>,
     /// What the plugin may do, sent in `initialize`.
     pub granted: Vec<Capability>,
-    /// The `ruvi` executable to start the plugin through, as
-    /// `ruvi --sandbox-exec <rules> -- <command>` (`:help plugin-sandbox`).
-    /// `None` runs the plugin directly, without a sandbox.
-    pub sandbox: Option<PathBuf>,
+    /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
+    /// -- <command>`, inside bubblewrap when installed (`:help
+    /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
+    pub sandbox: Option<SandboxLauncher>,
     /// Environment variables passed on top of
     /// [`ruvi_core::plugin_env::BASE_VARS`] (`[[plugin]] env`). Everything
     /// else in Ruvi's environment is withheld (`:help plugin-env`).
@@ -106,7 +106,14 @@ pub struct Session {
 /// rules (kept to explain what the kernel could not enforce).
 struct Spawn {
     command: Command,
-    policy: Option<SandboxPolicy>,
+    sandbox: Option<Sandboxed>,
+}
+
+/// What a sandboxed start enforces.
+struct Sandboxed {
+    policy: SandboxPolicy,
+    /// The trampoline runs inside bubblewrap.
+    layered: bool,
 }
 
 /// Gives `command` only the environment `launch` allows: the basic
@@ -120,13 +127,13 @@ fn set_env(command: &mut Command, launch: &Launch) {
 /// Builds the command for `launch`: the program itself, or the sandbox
 /// trampoline that runs it.
 fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
-    let Some(trampoline) = &launch.sandbox else {
+    let Some(launcher) = &launch.sandbox else {
         let mut command = Command::new(resolve_program(program, &launch.cwd));
         command.args(args);
         set_env(&mut command, launch);
         return Ok(Spawn {
             command,
-            policy: None,
+            sandbox: None,
         });
     };
     let path_var = std::env::var_os("PATH");
@@ -152,17 +159,17 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         path: tmp.clone(),
         source,
     })?;
-    let mut command = Command::new(trampoline);
+    let line = launcher.command_line(&policy, &resolved);
+    let (executable, rest) = line.split_first().ok_or(StartError::NoCommand)?;
+    let mut command = Command::new(executable);
     set_env(&mut command, launch);
-    command
-        .arg(SANDBOX_EXEC_FLAG)
-        .args(policy.to_args())
-        .arg(&resolved)
-        .args(args)
-        .env("TMPDIR", &tmp);
+    command.args(rest).args(args).env("TMPDIR", &tmp);
     Ok(Spawn {
         command,
-        policy: Some(policy),
+        sandbox: Some(Sandboxed {
+            policy,
+            layered: launcher.bubblewrap.is_some(),
+        }),
     })
 }
 
@@ -170,7 +177,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
 /// Returns the warning for the user, if any.
 async fn read_report(
     stderr: &mut BufReader<ChildStderr>,
-    policy: &SandboxPolicy,
+    sandbox: &Sandboxed,
     timeout: Duration,
 ) -> Result<Option<String>, StartError> {
     let mut line = String::new();
@@ -183,8 +190,14 @@ async fn read_report(
         ));
     }
     match SandboxReport::parse_line(&line) {
-        Some(ReportLine::Report(report)) => Ok(report.warning(policy)),
+        Some(ReportLine::Report(report)) => Ok(report.warning(&sandbox.policy, sandbox.layered)),
         Some(ReportLine::Error(reason)) => Err(StartError::Sandbox(reason)),
+        // bubblewrap could not build the namespaces (for example when the
+        // system forbids unprivileged user namespaces).
+        None if line.starts_with(BUBBLEWRAP_ERROR_PREFIX) => Err(StartError::Sandbox(format!(
+            "bubblewrap failed: {}",
+            line[BUBBLEWRAP_ERROR_PREFIX.len()..].trim_end()
+        ))),
         None => Err(StartError::Sandbox(format!(
             "unexpected first line: {}",
             line.trim_end()
@@ -226,7 +239,7 @@ impl Session {
         })?;
         let Spawn {
             mut command,
-            policy,
+            sandbox,
         } = spawn_command(launch, program, args)?;
         let mut child = command
             .current_dir(&launch.cwd)
@@ -248,9 +261,10 @@ impl Session {
         let mut sandbox_warning = None;
         if let Some(stderr) = child.stderr.take() {
             let mut stderr = BufReader::new(stderr);
-            if let Some(policy) = &policy {
+            if let Some(sandbox) = &sandbox {
                 // Dropping `child` on an error kills the process.
-                sandbox_warning = read_report(&mut stderr, policy, options.startup_timeout).await?;
+                sandbox_warning =
+                    read_report(&mut stderr, sandbox, options.startup_timeout).await?;
             }
             let name = launch.name.clone();
             tokio::spawn(async move {

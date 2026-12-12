@@ -46,9 +46,10 @@ something you have not allowed.
 - `exec` — start other programs
 
 The first five are checked by Ruvi on every call. The last four are enforced
-by the operating system: on Linux each plugin runs under Landlock with only
-its own directory readable, its data directory writable, and nothing else
-unless granted (see "Sandbox" below). On other systems those four cannot be
+by the operating system: on Linux each plugin runs under Landlock (and
+inside bubblewrap when it is installed) with only its own directory
+readable, its data directory writable, and nothing else unless granted (see
+"Sandbox" below). On other systems those four cannot be
 enforced yet.
 
 ## `ruvi-plugin.toml`
@@ -136,8 +137,11 @@ is quarantined (see "Running plugins").
 
 On Linux Ruvi starts every plugin through `ruvi --sandbox-exec`, which locks
 the plugin in with [Landlock](https://docs.kernel.org/userspace-api/landlock.html)
-before it runs. The rules are inherited by everything the plugin starts and
-cannot be lifted. What a plugin may touch:
+before it runs. When [bubblewrap](https://github.com/containers/bubblewrap)
+(`bwrap`) is on your `$PATH`, Ruvi also runs that trampoline inside it, which
+closes what Landlock cannot (Unix sockets, UDP, `.git`; see the table). The
+rules are inherited by everything the plugin starts and cannot be lifted.
+What a plugin may touch:
 
 | What | Without grants | Grant that opens more |
 | --- | --- | --- |
@@ -146,26 +150,44 @@ cannot be lifted. What a plugin may touch:
 | Its data directory (`dataDir`) | read and write | — |
 | Temporary files | `$TMPDIR` = `dataDir/.ruvi-tmp`; `/tmp` is closed | — |
 | The project (`root`) | nothing | `project-read` (read), `project-write` (read and write) |
+| The project's `.git` | nothing | `project-read` (read); with bubblewrap it stays read-only even with `project-write` |
 | Your home directory and everything else | nothing | — |
 | Other programs | only its own program (and its `#!` interpreter) | `exec`: system programs, every directory on `$PATH`, `~/.cargo` and `~/.rustup` |
 | TCP connections and listening | blocked | `network` |
+| UDP (DNS, anything else) | blocked with bubblewrap | `network` |
+| Unix sockets outside its directories (D-Bus session bus, ssh agent, Wayland, X11) | blocked with bubblewrap | — |
 | Signals to processes outside the sandbox | blocked | — |
 
 Also: the plugin can never gain privileges (`no_new_privs`, so `sudo` and
 setuid programs do not work), it sees only its own `/proc` entry (not the
-environment of your other programs), and it cannot write core dumps.
+environment of your other programs), and it cannot write core dumps. With
+bubblewrap it also has its own process, IPC and network namespaces: files
+and sockets outside its rules do not exist for it, it cannot see your
+other processes, and it dies with Ruvi.
 
 - A script plugin (`bin/main.py` starting with `#!/usr/bin/env python3`) may
   run its interpreter without `exec`. A shell script plugin that calls other
   programs (`sed`, `git`) needs `exec`.
+- **Install bubblewrap** with your system package manager (`pacman -S
+  bubblewrap`, `apt install bubblewrap`, `dnf install bubblewrap`); Ruvi
+  never installs it. Without it, Ruvi tells you the first time each plugin
+  starts what stays open: Unix sockets always, UDP (and TCP on kernels
+  older than 6.7) without `network`, and `.git` with `project-write`.
+- bubblewrap needs unprivileged user namespaces. If your system forbids
+  them (Ubuntu 24.04 does through AppArmor unless its `bwrap` profile is
+  installed), plugins do not start and Ruvi shows bubblewrap's error; it
+  never falls back to running without it once it is installed.
+- `project-write` is close to "runs code as you": a plugin can change
+  `build.rs`, scripts and editor settings in the project that run later.
+  bubblewrap keeps the project's top-level `.git` read-only (hooks,
+  `core.fsmonitor`), not nested repositories inside the project.
 - The kernel decides how much it can enforce. Without Landlock at all (it is
   off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
-  the plugin runs **without** a sandbox, and Ruvi tells you so the first
-  time it starts. Blocking TCP needs Linux 6.7 or newer; on older kernels
-  Ruvi tells you when a plugin without `network` could still connect.
-- If the sandbox cannot be set up (bad rules, the `ruvi` binary not found)
-  the plugin does not start; it never falls back to running unsandboxed.
-- UDP and Unix sockets are not covered by Landlock yet.
+  the plugin runs **without** a sandbox, or with bubblewrap's isolation
+  only, and Ruvi tells you so the first time it starts.
+- If the sandbox cannot be set up (bad rules, the `ruvi` binary not found,
+  bubblewrap failing) the plugin does not start; it never falls back to
+  running unsandboxed.
 - A plugin gets only a few environment variables, never your API keys
   (see "Environment" below).
 
