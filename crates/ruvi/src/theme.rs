@@ -210,6 +210,20 @@ pub struct ThemeFile {
     pub packages_failed_fg: Option<String>,
     /// `:Packages`: the running job.
     pub packages_busy_fg: Option<String>,
+    /// Plugin views: highlighted text in plugin views.
+    pub plugin_accent_fg: Option<String>,
+    /// Plugin views: key names in a plugin view's legend.
+    pub plugin_key_fg: Option<String>,
+    /// Plugin views: secondary text in plugin views.
+    pub plugin_muted_fg: Option<String>,
+    /// Plugin views: plugin view text: something went well.
+    pub plugin_ok_fg: Option<String>,
+    /// Plugin views: plugin view text: needs attention.
+    pub plugin_warn_fg: Option<String>,
+    /// Plugin views: plugin view text: failed.
+    pub plugin_error_fg: Option<String>,
+    /// Plugin views: plugin view text: neutral information.
+    pub plugin_info_fg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -654,6 +668,41 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.packages_busy_fg,
         file.packages_busy_fg.as_deref(),
         "packages_busy_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_accent_fg,
+        file.plugin_accent_fg.as_deref(),
+        "plugin_accent_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_key_fg,
+        file.plugin_key_fg.as_deref(),
+        "plugin_key_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_muted_fg,
+        file.plugin_muted_fg.as_deref(),
+        "plugin_muted_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_ok_fg,
+        file.plugin_ok_fg.as_deref(),
+        "plugin_ok_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_warn_fg,
+        file.plugin_warn_fg.as_deref(),
+        "plugin_warn_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_error_fg,
+        file.plugin_error_fg.as_deref(),
+        "plugin_error_fg",
+    )?;
+    apply_color(
+        &mut theme.plugin_info_fg,
+        file.plugin_info_fg.as_deref(),
+        "plugin_info_fg",
     )?;
     apply_color(
         &mut theme.indent_guide_fg,
