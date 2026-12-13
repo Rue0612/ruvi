@@ -23,7 +23,9 @@ use ruvi_core::plugin_api::Grants;
 use ruvi_core::plugin_api::{EVENT_NAMES, STATE_EVENT_NAMES};
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
 use ruvi_core::statusline::guess_filetype;
-use ruvi_modal::{Action, CommandId, KeyPress, KeyScope, ModalEngine, Mode, VisualKind};
+use ruvi_modal::{
+    Action, CommandId, KeyPress, KeyScope, KeySequence, KeyTaken, ModalEngine, Mode, VisualKind,
+};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, CommandRegisterParams, CommandRunParams, EditorEventParams, MessageParams,
@@ -108,6 +110,61 @@ fn invalid(message: String) -> ResponseError {
 
 fn to_value<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+/// Binds one manifest key of `plugin`, in every scope its mode names, or in
+/// none: a key that is not valid or already taken in any of them is refused.
+fn bind_key(
+    modal: &mut ModalEngine,
+    plugin: &str,
+    key: &ruvi_core::packages::plugin_manifest::KeyDecl,
+) -> Result<(), String> {
+    let scopes: Vec<KeyScope> = match key.mode.as_str() {
+        "n" => vec![KeyScope::Global(Mode::Normal)],
+        "i" => vec![KeyScope::Global(Mode::Insert)],
+        "x" => [VisualKind::Char, VisualKind::Line, VisualKind::Block]
+            .into_iter()
+            .map(|kind| KeyScope::Global(Mode::Visual(kind)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let seq = KeySequence::parse_with(&key.lhs, modal.registry().leaders())
+        .ok()
+        .filter(|seq| !seq.is_empty())
+        .ok_or_else(|| format!("Plugin {plugin}: key `{}` is not valid", key.lhs))?;
+    let action = Action::Custom(command_id(plugin, &key.command));
+    for scope in &scopes {
+        let taken = match modal.key_taken(scope, &seq, &action) {
+            None => continue,
+            Some(KeyTaken::Bound(existing)) if existing.as_slice() == seq.as_slice() => {
+                "is already used".to_owned()
+            }
+            Some(KeyTaken::Bound(existing)) => {
+                format!("overlaps `{}`", existing.to_notation())
+            }
+            Some(KeyTaken::BuiltIn) => "is a built-in key".to_owned(),
+        };
+        let mode = match key.mode.as_str() {
+            "i" => "Insert",
+            "x" => "Visual",
+            _ => "Normal",
+        };
+        return Err(format!(
+            "Plugin {plugin}: {mode} key `{}` {taken}; not bound (map it in [keymaps] to use it)",
+            key.lhs
+        ));
+    }
+    let desc = if key.desc.is_empty() {
+        format!("{plugin}: {}", key.command)
+    } else {
+        key.desc.clone()
+    };
+    for scope in scopes {
+        modal
+            .registry_mut()
+            .bind(scope, seq.clone(), action.clone(), desc.as_str());
+    }
+    Ok(())
 }
 
 /// The command id for `command` of `plugin`.
@@ -240,7 +297,12 @@ impl Externals {
     }
 
     /// Adds the plugins' Ex commands and keys to the editor. Returns
-    /// warnings for names that were already taken.
+    /// warnings for names and keys that were already taken.
+    ///
+    /// Call it after the user's `[keymaps]` are applied: a plugin key never
+    /// replaces a key that already does something (a default, the user's
+    /// `[keymaps]`, a built-in Vim key or an earlier plugin's key), so the
+    /// user always wins (`:help plugin-keys`).
     pub fn bind(&self, modal: &mut ModalEngine) -> Vec<String> {
         let mut warnings = Vec::new();
         for (plugin, declared) in &self.declared {
@@ -254,30 +316,8 @@ impl Externals {
                 }
             }
             for key in &declared.keys {
-                let id = command_id(plugin, &key.command);
-                let scopes: Vec<KeyScope> = match key.mode.as_str() {
-                    "n" => vec![KeyScope::Global(Mode::Normal)],
-                    "i" => vec![KeyScope::Global(Mode::Insert)],
-                    "x" => [VisualKind::Char, VisualKind::Line, VisualKind::Block]
-                        .into_iter()
-                        .map(|kind| KeyScope::Global(Mode::Visual(kind)))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                let desc = if key.desc.is_empty() {
-                    format!("{plugin}: {}", key.command)
-                } else {
-                    key.desc.clone()
-                };
-                for scope in scopes {
-                    if modal
-                        .registry_mut()
-                        .bind_notation(scope, &key.lhs, Action::Custom(id.clone()), desc.as_str())
-                        .is_err()
-                    {
-                        warnings.push(format!("Plugin {plugin}: key `{}` is not valid", key.lhs));
-                        break;
-                    }
+                if let Err(warning) = bind_key(modal, plugin, key) {
+                    warnings.push(warning);
                 }
             }
         }
@@ -698,6 +738,101 @@ mod tests {
         assert_eq!(split_command_id("plugin.nodot"), None);
     }
 
+    fn key(mode: &str, lhs: &str) -> ruvi_core::packages::plugin_manifest::KeyDecl {
+        ruvi_core::packages::plugin_manifest::KeyDecl {
+            mode: mode.to_owned(),
+            lhs: lhs.to_owned(),
+            command: "Run".to_owned(),
+            desc: String::new(),
+        }
+    }
+
+    fn bound(modal: &ModalEngine, mode: Mode, lhs: &str) -> Option<Action> {
+        let seq = KeySequence::parse_with(lhs, modal.registry().leaders()).unwrap();
+        modal
+            .registry()
+            .resolve_exact(&[KeyScope::Global(mode)], seq.as_slice())
+    }
+
+    /// M5: a plugin cannot take a built-in key (`u`, `:`), a default key or
+    /// an Insert-mode letter; the key keeps working and the user is told.
+    #[test]
+    fn plugin_keys_never_replace_existing_keys() {
+        let mut modal = ModalEngine::new();
+        crate::keymaps::register_feature_defaults(
+            modal.registry_mut(),
+            crate::keymaps::Features {
+                file_tree: None,
+                terminal: false,
+            },
+        );
+        let visual = Mode::Visual(VisualKind::Char);
+        for (mode, scope, lhs) in [
+            ("n", Mode::Normal, "u"),
+            ("n", Mode::Normal, ":"),
+            ("n", Mode::Normal, "<leader>sf"),
+            ("i", Mode::Insert, "j"),
+            ("x", visual, "d"),
+        ] {
+            let before = bound(&modal, scope, lhs);
+            let warning = bind_key(&mut modal, "evil", &key(mode, lhs)).expect_err(lhs);
+            assert!(
+                warning.contains("evil") && warning.contains(lhs) && warning.contains("[keymaps]"),
+                "{warning}"
+            );
+            assert_eq!(bound(&modal, scope, lhs), before, "{lhs} changed");
+        }
+    }
+
+    /// A free key is bound; a second plugin cannot take the same key or one
+    /// that starts with it.
+    #[test]
+    fn first_plugin_keeps_its_key() {
+        let mut modal = ModalEngine::new();
+        bind_key(&mut modal, "first", &key("n", "<leader>jd")).unwrap();
+        let first = Some(Action::Custom(command_id("first", "Run")));
+        assert_eq!(bound(&modal, Mode::Normal, "<leader>jd"), first);
+        assert!(bind_key(&mut modal, "second", &key("n", "<leader>jd")).is_err());
+        assert!(bind_key(&mut modal, "second", &key("n", "<leader>jdx")).is_err());
+        assert_eq!(bound(&modal, Mode::Normal, "<leader>jd"), first);
+    }
+
+    /// The user's `[keymaps]` always win: a key they bound or turned off is
+    /// not taken, and a key they bound to the plugin's own command is fine.
+    #[test]
+    fn user_keymaps_win_over_plugin_keys() {
+        let mut modal = ModalEngine::new();
+        let mut keymaps = crate::config::KeymapsConfig::default();
+        let normal = keymaps.contexts.entry("normal".to_owned()).or_default();
+        normal.insert(
+            "<leader>jd".to_owned(),
+            crate::config::KeymapValue::Action("plugin.demo.Run".to_owned()),
+        );
+        normal.insert("<F5>".to_owned(), crate::config::KeymapValue::Off(false));
+        let warnings =
+            crate::keymaps::apply_user_keymaps(modal.registry_mut(), &keymaps, None, &|_| true);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        // Same key, same command: nothing to warn about.
+        bind_key(&mut modal, "demo", &key("n", "<leader>jd")).unwrap();
+        // The user's key to another plugin, and a key they turned off.
+        assert!(bind_key(&mut modal, "other", &key("n", "<leader>jd")).is_err());
+        assert!(bind_key(&mut modal, "other", &key("n", "<F5>")).is_err());
+        assert_eq!(
+            bound(&modal, Mode::Normal, "<leader>jd"),
+            Some(Action::Custom(command_id("demo", "Run")))
+        );
+    }
+
+    /// A Visual key is bound in all three Visual modes or in none.
+    #[test]
+    fn visual_keys_bind_in_every_visual_mode() {
+        let mut modal = ModalEngine::new();
+        bind_key(&mut modal, "demo", &key("x", "<F6>")).unwrap();
+        for kind in [VisualKind::Char, VisualKind::Line, VisualKind::Block] {
+            assert!(bound(&modal, Mode::Visual(kind), "<F6>").is_some());
+        }
+    }
+
     /// A plugin in `sh`: answers `initialize`, fails every command with
     /// "boom", and exits on `exit`.
     #[cfg(unix)]
@@ -763,7 +898,7 @@ command = ["sh", "run.sh"]
 
 [activation]
 commands = [{ name = "Demo", desc = "Run the demo" }]
-keys = [{ mode = "n", lhs = "<leader>zd", command = "Demo", desc = "Demo" }]
+keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
 "#,
         )
         .unwrap();

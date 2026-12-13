@@ -71,7 +71,7 @@ build   = ["cargo", "build", "--release", "--locked"]
 
 [activation]
 commands = [{ name = "Store", desc = "Open the package store" }]
-keys     = [{ mode = "n", lhs = "<leader>ps", command = "Store", desc = "Package store" }]
+keys     = [{ mode = "n", lhs = "<leader>ys", command = "Store", desc = "Package store" }]
 filetypes = []
 events    = []
 startup   = false
@@ -179,10 +179,13 @@ other processes, and it dies with Ruvi.
   them (Ubuntu 24.04 does through AppArmor unless its `bwrap` profile is
   installed), plugins do not start and Ruvi shows bubblewrap's error; it
   never falls back to running without it once it is installed.
-- `project-write` is close to "runs code as you": a plugin can change
-  `build.rs`, scripts and editor settings in the project that run later.
+- `project-write` is close to "runs code as you": grant it only to a plugin
+  you would let run programs as you. A plugin can change `build.rs`, scripts
+  and editor settings in the project that run later, outside the sandbox.
   bubblewrap keeps the project's top-level `.git` read-only (hooks,
-  `core.fsmonitor`), not nested repositories inside the project.
+  `core.fsmonitor`), not nested repositories inside the project. Without
+  bubblewrap `.git` is writable too: the git commands Ruvi runs itself
+  never run hooks or a `core.fsmonitor` program, but the git you run does.
 - The kernel decides how much it can enforce. Without Landlock at all (it is
   off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
   the plugin runs **without** a sandbox, or with bubblewrap's isolation
@@ -264,7 +267,27 @@ The commands in `activation.commands` become Ex commands (`:Store args`; what
 follows the name is sent as `args`; a `:'<,'>` range is not sent yet). A name
 that is already a built-in command is refused with a message. The keys in
 `activation.keys` are bound in the modes they name (`n`, `x`, `i`) and show in
-which-key with their `desc`. A plugin never runs through a shell: Ruvi runs
+which-key with their `desc`.
+
+**Plugin keys never replace your keys** (`plugin-keys`). A plugin key is
+bound only when the key is free in its mode; otherwise it is not bound and
+Ruvi says why when it starts. A key is taken when:
+
+- a key in effect now is the same, starts with it or is a start of it: a
+  default key, a key from your `[keymaps]` (one you turned off with `false`
+  too) or a key an earlier plugin took (plugins are bound in name order);
+- it is a built-in Vim key or a start of one (`u`, `:`, `dd`, `d`, `g`,
+  `<C-w>v`), or it starts with a one-key built-in that would then wait for
+  `timeoutlen` (`xq`). `<leader>` keys are fine: the leader already waits;
+- in Insert mode, it starts with a key that types or edits (`jk`, `<CR>`).
+
+A Visual (`x`) key is bound in all three Visual modes or in none. Your
+`[keymaps]` always win: to use a refused key anyway, or to move a plugin's
+key, bind it yourself to the plugin's command (`plugin.<name>.<Command>`,
+`:help keymaps`). A key you bind to the same command the plugin asks for is
+not a conflict.
+
+A plugin never runs through a shell: Ruvi runs
 `run.command` directly in the plugin's source directory. The plugin owns a
 separate `dataDir` (`~/.local/share/ruvi/plugin-data/<name>`) that survives
 updates.

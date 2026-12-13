@@ -770,6 +770,35 @@ impl KeymapRegistry {
         seen.len()
     }
 
+    /// A binding in `scope` that is `seq`, starts with `seq` or is a start of
+    /// `seq`, if any; an exact match comes first. Disabled keys
+    /// ([`Action::NoOp`]) count: someone chose to turn them off.
+    #[must_use]
+    pub fn overlapping_entry(&self, scope: &KeyScope, seq: &[KeyPress]) -> Option<KeymapEntry> {
+        let seq: Vec<KeyPress> = seq.iter().copied().map(KeyPress::normalized).collect();
+        let map = self.bindings.get(scope)?;
+        let overlaps = |k: &KeySequence| k.starts_with(&seq) || seq.starts_with(k.as_slice());
+        let entry = |(k, (action, desc)): (&KeySequence, &(Action, CompactString))| KeymapEntry {
+            sequence: k.clone(),
+            action: action.clone(),
+            description: desc.clone(),
+        };
+        map.get_key_value(&KeySequence(seq.clone()))
+            .map(entry)
+            .or_else(|| map.iter().find(|(k, _)| overlaps(k)).map(entry))
+    }
+
+    /// Whether a binding in `scope` is longer than `prefix` and starts with it,
+    /// so typing `prefix` already waits for more keys.
+    #[must_use]
+    pub fn has_longer(&self, scope: &KeyScope, prefix: &[KeyPress]) -> bool {
+        let prefix: Vec<KeyPress> = prefix.iter().copied().map(KeyPress::normalized).collect();
+        self.bindings.get(scope).is_some_and(|map| {
+            map.keys()
+                .any(|k| k.len() > prefix.len() && k.starts_with(&prefix))
+        })
+    }
+
     /// Returns all entries bound directly in `scope` in deterministic sequence order.
     #[must_use]
     pub fn entries_for_scope(&self, scope: &KeyScope) -> Vec<KeymapEntry> {

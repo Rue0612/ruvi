@@ -626,7 +626,7 @@ fn init_post_frame1_services(
         let on_packages_changed: plugin_packages::OnChanged = Arc::new(move |kind| {
             let _ = changed_tx.try_send(packages_changed_event(kind));
         });
-        let (loaded, mut warnings) = match external_plugins::sandbox_launcher() {
+        let (loaded, warnings) = match external_plugins::sandbox_launcher() {
             Ok(sandbox) => external_plugins::Externals::load(
                 config,
                 paths,
@@ -638,10 +638,7 @@ fn init_post_frame1_services(
             // Never fall back to running plugins without their sandbox.
             Err(err) => (None, vec![format!("Plugins are off: {err}")]),
         };
-        if let Some(loaded) = loaded {
-            warnings.extend(loaded.bind(modal));
-            externals = Some(loaded);
-        }
+        externals = loaded;
         external_warnings = warnings;
     }
     let keymap_warnings = keymaps::apply_user_keymaps(
@@ -650,6 +647,11 @@ fn init_post_frame1_services(
         config.file_tree.then_some(tree_float_id),
         &|id| externals.as_ref().is_some_and(|ext| ext.knows_command(id)),
     );
+    // Plugin keys come after `[keymaps]`, so they can never replace the
+    // user's keys (`:help plugin-keys`).
+    if let Some(loaded) = externals.as_ref() {
+        external_warnings.extend(loaded.bind(modal));
+    }
     for warning in &keymap_warnings {
         tracing::warn!("{warning}");
     }
