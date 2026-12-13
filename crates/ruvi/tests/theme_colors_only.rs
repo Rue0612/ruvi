@@ -82,10 +82,11 @@ fn colors_are_only_written_in_the_default_theme() {
 
 #[test]
 fn every_ui_theme_color_can_be_set_from_a_theme_file() {
-    let render = fs::read_to_string(workspace_crates().join("ruvi-tui/src/ui/render.rs")).unwrap();
+    let ui_theme =
+        fs::read_to_string(workspace_crates().join("ruvi-tui/src/ui/render/theme.rs")).unwrap();
     let theme_loader = fs::read_to_string(workspace_crates().join("ruvi/src/theme.rs")).unwrap();
-    let start = render.find("pub struct UiTheme {").unwrap();
-    let body = &render[start..start + render[start..].find("\n}").unwrap()];
+    let start = ui_theme.find("pub struct UiTheme {").unwrap();
+    let body = &ui_theme[start..start + ui_theme[start..].find("\n}").unwrap()];
     let fields: Vec<&str> = body
         .lines()
         .filter_map(|l| l.trim().strip_prefix("pub "))
