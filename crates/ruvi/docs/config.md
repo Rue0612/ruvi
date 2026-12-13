@@ -377,12 +377,15 @@ disk), a note when you save, and a note when you close the buffer. The first
 open file of a filetype starts its server in the project root, at most one
 per root, and only in roots you trust (listed in
 `~/.local/share/ruvi/trusted_roots.toml`). When a server could start in a
-root you have not trusted yet, Ruvi asks once, in Normal mode:
-`Trust <root> to run the language server <name>? [Y]es / [N]o`. `y` saves the
-root to `trusted_roots.toml` and starts the servers for the files already
-open there; `n` or `<Esc>` keeps them off until you restart Ruvi. Other keys
-are ignored while the question is open. A server can run code from the
-folder (build scripts, macros), so only answer yes for projects you trust.
+root you have not trusted yet, Ruvi asks once, in Normal mode, in a dialog
+in the middle of the screen titled `Trust this folder?`. It names the server
+and the root, and shows the keys: `y` saves the root to `trusted_roots.toml`
+and starts the servers for the files already open there; `n` or `<Esc>`
+keeps them off until you restart Ruvi. Other keys are ignored while the
+dialog is open. A server can run code from the folder (build scripts,
+macros), so only answer yes for projects you trust. The dialog uses the
+theme keys `float_fg`, `float_bg`, `float_border_fg` and `dialog_key_fg`
+(the keys).
 Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
 `lsp = false` to turn all of it off.
@@ -394,6 +397,30 @@ catalog again, stops a server whose program changed or disappeared, and
 attaches the files that are already open to the new one. Roots you have not
 trusted still get the question above. Servers that did not change keep
 running.
+
+### Work progress
+
+While a server works (indexing, `cargo check`, `clippy`), a small rounded
+window in the bottom-right corner, above the statusline, shows what it is
+doing, like fidget.nvim in Neovim: the server's name with a spinner, then one
+line per job with its message and percentage, and the job's title. When all
+of a server's jobs finish, the spinner turns into `✔`, each job says
+`Completed`, and the window goes away after `linger_ms`.
+
+- `lsp_progress.enabled` — show the window (default `true`).
+- `lsp_progress.linger_ms` — how long finished work stays on screen, in
+  milliseconds (default `3000`).
+
+```toml
+[lsp_progress]
+enabled = true
+linger_ms = 3000
+```
+
+Colors are theme keys: `progress_title_fg` (server name),
+`progress_icon_fg` (spinner and `✔`), `progress_running_fg` (title of a job
+still running), `progress_done_fg` (title of a finished job), and
+`float_fg`, `float_bg`, `float_border_fg` for the window.
 
 ### Hover and go to
 

@@ -8,17 +8,22 @@
 //! and `$PATH` probing) off the main thread, so cold start is unchanged.
 //!
 //! A server only starts in a trusted root. When the sync thread meets an
-//! untrusted one, [`TrustPrompts`] asks the user once per root; a yes is
-//! saved to `trusted_roots.toml` and the open files of that root are
-//! announced again so their servers start.
+//! untrusted one, [`TrustPrompts`] asks the user once per root, in a
+//! centered dialog; a yes is saved to `trusted_roots.toml` and the open
+//! files of that root are announced again so their servers start.
+//!
+//! What the servers report with `$/progress` goes to the progress window
+//! ([`ProgressTracker`]).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot, ProgressSnapshot};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
@@ -27,14 +32,15 @@ use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
 use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
 use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::{
-    DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice,
+    DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
 };
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
 use super::nav;
+use super::progress::ProgressTracker;
 use super::refactor::{self, ActionMenu, MenuKey};
-use crate::config::{TrustedRoots, XdgPaths};
+use crate::config::{LspProgressConfig, TrustedRoots, XdgPaths};
 use crate::servers::load_catalog;
 
 /// What the servers last heard about one buffer.
@@ -170,12 +176,30 @@ struct TrustPrompt {
 }
 
 impl TrustPrompt {
-    fn message(&self) -> String {
-        format!(
-            "Trust {} to run the language server {}? It can run code from this folder. [Y]es / [N]o",
-            self.root.display(),
-            self.server
-        )
+    fn dialog(&self) -> DialogSnapshot {
+        DialogSnapshot {
+            title: "Trust this folder?".to_owned(),
+            body: vec![
+                format!(
+                    "The language server {} wants to start in {}.",
+                    self.server,
+                    self.root.display()
+                ),
+                "It can run code from this folder (build scripts, macros). \
+                 Only trust projects you know."
+                    .to_owned(),
+            ],
+            choices: vec![
+                DialogChoice {
+                    key: "y".to_owned(),
+                    label: "Trust".to_owned(),
+                },
+                DialogChoice {
+                    key: "n / Esc".to_owned(),
+                    label: "Not now".to_owned(),
+                },
+            ],
+        }
     }
 }
 
@@ -283,12 +307,22 @@ pub struct LspSync {
     menu: Option<OpenMenu>,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     message: Option<String>,
+    /// The progress window; `None` when `[lsp_progress] enabled = false`.
+    progress: Option<ProgressTracker>,
+    /// The progress window last given to the editor.
+    shown_progress: Option<ProgressSnapshot>,
 }
 
 impl LspSync {
-    /// Starts the sync thread. `None` when it cannot start.
+    /// Starts the sync thread. `None` when it cannot start. `wake` is
+    /// called (from that thread) whenever a server has news for the editor.
     #[must_use]
-    pub fn start(paths: XdgPaths, trusted: TrustedRoots) -> Option<Self> {
+    pub fn start(
+        paths: XdgPaths,
+        trusted: TrustedRoots,
+        progress: &LspProgressConfig,
+        wake: Waker,
+    ) -> Option<Self> {
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
         let shared = Arc::clone(&trusted);
@@ -301,7 +335,7 @@ impl LspSync {
         });
         Some(Self {
             tracker: DocTracker::default(),
-            handle: SyncHandle::spawn(setup)?,
+            handle: SyncHandle::spawn_with_waker(setup, wake)?,
             trusted,
             trusted_file,
             paths: reload_paths,
@@ -314,6 +348,10 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             message: None,
+            progress: progress.enabled.then(|| {
+                ProgressTracker::new(Duration::from_millis(progress.linger_ms), Instant::now())
+            }),
+            shown_progress: None,
         })
     }
 
@@ -336,6 +374,11 @@ impl LspSync {
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Reloaded => self.tracker.forget_all(),
+                SyncNotice::Progress(event) => {
+                    if let Some(progress) = self.progress.as_mut() {
+                        progress.apply(event, Instant::now());
+                    }
+                }
             }
         }
         if !typing {
@@ -569,15 +612,38 @@ impl LspSync {
         self.message.take()
     }
 
-    /// The trust question to show now, once; `None` when nothing is new.
+    /// The trust dialog to show now, once; `None` when nothing is new.
     /// The caller shows it only when no other prompt is on the screen.
-    pub fn take_prompt(&mut self) -> Option<String> {
+    pub fn take_prompt(&mut self) -> Option<DialogSnapshot> {
         if self.shown {
             return None;
         }
-        let message = self.prompts.current()?.message();
+        let dialog = self.prompts.current()?.dialog();
         self.shown = true;
-        Some(message)
+        Some(dialog)
+    }
+
+    /// Brings the progress window up to date: drops finished work that has
+    /// lingered and advances the spinner. Returns whether it changed.
+    pub fn update_progress(&mut self, editor: &mut EditorState, now: Instant) -> bool {
+        let Some(progress) = self.progress.as_mut() else {
+            return false;
+        };
+        progress.expire(now);
+        let snapshot = progress.snapshot(now);
+        if snapshot == self.shown_progress {
+            return false;
+        }
+        editor.set_progress(snapshot.clone());
+        self.shown_progress = snapshot;
+        true
+    }
+
+    /// When the progress window next changes by itself (spinner frame or
+    /// finished work leaving); `None` when it is empty.
+    #[must_use]
+    pub fn progress_deadline(&self, now: Instant) -> Option<Instant> {
+        self.progress.as_ref()?.next_change(now)
     }
 
     /// Feeds a key to the trust prompt. `None` when there is no prompt (the
@@ -731,7 +797,11 @@ mod tests {
         prompts.push("lua_ls".into(), PathBuf::from("/work"));
         prompts.push("taplo".into(), PathBuf::from("/other"));
         assert_eq!(prompts.queue.len(), 2, "same root is asked once");
-        assert!(prompts.current().unwrap().message().contains("/work"));
+        let dialog = prompts.current().unwrap().dialog();
+        assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
+        assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
+        let keys: Vec<_> = dialog.choices.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["y", "n / Esc"], "the dialog names the keys it reads");
 
         assert_eq!(
             prompts.key(press('x')),

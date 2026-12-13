@@ -3,6 +3,7 @@
 pub mod frontend;
 pub mod grid;
 pub mod icons;
+mod overlays;
 pub mod render;
 pub mod sanitize;
 mod statusline;

@@ -256,6 +256,26 @@ impl Default for StatuscolumnConfig {
     }
 }
 
+/// Language server progress window (`[lsp_progress]` in `config.toml`),
+/// like fidget.nvim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LspProgressConfig {
+    /// Show what language servers are busy with in the bottom-right corner (`true`).
+    pub enabled: bool,
+    /// How long finished work stays in the window, in milliseconds (`3000`).
+    pub linger_ms: u64,
+}
+
+impl Default for LspProgressConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            linger_ms: 3000,
+        }
+    }
+}
+
 /// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -586,6 +606,8 @@ pub struct RuviConfig {
     pub statuscolumn: StatuscolumnConfig,
     /// Ex command-line completion popup (`[cmdline_completion]`).
     pub cmdline_completion: CmdlineCompletionConfig,
+    /// Language server progress window (`[lsp_progress]`).
+    pub lsp_progress: LspProgressConfig,
     /// Textobjects (`[textobjects]`).
     pub textobjects: TextobjectsConfig,
     /// Surround keys (`[surround]`).
@@ -652,6 +674,7 @@ impl Default for RuviConfig {
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             cmdline_completion: CmdlineCompletionConfig::default(),
+            lsp_progress: LspProgressConfig::default(),
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
@@ -1055,6 +1078,9 @@ enabled = false
 [cmdline_completion]
 enabled = false
 visible_rows = 5
+
+[lsp_progress]
+linger_ms = 500
 "#,
         )
         .unwrap();
@@ -1075,6 +1101,8 @@ visible_rows = 5
         assert!(!cfg_override.cmdline_completion.enabled);
         assert_eq!(cfg_override.cmdline_completion.visible_rows, 5);
         assert_eq!(cfg_override.cmdline_completion.max_items, 200);
+        assert!(cfg_override.lsp_progress.enabled);
+        assert_eq!(cfg_override.lsp_progress.linger_ms, 500);
         assert!(!cfg_override.surround.enabled);
         assert!(!cfg_override.indent_guides.enabled);
         assert!(!cfg_override.todo_comments.enabled);

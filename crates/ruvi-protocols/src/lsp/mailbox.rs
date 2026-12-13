@@ -54,8 +54,11 @@ impl<K> Delivery<K> {
 pub enum IncomingKey {
     /// `textDocument/publishDiagnostics` for this document URI.
     Diagnostics(String),
-    /// `$/progress` for this token.
-    Progress(String),
+    /// `$/progress` for this token (JSON text) and phase (`begin`,
+    /// `report`, `end`). Only reports replace each other: the `begin`
+    /// carries the title and the `end` closes the work, so neither may be
+    /// replaced by a later report.
+    Progress(String, String),
 }
 
 /// The delivery policy for a message from a language server.
@@ -71,8 +74,12 @@ pub fn delivery(message: &Incoming) -> Delivery<IncomingKey> {
             .and_then(Value::as_str)
             .map(|uri| IncomingKey::Diagnostics(uri.to_owned())),
         "$/progress" => param("token").map(|token| {
+            let phase = param("value")
+                .and_then(|v| v.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             // Tokens are integers or strings; the JSON text tells them apart.
-            IncomingKey::Progress(token.to_string())
+            IncomingKey::Progress(token.to_string(), phase.to_owned())
         }),
         _ => None,
     };
@@ -375,6 +382,29 @@ mod tests {
             assert!(state.droppable.is_empty());
         }
         assert_eq!(drain(&mut rx), vec![progress(json!("index"), 9_999)]);
+    }
+
+    #[test]
+    fn a_progress_begin_and_end_survive_a_flood_of_reports() {
+        // Regression: the editor needs the `begin` for the title. When it
+        // shared a key with the reports, a burst replaced it and the
+        // progress window never learned what the work was.
+        let phase = |kind: &str, n: u64| {
+            note(
+                "$/progress",
+                json!({"token": "t", "value": {"kind": kind, "n": n}}),
+            )
+        };
+        let (tx, mut rx) = mailbox();
+        send(&tx, phase("begin", 0));
+        for n in 1..100 {
+            send(&tx, phase("report", n));
+        }
+        send(&tx, phase("end", 100));
+        assert_eq!(
+            drain(&mut rx),
+            vec![phase("begin", 0), phase("report", 99), phase("end", 100)]
+        );
     }
 
     #[test]
