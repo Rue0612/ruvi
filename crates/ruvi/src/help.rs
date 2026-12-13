@@ -541,4 +541,12 @@ mod tests {
         assert_eq!(resolve_help(Some("options")).unwrap().topic.name, "options");
         assert!(resolve_help(Some("no_such_thing")).is_err());
     }
+
+    #[test]
+    fn the_unsandboxed_opt_in_has_a_help_entry() {
+        // The Windows opt-in is named in the refusal message, so
+        // `:help allow_unsandboxed` must find it.
+        let key = ruvi_core::sandbox::ALLOW_UNSANDBOXED_KEY;
+        assert!(lookup_tag(key).is_some(), "no help entry for {key}");
+    }
 }

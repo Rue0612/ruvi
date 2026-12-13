@@ -14,8 +14,10 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > (`editor/*`, see "Editor access" below) and the package bridge
 > (`packages/*`, see "Packages" below) work too.
 > On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
-> the sandbox arrives later, so allow only plugins you trust; on Windows,
-> run Ruvi in WSL to get the Linux sandbox.
+> the sandbox arrives later, so allow only plugins you trust; Ruvi tells you
+> once per plugin that it runs without one. On Windows, run Ruvi in WSL to
+> get the Linux sandbox; natively a plugin starts only with
+> `allow_unsandboxed = true` (see "Without a sandbox" below).
 
 ## Install and allow a plugin
 
@@ -190,6 +192,31 @@ other processes, and it dies with Ruvi.
   running unsandboxed.
 - A plugin gets only a few environment variables, never your API keys
   (see "Environment" below).
+
+### Without a sandbox (macOS, Windows): `allow_unsandboxed`
+
+Only Linux has the plugin sandbox today. Elsewhere a plugin runs as a normal
+program: it can read and change everything you can, and reach the network.
+
+- **macOS**: the plugin starts, and Ruvi tells you the first time each
+  plugin starts that it runs without a sandbox. A macOS sandbox may come
+  later (decision 0006).
+- **Windows**: run Ruvi under WSL, where it is Linux and every plugin runs
+  in the sandbox. Natively, a plugin does **not start** unless its
+  `[[plugin]]` entry allows it, and Ruvi says so at startup:
+
+  ```toml
+  [[plugin]]
+  name    = "store"
+  url     = "https://github.com/someone/ruvi-store"
+  version = "0.1"
+  allow_unsandboxed = true   # default false; only read on systems without the sandbox
+  ```
+
+  With it, the plugin starts and Ruvi still tells you once that it runs
+  without a sandbox.
+- `allow_unsandboxed` changes nothing on Linux, where the sandbox always
+  applies, or on macOS.
 
 ## Environment
 

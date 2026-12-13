@@ -21,7 +21,7 @@ use ruvi_core::packages::plugin_manifest::{PluginManifestFile, valid_command_nam
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::plugin_api::{EVENT_NAMES, STATE_EVENT_NAMES};
-use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::{Action, CommandId, KeyPress, KeyScope, ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -124,8 +124,9 @@ pub fn split_command_id(id: &str) -> Option<(&str, &str)> {
 
 /// How plugins are started in their sandbox: through this very binary
 /// (`ruvi --sandbox-exec`) on Linux, where the Landlock sandbox exists, and
-/// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now
-/// (`:help plugin-sandbox`).
+/// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now: there
+/// plugins run unsandboxed with a warning, and on Windows only with
+/// `allow_unsandboxed` (`:help plugin-sandbox`).
 ///
 /// # Errors
 ///
@@ -179,6 +180,17 @@ impl Externals {
                     continue;
                 }
             };
+            // No sandbox on this system: start with a warning, or not at
+            // all on Windows without the opt-in (decision 0006).
+            let unsandboxed = sandbox.is_none().then(Unsandboxed::current).flatten();
+            let unsandboxed_warning = match unsandboxed.map(|os| os.check(spec.allow_unsandboxed)) {
+                None => None,
+                Some(Ok(warning)) => Some(warning),
+                Some(Err(refused)) => {
+                    warnings.push(format!("Plugin {} {refused}", spec.name));
+                    continue;
+                }
+            };
             let grants = Grants::resolve(&manifest.permissions.request, &spec.allow);
             host.register(PluginDef {
                 launch: Launch {
@@ -190,6 +202,7 @@ impl Externals {
                     granted: grants.granted.iter().copied().collect(),
                     sandbox: sandbox.cloned(),
                     env: spec.env.clone(),
+                    unsandboxed_warning,
                 },
                 activation_events: manifest.activation.events.iter().cloned().collect(),
                 missing: grants.missing.iter().copied().collect(),

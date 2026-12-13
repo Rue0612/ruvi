@@ -426,6 +426,66 @@ impl SandboxReport {
     }
 }
 
+/// Name of the `[[plugin]]` key that lets a plugin run without a sandbox on
+/// native Windows (decision 0006, `:help plugin-sandbox`).
+pub const ALLOW_UNSANDBOXED_KEY: &str = "allow_unsandboxed";
+
+/// A system where Ruvi has no plugin sandbox (`:help plugin-sandbox`).
+/// Linux always has one: there the trampoline reports what it enforces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsandboxed {
+    /// Native Windows: a plugin starts only when its `[[plugin]]` entry sets
+    /// [`ALLOW_UNSANDBOXED_KEY`], because WSL gives the Linux sandbox
+    /// (decision 0006).
+    Windows,
+    /// Any other system without the sandbox yet, such as macOS: the plugin
+    /// starts, and the user is told once.
+    Other,
+}
+
+impl Unsandboxed {
+    /// The system Ruvi runs on, when it has no plugin sandbox. `None` on
+    /// Linux, which always has one (a launcher that cannot be built turns
+    /// plugins off instead).
+    #[must_use]
+    pub const fn current() -> Option<Self> {
+        if cfg!(target_os = "linux") {
+            None
+        } else if cfg!(windows) {
+            Some(Self::Windows)
+        } else {
+            Some(Self::Other)
+        }
+    }
+
+    /// Whether a plugin may start here. `allowed` is the plugin's
+    /// [`ALLOW_UNSANDBOXED_KEY`] setting.
+    ///
+    /// # Errors
+    ///
+    /// On Windows without the opt-in: why the plugin does not start, and
+    /// how to fix it.
+    pub fn check(self, allowed: bool) -> Result<String, String> {
+        match self {
+            Self::Windows if !allowed => Err(format!(
+                "was not started: Ruvi has no plugin sandbox on Windows. Run Ruvi \
+                 under WSL to get the Linux sandbox, or set \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [[plugin]] entry to run it \
+                 anyway (`:help plugin-sandbox`)"
+            )),
+            Self::Windows => Ok(format!(
+                "runs WITHOUT a sandbox ({ALLOW_UNSANDBOXED_KEY}): it can read and \
+                 change everything you can; run Ruvi under WSL to get the Linux \
+                 sandbox"
+            )),
+            Self::Other => Ok("runs WITHOUT a sandbox: Ruvi has no plugin sandbox on \
+                 this system yet, so it can read and change everything you can \
+                 (`:help plugin-sandbox`)"
+                .to_owned()),
+        }
+    }
+}
+
 /// The trampoline error line, without the newline.
 #[must_use]
 pub fn error_line(reason: &str) -> String {

@@ -48,6 +48,9 @@ pub struct Launch {
     /// [`ruvi_core::plugin_env::BASE_VARS`] (`[[plugin]] env`). Everything
     /// else in Ruvi's environment is withheld (`:help plugin-env`).
     pub env: Vec<String>,
+    /// What to tell the user (once) when `sandbox` is `None` because the
+    /// system has no plugin sandbox (`:help plugin-sandbox`).
+    pub unsandboxed_warning: Option<String>,
 }
 
 /// Why a plugin could not be started.
@@ -258,7 +261,11 @@ impl Session {
         };
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
-        let mut sandbox_warning = None;
+        let mut sandbox_warning = launch
+            .sandbox
+            .is_none()
+            .then(|| launch.unsandboxed_warning.clone())
+            .flatten();
         if let Some(stderr) = child.stderr.take() {
             let mut stderr = BufReader::new(stderr);
             if let Some(sandbox) = &sandbox {
