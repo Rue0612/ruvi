@@ -940,6 +940,6 @@ while True:
         edit(&mut buf, vec![(1, 1, "x")]);
         let changes: Vec<BufferChange> = buf.changes_since(v0).unwrap().cloned().collect();
         assert_eq!(content_changes(&changes, PositionEncoding::Utf8).len(), 1);
-        assert!(content_changes(&[], PositionEncoding::Utf8).is_empty());
+        assert_eq!(content_changes(&[], PositionEncoding::Utf8), [] as [_; 0]);
     }
 }

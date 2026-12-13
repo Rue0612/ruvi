@@ -878,7 +878,7 @@ fn s_alone_substitutes_after_the_timeout() {
     editor.open_text("abc", None);
     let ctx = ScopeContext::new(BufferId(1));
     let s = KeySequence::parse("s").expect("key").as_slice()[0];
-    assert!(engine.handle_key(s, &ctx).is_empty());
+    assert_eq!(engine.handle_key(s, &ctx), [] as [_; 0]);
     for action in engine.on_timeout() {
         let _ = engine.execute_action(action, &mut editor);
     }

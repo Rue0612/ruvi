@@ -574,7 +574,7 @@ mod tests {
             &HashMap::new(),
         )
         .unwrap();
-        assert!(plan.files.is_empty());
+        assert_eq!(plan.files, [] as [_; 0]);
     }
 
     #[test]

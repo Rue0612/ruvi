@@ -170,6 +170,6 @@ mod tests {
             " a.rs               "
         );
         let (spans, _) = layout_tabline(&[tab(1, "a.rs", true, false, 1)], 4);
-        assert!(spans.is_empty());
+        assert_eq!(spans, [] as [_; 0]);
     }
 }

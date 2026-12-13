@@ -696,7 +696,7 @@ mod tests {
         let mut views = PluginViews::new(SIZES);
         views.open("store", list_view(2)).unwrap();
         views.handle_key_inner(KeyPress::char('x'), TERM);
-        assert!(views.take_outgoing().is_empty());
+        assert_eq!(views.take_outgoing(), [] as [_; 0]);
         assert!(views.has_focus(), "the view stays open");
     }
 

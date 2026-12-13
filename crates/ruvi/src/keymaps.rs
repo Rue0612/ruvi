@@ -299,10 +299,10 @@ mod tests {
                     "{}",
                     d.action
                 );
-                assert!(!d.desc.is_empty());
+                assert_ne!(d.desc, "");
             }
         }
-        assert!(!r.all_entries().is_empty());
+        assert_ne!(r.all_entries(), [] as [_; 0]);
     }
 
     #[test]

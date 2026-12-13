@@ -150,7 +150,7 @@ fn project_and_network_grants() {
     let read = plugin(src, &[Capability::ProjectRead], program, None).policy();
     assert!(has(&read.read, "/work/project"));
     assert!(!has(&read.write, "/work/project"));
-    assert!(read.protected.is_empty());
+    assert_eq!(read.protected, [] as [std::path::PathBuf; 0]);
     let write = plugin(src, &[Capability::ProjectWrite], program, None).policy();
     assert!(has(&write.write, "/work/project"));
     assert!(has(&write.protected, "/work/project/.git"));
@@ -299,7 +299,10 @@ fn script_interpreter_is_runnable() {
         script_interpreters(&direct, None),
         vec![PathBuf::from("/bin/sh")]
     );
-    assert!(script_interpreters(&dir.path().join("missing"), None).is_empty());
+    assert_eq!(
+        script_interpreters(&dir.path().join("missing"), None),
+        [] as [std::path::PathBuf; 0]
+    );
 }
 
 /// Programs resolve like the OS resolves them.

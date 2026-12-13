@@ -151,7 +151,7 @@ mod tests {
         update.path = PathBuf::from("/work/a.rs");
         update.version = ed.buffer(id).unwrap().version().next();
         assert!(!apply(&mut ed, &update));
-        assert!(ed.active_diagnostics().is_empty());
+        assert_eq!(ed.active_diagnostics(), [] as [_; 0]);
     }
 
     fn editor_with_two_diagnostics() -> (EditorState, BufferId) {

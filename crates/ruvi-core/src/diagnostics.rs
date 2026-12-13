@@ -484,7 +484,7 @@ mod tests {
         edit(&mut buf, 0, 0, ">");
         assert_eq!(store.for_buffer(ID, &buf)[0].range, 1..4);
         edit(&mut buf, 0, 5, "");
-        assert!(store.for_buffer(ID, &buf).is_empty());
+        assert_eq!(store.for_buffer(ID, &buf), [] as [_; 0]);
     }
 
     #[test]

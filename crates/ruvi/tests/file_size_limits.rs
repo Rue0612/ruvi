@@ -149,7 +149,7 @@ fn source_files_stay_under_the_line_limit() {
             rust_sources(&root.join(krate).join(sub), &mut files);
         }
     }
-    assert!(!files.is_empty());
+    assert_ne!(files, [] as [std::path::PathBuf; 0]);
 
     let mut problems = Vec::new();
     let mut seen_legacy = Vec::new();

@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(hits.first().map(String::as_str), Some("src/main.rs"));
         let hits = names(&index, &ranker.rank(&index, "mod"));
         assert_eq!(hits, ["src/deep/mod.rs"]);
-        assert!(ranker.rank(&index, "zzzz").is_empty());
+        assert_eq!(ranker.rank(&index, "zzzz"), [] as [usize; 0]);
     }
 
     #[test]
@@ -438,14 +438,14 @@ mod tests {
         let index = FileIndex::scan(dir.path(), false);
         let mut ranker = Ranker::new();
         assert_eq!(names(&index, &ranker.rank(&index, "readme")), ["README.md"]);
-        assert!(ranker.rank(&index, "Main").is_empty());
+        assert_eq!(ranker.rank(&index, "Main"), [] as [usize; 0]);
         assert_eq!(ranker.match_positions("src/main.rs", "main"), [4, 5, 6, 7]);
         assert_eq!(ranker.match_positions("src/main.rs", "sm"), [0, 4]);
         assert_eq!(
             ranker.match_positions("src/main.rs", "rs main"),
             [4, 5, 6, 7, 9, 10]
         );
-        assert!(ranker.match_positions("src/main.rs", "").is_empty());
+        assert_eq!(ranker.match_positions("src/main.rs", ""), [] as [usize; 0]);
     }
 
     #[test]
@@ -485,7 +485,7 @@ mod tests {
             ["ação/ÉPICO.md"]
         );
         assert_eq!(names(&index, &ranker.rank(&index, "ação md")).len(), 2);
-        assert!(ranker.rank(&index, "ação zzz").is_empty());
+        assert_eq!(ranker.rank(&index, "ação zzz"), [] as [usize; 0]);
     }
 
     #[test]

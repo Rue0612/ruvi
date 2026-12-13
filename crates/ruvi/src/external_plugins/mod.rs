@@ -929,7 +929,7 @@ keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
-        assert!(externals.bind(&mut modal).is_empty());
+        assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
         assert!(
             !externals.host.is_running(),
             "loading and binding start nothing"
@@ -1108,7 +1108,7 @@ request = ["editor-write"]
         );
         let mut externals = loaded.expect("the plugin is installed");
         let mut modal = ModalEngine::new();
-        assert!(externals.bind(&mut modal).is_empty());
+        assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
 
         let mut editor = ruvi_core::editor::EditorState::new();
         let buffer = editor.open_text("world\n", None);
@@ -1185,7 +1185,7 @@ request = ["editor-write"]
             Arc::new(|_| {}),
         );
         assert!(loaded.is_none());
-        assert!(warnings.is_empty());
+        assert_eq!(warnings, [] as [&str; 0]);
     }
 
     #[test]

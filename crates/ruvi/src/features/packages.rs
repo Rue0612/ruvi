@@ -1079,7 +1079,7 @@ mod tests {
             "{}",
             notice.text
         );
-        assert!(changed.is_empty());
+        assert_eq!(changed, [] as [_; 0]);
         {
             let mut s = lock(&rig.screen.shared);
             for (key, error) in failures {

@@ -178,7 +178,7 @@ fn installs_every_archive_kind_and_removes() {
 
         assert!(remove_server(&servers, "fake").unwrap());
         assert!(!remove_server(&servers, "fake").unwrap());
-        assert!(installed_servers(&servers).is_empty());
+        assert_eq!(installed_servers(&servers), [] as [_; 0]);
     }
 }
 
@@ -192,7 +192,7 @@ fn checksum_mismatch_installs_nothing() {
     let servers = tmp.path().join("servers");
     let err = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap_err();
     assert!(err.to_string().contains("checksum mismatch"), "{err}");
-    assert!(installed_servers(&servers).is_empty());
+    assert_eq!(installed_servers(&servers), [] as [_; 0]);
     assert_eq!(std::fs::read_dir(&servers).unwrap().count(), 0);
 }
 

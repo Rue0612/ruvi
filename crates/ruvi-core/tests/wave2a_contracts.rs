@@ -228,7 +228,7 @@ fn layout_tree_split_close_only_navigate_cycle_resize_equalize_and_tiny_area() {
     let (tiny_rects, tiny_divs) = root.compute_layout_for_active(tiny, w3);
     assert_eq!(tiny_rects.len(), 1);
     assert_eq!(tiny_rects[0].window_id, w3);
-    assert!(tiny_divs.is_empty());
+    assert_eq!(tiny_divs, [] as [_; 0]);
 
     // Close w2 -> returns w3; then only_window(w3) collapses to Leaf(w3)
     assert_eq!(root.close_window(w2), Ok(w3));

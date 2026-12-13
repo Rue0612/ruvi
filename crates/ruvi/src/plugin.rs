@@ -539,7 +539,7 @@ mod tests {
 
         // Unsubscribed events neither load nor reach it.
         let reqs = host.emit(&PluginEvent::InsertEnter, &editor, &registry, (80, 24));
-        assert!(reqs.is_empty());
+        assert_eq!(reqs, [] as [_; 0]);
         assert!(!host.is_loaded("probe"));
 
         let saved = PluginEvent::BufWritePost {

@@ -1136,7 +1136,7 @@ mod tests {
         let mut buf = Buffer::from_text("abc");
         let tx = Transaction::new(ChangeSet::empty(), None, None, None, TxOrigin::User);
         let edits = buf.commit(tx).unwrap();
-        assert!(edits.is_empty());
+        assert_eq!(edits, [] as [_; 0]);
         assert_eq!(buf.version(), BufferVersion(0));
         assert!(!buf.is_dirty());
         assert_eq!(buf.undo_depth(), 0);

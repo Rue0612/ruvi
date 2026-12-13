@@ -86,7 +86,7 @@ fn big_json(n: usize) -> String {
 #[test]
 fn no_grammars_without_packages() {
     let registry = GrammarRegistry::new(None);
-    assert!(registry.available().is_empty());
+    assert_eq!(registry.available(), [] as [&str; 0]);
     assert_eq!(registry.detect(Path::new("main.rs")), None);
     assert_eq!(
         registry.load("rust").unwrap_err(),
@@ -144,14 +144,14 @@ fn disabled_grammars_are_not_detected_or_loaded() {
         registry.load("json").unwrap_err(),
         GrammarError::Disabled("json".into())
     );
-    assert!(registry.available().is_empty());
+    assert_eq!(registry.available(), [] as [&str; 0]);
 }
 
 #[test]
 fn install_and_remove_packages() {
     let tmp = tempfile::tempdir().unwrap();
     let mut registry = GrammarRegistry::new(Some(tmp.path().to_path_buf()));
-    assert!(registry.available().is_empty());
+    assert_eq!(registry.available(), [] as [&str; 0]);
 
     let dir = install_package(tmp.path(), &fixture(), None, &json_manifest()).unwrap();
     assert!(dir.join("src/parser.c").is_file());
@@ -164,7 +164,7 @@ fn install_and_remove_packages() {
     assert!(!remove_package(tmp.path(), "json").unwrap());
     assert!(remove_package(tmp.path(), "../etc").is_err());
     registry.rescan();
-    assert!(registry.available().is_empty());
+    assert_eq!(registry.available(), [] as [&str; 0]);
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn highlights_only_the_requested_viewport() {
     let start = rope.line_to_byte(100);
     let end = rope.line_to_byte(102);
     let spans = syntax.highlights(&rope, start..end, BUDGET);
-    assert!(!spans.is_empty());
+    assert_ne!(spans, [] as [_; 0]);
     assert!(
         spans
             .iter()
@@ -373,7 +373,7 @@ fn grammars_without_folds_have_no_ranges() {
     assert!(broken.folds().is_none());
     let mut syntax = Syntax::new(Arc::new(bare)).unwrap();
     syntax.parse(&rope, BUDGET).unwrap();
-    assert!(syntax.fold_ranges(&rope).is_empty());
+    assert_eq!(syntax.fold_ranges(&rope), [] as [_; 0]);
 }
 
 /// indent-blankline scope cases recorded from Neovim 0.9.5 + ibl (master

@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(p.granted, [Capability::Ui, Capability::PackagesRead]);
         assert_eq!(p.root, None);
         let r: InitializeResult = serde_json::from_value(json!({ "protocolVersion": 1 })).unwrap();
-        assert!(r.subscribe.is_empty());
+        assert_eq!(r.subscribe, [] as [&str; 0]);
     }
 
     #[test]
