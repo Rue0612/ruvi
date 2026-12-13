@@ -17,6 +17,7 @@ use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::{FloatId, FloatSnapshot};
+use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
 use ruvi_modal::keymap_spec::{BindEnv, DefaultBinding, register_defaults};
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
@@ -239,6 +240,10 @@ pub struct FileTree {
     expanded_dirs: BTreeSet<PathBuf>,
     selected: usize,
     scroll_offset: usize,
+    /// The editor's `scrolloff`, kept around the selection.
+    scrolloff: usize,
+    /// Set by a click so the list never jumps under the pointer; keys clear it.
+    pinned: bool,
     pending_keys: Vec<KeyPress>,
     prompt: Option<PromptState>,
     clipboard: Option<TreeClipboard>,
@@ -263,6 +268,8 @@ impl FileTree {
             expanded_dirs: BTreeSet::new(),
             selected: 0,
             scroll_offset: 0,
+            scrolloff: default_scrolloff(),
+            pinned: false,
             pending_keys: Vec::new(),
             prompt: None,
             clipboard: None,
@@ -719,12 +726,8 @@ impl FileTree {
                     self.selected.saturating_sub(MOUSE_WHEEL_ENTRIES)
                 };
                 let list_rows = self.list_rows(term_cols, term_rows);
-                self.scroll_offset = effective_scroll(
-                    self.scroll_offset,
-                    self.selected,
-                    self.entries.len(),
-                    list_rows,
-                );
+                self.pinned = false;
+                self.scroll_offset = self.scroll_for(list_rows);
                 (self.selected != before).then_some(FileTreeOutcome::None)
             }
             _ => None,
@@ -742,6 +745,26 @@ impl FileTree {
         }
     }
 
+    /// First visible entry when the list shows `list_rows` entries.
+    fn scroll_for(&self, list_rows: usize) -> usize {
+        let margin = if self.pinned { 0 } else { self.scrolloff };
+        list_scroll(
+            self.scroll_offset,
+            self.selected,
+            self.entries.len(),
+            list_rows,
+            margin,
+        )
+    }
+
+    /// Follows the editor's `scrolloff` and keeps the stored scroll in step
+    /// with the selection, so the view stays put while the selection moves.
+    fn sync_scroll(&mut self, cx: &PluginContext<'_>) {
+        self.scrolloff = editor_scrolloff(cx.editor);
+        self.pinned = false;
+        self.scroll_offset = self.scroll_for(self.list_rows(cx.term_size.0, cx.term_size.1));
+    }
+
     /// Maps a screen cell to the index of the entry drawn there, if any. Also pins the
     /// current scroll so selecting a visible entry never makes the list jump.
     fn entry_at(&mut self, col: u16, row: u16, term_cols: u16, term_rows: u16) -> Option<usize> {
@@ -757,17 +780,13 @@ impl FileTree {
         if rel >= list_rows {
             return None;
         }
-        let scroll = effective_scroll(
-            self.scroll_offset,
-            self.selected,
-            self.entries.len(),
-            list_rows,
-        );
+        let scroll = self.scroll_for(list_rows);
         let idx = scroll + rel;
         if idx >= self.entries.len() {
             return None;
         }
         self.scroll_offset = scroll;
+        self.pinned = true;
         Some(idx)
     }
 
@@ -785,12 +804,7 @@ impl FileTree {
             inner_rows
         };
 
-        let scroll = effective_scroll(
-            self.scroll_offset,
-            self.selected,
-            self.entries.len(),
-            list_rows,
-        );
+        let scroll = self.scroll_for(list_rows);
         let mut lines = Vec::with_capacity(inner_rows);
 
         for entry in self.entries.iter().skip(scroll).take(list_rows) {
@@ -880,12 +894,7 @@ impl FileTree {
             inner_rows
         };
 
-        let scroll = effective_scroll(
-            self.scroll_offset,
-            self.selected,
-            self.entries.len(),
-            list_rows,
-        );
+        let scroll = self.scroll_for(list_rows);
 
         for (vis_idx, entry) in self.entries.iter().skip(scroll).take(list_rows).enumerate() {
             let entry_idx = scroll + vis_idx;
@@ -1606,29 +1615,6 @@ fn compute_float_geometry(term_cols: u16, term_rows: u16) -> FloatGeometry {
     }
 }
 
-const fn effective_scroll(
-    stored_scroll: usize,
-    selected: usize,
-    total: usize,
-    visible_rows: usize,
-) -> usize {
-    if visible_rows == 0 || total <= visible_rows {
-        return 0;
-    }
-    let max_scroll = total.saturating_sub(visible_rows);
-    let mut scroll = if stored_scroll > max_scroll {
-        max_scroll
-    } else {
-        stored_scroll
-    };
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + visible_rows {
-        scroll = selected + 1 - visible_rows;
-    }
-    scroll
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sanitized_graphemes(
     grid: &mut CellGrid,
@@ -1775,6 +1761,7 @@ impl Plugin for FileTree {
 
     fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
         let outcome = Self::handle_command(self, cmd);
+        self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
         true
     }
@@ -1789,11 +1776,13 @@ impl Plugin for FileTree {
         } else {
             self.handle_popup_key(key, cx.registry)
         };
+        self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
         let (cols, rows) = cx.term_size;
+        self.scrolloff = editor_scrolloff(cx.editor);
         match Self::handle_mouse(self, mouse, cols, rows) {
             Some(outcome) => {
                 self.request_outcome(outcome, cx);
