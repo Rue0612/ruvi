@@ -18,6 +18,7 @@ pub mod highlight;
 pub mod indent_guides;
 pub mod io;
 pub mod layout;
+pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
 pub mod persistence;

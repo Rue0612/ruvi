@@ -3,6 +3,7 @@
 pub mod frontend;
 pub mod grid;
 pub mod icons;
+mod overlays;
 pub mod render;
 pub mod sanitize;
 mod statusline;
@@ -17,6 +18,7 @@ pub use grid::{
     InternedGraphemeId,
 };
 pub use icons::file_icon;
+pub use overlays::dialog_hit_test;
 pub use render::{
     FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme, draw_rounded_box,
     fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid, tabline_close_hit,

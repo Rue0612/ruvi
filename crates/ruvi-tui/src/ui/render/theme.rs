@@ -449,6 +449,18 @@ pub struct UiTheme {
     pub which_key_desc_fg: Color,
     /// Key hint popup: `➜` separators and register/mark values (`WhichKeySeparator`).
     pub which_key_separator_fg: Color,
+    /// Progress window: the server name (fidget.nvim's group, `Title`).
+    pub progress_title_fg: Color,
+    /// Progress window: the spinner and the done mark (`Question`).
+    pub progress_icon_fg: Color,
+    /// Progress window: the title of running work (`WarningMsg`).
+    pub progress_running_fg: Color,
+    /// Progress window: the title of finished work (`Constant`).
+    pub progress_done_fg: Color,
+    /// Choice dialog: shortcut letters and the selection marker.
+    pub dialog_key_fg: Color,
+    /// Choice dialog: background of the selected answer (`PmenuSel`).
+    pub dialog_selected_bg: Color,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Color,
     /// Statusline mode color in Visual modes.
@@ -552,6 +564,12 @@ impl UiTheme {
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            progress_title_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
+            progress_icon_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Question)
+            progress_running_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF (WarningMsg)
+            progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
+            dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8

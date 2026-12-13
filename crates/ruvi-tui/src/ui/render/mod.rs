@@ -467,8 +467,17 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         }
     }
 
+    if let Some(progress) = &snapshot.progress {
+        crate::ui::overlays::render_progress(progress, grid, theme);
+    }
+
     if let (Some(float), Some(anchor)) = (&snapshot.cursor_float, active_cursor_pos) {
         render_cursor_float(float, anchor, grid, theme);
+    }
+
+    // The dialog asks a question that blocks other keys, so it stays on top.
+    if let Some(dialog) = &snapshot.dialog {
+        crate::ui::overlays::render_dialog(dialog, grid, theme);
     }
 
     // Terminal cursor position and mode-appropriate shape

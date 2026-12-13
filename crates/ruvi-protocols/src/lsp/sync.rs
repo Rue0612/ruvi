@@ -33,6 +33,7 @@ use super::encoding::PositionEncoding;
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
 use super::navigate::{self, NavReply, NavRequest};
 use super::position::byte_to_position;
+use super::progress::{self, ProgressEvent};
 use super::refactor::{self, RefactorReply, RefactorRequest};
 use super::uri::{path_to_uri, uri_to_path};
 
@@ -145,6 +146,8 @@ pub enum SyncNotice {
     Refactor(RefactorReply),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.
     Reloaded,
+    /// A server reported work done progress (`$/progress`).
+    Progress(ProgressEvent),
 }
 
 /// What a server said about one open file (`textDocument/publishDiagnostics`),
@@ -190,6 +193,25 @@ enum Msg {
     Shutdown,
 }
 
+/// Called after each [`SyncNotice`] is queued, so an editor that sleeps
+/// until its next event wakes up to read it. Must not block.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// Queues notices for the editor and wakes it.
+#[derive(Clone)]
+struct Notifier {
+    tx: Sender<SyncNotice>,
+    wake: Waker,
+}
+
+impl Notifier {
+    fn send(&self, notice: SyncNotice) {
+        if self.tx.send(notice).is_ok() {
+            (self.wake)();
+        }
+    }
+}
+
 /// Builds what the sync thread needs; runs on that thread, so reading
 /// catalogs and probing for server programs never delays the editor.
 pub type Setup = Box<dyn FnOnce() -> (Vec<ServerDefinition>, Arc<dyn WorkspaceTrust>) + Send>;
@@ -201,11 +223,21 @@ impl SyncHandle {
     /// Returns `None` when the thread cannot be created.
     #[must_use]
     pub fn spawn(setup: Setup) -> Option<Self> {
+        Self::spawn_with_waker(setup, Arc::new(|| {}))
+    }
+
+    /// Like [`spawn`](Self::spawn), calling `wake` after every notice.
+    #[must_use]
+    pub fn spawn_with_waker(setup: Setup, wake: Waker) -> Option<Self> {
         let (tx, rx) = async_mpsc::unbounded_channel();
         let (notice_tx, notices) = mpsc::channel();
+        let notifier = Notifier {
+            tx: notice_tx,
+            wake,
+        };
         let thread = std::thread::Builder::new()
             .name("ruvi-lsp".to_owned())
-            .spawn(move || run(rx, &notice_tx, setup))
+            .spawn(move || run(rx, &notifier, setup))
             .ok()?;
         Some(Self {
             tx,
@@ -248,7 +280,7 @@ impl SyncHandle {
     }
 }
 
-fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>, setup: Setup) {
+fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Setup) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -269,12 +301,12 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
                     }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.manager.set_definitions(definitions).await;
-                        let _ = notices.send(SyncNotice::Reloaded);
+                        notices.send(SyncNotice::Reloaded);
                     }
                     Some(Msg::Doc(command)) => {
                         docs.handle(command).await;
                         for key in docs.untrusted.drain(..) {
-                            let _ = notices.send(SyncNotice::Untrusted {
+                            notices.send(SyncNotice::Untrusted {
                                 server: key.name,
                                 root: key.root,
                             });
@@ -287,7 +319,12 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Sender<SyncNotice>,
                         if note.method == "textDocument/publishDiagnostics" =>
                     {
                         if let Some(update) = docs.diagnostics(&key, note.params.clone()) {
-                            let _ = notices.send(SyncNotice::Diagnostics(update));
+                            notices.send(SyncNotice::Diagnostics(update));
+                        }
+                    }
+                    Incoming::Notification(note) if note.method == "$/progress" => {
+                        if let Some(event) = progress::parse(&key.name, note.params.clone()) {
+                            notices.send(SyncNotice::Progress(event));
                         }
                     }
                     Incoming::Request(req) => {
@@ -359,7 +396,7 @@ impl Documents {
 
     /// Starts answering `request` in the background; the reply goes out as a
     /// [`SyncNotice::Nav`] (also when no server is attached to the file).
-    fn navigate(&self, request: NavRequest, notices: &Sender<SyncNotice>) {
+    fn navigate(&self, request: NavRequest, notices: &Notifier) {
         let clients = absolute(&request.path)
             .and_then(|path| self.open.get(&path))
             .map(|keys| {
@@ -371,14 +408,14 @@ impl Documents {
         let notices = notices.clone();
         tokio::spawn(async move {
             let reply = navigate::run(clients, request).await;
-            let _ = notices.send(SyncNotice::Nav(reply));
+            notices.send(SyncNotice::Nav(reply));
         });
     }
 
     /// Starts answering a rename or code action request in the background;
     /// the reply goes out as a [`SyncNotice::Refactor`] (also when no server
     /// is attached to the file).
-    fn refactor(&self, mut request: Box<RefactorRequest>, notices: &Sender<SyncNotice>) {
+    fn refactor(&self, mut request: Box<RefactorRequest>, notices: &Notifier) {
         let path = absolute(&request.path);
         let clients = path
             .as_ref()
@@ -399,7 +436,7 @@ impl Documents {
         let notices = notices.clone();
         tokio::spawn(async move {
             let reply = refactor::run(clients, *request).await;
-            let _ = notices.send(SyncNotice::Refactor(reply));
+            notices.send(SyncNotice::Refactor(reply));
         });
     }
 
@@ -539,6 +576,7 @@ mod tests {
     use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
     use super::*;
+    use crate::lsp::progress::ProgressKind;
 
     fn edit(buf: &mut Buffer, edits: Vec<(usize, usize, &str)>) {
         let edits = edits
@@ -642,10 +680,72 @@ while True:
         send({"jsonrpc": "2.0", "id": m["id"], "result": None})
     elif m.get("method") == "textDocument/didOpen":
         d = m["params"]["textDocument"]
+        for value in ({"kind": "begin", "title": "cargo clippy", "percentage": 0},
+                      {"kind": "report", "message": "1/2", "percentage": 50},
+                      {"kind": "end"}):
+            send({"jsonrpc": "2.0", "method": "$/progress",
+                  "params": {"token": "fake/check", "value": value}})
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {
             "uri": d["uri"], "diagnostics": [{"range": {"start": {"line": 0, "character": 0},
             "end": {"line": 0, "character": 2}}, "severity": 2, "message": "fake warning"}]}})
 "#;
+
+    #[test]
+    fn server_progress_reaches_the_editor_thread_and_wakes_it() {
+        // Regression: `$/progress` used to be dropped by the sync thread, so
+        // the editor never showed "cargo clippy" and friends.
+        let Ok(python) = which_python() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("server.py");
+        std::fs::write(&script, FAKE_SERVER).unwrap();
+        let root = dir.path().to_path_buf();
+        let setup: Setup = Box::new(move || {
+            let definition = ServerDefinition {
+                name: "fake".into(),
+                command: super::super::ServerCommand {
+                    program: python,
+                    args: vec!["-I".into(), script.display().to_string()],
+                },
+                languages: vec!["rust".into()],
+                root_markers: vec![],
+                initialization_options: None,
+                settings: None,
+            };
+            (vec![definition], Arc::new(|_: &Path| true))
+        });
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&wakes);
+        let wake: Waker = Arc::new(move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let handle = SyncHandle::spawn_with_waker(setup, wake).unwrap();
+        let buf = Buffer::from_text("fn main() {}\n");
+        handle.send(SyncCommand::Open {
+            path: root.join("a.rs"),
+            language: "rust".into(),
+            version: buf.version(),
+            text: buf.rope().clone(),
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut phases = Vec::new();
+        while !matches!(phases.last(), Some(ProgressKind::End { .. })) {
+            if let Some(SyncNotice::Progress(event)) = handle.try_notice() {
+                assert_eq!(
+                    (event.server.as_str(), event.token.as_str()),
+                    ("fake", "fake/check")
+                );
+                phases.push(event.kind);
+            } else {
+                assert!(std::time::Instant::now() < deadline, "no progress in 10 s");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // The begin (with the title) always arrives; a report may be
+        // replaced by a newer one, never the begin or the end.
+        assert!(matches!(&phases[0], ProgressKind::Begin { title, .. } if title == "cargo clippy"));
+        assert!(wakes.load(std::sync::atomic::Ordering::SeqCst) >= phases.len());
+        handle.shutdown();
+    }
 
     #[test]
     fn server_diagnostics_reach_the_editor_thread() {

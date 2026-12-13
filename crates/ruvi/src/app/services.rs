@@ -3,9 +3,9 @@
 
 use crate::*;
 
-/// Sends buffer changes to the language servers and shows a pending trust
-/// question (only in Normal mode and when no other prompt is open).
-/// Returns `true` when the screen needs a redraw.
+/// Sends buffer changes to the language servers, updates the progress
+/// window and shows a pending trust dialog (only in Normal mode and when no
+/// other prompt is open). Returns `true` when the screen needs a redraw.
 pub(crate) fn lsp_tick(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -15,6 +15,7 @@ pub(crate) fn lsp_tick(
         return false;
     };
     let mut redraw = lsp.sync(editor, modal.mode() == Mode::Insert);
+    redraw |= lsp.update_progress(editor, Instant::now());
     if let Some(message) = lsp.take_message() {
         modal.set_status_message(Some(message));
         redraw = true;
@@ -23,8 +24,8 @@ pub(crate) fn lsp_tick(
         return redraw;
     }
     match lsp.take_prompt() {
-        Some(message) => {
-            editor.set_confirm_prompt(Some(message));
+        Some(dialog) => {
+            editor.set_dialog(Some(dialog));
             true
         }
         None => redraw,
@@ -76,6 +77,7 @@ pub(crate) fn externals_tick(
     // question on the screen.
     if modal.mode() == Mode::Normal
         && !modal.has_pending_confirm()
+        && editor.dialog().is_none()
         && let Some(message) = externals.take_package_prompt()
     {
         editor.set_confirm_prompt(Some(message));
