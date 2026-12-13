@@ -359,6 +359,7 @@ fn ex_xit_on_clean_unnamed_buffer_succeeds_without_writing() {
 /// Regression tests for Wave 2A Neovim oracle parity across UTF-8 `f`/`t`/`;`/`,`,
 /// `cw`/`cW`/`dw`, `"Ay`/`"Ad` vs `"0`, `gv` `$`, `g;`/`g,`, mark undo, and macro edge cases.
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn wave2a_oracle_motions_registers_changelist_marks_and_macros() {
     // f/t/;/, with multi-byte emoji and combining marks
     assert_oracle("t_adjacent_semi", "axbxc", "tx;rZ", "axZxc", 0, 2);

@@ -12,6 +12,7 @@ use tempfile::tempdir;
 
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run_ruvi_pty(
     args: &[&str],
     xdg_root: &Path,

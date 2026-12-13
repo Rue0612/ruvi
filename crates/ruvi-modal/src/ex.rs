@@ -414,6 +414,7 @@ impl ConfirmPrompt {
 }
 
 /// Parses an Ex command line (with or without leading `':'`) into an [`ExCommand`].
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
     let trimmed = input.trim();
     let body = trimmed.strip_prefix(':').unwrap_or(trimmed).trim();
@@ -1219,6 +1220,7 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
 ///
 /// Non-confirm substitutions build a single [`ChangeSet`] and commit one
 /// [`Transaction`] (`TxOrigin::User`) so a single `u` undoes the entire command.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn execute_substitute(
     editor: &mut EditorState,
     spec: &SubstituteSpec,

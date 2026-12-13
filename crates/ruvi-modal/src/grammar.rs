@@ -258,6 +258,7 @@ pub(crate) fn is_abort_key(key: KeyPress) -> bool {
 }
 
 /// Resolves a literal-argument substate key press directly, bypassing `KeymapRegistry`.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn resolve_literal_arg(
     lit: LiteralArg,
     key: KeyPress,
@@ -578,6 +579,7 @@ pub(crate) fn builtin_motion_single_key(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn builtin_multi_key_sequence(
     seq: &[KeyPress],
     mode: &mut Mode,
@@ -834,6 +836,7 @@ pub(crate) fn builtin_multi_key_sequence(
     None
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn builtin_normal_single_key_or_substate(
     key: KeyPress,
     mode: &mut Mode,
