@@ -774,6 +774,7 @@ impl Buffer {
     ///
     /// Empty / no-op transactions succeed without bumping [`BufferVersion`] or pushing
     /// onto the undo stack.
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn commit(&mut self, tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
         tx.changes.validate_against(&self.rope)?;
         if tx.changes.is_empty() {

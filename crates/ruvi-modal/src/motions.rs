@@ -387,6 +387,7 @@ pub(crate) fn leading_indent_string(buf: &Buffer, row: usize) -> String {
 /// Executes a standalone cursor motion in Normal, Insert, or Visual mode.
 ///
 /// Returns `true` if the motion succeeded (for jump motions, caller may have recorded jump).
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn execute_motion(
     kind: MotionKind,
     count: usize,
@@ -692,6 +693,7 @@ pub(crate) fn execute_motion(
 
 /// Resolves an operator motion target into a [`ResolvedRange`] without mutating `editor` cursor
 /// (note: `f`/`F`/`t`/`T` updates `state.last_find`).
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn resolve_motion_range(
     motion: MotionKind,
     count: usize,
@@ -1079,6 +1081,7 @@ fn finalize_charwise_range(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn resolve_operator_word_forward(
     buf: &Buffer,
     orig_row: usize,

@@ -170,6 +170,7 @@ fn truncate_start(text: &str, max: usize) -> String {
 }
 
 /// Builds the pieces of one window's statusline; their widths add up to `width`.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     let width = usize::from(input.width);
     if !input.active {

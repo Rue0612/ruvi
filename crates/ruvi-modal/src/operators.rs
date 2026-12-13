@@ -188,6 +188,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_visual_operator(
         &mut self,
         editor: &mut EditorState,
@@ -621,6 +622,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn change_resolved_range(
         &mut self,
         editor: &mut EditorState,

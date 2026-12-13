@@ -75,6 +75,7 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_ex_command(
         &mut self,
         cmd: ExCommand,
@@ -549,6 +550,7 @@ impl ModalEngine {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn apply_set_option(&mut self, op: SetOptionOp, editor: &mut EditorState) {
         match op {
             SetOptionOp::Bool { option, value } => match option {

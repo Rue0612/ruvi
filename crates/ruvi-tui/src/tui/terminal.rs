@@ -186,6 +186,7 @@ impl FrameSerializer {
     /// Wraps output in DEC 2026 synchronized update markers (`\x1b[?2026h` ... `\x1b[?2026l`),
     /// supports transparent `Color::Reset` backgrounds and colored undercurls (`\x1b[4:3m` +
     /// `\x1b[58;2;r;g;bm`), and performs zero steady-state heap allocations once buffers are warm.
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn serialize(&mut self, grid: &CellGrid) -> &[u8] {
         self.buf.clear();
         // DEC 2026 synchronized output begin + hide cursor during diff application

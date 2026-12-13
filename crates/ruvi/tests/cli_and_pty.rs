@@ -19,6 +19,7 @@ struct PtyRunOutput {
 /// Runs `ruvi` under a real PTY (with `setsid` + `TIOCSCTTY` so `/dev/tty` works)
 /// using Python's stdlib `pty` module. Sends each step's bytes after waiting for
 /// `wait_for` (or Frame 1 end marker `\x1b[?2026l` for the initial wait).
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run_ruvi_in_pty(
     args: &[&str],
     xdg_root: &Path,

@@ -9,6 +9,7 @@ use tempfile::tempdir;
 
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run_ruvi_pty_screen(
     args: &[&str],
     xdg_root: &Path,
@@ -388,6 +389,7 @@ fn pty_mouse_click_breakindent_wide_graphemes_and_nowrap_horizontal_scroll() {
 /// - `scrollbind` clamps sibling `top_visual_row` to shorter buffer bounds
 /// - C0/C1/BiDi escape sequences in tab labels, split filenames, diff lines, and quickfix entries never reach `CellGrid`
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
     use ruvi_core::editor::{EditorState, QfWindowKind};

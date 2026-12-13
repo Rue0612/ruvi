@@ -97,3 +97,13 @@ flowchart LR
 | `T7.4` | `ruvi::config` | `T7.2` | `7C` | Layer 3 programmable Rust user config (`~/.config/ruvi/src/main.rs`) running as a managed local RPC plugin. |
 | `T7.5` | `ruvi-core`, `ruvi-protocols`, `ruvi-tui` | `T7.3` | `7D` | Expanded Tree-sitter grammar packs, full `mason-org/mason-registry` downloader, optional `ruvi-gui` PoC over `ruvi-tui::ui::Frontend`. |
 | `T7.6` | External RPC plugins (`plugins/opencode`, `plugins/antigravity`) | `T7.3` | `7D` | First-party out-of-process AI harness plugins over `T7.1` RPC + `T7.2` sandbox: `opencode` (HTTP/SSE incremental tool-call JSON parser feeding `EditStreamChunk`, v2 daemon discovery, `cwd` filter, `<leader>ot`, pure-Rust in-memory diff w/ `.patch` fallback, `a/r/c/q/]c/[c`, permission UI, `go`/`goo`) + `antigravity` (`@file#lines`, `agy` in `cwd`, `git_status`, `notify` + `ruvi rpc reload` + instance registry). |
+
+---
+
+## Far Future — Not Scheduled
+
+Kept here so today's architecture leaves room for it; nothing is built yet.
+
+| ID | Owned Scope | Depends On | Wave | High-Level Deliverable |
+| :--- | :--- | :--- | :---: | :--- |
+| `T9.1` | New non-modal input layer next to `ruvi-modal`, `ruvi` dispatch | `T7.5` | — | "Standard" (VS Code-like) editing mode, chosen in `config.toml`: edit with the mouse and common keys (arrows, Shift-select, Ctrl+C/V/Z/S) and no Vim modes. It produces the same editor actions as the Vim layer (see `docs/decisions/0011-vim-is-one-input-layer.md`). |

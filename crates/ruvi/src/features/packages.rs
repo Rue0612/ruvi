@@ -618,6 +618,7 @@ impl Packages {
     }
 
     /// Draws the screen on top of the editor.
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if !self.open {
             return;

@@ -31,6 +31,7 @@ impl Clipboard for FailingClipboard {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn registers_named_append_unnamed_normalization_writable_and_clipboard_failure() {
     let mut store = RegisterStore::new();
     let mut cb = MemoryClipboard::new();
@@ -369,6 +370,7 @@ fn buffer_marks_shift_and_restore_across_undo_redo_and_changelist_coalesces() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff() {
     let dir = tempdir().unwrap();
     let file_a = dir.path().join("a.txt");

@@ -250,6 +250,7 @@ impl LayoutNode {
         (rects, dividers)
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     fn layout_into(
         &self,
         area: Rect,

@@ -101,6 +101,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn exit_insert(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
         let gid = self.insert_undo_group.take();
         let insert_kind = self.active_insert_kind.take();

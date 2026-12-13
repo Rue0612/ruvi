@@ -381,6 +381,7 @@ impl fmt::Display for KeySequence {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn parse_bracket_token(token: &str, leaders: Leaders) -> Result<KeyPress, ModalError> {
     let mut modifiers = KeyModifiers::NONE;
     let mut key_part = token;

@@ -131,6 +131,7 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_pane_statusline(
     pane: &PaneView<'_>,
     mode: &str,
@@ -263,6 +264,7 @@ pub(super) fn render_pane_statusline(
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
 #[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
     mode: &str,
