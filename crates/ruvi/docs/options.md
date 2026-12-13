@@ -101,7 +101,9 @@ Integer, default `4`. Columns per indent level in new buffers (`0` follows
 Bool, default `true`. Highlight the cursor line.
 
 ### `scrolloff`
-Integer, default `10`. Lines kept visible above and below the cursor.
+Integer, default `10`. Lines kept visible above and below the cursor. The
+file picker and the file tree keep the same margin around the selected entry.
+`:set scrolloff=<N>` changes it until Ruvi exits; config.toml stays the source.
 
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`

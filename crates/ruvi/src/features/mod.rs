@@ -14,6 +14,9 @@ pub mod packages;
 pub mod picker;
 pub mod which_key;
 
+#[cfg(test)]
+mod scrolloff_tests;
+
 pub use file_tree::{
     FileBadge, FileBadgeKind, FileBadgeProvider, FileRenameHook, FileTree, FileTreeOutcome,
     TrashBackend,
