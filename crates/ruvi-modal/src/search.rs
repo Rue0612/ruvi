@@ -318,6 +318,7 @@ pub fn find_next(
 /// Finds the `count`-th match relative to `from_byte` in `dir`, optionally matching
 /// inclusively at `from_byte` (for live `incsearch` preview).
 #[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn find_next_with_mode(
     buf: &Buffer,
     regex: &Regex,

@@ -106,6 +106,7 @@ impl EditorState {
 
     /// Produces an immutable [`RenderSnapshot`] of the active window, buffer, tabs, and splits.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn render_snapshot(
         &self,
         mode: &str,

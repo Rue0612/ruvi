@@ -536,6 +536,7 @@ impl FileTree {
     }
 
     /// Executes a `file_tree.*` [`CommandId`] and returns the resulting [`FileTreeOutcome`].
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn handle_command(&mut self, cmd: &CommandId) -> FileTreeOutcome {
         match cmd.as_str() {
             "file_tree.toggle" => {
@@ -840,6 +841,7 @@ impl FileTree {
     ///
     /// Hides the terminal cursor while browsing (`!is_prompt_active()`) and places a
     /// [`CursorShape::Bar`] cursor at the active prompt input column when prompting.
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if !self.open {
             return;

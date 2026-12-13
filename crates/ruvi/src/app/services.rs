@@ -85,6 +85,7 @@ pub(crate) fn externals_tick(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn init_post_frame1_services(
     parsed_cli: &ParsedCli,
     xdg_paths: Option<XdgPaths>,

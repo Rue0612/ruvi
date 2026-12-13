@@ -18,6 +18,7 @@ impl ModalEngine {
         res
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn run_repeatable_edit(
         &mut self,
         edit: RepeatableEdit,

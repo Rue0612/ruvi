@@ -384,6 +384,7 @@ fn validate_theme_name(name: &str) -> Result<(), ThemeError> {
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;

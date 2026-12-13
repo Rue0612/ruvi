@@ -269,6 +269,7 @@ impl VisualBounds {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_pane(
     pane: &PaneView<'_>,
     snapshot: &RenderSnapshot,

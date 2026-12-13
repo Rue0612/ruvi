@@ -120,6 +120,7 @@ pub enum AppEvent {
     StatusMessage(String),
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn main() {
     // The sandbox trampoline runs before anything else: it must not parse
     // the program's arguments, read config or touch the terminal.
@@ -260,6 +261,7 @@ struct RuntimeServices {
     tree_float: Option<FloatId>,
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
     let (xdg_paths, config, ui_theme, trusted_roots) = match XdgPaths::resolve() {
         Ok(paths) => {
@@ -465,6 +467,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn event_loop(
     editor: &mut EditorState,
     modal: &mut ModalEngine,

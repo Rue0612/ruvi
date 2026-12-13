@@ -65,6 +65,7 @@ fn is_cpp_access_specifier(line: &[u8]) -> bool {
 /// Guesses the indentation of `lines` (without line endings), like
 /// `require('guess-indent').guess_from_buffer()`. `None` when there is no
 /// clear answer.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn guess_indent<'a, I>(lines: I, filetype: &str) -> Option<GuessedIndent>
 where
     I: IntoIterator<Item = &'a [u8]>,

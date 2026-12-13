@@ -151,6 +151,7 @@ impl ModalEngine {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn handle_normal_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
         if self.pending_confirm.is_some() || self.pending_sub_confirm.is_some() {
             return vec![Action::ConfirmKey(key)];

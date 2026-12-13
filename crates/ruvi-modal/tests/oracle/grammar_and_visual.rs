@@ -22,6 +22,7 @@ fn press(engine: &mut ModalEngine, editor: &mut EditorState, notation: &str) {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn oracle_operators_counts_and_word_rules() {
     assert_matches_oracle("dw_basic", "foo bar baz", "dw", "bar baz", 0, 0, "NORMAL");
     assert_matches_oracle(
@@ -509,6 +510,7 @@ fn registers_append_special_and_marks_work_end_to_end() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn macros_record_replay_literal_q_guards_and_error_propagation() {
     // 1. `qa` + `dfq` + `q` does NOT stop recording on literal `q` inside `dfq`!
     let (snap_lit, _, _) = run_ruvi("axqbyq", "qadfq0q@a");
