@@ -57,6 +57,10 @@ false` under `[cmdline_completion]` in `config.toml`; `max_items`,
 
 ## `:set` Options
 
+Every option below is a `config.toml` key (`:help options`), except
+`scrollbind`, which ties two windows together for one session. `:set`
+changes an option until Ruvi exits; config.toml stays the source.
+
 - Boolean options (`:set opt`, `:set noopt`, `:set opt!`):
   `wrap`, `number` (`nu`), `relativenumber` (`rnu`), `ignorecase` (`ic`),
   `smartcase` (`scs`), `hlsearch` (`hls`), `wrapscan` (`ws`), `list`,
