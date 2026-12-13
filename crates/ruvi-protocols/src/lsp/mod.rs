@@ -9,6 +9,7 @@
 //!   Workspace Trust gate, routine server requests.
 //! - [`sync`]: didOpen/didChange/didSave/didClose from the editor, on a background thread.
 //! - [`navigate`]: hover and go to definition / references requests.
+//! - [`progress`]: work done progress (`$/progress`) for the progress window.
 //! - [`refactor`]: rename and code actions, as edit plans for the editor.
 //! - [`position`]: LSP positions to rope byte offsets and back.
 //! - [`edits`]: `TextEdit` application, format-on-save.
@@ -32,6 +33,7 @@ pub mod mailbox;
 pub mod manager;
 pub mod navigate;
 pub mod position;
+pub mod progress;
 pub mod refactor;
 pub mod sync;
 pub mod uri;

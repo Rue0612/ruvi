@@ -501,6 +501,10 @@ pub struct RenderSnapshot {
     pub substitute_preview: Option<SubstitutePreviewSnapshot>,
     /// Active `:confirm` prompt text displayed on the command-line row, if any.
     pub confirm_prompt: Option<String>,
+    /// Work progress window in the bottom-right corner, if any work runs.
+    pub progress: Option<crate::overlays::ProgressSnapshot>,
+    /// Centered dialog waiting for an answer, if any.
+    pub dialog: Option<crate::overlays::DialogSnapshot>,
     /// Statusline style and data set by the host.
     pub statusline: crate::statusline::StatuslineSettings,
     /// Tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
@@ -647,6 +651,8 @@ pub struct EditorState {
     yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
+    progress: Option<crate::overlays::ProgressSnapshot>,
+    dialog: Option<crate::overlays::DialogSnapshot>,
     last_layout_area: Rect,
     diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
@@ -729,6 +735,8 @@ impl EditorState {
             yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
+            progress: None,
+            dialog: None,
             last_layout_area: Rect {
                 row: 0,
                 col: 0,
@@ -1034,6 +1042,27 @@ impl EditorState {
     /// Sets or clears the interactive `:confirm` prompt projected into [`RenderSnapshot`].
     pub fn set_confirm_prompt(&mut self, prompt: Option<String>) {
         self.confirm_prompt = prompt;
+    }
+
+    /// Sets or clears the work progress window (bottom-right corner).
+    pub fn set_progress(&mut self, progress: Option<crate::overlays::ProgressSnapshot>) {
+        self.progress = progress;
+    }
+
+    /// Sets or clears the centered dialog.
+    pub fn set_dialog(&mut self, dialog: Option<crate::overlays::DialogSnapshot>) {
+        self.dialog = dialog;
+    }
+
+    /// The centered dialog on the screen, if any.
+    #[must_use]
+    pub const fn dialog(&self) -> Option<&crate::overlays::DialogSnapshot> {
+        self.dialog.as_ref()
+    }
+
+    /// The centered dialog, to move its selection.
+    pub const fn dialog_mut(&mut self) -> Option<&mut crate::overlays::DialogSnapshot> {
+        self.dialog.as_mut()
     }
 
     /// Returns the cursor character index in the active window.
