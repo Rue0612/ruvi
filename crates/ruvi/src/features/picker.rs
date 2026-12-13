@@ -13,8 +13,10 @@
 //! open, `<C-t>` to reveal the file in the file tree, `<C-u>` clears the query,
 //! `<C-w>` deletes a word, `<Esc>`/`<C-c>` closes.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 
+use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
 use ruvi_modal::{CommandId, KeyCode, KeyPress};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, CursorShape, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
@@ -67,7 +69,11 @@ pub struct Picker {
     /// Indices into `index`, best match first.
     hits: Vec<usize>,
     selected: usize,
-    scroll: usize,
+    /// First visible row, kept by each draw so the view stays put while the
+    /// selection moves inside it.
+    scroll: Cell<usize>,
+    /// The editor's `scrolloff`, kept around the selection.
+    scrolloff: usize,
 }
 
 impl Picker {
@@ -86,7 +92,8 @@ impl Picker {
             query: String::new(),
             hits: Vec::new(),
             selected: 0,
-            scroll: 0,
+            scroll: Cell::new(0),
+            scrolloff: default_scrolloff(),
         }
     }
 
@@ -147,7 +154,7 @@ impl Picker {
         self.index = FileIndex::scan(&self.root, false);
         self.query.clear();
         self.selected = 0;
-        self.scroll = 0;
+        self.scroll.set(0);
         self.open = true;
         self.refilter();
     }
@@ -176,7 +183,7 @@ impl Picker {
             Source::Grep => self.regrep(),
         }
         self.selected = 0;
-        self.scroll = 0;
+        self.scroll.set(0);
     }
 
     fn regrep(&mut self) {
@@ -307,6 +314,14 @@ impl Picker {
         }
     }
 
+    /// First visible row of a list showing `rows` rows; remembered for the next draw.
+    fn scroll_for(&self, rows: usize) -> usize {
+        let (stored, total) = (self.scroll.get(), self.len());
+        let scroll = list_scroll(stored, self.selected, total, rows, self.scrolloff);
+        self.scroll.set(scroll);
+        scroll
+    }
+
     /// Draws the picker into `grid`.
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if !self.open {
@@ -380,7 +395,7 @@ impl Picker {
         }
 
         let list_rows = inner_rows - 1;
-        let scroll = list_scroll(self.scroll, self.selected, self.len(), list_rows);
+        let scroll = self.scroll_for(list_rows);
         if self.source == Source::Grep {
             self.render_grep_rows(grid, theme, (top, base_col), inner_cols, list_rows, scroll);
             let cursor_col =
@@ -542,23 +557,6 @@ impl Picker {
     }
 }
 
-const fn list_scroll(stored: usize, selected: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + rows {
-        scroll = selected + 1 - rows;
-    }
-    scroll
-}
-
 impl Plugin for Picker {
     fn name(&self) -> &'static str {
         PLUGIN_NAME
@@ -578,15 +576,17 @@ impl Plugin for Picker {
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        self.scrolloff = editor_scrolloff(cx.editor);
         self.handle_key_inner(key, cx);
     }
 
-    fn handle_mouse(&mut self, mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {
+    fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS as isize),
             MouseKind::ScrollUp => self.move_selection(-(WHEEL_ROWS as isize)),
             _ => return false,
         }
+        self.scrolloff = editor_scrolloff(cx.editor);
         true
     }
 

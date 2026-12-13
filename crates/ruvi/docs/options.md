@@ -91,7 +91,9 @@ Integer, default `8`. Display width of a tab.
 Bool, default `true`. Highlight the cursor line.
 
 ### `scrolloff`
-Integer, default `10`. Lines kept visible above and below the cursor.
+Integer, default `10`. Lines kept visible above and below the cursor. The
+file picker and the file tree keep the same margin around the selected entry,
+and follow `:set scrolloff` too.
 
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
