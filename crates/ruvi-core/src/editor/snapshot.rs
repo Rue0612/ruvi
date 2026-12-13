@@ -11,7 +11,7 @@ impl EditorState {
         term_cols: u16,
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
-        let cmdline_rows: u16 = if term_rows >= 2 { 1 } else { 0 };
+        let cmdline_rows: u16 = u16::from(term_rows >= 2);
         let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
         let content_area = Rect {
             row: tabline_rows,

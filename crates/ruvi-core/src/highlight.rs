@@ -118,7 +118,7 @@ impl HighlightGroup {
         Self::DiffMinus,
     ];
 
-    /// Stable snake_case name used as the key in theme files.
+    /// Stable `snake_case` name used as the key in theme files.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -180,6 +180,10 @@ impl HighlightGroup {
     }
 
     /// `Some(None)` means "known capture, no color"; `None` means "unknown, try a shorter prefix".
+    #[expect(
+        clippy::option_option,
+        reason = "the two levels mean different things, see above"
+    )]
     fn exact_capture(capture: &str) -> Option<Option<Self>> {
         let group = match capture {
             "none" | "embedded" | "spell" | "nospell" => return Some(None),

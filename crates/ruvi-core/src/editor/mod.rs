@@ -1131,6 +1131,10 @@ impl EditorState {
 
     /// File type shown in the statusline: the buffer's own, then the attached
     /// grammar, then a guess from the file name.
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::unused_self, reason = "uses `self` with tree-sitter")
+    )]
     fn buffer_filetype(&self, id: BufferId, buf: &Buffer) -> Option<String> {
         if let Some(ft) = buf.filetype() {
             return Some(ft.to_owned());
@@ -1414,7 +1418,13 @@ mod tests {
         assert_eq!(win.yank_highlights.get(&BufferRow(1)), Some(&vec![(0, 3)]));
 
         let deadline = editor.yank_flash_deadline().expect("flash");
-        assert!(!editor.expire_yank_flash(deadline - std::time::Duration::from_millis(1)));
+        assert!(
+            !editor.expire_yank_flash(
+                deadline
+                    .checked_sub(std::time::Duration::from_millis(1))
+                    .unwrap()
+            )
+        );
         assert!(editor.expire_yank_flash(deadline));
         let snap = editor.render_snapshot("NORMAL", None, None);
         assert!(snap.windows[0].yank_highlights.is_empty());

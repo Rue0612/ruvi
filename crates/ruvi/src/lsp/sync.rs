@@ -206,6 +206,10 @@ impl TrustPrompts {
 
     /// Reads one key. `None` when there is no prompt. Keys other than
     /// yes / no keep the prompt open and are swallowed.
+    #[expect(
+        clippy::option_option,
+        reason = "outer: a prompt is open; inner: it was answered"
+    )]
     fn key(&mut self, key: KeyPress) -> Option<Option<TrustAnswer>> {
         let prompt = self.queue.front()?;
         let plain = !key.modifiers.ctrl && !key.modifiers.alt;
@@ -662,7 +666,10 @@ mod tests {
     use super::*;
 
     fn editor() -> EditorState {
-        EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()))
+        EditorState::with_options(
+            ruvi_core::editor::WindowOptions::default(),
+            Box::new(MemoryClipboard::new()),
+        )
     }
 
     fn type_text(editor: &mut EditorState, id: BufferId, at: usize, text: &str) {
@@ -743,7 +750,10 @@ mod tests {
             Some(Some(TrustAnswer::Yes(PathBuf::from("/work"))))
         );
         assert_eq!(
-            prompts.key(KeyPress::new(KeyCode::Esc, Default::default())),
+            prompts.key(KeyPress::new(
+                KeyCode::Esc,
+                ruvi_modal::KeyModifiers::default()
+            )),
             Some(Some(TrustAnswer::No))
         );
         prompts.push("taplo".into(), PathBuf::from("/work"));

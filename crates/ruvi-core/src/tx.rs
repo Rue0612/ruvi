@@ -337,7 +337,7 @@ impl Transaction {
         let mut cumulative_delta: isize = 0;
 
         for edit in self.changes.edits() {
-            let inv_start = (edit.start.0 as isize + cumulative_delta) as usize;
+            let inv_start = (edit.start.0.cast_signed() + cumulative_delta).cast_unsigned();
             let inv_old_end = inv_start + edit.replacement.len();
             let old_text = pre_image
                 .byte_slice(edit.start.0..edit.old_end.0)
@@ -350,7 +350,7 @@ impl Transaction {
             });
 
             let old_len = edit.old_end.0 - edit.start.0;
-            cumulative_delta += edit.replacement.len() as isize - old_len as isize;
+            cumulative_delta += edit.replacement.len().cast_signed() - old_len.cast_signed();
         }
 
         let inv_origin = match self.origin {
@@ -386,8 +386,8 @@ impl Transaction {
                 continue;
             }
 
-            let start_byte = (edit.start.0 as isize + cumulative_delta) as usize;
-            let old_end_byte = (edit.old_end.0 as isize + cumulative_delta) as usize;
+            let start_byte = (edit.start.0.cast_signed() + cumulative_delta).cast_unsigned();
+            let old_end_byte = (edit.old_end.0.cast_signed() + cumulative_delta).cast_unsigned();
             let new_end_byte = start_byte + edit.replacement.len();
 
             let start_position = byte_to_text_point(&working_rope, start_byte);
@@ -414,7 +414,7 @@ impl Transaction {
             });
 
             let old_len = edit.old_end.0 - edit.start.0;
-            cumulative_delta += edit.replacement.len() as isize - old_len as isize;
+            cumulative_delta += edit.replacement.len().cast_signed() - old_len.cast_signed();
         }
 
         out

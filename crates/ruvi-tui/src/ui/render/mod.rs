@@ -87,10 +87,8 @@ pub fn viewport_text_size(
     let text_cols = term_cols.saturating_sub(gutter).max(1);
     let reserved_bottom: u16 = if term_rows >= 3 {
         2
-    } else if term_rows == 2 {
-        1
     } else {
-        0
+        u16::from(term_rows == 2)
     };
     let text_rows = term_rows.saturating_sub(reserved_bottom).max(1);
     (text_cols, text_rows)
@@ -395,7 +393,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
 
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
-            cmd_cursor = render_cmdline(cmd, grid, row, theme);
+            cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
             if let Some(completion) = &cmd.completion {
                 render_cmdline_completion(completion, &cmd.text, grid, row, theme);
             }

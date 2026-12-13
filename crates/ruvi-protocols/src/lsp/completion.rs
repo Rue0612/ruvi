@@ -127,21 +127,20 @@ pub fn accept(
         (raw, len)
     };
 
-    let main_edit = match range {
-        Some(range) => resolve_edits(text, &[TextEdit { range, new_text }], encoding)?.remove(0),
-        None => {
-            // Replace the word before the cursor.
-            let word: usize = text
-                .chars_at(text.byte_to_char(cursor))
-                .reversed()
-                .take_while(|c| is_word_byte(*c))
-                .map(char::len_utf8)
-                .sum();
-            let start = cursor - word;
-            ByteEdit {
-                range: start..cursor,
-                new_text,
-            }
+    let main_edit = if let Some(range) = range {
+        resolve_edits(text, &[TextEdit { range, new_text }], encoding)?.remove(0)
+    } else {
+        // Replace the word before the cursor.
+        let word: usize = text
+            .chars_at(text.byte_to_char(cursor))
+            .reversed()
+            .take_while(|c| is_word_byte(*c))
+            .map(char::len_utf8)
+            .sum();
+        let start = cursor - word;
+        ByteEdit {
+            range: start..cursor,
+            new_text,
         }
     };
     let additional = item.additional_text_edits.as_deref().unwrap_or_default();
@@ -156,9 +155,9 @@ pub fn accept(
     let shift: isize = edits
         .iter()
         .filter(|e| e.range.end <= main_edit.range.start)
-        .map(|e| e.new_text.len() as isize - e.range.len() as isize)
+        .map(|e| e.new_text.len().cast_signed() - e.range.len().cast_signed())
         .sum();
-    let cursor = (main_edit.range.start as isize + shift) as usize + tabstop;
+    let cursor = (main_edit.range.start.cast_signed() + shift).cast_unsigned() + tabstop;
     edits.push(main_edit);
     edits.sort_by_key(|e| (e.range.start, e.range.end));
     Ok(Accept { edits, cursor })

@@ -248,6 +248,7 @@ pub fn rope_sha256(rope: &Rope) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "magics are statics")]
 pub(crate) fn encode_framed<T: serde::Serialize>(
     magic: &'static [u8; 8],
     version: u32,
@@ -279,6 +280,10 @@ pub(crate) fn encode_framed<T: serde::Serialize>(
     Ok(out)
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the error keeps the static magic"
+)]
 pub(crate) fn decode_standard_framed<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     expected_magic: &'static [u8; 8],

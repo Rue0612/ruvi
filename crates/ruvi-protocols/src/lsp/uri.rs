@@ -4,6 +4,7 @@
 //! byte outside RFC 3986 `unreserved` plus `/` (and `:` after a Windows drive
 //! letter), which round-trips through every server Ruvi targets.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -42,7 +43,7 @@ fn encode_into(bytes: &[u8], out: &mut String) {
         if keep(byte) {
             out.push(char::from(byte));
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
 }

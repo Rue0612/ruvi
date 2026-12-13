@@ -36,6 +36,7 @@ pub const GREP_COMMAND: &str = "picker.grep";
 const WHEEL_ROWS: usize = 3;
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
+#[must_use]
 pub fn plugin_spec(root: PathBuf, have_nerd_font: bool) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
@@ -584,8 +585,8 @@ impl Plugin for Picker {
 
     fn handle_mouse(&mut self, mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {
         match mouse.kind {
-            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS as isize),
-            MouseKind::ScrollUp => self.move_selection(-(WHEEL_ROWS as isize)),
+            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
+            MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
             _ => return false,
         }
         true

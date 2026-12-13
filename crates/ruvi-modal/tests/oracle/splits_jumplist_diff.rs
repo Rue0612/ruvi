@@ -5,6 +5,7 @@ use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_modal::{
     Action, Direction, DispatchOutcome, KeySequence, ModalEngine, ModalError, Mode, ScopeContext,
 };
+use std::fmt::Write as _;
 
 use super::harness::TempOracleDir;
 
@@ -197,13 +198,13 @@ fn diff_commands_hunk_jumps_scrollbind_jumplist_and_changelist() {
     let mut left_body = String::new();
     let mut right_body = String::new();
     for i in 0..30 {
-        left_body.push_str(&format!("line {i:02}\n"));
+        writeln!(left_body, "line {i:02}").unwrap();
         if i == 5 {
             right_body.push_str("line 05 MODIFIED\n");
         } else if i == 20 {
             right_body.push_str("line 20 MODIFIED\n");
         } else {
-            right_body.push_str(&format!("line {i:02}\n"));
+            writeln!(right_body, "line {i:02}").unwrap();
         }
     }
     std::fs::write(&f_left, left_body).unwrap();

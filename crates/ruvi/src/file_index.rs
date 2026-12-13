@@ -238,6 +238,10 @@ impl Ranker {
     }
 
     /// Best-scoring alignment of one term against the current haystack.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "positions index a short file name"
+    )]
     fn align(
         &mut self,
         term: &[char],

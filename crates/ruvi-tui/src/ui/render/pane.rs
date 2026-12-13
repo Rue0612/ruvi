@@ -118,11 +118,7 @@ pub(super) enum VisualBounds {
 }
 
 impl VisualBounds {
-    fn from_snapshot(
-        sel: &VisualSelectionSnapshot,
-        rope: &ropey::Rope,
-        tabstop: usize,
-    ) -> Option<Self> {
+    fn from_snapshot(sel: &VisualSelectionSnapshot, rope: &ropey::Rope, tabstop: usize) -> Self {
         let len_chars = rope.len_chars();
         let a_char = sel.anchor.0.min(len_chars);
         let c_char = sel.cursor.0.min(len_chars);
@@ -142,14 +138,14 @@ impl VisualBounds {
                 let end_byte_in_max_row = rope
                     .char_to_byte(end_char)
                     .saturating_sub(rope.line_to_byte(max_row));
-                Some(Self::Char {
+                Self::Char {
                     min_row,
                     max_row,
                     start_byte_in_min_row,
                     end_byte_in_max_row,
-                })
+                }
             }
-            VisualSelectionKind::Line => Some(Self::Line { min_row, max_row }),
+            VisualSelectionKind::Line => Self::Line { min_row, max_row },
             VisualSelectionKind::Block => {
                 let a_row = rope.char_to_line(a_char);
                 let a_byte = rope
@@ -165,13 +161,13 @@ impl VisualBounds {
                 let c_line = line_content_str(rope.line(c_row));
                 let c_dcol = display_width_prefix(c_line.as_ref(), c_byte, tabstop);
 
-                Some(Self::Block {
+                Self::Block {
                     min_row,
                     max_row,
                     min_dcol: a_dcol.min(c_dcol),
                     max_dcol: a_dcol.max(c_dcol),
                     block_want_eol: sel.block_want_eol,
-                })
+                }
             }
         }
     }
@@ -326,7 +322,7 @@ pub(super) fn render_pane(
         snapshot
             .visual_selection
             .as_ref()
-            .and_then(|sel| VisualBounds::from_snapshot(sel, pane.rope, tabstop))
+            .map(|sel| VisualBounds::from_snapshot(sel, pane.rope, tabstop))
     } else {
         None
     };
@@ -526,26 +522,22 @@ pub(super) fn render_pane(
                 let inline_ranges = pane
                     .diff_inline
                     .and_then(|m| m.get(&entry.buffer_row))
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
+                    .map_or(&[][..], Vec::as_slice);
                 let search_ranges = pane
                     .search_highlights
                     .and_then(|m| m.get(&entry.buffer_row))
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
+                    .map_or(&[][..], Vec::as_slice);
                 let yank_ranges = pane
                     .yank_highlights
                     .and_then(|m| m.get(&entry.buffer_row))
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
+                    .map_or(&[][..], Vec::as_slice);
                 let cur_search_range = pane
                     .current_search_match
                     .and_then(|(r, s, e)| (r == entry.buffer_row).then_some((s, e)));
                 let syntax_spans = pane
                     .syntax_highlights
                     .and_then(|m| m.get(&entry.buffer_row))
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
+                    .map_or(&[][..], Vec::as_slice);
                 let todo_row = pane.todo_comments.and_then(|m| m.get(&entry.buffer_row));
 
                 let trailing_space_start = if pane.options.list {

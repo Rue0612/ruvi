@@ -5,6 +5,7 @@
 //! (`source = 'if_many'`), and `[d` / `]d` jumps.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 
 use lsp_types::{DiagnosticSeverity, NumberOrString, PublishDiagnosticsParams, Uri};
 use ropey::Rope;
@@ -215,7 +216,7 @@ pub fn float_lines(diagnostics: &[Diagnostic], line: u32) -> Vec<String> {
         .map(|d| {
             let mut text = d.message.clone();
             if let Some(code) = &d.code {
-                text.push_str(&format!(" [{code}]"));
+                let _ = write!(text, " [{code}]");
             }
             match (&d.source, show_source) {
                 (Some(source), true) => format!("{source}: {text}"),

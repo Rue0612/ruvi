@@ -158,11 +158,11 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::ScrollLineDown(c) => {
-                scroll_lines(editor, &mut self.motion_state, c.max(1) as isize);
+                scroll_lines(editor, &mut self.motion_state, c.max(1).cast_signed());
                 Ok(DispatchOutcome::Continue)
             }
             Action::ScrollLineUp(c) => {
-                scroll_lines(editor, &mut self.motion_state, -(c.max(1) as isize));
+                scroll_lines(editor, &mut self.motion_state, -c.max(1).cast_signed());
                 Ok(DispatchOutcome::Continue)
             }
             Action::ScrollCursorCenter => {

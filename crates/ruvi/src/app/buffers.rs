@@ -160,7 +160,7 @@ pub(crate) fn on_buffer_saved(
         let (row, byte_col) = editor.cursor_row_byte_col();
         services
             .persistent_state
-            .set_last_cursor(norm, row.0, byte_col);
+            .set_last_cursor(&norm, row.0, byte_col);
     }
 }
 
@@ -194,7 +194,7 @@ pub(crate) fn persist_state_on_exit(
             let (row, byte_col) = editor.cursor_row_byte_col();
             services
                 .persistent_state
-                .set_last_cursor(norm, row.0, byte_col);
+                .set_last_cursor(&norm, row.0, byte_col);
         }
     }
 

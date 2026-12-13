@@ -488,6 +488,8 @@ mod tests {
 
     #[test]
     fn every_default_key_and_cli_flag_has_a_help_entry() {
+        use clap::CommandFactory;
+
         let keys: Vec<String> = ruvi_modal::keymap_spec::BUILTIN_DEFAULTS
             .iter()
             .map(|d| d.keys)
@@ -504,7 +506,6 @@ mod tests {
             );
         }
 
-        use clap::CommandFactory;
         let flags: Vec<String> = crate::cli::CliArgs::command()
             .get_arguments()
             .filter_map(|a| a.get_long().map(|l| format!("--{l}")))

@@ -59,6 +59,7 @@ struct Env {
 }
 
 /// Lifecycle spec: loaded on the first `packages.*` command.
+#[must_use]
 pub fn plugin_spec(paths: XdgPaths, wanted: Wanted, hooks: Hooks) -> PluginSpec {
     let dirs = crate::packages::dirs(&paths);
     let catalogs: Catalogs = Box::new(move || {
@@ -304,7 +305,7 @@ impl Packages {
                 self.start(Job::Update(e.kind, e.name));
             }
             State::Installed => {
-                self.set_notice(Notice::info(format!("{} is already up to date.", e.name)))
+                self.set_notice(Notice::info(format!("{} is already up to date.", e.name)));
             }
             State::Unlisted => self.set_notice(Notice::error(format!(
                 "{} is not in {}, so there is nothing to update it to.",
@@ -819,8 +820,8 @@ impl Plugin for Packages {
 
     fn handle_mouse(&mut self, mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {
         match mouse.kind {
-            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS as isize),
-            MouseKind::ScrollUp => self.move_selection(-(WHEEL_ROWS as isize)),
+            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
+            MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
             _ => return false,
         }
         true

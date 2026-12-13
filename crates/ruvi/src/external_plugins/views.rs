@@ -97,6 +97,7 @@ pub enum Outgoing {
 }
 
 /// Lifecycle spec: created on the first `ui/open`.
+#[must_use]
 pub fn plugin_spec(sizes: ViewSizes) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
@@ -387,17 +388,17 @@ impl PluginViews {
             (KeyCode::PageDown, ..) => self.move_by(page, term),
             (KeyCode::PageUp, ..) => self.move_by(-page, term),
             (KeyCode::Home, ..) | (KeyCode::Char('g'), _, true) => {
-                self.move_by(isize::MIN / 2, term)
+                self.move_by(isize::MIN / 2, term);
             }
             (KeyCode::End, ..) | (KeyCode::Char('G'), _, true) => {
-                self.move_by(isize::MAX / 2, term)
+                self.move_by(isize::MAX / 2, term);
             }
             _ => {}
         }
     }
 
     /// Draws one view.
-    fn draw(&self, open: &OpenView, rect: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    fn draw(open: &OpenView, rect: Rect, grid: &mut CellGrid, theme: &UiTheme) {
         let view = &open.view;
         draw_rounded_box(
             grid,
@@ -573,7 +574,7 @@ impl Plugin for PluginViews {
         let (cols, rows) = (grid.width(), grid.height());
         for open in &self.views {
             if let Some(rect) = self.rect_of(&open.view, cols, rows) {
-                self.draw(open, rect, grid, theme);
+                Self::draw(open, rect, grid, theme);
             }
         }
     }
@@ -705,7 +706,10 @@ mod tests {
         let first = views.open("store", list_view(1)).unwrap();
         let second = views.open("store", list_view(1)).unwrap();
         views.handle_key_inner(KeyPress::char('q'), TERM);
-        views.handle_key_inner(KeyPress::new(KeyCode::Esc, Default::default()), TERM);
+        views.handle_key_inner(
+            KeyPress::new(KeyCode::Esc, ruvi_modal::KeyModifiers::default()),
+            TERM,
+        );
         assert!(!views.has_focus());
         assert_eq!(
             views.take_outgoing(),

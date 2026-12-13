@@ -411,10 +411,10 @@ fn plan_outcome(
 /// # Errors
 /// A message when `edit` creates, renames or deletes files, or names a file
 /// that is not a local path.
-pub fn plan_of(
+pub fn plan_of<S: ::std::hash::BuildHasher>(
     edit: WorkspaceEdit,
     encoding: PositionEncoding,
-    open_versions: &HashMap<PathBuf, BufferVersion>,
+    open_versions: &HashMap<PathBuf, BufferVersion, S>,
 ) -> Result<EditPlan, String> {
     let mut per_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
     let mut add = |uri: &lsp_types::Uri, edits: Vec<TextEdit>| -> Result<(), String> {

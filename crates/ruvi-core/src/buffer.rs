@@ -1018,12 +1018,12 @@ fn shift_byte_left(pos: usize, edit: &Edit) -> usize {
     let e = edit.old_end.0;
     let new_len = edit.replacement.len();
     let old_len = e - s;
-    let delta = new_len as isize - old_len as isize;
+    let delta = new_len.cast_signed() - old_len.cast_signed();
 
     if pos < s {
         pos
     } else if pos > e {
-        (pos as isize + delta) as usize
+        (pos.cast_signed() + delta).cast_unsigned()
     } else if s == e || pos == s {
         s
     } else if pos == e {

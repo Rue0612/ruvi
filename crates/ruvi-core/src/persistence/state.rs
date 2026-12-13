@@ -113,9 +113,9 @@ impl PersistentState {
     }
 
     /// Stores the last cursor position for `path`, evicting non-MRU entries if over [`MAX_CURSOR_POSITIONS`].
-    pub fn set_last_cursor(&mut self, path: PathBuf, row: usize, byte_col: usize) {
+    pub fn set_last_cursor(&mut self, path: &Path, row: usize, byte_col: usize) {
         self.last_cursors
-            .insert(path.clone(), PersistedCursorPos { row, byte_col });
+            .insert(path.to_path_buf(), PersistedCursorPos { row, byte_col });
 
         if self.last_cursors.len() <= MAX_CURSOR_POSITIONS {
             return;
@@ -126,7 +126,7 @@ impl PersistentState {
         let non_mru_evict: Vec<PathBuf> = self
             .last_cursors
             .keys()
-            .filter(|k| *k != &path && !mru_set.contains(*k))
+            .filter(|k| k.as_path() != path && !mru_set.contains(*k))
             .take(excess)
             .cloned()
             .collect();
@@ -139,7 +139,7 @@ impl PersistentState {
                 if self.last_cursors.len() <= MAX_CURSOR_POSITIONS {
                     break;
                 }
-                if mru_path != &path {
+                if mru_path.as_path() != path {
                     self.last_cursors.remove(mru_path);
                 }
             }
@@ -150,7 +150,7 @@ impl PersistentState {
             let fallback_evict: Vec<PathBuf> = self
                 .last_cursors
                 .keys()
-                .filter(|k| *k != &path)
+                .filter(|k| k.as_path() != path)
                 .take(extra)
                 .cloned()
                 .collect();

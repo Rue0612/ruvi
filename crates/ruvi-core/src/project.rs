@@ -309,7 +309,7 @@ fn clamp_width(raw: usize) -> Option<u8> {
     if raw == 0 {
         None
     } else {
-        Some(raw.min(64) as u8)
+        u8::try_from(raw.min(64)).ok()
     }
 }
 

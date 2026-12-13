@@ -806,7 +806,7 @@ fn run_ruvi_ai(text: &str, keys: &str) -> EditorOutcomeSnapshot {
     }
 }
 
-const NVIM_SCRIPT: &str = r#"
+const NVIM_SCRIPT: &str = r"
 vim.islist = vim.islist or vim.tbl_islist
 if not vim.iter then
   vim.iter = function(t)
@@ -826,7 +826,7 @@ local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 local f = assert(io.open(dir .. '/out', 'wb'))
 f:write(string.format('%d\n%d\n%s', cur[1] - 1, cur[2], table.concat(lines, '\n')))
 f:close()
-"#;
+";
 
 fn run_nvim_ai(mini: &str, text: &str, keys: &str) -> (String, usize, usize) {
     let dir = TempOracleDir::new("mini_ai");

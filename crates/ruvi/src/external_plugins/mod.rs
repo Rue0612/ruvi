@@ -575,7 +575,7 @@ impl Externals {
             match take_params::<StreamWriteParams>(params) {
                 Ok(p) => {
                     let stream = p.stream;
-                    match self.streams.write(&call.plugin, p) {
+                    match self.streams.write(&call.plugin, &p) {
                         Ok(()) => self.writes.push((call, stream)),
                         Err(err) => call.respond(Err(err)),
                     }

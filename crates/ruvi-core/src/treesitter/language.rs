@@ -458,15 +458,15 @@ pub fn read_manifest(dir: &Path) -> Result<GrammarManifest, GrammarError> {
 
 /// Compiles (if the cached library is missing or stale) and opens a package's parser.
 fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
+    // `tree-sitter-loader` guards compiles with a lock file keyed only by the
+    // grammar name, so two same-named compiles into different directories
+    // would race (one skips compiling). Serialize compiles in this process.
+    static COMPILE: Mutex<()> = Mutex::new(());
     let name = &package.manifest.name;
     let load_err = |message: String| GrammarError::Load {
         name: name.clone(),
         message,
     };
-    // `tree-sitter-loader` guards compiles with a lock file keyed only by the
-    // grammar name, so two same-named compiles into different directories
-    // would race (one skips compiling). Serialize compiles in this process.
-    static COMPILE: Mutex<()> = Mutex::new(());
     let _compiling = COMPILE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -493,7 +493,7 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
                 highlights.push_str(&text);
             }
             Err(_) => {
-                tracing::warn!("grammar `{name}` inherits `{parent}`, which is not installed")
+                tracing::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
             }
         }
     }

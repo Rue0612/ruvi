@@ -30,6 +30,10 @@ impl EditorState {
 
     /// Fold markers for the rows a window shows: rows where a fold starts,
     /// `true` when that fold is closed. Empty unless `foldcolumn` is on.
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::unused_self, reason = "uses `self` with tree-sitter")
+    )]
     pub(super) fn window_fold_markers(
         &self,
         win: &WindowState,
@@ -248,6 +252,7 @@ impl EditorState {
     }
 
     #[cfg(not(feature = "treesitter"))]
+    #[expect(clippy::unused_self, reason = "the tree-sitter build uses `self`")]
     pub(super) fn window_todo_comments(
         &self,
         win: &WindowState,

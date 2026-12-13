@@ -216,18 +216,18 @@ fn main() {
         std::process::exit(1);
     }
 
-    let stdin_bytes = if !std::io::stdin().is_terminal() {
+    let stdin_bytes = if std::io::stdin().is_terminal() {
+        None
+    } else {
         let mut buf = Vec::new();
         if let Err(err) = std::io::stdin().lock().read_to_end(&mut buf) {
             eprintln!("ruvi: failed to read stdin: {err}");
             std::process::exit(1);
         }
         Some(buf)
-    } else {
-        None
     };
 
-    let code = match run(parsed_cli, stdin_bytes) {
+    let code = match run(&parsed_cli, stdin_bytes) {
         Ok(exit_code) => exit_code,
         Err(err) => {
             eprintln!("ruvi: {err}");
@@ -262,21 +262,18 @@ struct RuntimeServices {
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, config, ui_theme, trusted_roots) = match XdgPaths::resolve() {
-        Ok(paths) => {
-            let _ = init_tracing(&paths);
-            let cfg = RuviConfig::load(&paths);
-            let theme =
-                load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
-            let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust)
-        }
-        Err(_) => {
-            let cfg = RuviConfig::default();
-            let theme = builtin_catppuccin_mocha(cfg.transparent_background);
-            (None, cfg, theme, TrustedRoots::default())
-        }
+fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
+    let (xdg_paths, config, ui_theme, trusted_roots) = if let Ok(paths) = XdgPaths::resolve() {
+        let _ = init_tracing(&paths);
+        let cfg = RuviConfig::load(&paths);
+        let theme =
+            load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
+        let trust = TrustedRoots::load_or_default(&paths);
+        (Some(paths), cfg, theme, trust)
+    } else {
+        let cfg = RuviConfig::default();
+        let theme = builtin_catppuccin_mocha(cfg.transparent_background);
+        (None, cfg, theme, TrustedRoots::default())
     };
 
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
@@ -369,7 +366,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
-        &parsed_cli,
+        parsed_cli,
         xdg_paths,
         ui_theme,
         &config,
@@ -442,7 +439,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
                             }
                             break;
                         }
-                        Ok(None) => continue,
+                        Ok(None) => {}
                         Err(_) => return,
                     }
                 }
@@ -500,7 +497,7 @@ fn event_loop(
         let watcher_wait = services
             .watcher
             .as_ref()
-            .and_then(|w| w.next_debounce_deadline())
+            .and_then(ruvi_core::watcher::FileWatcher::next_debounce_deadline)
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
         let yank_wait = editor
