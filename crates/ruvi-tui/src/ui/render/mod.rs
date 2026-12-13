@@ -235,6 +235,7 @@ pub fn tabline_close_hit(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u1
 /// - `listchars` (`tab`, `trail`, `nbsp`) respecting `tabstop`
 /// - Split dividers (`│` / `─`), active/inactive statuslines, command-line/status message, and floats
 /// - Terminal cursor screen position and mode-dependent [`CursorShape`]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
     grid.clear(theme.fg, theme.bg);
     let term_cols = grid.width();

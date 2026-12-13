@@ -460,6 +460,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn paste_entry(
         &self,
         editor: &mut EditorState,
@@ -692,6 +693,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_join_lines(
         &mut self,
         editor: &mut EditorState,
@@ -815,6 +817,7 @@ impl ModalEngine {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_toggle_case(
         &mut self,
         editor: &mut EditorState,

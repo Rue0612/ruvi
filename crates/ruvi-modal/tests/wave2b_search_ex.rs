@@ -484,6 +484,7 @@ fn confirm_substitute_session_steps_y_n_a_l_q_and_commits_atomically() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     assert_eq!(parse_ex_command(":cq").unwrap(), ExCommand::CQuit);
     assert_eq!(parse_ex_command(":cquit").unwrap(), ExCommand::CQuit);

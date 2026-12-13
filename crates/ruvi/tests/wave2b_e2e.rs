@@ -21,6 +21,7 @@ enum PtyStep<'a> {
     WriteFile { path: &'a Path, content: &'a str },
 }
 
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run_ruvi_pty_steps(
     args: &[&str],
     xdg_root: &Path,
