@@ -84,7 +84,7 @@ command = ["sh", "run.sh"]
 
 [activation]
 commands = [{ name = "Store", desc = "Open the store" }]
-keys = [{ mode = "n", lhs = "<leader>zs", command = "Store", desc = "Store" }]
+keys = [{ mode = "n", lhs = "<leader>js", command = "Store", desc = "Store" }]
 
 [permissions]
 request = ["ui"]

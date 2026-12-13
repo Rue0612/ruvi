@@ -18,7 +18,7 @@
 //!
 //! [activation]
 //! commands = [{ name = "Store", desc = "Open the package store" }]
-//! keys = [{ mode = "n", lhs = "<leader>ps", command = "Store", desc = "Package store" }]
+//! keys = [{ mode = "n", lhs = "<leader>ys", command = "Store", desc = "Package store" }]
 //!
 //! [permissions]
 //! request = ["ui", "packages-read", "packages-write"]

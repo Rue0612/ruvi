@@ -159,6 +159,7 @@ const TOPICS: &[HelpTopic] = &[
             "sandbox",
             "landlock",
             "plugin-env",
+            "plugin-keys",
         ],
         markdown: include_str!("../docs/plugin-api.md"),
     },

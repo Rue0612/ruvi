@@ -19,6 +19,7 @@ mod ex_exec;
 pub mod grammar;
 pub mod hints;
 mod insert;
+mod key_conflicts;
 pub mod keymap_spec;
 pub(crate) mod lua_pattern;
 pub mod macros;
@@ -62,6 +63,7 @@ pub use ex::{
     resolve_line_range, translate_vim_replacement,
 };
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
+pub use key_conflicts::KeyTaken;
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence,
@@ -306,8 +308,15 @@ impl ModalEngine {
     /// `leaders` in the default keys.
     #[must_use]
     pub fn with_leaders(leaders: Leaders) -> Self {
-        let mut registry = KeymapRegistry::with_leaders(leaders);
-        register_default_bindings(&mut registry);
+        let mut engine = Self::without_default_keys(leaders);
+        register_default_bindings(&mut engine.registry);
+        engine
+    }
+
+    /// Like [`ModalEngine::with_leaders`], with an empty keymap registry: only
+    /// the built-in Vim keys work.
+    fn without_default_keys(leaders: Leaders) -> Self {
+        let registry = KeymapRegistry::with_leaders(leaders);
         Self {
             mode: Mode::Normal,
             count: None,

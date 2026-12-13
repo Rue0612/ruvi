@@ -221,3 +221,30 @@ fn a_worktree_deleted_by_hand_is_listed_as_missing_then_cleaned() {
     store.remove("claude-1", false).unwrap();
     assert_eq!(agent_refs(&f.repo), "ruvi/agent/claude-2");
 }
+
+/// A `core.fsmonitor` program in the repository's config (a plugin with
+/// `project-write` can plant one) must not run when Ruvi runs git.
+#[cfg(unix)]
+#[test]
+fn git_never_runs_a_planted_fsmonitor_program() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fixture();
+    let marker = f.repo.parent().unwrap().join("fsmonitor-ran");
+    let script = f.repo.parent().unwrap().join("fsmonitor.sh");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    run_git(
+        &f.repo,
+        &["config", "core.fsmonitor", script.to_str().unwrap()],
+    );
+    let store = WorktreeStore::open(&f.repo, &f.data).unwrap();
+    let wt = store.create("claude").unwrap();
+    // `remove` runs `git status` in the worktree, which shares the config.
+    store.remove(&wt.id, false).unwrap();
+    assert!(!marker.exists(), "git ran the planted fsmonitor program");
+}
