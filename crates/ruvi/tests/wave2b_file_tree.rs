@@ -1,12 +1,12 @@
 #![forbid(unsafe_code)]
-//! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/plugins/file_tree.rs`).
+//! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/features/file_tree.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[allow(dead_code)]
-#[path = "../src/plugins/file_tree.rs"]
+#[path = "../src/features/file_tree.rs"]
 mod file_tree;
 #[allow(dead_code)]
 #[path = "../src/plugin.rs"]

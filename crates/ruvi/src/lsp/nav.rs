@@ -4,7 +4,7 @@
 //! module turns what comes back into an editor action: a float for hover, a
 //! jump for a single location, the quickfix list for several.
 //!
-//! [`LspSync::request`]: crate::lsp_sync::LspSync::request
+//! [`LspSync::request`]: crate::lsp::sync::LspSync::request
 
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{EditorState, QfWindowKind};

@@ -15,7 +15,7 @@ use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
-use crate::plugins::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
+use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
     context: &'static str,

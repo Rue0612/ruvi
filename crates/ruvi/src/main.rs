@@ -11,21 +11,15 @@ pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
 pub mod external_plugins;
+pub mod features;
 pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
 pub mod keymaps;
-pub mod lsp_diagnostics;
-pub mod lsp_nav;
-pub mod lsp_refactor;
-pub mod lsp_sync;
+pub mod lsp;
 pub mod packages;
 pub mod plugin;
-pub mod plugin_editor;
-pub mod plugin_packages;
-pub mod plugin_stream;
-pub mod plugins;
 pub mod sandbox_exec;
 pub mod servers;
 pub mod theme;
@@ -76,9 +70,9 @@ use ruvi_tui::ui::{
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
+use crate::external_plugins::views::{self as plugin_views, PluginViews};
+use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::plugins::plugin_views::{self, PluginViews};
-use crate::plugins::{FileTree, WhichKey, file_tree, which_key};
 use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -331,7 +325,7 @@ struct RuntimeServices {
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
-    lsp: Option<lsp_sync::LspSync>,
+    lsp: Option<lsp::sync::LspSync>,
     /// The file tree's popup id, when the tree is on (names its keymap context).
     tree_float: Option<FloatId>,
 }
@@ -455,7 +449,7 @@ fn run(parsed_cli: ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiErr
     if config.lsp
         && let Some(paths) = services.xdg_paths.clone()
     {
-        services.lsp = lsp_sync::LspSync::start(paths, trusted_roots);
+        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots);
         if let Some(lsp) = services.lsp.as_mut() {
             lsp.sync(&mut editor, false);
         }
@@ -623,7 +617,7 @@ fn init_post_frame1_services(
     {
         let wake = Arc::clone(&external_wake);
         let changed_tx = wake_tx.clone();
-        let on_packages_changed: plugin_packages::OnChanged = Arc::new(move |kind| {
+        let on_packages_changed: external_plugins::packages::OnChanged = Arc::new(move |kind| {
             let _ = changed_tx.try_send(packages_changed_event(kind));
         });
         let (loaded, warnings) = match external_plugins::sandbox_launcher() {
@@ -682,11 +676,11 @@ fn init_post_frame1_services(
         ));
     }
     if !config.external_terminal.is_empty() {
-        plugins.register(plugins::external_term::plugin_spec(
+        plugins.register(features::external_term::plugin_spec(
             config.external_terminal.clone(),
         ));
     }
-    plugins.register(plugins::picker::plugin_spec(
+    plugins.register(features::picker::plugin_spec(
         project_root.clone(),
         config.have_nerd_font,
     ));
@@ -694,7 +688,7 @@ fn init_post_frame1_services(
         let message_tx = wake_tx.clone();
         let root = std::env::current_dir()
             .map_or_else(|_| project_root.clone(), |cwd| cwd.join(&project_root));
-        plugins.register(plugins::agents::plugin_spec(
+        plugins.register(features::agents::plugin_spec(
             root,
             paths.data_dir.clone(),
             Arc::new(move |message| {
@@ -704,10 +698,10 @@ fn init_post_frame1_services(
     }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
-        plugins.register(plugins::packages::plugin_spec(
+        plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
-            plugins::packages::Hooks {
+            features::packages::Hooks {
                 wake: Arc::new(move || {
                     let _ = wake_tx.try_send(AppEvent::Redraw);
                 }),
@@ -1189,9 +1183,9 @@ fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)
-                        if lsp_refactor::is_refactor_command(cmd_id.as_str()) =>
+                        if lsp::refactor::is_refactor_command(cmd_id.as_str()) =>
                     {
-                        let message = lsp_refactor::run_command(
+                        let message = lsp::refactor::run_command(
                             cmd_id.as_str(),
                             editor,
                             modal,
@@ -1202,9 +1196,9 @@ fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)
-                        if lsp_nav::kind_of_command(cmd_id.as_str()).is_some() =>
+                        if lsp::nav::kind_of_command(cmd_id.as_str()).is_some() =>
                     {
-                        if let Some(kind) = lsp_nav::kind_of_command(cmd_id.as_str()) {
+                        if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str()) {
                             let message = match services.lsp.as_mut() {
                                 Some(lsp) => lsp.request(editor, kind),
                                 None => {

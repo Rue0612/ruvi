@@ -551,7 +551,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
 }
 
 #[allow(dead_code)]
-#[path = "../src/plugins/file_tree.rs"]
+#[path = "../src/features/file_tree.rs"]
 mod file_tree;
 #[allow(dead_code)]
 #[path = "../src/plugin.rs"]

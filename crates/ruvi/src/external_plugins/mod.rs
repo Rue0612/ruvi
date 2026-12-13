@@ -10,7 +10,14 @@
 //!
 //! Calls a plugin makes (`ui/*`, `editor/*`, `packages/*`) arrive in
 //! [`Externals::poll`] and are served by [`Externals::serve`]; adding a
-//! method means adding an arm there.
+//! method means adding an arm there. The submodules hold what serves those
+//! calls: [`editor`] (`editor/*`), [`stream`] (`editor/stream/*`),
+//! [`packages`] (`packages/*`) and [`views`] (`ui/*`).
+
+pub mod editor;
+pub mod packages;
+pub mod stream;
+pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -38,13 +45,12 @@ use ruvi_protocols::plugin_host::{
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::plugin_editor;
-use crate::plugin_packages::{OnChanged, PackageBridge};
-use crate::plugin_stream::Streams;
+use self::packages::{OnChanged, PackageBridge};
+use self::stream::Streams;
+use self::views::{Outgoing, PluginViews};
 
 use crate::config::{RuviConfig, XdgPaths};
 use crate::plugin::PluginEvent;
-use crate::plugins::plugin_views::{Outgoing, PluginViews};
 
 /// Command ids of plugin commands start with this: `plugin.<name>.<Command>`.
 pub const COMMAND_PREFIX: &str = "plugin.";
@@ -77,7 +83,7 @@ pub struct Externals {
     /// Filetype -> plugins that start on it.
     by_filetype: BTreeMap<String, Vec<String>>,
     /// Editor state at the last screen update, for the state events.
-    watched: Option<plugin_editor::Watched>,
+    watched: Option<editor::Watched>,
     /// Real-time text streams (`editor/stream/*`).
     streams: Streams,
     /// `editor/stream/write` calls answered at the next flush.
@@ -418,11 +424,11 @@ impl Externals {
             self.watched = None;
             return;
         }
-        let now = plugin_editor::Watched::take(editor, modal);
+        let now = editor::Watched::take(editor, modal);
         let events = self
             .watched
             .as_ref()
-            .map(|before| plugin_editor::state_events(before, &now))
+            .map(|before| editor::state_events(before, &now))
             .unwrap_or_default();
         self.watched = Some(now);
         for params in events {
@@ -584,12 +590,12 @@ impl Externals {
             self.flush_streams(editor);
         }
         let result = match call.method.as_str() {
-            methods::EDITOR_STATE => to_result(plugin_editor::state(editor, modal)),
+            methods::EDITOR_STATE => to_result(editor::state(editor, modal)),
             methods::EDITOR_TEXT => take_params(params)
-                .and_then(|p| plugin_editor::text(editor, &p))
+                .and_then(|p| editor::text(editor, &p))
                 .and_then(to_result),
             methods::EDITOR_EDIT => take_params(params)
-                .and_then(|p| plugin_editor::edit(editor, &p))
+                .and_then(|p| editor::edit(editor, &p))
                 .and_then(to_result),
             methods::EDITOR_SUBSCRIBE => take_params::<SubscribeParams>(params).and_then(|p| {
                 self.subscribe(&call.plugin, p)?;
