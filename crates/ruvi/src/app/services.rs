@@ -1,0 +1,335 @@
+//! Services that start after the first frame (LSP, external plugins,
+//! package sync, ...) and the ticks the event loop gives them.
+
+use crate::*;
+
+/// Sends buffer changes to the language servers and shows a pending trust
+/// question (only in Normal mode and when no other prompt is open).
+/// Returns `true` when the screen needs a redraw.
+pub(crate) fn lsp_tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(lsp) = services.lsp.as_mut() else {
+        return false;
+    };
+    let mut redraw = lsp.sync(editor, modal.mode() == Mode::Insert);
+    if let Some(message) = lsp.take_message() {
+        modal.set_status_message(Some(message));
+        redraw = true;
+    }
+    if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
+        return redraw;
+    }
+    match lsp.take_prompt() {
+        Some(message) => {
+            editor.set_confirm_prompt(Some(message));
+            true
+        }
+        None => redraw,
+    }
+}
+
+/// What the editor does after packages of `kind` changed on disk.
+pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
+    use ruvi_core::packages::manager::Kind;
+    match kind {
+        Kind::Grammar => AppEvent::GrammarsChanged,
+        Kind::Server => AppEvent::ServersChanged,
+        Kind::Plugin => AppEvent::Redraw,
+    }
+}
+
+/// Shows what the external plugins reported and serves their calls. Returns
+/// `true` when the screen needs a redraw.
+pub(crate) fn externals_tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    let mut update = externals.poll(editor, modal);
+    externals.watch(editor, modal);
+    let mut redraw = false;
+    if !update.ui_calls.is_empty()
+        && services.plugins.load(plugin_views::PLUGIN_NAME)
+        && let Some(views) = services.plugins.get_mut::<PluginViews>()
+    {
+        let calls = std::mem::take(&mut update.ui_calls);
+        update
+            .messages
+            .extend(externals.serve_ui(calls, views, modal));
+        redraw = true;
+    }
+    if let Some(views) = services.plugins.get_mut::<PluginViews>() {
+        redraw |= externals.flush_views(views);
+    }
+    if let Some(message) = update.messages.last() {
+        modal.set_status_message(Some(message.clone()));
+        redraw = true;
+    }
+    // A plugin asks before it removes anything or changes a plugin. Like the
+    // language server trust question, only in Normal mode with no other
+    // question on the screen.
+    if modal.mode() == Mode::Normal
+        && !modal.has_pending_confirm()
+        && let Some(message) = externals.take_package_prompt()
+    {
+        editor.set_confirm_prompt(Some(message));
+        redraw = true;
+    }
+    redraw
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn init_post_frame1_services(
+    parsed_cli: &ParsedCli,
+    xdg_paths: Option<XdgPaths>,
+    theme: UiTheme,
+    config: &RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    wake_tx: mpsc::SyncSender<AppEvent>,
+    can_show_recovery_notice: bool,
+) -> RuntimeServices {
+    let persistence = xdg_paths
+        .as_ref()
+        .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
+    let persistent_state = persistence
+        .as_ref()
+        .and_then(|pp| PersistentState::load(&pp.state_file).ok())
+        .unwrap_or_default();
+
+    if !persistent_state.command_history.is_empty() {
+        modal.set_command_history(persistent_state.command_history.clone());
+    }
+    if !persistent_state.search_history.is_empty() {
+        modal.set_search_history(persistent_state.search_history.clone());
+    }
+    for (&name, gm) in &persistent_state.global_marks {
+        editor.set_global_mark(
+            name,
+            GlobalMark {
+                buffer_id: None,
+                path: Some(gm.path.clone()),
+                row: BufferRow(gm.row),
+                byte_col: gm.byte_col,
+            },
+        );
+    }
+
+    let tree_start = parsed_cli
+        .pending_tree_dir
+        .clone()
+        .or_else(|| parsed_cli.files.first().map(|f| f.path.clone()))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let project_root = if parsed_cli.pending_tree_dir.is_some() {
+        tree_start.clone()
+    } else {
+        detect_project_root(&tree_start)
+    };
+
+    let project_git_dir = find_git_dir(&project_root);
+    {
+        let cwd = std::env::current_dir().ok();
+        let mut statusline = editor.statusline_settings().clone();
+        statusline.git_head = project_git_dir.as_deref().and_then(read_git_head);
+        statusline.git_root = project_git_dir.as_ref().map(|_| match cwd.as_deref() {
+            Some(cwd) if project_root.is_relative() => cwd.join(&project_root),
+            _ => project_root.clone(),
+        });
+        statusline.cwd = cwd;
+        editor.set_statusline_settings(statusline);
+    }
+
+    let mut plugins = PluginHost::new();
+    let tree_float_id = editor.alloc_float_id();
+    let external_wake: Arc<dyn Fn() + Send + Sync> = {
+        let tx = wake_tx.clone();
+        Arc::new(move || {
+            let _ = tx.try_send(AppEvent::Redraw);
+        })
+    };
+    keymaps::register_feature_defaults(
+        modal.registry_mut(),
+        keymaps::Features {
+            file_tree: config.file_tree.then_some(tree_float_id),
+            terminal: !config.external_terminal.is_empty(),
+        },
+    );
+    let mut externals = None;
+    let mut external_warnings: Vec<String> = Vec::new();
+    if let Some(paths) = xdg_paths.as_ref()
+        && !config.plugin.is_empty()
+    {
+        let wake = Arc::clone(&external_wake);
+        let changed_tx = wake_tx.clone();
+        let on_packages_changed: external_plugins::packages::OnChanged = Arc::new(move |kind| {
+            let _ = changed_tx.try_send(packages_changed_event(kind));
+        });
+        let (loaded, warnings) = match external_plugins::sandbox_launcher() {
+            Ok(sandbox) => external_plugins::Externals::load(
+                config,
+                paths,
+                Some(&project_root),
+                sandbox.as_ref(),
+                wake,
+                on_packages_changed,
+            ),
+            // Never fall back to running plugins without their sandbox.
+            Err(err) => (None, vec![format!("Plugins are off: {err}")]),
+        };
+        externals = loaded;
+        external_warnings = warnings;
+    }
+    let keymap_warnings = keymaps::apply_user_keymaps(
+        modal.registry_mut(),
+        &config.keymaps,
+        config.file_tree.then_some(tree_float_id),
+        &|id| externals.as_ref().is_some_and(|ext| ext.knows_command(id)),
+    );
+    // Plugin keys come after `[keymaps]`, so they can never replace the
+    // user's keys (`:help plugin-keys`).
+    if let Some(loaded) = externals.as_ref() {
+        external_warnings.extend(loaded.bind(modal));
+    }
+    for warning in &keymap_warnings {
+        tracing::warn!("{warning}");
+    }
+    if let Some(first) = keymap_warnings.first() {
+        modal.set_status_message(Some(format!(
+            "config.toml: {first}{}",
+            if keymap_warnings.len() > 1 {
+                format!(" (+{} more, see the log)", keymap_warnings.len() - 1)
+            } else {
+                String::new()
+            }
+        )));
+    }
+    if let Some(first) = external_warnings.first() {
+        tracing::warn!("{}", external_warnings.join("; "));
+        modal.set_status_message(Some(first.clone()));
+    }
+    if externals.is_some() {
+        plugins.register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
+            &config.plugins,
+        )));
+    }
+    if config.file_tree {
+        plugins.register(file_tree::plugin_spec(
+            project_root.clone(),
+            tree_float_id,
+            config.have_nerd_font,
+        ));
+    }
+    if !config.external_terminal.is_empty() {
+        plugins.register(features::external_term::plugin_spec(
+            config.external_terminal.clone(),
+        ));
+    }
+    plugins.register(features::picker::plugin_spec(
+        project_root.clone(),
+        config.have_nerd_font,
+    ));
+    if let Some(paths) = xdg_paths.as_ref() {
+        let message_tx = wake_tx.clone();
+        let root = std::env::current_dir()
+            .map_or_else(|_| project_root.clone(), |cwd| cwd.join(&project_root));
+        plugins.register(features::agents::plugin_spec(
+            root,
+            paths.data_dir.clone(),
+            Arc::new(move |message| {
+                let _ = message_tx.try_send(AppEvent::StatusMessage(message));
+            }),
+        ));
+    }
+    if let Some(paths) = xdg_paths.clone() {
+        let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
+        plugins.register(features::packages::plugin_spec(
+            paths,
+            packages::wanted(config),
+            features::packages::Hooks {
+                wake: Arc::new(move || {
+                    let _ = wake_tx.try_send(AppEvent::Redraw);
+                }),
+                on_changed: Arc::new(move |kind| {
+                    let _ = change_tx.try_send(packages_changed_event(kind));
+                }),
+            },
+        ));
+    }
+    if config.which_key {
+        plugins.register(which_key::plugin_spec(config.have_nerd_font));
+    }
+    if let Some(ref dir) = parsed_cli.pending_tree_dir
+        && config.file_tree
+    {
+        plugins.load(file_tree::PLUGIN_NAME);
+        if let Some(tree) = plugins.get_mut::<FileTree>() {
+            tree.open(Some(dir.clone()));
+        }
+    }
+
+    let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = wake_tx.try_send(AppEvent::WatcherWake);
+    });
+    let mut watcher = FileWatcher::new(DEFAULT_DEBOUNCE, Some(wake_cb)).ok();
+    if let Some(ref mut w) = watcher {
+        if let Some(ref git_dir) = project_git_dir {
+            let _ = w.watch_git_dir(git_dir);
+        }
+        if let Some(ref xp) = xdg_paths {
+            let _ = w.watch_themes_dir(&xp.themes_dir());
+        }
+    }
+
+    if let Some(ext) = externals.as_mut() {
+        ext.start_startup_plugins();
+    }
+
+    let mut services = RuntimeServices {
+        tree_float: config.file_tree.then_some(tree_float_id),
+        xdg_paths,
+        persistence,
+        persistent_state,
+        watcher,
+        plugins,
+        externals,
+        plugin_events: Vec::new(),
+        key_hints: None,
+        theme,
+        known_buffers: BTreeMap::new(),
+        ec_applied: BTreeSet::new(),
+        lsp: None,
+    };
+
+    sync_buffer_services(
+        editor,
+        modal,
+        &mut services,
+        config,
+        can_show_recovery_notice,
+    );
+
+    if parsed_cli.primary_cursor() == (None, None) {
+        let active_path = editor.active_buffer().path().cloned();
+        if let Some(path) = active_path {
+            let norm = normalize_watch_path(&path);
+            if let Some(pos) = services.persistent_state.last_cursor(&norm) {
+                let target_char =
+                    editor
+                        .active_buffer()
+                        .point_to_char(ruvi_core::coords::BufferPoint::new(
+                            BufferRow(pos.row),
+                            pos.byte_col,
+                        ));
+                editor.set_cursor(target_char);
+            }
+        }
+    }
+
+    services
+}
