@@ -122,6 +122,18 @@ pub struct ThemeFile {
     pub which_key_desc_fg: Option<String>,
     /// Key hint popup separator and value color.
     pub which_key_separator_fg: Option<String>,
+    /// Progress window server name color.
+    pub progress_title_fg: Option<String>,
+    /// Progress window spinner and done mark color.
+    pub progress_icon_fg: Option<String>,
+    /// Progress window running work title color.
+    pub progress_running_fg: Option<String>,
+    /// Progress window finished work title color.
+    pub progress_done_fg: Option<String>,
+    /// Choice dialog shortcut letters and selection marker.
+    pub dialog_key_fg: Option<String>,
+    /// Choice dialog background of the selected answer.
+    pub dialog_selected_bg: Option<String>,
     /// Mark letters in the sign column.
     pub mark_sign_fg: Option<String>,
     /// Error sign, undercurl and virtual text color (`DiagnosticError`).
@@ -468,6 +480,36 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.which_key_separator_fg,
         file.which_key_separator_fg.as_deref(),
         "which_key_separator_fg",
+    )?;
+    apply_color(
+        &mut theme.progress_title_fg,
+        file.progress_title_fg.as_deref(),
+        "progress_title_fg",
+    )?;
+    apply_color(
+        &mut theme.progress_icon_fg,
+        file.progress_icon_fg.as_deref(),
+        "progress_icon_fg",
+    )?;
+    apply_color(
+        &mut theme.progress_running_fg,
+        file.progress_running_fg.as_deref(),
+        "progress_running_fg",
+    )?;
+    apply_color(
+        &mut theme.progress_done_fg,
+        file.progress_done_fg.as_deref(),
+        "progress_done_fg",
+    )?;
+    apply_color(
+        &mut theme.dialog_key_fg,
+        file.dialog_key_fg.as_deref(),
+        "dialog_key_fg",
+    )?;
+    apply_color(
+        &mut theme.dialog_selected_bg,
+        file.dialog_selected_bg.as_deref(),
+        "dialog_selected_bg",
     )?;
     apply_color(
         &mut theme.mark_sign_fg,

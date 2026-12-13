@@ -244,6 +244,8 @@ impl EditorState {
             visual_selection: self.visual_selection.clone(),
             substitute_preview: self.substitute_preview.clone(),
             confirm_prompt: self.confirm_prompt.clone(),
+            progress: self.progress.clone(),
+            dialog: self.dialog.clone(),
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
         }
