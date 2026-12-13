@@ -60,36 +60,8 @@ pub(crate) fn sync_buffer_services(
                 let _ = w.watch_buffer_file(path);
             }
 
-            if !services.ec_applied.contains(&bid) {
-                let ec = resolve_editorconfig(path).ok();
-                // Like guess-indent.nvim: `.editorconfig` indentation wins.
-                let ec_sets_indent = ec.as_ref().is_some_and(|ec| {
-                    ec.indent_style.is_some() || ec.indent_size.is_some() || ec.tab_width.is_some()
-                });
-                let mut win_opts = if bid == active_bid {
-                    editor.active_window().options.clone()
-                } else {
-                    config.to_window_options()
-                };
-                if let Some(buf) = editor.buffer_mut(bid) {
-                    if let Some(ec) = &ec {
-                        apply_editorconfig(ec, &mut win_opts, buf);
-                    }
-                    if config.guess_indent && !ec_sets_indent {
-                        let filetype = buf
-                            .filetype()
-                            .map(str::to_owned)
-                            .or_else(|| ruvi_core::statusline::guess_filetype(path))
-                            .unwrap_or_default();
-                        if let Some(guess) = guess_buffer_indent(buf, &filetype) {
-                            apply_guessed_indent(guess, &mut win_opts, buf);
-                        }
-                    }
-                }
-                if bid == active_bid {
-                    editor.set_window_options(win_opts);
-                }
-                services.ec_applied.insert(bid);
+            if services.ec_applied.insert(bid) {
+                apply_file_indent(editor, config, bid, active_bid, path);
             }
 
             if config.undofile
@@ -124,6 +96,45 @@ pub(crate) fn sync_buffer_services(
     }
 
     services.known_buffers = current_ids;
+}
+
+/// Applies `.editorconfig`, then guess-indent, to a buffer opened from `path`
+/// (once per buffer). Both win over the config.toml indent defaults.
+fn apply_file_indent(
+    editor: &mut EditorState,
+    config: &RuviConfig,
+    bid: BufferId,
+    active_bid: BufferId,
+    path: &std::path::Path,
+) {
+    let ec = resolve_editorconfig(path).ok();
+    // Like guess-indent.nvim: `.editorconfig` indentation wins.
+    let ec_sets_indent = ec.as_ref().is_some_and(|ec| {
+        ec.indent_style.is_some() || ec.indent_size.is_some() || ec.tab_width.is_some()
+    });
+    let mut win_opts = if bid == active_bid {
+        editor.active_window().options.clone()
+    } else {
+        config.to_window_options()
+    };
+    if let Some(buf) = editor.buffer_mut(bid) {
+        if let Some(ec) = &ec {
+            apply_editorconfig(ec, &mut win_opts, buf);
+        }
+        if config.guess_indent && !ec_sets_indent {
+            let filetype = buf
+                .filetype()
+                .map(str::to_owned)
+                .or_else(|| ruvi_core::statusline::guess_filetype(path))
+                .unwrap_or_default();
+            if let Some(guess) = guess_buffer_indent(buf, &filetype) {
+                apply_guessed_indent(guess, &mut win_opts, buf);
+            }
+        }
+    }
+    if bid == active_bid {
+        editor.set_window_options(win_opts);
+    }
 }
 
 pub(crate) fn on_buffer_saved(
