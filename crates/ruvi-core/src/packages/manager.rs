@@ -526,9 +526,7 @@ impl<'a> Manager<'a> {
         let mut report = Report::default();
         let mut dropped = Vec::new();
         for name in dedup(names.to_vec()) {
-            let outcome = if !valid_name(&name) {
-                Outcome::Failed(PackageError::Unknown(name.clone()))
-            } else {
+            let outcome = if valid_name(&name) {
                 match store::restore_previous(self.dirs.root(kind), &name) {
                     Ok(true) => {
                         let version = self.installed_version(kind, &name);
@@ -543,6 +541,8 @@ impl<'a> Manager<'a> {
                         message: e.to_string(),
                     }),
                 }
+            } else {
+                Outcome::Failed(PackageError::Unknown(name.clone()))
             };
             report.push(kind, &name, outcome);
         }

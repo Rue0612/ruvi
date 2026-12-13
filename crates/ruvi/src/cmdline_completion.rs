@@ -500,7 +500,7 @@ mod tests {
         let c = ExCompleter::new();
         let r = c.complete_at("help whic", 0, 5).unwrap();
         assert_eq!(r.start, 5);
-        assert!(!r.items.is_empty());
+        assert_ne!(r.items, [] as [_; 0]);
         let r = c.complete_at("confirm wq", 0, 5).unwrap();
         assert_eq!(r.start, 8);
         assert_eq!(r.items[0].text, "wq");

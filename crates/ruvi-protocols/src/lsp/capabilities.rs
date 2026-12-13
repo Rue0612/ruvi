@@ -157,7 +157,7 @@ mod tests {
         }
     }
 
-    fn register(regs: &mut Registrations, id: &str, method: &str, options: Value) {
+    fn register(regs: &mut Registrations, id: &str, method: &str, options: &Value) {
         let params =
             json!({"registrations": [{"id": id, "method": method, "registerOptions": options}]});
         assert_eq!(
@@ -173,12 +173,12 @@ mod tests {
             &mut regs,
             "1",
             "workspace/didChangeWatchedFiles",
-            json!({"watchers": []}),
+            &json!({"watchers": []}),
         );
-        register(&mut regs, "2", DID_SAVE, json!({}));
+        register(&mut regs, "2", DID_SAVE, &json!({}));
         assert!(regs.has(DID_SAVE));
         // The same id again replaces the registration.
-        register(&mut regs, "2", "textDocument/formatting", json!({}));
+        register(&mut regs, "2", "textDocument/formatting", &json!({}));
         assert!(!regs.has(DID_SAVE));
         assert!(regs.has("textDocument/formatting"));
 
@@ -254,7 +254,7 @@ mod tests {
             &mut dynamic,
             "s",
             DID_SAVE,
-            json!({"includeText": true, "documentSelector": null}),
+            &json!({"includeText": true, "documentSelector": null}),
         );
         assert_eq!(
             save_policy(&kind_only, &dynamic),

@@ -253,7 +253,7 @@ mod tests {
         assert!(snap.groups[0].done());
         assert_eq!(snap.groups[0].items[0].message, "Completed");
         assert_eq!(tracker.next_change(t1), Some(t1 + LINGER));
-        assert!(!tracker.expire(t1 + LINGER - Duration::from_millis(1)));
+        assert!(!tracker.expire((t1 + LINGER).checked_sub(Duration::from_millis(1)).unwrap()));
         assert!(tracker.expire(t1 + LINGER));
         assert_eq!(tracker.snapshot(t1 + LINGER), None);
     }

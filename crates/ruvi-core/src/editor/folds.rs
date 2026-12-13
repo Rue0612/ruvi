@@ -13,6 +13,10 @@ impl EditorState {
     }
 
     /// Fold ranges of the active buffer as `(start_row, end_row)`.
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::unused_self, reason = "uses `self` with tree-sitter")
+    )]
     pub(super) fn active_fold_ranges(&self) -> Vec<(usize, usize)> {
         #[cfg(feature = "treesitter")]
         {

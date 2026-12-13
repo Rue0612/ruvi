@@ -367,7 +367,7 @@ mod tests {
             locations_of(Some(GotoDefinitionResponse::Scalar(one.clone()))),
             vec![one.clone()]
         );
-        assert!(locations_of(None).is_empty());
+        assert_eq!(locations_of(None), [] as [_; 0]);
         let link = LocationLink {
             origin_selection_range: None,
             target_uri: uri("/w/b.rs"),

@@ -152,7 +152,7 @@ fn pending_timeout_lifecycle_and_on_timeout_flush() {
         )
         .unwrap();
 
-    assert!(engine.handle_key(KeyPress::char('z'), &ctx).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('z'), &ctx), [] as [_; 0]);
     let rem = engine
         .pending_timeout()
         .expect("pending timeout must be active");
@@ -163,8 +163,8 @@ fn pending_timeout_lifecycle_and_on_timeout_flush() {
     assert!(engine.pending_timeout().is_none());
 
     // Incomplete `g` prefix clears cleanly on timeout without emitting an action
-    assert!(engine.handle_key(KeyPress::char('g'), &ctx).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('g'), &ctx), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
-    assert!(engine.on_timeout().is_empty());
+    assert_eq!(engine.on_timeout(), [] as [_; 0]);
     assert!(engine.pending_timeout().is_none());
 }

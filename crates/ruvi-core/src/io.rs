@@ -101,7 +101,7 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
 
     let exceeded_cap = raw.len() as u64 > MAX_NORMAL_FILE_BYTES;
     if exceeded_cap {
-        raw.truncate(MAX_NORMAL_FILE_BYTES as usize);
+        raw.truncate(usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap_or(usize::MAX));
         let trimmed_len = trim_incomplete_trailing_utf8(&raw).len();
         raw.truncate(trimmed_len);
     }
@@ -119,7 +119,9 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
 pub fn load_bytes(bytes: &[u8]) -> Buffer {
     let oversized = bytes.len() as u64 > MAX_NORMAL_FILE_BYTES;
     if oversized {
-        let prefix = trim_incomplete_trailing_utf8(&bytes[..MAX_NORMAL_FILE_BYTES as usize]);
+        let prefix = trim_incomplete_trailing_utf8(
+            &bytes[..usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap_or(usize::MAX)],
+        );
         return load_bytes_internal(prefix, true);
     }
     load_bytes_internal(bytes, false)
@@ -311,9 +313,7 @@ pub fn save_file(
         let mut prev_was_cr = false;
 
         for chunk in buffer.rope().chunks() {
-            if !use_crlf {
-                writer.write_all(chunk.as_bytes())?;
-            } else {
+            if use_crlf {
                 for byte in chunk.as_bytes() {
                     if *byte == b'\n' && !prev_was_cr {
                         writer.write_all(b"\r\n")?;
@@ -322,6 +322,8 @@ pub fn save_file(
                     }
                     prev_was_cr = *byte == b'\r';
                 }
+            } else {
+                writer.write_all(chunk.as_bytes())?;
             }
         }
         writer.flush()?;
@@ -427,12 +429,12 @@ mod tests {
 
         // > 10 MiB file guard
         let big_path = dir.path().join("big.txt");
-        let big_bytes = vec![b'a'; (MAX_NORMAL_FILE_BYTES as usize) + 64];
+        let big_bytes = vec![b'a'; usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap() + 64];
         fs::write(&big_path, &big_bytes).unwrap();
         let big_buf = load_file(&big_path).unwrap();
         assert!(big_buf.large_file_guard());
         assert!(big_buf.readonly());
-        assert!(big_buf.len_bytes() <= MAX_NORMAL_FILE_BYTES as usize);
+        assert!(big_buf.len_bytes() <= usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap());
     }
 
     #[cfg(unix)]
@@ -536,7 +538,7 @@ mod tests {
     fn load_file_over_10mib_with_multibyte_chars_near_boundary_is_not_lossy() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("big_utf8.txt");
-        let limit = MAX_NORMAL_FILE_BYTES as usize;
+        let limit = usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap();
         let mut valid_utf8 = vec![b'a'; limit - 5];
         valid_utf8.extend_from_slice("🦀".as_bytes());
         valid_utf8.extend_from_slice("é".as_bytes());

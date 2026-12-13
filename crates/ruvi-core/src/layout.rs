@@ -251,6 +251,10 @@ impl LayoutNode {
     }
 
     #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "sizes are clamped to a u16 width"
+    )]
     fn layout_into(
         &self,
         area: Rect,
@@ -453,6 +457,7 @@ impl LayoutNode {
     /// Resizes the nearest ancestor split along `axis` containing `target`.
     ///
     /// Positive `delta_permille` grows `target` (clamped to `100..=900`).
+    #[expect(clippy::cast_sign_loss, reason = "the ratio is clamped to 100..=900")]
     pub fn resize_split(&mut self, target: WindowId, axis: SplitAxis, delta_permille: i16) -> bool {
         let Self::Split {
             axis: node_axis,

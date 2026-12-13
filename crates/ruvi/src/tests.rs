@@ -482,9 +482,9 @@ fn clicking_the_fold_marker_toggles_the_fold() {
     };
     // The fold line is screen row 1; its marker follows the sign column
     // (2) and the line numbers (4): column 6.
-    assert!(!editor.closed_folds().is_empty());
+    assert_ne!(editor.closed_folds(), []);
     assert!(click(&mut editor, &mut modal, 6, 1));
-    assert!(editor.closed_folds().is_empty());
+    assert_eq!(editor.closed_folds(), []);
     assert_eq!(
         editor.cursor().0,
         0,

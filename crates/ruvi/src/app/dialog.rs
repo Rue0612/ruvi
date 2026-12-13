@@ -41,7 +41,7 @@ pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
 /// Decodes a mouse event for the dialog on a `cols` x `rows` screen.
 pub(crate) fn input_for_mouse(
     dialog: &DialogSnapshot,
-    mouse: &MouseEvent,
+    mouse: MouseEvent,
     cols: u16,
     rows: u16,
 ) -> Option<DialogInput> {

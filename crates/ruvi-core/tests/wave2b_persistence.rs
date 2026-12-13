@@ -273,7 +273,9 @@ fn undofile_rejects_corrupt_version_and_oversized_headers() {
     oversized.extend_from_slice(&UNDOFILE_MAGIC);
     oversized.extend_from_slice(&1u32.to_le_bytes());
     oversized.extend_from_slice(&sha);
-    oversized.extend_from_slice(&((MAX_UNDOFILE_UNCOMPRESSED_BYTES as u32) + 1).to_le_bytes());
+    oversized.extend_from_slice(
+        &(u32::try_from(MAX_UNDOFILE_UNCOMPRESSED_BYTES).unwrap() + 1).to_le_bytes(),
+    );
     write_secure_atomic(&path, &oversized).unwrap();
     assert!(matches!(
         load_undo_file(&undo_dir, &target, &mut buf),
@@ -425,7 +427,9 @@ fn recovery_rejects_corrupt_and_oversized_headers() {
     let mut oversized = Vec::new();
     oversized.extend_from_slice(&RECOVERY_MAGIC);
     oversized.extend_from_slice(&1u32.to_le_bytes());
-    oversized.extend_from_slice(&((MAX_RECOVERY_UNCOMPRESSED_BYTES as u32) + 1).to_le_bytes());
+    oversized.extend_from_slice(
+        &(u32::try_from(MAX_RECOVERY_UNCOMPRESSED_BYTES).unwrap() + 1).to_le_bytes(),
+    );
     write_secure_atomic(&swp, &oversized).unwrap();
     assert!(matches!(
         read_recovery_snapshot(&recovery_dir, &target),
@@ -499,10 +503,10 @@ fn state_bin_roundtrip_dedup_and_bounds() {
 
     // Last cursor positions bounded by MAX_CURSOR_POSITIONS, preserving MRU paths.
     for p in state.mru_files.clone() {
-        state.set_last_cursor(p, 5, 2);
+        state.set_last_cursor(&p, 5, 2);
     }
     for i in 0..(MAX_CURSOR_POSITIONS + 50) {
-        state.set_last_cursor(PathBuf::from(format!("/non_mru/cursor_{i:04}.rs")), i, 1);
+        state.set_last_cursor(&PathBuf::from(format!("/non_mru/cursor_{i:04}.rs")), i, 1);
     }
     assert_eq!(state.last_cursors.len(), MAX_CURSOR_POSITIONS);
     // MRU entry remains preserved while non-MRU entries were evicted first.
@@ -519,7 +523,9 @@ fn state_bin_roundtrip_dedup_and_bounds() {
     let mut bad = Vec::new();
     bad.extend_from_slice(&STATE_MAGIC);
     bad.extend_from_slice(&1u32.to_le_bytes());
-    bad.extend_from_slice(&((MAX_STATE_UNCOMPRESSED_BYTES as u32) + 1).to_le_bytes());
+    bad.extend_from_slice(
+        &(u32::try_from(MAX_STATE_UNCOMPRESSED_BYTES).unwrap() + 1).to_le_bytes(),
+    );
     write_secure_atomic(&state_file, &bad).unwrap();
     assert!(matches!(
         PersistentState::load(&state_file),

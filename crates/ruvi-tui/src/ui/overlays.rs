@@ -469,10 +469,7 @@ mod tests {
         let top = text.iter().position(|l| l.contains('╭')).unwrap();
         let bottom = text.iter().position(|l| l.contains('╰')).unwrap();
         // Vertically centered: as many free rows above as below (± 1).
-        assert!(
-            (top as i32 - (29 - bottom) as i32).abs() <= 1,
-            "{top} {bottom}"
-        );
+        assert!(top.abs_diff(29 - bottom) <= 1, "{top} {bottom}");
         assert!(text[top].contains("Trust this folder?"));
         assert!(text[top + 1].contains("The language server taplo wants to start in"));
         assert!(text[top + 2].contains("/home/rue/Projetos/ruvi."));
@@ -492,10 +489,7 @@ mod tests {
         // Horizontally centered.
         let left = text[top].chars().position(|c| c == '╭').unwrap();
         let right = text[top].chars().position(|c| c == '╮').unwrap();
-        assert!(
-            (left as i32 - (99 - right) as i32).abs() <= 1,
-            "{left} {right}"
-        );
+        assert!(left.abs_diff(99 - right) <= 1, "{left} {right}");
     }
 
     #[test]

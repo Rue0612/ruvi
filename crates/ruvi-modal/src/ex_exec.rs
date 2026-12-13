@@ -220,7 +220,7 @@ impl ModalEngine {
                     .next()
                     .cloned()
                     .ok_or(ModalError::NoQuickfixEntry)?;
-                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Self::jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::CPrev => {
@@ -229,7 +229,7 @@ impl ModalEngine {
                     .prev()
                     .cloned()
                     .ok_or(ModalError::NoQuickfixEntry)?;
-                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Self::jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::CFirst => {
@@ -238,7 +238,7 @@ impl ModalEngine {
                     .first()
                     .cloned()
                     .ok_or(ModalError::NoQuickfixEntry)?;
-                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Self::jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::CLast => {
@@ -247,7 +247,7 @@ impl ModalEngine {
                     .last()
                     .cloned()
                     .ok_or(ModalError::NoQuickfixEntry)?;
-                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Self::jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::CC(idx) => {
@@ -256,7 +256,7 @@ impl ModalEngine {
                     None => editor.quickfix().current().cloned(),
                 }
                 .ok_or(ModalError::NoQuickfixEntry)?;
-                self.jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
+                Self::jump_qf_from_ex(editor, QfWindowKind::Quickfix, &entry)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::COpen => {
@@ -270,7 +270,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LNext => {
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 let entry = {
                     if editor.active_window_id() != wid {
                         editor.focus_window(wid);
@@ -282,7 +282,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LPrev => {
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 let entry = {
                     if editor.active_window_id() != wid {
                         editor.focus_window(wid);
@@ -294,7 +294,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LFirst => {
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 let entry = {
                     if editor.active_window_id() != wid {
                         editor.focus_window(wid);
@@ -306,7 +306,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LLast => {
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 let entry = {
                     if editor.active_window_id() != wid {
                         editor.focus_window(wid);
@@ -318,7 +318,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LL(idx) => {
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 let entry = {
                     if editor.active_window_id() != wid {
                         editor.focus_window(wid);
@@ -337,13 +337,13 @@ impl ModalEngine {
             }
             ExCommand::LOpen => {
                 self.exit_visual_on_focus_change();
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 editor.open_quickfix_window(QfWindowKind::Location(wid));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LClose => {
                 self.exit_visual_on_focus_change();
-                let wid = self.loclist_owner_window(editor);
+                let wid = Self::loclist_owner_window(editor);
                 editor.close_quickfix_window(QfWindowKind::Location(wid));
                 Ok(DispatchOutcome::Continue)
             }
@@ -584,15 +584,15 @@ impl ModalEngine {
                         opts.hlsearch = v;
                         v
                     };
-                    if !next {
+                    if next {
+                        self.search_engine.set_highlight_active(true);
+                        self.search_highlight_active = self.search_engine.highlight_active();
+                        self.sync_search_highlights(editor, self.last_current_match);
+                    } else {
                         self.search_engine.clear_highlight();
                         self.search_highlight_active = false;
                         self.last_current_match = None;
                         editor.clear_search_highlights();
-                    } else {
-                        self.search_engine.set_highlight_active(true);
-                        self.search_highlight_active = self.search_engine.highlight_active();
-                        self.sync_search_highlights(editor, self.last_current_match);
                     }
                 }
                 BoolOption::WrapScan => {

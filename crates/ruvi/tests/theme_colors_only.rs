@@ -52,7 +52,7 @@ fn colors_are_only_written_in_the_default_theme() {
     ] {
         rust_sources(&workspace_crates().join(krate).join("src"), &mut files);
     }
-    assert!(!files.is_empty());
+    assert_ne!(files, [] as [std::path::PathBuf; 0]);
 
     let mut offenders = Vec::new();
     for file in &files {

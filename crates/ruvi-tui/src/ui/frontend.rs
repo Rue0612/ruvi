@@ -106,7 +106,7 @@ pub enum KeyCode {
     PageDown,
     /// Tab key.
     Tab,
-    /// Shift+Tab (BackTab) key.
+    /// Shift+Tab (`BackTab`) key.
     BackTab,
     /// Delete key.
     Delete,

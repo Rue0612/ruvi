@@ -545,7 +545,7 @@ fn macros_record_replay_literal_q_guards_and_error_propagation() {
         KeyPress::char('@'),
         &ScopeContext::new(editor.active_buffer_id()),
     );
-    assert!(actions.is_empty());
+    assert_eq!(actions, [] as [_; 0]);
     let actions = engine.handle_key(
         KeyPress::char('a'),
         &ScopeContext::new(editor.active_buffer_id()),

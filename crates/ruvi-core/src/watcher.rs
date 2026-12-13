@@ -433,7 +433,7 @@ impl FileWatcher {
             let Ok(event) = res else {
                 continue;
             };
-            self.ingest_raw_event(event, now);
+            self.ingest_raw_event(&event, now);
         }
 
         self.debounce
@@ -446,7 +446,7 @@ impl FileWatcher {
             .collect()
     }
 
-    fn ingest_raw_event(&mut self, event: notify::Event, now: Instant) {
+    fn ingest_raw_event(&mut self, event: &notify::Event, now: Instant) {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }

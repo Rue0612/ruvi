@@ -811,19 +811,21 @@ pub(crate) fn builtin_multi_key_sequence(
             k if k == KeyPress::char('=') => Some(Action::EqualizeWindows),
             k if k == KeyPress::char('<') => Some(Action::ResizeWindow {
                 axis: SplitAxis::Vertical,
-                delta_permille: -(50i16.saturating_mul(n.min(20) as i16)),
+                delta_permille: -(50i16
+                    .saturating_mul(i16::try_from(n.min(20)).unwrap_or(i16::MAX))),
             }),
             k if k == KeyPress::char('>') => Some(Action::ResizeWindow {
                 axis: SplitAxis::Vertical,
-                delta_permille: 50i16.saturating_mul(n.min(20) as i16),
+                delta_permille: 50i16.saturating_mul(i16::try_from(n.min(20)).unwrap_or(i16::MAX)),
             }),
             k if k == KeyPress::char('+') => Some(Action::ResizeWindow {
                 axis: SplitAxis::Horizontal,
-                delta_permille: 50i16.saturating_mul(n.min(20) as i16),
+                delta_permille: 50i16.saturating_mul(i16::try_from(n.min(20)).unwrap_or(i16::MAX)),
             }),
             k if k == KeyPress::char('-') => Some(Action::ResizeWindow {
                 axis: SplitAxis::Horizontal,
-                delta_permille: -(50i16.saturating_mul(n.min(20) as i16)),
+                delta_permille: -(50i16
+                    .saturating_mul(i16::try_from(n.min(20)).unwrap_or(i16::MAX))),
             }),
             _ => None,
         };

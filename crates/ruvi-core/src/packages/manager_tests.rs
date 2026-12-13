@@ -236,7 +236,7 @@ fn removal_drops_the_lock_entry_and_can_be_rolled_back() {
     assert!(w.lock().server("fake").is_none());
     m.remove(Kind::Grammar, &["json".into()]).unwrap();
     assert!(w.lock().grammar("json").is_none());
-    assert!(m.installed(Kind::Grammar).is_empty());
+    assert_eq!(m.installed(Kind::Grammar), [] as [&str; 0]);
 
     m.rollback(Kind::Server, &["fake".into()]).unwrap();
     m.rollback(Kind::Grammar, &["json".into()]).unwrap();

@@ -212,7 +212,7 @@ fn io_broken_symlink_readonly_perms_bom_crlf_and_thresholds() {
 /// `0xC3` byte untrimmed and falsely marking valid UTF-8 as `encoding_lossy`.
 #[test]
 fn io_valid_utf8_over_10mib_with_multibyte_chars_near_boundary_is_not_lossy() {
-    let limit = MAX_NORMAL_FILE_BYTES as usize;
+    let limit = usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap();
     let mut valid_utf8 = vec![b'a'; limit - 5];
     // 4-byte emoji at [limit - 5 .. limit - 1]
     valid_utf8.extend_from_slice("🦀".as_bytes());

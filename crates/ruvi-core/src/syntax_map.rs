@@ -348,7 +348,7 @@ mod tests {
         let (mut editor, id) = editor_with("{\"a\": 1}\n[true]\n", "/x/data.json");
         // Without a registry nothing is highlighted.
         assert!(!editor.sync_syntax(BUDGET));
-        assert!(groups_on_row(&editor, 0).is_empty());
+        assert_eq!(groups_on_row(&editor, 0), [] as [_; 0]);
 
         editor.set_grammar_registry(registry);
         assert!(!editor.sync_syntax(BUDGET));
@@ -391,7 +391,7 @@ mod tests {
     fn exposes_fold_ranges_of_visible_buffers() {
         let (_tmp, registry) = registry();
         let (mut editor, id) = editor_with("{\n  \"a\": [\n    1\n  ]\n}\n", "/x/a.json");
-        assert!(editor.fold_ranges(id).is_empty());
+        assert_eq!(editor.fold_ranges(id), [] as [_; 0]);
         editor.set_grammar_registry(registry);
         editor.sync_syntax(BUDGET);
         let rows: Vec<(usize, usize)> = editor
@@ -444,14 +444,14 @@ mod tests {
         assert!(editor.fold_open(1));
         assert_eq!(editor.closed_folds(), [(4, 6)]);
         assert!(editor.fold_toggle(1));
-        assert!(editor.closed_folds().is_empty());
+        assert_eq!(editor.closed_folds(), []);
         assert!(editor.fold_toggle(1));
         assert_eq!(editor.closed_folds(), [(4, 6)]);
 
         editor.fold_close_all();
         assert_eq!(editor.closed_folds(), [(0, 2), (3, 7), (4, 6)]);
         editor.fold_open_all();
-        assert!(editor.closed_folds().is_empty());
+        assert_eq!(editor.closed_folds(), []);
 
         // No fold on the last line.
         let last = editor.active_buffer().rope().line_to_char(8);
@@ -486,7 +486,7 @@ mod tests {
         assert_eq!(markers(&editor), [(0, false), (3, true)]);
         // Clicking it again opens it.
         assert!(editor.toggle_fold_starting_at(3));
-        assert!(editor.closed_folds().is_empty());
+        assert_eq!(editor.closed_folds(), []);
         // No fold starts on row 1.
         assert!(!editor.toggle_fold_starting_at(1));
     }
@@ -528,7 +528,7 @@ mod tests {
             .unwrap()
             .replace_from_disk(Buffer::from_text("{\n}\n"));
         editor.sync_syntax(BUDGET);
-        assert!(editor.closed_folds().is_empty());
+        assert_eq!(editor.closed_folds(), []);
     }
 
     #[test]
@@ -562,7 +562,7 @@ mod tests {
         ))));
         editor.sync_syntax(BUDGET);
         assert_eq!(editor.buffer_language(id), None);
-        assert!(groups_on_row(&editor, 0).is_empty());
+        assert_eq!(groups_on_row(&editor, 0), [] as [_; 0]);
 
         let (mut editor, id) = editor_with("{\"a\": 1}\n", "/x/a.json");
         editor.set_grammar_registry(Arc::new(disabled));

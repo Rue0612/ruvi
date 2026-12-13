@@ -3,7 +3,7 @@
 //! `mini.ai` textobjects are written as Lua patterns, so the `ai` textobject
 //! engine ([`crate::ai`]) needs the exact same matcher to behave like Rue's
 //! Neovim setup. Matching is byte oriented and the character classes use the
-//! C locale, just like LuaJIT inside Neovim. Positions follow Lua: 1-based,
+//! C locale, just like `LuaJIT` inside Neovim. Positions follow Lua: 1-based,
 //! with inclusive match ends.
 
 /// One capture of a successful match.
@@ -279,6 +279,10 @@ impl<'a> State<'a> {
         res
     }
 
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "names follow Lua's lstrlib.c"
+    )]
     fn match_balance(&mut self, s: usize, p: usize) -> Option<usize> {
         if p + 1 >= self.pat.len() {
             self.malformed = true;
