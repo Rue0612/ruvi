@@ -31,6 +31,10 @@ const PROJECT_KEY_HASH_BYTES: usize = 4;
 /// `core.hooksPath` while Ruvi runs git: repository hooks never run when Ruvi
 /// creates or removes an agent worktree.
 const NO_HOOKS: &str = "core.hooksPath=/dev/null";
+/// `core.fsmonitor` while Ruvi runs git: a file system monitor program set in
+/// the repository's config (which a plugin with `project-write` may have
+/// planted) never runs when Ruvi asks git for the status of a worktree.
+const NO_FSMONITOR: &str = "core.fsmonitor=false";
 /// Permissions of the directories Ruvi creates for worktrees (owner only).
 #[cfg(unix)]
 const DIR_MODE: u32 = 0o700;
@@ -200,7 +204,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, WorktreeError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["-c", NO_HOOKS])
+        .args(["-c", NO_HOOKS, "-c", NO_FSMONITOR])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()

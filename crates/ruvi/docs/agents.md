@@ -38,8 +38,9 @@ directories are readable only by you. Every worktree of a repository shares
 the same folder, even when Ruvi is started inside one of them.
 
 Git is the only record: Ruvi reads `git worktree list` and the
-`ruvi/agent/*` branches, and stores nothing else. Repository hooks do not run
-when Ruvi creates or removes an agent worktree.
+`ruvi/agent/*` branches, and stores nothing else. Repository hooks and a
+`core.fsmonitor` program set in the repository's config do not run when Ruvi
+creates, checks or removes an agent worktree.
 
 ## Requirements
 
