@@ -1,7 +1,7 @@
 //! Draws the overlays of [`ruvi_core::overlays`]: the work progress window in
 //! the bottom-right corner and the centered dialog.
 
-use ruvi_core::overlays::{DialogSnapshot, ProgressSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot, ProgressSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -28,8 +28,12 @@ const BORDER: u16 = 2;
 const DIALOG_PADDING: u16 = 1;
 /// Widest dialog text, without border and padding.
 const DIALOG_MAX_TEXT_WIDTH: usize = 64;
-/// Columns between two answers on the dialog's last line.
-const DIALOG_CHOICE_GAP: usize = 4;
+/// Drawn before the selected answer.
+const DIALOG_MARKER: &str = "❯ ";
+/// Fewest columns between an answer and its shortcut letter.
+const DIALOG_SHORTCUT_GAP: usize = 2;
+/// The dialog's last line: the keys every choice dialog reads.
+const DIALOG_HINT: &str = "j/k move · Enter choose · Esc cancel";
 /// Marks text cut to fit.
 const ELLIPSIS: &str = "…";
 
@@ -178,37 +182,48 @@ fn wrap(text: &str, max: usize) -> Vec<String> {
     lines
 }
 
-/// Draws `dialog` centered on the screen: the question, a blank line
-/// between paragraphs, and the answers with their keys.
-pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
-    let (cols, rows) = (grid.width(), grid.height());
+/// One row inside the dialog's border.
+enum DialogRow {
+    /// A line of the question.
+    Text(String),
+    /// An empty separator line.
+    Blank,
+    /// The answer at this index.
+    Choice(usize),
+    /// The line that names the keys.
+    Hint,
+}
+
+/// Where the dialog sits and what each of its inner rows holds. Shared by
+/// the renderer and [`dialog_hit_test`] so a click lands on what is drawn.
+struct DialogLayout {
+    top: u16,
+    left: u16,
+    width: u16,
+    height: u16,
+    text_width: usize,
+    rows: Vec<DialogRow>,
+}
+
+fn choice_width(choice: &DialogChoice) -> usize {
+    let shortcut = choice
+        .shortcut
+        .map_or(0, |s| DIALOG_SHORTCUT_GAP + width(&s.to_string()));
+    width(DIALOG_MARKER) + width(&choice.label) + shortcut
+}
+
+fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<DialogLayout> {
     let frame = BORDER + 2 * DIALOG_PADDING;
-    if cols <= frame || rows <= BORDER {
-        return;
+    if cols <= frame || rows <= BORDER || dialog.choices.is_empty() {
+        return None;
     }
-    let choices: Vec<Span> = dialog
-        .choices
-        .iter()
-        .enumerate()
-        .flat_map(|(i, choice)| {
-            let gap = if i == 0 { 0 } else { DIALOG_CHOICE_GAP };
-            [
-                (" ".repeat(gap), theme.float_fg, CellModifiers::NONE),
-                (choice.key.clone(), theme.dialog_key_fg, CellModifiers::BOLD),
-                (
-                    format!(" {}", choice.label),
-                    theme.float_fg,
-                    CellModifiers::NONE,
-                ),
-            ]
-        })
-        .collect();
     let longest = dialog
         .body
         .iter()
         .map(|p| width(p))
+        .chain(dialog.choices.iter().map(choice_width))
         .chain([
-            spans_width(&choices),
+            width(DIALOG_HINT),
             width(&dialog.title) + usize::from(frame),
         ])
         .max()
@@ -217,49 +232,140 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
         .min(DIALOG_MAX_TEXT_WIDTH)
         .min(usize::from(cols - frame));
 
-    let mut lines: Vec<Vec<Span>> = Vec::new();
+    let mut lines = Vec::new();
     for paragraph in &dialog.body {
         if !lines.is_empty() {
-            lines.push(Vec::new());
+            lines.push(DialogRow::Blank);
         }
-        for line in wrap(paragraph, text_width) {
-            lines.push(vec![(line, theme.float_fg, CellModifiers::NONE)]);
-        }
+        lines.extend(wrap(paragraph, text_width).into_iter().map(DialogRow::Text));
     }
-    if !choices.is_empty() {
-        lines.push(Vec::new());
-        let pad = text_width.saturating_sub(spans_width(&choices)) / 2;
-        let mut centered = vec![(" ".repeat(pad), theme.float_fg, CellModifiers::NONE)];
-        centered.extend(choices);
-        lines.push(centered);
+    if !lines.is_empty() {
+        lines.push(DialogRow::Blank);
     }
+    let choices = (0..dialog.choices.len()).map(DialogRow::Choice);
+    // On a short screen the answers matter more than the question: keep
+    // them and the hint, and cut the question from the bottom.
+    let mut tail: Vec<DialogRow> = choices.chain([DialogRow::Blank, DialogRow::Hint]).collect();
+    let room = usize::from(rows - BORDER);
+    tail.truncate(room);
+    lines.truncate(room - tail.len());
+    lines.extend(tail);
+    let all = lines;
 
-    let box_width = u16::try_from(text_width).unwrap_or(cols) + frame;
-    let max_lines = usize::from(rows - BORDER);
-    let shown = &lines[..lines.len().min(max_lines)];
-    let box_height = u16::try_from(shown.len()).unwrap_or(rows) + BORDER;
-    let top = (rows - box_height) / 2;
-    let left = (cols - box_width) / 2;
+    let width = u16::try_from(text_width).unwrap_or(cols) + frame;
+    let height = u16::try_from(all.len()).unwrap_or(rows) + BORDER;
+    Some(DialogLayout {
+        top: (rows - height) / 2,
+        left: (cols - width) / 2,
+        width,
+        height,
+        text_width,
+        rows: all,
+    })
+}
+
+/// Which answer of `dialog` is at screen cell (`row`, `col`), for a mouse
+/// click; `None` outside the answers.
+#[must_use]
+pub fn dialog_hit_test(
+    dialog: &DialogSnapshot,
+    cols: u16,
+    rows: u16,
+    row: u16,
+    col: u16,
+) -> Option<usize> {
+    let layout = dialog_layout(dialog, cols, rows)?;
+    let inner = row.checked_sub(layout.top + 1)?;
+    if col <= layout.left || col >= layout.left + layout.width - 1 {
+        return None;
+    }
+    match layout.rows.get(usize::from(inner))? {
+        DialogRow::Choice(index) => Some(*index),
+        _ => None,
+    }
+}
+
+/// Draws the standard choice dialog centered on the screen: the question,
+/// the answers (the selected one highlighted, each with its shortcut), and
+/// a line that names the keys.
+pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
+    let Some(layout) = dialog_layout(dialog, grid.width(), grid.height()) else {
+        return;
+    };
     draw_rounded_box(
         grid,
-        top,
-        left,
-        box_width,
-        box_height,
+        layout.top,
+        layout.left,
+        layout.width,
+        layout.height,
         Some(&dialog.title),
         theme.float_border_fg,
         theme.float_bg,
     );
-    for (i, line) in shown.iter().enumerate() {
-        let row = top + 1 + u16::try_from(i).unwrap_or(0);
-        put_spans(
-            grid,
-            row,
-            left + 1 + DIALOG_PADDING,
-            line,
-            text_width,
-            theme.float_bg,
-        );
+    let col = layout.left + 1 + DIALOG_PADDING;
+    for (i, line) in layout.rows.iter().enumerate() {
+        let row = layout.top + 1 + u16::try_from(i).unwrap_or(0);
+        match line {
+            DialogRow::Text(text) => put_spans(
+                grid,
+                row,
+                col,
+                &[(text.clone(), theme.float_fg, CellModifiers::NONE)],
+                layout.text_width,
+                theme.float_bg,
+            ),
+            DialogRow::Blank => {}
+            DialogRow::Hint => put_spans(
+                grid,
+                row,
+                col,
+                &[(
+                    DIALOG_HINT.to_owned(),
+                    theme.float_border_fg,
+                    CellModifiers::NONE,
+                )],
+                layout.text_width,
+                theme.float_bg,
+            ),
+            DialogRow::Choice(index) => {
+                let choice = &dialog.choices[*index];
+                let selected = *index == dialog.selected;
+                let bg = if selected {
+                    theme.dialog_selected_bg
+                } else {
+                    theme.float_bg
+                };
+                // The highlight spans the padding too, like a menu row.
+                for c in layout.left + 1..layout.left + layout.width - 1 {
+                    grid.set_cell(row, c, " ", theme.float_fg, bg, None, CellModifiers::NONE);
+                }
+                let marker = if selected {
+                    DIALOG_MARKER.to_owned()
+                } else {
+                    " ".repeat(width(DIALOG_MARKER))
+                };
+                let label_mods = if selected {
+                    CellModifiers::BOLD
+                } else {
+                    CellModifiers::NONE
+                };
+                let mut spans = vec![
+                    (marker, theme.dialog_key_fg, CellModifiers::BOLD),
+                    (choice.label.clone(), theme.float_fg, label_mods),
+                ];
+                if let Some(shortcut) = choice.shortcut {
+                    let key = shortcut.to_string();
+                    let used = width(DIALOG_MARKER) + width(&choice.label);
+                    let gap = layout
+                        .text_width
+                        .saturating_sub(used + width(&key))
+                        .max(DIALOG_SHORTCUT_GAP);
+                    spans.push((" ".repeat(gap), theme.float_fg, CellModifiers::NONE));
+                    spans.push((key, theme.dialog_key_fg, CellModifiers::BOLD));
+                }
+                put_spans(grid, row, col, &spans, layout.text_width, bg);
+            }
+        }
     }
 }
 
@@ -336,31 +442,30 @@ mod tests {
     }
 
     fn dialog() -> DialogSnapshot {
-        DialogSnapshot {
-            title: "Trust this folder?".into(),
-            body: vec![
+        DialogSnapshot::new(
+            "Trust this folder?",
+            vec![
                 "The language server taplo wants to start in /home/rue/Projetos/ruvi.".into(),
                 "It can run code from this folder.".into(),
             ],
-            choices: vec![
-                DialogChoice {
-                    key: "y".into(),
-                    label: "Trust".into(),
-                },
-                DialogChoice {
-                    key: "n / Esc".into(),
-                    label: "Not now".into(),
-                },
+            vec![
+                DialogChoice::new("Trust", Some('y')),
+                DialogChoice::new("Not now", Some('n')),
             ],
-        }
+            1,
+        )
+    }
+
+    fn screen(grid: &CellGrid) -> Vec<String> {
+        (0..grid.height()).map(|r| row_text(grid, r)).collect()
     }
 
     #[test]
-    fn the_dialog_is_centered_with_its_question_and_keys() {
+    fn the_dialog_is_centered_with_its_question_and_answers() {
         let theme = UiTheme::default();
         let mut grid = CellGrid::new(100, 30);
         render_dialog(&dialog(), &mut grid, &theme);
-        let text: Vec<String> = (0..30).map(|r| row_text(&grid, r)).collect();
+        let text = screen(&grid);
         let top = text.iter().position(|l| l.contains('╭')).unwrap();
         let bottom = text.iter().position(|l| l.contains('╰')).unwrap();
         // Vertically centered: as many free rows above as below (± 1).
@@ -372,17 +477,94 @@ mod tests {
         assert!(text[top + 1].contains("The language server taplo wants to start in"));
         assert!(text[top + 2].contains("/home/rue/Projetos/ruvi."));
         assert!(text[top + 4].contains("It can run code"));
-        let keys = &text[bottom - 1];
-        assert!(keys.contains("y Trust    n / Esc Not now"), "{keys:?}");
+        let trust = &text[top + 6];
+        let not_now = &text[top + 7];
+        assert!(trust.contains("❯ Trust"), "{trust:?}");
+        assert!(
+            trust
+                .trim_end()
+                .trim_end_matches('│')
+                .trim_end()
+                .ends_with('y')
+        );
+        assert!(not_now.contains("  Not now"), "{not_now:?}");
+        assert!(text[bottom - 1].contains("j/k move · Enter choose · Esc cancel"));
         // Horizontally centered.
-        let left = text[top].find('╭').unwrap();
-        let right = 100 - text[top].chars().count() + text[top].trim_end().chars().count();
-        assert!((left as i32 - (100 - right) as i32).abs() <= 1);
-        // The key is drawn in the theme's key color.
-        let row = u16::try_from(bottom - 1).unwrap();
-        let col = keys.chars().position(|c| c == 'y').unwrap();
-        let cell = grid.get(row, u16::try_from(col).unwrap()).unwrap();
+        let left = text[top].chars().position(|c| c == '╭').unwrap();
+        let right = text[top].chars().position(|c| c == '╮').unwrap();
+        assert!(
+            (left as i32 - (99 - right) as i32).abs() <= 1,
+            "{left} {right}"
+        );
+    }
+
+    #[test]
+    fn the_selected_answer_is_highlighted_with_theme_colors() {
+        let theme = UiTheme::default();
+        let mut d = dialog();
+        d.selected = 1;
+        let mut grid = CellGrid::new(100, 30);
+        render_dialog(&d, &mut grid, &theme);
+        let text = screen(&grid);
+        let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
+        let trust_row = not_now_row - 1;
+        assert!(text[trust_row].contains("  Trust"), "{:?}", text[trust_row]);
+        assert!(text[not_now_row].contains("❯ Not now"));
+        let at = |row: usize, needle: char| {
+            let col = text[row].chars().position(|c| c == needle).unwrap();
+            grid.get(u16::try_from(row).unwrap(), u16::try_from(col).unwrap())
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(at(not_now_row, 'N').bg, theme.dialog_selected_bg);
+        assert_eq!(at(trust_row, 'T').bg, theme.float_bg);
+        assert_eq!(at(not_now_row, '❯').fg, theme.dialog_key_fg);
+        let shortcut = text[trust_row]
+            .trim_end()
+            .trim_end_matches('│')
+            .trim_end()
+            .chars()
+            .count()
+            - 1;
+        let cell = grid
+            .get(
+                u16::try_from(trust_row).unwrap(),
+                u16::try_from(shortcut).unwrap(),
+            )
+            .unwrap();
         assert_eq!(cell.fg, theme.dialog_key_fg);
+    }
+
+    #[test]
+    fn a_click_hits_the_answer_drawn_under_it() {
+        let theme = UiTheme::default();
+        let d = dialog();
+        let mut grid = CellGrid::new(100, 30);
+        render_dialog(&d, &mut grid, &theme);
+        let text = screen(&grid);
+        let trust_row = text.iter().position(|l| l.contains("❯ Trust")).unwrap();
+        let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
+        let col = u16::try_from(text[trust_row].chars().position(|c| c == 'T').unwrap()).unwrap();
+        let hit =
+            |row: usize, col: u16| dialog_hit_test(&d, 100, 30, u16::try_from(row).unwrap(), col);
+        assert_eq!(hit(trust_row, col), Some(0));
+        assert_eq!(hit(not_now_row, col), Some(1));
+        assert_eq!(
+            hit(trust_row - 2, col),
+            None,
+            "the question is not an answer"
+        );
+        assert_eq!(hit(trust_row, 0), None, "outside the dialog");
+    }
+
+    #[test]
+    fn a_short_screen_keeps_the_answers() {
+        let theme = UiTheme::default();
+        let d = dialog();
+        let mut grid = CellGrid::new(40, 6);
+        render_dialog(&d, &mut grid, &theme);
+        let text = screen(&grid).join("\n");
+        assert!(text.contains("Trust") && text.contains("Not now"), "{text}");
     }
 
     #[test]

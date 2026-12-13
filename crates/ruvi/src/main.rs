@@ -650,15 +650,12 @@ fn event_loop(
                                 .and_then(|lsp| lsp.menu_key(editor, kp))
                             {
                                 needs_redraw |= redraw;
-                            } else if let Some(message) =
-                                services.lsp.as_mut().and_then(|lsp| lsp.trust_key(kp))
-                            {
-                                // An empty message means the dialog is still open.
-                                if !message.is_empty() {
-                                    editor.set_dialog(None);
-                                    modal.set_status_message(Some(message));
+                            } else if editor.dialog().is_some() {
+                                // The dialog blocks the editor: it takes every key.
+                                if let Some(input) = app::dialog::input_for_key(kp) {
+                                    needs_redraw |=
+                                        app::dialog::feed(input, editor, modal, services);
                                 }
-                                needs_redraw = true;
                             } else if let Some(message) = services
                                 .externals
                                 .as_mut()
@@ -710,6 +707,16 @@ fn event_loop(
                     InputEvent::Mouse(mouse) => {
                         if !config.mouse {
                             // `mouse` disabled: ignore all mouse input.
+                        } else if let Some(dialog) = editor.dialog() {
+                            // The dialog blocks the editor: it takes every click.
+                            if let Some(input) = app::dialog::input_for_mouse(
+                                dialog,
+                                &mouse,
+                                grid.width(),
+                                grid.height(),
+                            ) {
+                                needs_redraw |= app::dialog::feed(input, editor, modal, services);
+                            }
                         } else if services.plugins.has_focus() {
                             let term = (grid.width(), grid.height());
                             if let Some((changed, requests)) =

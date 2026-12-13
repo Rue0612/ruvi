@@ -52,7 +52,8 @@ rust = "#fab387"
 - `progress_icon_fg` — Spinner and `✔` in the work progress window
 - `progress_running_fg` — Title of a job still running in the work progress window
 - `progress_done_fg` — Title of a finished job in the work progress window
-- `dialog_key_fg` — Answer keys in a dialog (like the trust question)
+- `dialog_key_fg` — Shortcut letters and the `❯` marker in a choice dialog (like the trust question)
+- `dialog_selected_bg` — Background of the selected answer in a choice dialog
 - `mark_sign_fg` — Mark letters in the sign column
 - `diagnostic_error_fg` — Error sign, undercurl and virtual text color (`DiagnosticError`).
 - `diagnostic_warn_fg` — Warning sign, undercurl and virtual text color (`DiagnosticWarn`).

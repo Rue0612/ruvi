@@ -130,8 +130,10 @@ pub struct ThemeFile {
     pub progress_running_fg: Option<String>,
     /// Progress window finished work title color.
     pub progress_done_fg: Option<String>,
-    /// Dialog answer key color.
+    /// Choice dialog shortcut letters and selection marker.
     pub dialog_key_fg: Option<String>,
+    /// Choice dialog background of the selected answer.
+    pub dialog_selected_bg: Option<String>,
     /// Mark letters in the sign column.
     pub mark_sign_fg: Option<String>,
     /// Error sign, undercurl and virtual text color (`DiagnosticError`).
@@ -503,6 +505,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.dialog_key_fg,
         file.dialog_key_fg.as_deref(),
         "dialog_key_fg",
+    )?;
+    apply_color(
+        &mut theme.dialog_selected_bg,
+        file.dialog_selected_bg.as_deref(),
+        "dialog_selected_bg",
     )?;
     apply_color(
         &mut theme.mark_sign_fg,

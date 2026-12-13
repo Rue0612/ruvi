@@ -377,15 +377,30 @@ disk), a note when you save, and a note when you close the buffer. The first
 open file of a filetype starts its server in the project root, at most one
 per root, and only in roots you trust (listed in
 `~/.local/share/ruvi/trusted_roots.toml`). When a server could start in a
-root you have not trusted yet, Ruvi asks once, in Normal mode, in a dialog
-in the middle of the screen titled `Trust this folder?`. It names the server
-and the root, and shows the keys: `y` saves the root to `trusted_roots.toml`
-and starts the servers for the files already open there; `n` or `<Esc>`
-keeps them off until you restart Ruvi. Other keys are ignored while the
-dialog is open. A server can run code from the folder (build scripts,
-macros), so only answer yes for projects you trust. The dialog uses the
-theme keys `float_fg`, `float_bg`, `float_border_fg` and `dialog_key_fg`
-(the keys).
+root you have not trusted yet, Ruvi asks once, in Normal mode, in a choice
+dialog in the middle of the screen titled `Trust this folder?`. It names the
+server and the root and lists two answers: `Trust` saves the root to
+`trusted_roots.toml` and starts the servers for the files already open
+there; `Not now` keeps them off until you restart Ruvi. A server can run
+code from the folder (build scripts, macros), so only trust projects you
+know.
+
+Every choice dialog in Ruvi reads the same keys, like the code action menu
+and `vim.ui.select` in a picker:
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k`, `<Down>` `<Up>`, `<C-n>` `<C-p>`, `<Tab>` `<S-Tab>` | Move the selection (it wraps around) |
+| `<CR>` | Choose the selected answer |
+| `1` to `9` | Choose that answer |
+| The letter at the right of an answer (`y` Trust, `n` Not now) | Choose it at once |
+| `<Esc>`, `q`, `<C-c>` | Cancel (the trust dialog takes it as Not now) |
+| Mouse wheel, click (with `mouse = true`) | Move the selection; choose the answer clicked |
+
+Other keys and clicks are ignored while a dialog is open. The dialog uses
+the theme keys `float_fg`, `float_bg` and `float_border_fg`, plus
+`dialog_selected_bg` (selected answer) and `dialog_key_fg` (shortcut letters
+and the `❯` marker).
 Servers run on a background thread, so typing never waits for one,
 and nothing starts unless a server for the filetype is installed. Set
 `lsp = false` to turn all of it off.

@@ -1060,6 +1060,11 @@ impl EditorState {
         self.dialog.as_ref()
     }
 
+    /// The centered dialog, to move its selection.
+    pub const fn dialog_mut(&mut self) -> Option<&mut crate::overlays::DialogSnapshot> {
+        self.dialog.as_mut()
+    }
+
     /// Returns the cursor character index in the active window.
     #[must_use]
     pub fn cursor(&self) -> CharIdx {

@@ -27,7 +27,7 @@ use ruvi_core::overlays::{DialogChoice, DialogSnapshot, ProgressSnapshot};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
-use ruvi_modal::{KeyCode, KeyPress};
+use ruvi_modal::KeyPress;
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
 use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
 use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
@@ -177,9 +177,9 @@ struct TrustPrompt {
 
 impl TrustPrompt {
     fn dialog(&self) -> DialogSnapshot {
-        DialogSnapshot {
-            title: "Trust this folder?".to_owned(),
-            body: vec![
+        DialogSnapshot::new(
+            "Trust this folder?",
+            vec![
                 format!(
                     "The language server {} wants to start in {}.",
                     self.server,
@@ -189,19 +189,19 @@ impl TrustPrompt {
                  Only trust projects you know."
                     .to_owned(),
             ],
-            choices: vec![
-                DialogChoice {
-                    key: "y".to_owned(),
-                    label: "Trust".to_owned(),
-                },
-                DialogChoice {
-                    key: "n / Esc".to_owned(),
-                    label: "Not now".to_owned(),
-                },
+            vec![
+                DialogChoice::new("Trust", Some('y')),
+                DialogChoice::new("Not now", Some('n')),
             ],
-        }
+            NOT_NOW_CHOICE,
+        )
     }
 }
+
+/// Index of "Trust" in the trust dialog.
+const TRUST_CHOICE: usize = 0;
+/// Index of "Not now" in the trust dialog; cancelling picks it.
+const NOT_NOW_CHOICE: usize = 1;
 
 /// The user's answer to a [`TrustPrompt`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -228,20 +228,15 @@ impl TrustPrompts {
         self.queue.front()
     }
 
-    /// Reads one key. `None` when there is no prompt. Keys other than
-    /// yes / no keep the prompt open and are swallowed.
-    fn key(&mut self, key: KeyPress) -> Option<Option<TrustAnswer>> {
-        let prompt = self.queue.front()?;
-        let plain = !key.modifiers.ctrl && !key.modifiers.alt;
-        let answer = match key.code {
-            KeyCode::Char('y' | 'Y') if plain => TrustAnswer::Yes(prompt.root.clone()),
-            KeyCode::Char('n' | 'N') if plain => TrustAnswer::No,
-            KeyCode::Esc => TrustAnswer::No,
-            KeyCode::Char('c') if key.modifiers.ctrl => TrustAnswer::No,
-            _ => return Some(None),
-        };
-        self.queue.pop_front();
-        Some(Some(answer))
+    /// Takes the answer to the current prompt (an index into its
+    /// dialog's choices). `None` when there is no prompt.
+    fn answer(&mut self, choice: usize) -> Option<TrustAnswer> {
+        let prompt = self.queue.pop_front()?;
+        Some(if choice == TRUST_CHOICE {
+            TrustAnswer::Yes(prompt.root)
+        } else {
+            TrustAnswer::No
+        })
     }
 }
 
@@ -646,14 +641,10 @@ impl LspSync {
         self.progress.as_ref()?.next_change(now)
     }
 
-    /// Feeds a key to the trust prompt. `None` when there is no prompt (the
-    /// key is not for us); otherwise the status message to show once the
-    /// prompt is answered, or an empty string while it stays open.
-    pub fn trust_key(&mut self, key: KeyPress) -> Option<String> {
-        let answer = self.prompts.key(key)?;
-        let Some(answer) = answer else {
-            return Some(String::new());
-        };
+    /// Answers the trust dialog with the choice at `choice`. `None` when no
+    /// trust question is open; otherwise the status message to show.
+    pub fn answer_trust(&mut self, choice: usize) -> Option<String> {
+        let answer = self.prompts.answer(choice)?;
         self.shown = false;
         Some(match answer {
             TrustAnswer::No => "Language servers stay off for that folder this session".to_owned(),
@@ -782,16 +773,12 @@ mod tests {
         ));
     }
 
-    fn press(c: char) -> KeyPress {
-        KeyPress::char(c)
-    }
-
     #[test]
-    fn each_root_is_asked_once_and_only_y_trusts() {
+    fn each_root_is_asked_once_and_only_trust_trusts() {
         let mut prompts = TrustPrompts::default();
         assert!(
-            prompts.key(press('y')).is_none(),
-            "no prompt, key is not ours"
+            prompts.answer(TRUST_CHOICE).is_none(),
+            "no prompt to answer"
         );
         prompts.push("taplo".into(), PathBuf::from("/work"));
         prompts.push("lua_ls".into(), PathBuf::from("/work"));
@@ -800,22 +787,16 @@ mod tests {
         let dialog = prompts.current().unwrap().dialog();
         assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
         assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
-        let keys: Vec<_> = dialog.choices.iter().map(|c| c.key.as_str()).collect();
-        assert_eq!(keys, ["y", "n / Esc"], "the dialog names the keys it reads");
+        assert_eq!(dialog.choices[TRUST_CHOICE].label, "Trust");
+        assert_eq!(dialog.choices[TRUST_CHOICE].shortcut, Some('y'));
+        assert_eq!(dialog.choices[NOT_NOW_CHOICE].shortcut, Some('n'));
+        assert_eq!(dialog.cancel, NOT_NOW_CHOICE, "Esc means not now");
 
         assert_eq!(
-            prompts.key(press('x')),
-            Some(None),
-            "other keys keep it open"
+            prompts.answer(TRUST_CHOICE),
+            Some(TrustAnswer::Yes(PathBuf::from("/work")))
         );
-        assert_eq!(
-            prompts.key(press('y')),
-            Some(Some(TrustAnswer::Yes(PathBuf::from("/work"))))
-        );
-        assert_eq!(
-            prompts.key(KeyPress::new(KeyCode::Esc, Default::default())),
-            Some(Some(TrustAnswer::No))
-        );
+        assert_eq!(prompts.answer(NOT_NOW_CHOICE), Some(TrustAnswer::No));
         prompts.push("taplo".into(), PathBuf::from("/work"));
         assert!(
             prompts.current().is_none(),

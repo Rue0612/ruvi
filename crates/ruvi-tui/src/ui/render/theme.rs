@@ -457,8 +457,10 @@ pub struct UiTheme {
     pub progress_running_fg: Color,
     /// Progress window: the title of finished work (`Constant`).
     pub progress_done_fg: Color,
-    /// Dialog: the keys that answer it.
+    /// Choice dialog: shortcut letters and the selection marker.
     pub dialog_key_fg: Color,
+    /// Choice dialog: background of the selected answer (`PmenuSel`).
+    pub dialog_selected_bg: Color,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Color,
     /// Statusline mode color in Visual modes.
@@ -567,6 +569,7 @@ impl UiTheme {
             progress_running_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF (WarningMsg)
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8
