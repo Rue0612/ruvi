@@ -367,7 +367,7 @@ async fn did_save_follows_the_static_save_option() {
     // No save option: nothing is sent, so the next message is the marker.
     let (client, _incoming, mut server, _) = connect(json!({"textDocumentSync": 2})).await;
     client.did_save(uri(), &text).unwrap();
-    client.notify::<lsp_types::notification::Exit>(()).unwrap();
+    client.notify::<lsp_types::notification::Exit>(&()).unwrap();
     server.expect_notification("exit").await;
 
     let (client, _incoming, mut server, _) =

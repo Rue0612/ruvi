@@ -231,7 +231,7 @@ impl KeyPress {
 pub fn hint_key_order(key: KeyPress) -> (u8, char, bool, String) {
     match key.code {
         KeyCode::Char(ch) if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT => {
-            let class = if ch.is_ascii_alphanumeric() { 0 } else { 1 };
+            let class = u8::from(!ch.is_ascii_alphanumeric());
             (
                 class,
                 ch.to_ascii_lowercase(),

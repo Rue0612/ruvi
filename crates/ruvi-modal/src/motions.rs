@@ -411,27 +411,27 @@ pub(crate) fn execute_motion(
 
     match kind {
         MotionKind::Left => {
-            move_horizontal(editor, state, -(count as isize), allow_eol);
+            move_horizontal(editor, state, -count.cast_signed(), allow_eol);
             true
         }
         MotionKind::Right => {
-            move_horizontal(editor, state, count as isize, allow_eol);
+            move_horizontal(editor, state, count.cast_signed(), allow_eol);
             true
         }
         MotionKind::Down => {
-            move_vertical(editor, state, count as isize, allow_eol);
+            move_vertical(editor, state, count.cast_signed(), allow_eol);
             true
         }
         MotionKind::Up => {
-            move_vertical(editor, state, -(count as isize), allow_eol);
+            move_vertical(editor, state, -count.cast_signed(), allow_eol);
             true
         }
         MotionKind::SpaceForward => {
-            move_char_wrapping(editor, state, count as isize, allow_eol);
+            move_char_wrapping(editor, state, count.cast_signed(), allow_eol);
             true
         }
         MotionKind::BackspaceBackward => {
-            move_char_wrapping(editor, state, -(count as isize), allow_eol);
+            move_char_wrapping(editor, state, -count.cast_signed(), allow_eol);
             true
         }
         MotionKind::WordForward => {
@@ -521,23 +521,23 @@ pub(crate) fn execute_motion(
             true
         }
         MotionKind::FirstNonBlankDown => {
-            move_first_non_blank_line(editor, state, count as isize);
+            move_first_non_blank_line(editor, state, count.cast_signed());
             true
         }
         MotionKind::FirstNonBlankUp => {
-            move_first_non_blank_line(editor, state, -(count as isize));
+            move_first_non_blank_line(editor, state, -count.cast_signed());
             true
         }
         MotionKind::FirstNonBlankLine => {
-            move_first_non_blank_line(editor, state, (count.saturating_sub(1)) as isize);
+            move_first_non_blank_line(editor, state, (count.saturating_sub(1)).cast_signed());
             true
         }
         MotionKind::VisualLineDown => {
-            move_visual_vertical(editor, state, count as isize, allow_eol);
+            move_visual_vertical(editor, state, count.cast_signed(), allow_eol);
             true
         }
         MotionKind::VisualLineUp => {
-            move_visual_vertical(editor, state, -(count as isize), allow_eol);
+            move_visual_vertical(editor, state, -count.cast_signed(), allow_eol);
             true
         }
         MotionKind::VisualLineStart => {
@@ -731,10 +731,10 @@ pub(crate) fn resolve_motion_range(
     ) {
         let target_row = match motion {
             MotionKind::Down | MotionKind::FirstNonBlankDown => {
-                step_rows_over_folds(editor, orig_row, count as isize, total_lines - 1)
+                step_rows_over_folds(editor, orig_row, count.cast_signed(), total_lines - 1)
             }
             MotionKind::Up | MotionKind::FirstNonBlankUp => {
-                step_rows_over_folds(editor, orig_row, -(count as isize), total_lines - 1)
+                step_rows_over_folds(editor, orig_row, -count.cast_signed(), total_lines - 1)
             }
             MotionKind::FirstNonBlankLine => orig_row
                 .saturating_add(count.saturating_sub(1))
@@ -842,7 +842,7 @@ pub(crate) fn resolve_motion_range(
         if !lg.is_empty() && g + count >= lg.len() && orig_char_col < lg.total_chars {
             // Vim trims at EOL if starting inside line and stepping across newline
             let (dest_row, dest_char) =
-                step_char_wrapping(buf, orig_row, orig_char_col, count as isize, false);
+                step_char_wrapping(buf, orig_row, orig_char_col, count.cast_signed(), false);
             if dest_row > orig_row {
                 let end = CharIdx(rope.line_to_char(orig_row) + lg.total_chars);
                 if end > orig_cursor {
@@ -894,11 +894,13 @@ pub(crate) fn resolve_motion_range(
 
     let dest: CharIdx = match motion {
         MotionKind::SpaceForward => {
-            let (r, c) = step_char_wrapping(buf, orig_row, orig_char_col, count as isize, false);
+            let (r, c) =
+                step_char_wrapping(buf, orig_row, orig_char_col, count.cast_signed(), false);
             CharIdx(rope.line_to_char(r) + c)
         }
         MotionKind::BackspaceBackward => {
-            let (r, c) = step_char_wrapping(buf, orig_row, orig_char_col, -(count as isize), false);
+            let (r, c) =
+                step_char_wrapping(buf, orig_row, orig_char_col, -count.cast_signed(), false);
             CharIdx(rope.line_to_char(r) + c)
         }
         MotionKind::WordBack => {
@@ -943,8 +945,8 @@ pub(crate) fn resolve_motion_range(
             let g = lg.display_col_to_grapheme(count.saturating_sub(1), tabstop);
             CharIdx(rope.line_to_char(orig_row) + lg.grapheme_to_char_col(g, false))
         }
-        MotionKind::VisualLineDown => compute_visual_vertical_target(editor, count as isize)?,
-        MotionKind::VisualLineUp => compute_visual_vertical_target(editor, -(count as isize))?,
+        MotionKind::VisualLineDown => compute_visual_vertical_target(editor, count.cast_signed())?,
+        MotionKind::VisualLineUp => compute_visual_vertical_target(editor, -count.cast_signed())?,
         MotionKind::VisualLineStart => compute_visual_line_start_target(editor),
         MotionKind::VisualFirstNonBlank => compute_visual_first_non_blank_target(editor),
         MotionKind::VisualLineEnd => compute_visual_line_end_target(editor),
@@ -1383,7 +1385,7 @@ pub(crate) fn resolve_text_object(
         }
         TextObjectKind::Word => resolve_word_object(spec.inner, count, false, buf, cursor),
         TextObjectKind::BigWord => resolve_word_object(spec.inner, count, true, buf, cursor),
-        TextObjectKind::Paragraph => resolve_paragraph_object(spec.inner, count, buf, cursor),
+        TextObjectKind::Paragraph => Some(resolve_paragraph_object(spec.inner, count, buf, cursor)),
         TextObjectKind::Sentence => resolve_sentence_object(spec.inner, count, buf, cursor),
         TextObjectKind::Paren => resolve_pair_object(spec.inner, count, '(', ')', buf, cursor),
         TextObjectKind::Bracket => resolve_pair_object(spec.inner, count, '[', ']', buf, cursor),
@@ -1480,7 +1482,7 @@ fn resolve_paragraph_object(
     count: usize,
     buf: &Buffer,
     cursor: CharIdx,
-) -> Option<ResolvedRange> {
+) -> ResolvedRange {
     let total = buf.len_lines().max(1);
     let (row, _) = char_idx_to_row_char_col(buf, cursor);
     let cur_blank = is_paragraph_blank(buf, row);
@@ -1528,7 +1530,7 @@ fn resolve_paragraph_object(
         }
     }
 
-    Some(linewise_range(buf, start_row, end_row))
+    linewise_range(buf, start_row, end_row)
 }
 
 fn resolve_sentence_object(
@@ -1817,7 +1819,7 @@ fn move_horizontal(
     let new_g = if delta < 0 {
         g_col.saturating_sub(delta.unsigned_abs())
     } else {
-        g_col.saturating_add(delta as usize).min(max_g)
+        g_col.saturating_add(delta.cast_unsigned()).min(max_g)
     };
     let new_char_col = lg.grapheme_to_char_col(new_g, allow_eol);
     set_cursor_row_char_col(editor, row, new_char_col);
@@ -2003,7 +2005,10 @@ fn move_visual_vertical(
     let target_vrow = if delta < 0 {
         vp.row.0.saturating_sub(delta.unsigned_abs())
     } else {
-        vp.row.0.saturating_add(delta as usize).min(total_vrows - 1)
+        vp.row
+            .0
+            .saturating_add(delta.cast_unsigned())
+            .min(total_vrows - 1)
     };
     let bp = dm.visual_to_buffer(VisualRow(target_vrow), DisplayCol(want_col), rope);
     let line_start_char = rope.line_to_char(bp.row.0);
@@ -2037,7 +2042,10 @@ fn compute_visual_vertical_target(editor: &EditorState, delta: isize) -> Option<
     let target_vrow = if delta < 0 {
         vp.row.0.saturating_sub(delta.unsigned_abs())
     } else {
-        vp.row.0.saturating_add(delta as usize).min(total_vrows - 1)
+        vp.row
+            .0
+            .saturating_add(delta.cast_unsigned())
+            .min(total_vrows - 1)
     };
     let bp = dm.visual_to_buffer(VisualRow(target_vrow), vp.col, rope);
     Some(buf.point_to_char(bp))
@@ -2767,7 +2775,7 @@ fn window_rel_row(editor: &EditorState, pos: WindowRelPos) -> usize {
     let bottom_v = (top_v + view_rows - 1).min(total_vrows - 1);
     let target_v = match pos {
         WindowRelPos::Top(n) => (top_v + n.saturating_sub(1)).min(bottom_v),
-        WindowRelPos::Middle => (top_v + bottom_v) / 2,
+        WindowRelPos::Middle => usize::midpoint(top_v, bottom_v),
         WindowRelPos::Bottom(n) => bottom_v.saturating_sub(n.saturating_sub(1)).max(top_v),
     };
     let bp = dm.visual_to_buffer(VisualRow(target_v), DisplayCol(0), rope);
@@ -2794,9 +2802,9 @@ pub(crate) fn scroll_half_page(
     let view_rows = usize::from(editor.active_window().viewport().1).max(1);
     let half = count.unwrap_or((view_rows / 2).max(1)).max(1);
     let delta = if down {
-        half as isize
+        half.cast_signed()
     } else {
-        -(half as isize)
+        -half.cast_signed()
     };
 
     let cur_top = editor.active_window().top_visual_row.0;
@@ -2805,8 +2813,9 @@ pub(crate) fn scroll_half_page(
         .display_map()
         .visual_line_count()
         .max(1);
-    let new_top =
-        (cur_top as isize + delta).clamp(0, total_vrows.saturating_sub(1) as isize) as usize;
+    let new_top = (cur_top.cast_signed() + delta)
+        .clamp(0, total_vrows.saturating_sub(1).cast_signed())
+        .cast_unsigned();
 
     let (row, byte_col) = editor.cursor_row_byte_col();
     let rope = editor.active_buffer().rope().clone();
@@ -2816,8 +2825,9 @@ pub(crate) fn scroll_half_page(
         .buffer_to_visual(row, byte_col, &rope)
         .row
         .0;
-    let target_vrow =
-        (cur_vrow as isize + delta).clamp(0, total_vrows.saturating_sub(1) as isize) as usize;
+    let target_vrow = (cur_vrow.cast_signed() + delta)
+        .clamp(0, total_vrows.saturating_sub(1).cast_signed())
+        .cast_unsigned();
     let target_bp = editor.active_window().display_map().visual_to_buffer(
         VisualRow(target_vrow),
         DisplayCol(0),
@@ -2904,6 +2914,7 @@ pub(crate) fn scroll_lines(editor: &mut EditorState, state: &mut MotionState, de
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum AlignCursorRow {
     Center,
     Top,

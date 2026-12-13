@@ -10,6 +10,7 @@
 //! publishes again after the next change.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 
 use crate::buffer::Buffer;
@@ -338,7 +339,7 @@ pub fn float_lines(diagnostics: &[Diagnostic]) -> Vec<(DiagnosticSeverity, Strin
             message = format!("{source}: {message}");
         }
         if let Some(code) = &d.code {
-            message.push_str(&format!(" [{code}]"));
+            let _ = write!(message, " [{code}]");
         }
         for (n, text) in message.lines().enumerate() {
             let lead = if n == 0 { &prefix } else { &indent };
@@ -364,7 +365,7 @@ pub fn jump_message(diagnostics: &[Diagnostic], target: &Diagnostic) -> String {
         .trim()
         .to_owned();
     if let Some(code) = &target.code {
-        text.push_str(&format!(" [{code}]"));
+        let _ = write!(text, " [{code}]");
     }
     match (&target.source, sources.len() > 1) {
         (Some(source), true) => format!("{}: {source}: {text}", target.severity.name()),
@@ -483,7 +484,7 @@ mod tests {
         edit(&mut buf, 0, 0, ">");
         assert_eq!(store.for_buffer(ID, &buf)[0].range, 1..4);
         edit(&mut buf, 0, 5, "");
-        assert!(store.for_buffer(ID, &buf).is_empty());
+        assert_eq!(store.for_buffer(ID, &buf), [] as [_; 0]);
     }
 
     #[test]

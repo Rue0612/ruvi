@@ -26,11 +26,7 @@ pub struct OsClipboard {
 
 impl std::fmt::Debug for OsClipboard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let connected = self
-            .inner
-            .lock()
-            .map(|guard| guard.handle.is_some())
-            .unwrap_or(false);
+        let connected = self.inner.lock().is_ok_and(|guard| guard.handle.is_some());
         f.debug_struct("OsClipboard")
             .field("connected", &connected)
             .finish()
@@ -47,16 +43,13 @@ impl OsClipboard {
     /// Returns `true` if `arboard::Clipboard::new()` has already been attempted.
     #[must_use]
     pub fn has_attempted_init(&self) -> bool {
-        self.inner.lock().map(|g| g.attempted).unwrap_or(false)
+        self.inner.lock().is_ok_and(|g| g.attempted)
     }
 
     /// Returns `true` if the underlying `arboard::Clipboard` handle is currently active.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        self.inner
-            .lock()
-            .map(|g| g.handle.is_some())
-            .unwrap_or(false)
+        self.inner.lock().is_ok_and(|g| g.handle.is_some())
     }
 
     fn ensure_handle(&mut self) -> Result<&mut arboard::Clipboard, ClipboardError> {

@@ -346,7 +346,9 @@ impl EditorState {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let buf = &self.buffers[&buffer_id];
-        if win.buffer_id != buffer_id {
+        if win.buffer_id == buffer_id {
+            win.cursor = CharIdx(win.cursor.0.min(buf.len_chars()));
+        } else {
             if self.buffers.contains_key(&win.buffer_id) {
                 win.alternate_buffer = Some(win.buffer_id);
             }
@@ -354,8 +356,6 @@ impl EditorState {
             win.cursor = CharIdx(0);
             win.top_visual_row = VisualRow(0);
             win.left_col = DisplayCol(0);
-        } else {
-            win.cursor = CharIdx(win.cursor.0.min(buf.len_chars()));
         }
         rebuild_window_display_map(win, buf);
         ensure_cursor_visible_in_window(win, buf);

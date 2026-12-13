@@ -320,7 +320,7 @@ fn run_ruvi(filetype: &str, text: &str, keys: &str, autopairs: bool) -> EditorOu
     }
 }
 
-const NVIM_SCRIPT: &str = r#"
+const NVIM_SCRIPT: &str = r"
 local function read_all(p) local f = assert(io.open(p, 'rb')); local d = f:read('*a'); f:close(); return d end
 local dir = vim.env.ORACLE_DIR
 vim.o.autoindent = true; vim.o.shiftwidth = 4; vim.o.expandtab = true
@@ -336,7 +336,7 @@ local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 local f = assert(io.open(dir .. '/out', 'wb'))
 f:write(string.format('%d\n%d\n%s', cur[1] - 1, cur[2], table.concat(lines, '\n')))
 f:close()
-"#;
+";
 
 fn run_nvim(plugin: &str, filetype: &str, text: &str, keys: &str) -> (String, usize, usize) {
     let dir = TempOracleDir::new("autopairs");

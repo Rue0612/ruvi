@@ -120,7 +120,7 @@ impl ModalEngine {
                 return Ok(());
             }
             let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-            self.replace_linear_range(editor, range, ch)?;
+            Self::replace_linear_range(editor, range, ch)?;
             if !self.replaying_dot {
                 self.last_change = Some(RepeatableEdit::VisualEdit {
                     kind: vkind,
@@ -187,7 +187,6 @@ impl ModalEngine {
     }
 
     pub(crate) fn replace_linear_range(
-        &self,
         editor: &mut EditorState,
         range: ResolvedRange,
         ch: char,
@@ -403,11 +402,11 @@ impl ModalEngine {
                 let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
                 self.delete_block(editor, &geom, tabstop, None)?;
                 editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
-                self.paste_entry(editor, &entry, false, count)?;
+                Self::paste_entry(editor, &entry, false, count)?;
             } else {
                 let old_total_lines = editor.active_buffer().len_lines().max(1);
                 let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-                self.delete_resolved_range(editor, None, range)?;
+                Self::delete_resolved_range(editor, None, range)?;
                 if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
                     let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
                     let deleted_at_eof =
@@ -440,16 +439,16 @@ impl ModalEngine {
                         let c = lg.grapheme_to_char_col(g, false);
                         set_cursor_row_char_col(editor, 0, c);
                     } else {
-                        self.paste_entry(editor, &entry, deleted_at_eof, count)?;
+                        Self::paste_entry(editor, &entry, deleted_at_eof, count)?;
                     }
                 } else {
-                    self.paste_entry(editor, &entry, false, count)?;
+                    Self::paste_entry(editor, &entry, false, count)?;
                 }
             }
             return Ok(());
         }
 
-        self.paste_entry(editor, &entry, after, count)?;
+        Self::paste_entry(editor, &entry, after, count)?;
         if !self.replaying_dot {
             self.last_change = Some(RepeatableEdit::Paste {
                 register,
@@ -462,7 +461,6 @@ impl ModalEngine {
 
     #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn paste_entry(
-        &self,
         editor: &mut EditorState,
         entry: &RegisterEntry,
         after: bool,
@@ -621,7 +619,6 @@ impl ModalEngine {
     }
 
     pub(crate) fn shift_lines(
-        &self,
         editor: &mut EditorState,
         start_row: usize,
         end_row: usize,

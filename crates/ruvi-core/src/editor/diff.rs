@@ -135,7 +135,7 @@ impl EditorState {
             return Some((diff_wins[0], diff_wins[1]));
         }
         if let Some(active_pos) = diff_wins.iter().position(|&id| id == self.active_window) {
-            let other_pos = if active_pos == 0 { 1 } else { 0 };
+            let other_pos = usize::from(active_pos == 0);
             if active_pos < other_pos {
                 Some((diff_wins[active_pos], diff_wins[other_pos]))
             } else {

@@ -23,7 +23,7 @@ impl ModalEngine {
                 let end = motions::step_rows_over_folds(
                     editor,
                     row,
-                    count.saturating_sub(1) as isize,
+                    count.saturating_sub(1).cast_signed(),
                     last_row,
                 );
                 Some(linewise_range(editor.active_buffer(), row, end))
@@ -69,13 +69,13 @@ impl ModalEngine {
         };
         let range = motions::extend_range_over_folds(editor, range);
 
-        self.apply_resolved_range_operator(editor, op, register, count, Some(target), range)
+        self.apply_resolved_range_operator(editor, &op, register, count, Some(target), range)
     }
 
     pub(crate) fn apply_resolved_range_operator(
         &mut self,
         editor: &mut EditorState,
-        op: OperatorKind,
+        op: &OperatorKind,
         register: Option<RegisterName>,
         count: usize,
         target: Option<OperatorTarget>,
@@ -118,7 +118,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                self.delete_resolved_range(editor, register, range)?;
+                Self::delete_resolved_range(editor, register, range)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -134,12 +134,12 @@ impl ModalEngine {
                 if let Some(t) = target {
                     self.change_resolved_range(editor, register, range, t, count)?;
                 } else {
-                    self.delete_resolved_range(editor, register, range)?;
-                    self.enter_insert_after_change(editor)?;
+                    Self::delete_resolved_range(editor, register, range)?;
+                    self.enter_insert_after_change(editor);
                 }
             }
             OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, true, count)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -152,7 +152,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, false, count)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -169,10 +169,7 @@ impl ModalEngine {
         Ok(())
     }
 
-    pub(crate) fn enter_insert_after_change(
-        &mut self,
-        editor: &mut EditorState,
-    ) -> Result<(), ModalError> {
+    pub(crate) fn enter_insert_after_change(&mut self, editor: &mut EditorState) {
         let gid = editor.next_active_undo_group_id();
         self.mode = Mode::Insert;
         self.insert_undo_group = Some(gid);
@@ -185,7 +182,6 @@ impl ModalEngine {
             self.active_insert_keys.clear();
             self.active_insert_text.clear();
         }
-        Ok(())
     }
 
     #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -238,7 +234,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                self.delete_resolved_range(editor, register, range)?;
+                Self::delete_resolved_range(editor, register, range)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
@@ -261,7 +257,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, true, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
@@ -272,7 +268,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, false, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
@@ -377,10 +373,10 @@ impl ModalEngine {
                 }));
             }
             OperatorKind::Indent => {
-                self.shift_lines(editor, geom.min_row, geom.max_row, true, count)?;
+                Self::shift_lines(editor, geom.min_row, geom.max_row, true, count)?;
             }
             OperatorKind::Dedent => {
-                self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
+                Self::shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
             }
             OperatorKind::Hook(hook_id) => {
                 let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
@@ -437,7 +433,6 @@ impl ModalEngine {
     }
 
     pub(crate) fn delete_resolved_range(
-        &mut self,
         editor: &mut EditorState,
         register: Option<RegisterName>,
         range: ResolvedRange,
@@ -474,7 +469,7 @@ impl ModalEngine {
                     let prev_end = rope.line_to_char(range.start_row - 1)
                         + line_content_char_len(buf, range.start_row - 1);
                     let prev_end_b = rope.char_to_byte(prev_end);
-                    return self.commit_delete_raw(
+                    return Self::commit_delete_raw(
                         editor,
                         register,
                         entry,
@@ -499,7 +494,7 @@ impl ModalEngine {
             (entry, sb, eb, new_cur, is_multiline)
         };
 
-        self.commit_delete_raw(
+        Self::commit_delete_raw(
             editor,
             register,
             entry,
@@ -514,7 +509,6 @@ impl ModalEngine {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn commit_delete_raw(
-        &mut self,
         editor: &mut EditorState,
         register: Option<RegisterName>,
         entry: RegisterEntry,

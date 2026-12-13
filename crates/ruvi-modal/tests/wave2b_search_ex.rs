@@ -93,7 +93,7 @@ fn multiline_anchors_and_zero_width_matches_are_safe() {
     // Zero-width `a*` terminates cleanly without infinite looping
     let re_zw = compile_search_regex("a*", opts, false).unwrap();
     let zw_matches = find_all_matches(&buf, &re_zw);
-    assert!(!zw_matches.is_empty());
+    assert_ne!(zw_matches, [] as [_; 0]);
 
     // Empty buffer handles pattern not found cleanly
     let empty_buf = Buffer::new();

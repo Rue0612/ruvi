@@ -185,17 +185,17 @@ fn timeout_disarms_when_idle_and_flushes_exact_prefix() {
         )
         .unwrap();
 
-    assert!(engine.handle_key(KeyPress::char('z'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('z'), &c), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
-    assert!(engine.handle_key(KeyPress::char('a'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('a'), &c), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
 
     let flushed = engine.on_timeout();
     assert_eq!(flushed, vec![Action::Custom(CommandId::new("short"))]);
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('z'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('a'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('z'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('a'), &c), [] as [_; 0]);
     let actions = engine.handle_key(KeyPress::char('l'), &c);
     assert_eq!(
         actions,
@@ -580,7 +580,7 @@ fn command_mode_editing_wq_noh_and_state_snapshot() {
     engine.set_search_highlight_active(true);
     assert!(engine.search_highlight_active());
 
-    assert!(engine.handle_paste("ignored".to_owned()).is_empty());
+    assert_eq!(engine.handle_paste("ignored".to_owned()), [] as [_; 0]);
 
     press_seq(&mut engine, &mut editor, ":noh");
     let state = engine.state();
@@ -640,17 +640,17 @@ fn gg_pending_timeout_and_abort() {
     engine.set_timeoutlen(Duration::from_millis(300));
     assert_eq!(engine.timeoutlen(), Duration::from_millis(300));
 
-    assert!(engine.handle_key(KeyPress::char('5'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('5'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
     assert_eq!(engine.count(), Some(5));
     assert!(engine.pending_timeout().is_some());
 
-    assert!(engine.on_timeout().is_empty());
+    assert_eq!(engine.on_timeout(), [] as [_; 0]);
     assert!(engine.pending_timeout().is_none());
     assert_eq!(engine.count(), None);
 
-    assert!(engine.handle_key(KeyPress::char('5'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('5'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
     let actions = engine.handle_key(KeyPress::char('g'), &c);
     assert_eq!(actions, vec![Action::BufferStart(Some(5))]);
     assert!(engine.pending_timeout().is_none());
@@ -802,35 +802,34 @@ fn normal_multi_key_unmatched_recovery_and_g_abort() {
     let mut engine = ModalEngine::new();
     let c = ctx();
 
-    assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char(' '), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('u'), &c), [] as [_; 0]);
     assert_eq!(engine.pending_keys().len(), 2);
     let actions = engine.handle_key(KeyPress::char('j'), &c);
     assert_eq!(actions, vec![Action::MoveDown(1)]);
     assert!(engine.pending_keys().is_empty());
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char(' '), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('u'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
     assert_eq!(engine.pending_keys().as_slice(), &[KeyPress::char('g')]);
     assert_eq!(
         engine.handle_key(KeyPress::char('g'), &c),
         vec![Action::BufferStart(None)]
     );
 
-    assert!(engine.handle_key(KeyPress::char(' '), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('u'), &c).is_empty());
-    assert!(
-        engine
-            .handle_key(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE), &c)
-            .is_empty()
+    assert_eq!(engine.handle_key(KeyPress::char(' '), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('u'), &c), [] as [_; 0]);
+    assert_eq!(
+        engine.handle_key(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE), &c),
+        [] as [_; 0]
     );
     assert!(engine.pending_keys().is_empty());
 
     // Built-in `'g'` prefix + unbound key (`'y'`) aborts both per Vim
-    assert!(engine.handle_key(KeyPress::char('g'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('y'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('y'), &c), [] as [_; 0]);
     assert!(engine.pending_keys().is_empty());
     assert!(engine.pending_timeout().is_none());
 }
@@ -864,7 +863,7 @@ fn insert_and_command_pending_key_resolution_and_timeout() {
         .execute_action(Action::EnterInsert(InsertPos::LineEnd), &mut editor)
         .unwrap();
 
-    assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
     assert_eq!(
         engine.handle_key(KeyPress::char('k'), &c),
@@ -872,27 +871,27 @@ fn insert_and_command_pending_key_resolution_and_timeout() {
     );
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert_eq!(
         engine.handle_key(KeyPress::char('z'), &c),
         vec![Action::InsertChar('j'), Action::InsertChar('z')]
     );
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert_eq!(
         engine.handle_key(KeyPress::char('a'), &c),
         vec![Action::InsertChar('j')]
     );
     assert!(engine.pending_timeout().is_some());
-    assert!(engine.handle_key(KeyPress::char('b'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('b'), &c), [] as [_; 0]);
     assert_eq!(
         engine.handle_key(KeyPress::char('c'), &c),
         vec![Action::Custom(CommandId::new("abc"))]
     );
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert_eq!(
         engine.handle_key(KeyPress::char('j'), &c),
         vec![Action::InsertChar('j')]
@@ -904,12 +903,12 @@ fn insert_and_command_pending_key_resolution_and_timeout() {
     );
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('j'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert_eq!(engine.on_timeout(), vec![Action::InsertChar('j')]);
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('a'), &c).is_empty());
-    assert!(engine.handle_key(KeyPress::char('b'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('a'), &c), [] as [_; 0]);
+    assert_eq!(engine.handle_key(KeyPress::char('b'), &c), [] as [_; 0]);
     assert_eq!(
         engine.on_timeout(),
         vec![Action::InsertChar('a'), Action::InsertChar('b')]
@@ -929,7 +928,7 @@ fn insert_and_command_pending_key_resolution_and_timeout() {
         .execute_action(Action::EnterCommand, &mut editor)
         .unwrap();
 
-    assert!(engine.handle_key(KeyPress::char('q'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('q'), &c), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
     assert_eq!(
         engine.handle_key(KeyPress::char('q'), &c),
@@ -937,13 +936,13 @@ fn insert_and_command_pending_key_resolution_and_timeout() {
     );
     assert!(engine.pending_timeout().is_none());
 
-    assert!(engine.handle_key(KeyPress::char('q'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('q'), &c), [] as [_; 0]);
     assert_eq!(
         engine.handle_key(KeyPress::char('w'), &c),
         vec![Action::CommandInput('q'), Action::CommandInput('w')]
     );
 
-    assert!(engine.handle_key(KeyPress::char('q'), &c).is_empty());
+    assert_eq!(engine.handle_key(KeyPress::char('q'), &c), [] as [_; 0]);
     assert_eq!(engine.on_timeout(), vec![Action::CommandInput('q')]);
     assert!(engine.pending_timeout().is_none());
 }

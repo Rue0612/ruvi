@@ -500,12 +500,10 @@ statusline_inactive_bg = "#345678"
     let right_half: String = screen[0].chars().skip(40).collect();
     assert!(
         left_half.contains("second_content"),
-        "expected second_content on LEFT when splitright=false, got {:?}",
-        left_half
+        "expected second_content on LEFT when splitright=false, got {left_half:?}"
     );
     assert!(
         right_half.contains("first_content"),
-        "expected first_content on RIGHT when splitright=false, got {:?}",
-        right_half
+        "expected first_content on RIGHT when splitright=false, got {right_half:?}"
     );
 }

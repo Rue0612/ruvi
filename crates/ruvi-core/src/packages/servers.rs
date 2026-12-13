@@ -643,6 +643,7 @@ pub fn sha256_file(file: &Path) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut reader = std::fs::File::open(file)?;
     // sha2 0.11 no longer implements `io::Write`; feed it in chunks instead.
+    #[expect(clippy::large_stack_arrays, reason = "one 64 KiB buffer, no recursion")]
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = std::io::Read::read(&mut reader, &mut buf)?;

@@ -88,7 +88,7 @@ impl WindowMru {
         chain.last_press = now;
 
         let id = chain.snapshot[target];
-        self.order = chain.snapshot.clone();
+        self.order.clone_from(&chain.snapshot);
         self.order.retain(|&w| w != id && is_live(w));
         self.order.insert(0, id);
         self.chain = Some(chain);

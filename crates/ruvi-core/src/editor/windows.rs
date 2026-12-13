@@ -338,7 +338,9 @@ impl EditorState {
             .expect("active window must exist");
         let old_top = win.top_visual_row;
         let max_top = win.display_map.visual_line_count().saturating_sub(1);
-        let next_top = (old_top.0 as isize + delta).clamp(0, max_top as isize) as usize;
+        let next_top = (old_top.0.cast_signed() + delta)
+            .clamp(0, max_top.cast_signed())
+            .cast_unsigned();
         win.top_visual_row = VisualRow(next_top);
         self.sync_scrollbind_from_active(old_top);
         VisualRow(next_top)
@@ -363,7 +365,9 @@ impl EditorState {
         let win = self.windows.get_mut(&win_id)?;
         let old_top = win.top_visual_row;
         let max_top = win.display_map.visual_line_count().saturating_sub(1);
-        let next_top = (old_top.0 as isize + delta).clamp(0, max_top as isize) as usize;
+        let next_top = (old_top.0.cast_signed() + delta)
+            .clamp(0, max_top.cast_signed())
+            .cast_unsigned();
         win.top_visual_row = VisualRow(next_top);
         self.sync_scrollbind_from_window(win_id, old_top);
         Some(VisualRow(next_top))
@@ -384,7 +388,7 @@ impl EditorState {
         if new_top == old_top {
             return;
         }
-        let delta = new_top.0 as isize - old_top.0 as isize;
+        let delta = new_top.0.cast_signed() - old_top.0.cast_signed();
         let source_diff_mode = source_win.diff_mode;
         let source_buf_id = source_win.buffer_id;
         let source_dm = Arc::clone(&source_win.display_map);
@@ -448,8 +452,9 @@ impl EditorState {
                 let sib_win = self.windows.get_mut(&sib_id).unwrap();
                 rebuild_window_display_map(sib_win, sib_buf);
                 let max_vrow = sib_win.display_map.visual_line_count().saturating_sub(1);
-                let shifted = (sib_win.top_visual_row.0 as isize + delta)
-                    .clamp(0, max_vrow as isize) as usize;
+                let shifted = (sib_win.top_visual_row.0.cast_signed() + delta)
+                    .clamp(0, max_vrow.cast_signed())
+                    .cast_unsigned();
                 VisualRow(shifted)
             };
 

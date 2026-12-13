@@ -51,6 +51,8 @@ const PROBE_TEST: &str = "probe";
 /// sandboxed plugin and performs one action.
 #[test]
 fn probe() {
+    use std::io::ErrorKind;
+
     let Ok(action) = std::env::var(PROBE_ENV) else {
         return;
     };
@@ -69,7 +71,6 @@ fn probe() {
             .map(drop),
         _ => panic!("unknown probe {kind}"),
     };
-    use std::io::ErrorKind;
     let code = match result {
         Ok(()) => ALLOWED,
         // Landlock refuses with EACCES/EPERM; bubblewrap's read-only
@@ -503,7 +504,7 @@ fn run_sh_plugin(launcher: SandboxLauncher) -> String {
             env: Vec::new(),
             unsandboxed_warning: None,
         },
-        activation_events: Default::default(),
+        activation_events: std::collections::BTreeSet::default(),
         missing: Vec::new(),
     });
     host.run_command(

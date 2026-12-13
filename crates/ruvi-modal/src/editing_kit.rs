@@ -279,7 +279,7 @@ impl ModalEngine {
     ) -> Result<(), ModalError> {
         let done = match &action {
             Action::SurroundAdd { target, ch, count } => {
-                self.surround_add(editor, target.clone(), *ch, *count)?
+                self.surround_add(editor, target, *ch, *count)?
             }
             Action::SurroundDelete { ch, search, count } => {
                 self.surround_change(editor, *ch, None, *search, *count)?
@@ -303,7 +303,7 @@ impl ModalEngine {
     pub(crate) fn surround_add(
         &mut self,
         editor: &mut EditorState,
-        target: OperatorTarget,
+        target: &OperatorTarget,
         ch: char,
         count: usize,
     ) -> Result<bool, ModalError> {
@@ -417,7 +417,7 @@ impl ModalEngine {
             ),
         ];
         let cursor_after = CharIdx(left_at + left.chars().count());
-        self.commit_surround_edits(editor, edits, cursor_after)?;
+        Self::commit_surround_edits(editor, edits, cursor_after)?;
         Ok(true)
     }
 
@@ -476,12 +476,11 @@ impl ModalEngine {
             Edit::new(ByteIdx(rs), ByteIdx(re), new_parts.1),
         ];
         let cursor_after = CharIdx(left_start.0 + new_parts.0.chars().count());
-        self.commit_surround_edits(editor, edits, cursor_after)?;
+        Self::commit_surround_edits(editor, edits, cursor_after)?;
         Ok(true)
     }
 
     pub(crate) fn commit_surround_edits(
-        &mut self,
         editor: &mut EditorState,
         edits: Vec<Edit>,
         cursor_after: CharIdx,

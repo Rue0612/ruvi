@@ -342,7 +342,10 @@ fn old_format_packages_are_detected_and_updated() {
     assert_eq!(updated, vec!["jsonx"]);
     assert_eq!(read_manifest(&old).unwrap().format, PACKAGE_FORMAT);
     assert!(old.join("queries/folds.scm").is_file());
-    assert!(outdated_grammars(&catalog, packages.path()).is_empty());
+    assert_eq!(
+        outdated_grammars(&catalog, packages.path()),
+        [] as [&str; 0]
+    );
     let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
     assert!(registry.load("jsonx").unwrap().folds().is_some());
 }

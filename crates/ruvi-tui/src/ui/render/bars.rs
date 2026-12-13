@@ -405,7 +405,7 @@ pub(super) fn render_cmdline(
     grid: &mut CellGrid,
     row: u16,
     theme: &UiTheme,
-) -> Option<(u16, u16)> {
+) -> (u16, u16) {
     let width = grid.width();
     for c in 0..width {
         grid.set_cell_with_char(
@@ -452,7 +452,7 @@ pub(super) fn render_cmdline(
     let cursor_col = 1usize
         .saturating_add(prefix_width)
         .min(usize::from(width.saturating_sub(1)));
-    Some((row, u16::try_from(cursor_col).unwrap_or(0)))
+    (row, u16::try_from(cursor_col).unwrap_or(0))
 }
 
 /// Draws the Ex completion popup in the rows right above the command line,

@@ -124,7 +124,7 @@ mod tests {
         .unwrap();
         let mut err = Vec::new();
         assert!(load_catalog(&p, &mut err).grammar("mylang").is_some());
-        assert!(err.is_empty());
+        assert_eq!(err, [] as [u8; 0]);
 
         std::fs::write(p.grammar_catalog_file(), "not toml [").unwrap();
         let catalog = load_catalog(&p, &mut err);

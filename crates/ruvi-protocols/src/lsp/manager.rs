@@ -210,7 +210,7 @@ impl LspManager {
     ) -> Arc<LspClient> {
         if let Some(settings) = &settings {
             let _ = client.notify::<lsp_types::notification::DidChangeConfiguration>(
-                lsp_types::DidChangeConfigurationParams {
+                &lsp_types::DidChangeConfigurationParams {
                     settings: settings.clone(),
                 },
             );
@@ -309,7 +309,7 @@ async fn shutdown_shared(client: Arc<LspClient>) {
         // Someone still holds it (an in-flight request); dropping the last
         // handle kills the process.
         Err(client) => {
-            let _ = client.notify::<lsp_types::notification::Exit>(());
+            let _ = client.notify::<lsp_types::notification::Exit>(&());
         }
     }
 }

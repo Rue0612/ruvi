@@ -121,7 +121,7 @@ impl Streams {
     ///
     /// # Errors
     /// `INVALID_PARAMS` when the stream is not open or is another plugin's.
-    pub fn write(&mut self, plugin: &str, params: StreamWriteParams) -> Result<(), ResponseError> {
+    pub fn write(&mut self, plugin: &str, params: &StreamWriteParams) -> Result<(), ResponseError> {
         let stream = self.owned(plugin, params.stream)?;
         stream.pending.push_str(&params.text);
         Ok(())
@@ -266,7 +266,7 @@ mod tests {
         streams
             .write(
                 "ai",
-                StreamWriteParams {
+                &StreamWriteParams {
                     stream,
                     text: text.to_owned(),
                 },
@@ -384,7 +384,7 @@ mod tests {
             stream: s,
             text: "x".to_owned(),
         };
-        assert!(streams.write("other", write).is_err());
+        assert!(streams.write("other", &write).is_err());
         let close = StreamCloseParams {
             stream: s,
             cancel: true,
@@ -407,7 +407,7 @@ mod tests {
         let err = streams
             .write(
                 "ai",
-                StreamWriteParams {
+                &StreamWriteParams {
                     stream: s,
                     text: "x".to_owned(),
                 },

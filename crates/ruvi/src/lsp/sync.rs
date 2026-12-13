@@ -719,7 +719,10 @@ mod tests {
     use super::*;
 
     fn editor() -> EditorState {
-        EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()))
+        EditorState::with_options(
+            ruvi_core::editor::WindowOptions::default(),
+            Box::new(MemoryClipboard::new()),
+        )
     }
 
     fn type_text(editor: &mut EditorState, id: BufferId, at: usize, text: &str) {

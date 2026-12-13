@@ -235,16 +235,15 @@ impl RegisterStore {
         if target == RegisterName::BlackHole || !target.is_writable() {
             return;
         }
-        let effective = match target {
-            RegisterName::NamedAppend(c) => self.append_named(c.to_ascii_lowercase(), entry),
-            _ => {
-                if explicit.is_none() {
-                    self.numbered[0] = Some(entry.clone());
-                } else {
-                    self.set(target, entry.clone());
-                }
-                entry
+        let effective = if let RegisterName::NamedAppend(c) = target {
+            self.append_named(c.to_ascii_lowercase(), entry)
+        } else {
+            if explicit.is_none() {
+                self.numbered[0] = Some(entry.clone());
+            } else {
+                self.set(target, entry.clone());
             }
+            entry
         };
         self.unnamed = Some(effective.clone());
         self.sync_clipboard(target, &effective, clipboard, "yank");
@@ -263,23 +262,22 @@ impl RegisterStore {
         if target == RegisterName::BlackHole || !target.is_writable() {
             return;
         }
-        let effective = match target {
-            RegisterName::NamedAppend(c) => self.append_named(c.to_ascii_lowercase(), entry),
-            _ => {
-                if explicit.is_none() {
-                    if is_linewise_or_multiline {
-                        for idx in (2..=9).rev() {
-                            self.numbered[idx] = self.numbered[idx - 1].take();
-                        }
-                        self.numbered[1] = Some(entry.clone());
-                    } else {
-                        self.small_delete = Some(entry.clone());
+        let effective = if let RegisterName::NamedAppend(c) = target {
+            self.append_named(c.to_ascii_lowercase(), entry)
+        } else {
+            if explicit.is_none() {
+                if is_linewise_or_multiline {
+                    for idx in (2..=9).rev() {
+                        self.numbered[idx] = self.numbered[idx - 1].take();
                     }
+                    self.numbered[1] = Some(entry.clone());
                 } else {
-                    self.set(target, entry.clone());
+                    self.small_delete = Some(entry.clone());
                 }
-                entry
+            } else {
+                self.set(target, entry.clone());
             }
+            entry
         };
         self.unnamed = Some(effective.clone());
         self.sync_clipboard(target, &effective, clipboard, "delete");

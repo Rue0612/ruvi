@@ -720,7 +720,7 @@ fn build_scope_ctx(editor: &EditorState) -> ScopeContext {
 fn map_layout_error(err: LayoutError) -> ModalError {
     match err {
         LayoutError::CannotCloseLastWindow => ModalError::CannotCloseLastWindow,
-        other => ModalError::Layout(other),
+        other @ LayoutError::WindowNotFound(_) => ModalError::Layout(other),
     }
 }
 
