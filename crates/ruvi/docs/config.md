@@ -22,9 +22,13 @@ clipboard = "unnamedplus"
 wrap = true
 breakindent = true
 tabstop = 8
+expandtab = true    # indent with spaces (editorconfig/guess_indent can override)
+shiftwidth = 4
 undofile = true
 ignorecase = true
 smartcase = true
+hlsearch = true
+wrapscan = true
 signcolumn = "yes"
 foldcolumn = true   # clickable fold markers: ▾ open, ▸ closed
 yank_highlight = 150 # flash yanked text for 150 ms (0 = off)

@@ -87,6 +87,16 @@ Bool, default `true`. Wrapped lines keep the indent of their line.
 ### `tabstop`
 Integer, default `8`. Display width of a tab.
 
+### `expandtab`
+Bool, default `true`. New buffers indent with spaces instead of tabs. An
+`.editorconfig` or `guess_indent` can change it for one file; `:set expandtab`
+changes it for the current buffer until Ruvi exits.
+
+### `shiftwidth`
+Integer, default `4`. Columns per indent level in new buffers (`0` follows
+`tabstop`). An `.editorconfig` or `guess_indent` can change it for one file;
+`:set shiftwidth=<N>` changes it for the current buffer until Ruvi exits.
+
 ### `cursorline`
 Bool, default `true`. Highlight the cursor line.
 
@@ -164,6 +174,13 @@ Bool, default `true`. Case-insensitive search (`:help search`).
 
 ### `smartcase`
 Bool, default `true`. An uppercase letter in the pattern makes it case-sensitive.
+
+### `hlsearch`
+Bool, default `true`. Highlight every match of the last search (`:noh` clears
+it until the next search).
+
+### `wrapscan`
+Bool, default `true`. `n` and `N` wrap around the end of the buffer.
 
 ### `inccommand`
 String, default `"split"`. `"split"` previews `:s` in a bottom split;

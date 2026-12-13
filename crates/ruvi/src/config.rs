@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
+use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::placement::WindowPlacement;
@@ -536,12 +537,20 @@ pub struct RuviConfig {
     pub breakindent: bool,
     /// Tabstop column width (`8`).
     pub tabstop: u8,
+    /// Indent with spaces instead of tabs in new buffers (`true`).
+    pub expandtab: bool,
+    /// Columns per indent level in new buffers (`4`; `0` follows `tabstop`).
+    pub shiftwidth: u8,
     /// Persist undo history across restarts (`true`).
     pub undofile: bool,
     /// Case-insensitive search by default (`true`).
     pub ignorecase: bool,
     /// Case-sensitive search when pattern contains uppercase (`true`).
     pub smartcase: bool,
+    /// Highlight every match of the last search (`true`).
+    pub hlsearch: bool,
+    /// Searches wrap around the end of the buffer (`true`).
+    pub wrapscan: bool,
     /// Signcolumn policy (`"yes"`).
     pub signcolumn: String,
     /// Show clickable fold markers (`▾` / `▸`) in the gutter (`true`).
@@ -639,6 +648,10 @@ impl Default for RuviConfig {
             undofile: true,
             ignorecase: true,
             smartcase: true,
+            hlsearch: true,
+            wrapscan: true,
+            expandtab: BufferOptions::default().expandtab,
+            shiftwidth: BufferOptions::default().shiftwidth,
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
             which_key: true,
@@ -787,9 +800,16 @@ impl RuviConfig {
         ruvi_modal::SearchOptions {
             ignorecase: self.ignorecase,
             smartcase: self.smartcase,
-            wrapscan: true,
-            hlsearch: true,
+            wrapscan: self.wrapscan,
+            hlsearch: self.hlsearch,
         }
+    }
+
+    /// Gives a new buffer the `expandtab` and `shiftwidth` defaults; an
+    /// `.editorconfig` or the indent guess may still change them per file.
+    pub const fn apply_indent_defaults(&self, options: &mut BufferOptions) {
+        options.expandtab = self.expandtab;
+        options.shiftwidth = self.shiftwidth;
     }
 
     /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].

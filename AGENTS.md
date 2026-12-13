@@ -22,6 +22,7 @@ Canonical project specifications live in `ARCHITECTURE.md`, `TASKS.md`, and `den
 
 - **Answers:** Bottom line up front, no preamble, self-contained (a link alone is not an answer). Ask for missing context (repro, environment, constraints) instead of guessing, and ask about the underlying goal when a request looks like an XY problem.
 - **Calibrate Effort to the Cost of Being Wrong:** Hard-to-reverse decisions (architecture, crate boundaries, public APIs, on-disk formats) get in-depth analysis, explicit trade-offs, and the evidence that would change the conclusion; propose them to Rue with trade-offs and a recommendation, then **wait for Rue's decision**; never proceed by default. This includes new dependencies. Cheap-to-reverse changes (local refactors, naming, tests) are done directly. When work is intentionally partial, say what was left out and why it is enough for now.
+- **Settings Live in `config.toml` (Rue, 2026-12-13):** Every option has a `config.toml` key with a documented default (`crates/ruvi/docs/options.md` and the example in `config.md`); `:set` only overrides it until Ruvi exits. The test `every_set_option_has_a_config_toml_key` fails when a `:set` option has no key.
 - **Decision Log:** Record each architectural decision Rue makes as one short file in `docs/decisions/` (context, decision, rationale, rejected alternatives, `Rue, <date>`; see its `README.md`). Older decisions are in `ARCHITECTURE.md` §5. Read both before proposing changes to an area they cover, and reopen a decision only with new facts, naming them.
 
 ## Debugging

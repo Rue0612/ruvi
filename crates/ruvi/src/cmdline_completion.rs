@@ -176,7 +176,7 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// `:set` options: name, short name, boolean or not, description.
-const OPTIONS: &[(&str, &str, &str)] = &[
+pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     ("wrap", "", "Soft-wrap long lines"),
     ("number", "nu", "Show line numbers"),
     ("relativenumber", "rnu", "Show relative line numbers"),

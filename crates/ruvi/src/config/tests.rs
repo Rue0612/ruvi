@@ -1,4 +1,3 @@
-
 use tempfile::tempdir;
 
 use super::*;
@@ -217,4 +216,85 @@ fn windows_section_parses_overrides() {
     let default = RuviConfig::default().windows;
     assert_eq!(default.mode_for(WindowKind::Help), WindowOpen::Tab);
     assert_eq!(default.mode_for(WindowKind::Diff), WindowOpen::Split);
+}
+
+/// `:set` options that are not settings: `scrollbind` ties two windows
+/// together for one session, so a config.toml default would mean nothing.
+const SET_OPTIONS_WITHOUT_TOML_KEY: &[&str] = &["scrollbind"];
+
+/// Rule (Rue, 2026-12-13): every setting lives in config.toml; `:set` only
+/// overrides it until Ruvi exits. A new `:set` option needs a config key.
+#[test]
+fn every_set_option_has_a_config_toml_key() {
+    let keys = toml::Table::try_from(RuviConfig::default()).unwrap();
+    let missing: Vec<_> = crate::cmdline_completion::OPTIONS
+        .iter()
+        .map(|&(name, _, _)| name)
+        .filter(|name| !SET_OPTIONS_WITHOUT_TOML_KEY.contains(name))
+        .filter(|name| !keys.contains_key(*name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "`:set` options with no config.toml key: {missing:?}"
+    );
+}
+
+#[test]
+fn search_and_indent_settings_come_from_config_toml() {
+    let defaults = RuviConfig::default();
+    assert!(defaults.to_search_options().hlsearch);
+    assert!(defaults.to_search_options().wrapscan);
+    assert_eq!(defaults.expandtab, BufferOptions::default().expandtab);
+    assert_eq!(defaults.shiftwidth, BufferOptions::default().shiftwidth);
+
+    let cfg: RuviConfig =
+        toml::from_str("hlsearch = false\nwrapscan = false\nexpandtab = false\nshiftwidth = 2\n")
+            .unwrap();
+    assert!(!cfg.to_search_options().hlsearch);
+    assert!(!cfg.to_search_options().wrapscan);
+    let mut options = BufferOptions::default();
+    cfg.apply_indent_defaults(&mut options);
+    assert!(!options.expandtab);
+    assert_eq!(options.shiftwidth, 2);
+}
+
+/// New buffers get the config.toml indent, and a later `:set` on a buffer is
+/// not undone by the next sync (it lasts for the session).
+#[test]
+fn new_buffers_start_with_the_config_indent() {
+    let config: RuviConfig = toml::from_str("expandtab = false\nshiftwidth = 3\n").unwrap();
+    let mut services = crate::RuntimeServices {
+        xdg_paths: None,
+        persistence: None,
+        persistent_state: crate::PersistentState::default(),
+        watcher: None,
+        plugins: crate::PluginHost::new(),
+        externals: None,
+        plugin_events: Vec::new(),
+        key_hints: None,
+        theme: crate::UiTheme::default(),
+        known_buffers: std::collections::BTreeMap::new(),
+        ec_applied: BTreeSet::new(),
+        lsp: None,
+        tree_float: None,
+    };
+    let mut editor = crate::EditorState::new();
+    let mut modal = crate::ModalEngine::new();
+    let sync = |editor: &mut crate::EditorState,
+                modal: &mut crate::ModalEngine,
+                services: &mut crate::RuntimeServices| {
+        crate::sync_buffer_services(editor, modal, services, &config, false);
+    };
+
+    sync(&mut editor, &mut modal, &mut services);
+    let scratch = editor.active_buffer().options();
+    assert_eq!((scratch.expandtab, scratch.shiftwidth), (false, 3));
+
+    let bid = editor.open_text("x\n", None);
+    sync(&mut editor, &mut modal, &mut services);
+    assert_eq!(editor.active_buffer().options().shiftwidth, 3);
+
+    editor.buffer_mut(bid).unwrap().options_mut().shiftwidth = 8;
+    sync(&mut editor, &mut modal, &mut services);
+    assert_eq!(editor.active_buffer().options().shiftwidth, 8);
 }

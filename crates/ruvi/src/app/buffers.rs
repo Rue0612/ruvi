@@ -31,6 +31,13 @@ pub(crate) fn sync_buffer_services(
     }
 
     for (&bid, maybe_path) in &current_ids {
+        // A new buffer starts with the config.toml indent; `:set` changes it
+        // for this session only, and `.editorconfig`/guess-indent run below.
+        if !services.known_buffers.contains_key(&bid)
+            && let Some(buf) = editor.buffer_mut(bid)
+        {
+            config.apply_indent_defaults(buf.options_mut());
+        }
         let prev_path = services.known_buffers.get(&bid).cloned().flatten();
         let Some(ref path) = *maybe_path else {
             continue;
