@@ -2,9 +2,10 @@
 //! `scrolloff` around the selection (`ruvi_core::list_scroll`), like Neovim,
 //! instead of letting it reach the last visible row.
 
+use crate::config::RuviConfig;
 use crate::features::{FileTree, file_tree, picker};
 use crate::plugin::PluginHost;
-use ruvi_core::editor::{EditorState, FloatId};
+use ruvi_core::editor::{EditorState, FloatId, MemoryClipboard};
 use ruvi_modal::{CommandId, KeyCode, KeyModifiers, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::KeyModifiers as MouseModifiers;
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
@@ -65,8 +66,10 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     let up = KeyPress::new(KeyCode::Up, KeyModifiers::NONE);
     host.handle_key(up, &editor, &registry, TERM);
     assert_eq!(files_below(&host, "f24.txt"), SO + 1);
-    // `:set so=0` reaches the picker too.
-    editor.window_options_mut().scrolloff = 0;
+    // The value comes from config.toml, through the editor's window options.
+    let config: RuviConfig = toml::from_str("scrolloff = 0").unwrap();
+    editor =
+        EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
     for _ in 0..12 {
         host.handle_key(down, &editor, &registry, TERM);
     }
