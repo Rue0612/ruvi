@@ -1,0 +1,282 @@
+//! What a window draws over its text in the render snapshot: syntax
+//! highlights, fold markers, mark signs, diagnostics, indent guides and
+//! TODO comments.
+
+use super::*;
+
+impl EditorState {
+    /// Syntax highlights for the rows a window currently shows.
+    #[allow(clippy::unused_self)]
+    pub(super) fn window_syntax_highlights(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, crate::highlight::RowHighlights> {
+        #[cfg(feature = "treesitter")]
+        {
+            self.syntax_map.row_highlights(
+                win.buffer_id,
+                buf.rope(),
+                visible_buffer_rows(win, height),
+            )
+        }
+        #[cfg(not(feature = "treesitter"))]
+        {
+            let _ = (win, buf, height);
+            BTreeMap::new()
+        }
+    }
+
+    /// Fold markers for the rows a window shows: rows where a fold starts,
+    /// `true` when that fold is closed. Empty unless `foldcolumn` is on.
+    pub(super) fn window_fold_markers(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, bool> {
+        if !win.options.foldcolumn {
+            return BTreeMap::new();
+        }
+        let rows = visible_buffer_rows(win, height);
+        let closed = live_closed_folds(win, buf);
+        let mut markers: BTreeMap<BufferRow, bool> = closed
+            .iter()
+            .filter(|(s, _)| rows.contains(s))
+            .map(|&(s, _)| (BufferRow(s), true))
+            .collect();
+        #[cfg(feature = "treesitter")]
+        for f in self
+            .syntax_map
+            .fold_ranges_starting_in(win.buffer_id, buf.rope(), rows.clone())
+        {
+            markers.entry(BufferRow(f.start_row)).or_insert(false);
+        }
+        // A closed fold hides the markers of the folds inside it.
+        markers
+            .retain(|row, _| outermost_closed_fold(closed, row.0).is_none_or(|(s, _)| s == row.0));
+        if !win.options.fold_open_markers {
+            markers.retain(|_, closed| *closed);
+        }
+        markers
+    }
+
+    /// Visible rows of `win` that hold a mark, for the sign column. Local marks
+    /// (`a`-`z`) come first, then global marks (`A`-`Z`) of this buffer; the
+    /// first name in that order wins a row.
+    pub(super) fn window_mark_signs(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, char> {
+        let mut signs = BTreeMap::new();
+        if !win.options.mark_signs || !win.options.signcolumn {
+            return signs;
+        }
+        let rows = visible_buffer_rows(win, height);
+        for (name, point) in buf.local_mark_points() {
+            if rows.contains(&point.row.0) {
+                signs.entry(point.row).or_insert(name);
+            }
+        }
+        for (&name, mark) in &self.global_marks {
+            if name.is_ascii_uppercase()
+                && mark.buffer_id == Some(win.buffer_id)
+                && rows.contains(&mark.row.0)
+            {
+                signs.entry(mark.row).or_insert(name);
+            }
+        }
+        signs
+    }
+
+    /// Diagnostics for the rows `win` shows.
+    pub(super) fn window_diagnostics(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, crate::diagnostics::DiagnosticRow> {
+        if self.diagnostics.is_empty() {
+            return BTreeMap::new();
+        }
+        let all = self.diagnostics.for_buffer(win.buffer_id, buf);
+        crate::diagnostics::rows(&all, buf, visible_buffer_rows(win, height))
+            .into_iter()
+            .map(|(row, d)| (BufferRow(row), d))
+            .collect()
+    }
+
+    /// Indent guides for the rows `win` shows, computed like
+    /// indent-blankline.nvim: from 30 lines above the view to 30 below.
+    pub(super) fn window_indent_guides(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+    ) -> BTreeMap<BufferRow, crate::indent_guides::GuideRow> {
+        use crate::indent_guides::{GuideChars, IndentOptions, Scope, compute};
+        const MARGIN: usize = 30;
+        const EXCLUDED_FILETYPES: &[&str] = &[
+            "lspinfo",
+            "packer",
+            "checkhealth",
+            "help",
+            "man",
+            "gitcommit",
+            "TelescopePrompt",
+            "TelescopeResults",
+            "",
+        ];
+        let mut guides = BTreeMap::new();
+        if !win.options.indent_guides {
+            return guides;
+        }
+        let filetype = self.buffer_filetype(win.buffer_id, buf).unwrap_or_default();
+        if EXCLUDED_FILETYPES.contains(&filetype.as_str()) {
+            return guides;
+        }
+        let rope = buf.rope();
+        let line_count = rope.len_lines();
+        let rows = visible_buffer_rows(win, height);
+        let last_visible = rows.end.saturating_sub(2).min(line_count.saturating_sub(1));
+        let start = rows.start.saturating_sub(MARGIN);
+        let end = (last_visible + 1 + MARGIN).min(line_count);
+        if start >= end {
+            return guides;
+        }
+        let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let opts = IndentOptions {
+            shiftwidth: usize::from(buf.options().shiftwidth),
+            tabstop: usize::from(win.options.tabstop.max(1)),
+            smart_indent_cap: true,
+        };
+        let list = win.options.list;
+        let mut tab = win.options.listchars.tab.chars();
+        let chars = GuideChars {
+            indent: '\u{258e}',
+            tab: list
+                .then(|| {
+                    let first = tab.next()?;
+                    Some((first, tab.next().unwrap_or(' '), tab.next()))
+                })
+                .flatten(),
+            trail: list.then_some(win.options.listchars.trail),
+        };
+        let scope = if win.options.indent_scope {
+            self.indent_scope(win, buf)
+                .map(|(start_row, end_row, end_col)| Scope {
+                    start_row,
+                    end_row,
+                    end_col,
+                    start_line: line_text(rope, start_row),
+                    end_line: line_text(rope, end_row),
+                })
+        } else {
+            None
+        };
+        for (i, drawn) in compute(&refs, start, opts, chars, scope.as_ref())
+            .into_iter()
+            .enumerate()
+        {
+            let row = start + i;
+            if row < rows.start || row > last_visible {
+                continue;
+            }
+            if !drawn.cells.is_empty() || !drawn.underlines.is_empty() {
+                guides.insert(BufferRow(row), drawn);
+            }
+        }
+        guides
+    }
+
+    /// Todo comment highlights for the rows `win` shows. Like
+    /// todo-comments.nvim, keywords count only inside tree-sitter comments;
+    /// scanning starts 10 rows above the view so multiline todos that begin
+    /// above it still color their visible lines.
+    #[cfg(feature = "treesitter")]
+    pub(super) fn window_todo_comments(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+        visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
+        use crate::highlight::{HighlightGroup, RowHighlights};
+        const CONTEXT: usize = 10;
+        let mut out = BTreeMap::new();
+        if !win.options.todo_comments || self.syntax_map.language(win.buffer_id).is_none() {
+            return out;
+        }
+        let rope = buf.rope();
+        let rows = visible_buffer_rows(win, height);
+        let end = rows.end.min(rope.len_lines());
+        let start = rows.start.saturating_sub(CONTEXT);
+        if start >= end {
+            return out;
+        }
+        let above = self
+            .syntax_map
+            .row_highlights(win.buffer_id, rope, start..rows.start);
+        let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let spans = |row: usize| -> Option<&RowHighlights> {
+            let key = BufferRow(row);
+            if row < rows.start {
+                above.get(&key)
+            } else {
+                visible.get(&key)
+            }
+        };
+        let todos = crate::todo_comments::compute(&refs, |i, col| {
+            spans(start + i).is_some_and(|s| {
+                s.iter()
+                    .any(|&(a, b, g)| g == HighlightGroup::Comment && a <= col && col < b)
+            })
+        });
+        for (i, todo) in todos.into_iter().enumerate() {
+            if let Some(todo) = todo
+                && start + i >= rows.start
+            {
+                out.insert(BufferRow(start + i), todo);
+            }
+        }
+        out
+    }
+
+    #[cfg(not(feature = "treesitter"))]
+    pub(super) fn window_todo_comments(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        height: u16,
+        visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
+        let _ = (win, buf, height, visible);
+        BTreeMap::new()
+    }
+
+    /// The tree-sitter scope around `win`'s cursor (indent-blankline).
+    #[cfg(feature = "treesitter")]
+    pub(super) fn indent_scope(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+    ) -> Option<(usize, usize, usize)> {
+        let (row, byte_col) = cursor_row_byte_col_for(win.cursor, buf);
+        self.syntax_map.indent_scope(win.buffer_id, row.0, byte_col)
+    }
+
+    #[cfg(not(feature = "treesitter"))]
+    #[allow(clippy::unused_self)]
+    pub(super) const fn indent_scope(
+        &self,
+        _win: &WindowState,
+        _buf: &Buffer,
+    ) -> Option<(usize, usize, usize)> {
+        None
+    }
+}
