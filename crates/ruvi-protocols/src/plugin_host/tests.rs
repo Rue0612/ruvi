@@ -86,6 +86,7 @@ fn def(name: &str, mode: &str, granted: &[Capability]) -> PluginDef {
             granted: granted.to_vec(),
             sandbox: None,
             env: Vec::new(),
+            unsandboxed_warning: None,
         },
         activation_events: BTreeSet::new(),
         missing: Vec::new(),
@@ -504,6 +505,63 @@ fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("WITHOUT a sandbox"), "{}", told[0]);
     assert_eq!(state(&host, "a"), PluginState::Running);
+    host.shutdown();
+}
+
+#[test]
+fn an_unsandboxed_plugin_is_told_once_across_restarts() {
+    // On a system with no plugin sandbox (macOS, Windows with the opt-in),
+    // the plugin runs directly and the user is told so once, not on every
+    // restart (decision 0006).
+    const WARNING: &str = "runs WITHOUT a sandbox: test system";
+    let mut plugin = def("a", "crash", &[]);
+    plugin.launch.unsandboxed_warning = Some(WARNING.to_owned());
+    let (mut host, _) = host();
+    host.register(plugin);
+    let mut seen = Vec::new();
+    for starts in 1..=2 {
+        host.run_command("a", cmd("Boom"));
+        assert!(wait_for(&mut host, &mut seen, finished("a")));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while host.status()["a"].crashes < starts && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(host.status()["a"].crashes, starts, "start {starts}");
+        // backoff_initial is 100 ms.
+        std::thread::sleep(Duration::from_millis(150));
+        seen.extend(host.poll());
+    }
+    let told = seen
+        .iter()
+        .filter(|e| matches!(e, HostEvent::Notice { message, .. } if message.contains(WARNING)))
+        .count();
+    assert_eq!(told, 1, "{seen:?}");
+    host.shutdown();
+}
+
+#[test]
+fn a_sandboxed_start_ignores_the_unsandboxed_warning() {
+    // The warning is only for a start without a sandbox: with the
+    // trampoline, its own report decides what the user is told.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let report = ruvi_core::sandbox::SandboxReport { landlock_abi: 7 }.to_line();
+    let mut plugin = def("a", "echo", &[]);
+    plugin.launch.sandbox = Some(SandboxLauncher {
+        trampoline: fake_trampoline(dir.path(), &report),
+        bubblewrap: None,
+    });
+    plugin.launch.unsandboxed_warning = Some("runs WITHOUT a sandbox".to_owned());
+    let (mut host, _) = host();
+    host.register(plugin);
+    host.run_command("a", cmd("Hello"));
+    let mut seen = Vec::new();
+    assert!(wait_for(&mut host, &mut seen, finished("a")));
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, HostEvent::Notice { message, .. } if message.contains("WITHOUT"))),
+        "{seen:?}"
+    );
     host.shutdown();
 }
 

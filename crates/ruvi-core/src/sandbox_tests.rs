@@ -319,3 +319,43 @@ fn find_program_rules() {
         None
     );
 }
+
+/// Native Windows has no plugin sandbox, so decision 0006 asks for an
+/// explicit opt-in: without it the plugin must not start, and the reason
+/// names the setting and WSL.
+#[test]
+fn windows_refuses_an_unsandboxed_plugin_without_the_opt_in() {
+    let refused = Unsandboxed::Windows.check(false).expect_err("must refuse");
+    assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains("WSL"), "{refused}");
+}
+
+/// With the opt-in, a Windows plugin starts, but the user is still warned
+/// that it runs without a sandbox.
+#[test]
+fn windows_with_the_opt_in_starts_with_a_warning() {
+    let warning = Unsandboxed::Windows.check(true).expect("may start");
+    assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
+    assert!(warning.contains("WSL"), "{warning}");
+}
+
+/// Other systems without the sandbox (macOS) start the plugin with a
+/// warning; the opt-in changes nothing there.
+#[test]
+fn other_systems_start_with_a_warning_either_way() {
+    for allowed in [false, true] {
+        let warning = Unsandboxed::Other.check(allowed).expect("may start");
+        assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
+    }
+}
+
+/// `current` is `None` on Linux (it has the sandbox) and Windows only on
+/// Windows.
+#[test]
+fn current_system_matches_the_build_target() {
+    assert_eq!(Unsandboxed::current().is_none(), cfg!(target_os = "linux"));
+    assert_eq!(
+        Unsandboxed::current() == Some(Unsandboxed::Windows),
+        cfg!(windows)
+    );
+}

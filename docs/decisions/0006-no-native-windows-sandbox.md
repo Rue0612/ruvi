@@ -1,6 +1,6 @@
 # 0006. Agent sandbox on Linux and macOS only; Windows users use WSL
 
-- Status: accepted (supersedes the Windows part of 0005)
+- Status: accepted (supersedes the Windows part of 0005); partly implemented, see "Implementation status"
 - Decided by: Rue, 2026-12-12
 
 ## Context
@@ -27,3 +27,16 @@ being safe. WSL gives Windows users the real Linux sandbox for free.
 - An isolated `unsafe` crate with a restricted token and ACLs (the Codex
   approach): a lot of code and an admin setup step for one platform Rue
   does not use. It can be reopened later with new facts.
+
+## Implementation status
+- Linux: plugins run in the Landlock sandbox, inside bubblewrap when it is
+  installed (0009). A kernel without Landlock gets the warning above.
+- Native Windows: the explicit allow is the per-plugin `allow_unsandboxed`
+  key of `[[plugin]]` (default `false`). It applies to every external
+  plugin, not only agents with write access, because any plugin with
+  `project-write` or `exec` can change files. Without it the plugin does
+  not start and Ruvi says why, naming WSL and the key. With it the plugin
+  starts and Ruvi warns once that it runs without a sandbox.
+- macOS: the `sandbox-exec` sandbox is not built yet. Until it is, plugins
+  start without a sandbox and Ruvi warns once per plugin; no opt-in is
+  required, because a macOS sandbox is still planned here.

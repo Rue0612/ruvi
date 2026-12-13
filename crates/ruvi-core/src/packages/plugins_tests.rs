@@ -249,3 +249,18 @@ fn env_names_are_validated() {
         assert!(err.to_string().contains("env:"), "{bad:?}: {err}");
     }
 }
+
+#[test]
+fn allow_unsandboxed_is_off_unless_set() {
+    // The Windows opt-in (decision 0006) is read from the entry under the
+    // documented key, and a plain entry leaves it off.
+    let entry = |extra: &str| -> PluginSpec {
+        toml::from_str(&format!(
+            "name = \"a\"\nurl = \"https://example.com/a\"\nversion = \"1\"\n{extra}"
+        ))
+        .expect("valid entry")
+    };
+    assert!(!entry("").allow_unsandboxed);
+    let key = crate::sandbox::ALLOW_UNSANDBOXED_KEY;
+    assert!(entry(&format!("{key} = true")).allow_unsandboxed);
+}

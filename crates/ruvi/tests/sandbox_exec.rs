@@ -501,6 +501,7 @@ fn run_sh_plugin(launcher: SandboxLauncher) -> String {
             granted: vec![Capability::Exec],
             sandbox: Some(launcher),
             env: Vec::new(),
+            unsandboxed_warning: None,
         },
         activation_events: Default::default(),
         missing: Vec::new(),
