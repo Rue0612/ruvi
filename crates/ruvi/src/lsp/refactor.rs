@@ -8,7 +8,7 @@
 //! into a hidden buffer, so the change can be undone there and is written
 //! with `:wa`.
 //!
-//! [`LspSync`]: crate::lsp_sync::LspSync
+//! [`LspSync`]: crate::lsp::sync::LspSync
 
 use std::path::Path;
 
@@ -90,7 +90,7 @@ pub fn run_command(
     command: &str,
     editor: &mut EditorState,
     modal: &mut ruvi_modal::ModalEngine,
-    lsp: Option<&mut crate::lsp_sync::LspSync>,
+    lsp: Option<&mut crate::lsp::sync::LspSync>,
 ) -> Option<String> {
     use ruvi_modal::Action;
     if command == RENAME_COMMAND {

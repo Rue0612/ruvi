@@ -24,8 +24,8 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
 };
 
-use super::file_tree::write_sanitized_graphemes;
 use crate::config::PluginsConfig;
+use crate::features::file_tree::write_sanitized_graphemes;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin in the [`crate::plugin::PluginHost`].

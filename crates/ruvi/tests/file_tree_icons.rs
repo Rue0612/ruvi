@@ -4,7 +4,7 @@
 use std::fs;
 
 #[allow(dead_code)]
-#[path = "../src/plugins/file_tree.rs"]
+#[path = "../src/features/file_tree.rs"]
 mod file_tree;
 #[allow(dead_code)]
 #[path = "../src/plugin.rs"]

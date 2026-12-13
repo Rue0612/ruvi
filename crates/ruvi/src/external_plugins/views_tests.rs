@@ -9,8 +9,8 @@ use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::plugin_api::Capability;
 use ruvi_modal::{Action, DispatchOutcome, KeyPress};
 
+use super::views::ViewSizes;
 use super::*;
-use crate::plugins::plugin_views::ViewSizes;
 
 const FIXTURE: &str = r#"
 send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }

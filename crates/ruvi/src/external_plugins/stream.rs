@@ -19,7 +19,7 @@ use ruvi_protocols::plugin::{
     StreamCloseParams, StreamOpenParams, StreamOpenResult, StreamRef, StreamWriteParams,
 };
 
-use crate::plugin_editor;
+use super::editor;
 
 /// Extmark namespace of stream ranges. Nothing draws it.
 const STREAM_NAMESPACE: NamespaceId = NamespaceId(0x5354_524d);
@@ -91,7 +91,7 @@ impl Streams {
         let buf = editor
             .buffer_mut(buffer)
             .ok_or_else(|| invalid(format!("no buffer {}", params.buffer.0)))?;
-        let at = plugin_editor::byte_at(buf, params.at).map_err(invalid)?;
+        let at = editor::byte_at(buf, params.at).map_err(invalid)?;
         let mark = buf.extmarks_mut().add(
             STREAM_NAMESPACE,
             ByteIdx(at),
@@ -158,7 +158,7 @@ impl Streams {
                 .buffer(stream.buffer)
                 .and_then(|buf| ChangeSet::single(Edit::new(start, end, ""), buf.rope()).ok())
                 .ok_or_else(|| gone(params.stream))?;
-            plugin_editor::commit(
+            editor::commit(
                 editor,
                 stream.buffer,
                 changes,
@@ -227,7 +227,7 @@ impl Streams {
             self.open.remove(&id);
             return Err(gone(id));
         };
-        plugin_editor::commit(editor, buffer, changes, TxOrigin::InsertGroup, Some(group))?;
+        editor::commit(editor, buffer, changes, TxOrigin::InsertGroup, Some(group))?;
         Ok(())
     }
 }
@@ -308,7 +308,7 @@ mod tests {
         // The user types at the start of the buffer.
         let rope = editor.buffer(id).unwrap().rope().clone();
         let changes = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), "zz"), &rope).unwrap();
-        plugin_editor::commit(&mut editor, id, changes, TxOrigin::User, None).unwrap();
+        editor::commit(&mut editor, id, changes, TxOrigin::User, None).unwrap();
         write(&mut streams, s, "2");
         streams.flush(&mut editor);
         assert_eq!(content(&editor, id), "zza\n12b\n");

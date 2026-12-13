@@ -31,10 +31,10 @@ use ruvi_protocols::lsp::sync::{
 };
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
+use super::diagnostics;
+use super::nav;
+use super::refactor::{self, ActionMenu, MenuKey};
 use crate::config::{TrustedRoots, XdgPaths};
-use crate::lsp_diagnostics;
-use crate::lsp_nav;
-use crate::lsp_refactor::{self, ActionMenu, MenuKey};
 use crate::servers::load_catalog;
 
 /// What the servers last heard about one buffer.
@@ -340,7 +340,7 @@ impl LspSync {
         }
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
-                lsp_diagnostics::apply(editor, &update);
+                diagnostics::apply(editor, &update);
             }
         }
         editor.rebase_diagnostics();
@@ -402,7 +402,7 @@ impl LspSync {
         {
             return false;
         }
-        self.message = lsp_nav::show(editor, reply.kind, reply.outcome);
+        self.message = nav::show(editor, reply.kind, reply.outcome);
         true
     }
 
@@ -501,7 +501,7 @@ impl LspSync {
             }
             // Edits carry the versions they were made for, so moving the
             // cursor while the server worked does not matter.
-            RefactorOutcome::Edit(plan) => Some(match lsp_refactor::apply_plan(editor, &plan) {
+            RefactorOutcome::Edit(plan) => Some(match refactor::apply_plan(editor, &plan) {
                 Ok(done) => done.summary(&match &pending.kind {
                     RefactorKind::Rename(name) => format!("Renamed to {name}"),
                     RefactorKind::Run(title) => title.clone(),
