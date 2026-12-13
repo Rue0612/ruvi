@@ -1018,12 +1018,12 @@ fn shift_byte_left(pos: usize, edit: &Edit) -> usize {
     let e = edit.old_end.0;
     let new_len = edit.replacement.len();
     let old_len = e - s;
-    let delta = new_len as isize - old_len as isize;
+    let delta = new_len.cast_signed() - old_len.cast_signed();
 
     if pos < s {
         pos
     } else if pos > e {
-        (pos as isize + delta) as usize
+        (pos.cast_signed() + delta).cast_unsigned()
     } else if s == e || pos == s {
         s
     } else if pos == e {
@@ -1136,7 +1136,7 @@ mod tests {
         let mut buf = Buffer::from_text("abc");
         let tx = Transaction::new(ChangeSet::empty(), None, None, None, TxOrigin::User);
         let edits = buf.commit(tx).unwrap();
-        assert!(edits.is_empty());
+        assert_eq!(edits, [] as [_; 0]);
         assert_eq!(buf.version(), BufferVersion(0));
         assert!(!buf.is_dirty());
         assert_eq!(buf.undo_depth(), 0);

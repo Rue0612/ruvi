@@ -624,6 +624,10 @@ impl<'a> ExtraQueries<'a> {
     }
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "query files must end in lowercase `.scm`, exactly"
+)]
 fn is_plain_file_name(name: &str) -> bool {
     !name.is_empty()
         && name.ends_with(".scm")

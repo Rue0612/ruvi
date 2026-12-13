@@ -188,8 +188,8 @@ fn remove_refuses_to_lose_uncommitted_or_unmerged_work() {
 
     store.remove("claude-1", true).unwrap();
     assert!(!wt.path.exists());
-    assert!(store.list().unwrap().is_empty());
-    assert!(agent_refs(&f.repo).is_empty());
+    assert_eq!(store.list().unwrap(), [] as [_; 0]);
+    assert_eq!(agent_refs(&f.repo), "");
 }
 
 #[test]

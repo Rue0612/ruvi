@@ -166,7 +166,7 @@ mod tests {
             ("MY_LC_SECRET", "x"),
             ("API_KEY_2", "x"),
         ]);
-        assert!(plugin_env(parent, &["API_KEY".to_owned()]).is_empty());
+        assert_eq!(plugin_env(parent, &["API_KEY".to_owned()]), [] as [_; 0]);
     }
 
     /// Names in `env` must look like variable names, so `=` or an empty name

@@ -77,7 +77,7 @@ fn debounce_queue_coalesces_deterministically_and_returns_none_when_idle() {
     assert_eq!(q.next_deadline(), Some(t0 + Duration::from_millis(300)));
 
     // Before p2 deadline (t0 + 299ms): nothing drains.
-    assert!(q.drain_ready(t0 + Duration::from_millis(299)).is_empty());
+    assert_eq!(q.drain_ready(t0 + Duration::from_millis(299)), [] as [_; 0]);
 
     // At t0 + 300ms: only p2 drains; p1 remains pending until t0 + 350ms.
     let first = q.drain_ready(t0 + Duration::from_millis(300));
@@ -237,7 +237,7 @@ fn watcher_git_and_themes_dirs_filter_strictly_and_missing_dirs_noop() {
     fs::write(git_dir.join("index.lock"), "lock").unwrap();
     fs::write(themes_dir.join("README.md"), "# themes").unwrap();
     thread::sleep(Duration::from_millis(180));
-    assert!(watcher.poll_events(Instant::now()).is_empty());
+    assert_eq!(watcher.poll_events(Instant::now()), [] as [_; 0]);
 
     // Writing HEAD and a .toml theme file must emit GitStateChanged and ThemeChanged.
     let head_path = git_dir.join("HEAD");

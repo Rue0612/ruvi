@@ -467,12 +467,12 @@ impl FileTree {
                     return FileTreeOutcome::None;
                 }
                 if key.code == KeyCode::Enter && key.modifiers.is_empty() {
-                    self.filter_query = input.clone();
+                    self.filter_query.clone_from(input);
                     self.refresh();
                     return FileTreeOutcome::None;
                 }
                 if apply_text_edit_key(input, cursor, key) {
-                    self.filter_query = input.clone();
+                    self.filter_query.clone_from(input);
                     self.refresh();
                     self.select_first_direct_match();
                 }
@@ -1558,10 +1558,10 @@ impl FileTree {
             }
             Some(PromptState::Filter { input, .. }) => format!("/{input}"),
             None => {
-                if !self.filter_query.is_empty() {
-                    format!("Filter: {}", self.filter_query)
-                } else {
+                if self.filter_query.is_empty() {
                     String::new()
+                } else {
+                    format!("Filter: {}", self.filter_query)
                 }
             }
         }
@@ -1729,6 +1729,7 @@ fn is_grapheme_extend(ch: char) -> bool {
 }
 
 /// Lifecycle spec for the file tree: loaded on its first `file_tree.*` command.
+#[must_use]
 pub fn plugin_spec(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Black-box escape-injection and BiDi control-character sanitization tests.
+//! Black-box escape-injection and `BiDi` control-character sanitization tests.
 
 use std::borrow::Cow;
 use std::path::PathBuf;

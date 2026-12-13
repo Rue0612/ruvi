@@ -167,7 +167,7 @@ impl Connection {
                                 let _ = tx.send(resp.result);
                             }
                             None => {
-                                tracing::debug!("{label}: response for unknown id {:?}", resp.id)
+                                tracing::debug!("{label}: response for unknown id {:?}", resp.id);
                             }
                         }
                     }

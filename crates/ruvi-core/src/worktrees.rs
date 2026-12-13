@@ -142,6 +142,10 @@ pub fn project_key(repo_root: &Path) -> String {
 /// Picks the id of a new worktree for `agent`: `<agent>-<n>` with the smallest
 /// `n >= 1` not in `taken`.
 #[must_use]
+#[expect(
+    clippy::maybe_infinite_iter,
+    reason = "`taken` is finite, so a free id is found"
+)]
 pub fn next_id(agent: &str, taken: &[String]) -> String {
     (1..)
         .map(|n| format!("{agent}-{n}"))

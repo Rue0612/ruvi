@@ -304,7 +304,7 @@ mod tests {
         })
     }
 
-    fn progress(token: Value, n: u64) -> Incoming {
+    fn progress(token: &Value, n: u64) -> Incoming {
         note("$/progress", json!({"token": token, "value": {"n": n}}))
     }
 
@@ -333,8 +333,8 @@ mod tests {
         );
         // Integer and string tokens with the same digits are different.
         assert_ne!(
-            delivery(&progress(json!(1), 0)),
-            delivery(&progress(json!("1"), 0))
+            delivery(&progress(&json!(1), 0)),
+            delivery(&progress(&json!("1"), 0))
         );
         assert_eq!(
             delivery(&note(
@@ -352,28 +352,28 @@ mod tests {
     #[test]
     fn the_latest_message_per_key_wins_and_order_is_kept() {
         let (tx, mut rx) = mailbox();
-        send(&tx, progress(json!("a"), 1));
+        send(&tx, progress(&json!("a"), 1));
         send(&tx, note("window/logMessage", json!({"message": "x"})));
-        send(&tx, progress(json!("b"), 1));
-        send(&tx, progress(json!("a"), 2));
+        send(&tx, progress(&json!("b"), 1));
+        send(&tx, progress(&json!("a"), 2));
         assert_eq!(
             drain(&mut rx),
             vec![
                 note("window/logMessage", json!({"message": "x"})),
-                progress(json!("b"), 1),
-                progress(json!("a"), 2),
+                progress(&json!("b"), 1),
+                progress(&json!("a"), 2),
             ]
         );
         // Once delivered, a key starts over.
-        send(&tx, progress(json!("a"), 3));
-        assert_eq!(drain(&mut rx), vec![progress(json!("a"), 3)]);
+        send(&tx, progress(&json!("a"), 3));
+        assert_eq!(drain(&mut rx), vec![progress(&json!("a"), 3)]);
     }
 
     #[test]
     fn a_progress_flood_keeps_one_message_per_token() {
         let (tx, mut rx) = mailbox();
         for n in 0..10_000 {
-            send(&tx, progress(json!("index"), n));
+            send(&tx, progress(&json!("index"), n));
         }
         assert_eq!(rx.len(), 1);
         {
@@ -381,7 +381,7 @@ mod tests {
             assert_eq!(state.latest.len(), 1);
             assert!(state.droppable.is_empty());
         }
-        assert_eq!(drain(&mut rx), vec![progress(json!("index"), 9_999)]);
+        assert_eq!(drain(&mut rx), vec![progress(&json!("index"), 9_999)]);
     }
 
     #[test]
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(rx.len(), DROPPABLE_CAP + 2);
         let got: Vec<u32> = std::iter::from_fn(|| rx.try_recv()).collect();
         assert_eq!(got[0], 0);
-        assert_eq!(got[1], 3_000 - DROPPABLE_CAP as u32 + 1);
+        assert_eq!(got[1], 3_000 - u32::try_from(DROPPABLE_CAP).unwrap() + 1);
         assert_eq!(got[DROPPABLE_CAP], 3_000);
         assert_eq!(got[DROPPABLE_CAP + 1], u32::MAX);
     }

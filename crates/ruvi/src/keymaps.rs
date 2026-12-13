@@ -6,6 +6,7 @@
 //! can change, add or disable any default (`:help config`, "Keymaps").
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use ruvi_core::editor::FloatId;
 use ruvi_modal::keymap_spec::{
@@ -243,12 +244,13 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
         leaders.localleader.to_notation(),
     );
     for (label, rows) in sections {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "## {label}\n\n| Keys | Action | What it does |\n| --- | --- | --- |\n"
-        ));
+        );
         for (keys, action, desc) in rows {
             let keys = keys.replace('|', "\\|");
-            out.push_str(&format!("| `{keys}` | `{action}` | {desc} |\n"));
+            let _ = writeln!(out, "| `{keys}` | `{action}` | {desc} |");
         }
         out.push('\n');
     }
@@ -297,10 +299,10 @@ mod tests {
                     "{}",
                     d.action
                 );
-                assert!(!d.desc.is_empty());
+                assert_ne!(d.desc, "");
             }
         }
-        assert!(!r.all_entries().is_empty());
+        assert_ne!(r.all_entries(), [] as [_; 0]);
     }
 
     #[test]

@@ -403,7 +403,7 @@ mod tests {
         let text = line(&modern_pieces(&i));
         assert_eq!(text_width(&text), 40);
         assert!(text.ends_with(" 12:5  "), "{text:?}");
-        assert!(text.contains("<"), "{text:?}");
+        assert!(text.contains('<'), "{text:?}");
     }
 
     #[test]

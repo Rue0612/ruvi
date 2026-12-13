@@ -364,7 +364,7 @@ impl ModalEngine {
                     end_row,
                     shape: RangeShape::Charwise,
                 };
-                self.apply_resolved_range_operator(editor, op, reg, op_c, None, range)?;
+                self.apply_resolved_range_operator(editor, &op, reg, op_c, None, range)?;
             }
             self.sync_search_highlights(editor, None);
             return Ok(DispatchOutcome::Continue);
@@ -408,7 +408,7 @@ impl ModalEngine {
         editor.set_search_highlights(hl, cur);
     }
 
-    pub(crate) fn loclist_owner_window(&self, editor: &EditorState) -> WindowId {
+    pub(crate) fn loclist_owner_window(editor: &EditorState) -> WindowId {
         match editor.active_window().qf_kind {
             Some(QfWindowKind::Location(origin)) => origin,
             _ => editor.active_window_id(),
@@ -416,7 +416,6 @@ impl ModalEngine {
     }
 
     pub(crate) fn jump_qf_from_ex(
-        &mut self,
         editor: &mut EditorState,
         _kind: QfWindowKind,
         entry: &ruvi_core::quickfix::QuickfixEntry,

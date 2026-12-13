@@ -10,6 +10,7 @@
 //!
 //! [`LspSync`]: crate::lsp::sync::LspSync
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use ruvi_core::buffer::Buffer;
@@ -140,7 +141,7 @@ impl Applied {
             plural(self.files)
         );
         if self.unsaved > 0 {
-            out.push_str(&format!(" ({} not saved, :wa writes them)", self.unsaved));
+            let _ = write!(out, " ({} not saved, :wa writes them)", self.unsaved);
         }
         out
     }
@@ -182,15 +183,14 @@ fn resolve_all(
     let mut resolved = Vec::new();
     for file in &plan.files {
         let open = buffer_for(editor, &file.path);
-        let id = match open {
-            Some(id) => id,
-            None => {
-                let id = editor
-                    .open_file_hidden(&file.path)
-                    .map_err(|err| format!("cannot open {}: {err}", file.path.display()))?;
-                loaded.push(id);
-                id
-            }
+        let id = if let Some(id) = open {
+            id
+        } else {
+            let id = editor
+                .open_file_hidden(&file.path)
+                .map_err(|err| format!("cannot open {}: {err}", file.path.display()))?;
+            loaded.push(id);
+            id
         };
         let buf = editor
             .buffer(id)

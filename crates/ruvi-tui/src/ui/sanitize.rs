@@ -1,13 +1,13 @@
-//! C0, C1, DEL, and BiDi control-character sanitizer for terminal safety.
+//! C0, C1, DEL, and `BiDi` control-character sanitizer for terminal safety.
 //!
 //! All untrusted text (buffer contents, file paths, float titles, status
 //! messages, and command-line text) passes through this module before entering
-//! [`crate::ui::CellGrid`], preventing ANSI CSI/OSC/DCS or BiDi spoofing
+//! [`crate::ui::CellGrid`], preventing ANSI CSI/OSC/DCS or `BiDi` spoofing
 //! sequences from reaching the terminal.
 
 use std::borrow::Cow;
 
-/// Returns `true` if `ch` is a dangerous terminal or BiDi control character.
+/// Returns `true` if `ch` is a dangerous terminal or `BiDi` control character.
 ///
 /// Matches:
 /// - C0 control characters (`U+0000..=U+001F`)
@@ -39,7 +39,7 @@ pub const fn sanitize_char(ch: char) -> Option<char> {
     }
 }
 
-/// Strips all C0, DEL, C1, and BiDi control characters from `input`.
+/// Strips all C0, DEL, C1, and `BiDi` control characters from `input`.
 ///
 /// Returns [`Cow::Borrowed`] with zero allocation when `input` contains no
 /// unsafe control characters.
@@ -62,7 +62,7 @@ pub fn sanitize_text(input: &str) -> Cow<'_, str> {
     Cow::Owned(cleaned)
 }
 
-/// Strips all C0, DEL, C1, and BiDi control characters from a single grapheme cluster.
+/// Strips all C0, DEL, C1, and `BiDi` control characters from a single grapheme cluster.
 ///
 /// Returns [`Cow::Borrowed`] with zero allocation in the common safe case.
 #[must_use]

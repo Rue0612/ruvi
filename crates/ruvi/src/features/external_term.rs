@@ -19,6 +19,7 @@ pub const PLUGIN_NAME: &str = "external_term";
 pub const OPEN_COMMAND: &str = "external_term.open";
 
 /// Lifecycle spec: loaded on the first `external_term.*` command.
+#[must_use]
 pub fn plugin_spec(command: Vec<String>) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,

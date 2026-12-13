@@ -50,7 +50,7 @@ impl ModalEngine {
                 let n = override_count.unwrap_or(count).max(1);
                 self.enter_insert(pos, editor)?;
                 self.active_insert_kind = Some(ActiveInsertKind::Normal { pos, count: n });
-                self.active_insert_keys = keys.clone();
+                self.active_insert_keys.clone_from(&keys);
                 self.active_insert_text.clear();
                 self.replay_insert_keys(&keys, editor)?;
             }

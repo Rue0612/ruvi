@@ -18,7 +18,27 @@ rust-version = "1.89"
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
-all = "warn"
+all = { level = "warn", priority = -1 }
+# Clippy's stricter best practices (AGENTS.md rule 11). Lower priority so the
+# lints below can override single members of the group.
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that are noise here; each says why.
+# Errors are typed enums whose variants document themselves, and these crates
+# are not published as libraries; user-facing behavior is documented in :help.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# Pairs like `row`/`rows` and `start`/`end_` are clearer than renamed variants.
+similar_names = "allow"
+# Child modules that split one `impl` block use `use super::*;` by design.
+wildcard_imports = "allow"
+# Config and Vim option structs are sets of independent on/off flags.
+struct_excessive_bools = "allow"
+# One arm per case (often a guarded key) reads better than merged patterns, and
+# arms with guards in between cannot be merged without changing match order.
+match_same_arms = "allow"
+# `map(|x| format!(..)).collect::<String>()` builds short strings (test text,
+# hex digests) off the hot path; a `fold` with `write!` reads worse.
+format_collect = "allow"
 # Function length limit (AGENTS.md rule 9); the threshold is in clippy.toml.
 too_many_lines = "warn"
 

@@ -12,9 +12,9 @@ pub(crate) fn handle_mouse_event(
     match mouse.kind {
         MouseKind::ScrollDown | MouseKind::ScrollUp => {
             let delta = if matches!(mouse.kind, MouseKind::ScrollDown) {
-                MOUSE_SCROLL_LINES as isize
+                MOUSE_SCROLL_LINES.cast_signed()
             } else {
-                -(MOUSE_SCROLL_LINES as isize)
+                -MOUSE_SCROLL_LINES.cast_signed()
             };
             let (rects, _, _) = editor.compute_tab_layout(grid.width(), grid.height());
             let target_win = rects

@@ -180,7 +180,7 @@ mod tests {
         for c in Capability::ALL {
             assert_eq!(c.name().parse::<Capability>(), Ok(c));
             assert_eq!(c.to_string(), c.name());
-            assert!(!c.describe().is_empty());
+            assert_ne!(c.describe(), "");
         }
         assert!("root".parse::<Capability>().is_err());
     }

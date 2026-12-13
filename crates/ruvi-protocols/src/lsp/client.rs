@@ -296,7 +296,7 @@ impl LspClient {
     /// # Errors
     ///
     /// [`RequestError::Closed`] if the connection is gone.
-    pub fn notify<N: Notification>(&self, params: N::Params) -> Result<(), RequestError> {
+    pub fn notify<N: Notification>(&self, params: &N::Params) -> Result<(), RequestError> {
         self.conn.notify(N::METHOD, Some(to_value(&params)))
     }
 
@@ -333,7 +333,7 @@ impl LspClient {
     ) -> Result<(), RequestError> {
         let version = lsp_version(version);
         lock(&self.documents).insert(uri.clone(), version);
-        self.notify::<DidOpenTextDocument>(DidOpenTextDocumentParams {
+        self.notify::<DidOpenTextDocument>(&DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
                 uri,
                 language_id: language_id.to_owned(),
@@ -356,7 +356,7 @@ impl LspClient {
     ) -> Result<(), RequestError> {
         let version = lsp_version(version);
         lock(&self.documents).insert(uri.clone(), version);
-        self.notify::<DidChangeTextDocument>(DidChangeTextDocumentParams {
+        self.notify::<DidChangeTextDocument>(&DidChangeTextDocumentParams {
             text_document: VersionedTextDocumentIdentifier { uri, version },
             content_changes,
         })
@@ -372,7 +372,7 @@ impl LspClient {
         let Some(policy) = self.save_policy() else {
             return Ok(());
         };
-        self.notify::<DidSaveTextDocument>(DidSaveTextDocumentParams {
+        self.notify::<DidSaveTextDocument>(&DidSaveTextDocumentParams {
             text_document: TextDocumentIdentifier { uri },
             text: policy.include_text.then(|| text.to_string()),
         })
@@ -385,7 +385,7 @@ impl LspClient {
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn did_close(&self, uri: Uri) -> Result<(), RequestError> {
         lock(&self.documents).remove(&uri);
-        self.notify::<DidCloseTextDocument>(DidCloseTextDocumentParams {
+        self.notify::<DidCloseTextDocument>(&DidCloseTextDocumentParams {
             text_document: TextDocumentIdentifier { uri },
         })
     }
@@ -397,7 +397,7 @@ impl LspClient {
         if !matches!(polite, Ok(Ok(()))) {
             tracing::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
         }
-        let _ = self.notify::<Exit>(());
+        let _ = self.notify::<Exit>(&());
         if let Some(mut child) = self.child.take()
             && tokio::time::timeout(SHUTDOWN_TIMEOUT, child.wait())
                 .await

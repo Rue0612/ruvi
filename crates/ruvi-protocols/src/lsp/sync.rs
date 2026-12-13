@@ -381,10 +381,10 @@ impl Documents {
                 self.change(&path, version, &update);
             }
             SyncCommand::Save { path, text } => {
-                self.each(&path, |client, uri| client.did_save(uri, &text))
+                self.each(&path, |client, uri| client.did_save(uri, &text));
             }
             SyncCommand::Close { path } => {
-                self.each(&path, |client, uri| client.did_close(uri));
+                self.each(&path, super::client::LspClient::did_close);
                 self.open.remove(&path);
                 self.versions.remove(&path);
                 self.published.retain(|(file, _), _| *file != path);
@@ -470,7 +470,7 @@ impl Documents {
     async fn open(&mut self, path: PathBuf, language: &str, version: BufferVersion, text: &Rope) {
         let Some(path) = absolute(&path) else { return };
         if self.open.contains_key(&path) {
-            self.each(&path, |client, uri| client.did_close(uri));
+            self.each(&path, super::client::LspClient::did_close);
             self.open.remove(&path);
         }
         let Some(uri) = path_to_uri(&path) else {
@@ -729,18 +729,15 @@ while True:
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let mut phases = Vec::new();
         while !matches!(phases.last(), Some(ProgressKind::End { .. })) {
-            match handle.try_notice() {
-                Some(SyncNotice::Progress(event)) => {
-                    assert_eq!(
-                        (event.server.as_str(), event.token.as_str()),
-                        ("fake", "fake/check")
-                    );
-                    phases.push(event.kind);
-                }
-                _ => {
-                    assert!(std::time::Instant::now() < deadline, "no progress in 10 s");
-                    std::thread::sleep(Duration::from_millis(10));
-                }
+            if let Some(SyncNotice::Progress(event)) = handle.try_notice() {
+                assert_eq!(
+                    (event.server.as_str(), event.token.as_str()),
+                    ("fake", "fake/check")
+                );
+                phases.push(event.kind);
+            } else {
+                assert!(std::time::Instant::now() < deadline, "no progress in 10 s");
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
         // The begin (with the title) always arrives; a report may be
@@ -782,16 +779,14 @@ while True:
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let update = loop {
-            match handle.try_notice() {
-                Some(SyncNotice::Diagnostics(update)) => break update,
-                _ => {
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "no diagnostics in 10 s"
-                    );
-                    std::thread::sleep(Duration::from_millis(10));
-                }
+            if let Some(SyncNotice::Diagnostics(update)) = handle.try_notice() {
+                break update;
             }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no diagnostics in 10 s"
+            );
+            std::thread::sleep(Duration::from_millis(10));
         };
         assert_eq!(update.server, "fake");
         assert_eq!(update.path, std::path::absolute(&file).unwrap());
@@ -810,13 +805,11 @@ while True:
                 byte: 13 + 2,
             }));
             loop {
-                match handle.try_notice() {
-                    Some(SyncNotice::Nav(reply)) => break reply,
-                    _ => {
-                        assert!(std::time::Instant::now() < deadline, "no reply in 10 s");
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
+                if let Some(SyncNotice::Nav(reply)) = handle.try_notice() {
+                    break reply;
                 }
+                assert!(std::time::Instant::now() < deadline, "no reply in 10 s");
+                std::thread::sleep(Duration::from_millis(10));
             }
         };
         let hover = ask(1, navigate::NavKind::Hover);
@@ -1047,6 +1040,6 @@ while True:
         edit(&mut buf, vec![(1, 1, "x")]);
         let changes: Vec<BufferChange> = buf.changes_since(v0).unwrap().cloned().collect();
         assert_eq!(content_changes(&changes, PositionEncoding::Utf8).len(), 1);
-        assert!(content_changes(&[], PositionEncoding::Utf8).is_empty());
+        assert_eq!(content_changes(&[], PositionEncoding::Utf8), [] as [_; 0]);
     }
 }

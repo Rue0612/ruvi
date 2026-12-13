@@ -112,7 +112,7 @@ request = ["ui"]
     assert!(warnings.is_empty(), "{warnings:?}");
     let mut modal = ModalEngine::new();
     let externals = loaded.expect("installed");
-    assert!(externals.bind(&mut modal).is_empty());
+    assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
     Rig {
         _tmp: tmp,
         externals,

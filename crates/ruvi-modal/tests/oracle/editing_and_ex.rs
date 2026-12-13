@@ -103,7 +103,7 @@ fn bracketed_paste_is_atomic_in_insert_and_ignored_in_normal() {
     let ctx = ScopeContext::new(BufferId(1));
 
     // Normal mode ignores paste
-    assert!(engine.handle_paste("ignored".to_owned()).is_empty());
+    assert_eq!(engine.handle_paste("ignored".to_owned()), [] as [_; 0]);
 
     // Enter insert after 'hello' (`5la`)
     for kp in ruvi_modal::KeySequence::parse("4la").unwrap().as_slice() {

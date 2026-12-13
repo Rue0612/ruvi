@@ -101,8 +101,10 @@ mod tests {
 
     #[test]
     fn a_late_publish_lands_on_the_same_text_after_later_edits() {
-        let mut ed =
-            EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()));
+        let mut ed = EditorState::with_options(
+            ruvi_core::editor::WindowOptions::default(),
+            Box::new(MemoryClipboard::new()),
+        );
         let path = PathBuf::from("/work/a.rs");
         let id = ed.open_text("fn a() {}\nlet héllo = 1;\n", Some(path.clone()));
         let seen = ed.buffer(id).unwrap().version();
@@ -133,8 +135,10 @@ mod tests {
 
     #[test]
     fn a_publish_for_an_unknown_file_or_future_version_is_ignored() {
-        let mut ed =
-            EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()));
+        let mut ed = EditorState::with_options(
+            ruvi_core::editor::WindowOptions::default(),
+            Box::new(MemoryClipboard::new()),
+        );
         let id = ed.open_text("x\n", Some(PathBuf::from("/work/a.rs")));
         let mut update = DiagnosticsUpdate {
             path: PathBuf::from("/work/other.rs"),
@@ -147,12 +151,14 @@ mod tests {
         update.path = PathBuf::from("/work/a.rs");
         update.version = ed.buffer(id).unwrap().version().next();
         assert!(!apply(&mut ed, &update));
-        assert!(ed.active_diagnostics().is_empty());
+        assert_eq!(ed.active_diagnostics(), [] as [_; 0]);
     }
 
     fn editor_with_two_diagnostics() -> (EditorState, BufferId) {
-        let mut ed =
-            EditorState::with_options(Default::default(), Box::new(MemoryClipboard::new()));
+        let mut ed = EditorState::with_options(
+            ruvi_core::editor::WindowOptions::default(),
+            Box::new(MemoryClipboard::new()),
+        );
         let path = PathBuf::from("/work/a.rs");
         let id = ed.open_text("let a = 1;\nlet b = 2;\n", Some(path.clone()));
         let update = DiagnosticsUpdate {

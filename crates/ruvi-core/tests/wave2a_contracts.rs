@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Comprehensive contract and regression tests for Wave 2A (`M2A-core`).
 
+use std::fmt::Write as _;
 use std::fs;
 
 use ruvi_core::buffer::Buffer;
@@ -227,7 +228,7 @@ fn layout_tree_split_close_only_navigate_cycle_resize_equalize_and_tiny_area() {
     let (tiny_rects, tiny_divs) = root.compute_layout_for_active(tiny, w3);
     assert_eq!(tiny_rects.len(), 1);
     assert_eq!(tiny_rects[0].window_id, w3);
-    assert!(tiny_divs.is_empty());
+    assert_eq!(tiny_divs, [] as [_; 0]);
 
     // Close w2 -> returns w3; then only_window(w3) collapses to Leaf(w3)
     assert_eq!(root.close_window(w2), Ok(w3));
@@ -439,7 +440,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     let snap = editor.render_snapshot("NORMAL", None, None);
     assert_eq!(snap.windows.len(), 2);
     assert_eq!(snap.dividers.len(), 1);
-    assert!(snap.tabs.len() == 1);
+    assert_eq!(snap.tabs.len(), 1);
     let left_snap = snap.windows.iter().find(|w| w.window_id == w1).unwrap();
     let right_snap = snap.windows.iter().find(|w| w.window_id == w2).unwrap();
     assert_eq!(
@@ -547,7 +548,7 @@ fn scrollbind_non_diff_and_diff_filler_and_three_diff_windows_rule() {
         if i == 5 {
             text_right.push_str("inserted a\ninserted b\n");
         }
-        text_right.push_str(&format!("left {i:02}\n"));
+        writeln!(text_right, "left {i:02}").unwrap();
     }
 
     editor.open_text(&text_left, None);

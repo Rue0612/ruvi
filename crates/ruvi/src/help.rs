@@ -368,9 +368,9 @@ mod tests {
         let topics = all_topics();
         assert_eq!(topics.len(), 15);
         for topic in topics {
-            assert!(!topic.name.is_empty());
-            assert!(!topic.title.is_empty());
-            assert!(!topic.markdown.trim().is_empty());
+            assert_ne!(topic.name, "");
+            assert_ne!(topic.title, "");
+            assert_ne!(topic.markdown.trim(), "");
             assert_eq!(lookup_help(Some(topic.name)).unwrap().name, topic.name);
         }
     }
@@ -394,11 +394,11 @@ mod tests {
 
     #[test]
     fn search_help_lines_finds_expected_references() {
-        assert!(search_help_lines("").is_empty());
-        assert!(search_help_lines("   ").is_empty());
+        assert_eq!(search_help_lines(""), [] as [_; 0]);
+        assert_eq!(search_help_lines("   "), [] as [_; 0]);
 
         let hits = search_help_lines("inccommand");
-        assert!(!hits.is_empty());
+        assert_ne!(hits, [] as [_; 0]);
         assert!(hits.iter().any(|(topic, line_no, text)| {
             *topic == "search" && *line_no >= 1 && text.to_ascii_lowercase().contains("inccommand")
         }));
@@ -488,6 +488,8 @@ mod tests {
 
     #[test]
     fn every_default_key_and_cli_flag_has_a_help_entry() {
+        use clap::CommandFactory;
+
         let keys: Vec<String> = ruvi_modal::keymap_spec::BUILTIN_DEFAULTS
             .iter()
             .map(|d| d.keys)
@@ -504,7 +506,6 @@ mod tests {
             );
         }
 
-        use clap::CommandFactory;
         let flags: Vec<String> = crate::cli::CliArgs::command()
             .get_arguments()
             .filter_map(|a| a.get_long().map(|l| format!("--{l}")))

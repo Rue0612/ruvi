@@ -207,6 +207,7 @@ impl Message {
     }
 
     /// Builds a successful response.
+    #[must_use]
     pub fn response_ok(id: RequestId, result: Value) -> Self {
         Self::Response(Response {
             id: Some(id),
@@ -215,6 +216,7 @@ impl Message {
     }
 
     /// Builds an error response.
+    #[must_use]
     pub fn response_err(id: Option<RequestId>, error: ResponseError) -> Self {
         Self::Response(Response {
             id,
@@ -329,30 +331,30 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn parse(value: Value) -> Result<Message, MessageError> {
+    fn parse(value: &Value) -> Result<Message, MessageError> {
         Message::from_slice(&serde_json::to_vec(&value).unwrap())
     }
 
     #[test]
     fn decodes_each_kind() {
         assert_eq!(
-            parse(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"a":1}})).unwrap(),
+            parse(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"a":1}})).unwrap(),
             Message::request(1, "initialize", Some(json!({"a":1})))
         );
         assert_eq!(
-            parse(json!({"jsonrpc":"2.0","method":"initialized","params":{}})).unwrap(),
+            parse(&json!({"jsonrpc":"2.0","method":"initialized","params":{}})).unwrap(),
             Message::notification("initialized", Some(json!({})))
         );
         assert_eq!(
-            parse(json!({"jsonrpc":"2.0","id":"abc","method":"exit"})).unwrap(),
+            parse(&json!({"jsonrpc":"2.0","id":"abc","method":"exit"})).unwrap(),
             Message::request(RequestId::String("abc".into()), "exit", None)
         );
         assert_eq!(
-            parse(json!({"jsonrpc":"2.0","id":2,"result":null})).unwrap(),
+            parse(&json!({"jsonrpc":"2.0","id":2,"result":null})).unwrap(),
             Message::response_ok(RequestId::Number(2), Value::Null)
         );
         assert_eq!(
-            parse(json!({"jsonrpc":"2.0","id":3,"error":{"code":-32801,"message":"modified"}}))
+            parse(&json!({"jsonrpc":"2.0","id":3,"error":{"code":-32801,"message":"modified"}}))
                 .unwrap(),
             Message::response_err(
                 Some(RequestId::Number(3)),
@@ -361,7 +363,7 @@ mod tests {
         );
         assert_eq!(
             parse(
-                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"x","data":[1]}})
+                &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"x","data":[1]}})
             )
             .unwrap(),
             Message::response_err(
@@ -432,7 +434,7 @@ mod tests {
             json!({"jsonrpc":"2.0","result":1}),
             json!({"jsonrpc":"2.0","id":1,"error":{"message":"no code"}}),
         ] {
-            let err = parse(bad.clone()).unwrap_err();
+            let err = parse(&bad).unwrap_err();
             assert!(
                 matches!(err, MessageError::Invalid(_) | MessageError::Json(_)),
                 "{bad} gave {err:?}"

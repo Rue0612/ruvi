@@ -591,7 +591,7 @@ mod tests {
         let (editor, _) = open("a\n");
         let modal = ModalEngine::new();
         let a = Watched::take(&editor, &modal);
-        assert!(state_events(&a, &a.clone()).is_empty());
+        assert_eq!(state_events(&a, &a.clone()), [] as [_; 0]);
     }
 
     // Why: many keystrokes between two updates still give one event of each

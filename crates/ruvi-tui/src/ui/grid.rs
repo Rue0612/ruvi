@@ -312,7 +312,7 @@ impl CellGrid {
 
     /// Writes a sanitized grapheme cluster and styling into `(row, col)`.
     ///
-    /// Out-of-bounds coordinates are ignored safely. Any C0, DEL, C1, or BiDi control
+    /// Out-of-bounds coordinates are ignored safely. Any C0, DEL, C1, or `BiDi` control
     /// characters in `grapheme` are stripped before storage; if nothing remains after
     /// sanitization, a space (`" "`) is written instead.
     #[allow(clippy::too_many_arguments)]

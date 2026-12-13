@@ -209,5 +209,5 @@ fn todo_comments_match_neovim() {
 fn long_lines_are_ignored() {
     // Oracle case `long_line`: a 509-byte line gets no highlight.
     let long = format!("-- TODO: {}", "x".repeat(500));
-    assert!(extmarks(&long).is_empty());
+    assert_eq!(extmarks(&long), [] as [_; 0]);
 }
