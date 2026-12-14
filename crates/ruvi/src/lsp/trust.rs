@@ -93,7 +93,6 @@ impl TrustPrompts {
 ///
 /// When this returns `false`, LSP MUST NOT auto-start and Ruvi must prompt the
 /// user via [`TrustPrompts`].
-#[cfg_attr(not(test), expect(dead_code, reason = "wired into LspSync in Wave 3"))]
 #[must_use]
 pub(crate) fn is_tab_root_trusted(trusted: &TrustedRoots, root: &Path) -> bool {
     if trusted.is_trusted(root) {

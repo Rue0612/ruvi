@@ -82,7 +82,9 @@ impl LspSync {
         let reload_paths = paths.clone();
         let setup: Setup = Box::new(move || {
             let trust: Arc<dyn WorkspaceTrust> = Arc::new(move |root: &Path| {
-                shared.read().is_ok_and(|roots| roots.is_trusted(root))
+                shared
+                    .read()
+                    .is_ok_and(|roots| super::trust::is_tab_root_trusted(&roots, root))
             });
             (definitions(&paths), trust)
         });

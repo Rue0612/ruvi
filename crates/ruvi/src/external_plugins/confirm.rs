@@ -59,15 +59,15 @@ pub struct ValidatedConfirm {
 }
 
 impl ValidatedConfirm {
+    #[cfg(test)]
     /// Prefixed and sanitized dialog title.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn title(&self) -> &str {
         &self.snapshot.title
     }
 
+    #[cfg(test)]
     /// Reusable [`DialogSnapshot`] representing this prompt.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub const fn snapshot(&self) -> &DialogSnapshot {
         &self.snapshot
@@ -95,7 +95,7 @@ impl ValidatedConfirm {
 pub struct ConfirmReply<R = u64> {
     /// Plugin that issued the `ui/confirm` call.
     pub plugin: String,
-    /// Request identifier (or [`HostCall`] in Wave 3).
+    /// Request identifier (the [`HostCall`] to answer, in the editor).
     pub request_id: R,
     /// Protocol result to serialize back to the plugin.
     pub result: UiConfirmResult,
@@ -103,7 +103,6 @@ pub struct ConfirmReply<R = u64> {
 
 impl ConfirmReply<HostCall> {
     /// Serializes `self.result` and sends the JSON-RPC response to the plugin.
-    #[expect(dead_code, reason = "wired into external plugin dispatch in Wave 3")]
     pub fn respond(self) {
         let payload = serde_json::to_value(&self.result)
             .map_err(|err| ResponseError::new(error_codes::INTERNAL_ERROR, err.to_string()));
@@ -121,8 +120,8 @@ pub struct DroppedConfirms<R = u64> {
 }
 
 impl<R> DroppedConfirms<R> {
+    #[cfg(test)]
     /// Whether any active or queued confirm was dropped.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         !self.active_dropped && self.dropped.is_empty()
@@ -131,7 +130,6 @@ impl<R> DroppedConfirms<R> {
 
 impl DroppedConfirms<HostCall> {
     /// Replies with `REQUEST_CANCELLED` to every dropped call.
-    #[expect(dead_code, reason = "wired into external plugin lifecycle in Wave 3")]
     pub fn cancel_all(self) {
         for (plugin, call) in self.dropped {
             call.respond(Err(ResponseError::new(
@@ -192,8 +190,8 @@ impl<R> ConfirmQueue<R> {
         }
     }
 
+    #[cfg(test)]
     /// Validates `params` and appends the confirmation to the FIFO queue.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub fn enqueue(
         &mut self,
         plugin: impl AsRef<str>,
@@ -268,36 +266,35 @@ impl<R> ConfirmQueue<R> {
         }
     }
 
+    #[cfg(test)]
     /// Metadata of the active confirmation, if any.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn active(&self) -> Option<ActivePluginConfirm> {
         self.active.as_ref().map(ActiveEntry::metadata)
     }
 
+    #[cfg(test)]
     /// Whether a plugin confirmation is currently active.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub const fn has_active(&self) -> bool {
         self.active.is_some()
     }
 
+    #[cfg(test)]
     /// Number of queued (not yet active) confirmations.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn pending_len(&self) -> usize {
         self.pending.len()
     }
 
+    #[cfg(test)]
     /// Whether there are neither active nor pending confirmations.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.active.is_none() && self.pending.is_empty()
     }
 
     /// Names of all plugins with an active or queued confirmation.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub fn owners(&self) -> BTreeSet<&str> {
         self.plugin_names().collect()
@@ -318,7 +315,6 @@ impl<R> ConfirmQueue<R> {
 impl ConfirmQueue<HostCall> {
     /// Parses, validates, and enqueues a `ui/confirm` [`HostCall`].
     /// Invalid params or queue overflow are answered immediately.
-    #[expect(dead_code, reason = "wired into external plugin dispatch in Wave 3")]
     pub fn enqueue_host_call(&mut self, call: HostCall) -> bool {
         let ready = serde_json::from_value::<UiConfirmParams>(call.params.clone())
             .map_err(|err| invalid(format!("bad ui/confirm params: {err}")))

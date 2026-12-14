@@ -17,7 +17,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use super::views::PluginViews;
-use super::{Externals, command_id, editor};
+use super::{Externals, command_id, editor, host_ui};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -168,6 +168,16 @@ impl Externals {
         let Some(mut call) = self.packages.serve(call) else {
             return;
         };
+        // Every other call sees the text the queued stream writes produce,
+        // in the order the plugins sent their calls.
+        let sees_text = call.method.starts_with("editor/") || call.method.starts_with("review/");
+        if sees_text && call.method != methods::EDITOR_STREAM_WRITE && self.streams.has_pending() {
+            self.flush_streams(editor);
+        }
+        if host_ui::handles(&call.method) {
+            self.serve_plugin_ui(call, editor);
+            return;
+        }
         let params = std::mem::take(&mut call.params);
         if call.method == methods::EDITOR_STREAM_WRITE {
             match take_params::<StreamWriteParams>(params) {
@@ -182,13 +192,11 @@ impl Externals {
             }
             return;
         }
-        // Everything else sees the text the queued writes produce, in the
-        // order the plugins sent their calls.
-        if call.method.starts_with("editor/") && self.streams.has_pending() {
-            self.flush_streams(editor);
-        }
         let result = match call.method.as_str() {
             methods::EDITOR_STATE => to_result(editor::state(editor, modal)),
+            methods::EDITOR_DIAGNOSTICS => take_params(params)
+                .and_then(|p| editor::handle_editor_diagnostics(editor, p))
+                .and_then(to_result),
             methods::EDITOR_TEXT => take_params(params)
                 .and_then(|p| editor::text(editor, &p))
                 .and_then(to_result),

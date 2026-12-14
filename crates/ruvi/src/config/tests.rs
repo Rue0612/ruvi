@@ -263,21 +263,7 @@ fn search_and_indent_settings_come_from_config_toml() {
 #[test]
 fn new_buffers_start_with_the_config_indent() {
     let config: RuviConfig = toml::from_str("expandtab = false\nshiftwidth = 3\n").unwrap();
-    let mut services = crate::RuntimeServices {
-        xdg_paths: None,
-        persistence: None,
-        persistent_state: crate::PersistentState::default(),
-        watcher: None,
-        plugins: crate::PluginHost::new(),
-        externals: None,
-        plugin_events: Vec::new(),
-        key_hints: None,
-        theme: crate::UiTheme::default(),
-        known_buffers: std::collections::BTreeMap::new(),
-        ec_applied: BTreeSet::new(),
-        lsp: None,
-        tree_float: None,
-    };
+    let mut services = crate::RuntimeServices::bare(crate::PluginHost::new());
     let mut editor = crate::EditorState::new();
     let mut modal = crate::ModalEngine::new();
     let sync = |editor: &mut crate::EditorState,

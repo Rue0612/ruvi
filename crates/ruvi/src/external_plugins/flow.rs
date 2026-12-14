@@ -5,18 +5,13 @@
 //! [`ruvi_tui::ui::flow::render_flow`], and produces structured [`FlowJumpTarget`]
 //! updates and [`FlowOutgoing`] notifications (`ui/flow/action`, `ui/flow/closed`).
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into dispatch and event loop in Wave 3")
-)]
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
-    CodeAnchor, FlowActionEvent, FlowActionState, FlowEdgeState, FlowError, FlowNodeKind,
-    FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStore, FlowTarget,
-    FlowUpdateSpec, FlowViewMode,
+    FlowActionEvent, FlowActionState, FlowEdgeState, FlowError, FlowNodeKind, FlowNodeState,
+    FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStore, FlowTarget, FlowUpdateSpec,
+    FlowViewMode,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -110,6 +105,7 @@ pub struct PluginFlows {
 }
 
 impl PluginFlows {
+    #[cfg(test)]
     /// Creates an empty flow host.
     #[must_use]
     pub const fn new() -> Self {
@@ -293,9 +289,10 @@ impl PluginFlows {
         jump_target_from(session.active_target())
     }
 
+    #[cfg(test)]
     /// Returns clickable code anchors ("code as button") for `path`.
     #[must_use]
-    pub fn anchors_for_buffer(&self, path: &Path) -> Vec<CodeAnchor> {
+    pub fn anchors_for_buffer(&self, path: &Path) -> Vec<ruvi_core::flow::CodeAnchor> {
         self.store.anchors_for_buffer(path)
     }
 

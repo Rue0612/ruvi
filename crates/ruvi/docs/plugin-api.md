@@ -10,9 +10,11 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > Status: this page is the protocol specification (version 1). Installing
 > plugins (`:help packages`) and running them work today: Ruvi starts,
 > restarts and stops plugins as described under "Running plugins" below. The
-> views and commands (`ui/*`, `command/register`) and editor access
-> (`editor/*`, see "Editor access" below) and the package bridge
-> (`packages/*`, see "Packages" below) work too.
+> views and commands (`ui/*`, `command/register`), editor access
+> (`editor/*`, see "Editor access" below), the package bridge
+> (`packages/*`, see "Packages" below) and questions, flows and reviews
+> (`ui/confirm`, `ui/flow/*`, `review/*`, see "Questions, flows and
+> reviews" below) work too.
 > On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
 > the sandbox arrives later, so allow only plugins you trust; Ruvi tells you
 > once per plugin that it runs without one. On Windows, run Ruvi in WSL to
@@ -42,12 +44,13 @@ something you have not allowed.
 - `packages-read` — list grammars, language servers and plugins
 - `packages-write` — install, update, remove and roll back packages. Ruvi
   still asks you before removing anything and before any change to a plugin.
+- `review` — propose file edits for you to review and accept or reject
 - `network` — connect to the network
 - `project-read` — read files in the project
 - `project-write` — create and change files in the project
 - `exec` — start other programs
 
-The first five are checked by Ruvi on every call. The last four are enforced
+The first six are checked by Ruvi on every call. The last four are enforced
 by the operating system: on Linux each plugin runs under Landlock (and
 inside bubblewrap when it is installed) with only its own directory
 readable, its data directory writable, and nothing else unless granted (see
@@ -361,6 +364,13 @@ Ex command, so bind it with `":Name"`.
   plugin for a key.
 - `ui/closed` (notification) `{ "view": 3 }`. Sent when the user closes the
   view with `q` or `<Esc>`, not when the plugin closes it itself.
+- `ui/flow/action` (notification) `{ "flow": 1, "node": "start", "action": "fix", "text"? }`.
+  Sent when the user presses an action's key on the active node of a flow
+  (`text` only for an action with `input: true`).
+- `ui/flow/closed` (notification) `{ "flow": 1 }`. Sent when the user closes
+  a flow with `q` or `<Esc>`.
+- `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks" }] }`.
+  Sent when the user finishes or cancels a review.
 
 ### Plugin → Ruvi
 
@@ -379,6 +389,16 @@ Ex command, so bind it with `":Name"`.
 | `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
+| `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only files in the project, the plugin's data directory or a tab the plugin opened. |
+| `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity", "source"?, "code"?, "message" }] }`. Without `buffer`, every buffer. |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true }` → `{ "tab" }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. |
+| `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
+| `ui/flow/open` | `ui` | a flow → `{ "flow": id }` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "active"?, "mode"? }` → `null` |
+| `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
+| `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
+| `review/propose` | `review` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review": id }` |
+| `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
 
@@ -439,6 +459,62 @@ plugin never picks a color.
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then
 `ui/update` with the new rows.
+
+### Questions, flows and reviews
+
+These three calls show something the user acts on with the keyboard. They
+are drawn with the theme's colors and go away when their plugin stops.
+
+**Questions.** `ui/confirm` asks a question in the standard choice dialog
+(the one Ruvi uses for its own questions) and answers when the user picks:
+`{ "choice": "yes" }`. `<Esc>` answers `cancelId`, or `null` without one.
+`j`/`k`, the arrows, a choice's `shortcut`, `<CR>` and the mouse work as in
+every Ruvi dialog. The title shows `Plugin <name>: ` first, so you always
+know who asks. The dialog waits until you are in Normal mode with no other
+dialog open, and questions queue up (at most 16 per plugin; 1 to 9
+choices).
+
+**Flows.** A flow is a small graph of cards a plugin walks you through, for
+example a tour of a change or the steps of a plan:
+
+```json
+{
+  "title": "Tour",
+  "nodes": [
+    { "id": "start", "title": "Start", "body": "Read me", "kind": "explain",
+      "target": { "kind": "buffer", "path": "src/lib.rs", "line": 10 },
+      "actions": [{ "id": "fix", "label": "Fix", "key": "f" }] }
+  ],
+  "edges": [{ "from": "start", "to": "next", "label": "then" }],
+  "mode": "step"
+}
+```
+
+- `kind` is `explain`, `risk`, `question` or `tip`; each has its theme
+  color.
+- `target` is where the card points: `buffer` (a file and line; Ruvi opens
+  it, with the same rules as `editor/open`), `review` (a file or hunk of an
+  open review), `view` or `none`.
+- `mode` is `step` (one card at a time) or `map` (the whole graph).
+- Keys, only in Normal mode with no pending keys: `j`/`n`/`l`/`<Down>`/`<Right>`
+  next card, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` follow that
+  branch, `m` switch between step and map, an action's `key` runs it, and
+  `q`/`<Esc>` close the flow. In map mode a click on a card makes it active.
+- Moving the cursor onto a line a card points to makes that card active.
+- An action with `input: true` first opens a one-line prompt (`<CR>` sends,
+  `<Esc>` cancels).
+
+**Reviews.** `review/propose` shows edits to files as a diff you accept or
+reject hunk by hunk; nothing changes on disk until you finish. Paths must be
+in the project, the plugin's data directory or a tab the plugin opened. While a review is open it has the
+keyboard and the mouse:
+
+- `]c` / `[c` next / previous hunk, `<Tab>` / `<S-Tab>` next / previous file.
+- `a` / `r` accept / reject the hunk, `A` / `R` the whole file.
+- `v` switch between side by side and inline.
+- `<CR>` applies what you accepted and ends the review; `q` or `<Esc>`
+  cancels it (nothing is written). Either way the plugin gets
+  `review/resolved`.
 
 ### Editor access
 

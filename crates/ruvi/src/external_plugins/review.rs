@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into dispatch and app loop in Wave 3")
-)]
 //! External plugin host wiring for `review/propose`, `review/focus`, and
 //! `review/resolved`.
 
@@ -174,6 +170,7 @@ impl PluginReviews {
     pub(crate) fn drop_plugin(&mut self, plugin: &str) -> usize {
         self.store.remove_plugin(plugin).len()
     }
+    #[cfg(test)]
     /// Drops reviews whose owning plugin no longer satisfies `keep`.
     pub(crate) fn retain_plugins(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
         let gone: Vec<_> = self

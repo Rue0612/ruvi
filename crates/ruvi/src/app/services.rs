@@ -5,7 +5,7 @@ use crate::*;
 
 /// Sends buffer changes to the language servers, updates the progress
 /// window and shows a pending trust dialog (only in Normal mode and when no
-/// other prompt is open). Returns `true` when the screen needs a redraw.
+/// other prompt or dialog is open). Returns `true` when the screen needs a redraw.
 pub(crate) fn lsp_tick(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -20,14 +20,11 @@ pub(crate) fn lsp_tick(
         modal.set_status_message(Some(message));
         redraw = true;
     }
-    if modal.mode() != Mode::Normal || modal.has_pending_confirm() {
+    if modal.mode() != Mode::Normal || modal.has_pending_confirm() || editor.dialog().is_some() {
         return redraw;
     }
     match lsp.take_prompt() {
-        Some(dialog) => {
-            editor.set_dialog(Some(dialog));
-            true
-        }
+        Some(dialog) => services.dialog.open_lsp_trust(editor, dialog) || redraw,
         None => redraw,
     }
 }
@@ -68,6 +65,10 @@ pub(crate) fn externals_tick(
     if let Some(views) = services.plugins.get_mut::<PluginViews>() {
         redraw |= externals.flush_views(views);
     }
+    redraw |= app::plugin_ui::tick(editor, modal, services);
+    let Some(externals) = services.externals.as_mut() else {
+        return redraw;
+    };
     if let Some(message) = update.messages.last() {
         modal.set_status_message(Some(message.clone()));
         redraw = true;
@@ -295,6 +296,7 @@ pub(crate) fn init_post_frame1_services(
 
     let mut services = RuntimeServices {
         tree_float: config.file_tree.then_some(tree_float_id),
+        dialog: app::dialog::DialogState::new(),
         xdg_paths,
         persistence,
         persistent_state,
@@ -335,4 +337,27 @@ pub(crate) fn init_post_frame1_services(
     }
 
     services
+}
+
+#[cfg(test)]
+impl RuntimeServices {
+    /// Services with nothing started: no files, LSP or external plugins.
+    pub(crate) fn bare(plugins: PluginHost) -> Self {
+        Self {
+            xdg_paths: None,
+            persistence: None,
+            persistent_state: PersistentState::default(),
+            watcher: None,
+            plugins,
+            externals: None,
+            plugin_events: Vec::new(),
+            key_hints: None,
+            theme: UiTheme::default(),
+            known_buffers: BTreeMap::new(),
+            ec_applied: BTreeSet::new(),
+            lsp: None,
+            tree_float: None,
+            dialog: app::dialog::DialogState::new(),
+        }
+    }
 }

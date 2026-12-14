@@ -6,11 +6,6 @@
 //! path boundary so a plugin cannot open arbitrary files outside its allowed
 //! roots unless the user already has that file open in a buffer.
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into dispatch.rs in Wave 3")
-)]
-
 use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;

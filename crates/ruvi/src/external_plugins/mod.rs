@@ -12,22 +12,26 @@
 //! [`Externals::poll`] and are served by [`Externals::serve`]; adding a
 //! method means adding an arm there. The submodules hold what serves those
 //! calls: [`editor`] (`editor/*`), [`stream`] (`editor/stream/*`),
-//! [`packages`] (`packages/*`) and [`views`] (`ui/*`).
+//! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
+//! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 pub(crate) mod confirm;
 mod dispatch;
 pub mod editor;
 pub(crate) mod flow;
+mod host_ui;
 mod keybind;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
+mod review_keys;
 pub mod stream;
 pub(crate) mod tabs;
+mod ui_loop;
 pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ruvi_core::editor::EditorState;
@@ -44,9 +48,12 @@ use ruvi_protocols::plugin_host::{
     HostCall, HostEvent, Launch, PluginDef, PluginHost, PluginState,
 };
 
+pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 use self::packages::{OnChanged, PackageBridge};
+pub(crate) use self::review_keys::ReviewKeyOutcome;
 use self::stream::Streams;
+pub use self::ui_loop::UiFlush;
 use self::views::{Outgoing, PluginViews};
 
 use crate::config::{RuviConfig, XdgPaths};
@@ -89,6 +96,12 @@ pub struct Externals {
     registered: BTreeSet<(String, String)>,
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
+    /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
+    project_root: PathBuf,
+    /// Private data directory of each plugin.
+    data_dirs: BTreeMap<String, PathBuf>,
+    /// Dialogs, flows, reviews and tabs the plugins opened.
+    ui: PluginUi,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -135,6 +148,7 @@ impl Externals {
         let mut declared = BTreeMap::new();
         let mut by_filetype: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut warnings = Vec::new();
+        let mut data_dirs = BTreeMap::new();
         let plugins_dir = paths.plugins_dir();
         for spec in &config.plugin {
             if plugins::read_manifest(&plugins_dir, &spec.name).is_none() {
@@ -165,6 +179,7 @@ impl Externals {
             let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
+            data_dirs.insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
             host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),
@@ -209,6 +224,12 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
+            project_root: root.map_or_else(
+                || std::env::current_dir().unwrap_or_default(),
+                Path::to_path_buf,
+            ),
+            data_dirs,
+            ui: PluginUi::default(),
         };
         (Some(externals), warnings)
     }
@@ -446,6 +467,8 @@ impl Externals {
 mod integration_tests;
 #[cfg(all(test, unix))]
 mod packages_tests;
+#[cfg(all(test, unix))]
+mod plugin_ui_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, unix))]

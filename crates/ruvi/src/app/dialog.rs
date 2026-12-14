@@ -29,7 +29,6 @@ pub(crate) enum DialogOwner {
     /// Language server workspace trust prompt (`LspSync::answer_trust`).
     LspTrust(LspTrustPrompt),
     /// External plugin `ui/confirm` prompt (`ConfirmQueue`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     PluginConfirm(ActivePluginConfirm),
 }
 
@@ -76,28 +75,25 @@ pub(crate) struct DialogState {
 
 impl DialogState {
     /// Creates an empty dialog state (no open dialog).
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub(crate) const fn new() -> Self {
         Self { owner: None }
     }
 
     /// Whether a dialog is currently open.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub(crate) const fn is_open(&self) -> bool {
         self.owner.is_some()
     }
 
+    #[cfg(test)]
     /// Current dialog owner, if any.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     #[must_use]
     pub(crate) const fn owner(&self) -> Option<&DialogOwner> {
         self.owner.as_ref()
     }
 
     /// Opens an LSP workspace trust dialog if no dialog is currently open.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub(crate) fn open_lsp_trust(
         &mut self,
         editor: &mut EditorState,
@@ -112,7 +108,6 @@ impl DialogState {
     }
 
     /// Opens a plugin `ui/confirm` dialog if no dialog is currently open.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub(crate) fn open_plugin_confirm(
         &mut self,
         editor: &mut EditorState,
@@ -128,7 +123,6 @@ impl DialogState {
     }
 
     /// Presents the next queued plugin confirm dialog if no dialog is open.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub(crate) fn try_present_confirm<R>(
         &mut self,
         editor: &mut EditorState,
@@ -144,7 +138,6 @@ impl DialogState {
     }
 
     /// Closes the active dialog if it belongs to `plugin`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub(crate) fn close_if_plugin(&mut self, editor: &mut EditorState, plugin: &str) -> bool {
         let matches_plugin = matches!(
             &self.owner,
@@ -160,7 +153,6 @@ impl DialogState {
 
     /// Drops all active and queued confirmations belonging to `plugin`,
     /// closing the active dialog if `plugin` owns it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
     pub(crate) fn drop_plugin<R>(
         &mut self,
         editor: &mut EditorState,
@@ -218,7 +210,6 @@ impl DialogState {
 }
 
 /// Applies a [`DialogResolution`] for a plugin confirm dialog to `queue`.
-#[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
 pub(crate) fn apply_confirm_resolution<R>(
     queue: &mut ConfirmQueue<R>,
     token: ConfirmToken,
@@ -234,7 +225,6 @@ pub(crate) fn apply_confirm_resolution<R>(
 /// answers to `lsp` and plugin confirm answers to `confirms`.
 ///
 /// Returns `(needs_redraw, completed_plugin_confirm)`.
-#[cfg_attr(not(test), expect(dead_code, reason = "wired in Wave 3"))]
 pub(crate) fn feed_with_state<R>(
     input: DialogInput,
     editor: &mut EditorState,
@@ -304,39 +294,31 @@ pub(crate) fn input_for_mouse(
 }
 
 /// Feeds `input` to the open dialog. When it is answered, closes it and
-/// hands the answer to its owner. Returns whether the screen changed.
+/// hands the answer to its owner (the language server trust question or a
+/// plugin's `ui/confirm`). Returns whether the screen changed.
 pub(crate) fn feed(
     input: DialogInput,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
-    let mut state = DialogState {
-        owner: editor
-            .dialog()
-            .map(|_| DialogOwner::LspTrust(LspTrustPrompt)),
-    };
-    match state.feed_input(input, editor) {
-        None => false,
-        Some(DialogAction::StillOpen { changed }) => changed,
-        Some(DialogAction::Resolved {
-            owner: DialogOwner::LspTrust(_),
-            resolution,
-        }) => {
-            if let Some(message) = services
-                .lsp
-                .as_mut()
-                .and_then(|lsp| lsp.answer_trust(resolution.lsp_choice()))
-            {
-                modal.set_status_message(Some(message));
-            }
-            true
-        }
-        Some(DialogAction::Resolved {
-            owner: DialogOwner::PluginConfirm(_),
-            ..
-        }) => true,
+    let mut no_confirms = ConfirmQueue::new();
+    let confirms = services
+        .externals
+        .as_mut()
+        .map_or(&mut no_confirms, |ext| &mut ext.plugin_ui_mut().confirms);
+    let (redraw, reply) = feed_with_state(
+        input,
+        editor,
+        modal,
+        services.lsp.as_mut(),
+        &mut services.dialog,
+        confirms,
+    );
+    if let Some(reply) = reply {
+        reply.respond();
     }
+    redraw
 }
 
 #[cfg(test)]

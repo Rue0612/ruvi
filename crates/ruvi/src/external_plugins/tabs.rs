@@ -9,17 +9,13 @@
 
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::{EditorState, TabId};
+use ruvi_core::editor::EditorState;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::{TabContext, TabContextMap, TabRootError, validate_tab_root};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{PERMISSION_DENIED, TabOpenParams, TabOpenResult, TabRef};
 
 /// Capabilities and filesystem boundaries of the plugin calling `tab/open`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Externals in Wave 3")
-)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TabOpenScope<'a> {
     /// Name of the calling plugin (stored as `TabContext::owner_plugin`).
@@ -34,10 +30,6 @@ pub(crate) struct TabOpenScope<'a> {
 
 /// Returns `true` when `granted` allows a plugin to open tabs rooted at
 /// verified git worktrees of the active project.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Externals in Wave 3")
-)]
 #[must_use]
 pub(crate) fn can_access_worktrees(granted: &[Capability]) -> bool {
     granted.contains(&Capability::GitWrite) || granted.contains(&Capability::ProjectRead)
@@ -55,10 +47,6 @@ pub(crate) fn can_access_worktrees(granted: &[Capability]) -> bool {
 ///   not a directory.
 /// - [`PERMISSION_DENIED`] when `params.root` falls outside the allowed
 ///   boundaries for `scope`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Externals in Wave 3")
-)]
 pub(crate) fn open(
     editor: &mut EditorState,
     tabs: &mut TabContextMap,
@@ -100,16 +88,13 @@ pub(crate) fn open(
     })
 }
 
+#[cfg(test)]
 /// Returns the active tab's root when recorded in `tabs`, falling back to
 /// `default_root`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into FileTree/Picker/LspSync in Wave 3")
-)]
 #[must_use]
 pub(crate) fn effective_root<'a>(
     tabs: &'a TabContextMap,
-    active_tab: TabId,
+    active_tab: ruvi_core::editor::TabId,
     default_root: &'a Path,
 ) -> &'a Path {
     tabs.effective_root(active_tab, default_root)
@@ -117,30 +102,18 @@ pub(crate) fn effective_root<'a>(
 
 /// Returns every distinct root recorded across open plugin tabs (for
 /// `editor/open` boundary checks).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into editor/open in Wave 3")
-)]
 #[must_use]
 pub(crate) fn all_tab_roots(tabs: &TabContextMap) -> Vec<PathBuf> {
     tabs.all_roots()
 }
 
 /// Removes entries from `tabs` for tabs that have been closed in `editor`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into event loop in Wave 3")
-)]
 pub(crate) fn prune_closed_tabs(tabs: &mut TabContextMap, editor: &EditorState) {
     let open = editor.tabs();
     tabs.retain(|tab_id, _| open.contains_key(&tab_id));
 }
 
 /// Removes all tab contexts owned by `plugin`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Externals cleanup in Wave 3")
-)]
 pub(crate) fn drop_plugin_tabs(tabs: &mut TabContextMap, plugin: &str) {
     let _ = tabs.remove_by_owner(plugin);
 }
