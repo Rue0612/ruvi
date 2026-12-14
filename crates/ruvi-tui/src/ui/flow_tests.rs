@@ -1,8 +1,8 @@
 //! Render snapshot tests for the theme-only `ui/flow` TUI overlay.
 
 use ruvi_core::flow::{
-    FlowActionState, FlowEdgeState, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowStore,
-    FlowTarget, FlowViewMode,
+    FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
+    FlowStore, FlowStyle, FlowTarget, FlowViewMode,
 };
 
 use super::*;
@@ -22,6 +22,8 @@ fn sample_store() -> FlowStore {
             input: true,
             placeholder: Some("Ask AI...".into()),
         }],
+        group: None,
+        tags: Vec::new(),
     };
     let risk = FlowNodeState {
         id: "risk".into(),
@@ -30,6 +32,8 @@ fn sample_store() -> FlowStore {
         kind: FlowNodeKind::Risk,
         target: FlowTarget::None,
         actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
     };
     let question = FlowNodeState {
         id: "ok".into(),
@@ -38,6 +42,8 @@ fn sample_store() -> FlowStore {
         kind: FlowNodeKind::Question,
         target: FlowTarget::None,
         actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
     };
     store
         .open(
@@ -50,15 +56,20 @@ fn sample_store() -> FlowStore {
                         from: "entry".into(),
                         to: "risk".into(),
                         label: Some("invalid".into()),
+                        tags: Vec::new(),
+                        style: FlowStyle::Default,
                     },
                     FlowEdgeState {
                         from: "entry".into(),
                         to: "ok".into(),
                         label: Some("valid".into()),
+                        tags: Vec::new(),
+                        style: FlowStyle::Default,
                     },
                 ],
                 active: Some("entry".into()),
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -163,4 +174,100 @@ fn tiny_terminal_never_panics() {
         render_flow(&snap, &mut grid, &theme);
         assert_eq!(hit_test_flow_map(&snap, w, h, 0, 0), None);
     }
+}
+
+#[test]
+fn map_mode_renders_filter_bar_groups_dimmed_nodes_legend_and_hits_pills() {
+    let mut store = FlowStore::new();
+    let mk = |id: &str, title: &str, group: &str, tags: &[&str]| FlowNodeState {
+        id: id.into(),
+        title: title.into(),
+        body: String::new(),
+        kind: FlowNodeKind::Explain,
+        target: FlowTarget::None,
+        actions: Vec::new(),
+        group: Some(group.into()),
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+    };
+    store
+        .open(
+            "harness",
+            FlowOpenSpec {
+                title: Some("Sandbox".into()),
+                nodes: vec![
+                    mk("agent", "Agent", "Zone A", &["tier-0"]),
+                    mk("policy", "Policy", "Zone B", &["tier-0", "tier-1"]),
+                    mk("cmd", "Console", "Zone C", &["tier-1"]),
+                ],
+                edges: vec![
+                    FlowEdgeState {
+                        from: "agent".into(),
+                        to: "policy".into(),
+                        label: Some("rpc".into()),
+                        tags: vec!["tier-0".into()],
+                        style: FlowStyle::Ok,
+                    },
+                    FlowEdgeState {
+                        from: "policy".into(),
+                        to: "cmd".into(),
+                        label: Some("exec".into()),
+                        tags: vec!["tier-1".into()],
+                        style: FlowStyle::Info,
+                    },
+                ],
+                active: Some("agent".into()),
+                mode: FlowViewMode::Map,
+                filters: vec![
+                    FlowFilterState {
+                        id: "tier-0".into(),
+                        label: "Tier 0".into(),
+                        style: FlowStyle::Ok,
+                    },
+                    FlowFilterState {
+                        id: "tier-1".into(),
+                        label: "Tier 1".into(),
+                        style: FlowStyle::Info,
+                    },
+                ],
+                active_filter: Some("tier-0".into()),
+            },
+        )
+        .unwrap();
+
+    let snap = store.active_snapshot().unwrap();
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(96, 26);
+    render_flow(&snap, &mut grid, &theme);
+    let text = grid_text(&grid);
+    assert!(text.contains("[All]"), "{text}");
+    assert!(text.contains("[Tier 0]"), "{text}");
+    assert!(text.contains("[Tier 1]"), "{text}");
+    assert!(text.contains("Zone A"), "{text}");
+    assert!(text.contains("[Tab] Layer"), "{text}");
+
+    // Non-matching node ("Console") is dimmed using theme.plugin_muted_fg.
+    let cmd_row = (0..grid.height())
+        .find(|&r| grid.row_text(r).contains("Console"))
+        .unwrap();
+    let cmd_col = u16::try_from(
+        grid.row_text(cmd_row)
+            .chars()
+            .position(|c| c == 'C')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        grid.get(cmd_row, cmd_col).unwrap().fg,
+        theme.plugin_muted_fg
+    );
+
+    // Clicking the [Tier 1] pill returns FlowMapHit::Filter(Some("tier-1")).
+    let filter_row = (0..grid.height())
+        .find(|&r| grid.row_text(r).contains("[Tier 1]"))
+        .unwrap();
+    let pill_col = u16::try_from(grid.row_text(filter_row).find("[Tier 1]").unwrap() + 1).unwrap();
+    assert_eq!(
+        hit_test_flow_map_target(&snap, 96, 26, pill_col, filter_row),
+        Some(FlowMapHit::Filter(Some("tier-1")))
+    );
 }

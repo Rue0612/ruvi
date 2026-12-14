@@ -8,9 +8,13 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
+use super::layers::{
+    FlowMapHit, build_map_footer, filter_bar_width, hit_test_filter_bar, map_footer_width,
+    render_filter_bar, style_color,
+};
 use super::{
-    BORDER, MIN_OVERLAY_COLS, MIN_OVERLAY_ROWS, PADDING, RESERVED_BOTTOM_ROWS, Span, kind_color,
-    plain, put_spans, styled, truncate_display,
+    BORDER, MIN_OVERLAY_COLS, MIN_OVERLAY_ROWS, PADDING, RESERVED_BOTTOM_ROWS, kind_color,
+    put_spans, truncate_display,
 };
 
 const MAP_MAX_PERCENT: u16 = 92;
@@ -18,6 +22,7 @@ const MAP_MIN_INNER_WIDTH: usize = 44;
 const MAP_TITLE_PADDING: usize = 4;
 const PERCENT_FULL: u16 = 100;
 const MAP_FOOTER_ROWS: u16 = 1;
+const MAP_FILTER_BAR_ROWS: u16 = 1;
 
 #[derive(Clone, Copy)]
 struct CellStyle {
@@ -32,6 +37,7 @@ struct MapViewport {
     left: u16,
     width: u16,
     height: u16,
+    filter_row: Option<u16>,
     inner_top: u16,
     inner_left: u16,
     inner_w: usize,
@@ -49,18 +55,41 @@ pub fn hit_test_flow_map(
     col: u16,
     row: u16,
 ) -> Option<&str> {
+    match hit_test_flow_map_target(snapshot, cols, rows, col, row) {
+        Some(FlowMapHit::Node(id)) => Some(id),
+        _ => None,
+    }
+}
+
+/// Maps a terminal screen click `(col, row)` in `Map` mode to either a filter
+/// pill in the top bar or a node box in the flowchart canvas.
+#[must_use]
+pub fn hit_test_flow_map_target(
+    snapshot: &FlowSnapshot,
+    cols: u16,
+    rows: u16,
+    col: u16,
+    row: u16,
+) -> Option<FlowMapHit<'_>> {
     if snapshot.mode != FlowViewMode::Map {
         return None;
     }
     let vp = map_viewport(snapshot, cols, rows)?;
     let rel_x = usize::from(col.checked_sub(vp.inner_left)?);
+    if rel_x >= vp.inner_w {
+        return None;
+    }
+    if vp.filter_row == Some(row) {
+        return hit_test_filter_bar(snapshot, rel_x, vp.inner_w);
+    }
     let rel_y = usize::from(row.checked_sub(vp.inner_top)?);
-    if rel_x >= vp.inner_w || rel_y >= vp.inner_h {
+    if rel_y >= vp.inner_h {
         return None;
     }
     snapshot
         .map
         .hit_test(rel_x + vp.scroll_x, rel_y + vp.scroll_y)
+        .map(FlowMapHit::Node)
 }
 
 fn map_title(snapshot: &FlowSnapshot) -> String {
@@ -79,19 +108,30 @@ fn map_viewport(snapshot: &FlowSnapshot, cols: u16, rows: u16) -> Option<MapView
     let max_w = scale(cols, MIN_OVERLAY_COLS);
     let max_h = scale(usable, MIN_OVERLAY_ROWS);
     let title_w = UnicodeWidthStr::width(map_title(snapshot).as_str()) + MAP_TITLE_PADDING;
-    let content_w = snapshot.map.width.max(title_w).max(MAP_MIN_INNER_WIDTH);
+    let content_w = snapshot
+        .map
+        .width
+        .max(title_w)
+        .max(filter_bar_width(snapshot))
+        .max(map_footer_width(snapshot))
+        .max(MAP_MIN_INNER_WIDTH);
     let want_w = u16::try_from(content_w)
         .unwrap_or(max_w)
         .saturating_add(BORDER + PADDING * 2);
+    let filter_rows = if snapshot.filters.is_empty() {
+        0
+    } else {
+        MAP_FILTER_BAR_ROWS
+    };
     let want_h = u16::try_from(snapshot.map.height)
         .unwrap_or(max_h)
-        .saturating_add(BORDER + MAP_FOOTER_ROWS + 1);
+        .saturating_add(BORDER + MAP_FOOTER_ROWS + filter_rows + 1);
     let width = want_w.clamp(MIN_OVERLAY_COLS.min(max_w), max_w);
     let height = want_h.clamp(MIN_OVERLAY_ROWS.min(max_h), max_h);
     let top = usable.saturating_sub(height) / 2;
     let left = cols.saturating_sub(width) / 2;
     let inner_w = usize::from(width.saturating_sub(BORDER + PADDING * 2)).max(1);
-    let inner_h = usize::from(height.saturating_sub(BORDER + MAP_FOOTER_ROWS)).max(1);
+    let inner_h = usize::from(height.saturating_sub(BORDER + MAP_FOOTER_ROWS + filter_rows)).max(1);
     let (scroll_x, scroll_y) = snapshot
         .map
         .boxes
@@ -103,12 +143,14 @@ fn map_viewport(snapshot: &FlowSnapshot, cols: u16, rows: u16) -> Option<MapView
                 (b.y + b.height).saturating_sub(inner_h),
             )
         });
+    let filter_row = (filter_rows > 0).then_some(top + 1);
     Some(MapViewport {
         top,
         left,
         width,
         height,
-        inner_top: top + 1,
+        filter_row,
+        inner_top: top + 1 + filter_rows,
         inner_left: left + 1 + PADDING,
         inner_w,
         inner_h,
@@ -132,30 +174,27 @@ pub(super) fn render_map_overlay(snapshot: &FlowSnapshot, grid: &mut CellGrid, t
         theme.float_border_fg,
         theme.float_bg,
     );
-    for edge in &snapshot.map.edges {
+    if let Some(filter_row) = vp.filter_row {
+        render_filter_bar(snapshot, grid, filter_row, vp.inner_left, vp.inner_w, theme);
+    }
+    // Draw dimmed edges first so highlighted layer/focus paths win any crossings.
+    for edge in snapshot.map.edges.iter().filter(|e| e.dimmed) {
         draw_map_edge_line(edge, &snapshot.map.boxes, vp, grid, theme);
     }
-    for edge in &snapshot.map.edges {
+    for edge in snapshot.map.edges.iter().filter(|e| !e.dimmed) {
+        draw_map_edge_line(edge, &snapshot.map.boxes, vp, grid, theme);
+    }
+    for edge in snapshot.map.edges.iter().filter(|e| e.dimmed) {
+        draw_map_edge_label(edge, &snapshot.map.boxes, vp, grid, theme);
+    }
+    for edge in snapshot.map.edges.iter().filter(|e| !e.dimmed) {
         draw_map_edge_label(edge, &snapshot.map.boxes, vp, grid, theme);
     }
     for node_box in &snapshot.map.boxes {
         draw_map_box(node_box, vp, grid, theme);
     }
     let footer_row = vp.top + vp.height - 2;
-    let footer: Vec<Span> = [
-        ("[m]", " Step  "),
-        ("[n/p]", " Move  "),
-        ("[Click]", " Jump  "),
-        ("[q]", " Close"),
-    ]
-    .into_iter()
-    .flat_map(|(k, d)| {
-        [
-            styled(k, theme.plugin_key_fg, CellModifiers::BOLD),
-            plain(d, theme.plugin_muted_fg),
-        ]
-    })
-    .collect();
+    let footer = build_map_footer(snapshot, theme);
     put_spans(
         grid,
         footer_row,
@@ -177,12 +216,22 @@ fn draw_map_box(b: &FlowMapNodeBox, vp: MapViewport, grid: &mut CellGrid, theme:
     } else {
         CellModifiers::NONE
     };
+    let border_fg = if b.selected {
+        theme.plugin_accent_fg
+    } else if b.dimmed {
+        theme.plugin_muted_fg
+    } else {
+        kind_color(b.kind, theme)
+    };
+    let text_fg = if b.selected {
+        theme.float_title_fg
+    } else if b.dimmed {
+        theme.plugin_muted_fg
+    } else {
+        theme.float_fg
+    };
     let border = CellStyle {
-        fg: if b.selected {
-            theme.plugin_accent_fg
-        } else {
-            kind_color(b.kind, theme)
-        },
+        fg: border_fg,
         bg,
         mods,
     };
@@ -192,11 +241,7 @@ fn draw_map_box(b: &FlowMapNodeBox, vp: MapViewport, grid: &mut CellGrid, theme:
         mods: CellModifiers::NONE,
     };
     let text = CellStyle {
-        fg: if b.selected {
-            theme.float_title_fg
-        } else {
-            theme.float_fg
-        },
+        fg: text_fg,
         bg,
         mods,
     };
@@ -217,8 +262,36 @@ fn draw_map_box(b: &FlowMapNodeBox, vp: MapViewport, grid: &mut CellGrid, theme:
         put_map_str(grid, vp, b.x + dx, bot, "─", border);
         put_map_str(grid, vp, b.x + dx, mid_y, " ", fill);
     }
+    if let Some(group) = &b.group
+        && inner > 2
+    {
+        let label = format!(" {} ", truncate_display(group, inner.saturating_sub(2)));
+        put_map_text(grid, vp, b.x + 1, b.y, &label, border);
+    }
     let truncated = truncate_display(&b.title, inner.saturating_sub(2));
     put_map_text(grid, vp, b.x + 2, mid_y, &truncated, text);
+}
+
+fn edge_cell_style(edge: &FlowMapEdgeLine, theme: &UiTheme) -> CellStyle {
+    if edge.dimmed {
+        CellStyle {
+            fg: theme.plugin_muted_fg,
+            bg: theme.float_bg,
+            mods: CellModifiers::NONE,
+        }
+    } else if edge.highlighted {
+        CellStyle {
+            fg: style_color(edge.style, theme),
+            bg: theme.float_bg,
+            mods: CellModifiers::BOLD,
+        }
+    } else {
+        CellStyle {
+            fg: theme.plugin_muted_fg,
+            bg: theme.float_bg,
+            mods: CellModifiers::NONE,
+        }
+    }
 }
 
 fn draw_map_edge_line(
@@ -231,11 +304,7 @@ fn draw_map_edge_line(
     let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
         return;
     };
-    let style = CellStyle {
-        fg: theme.plugin_muted_fg,
-        bg: theme.float_bg,
-        mods: CellModifiers::NONE,
-    };
+    let style = edge_cell_style(edge, theme);
     if to.y >= from.y + from.height {
         let (fx, fy) = (from.x + from.width / 2, from.y + from.height);
         let (tx, ty) = (to.x + to.width / 2, to.y.saturating_sub(1));
@@ -282,11 +351,7 @@ fn draw_map_edge_label(
     let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
         return;
     };
-    let style = CellStyle {
-        fg: theme.plugin_muted_fg,
-        bg: theme.float_bg,
-        mods: CellModifiers::NONE,
-    };
+    let style = edge_cell_style(edge, theme);
     if to.y >= from.y + from.height {
         put_map_text(
             grid,

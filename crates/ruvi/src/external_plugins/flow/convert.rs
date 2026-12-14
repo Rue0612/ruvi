@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use ruvi_core::flow::{
-    FlowActionState, FlowEdgeState, FlowError, FlowNodeKind, FlowNodeState, FlowReviewLayout,
-    FlowTarget, FlowViewMode,
+    FlowActionState, FlowEdgeState, FlowError, FlowFilterState, FlowFilterUpdate, FlowNodeKind,
+    FlowNodeState, FlowReviewLayout, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    FlowAction as ProtoFlowAction, FlowEdge as ProtoFlowEdge, FlowNode as ProtoFlowNode,
-    FlowNodeKind as ProtoFlowNodeKind, FlowTarget as ProtoFlowTarget,
+    FlowAction as ProtoFlowAction, FlowEdge as ProtoFlowEdge, FlowFilter as ProtoFlowFilter,
+    FlowFilterUpdate as ProtoFlowFilterUpdate, FlowNode as ProtoFlowNode,
+    FlowNodeKind as ProtoFlowNodeKind, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
     FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ViewId,
 };
 
@@ -26,6 +27,36 @@ pub(super) const fn from_proto_mode(mode: ProtoFlowViewMode) -> FlowViewMode {
     }
 }
 
+pub(super) const fn from_proto_style(style: ProtoFlowStyle) -> FlowStyle {
+    match style {
+        ProtoFlowStyle::Default => FlowStyle::Default,
+        ProtoFlowStyle::Accent => FlowStyle::Accent,
+        ProtoFlowStyle::Ok => FlowStyle::Ok,
+        ProtoFlowStyle::Info => FlowStyle::Info,
+        ProtoFlowStyle::Warn => FlowStyle::Warn,
+        ProtoFlowStyle::Risk => FlowStyle::Risk,
+    }
+}
+
+pub(super) fn from_proto_filter_update(update: ProtoFlowFilterUpdate) -> FlowFilterUpdate {
+    match update {
+        ProtoFlowFilterUpdate::Keep => FlowFilterUpdate::Keep,
+        ProtoFlowFilterUpdate::Clear => FlowFilterUpdate::Clear,
+        ProtoFlowFilterUpdate::Set(id) => FlowFilterUpdate::Set(id),
+    }
+}
+
+pub(super) fn map_filters(filters: Vec<ProtoFlowFilter>) -> Vec<FlowFilterState> {
+    filters
+        .into_iter()
+        .map(|f| FlowFilterState {
+            id: f.id,
+            label: f.label,
+            style: from_proto_style(f.style),
+        })
+        .collect()
+}
+
 pub(super) fn map_nodes(nodes: Vec<ProtoFlowNode>) -> Vec<FlowNodeState> {
     nodes.into_iter().map(from_proto_node).collect()
 }
@@ -37,6 +68,8 @@ pub(super) fn map_edges(edges: Vec<ProtoFlowEdge>) -> Vec<FlowEdgeState> {
             from: edge.from,
             to: edge.to,
             label: edge.label,
+            tags: edge.tags,
+            style: from_proto_style(edge.style),
         })
         .collect()
 }
@@ -125,5 +158,7 @@ fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
                 placeholder: a.placeholder,
             })
             .collect(),
+        group: node.group,
+        tags: node.tags,
     }
 }

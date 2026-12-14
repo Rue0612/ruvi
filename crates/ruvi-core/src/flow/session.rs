@@ -4,8 +4,8 @@ use std::path::Path;
 
 use super::layout::compute_map_layout;
 use super::types::{
-    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowInputState, FlowMapLayout,
-    FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
+    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowInputState,
+    FlowMapLayout, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
 };
 use super::validate::{format_flow_title, paths_match};
 
@@ -28,6 +28,10 @@ pub struct FlowSession {
     pub mode: FlowViewMode,
     /// Active inline reply prompt, if open.
     pub input: Option<FlowInputState>,
+    /// Optional layer filter pills shown in `Map` mode.
+    pub filters: Vec<FlowFilterState>,
+    /// Currently selected layer filter id (`None` = show all).
+    pub active_filter: Option<String>,
 }
 
 impl FlowSession {
@@ -115,6 +119,58 @@ impl FlowSession {
             FlowViewMode::Map => FlowViewMode::Step,
         };
         self.mode
+    }
+
+    /// Cycles to the next layer filter pill (`All -> f0 -> f1 -> ... -> All`).
+    pub fn cycle_filter_next(&mut self) -> bool {
+        if self.filters.is_empty() {
+            return false;
+        }
+        self.active_filter = match self.active_filter.as_deref() {
+            None => Some(self.filters[0].id.clone()),
+            Some(cur) => {
+                let idx = self.filters.iter().position(|f| f.id == cur);
+                idx.and_then(|i| self.filters.get(i + 1))
+                    .map(|f| f.id.clone())
+            }
+        };
+        true
+    }
+
+    /// Cycles to the previous layer filter pill (`All -> last -> ... -> f0 -> All`).
+    pub fn cycle_filter_prev(&mut self) -> bool {
+        if self.filters.is_empty() {
+            return false;
+        }
+        self.active_filter = match self.active_filter.as_deref() {
+            None => self.filters.last().map(|f| f.id.clone()),
+            Some(cur) => {
+                let idx = self.filters.iter().position(|f| f.id == cur);
+                idx.and_then(|i| i.checked_sub(1))
+                    .and_then(|i| self.filters.get(i))
+                    .map(|f| f.id.clone())
+            }
+        };
+        true
+    }
+
+    /// Selects a specific layer filter (`None` resets to `All`).
+    pub fn set_filter(&mut self, filter_id: Option<&str>) -> bool {
+        match filter_id {
+            None => {
+                let changed = self.active_filter.is_some();
+                self.active_filter = None;
+                changed
+            }
+            Some(id) => {
+                if !self.filters.iter().any(|f| f.id == id) {
+                    return false;
+                }
+                let changed = self.active_filter.as_deref() != Some(id);
+                self.active_filter = Some(id.to_owned());
+                changed
+            }
+        }
     }
 
     /// Triggers an action by id on the active node.
@@ -235,7 +291,12 @@ impl FlowSession {
     /// Computes the deterministic layered bird's-eye flowchart layout.
     #[must_use]
     pub fn map_layout(&self) -> FlowMapLayout {
-        compute_map_layout(&self.nodes, &self.edges, &self.active_node)
+        compute_map_layout(
+            &self.nodes,
+            &self.edges,
+            &self.active_node,
+            self.active_filter.as_deref(),
+        )
     }
 
     /// Hit-tests a map-canvas `(col, row)` coordinate against node boxes.
@@ -385,6 +446,8 @@ impl FlowSession {
             has_prev,
             has_next,
             input: self.input.clone(),
+            filters: self.filters.clone(),
+            active_filter: self.active_filter.clone(),
             map: self.map_layout(),
         }
     }

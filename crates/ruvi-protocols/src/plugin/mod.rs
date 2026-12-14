@@ -49,9 +49,9 @@ pub use self::editor::{
     StreamWriteParams, SubscribeParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowEdge, FlowId, FlowNode, FlowNodeKind, FlowTarget, FlowViewMode,
-    UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowId, FlowNode, FlowNodeKind, FlowStyle,
+    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,

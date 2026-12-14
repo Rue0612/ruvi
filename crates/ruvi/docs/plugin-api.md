@@ -461,7 +461,7 @@ Ex command, so bind it with `":Name"`.
 | `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true }` → `{ "tab" }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow": id }` |
-| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "active"?, "mode"? }` → `null` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "active"?, "mode"?, "filters"?, "activeFilter"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
 | `review/propose` | `review` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review": id }` |
@@ -563,10 +563,20 @@ example a tour of a change or the steps of a plan:
   it, with the same rules as `editor/open`), `review` (a file or hunk of an
   open review), `view` or `none`.
 - `mode` is `step` (one card at a time) or `map` (the whole graph).
+- **Layered maps (optional):** nodes may carry `group` (a zone label drawn on
+  the node box) and `tags`, edges may carry `tags` and `style` (`default`,
+  `accent`, `ok`, `info`, `warn`, `risk` — mapped to theme colors), and
+  `ui/flow/open` / `ui/flow/update` accept `filters: [{ id, label, style? }]`
+  and `activeFilter` (`null` shows all). In `map` mode Ruvi draws clickable
+  filter pills at the top, dims nodes and edges outside the selected layer (or
+  outside the active node's direct neighborhood when `All` is active), and
+  shows a color-coded legend on the footer row.
 - Keys, only in Normal mode with no pending keys: `j`/`n`/`l`/`<Down>`/`<Right>`
   next card, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` follow that
-  branch, `m` switch between step and map, an action's `key` runs it, and
-  `q`/`<Esc>` close the flow. In map mode a click on a card makes it active.
+  branch, `m` switch between step and map, `<Tab>`/`<S-Tab>` cycle layer
+  filters in `map` mode, an action's `key` runs it, and `q`/`<Esc>` close the
+  flow. In map mode a click on a filter pill switches the active layer and a
+  click on a card makes it active.
 - Moving the cursor onto a line a card points to makes that card active.
 - An action with `input: true` first opens a one-line prompt (`<CR>` sends,
   `<Esc>` cancels).
