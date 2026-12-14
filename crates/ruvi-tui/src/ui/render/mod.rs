@@ -2,13 +2,15 @@
 
 mod bars;
 mod pane;
+mod substitute_preview;
 mod theme;
 
 use self::bars::{
     format_usize_to_buf, render_cmdline, render_cmdline_completion, render_dividers,
     render_modern_statusline, render_pane_statusline, render_status_message, render_tabline,
 };
-use self::pane::{diagnostic_fg, display_width_prefix, render_pane, render_substitute_preview};
+use self::pane::{diagnostic_fg, display_width_prefix, render_pane};
+use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
 
 use std::borrow::Cow;
