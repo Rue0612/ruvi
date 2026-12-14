@@ -43,7 +43,14 @@ Writing tests may be delegated, but every test must make clear what it verifies 
 
 ## Pull Requests
 
-All work goes through pull requests. Every commit and tag must be signed (never use `--no-gpg-sign` or `-c commit.gpgsign=false`; if `ssh-agent` is unavailable and the signing key needs a passphrase, request it securely or ask Rue instead of bypassing signing). Hand Rue a PR link only when it is ready to approve: every job in `.github/workflows/ci.yml` passes (`ci-success` green) and nothing is left to fix. Locally, the core checks are:
+All work goes through pull requests. Every commit and tag must be signed (never use `--no-gpg-sign` or `-c commit.gpgsign=false`; if `ssh-agent` is unavailable and the signing key needs a passphrase, request it securely or ask Rue instead of bypassing signing). Hand Rue a PR link only when it is ready to approve: every job in `.github/workflows/ci.yml` passes (`ci-success` green) and nothing is left to fix.
+
+**PR Queue Policy (Rue, 2026-12-14):** Organize open PRs from the same user (Rue) into a GitHub merge queue using a hybrid strategy so merging multiple PRs stays effortless:
+
+- **Independent PRs** target `main` and use GitHub's native Merge Queue (already wired via `merge_group` in `.github/workflows/ci.yml`) with auto-merge enabled when supported, so approved PRs test and merge in sequence without manual branch updates.
+- **Dependent PRs** stack on top of the prerequisite open PR's branch (`main ← PR #1 ← PR #2`) and list the stack order in each PR description; once a base PR merges, GitHub retargets the next layer to `main` so it can enter the Merge Queue.
+
+Locally, the core checks are:
 
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
