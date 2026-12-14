@@ -1,0 +1,119 @@
+//! What a sandboxed plugin or agent may touch (`:help plugin-sandbox`).
+//!
+//! This module is pure: it builds a [`SandboxPolicy`] from a plugin's grants
+//! and turns it into the arguments of the `ruvi --sandbox-exec` trampoline.
+//! The trampoline (in the `ruvi` binary) is the only place that enforces the
+//! policy; on Linux it uses Landlock, then `exec`s the plugin. Running the
+//! policy in a fresh process keeps the editor free of `unsafe` `pre_exec`
+//! hooks (decision 0005).
+//!
+//! When bubblewrap (`bwrap`) is installed, the trampoline itself runs inside
+//! it (decision 0009): a new mount namespace that holds only the policy's
+//! paths (so Unix sockets elsewhere, such as the D-Bus session bus and the
+//! ssh agent, do not exist), a new network namespace unless `network` is
+//! granted (no TCP, UDP or abstract sockets), and the project's `.git`
+//! read-only even with `project-write`. Landlock still applies inside.
+//!
+//! The policy is an allow list. Everything not listed is denied:
+//!
+//! - `read`: read files and list directories.
+//! - `write`: everything `read` allows, plus create, change and delete.
+//! - `execute`: run the programs found there (the program itself, its
+//!   dynamic loader and, for a script, its interpreter).
+//! - `network`: open TCP connections and listen. Off unless granted.
+//!
+//! Paths that do not exist are skipped by the trampoline: an allow rule
+//! that cannot be added only takes access away.
+
+mod bwrap;
+mod policy;
+mod report;
+
+#[cfg(test)]
+use std::ffi::{OsStr, OsString};
+#[cfg(test)]
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+use crate::plugin_api::Capability;
+
+pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLauncher};
+#[cfg(test)]
+use self::bwrap::{
+    BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_SHARE_NET,
+    BWRAP_UNSHARE_ALL,
+};
+pub use self::policy::{
+    ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, find_program, script_interpreters,
+};
+pub use self::report::{
+    ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
+    SandboxReport, Unsandboxed, error_line,
+};
+
+/// First argument that turns `ruvi` into the sandbox trampoline.
+pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
+/// Trampoline option: a path the program may read.
+pub const READ_FLAG: &str = "--read";
+/// Trampoline option: a path the program may read and change.
+pub const WRITE_FLAG: &str = "--write";
+/// Trampoline option: a path whose programs may be run.
+pub const EXECUTE_FLAG: &str = "--execute";
+/// Trampoline option: allow TCP connections and listening.
+pub const NETWORK_FLAG: &str = "--network";
+/// Separates the trampoline options from the program and its arguments.
+pub const PROGRAM_SEPARATOR: &str = "--";
+
+/// The project's git directory: read-only even with `project-write` when
+/// bubblewrap is used, so a plugin cannot plant hooks or `core.fsmonitor`
+/// that git would run later outside the sandbox.
+pub const GIT_DIR: &str = ".git";
+/// DNS resolver configuration. It is often a link into `/run`, which is
+/// not readable otherwise, so a plugin with `network` gets its target too.
+pub const RESOLV_CONF: &str = "/etc/resolv.conf";
+
+/// Name of the private temporary directory inside the plugin's data
+/// directory (`TMPDIR` points there; `/tmp` itself is not writable).
+pub const PRIVATE_TMP_DIR: &str = ".ruvi-tmp";
+
+/// System directories every sandboxed program may read: shared libraries,
+/// configuration such as `/etc/ssl` and `/etc/resolv.conf`, and runtimes.
+pub const SYSTEM_READ_DIRS: &[&str] = &[
+    "/usr",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/opt",
+    "/nix/store",
+];
+/// Directories that hold the dynamic loader and shared libraries. The
+/// kernel checks the execute right when it maps the loader of a program.
+pub const LOADER_DIRS: &[&str] = &[
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/usr/lib",
+    "/usr/lib32",
+    "/usr/lib64",
+    "/nix/store",
+];
+/// Directories of system programs, runnable with the `exec` grant.
+pub const SYSTEM_EXEC_DIRS: &[&str] = &["/usr", "/bin", "/sbin", "/opt", "/nix/store"];
+/// Devices every program may read.
+pub const DEVICE_READ_PATHS: &[&str] = &["/dev/urandom", "/dev/random", "/dev/zero"];
+/// Devices every program may write.
+pub const DEVICE_WRITE_PATHS: &[&str] = &["/dev/null"];
+/// The program's own `/proc` entry (resolved to its pid by the trampoline,
+/// which keeps that pid when it runs the program). Other processes' `/proc`
+/// entries, with their environment, stay hidden.
+pub const PROC_SELF: &str = "/proc/self";
+/// Toolchain directories under `$HOME` readable and runnable with the `exec`
+/// grant, so agents can build (`cargo` is a `rustup` proxy that reads both).
+pub const HOME_TOOLCHAIN_DIRS: &[&str] = &[".cargo", ".rustup"];
+
+#[cfg(test)]
+#[path = "../sandbox_tests.rs"]
+mod tests;

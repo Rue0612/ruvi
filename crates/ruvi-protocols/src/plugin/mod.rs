@@ -1,0 +1,243 @@
+//! The external plugin protocol, version [`PROTOCOL_VERSION`] (T7.1).
+//!
+//! A plugin is a separate program, written in any language. Ruvi starts it
+//! with its stdin and stdout connected to Ruvi and speaks **JSON-RPC 2.0**
+//! over the same `Content-Length` framing as LSP ([`crate::codec`],
+//! [`crate::jsonrpc`]). The plugin's stderr goes to Ruvi's log.
+//!
+//! This module defines the method names and their typed parameters and
+//! results. The full description, with examples, is `:help plugin-api`
+//! (`crates/ruvi/docs/plugin-api.md`); keep both in step.
+//!
+//! # Life cycle
+//!
+//! 1. Ruvi → plugin `initialize` ([`InitializeParams`] → [`InitializeResult`]).
+//! 2. Ruvi → plugin `initialized` (notification). The plugin may now call Ruvi.
+//! 3. Calls in both directions.
+//! 4. Ruvi → plugin `shutdown` (request), then `exit` (notification).
+//!
+//! # Permissions
+//!
+//! Every plugin → Ruvi method needs one [`Capability`] ([`plugin_method_access`]).
+//! Ruvi answers a call the plugin was not granted with
+//! [`PERMISSION_DENIED`] and an unknown method with
+//! [`crate::jsonrpc::error_codes::METHOD_NOT_FOUND`].
+//!
+//! # Positions
+//!
+//! Lines and columns are 0-based. A column counts Unicode scalar values
+//! (`char`s), not bytes or UTF-16 units, so every language can index a line
+//! without extra work.
+
+mod editor;
+mod packages;
+mod ui;
+
+use std::path::PathBuf;
+
+pub use ruvi_core::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
+use serde::{Deserialize, Serialize};
+
+pub use self::editor::{
+    BufferInfo, BufferRef, EditorEditParams, EditorEditResult, EditorEventParams,
+    EditorStateResult, EditorTextParams, EditorTextResult, Position, StreamCloseParams,
+    StreamOpenParams, StreamOpenResult, StreamRef, StreamWriteParams, SubscribeParams, TextEdit,
+};
+pub use self::packages::{
+    PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
+    PackagesRunResult,
+};
+pub use self::ui::{
+    Level, MessageParams, Span, Style, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId,
+    ViewKey, ViewKind, ViewRef,
+};
+
+/// JSON-RPC error code for a call the plugin has no permission for. Inside
+/// the range JSON-RPC reserves for implementation-defined server errors.
+pub const PERMISSION_DENIED: i64 = -32010;
+
+/// JSON-RPC error code for an edit whose `version` is no longer the buffer's.
+pub const STALE_VERSION: i64 = -32011;
+
+/// Default largest message (frame body) Ruvi accepts from a plugin.
+pub const DEFAULT_MAX_MESSAGE_LEN: usize = 8 * 1024 * 1024;
+
+/// Method names.
+pub mod methods {
+    /// Ruvi → plugin request: start the session.
+    pub const INITIALIZE: &str = "initialize";
+    /// Ruvi → plugin notification: the plugin may call Ruvi now.
+    pub const INITIALIZED: &str = "initialized";
+    /// Ruvi → plugin request: finish pending work, then wait for `exit`.
+    pub const SHUTDOWN: &str = "shutdown";
+    /// Ruvi → plugin notification: exit now.
+    pub const EXIT: &str = "exit";
+    /// Ruvi → plugin request: the user ran one of the plugin's commands.
+    pub const COMMAND_RUN: &str = "command/run";
+    /// Ruvi → plugin notification: an editor event the plugin subscribed to.
+    pub const EDITOR_EVENT: &str = "editor/event";
+    /// Ruvi → plugin notification: a key bound by a plugin view was pressed.
+    pub const UI_KEY: &str = "ui/key";
+    /// Ruvi → plugin notification: the user closed a plugin view.
+    pub const UI_CLOSED: &str = "ui/closed";
+
+    /// Plugin → Ruvi request: open a float or panel.
+    pub const UI_OPEN: &str = "ui/open";
+    /// Plugin → Ruvi request: replace the content of an open view.
+    pub const UI_UPDATE: &str = "ui/update";
+    /// Plugin → Ruvi request: close a view.
+    pub const UI_CLOSE: &str = "ui/close";
+    /// Plugin → Ruvi request: show a message on the command line.
+    pub const UI_NOTIFY: &str = "ui/notify";
+    /// Plugin → Ruvi request: add an Ex command at run time.
+    pub const COMMAND_REGISTER: &str = "command/register";
+    /// Plugin → Ruvi request: the active buffer, cursor, mode and open buffers.
+    pub const EDITOR_STATE: &str = "editor/state";
+    /// Plugin → Ruvi request: text of a buffer (or some of its lines).
+    pub const EDITOR_TEXT: &str = "editor/text";
+    /// Plugin → Ruvi request: change a buffer, as one undoable step.
+    pub const EDITOR_EDIT: &str = "editor/edit";
+    /// Plugin → Ruvi request: choose which editor events to receive.
+    pub const EDITOR_SUBSCRIBE: &str = "editor/subscribe";
+    /// Plugin → Ruvi request: start writing text in real time at a position.
+    pub const EDITOR_STREAM_OPEN: &str = "editor/stream/open";
+    /// Plugin → Ruvi request: write more text at the end of a stream.
+    pub const EDITOR_STREAM_WRITE: &str = "editor/stream/write";
+    /// Plugin → Ruvi request: end a stream, keeping or removing its text.
+    pub const EDITOR_STREAM_CLOSE: &str = "editor/stream/close";
+    /// Plugin → Ruvi request: grammars, servers and plugins with their status.
+    pub const PACKAGES_LIST: &str = "packages/list";
+    /// Plugin → Ruvi request: install, update, remove or roll back packages.
+    pub const PACKAGES_RUN: &str = "packages/run";
+    /// Plugin → Ruvi notification: write a line to Ruvi's log.
+    pub const LOG: &str = "log";
+}
+
+/// What a plugin → Ruvi method needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Every plugin may call it.
+    Open,
+    /// Only a plugin granted this capability.
+    Needs(Capability),
+}
+
+/// The permission a plugin → Ruvi method needs; `None` for an unknown method.
+///
+/// This table is the single place that maps methods to permissions; the host
+/// checks it before it looks at the parameters.
+#[must_use]
+pub fn plugin_method_access(method: &str) -> Option<Access> {
+    use methods as m;
+    let access = match method {
+        m::LOG => Access::Open,
+        m::UI_OPEN | m::UI_UPDATE | m::UI_CLOSE | m::UI_NOTIFY | m::COMMAND_REGISTER => {
+            Access::Needs(Capability::Ui)
+        }
+        m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE => {
+            Access::Needs(Capability::EditorRead)
+        }
+        m::EDITOR_EDIT
+        | m::EDITOR_STREAM_OPEN
+        | m::EDITOR_STREAM_WRITE
+        | m::EDITOR_STREAM_CLOSE => Access::Needs(Capability::EditorWrite),
+        m::PACKAGES_LIST => Access::Needs(Capability::PackagesRead),
+        m::PACKAGES_RUN => Access::Needs(Capability::PackagesWrite),
+        _ => return None,
+    };
+    Some(access)
+}
+
+/// Every plugin → Ruvi method, for docs and tests.
+pub const PLUGIN_METHODS: &[&str] = &[
+    methods::UI_OPEN,
+    methods::UI_UPDATE,
+    methods::UI_CLOSE,
+    methods::UI_NOTIFY,
+    methods::COMMAND_REGISTER,
+    methods::EDITOR_STATE,
+    methods::EDITOR_TEXT,
+    methods::EDITOR_EDIT,
+    methods::EDITOR_SUBSCRIBE,
+    methods::EDITOR_STREAM_OPEN,
+    methods::EDITOR_STREAM_WRITE,
+    methods::EDITOR_STREAM_CLOSE,
+    methods::PACKAGES_LIST,
+    methods::PACKAGES_RUN,
+    methods::LOG,
+];
+
+// ---------------------------------------------------------------------------
+// Life cycle
+
+/// `initialize` parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitializeParams {
+    /// [`PROTOCOL_VERSION`].
+    pub protocol_version: u32,
+    /// Ruvi's version (`0.1.0`).
+    pub ruvi_version: String,
+    /// The plugin's name from `config.toml`.
+    pub name: String,
+    /// What the plugin may do. Calls needing anything else fail.
+    pub granted: Vec<Capability>,
+    /// A directory the plugin owns for its own state (created by Ruvi).
+    pub data_dir: PathBuf,
+    /// Project root, when Ruvi found one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<PathBuf>,
+}
+
+/// `initialize` result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitializeResult {
+    /// Must equal [`PROTOCOL_VERSION`]; Ruvi stops the plugin otherwise.
+    pub protocol_version: u32,
+    /// Editor events to receive from the start ([`EVENT_NAMES`]). Needs
+    /// `editor-read`, like `editor/subscribe`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subscribe: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+
+/// `command/run` parameters (Ruvi → plugin). The result is `null`; an error
+/// response is shown to the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRunParams {
+    /// Command name without the `:` (`Store`).
+    pub name: String,
+    /// Everything typed after the command name, trimmed.
+    #[serde(default)]
+    pub args: String,
+    /// `:'<,'>Cmd` line range, 0-based and inclusive, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LineRange>,
+}
+
+/// `command/register` parameters: add an Ex command at run time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRegisterParams {
+    /// Same rules as manifest commands: `Store`, `OpencodeAsk`.
+    pub name: String,
+    /// Shown in completion and the command picker.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// 0-based inclusive line range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineRange {
+    /// First line.
+    pub start: usize,
+    /// Last line (inclusive).
+    pub end: usize,
+}
+
+#[cfg(test)]
+mod tests;

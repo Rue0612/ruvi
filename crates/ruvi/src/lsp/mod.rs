@@ -8,7 +8,10 @@
 //! The protocol itself lives in [`ruvi_protocols::lsp`].
 
 pub mod diagnostics;
+mod doc_tracker;
 pub mod nav;
 pub mod progress;
 pub mod refactor;
 pub mod sync;
+mod sync_actions;
+pub(crate) mod trust;

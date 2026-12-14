@@ -1,0 +1,149 @@
+use ruvi_core::coords::ByteIdx;
+use ruvi_core::editor::{EditorState, MemoryClipboard};
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+use ruvi_protocols::lsp::sync::{DocUpdate, SyncCommand};
+
+use super::*;
+use crate::lsp::trust::{NOT_NOW_CHOICE, TRUST_CHOICE, TrustAnswer, TrustPrompts};
+
+fn editor() -> EditorState {
+    EditorState::with_options(
+        ruvi_core::editor::WindowOptions::default(),
+        Box::new(MemoryClipboard::new()),
+    )
+}
+
+fn type_text(editor: &mut EditorState, id: BufferId, at: usize, text: &str) {
+    let buf = editor.buffer_mut(id).unwrap();
+    let changes =
+        ChangeSet::from_edits(vec![Edit::new(ByteIdx(at), ByteIdx(at), text)], buf.rope()).unwrap();
+    buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
+        .unwrap();
+}
+
+#[test]
+fn open_change_save_and_close_follow_the_buffers() {
+    let mut ed = editor();
+    let mut tracker = DocTracker::default();
+    let path = PathBuf::from("/work/a.rs");
+    let id = ed.open_text("fn a() {}\n", Some(path.clone()));
+
+    let cmds = tracker.poll(&ed);
+    assert!(
+        matches!(&cmds[..], [SyncCommand::Open { path: p, language, .. }] if *p == path && language == "rust"),
+        "{cmds:?}"
+    );
+    assert!(tracker.poll(&ed).is_empty(), "nothing changed");
+
+    type_text(&mut ed, id, 0, "// hi\n");
+    type_text(&mut ed, id, 0, "// ho\n");
+    let cmds = tracker.poll(&ed);
+    assert!(
+        matches!(&cmds[..], [SyncCommand::Change { update: DocUpdate::Incremental(c), .. }] if c.len() == 2),
+        "two edits in one burst become one didChange: {cmds:?}"
+    );
+
+    let cmds = tracker.saved(&ed, id);
+    assert!(matches!(&cmds[..], [SyncCommand::Save { .. }]), "{cmds:?}");
+
+    ed.buffer_mut(id)
+        .unwrap()
+        .set_path(Some(PathBuf::from("/work/b.rs")));
+    let cmds = tracker.poll(&ed);
+    assert!(
+        matches!(&cmds[..], [SyncCommand::Close { path: old }, SyncCommand::Open { path: new, .. }]
+            if old == &path && new == &PathBuf::from("/work/b.rs")),
+        "{cmds:?}"
+    );
+
+    ed.buffer_mut(id).unwrap().set_path(None);
+    assert!(matches!(
+        &tracker.poll(&ed)[..],
+        [SyncCommand::Close { .. }]
+    ));
+}
+
+#[test]
+fn each_root_is_asked_once_and_only_trust_trusts() {
+    let mut prompts = TrustPrompts::default();
+    assert!(
+        prompts.answer(TRUST_CHOICE).is_none(),
+        "no prompt to answer"
+    );
+    prompts.push("taplo".into(), PathBuf::from("/work"));
+    prompts.push("lua_ls".into(), PathBuf::from("/work"));
+    prompts.push("taplo".into(), PathBuf::from("/other"));
+    assert_eq!(prompts.queue.len(), 2, "same root is asked once");
+    let dialog = prompts.current().unwrap().dialog();
+    assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
+    assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
+    assert_eq!(dialog.choices[TRUST_CHOICE].label, "Trust");
+    assert_eq!(dialog.choices[TRUST_CHOICE].shortcut, Some('y'));
+    assert_eq!(dialog.choices[NOT_NOW_CHOICE].shortcut, Some('n'));
+    assert_eq!(dialog.cancel, NOT_NOW_CHOICE, "Esc means not now");
+
+    assert_eq!(
+        prompts.answer(TRUST_CHOICE),
+        Some(TrustAnswer::Yes(PathBuf::from("/work")))
+    );
+    assert_eq!(prompts.answer(NOT_NOW_CHOICE), Some(TrustAnswer::No));
+    prompts.push("taplo".into(), PathBuf::from("/work"));
+    assert!(
+        prompts.current().is_none(),
+        "a declined root is not asked again"
+    );
+}
+
+#[test]
+fn forgetting_everything_announces_all_files_again() {
+    let mut ed = editor();
+    ed.open_text("fn a() {}\n", Some(PathBuf::from("/w/a.rs")));
+    let mut tracker = DocTracker::default();
+    assert_eq!(tracker.poll(&ed).len(), 1);
+    assert!(tracker.poll(&ed).is_empty());
+    tracker.forget_all();
+    assert!(matches!(
+        tracker.poll(&ed).as_slice(),
+        [SyncCommand::Open { .. }]
+    ));
+}
+
+#[test]
+fn forgetting_a_root_announces_its_files_again() {
+    let mut ed = editor();
+    let mut tracker = DocTracker::default();
+    ed.open_text("a", Some(PathBuf::from("/work/a.lua")));
+    ed.open_text("b", Some(PathBuf::from("/other/b.lua")));
+    assert_eq!(tracker.poll(&ed).len(), 2);
+    tracker.forget_under(Path::new("/work"));
+    let cmds = tracker.poll(&ed);
+    assert!(
+        matches!(&cmds[..], [SyncCommand::Open { path, .. }] if path == &PathBuf::from("/work/a.lua")),
+        "{cmds:?}"
+    );
+}
+
+#[test]
+fn a_long_burst_falls_back_to_the_full_text() {
+    let mut ed = editor();
+    let mut tracker = DocTracker::default();
+    let id = ed.open_text("x\n", Some(PathBuf::from("/work/a.lua")));
+    tracker.poll(&ed);
+    for _ in 0..70 {
+        type_text(&mut ed, id, 0, "y");
+    }
+    let cmds = tracker.poll(&ed);
+    assert!(
+        matches!(&cmds[..], [SyncCommand::Change { update: DocUpdate::Full(t), .. }] if t.len_chars() == 72),
+        "{cmds:?}"
+    );
+}
+
+#[test]
+fn files_without_a_filetype_are_not_synced() {
+    let mut ed = editor();
+    let mut tracker = DocTracker::default();
+    ed.open_text("data", Some(PathBuf::from("/work/LICENSE")));
+    ed.open_text("scratch", None);
+    assert!(tracker.poll(&ed).is_empty());
+}

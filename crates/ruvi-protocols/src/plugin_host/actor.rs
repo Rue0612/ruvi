@@ -1,0 +1,346 @@
+//! One task per external plugin: lifecycle, crash health, commands and events.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tokio::sync::{mpsc as async_mpsc, oneshot};
+
+use super::health::{Gate, Health, Verdict};
+use super::options::HostOptions;
+use super::pump::{Pump, pump};
+use super::session::Session;
+use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
+use crate::lsp::connection::Connection;
+use crate::plugin::{Capability, CommandRunParams, methods};
+
+pub(super) enum Msg {
+    Run(CommandRunParams),
+    Event {
+        event: String,
+        params: Value,
+    },
+    Activate,
+    /// A notification for a plugin that is already running (`ui/key`); it is
+    /// dropped when the plugin is not running, never starts it.
+    Notify {
+        method: &'static str,
+        params: Value,
+    },
+    Subscribe(BTreeSet<String>),
+    Reset,
+    Ended {
+        generation: u64,
+    },
+    Shutdown(oneshot::Sender<()>),
+}
+
+/// Why a plugin could not be used right now.
+enum Refusal {
+    Wait(Duration),
+    Quarantined,
+    /// Starting failed; the user was already told.
+    Failed(String),
+}
+
+impl Refusal {
+    fn message(&self, name: &str) -> String {
+        match self {
+            Self::Wait(wait) => format!(
+                "Plugin {name} crashed a moment ago; try again in {}s",
+                wait.as_secs() + 1
+            ),
+            Self::Quarantined => {
+                format!("Plugin {name} crashed too often and is turned off until Ruvi restarts")
+            }
+            Self::Failed(message) => message.clone(),
+        }
+    }
+}
+
+struct Live {
+    session: Session,
+    generation: u64,
+}
+
+struct Actor {
+    def: PluginDef,
+    granted: Arc<BTreeSet<Capability>>,
+    options: HostOptions,
+    health: Health,
+    live: Option<Live>,
+    generation: u64,
+    told_missing: bool,
+    told_sandbox: bool,
+    inbox: async_mpsc::UnboundedSender<Msg>,
+    out: Out,
+}
+
+impl Actor {
+    fn name(&self) -> &str {
+        &self.def.launch.name
+    }
+
+    /// The connection of the running plugin, noticing one that already died.
+    fn running(&mut self) -> Option<Arc<Connection>> {
+        let closed = self.live.as_ref()?.session.conn.is_closed();
+        if closed {
+            self.on_ended();
+            return None;
+        }
+        self.live.as_ref().map(|l| Arc::clone(&l.session.conn))
+    }
+
+    /// Starts the plugin unless it runs, backing off or quarantined.
+    async fn ensure_started(&mut self) -> Result<Arc<Connection>, Refusal> {
+        if let Some(conn) = self.running() {
+            return Ok(conn);
+        }
+        match self.health.gate(Instant::now()) {
+            Gate::Quarantined => return Err(Refusal::Quarantined),
+            Gate::Wait(wait) => return Err(Refusal::Wait(wait)),
+            Gate::Open => {}
+        }
+        let name = self.name().to_owned();
+        self.out.update(&name, |s| s.state = PluginState::Starting);
+        match Session::start(&self.def.launch, &self.options).await {
+            Ok((session, incoming)) => {
+                self.generation += 1;
+                let conn = Arc::clone(&session.conn);
+                let subscribed = session.subscribed.clone();
+                let sandbox_warning = session.sandbox_warning.clone();
+                tokio::spawn(pump(
+                    incoming,
+                    Arc::clone(&conn),
+                    Pump {
+                        name: name.clone(),
+                        granted: Arc::clone(&self.granted),
+                        request_timeout: self.options.request_timeout,
+                        long_request_timeout: self.options.long_request_timeout,
+                        generation: self.generation,
+                        inbox: self.inbox.clone(),
+                        out: self.out.clone(),
+                    },
+                ));
+                self.live = Some(Live {
+                    session,
+                    generation: self.generation,
+                });
+                self.out.update(&name, |s| {
+                    s.state = PluginState::Running;
+                    s.subscribed = subscribed;
+                });
+                self.tell_missing();
+                self.tell_sandbox(sandbox_warning);
+                Ok(conn)
+            }
+            Err(err) => {
+                let message = self.crashed(&format!("could not start: {err}"));
+                Err(Refusal::Failed(message))
+            }
+        }
+    }
+
+    fn tell_missing(&mut self) {
+        if self.told_missing || self.def.missing.is_empty() {
+            return;
+        }
+        self.told_missing = true;
+        let list = self
+            .def
+            .missing
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.out.notice(
+            self.name(),
+            format!(
+                "Plugin {} wants permissions it was not given (add {list} to allow = [...] in its [[plugin]] entry)",
+                self.name()
+            ),
+        );
+    }
+
+    /// Tells the user once (not on every restart) that the kernel could not
+    /// enforce the whole sandbox.
+    fn tell_sandbox(&mut self, warning: Option<String>) {
+        let Some(warning) = warning else { return };
+        tracing::warn!(target: "ruvi::plugin", plugin = %self.name(), "{warning}");
+        if self.told_sandbox {
+            return;
+        }
+        self.told_sandbox = true;
+        self.out
+            .notice(self.name(), format!("Plugin {} {warning}", self.name()));
+    }
+
+    /// Records a crash, updates the status and tells the user. Returns the
+    /// message.
+    fn crashed(&mut self, why: &str) -> String {
+        let name = self.name().to_owned();
+        let now = Instant::now();
+        let (state, message) = match self.health.record_crash(now) {
+            Verdict::RestartAfter(wait) => (
+                PluginState::Backoff {
+                    retry_at: now + wait,
+                },
+                format!("Plugin {name} {why}; it restarts the next time it is used"),
+            ),
+            Verdict::Quarantine { crashes } => (
+                PluginState::Quarantined,
+                format!(
+                    "Plugin {name} {why}; it crashed {crashes} times in a row and is turned off until Ruvi restarts"
+                ),
+            ),
+        };
+        tracing::warn!(target: "ruvi::plugin", "{message}");
+        let reason = why.to_owned();
+        self.out.update(&name, |s| {
+            s.state = state;
+            s.crashes += 1;
+            s.last_error = Some(reason);
+            s.subscribed.clear();
+        });
+        self.out.notice(&name, message.clone());
+        message
+    }
+
+    /// The running plugin's output ended without our asking: a crash.
+    fn on_ended(&mut self) {
+        if let Some(live) = self.live.take() {
+            tokio::spawn(live.session.kill());
+            self.crashed("stopped unexpectedly");
+        }
+    }
+
+    async fn handle(&mut self, msg: Msg) -> bool {
+        match msg {
+            Msg::Run(params) => self.run_command(params).await,
+            Msg::Event { event, params } => self.deliver_event(&event, params).await,
+            Msg::Activate => {
+                // Failures are already reported; there is no caller to tell.
+                let _ = self.ensure_started().await;
+            }
+            Msg::Notify { method, params } => {
+                if let Some(conn) = self.running() {
+                    let _ = conn.notify(method, Some(params));
+                }
+            }
+            Msg::Subscribe(events) => {
+                let name = self.name().to_owned();
+                self.out.update(&name, |s| s.subscribed = events);
+            }
+            Msg::Reset => {
+                self.health.reset();
+                let name = self.name().to_owned();
+                if self.live.is_none() {
+                    self.out.update(&name, |s| {
+                        s.state = PluginState::Idle;
+                        s.crashes = 0;
+                        s.last_error = None;
+                    });
+                }
+            }
+            Msg::Ended { generation } => {
+                if self
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.generation == generation)
+                {
+                    self.on_ended();
+                }
+            }
+            Msg::Shutdown(ack) => {
+                if let Some(live) = self.live.take() {
+                    live.session.shutdown(self.options.shutdown_timeout).await;
+                }
+                let _ = ack.send(());
+                return false;
+            }
+        }
+        true
+    }
+
+    async fn run_command(&mut self, params: CommandRunParams) {
+        let name = self.name().to_owned();
+        let command = params.name.clone();
+        let conn = match self.ensure_started().await {
+            Ok(conn) => conn,
+            Err(refusal) => {
+                self.out.send(HostEvent::CommandFinished {
+                    plugin: name.clone(),
+                    command,
+                    result: Err(refusal.message(&name)),
+                });
+                return;
+            }
+        };
+        let out = self.out.clone();
+        let timeout = self.options.request_timeout;
+        tokio::spawn(async move {
+            let value = serde_json::to_value(&params).unwrap_or(Value::Null);
+            let result =
+                tokio::time::timeout(timeout, conn.request(methods::COMMAND_RUN, Some(value)))
+                    .await;
+            let result = match result {
+                Err(_) => Err(format!(
+                    "Plugin {name}: :{command} did not finish in {}s",
+                    timeout.as_secs()
+                )),
+                Ok(Err(err)) => Err(format!("Plugin {name}: :{command}: {err}")),
+                Ok(Ok(_)) => Ok(()),
+            };
+            out.send(HostEvent::CommandFinished {
+                plugin: name,
+                command,
+                result,
+            });
+        });
+    }
+
+    async fn deliver_event(&mut self, event: &str, params: Value) {
+        let activates = self.def.activation_events.contains(event);
+        let conn = if activates {
+            self.ensure_started().await.ok()
+        } else {
+            let subscribed = self
+                .live
+                .as_ref()
+                .is_some_and(|l| l.session.subscribed.contains(event));
+            if subscribed { self.running() } else { None }
+        };
+        if let Some(conn) = conn {
+            let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
+        }
+    }
+}
+
+pub(super) async fn actor_main(
+    def: PluginDef,
+    options: HostOptions,
+    mut rx: async_mpsc::UnboundedReceiver<Msg>,
+    inbox: async_mpsc::UnboundedSender<Msg>,
+    out: Out,
+) {
+    let mut actor = Actor {
+        granted: Arc::new(def.launch.granted.iter().copied().collect()),
+        health: Health::new(options.restart),
+        def,
+        options,
+        live: None,
+        generation: 0,
+        told_missing: false,
+        told_sandbox: false,
+        inbox,
+        out,
+    };
+    while let Some(msg) = rx.recv().await {
+        if !actor.handle(msg).await {
+            return;
+        }
+    }
+    // The supervisor went away without `Shutdown`: dropping `actor` kills
+    // the process (`kill_on_drop`).
+}

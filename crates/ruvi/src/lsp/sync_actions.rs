@@ -1,0 +1,262 @@
+//! Navigation, rename and code-action requests handled by [`LspSync`].
+
+use ruvi_core::coords::CharIdx;
+use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::tx::BufferVersion;
+use ruvi_modal::KeyPress;
+use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
+use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
+use ruvi_protocols::lsp::sync::SyncCommand;
+
+use super::nav;
+use super::refactor::{self, ActionMenu, MenuKey};
+use super::sync::LspSync;
+
+/// The question the user is waiting on, and where it was asked.
+#[derive(Debug)]
+pub(super) struct PendingNav {
+    id: u64,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+}
+
+/// What a rename or code action question was, to word the answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum RefactorKind {
+    Rename(String),
+    List,
+    Run(String),
+}
+
+/// The rename or code action in flight, and where it was asked.
+#[derive(Debug)]
+pub(super) struct PendingRefactor {
+    id: u64,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    byte: usize,
+    kind: RefactorKind,
+}
+
+/// The code action list on the screen, and where it was asked.
+#[derive(Debug)]
+pub(super) struct OpenMenu {
+    menu: ActionMenu,
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    byte: usize,
+}
+
+impl LspSync {
+    /// Asks the servers about the symbol under the cursor (`K`, `grd`, ...).
+    /// The answer is shown by a later [`sync`](Self::sync); a message to show
+    /// right away is returned.
+    pub fn request(&mut self, editor: &EditorState, kind: NavKind) -> Option<String> {
+        for command in self.tracker.poll(editor) {
+            self.handle.send(command);
+        }
+        let id = editor.active_buffer_id();
+        let Some(doc) = self.tracker.docs.get(&id) else {
+            return Some("No language server for this buffer".to_owned());
+        };
+        let buf = editor.active_buffer();
+        let rope = buf.rope();
+        let cursor = editor.cursor();
+        self.next_nav_id += 1;
+        self.pending_nav = Some(PendingNav {
+            id: self.next_nav_id,
+            buffer: id,
+            cursor,
+            version: buf.version(),
+        });
+        self.handle.send(SyncCommand::Nav(NavRequest {
+            id: self.next_nav_id,
+            kind,
+            path: doc.path.clone(),
+            version: buf.version(),
+            text: rope.clone(),
+            byte: rope.char_to_byte(cursor.0.min(rope.len_chars())),
+        }));
+        None
+    }
+
+    /// Shows an answer, unless the cursor or the text moved since the question.
+    pub(super) fn finish_nav(&mut self, editor: &mut EditorState, reply: NavReply) -> bool {
+        let Some(pending) = self.pending_nav.take_if(|p| p.id == reply.id) else {
+            return false;
+        };
+        if pending.buffer != editor.active_buffer_id()
+            || pending.cursor != editor.cursor()
+            || pending.version != editor.active_buffer().version()
+        {
+            return false;
+        }
+        self.message = nav::show(editor, reply.kind, reply.outcome);
+        true
+    }
+
+    /// Renames the symbol under the cursor to `new_name`. A message to show
+    /// right away is returned; the result arrives through [`sync`](Self::sync).
+    pub fn rename(&mut self, editor: &EditorState, new_name: &str) -> Option<String> {
+        let word = ruvi_modal::word_under_cursor(editor.active_buffer(), editor.cursor());
+        if word.as_deref() == Some(new_name) {
+            return Some("The name is the same".to_owned());
+        }
+        let rope = editor.active_buffer().rope();
+        let byte = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
+        self.ask_refactor(
+            editor,
+            byte,
+            RefactorKind::Rename(new_name.to_owned()),
+            RefactorOp::Rename(new_name.to_owned()),
+        )
+    }
+
+    /// Lists the code actions for the bytes `byte..end` of the active buffer.
+    pub fn code_actions(
+        &mut self,
+        editor: &EditorState,
+        byte: usize,
+        end: usize,
+    ) -> Option<String> {
+        self.ask_refactor(
+            editor,
+            byte,
+            RefactorKind::List,
+            RefactorOp::ListActions { end },
+        )
+    }
+
+    fn ask_refactor(
+        &mut self,
+        editor: &EditorState,
+        byte: usize,
+        kind: RefactorKind,
+        op: RefactorOp,
+    ) -> Option<String> {
+        for command in self.tracker.poll(editor) {
+            self.handle.send(command);
+        }
+        let id = editor.active_buffer_id();
+        let Some(doc) = self.tracker.docs.get(&id) else {
+            return Some("No language server for this buffer".to_owned());
+        };
+        let buf = editor.active_buffer();
+        self.next_refactor_id += 1;
+        self.pending_refactor = Some(PendingRefactor {
+            id: self.next_refactor_id,
+            buffer: id,
+            cursor: editor.cursor(),
+            version: buf.version(),
+            byte,
+            kind,
+        });
+        self.handle
+            .send(SyncCommand::Refactor(Box::new(RefactorRequest {
+                id: self.next_refactor_id,
+                path: doc.path.clone(),
+                version: buf.version(),
+                text: buf.rope().clone(),
+                byte,
+                op,
+                diagnostics: Vec::new(),
+                versions: std::collections::HashMap::new(),
+            })));
+        None
+    }
+
+    /// Shows or applies the answer to a rename or code action question.
+    pub(super) fn finish_refactor(
+        &mut self,
+        editor: &mut EditorState,
+        reply: RefactorReply,
+    ) -> bool {
+        let Some(pending) = self.pending_refactor.take_if(|p| p.id == reply.id) else {
+            return false;
+        };
+        let moved = pending.buffer != editor.active_buffer_id()
+            || pending.cursor != editor.cursor()
+            || pending.version != editor.active_buffer().version();
+        self.message = match reply.outcome {
+            // The menu belongs to the place it was asked at.
+            RefactorOutcome::Actions(_) if moved => return false,
+            RefactorOutcome::Actions(items) => {
+                let menu = ActionMenu::new(items);
+                editor.open_text_float("Code actions", menu.lines());
+                self.menu = Some(OpenMenu {
+                    menu,
+                    buffer: pending.buffer,
+                    cursor: pending.cursor,
+                    version: pending.version,
+                    byte: pending.byte,
+                });
+                None
+            }
+            // Edits carry the versions they were made for, so moving the
+            // cursor while the server worked does not matter.
+            RefactorOutcome::Edit(plan) => Some(match refactor::apply_plan(editor, &plan) {
+                Ok(done) => done.summary(&match &pending.kind {
+                    RefactorKind::Rename(name) => format!("Renamed to {name}"),
+                    RefactorKind::Run(title) => title.clone(),
+                    RefactorKind::List => "Applied".to_owned(),
+                }),
+                Err(why) => format!("Not applied: {why}"),
+            }),
+            RefactorOutcome::Done(title) => Some(format!("Ran: {title}")),
+            RefactorOutcome::Nothing => Some(match pending.kind {
+                RefactorKind::Rename(_) => "Nothing to rename here".to_owned(),
+                RefactorKind::List => "No code actions here".to_owned(),
+                RefactorKind::Run(_) => "The action changed nothing".to_owned(),
+            }),
+            RefactorOutcome::Unsupported => {
+                Some("No language server gives that for this buffer".to_owned())
+            }
+            RefactorOutcome::Failed(why) => Some(format!("Language server: {why}")),
+        };
+        true
+    }
+
+    /// Whether the code action list is on the screen.
+    #[must_use]
+    pub const fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// Feeds a key to the code action list. `None` when there is no list
+    /// (the key is not for us); otherwise whether the screen needs a redraw.
+    pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
+        let open = self.menu.as_mut()?;
+        let still_here = open.buffer == editor.active_buffer_id()
+            && open.cursor == editor.cursor()
+            && open.version == editor.active_buffer().version();
+        let action = if still_here {
+            open.menu.key(key)
+        } else {
+            MenuKey::Close
+        };
+        match action {
+            MenuKey::Stay => {}
+            MenuKey::Moved => editor.open_text_float("Code actions", open.menu.lines()),
+            MenuKey::Close => {
+                self.menu = None;
+                editor.prune_cursor_float(false);
+            }
+            MenuKey::Pick(index) => {
+                let open = self.menu.take()?;
+                editor.prune_cursor_float(false);
+                let item = open.menu.item(index)?.clone();
+                let kind = RefactorKind::Run(item.title.clone());
+                self.message = self.ask_refactor(
+                    editor,
+                    open.byte,
+                    kind,
+                    RefactorOp::RunAction(Box::new(item)),
+                );
+            }
+        }
+        Some(true)
+    }
+}
