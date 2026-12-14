@@ -1,7 +1,7 @@
 # Ruvi
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Rue0612/ruvi/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Rue0612/ruvi/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](./Cargo.toml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 [![GitHub Stars](https://img.shields.io/github/stars/Rue0612/ruvi?style=flat-square&logo=github&label=Stars)](https://github.com/Rue0612/ruvi/stargazers)
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/Rue0612?style=flat-square&logo=githubsponsors&logoColor=white&color=ea4aaa&label=Sponsor)](https://github.com/sponsors/Rue0612)
 
@@ -73,3 +73,18 @@ Ruvi started as a stress-test of AI-assisted development and evolved into a dail
 If Ruvi or its ecosystem saves you time, consider supporting development via **[GitHub Sponsors](https://github.com/sponsors/Rue0612)** — sponsorships go directly toward covering API/AI costs used to build and test the editor and its plugins.
 
 [![Sponsor @Rue0612 on GitHub Sponsors](https://img.shields.io/badge/Sponsor-%40Rue0612-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Rue0612)
+
+## License
+
+Licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](./LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](./LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.
