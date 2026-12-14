@@ -116,7 +116,7 @@ pub enum AppEvent {
     /// attach (or detach) the open files.
     ServersChanged,
     /// A message from a background job, shown on the command line (e.g. a
-    /// language server Ruvi cannot install, or the result of `:Agent`).
+    /// language server Ruvi cannot install).
     StatusMessage(String),
 }
 
