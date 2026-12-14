@@ -26,7 +26,7 @@ pub enum FlowNodeKind {
 }
 
 /// Semantic style role for flow edges and layer filter pills, mapped strictly
-/// to [`UiTheme`] keys by Ruvi.
+/// to `UiTheme` keys by Ruvi.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FlowStyle {
