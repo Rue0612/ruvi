@@ -27,20 +27,10 @@ const BWRAP_DEV: &str = "--dev";
 const BWRAP_PROC: &str = "--proc";
 /// bubblewrap: read-only bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_RO_BIND_TRY: &str = "--ro-bind-try";
-/// bubblewrap: read-only bind of an existing host path (used with `/dev/null`
-/// to mask missing protected files).
-pub(super) const BWRAP_RO_BIND: &str = "--ro-bind";
 /// bubblewrap: read-write bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_BIND_TRY: &str = "--bind-try";
-/// bubblewrap: mount a fresh empty tmpfs at a directory.
-pub(super) const BWRAP_TMPFS: &str = "--tmpfs";
-/// bubblewrap: remount a mountpoint read-only.
-pub(super) const BWRAP_REMOUNT_RO: &str = "--remount-ro";
 /// Where bubblewrap mounts its own `/dev`.
 const DEV_DIR: &str = "/dev";
-/// Host null device used as an empty read-only mask for missing protected
-/// files.
-pub(super) const DEV_NULL: &str = "/dev/null";
 /// Where bubblewrap mounts its own `/proc`.
 const PROC_DIR: &str = "/proc";
 
@@ -89,19 +79,16 @@ impl SandboxLauncher {
 enum Bind {
     ReadOnly,
     ReadWrite,
-    EmptyReadOnlyDir,
-    EmptyReadOnlyFile,
 }
 
 impl SandboxPolicy {
     /// The bubblewrap options that build this policy's world, ending with
     /// `--` (the trampoline command follows). Only the policy's paths
     /// exist inside: read and execute paths read-only (unless a bound path
-    /// already holds them), write and `listen-local` paths read-write,
-    /// protected paths read-only on top, and missing protected dirs/files
-    /// masked with empty read-only mounts. Parents are mounted before what
-    /// they contain, so a deeper bind always wins. `/dev` and `/proc` are
-    /// bubblewrap's own.
+    /// already holds them), write and `listen-local` paths read-write, and
+    /// protected paths read-only on top, except the write paths inside
+    /// them. Parents are mounted before what they contain, so a deeper bind
+    /// always wins. `/dev` and `/proc` are bubblewrap's own.
     #[must_use]
     pub fn bubblewrap_args(&self, trampoline: &Path) -> Vec<OsString> {
         let mut args: Vec<OsString> = [BWRAP_UNSHARE_ALL, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION]
@@ -143,15 +130,20 @@ impl SandboxPolicy {
                 binds.entry(path.clone()).or_insert(Bind::ReadOnly);
             }
         }
-        for (paths, kind) in [
-            (&self.protected, Bind::ReadOnly),
-            (&self.protected_empty_dirs, Bind::EmptyReadOnlyDir),
-            (&self.protected_empty_files, Bind::EmptyReadOnlyFile),
-        ] {
-            for path in paths {
-                if !own_mount(path) {
-                    binds.insert(path.clone(), kind);
-                }
+        for path in &self.protected {
+            if !own_mount(path) {
+                binds.insert(path.clone(), Bind::ReadOnly);
+            }
+        }
+        // A write path inside a protected one stays writable (`git-write`
+        // opens only some directories of a read-only `.git`).
+        for path in self.write.iter().chain(&self.listen_local) {
+            let inside_protected = self
+                .protected
+                .iter()
+                .any(|p| p != path && path.starts_with(p));
+            if inside_protected && !own_mount(path) {
+                binds.insert(path.clone(), Bind::ReadWrite);
             }
         }
         let mut binds: Vec<(PathBuf, Bind)> = binds.into_iter().collect();
@@ -175,17 +167,6 @@ fn push_bind(args: &mut Vec<OsString>, path: PathBuf, bind: Bind) {
         Bind::ReadWrite => {
             args.push(OsString::from(BWRAP_BIND_TRY));
             args.push(path.as_os_str().to_owned());
-            args.push(path.into_os_string());
-        }
-        Bind::EmptyReadOnlyDir => {
-            args.push(OsString::from(BWRAP_TMPFS));
-            args.push(path.as_os_str().to_owned());
-            args.push(OsString::from(BWRAP_REMOUNT_RO));
-            args.push(path.into_os_string());
-        }
-        Bind::EmptyReadOnlyFile => {
-            args.push(OsString::from(BWRAP_RO_BIND));
-            args.push(OsString::from(DEV_NULL));
             args.push(path.into_os_string());
         }
     }

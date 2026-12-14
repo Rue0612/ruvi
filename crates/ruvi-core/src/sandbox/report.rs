@@ -1,10 +1,11 @@
 //! Trampoline stderr reporting and unsandboxed-platform checks.
 //!
 //! When running with Landlock alone (without bubblewrap), Landlock cannot
-//! carve out read-only subpaths under a writable parent directory: both
-//! `.git` under a writable project (`project-write`) and `.git/hooks` /
-//! `.git/config` under a writable `.git` (`git-write`) remain writable until
-//! bubblewrap is installed. [`SandboxReport::warning`] reports this caveat.
+//! carve out read-only subpaths under a writable parent directory: `.git`
+//! under a writable project (`project-write`), and the admin directories of
+//! the user's other linked worktrees under the writable `.git/worktrees`
+//! (`git-write`), remain writable until bubblewrap is installed.
+//! [`SandboxReport::warning`] reports this caveat.
 
 use std::ffi::OsStr;
 
@@ -65,8 +66,9 @@ impl SandboxReport {
     ///
     /// Without bubblewrap (`layered == false`), Landlock cannot carve out
     /// read-only subpaths under a writable parent directory, so `.git`
-    /// (under `project-write`) or `.git/hooks` and `.git/config` (under
-    /// `git-write`) remain writable and are called out in the warning.
+    /// (under `project-write`) or the admin directories of the user's
+    /// other linked worktrees (under `git-write`) remain writable and are
+    /// called out in the warning.
     #[must_use]
     pub fn warning(self, policy: &SandboxPolicy, layered: bool) -> Option<String> {
         if self.landlock_abi == 0 {
@@ -90,19 +92,18 @@ impl SandboxReport {
                 open.push("TCP (Landlock blocks it from Linux 6.7)");
             }
         }
-        if policy.has_protected_paths() {
-            let protects_whole_git_dir = policy
-                .protected
-                .iter()
-                .any(|p| p.file_name() == Some(OsStr::new(GIT_DIR)));
-            if protects_whole_git_dir {
-                open.push("the project's `.git`");
-            } else {
-                open.push(
-                    "the project's `.git/hooks` and `.git/config` \
-                     (Landlock cannot carve out read-only subpaths under a writable parent)",
-                );
-            }
+        let leaked = policy.protected_only_with_bubblewrap();
+        if leaked
+            .iter()
+            .any(|p| p.file_name() == Some(OsStr::new(GIT_DIR)))
+        {
+            open.push("the project's `.git`");
+        } else if !leaked.is_empty() {
+            open.push(
+                "the git admin files of your other linked worktrees in \
+                 `.git/worktrees` (Landlock cannot keep them read-only inside \
+                 the writable `worktrees` directory)",
+            );
         }
         Some(format!(
             "can still reach {}: install bubblewrap (`{BUBBLEWRAP_PROGRAM}`) \

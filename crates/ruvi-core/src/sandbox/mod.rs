@@ -12,10 +12,11 @@
 //! paths (so Unix sockets elsewhere, such as the D-Bus session bus and the
 //! ssh agent, do not exist), a new network namespace unless `network` is
 //! granted (no TCP, UDP or abstract sockets), and the project's `.git`
-//! read-only even with `project-write` (or `.git/hooks` and `.git/config`
-//! read-only when `git-write` is granted). Landlock still applies inside,
+//! read-only even with `project-write`. Landlock still applies inside,
 //! and blocks creating Unix sockets everywhere unless `listen-local` grants
-//! it on the plugin's data directory.
+//! it on the plugin's data directory. `git-write` opens only the data
+//! directories of the git repository (see [`GIT_WRITABLE_DIRS`]), with
+//! Landlock and bubblewrap alike.
 //!
 //! The policy is an allow list. Everything not listed is denied:
 //!
@@ -29,6 +30,7 @@
 //! that cannot be added only takes access away.
 
 mod bwrap;
+mod git;
 mod policy;
 mod report;
 
@@ -43,9 +45,10 @@ use crate::plugin_api::Capability;
 pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLauncher};
 #[cfg(test)]
 use self::bwrap::{
-    BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_REMOUNT_RO, BWRAP_RO_BIND,
-    BWRAP_RO_BIND_TRY, BWRAP_SHARE_NET, BWRAP_TMPFS, BWRAP_UNSHARE_ALL, DEV_NULL,
+    BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_SHARE_NET,
+    BWRAP_UNSHARE_ALL,
 };
+pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::policy::{
     ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, find_program, script_interpreters,
 };
@@ -73,12 +76,11 @@ pub const PROGRAM_SEPARATOR: &str = "--";
 /// bubblewrap is used, so a plugin cannot plant hooks or `core.fsmonitor`
 /// that git would run later outside the sandbox.
 pub const GIT_DIR: &str = ".git";
-/// The repository config file inside [`GIT_DIR`], kept read-only even with
-/// `git-write` under bubblewrap.
+/// The repository config file inside [`GIT_DIR`]: read-only even with
+/// `git-write`, which opens only [`GIT_WRITABLE_DIRS`].
 pub const GIT_CONFIG_FILE: &str = "config";
-/// The hooks directory inside [`GIT_DIR`], kept read-only (or masked by an
-/// empty read-only directory when absent) even with `git-write` under
-/// bubblewrap.
+/// The hooks directory inside [`GIT_DIR`]: read-only even with
+/// `git-write`, which opens only [`GIT_WRITABLE_DIRS`].
 pub const GIT_HOOKS_DIR: &str = "hooks";
 /// DNS resolver configuration. It is often a link into `/run`, which is
 /// not readable otherwise, so a plugin with `network` gets its target too.
