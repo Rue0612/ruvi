@@ -43,7 +43,7 @@ Writing tests may be delegated, but every test must make clear what it verifies 
 
 ## Pull Requests
 
-All work goes through pull requests. Hand Rue a PR link only when it is ready to approve: every job in `.github/workflows/ci.yml` passes (`ci-success` green) and nothing is left to fix. Locally, the core checks are:
+All work goes through pull requests. Every commit and tag must be signed (never use `--no-gpg-sign` or `-c commit.gpgsign=false`; if `ssh-agent` is unavailable and the signing key needs a passphrase, request it securely or ask Rue instead of bypassing signing). Hand Rue a PR link only when it is ready to approve: every job in `.github/workflows/ci.yml` passes (`ci-success` green) and nothing is left to fix. Locally, the core checks are:
 
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`

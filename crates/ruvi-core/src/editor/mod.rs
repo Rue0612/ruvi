@@ -9,7 +9,13 @@ mod marks;
 mod quickfix;
 mod registers;
 mod snapshot;
+mod substitute_preview;
 mod windows;
+
+pub use self::substitute_preview::{
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    project_syntax_spans,
+};
 
 use self::diff::map_diff_row;
 #[cfg(feature = "treesitter")]
@@ -354,28 +360,6 @@ pub struct GlobalMark {
     pub row: BufferRow,
     /// 0-based UTF-8 byte column within `row`.
     pub byte_col: usize,
-}
-
-/// Single line diff row for `inccommand=split` live `:substitute` preview.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubstitutePreviewRow {
-    /// 0-based buffer row index.
-    pub row: BufferRow,
-    /// Original line text.
-    pub before: String,
-    /// Proposed line text after substitution.
-    pub after: String,
-}
-
-/// Live preview snapshot for `inccommand=split` (`:substitute`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubstitutePreviewSnapshot {
-    /// Preview rows (capped for display).
-    pub lines: Vec<SubstitutePreviewRow>,
-    /// Total number of matches across the targeted range.
-    pub total_matches: usize,
-    /// Total number of lines modified by the substitution.
-    pub affected_lines: usize,
 }
 
 /// The just-yanked text, highlighted until `until` (`vim.hl.on_yank()`).

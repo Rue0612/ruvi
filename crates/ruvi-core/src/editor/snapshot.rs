@@ -243,7 +243,7 @@ impl EditorState {
             windows,
             dividers,
             visual_selection: self.visual_selection.clone(),
-            substitute_preview: self.substitute_preview.clone(),
+            substitute_preview: self.substitute_preview_snapshot(win, buf),
             confirm_prompt: self.confirm_prompt.clone(),
             progress: self.progress.clone(),
             dialog: self.dialog.clone(),
