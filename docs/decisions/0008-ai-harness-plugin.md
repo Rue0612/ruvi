@@ -1,6 +1,6 @@
 # 0008. The AI harness is a plugin that owns worktrees and agents
 
-- Status: accepted
+- Status: accepted (daemon & sandbox split amended by 0015)
 - Decided by: Rue, 2026-12-12
 
 ## Context
