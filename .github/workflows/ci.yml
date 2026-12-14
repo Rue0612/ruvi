@@ -202,32 +202,14 @@ jobs:
   # Windows stays in the PR gate (`ci-success`) because it finishes in ~45 s
   # (faster than Tests and Release build) and exercises `#[cfg(windows)]`,
   # `#[cfg(not(unix))]` and `#[cfg(not(target_os = "linux"))]`.
+  #
+  # macOS compilation runs separately in `.github/workflows/macos.yml` (daily
+  # off-peak + manual dispatch) so GitHub's hosted macOS arm64 runner capacity
+  # timeouts cannot fail `main` CI or block Linux releases.
   compile-windows:
     name: Compile (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install toolchain
-        run: rustup toolchain install --no-self-update
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check all targets
-        run: cargo check --workspace --all-targets --locked
-
-  # macOS runs off the PR and merge-queue critical path: the job itself takes
-  # ~25 s, but GitHub's hosted macOS pool routinely queues for 10-15+ minutes.
-  # Ruvi has no macOS-only `#[cfg]` code; Linux already exercises `#[cfg(unix)]`
-  # and Windows exercises `#[cfg(not(target_os = "linux"))]`. Every push to
-  # main, weekly scheduled run, manual dispatch and release still checks macOS.
-  compile-macos:
-    name: Compile (macos-latest)
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
