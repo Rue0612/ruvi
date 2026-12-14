@@ -15,6 +15,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+mod download;
 pub mod lock;
 pub mod manager;
 pub mod plugin_manifest;
