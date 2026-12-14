@@ -94,7 +94,7 @@ fn git_write_opens_only_the_data_directories() {
         assert!(alone.write.contains(&git.join(dir)), "{dir}");
     }
     assert!(alone.protected.contains(&git));
-    assert!(alone.protected_only_with_bubblewrap().is_empty());
+    assert_eq!(alone.protected_only_with_bubblewrap(), Vec::<&Path>::new());
 
     let with_project = fx.policy(&root, &[Capability::ProjectWrite, Capability::GitWrite]);
     assert!(with_project.write.contains(&root));
