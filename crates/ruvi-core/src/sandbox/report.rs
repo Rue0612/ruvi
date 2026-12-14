@@ -1,6 +1,14 @@
 //! Trampoline stderr reporting and unsandboxed-platform checks.
+//!
+//! When running with Landlock alone (without bubblewrap), Landlock cannot
+//! carve out read-only subpaths under a writable parent directory: both
+//! `.git` under a writable project (`project-write`) and `.git/hooks` /
+//! `.git/config` under a writable `.git` (`git-write`) remain writable until
+//! bubblewrap is installed. [`SandboxReport::warning`] reports this caveat.
 
-use super::{BUBBLEWRAP_PROGRAM, SandboxPolicy};
+use std::ffi::OsStr;
+
+use super::{BUBBLEWRAP_PROGRAM, GIT_DIR, SandboxPolicy};
 
 /// Prefix of the one line the trampoline writes on stderr before it runs
 /// the program: either a [`SandboxReport`] or an error.
@@ -54,6 +62,11 @@ impl SandboxReport {
     /// What the user should know about this report, if anything: no
     /// sandbox at all, or what stays open. `layered` says the trampoline
     /// ran inside bubblewrap.
+    ///
+    /// Without bubblewrap (`layered == false`), Landlock cannot carve out
+    /// read-only subpaths under a writable parent directory, so `.git`
+    /// (under `project-write`) or `.git/hooks` and `.git/config` (under
+    /// `git-write`) remain writable and are called out in the warning.
     #[must_use]
     pub fn warning(self, policy: &SandboxPolicy, layered: bool) -> Option<String> {
         if self.landlock_abi == 0 {
@@ -77,8 +90,19 @@ impl SandboxReport {
                 open.push("TCP (Landlock blocks it from Linux 6.7)");
             }
         }
-        if !policy.protected.is_empty() {
-            open.push("the project's `.git`");
+        if policy.has_protected_paths() {
+            let protects_whole_git_dir = policy
+                .protected
+                .iter()
+                .any(|p| p.file_name() == Some(OsStr::new(GIT_DIR)));
+            if protects_whole_git_dir {
+                open.push("the project's `.git`");
+            } else {
+                open.push(
+                    "the project's `.git/hooks` and `.git/config` \
+                     (Landlock cannot carve out read-only subpaths under a writable parent)",
+                );
+            }
         }
         Some(format!(
             "can still reach {}: install bubblewrap (`{BUBBLEWRAP_PROGRAM}`) \

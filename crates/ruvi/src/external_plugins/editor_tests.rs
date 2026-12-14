@@ -326,3 +326,161 @@ fn a_mode_change_carries_the_mode_name() {
     assert_eq!(names(&events), ["ModeChanged"]);
     assert_eq!(events[0].mode.as_deref(), Some("insert"));
 }
+
+fn feed(editor: &mut EditorState, modal: &mut ModalEngine, keys: &[ruvi_modal::KeyPress]) {
+    let ctx = ruvi_modal::ScopeContext::new(editor.active_buffer_id());
+    for &kp in keys {
+        for act in modal.handle_key(kp, &ctx) {
+            modal.execute_action(act, editor).unwrap();
+        }
+    }
+}
+
+fn feed_str(editor: &mut EditorState, modal: &mut ModalEngine, chars: &str) {
+    let keys: Vec<_> = chars.chars().map(ruvi_modal::KeyPress::char).collect();
+    feed(editor, modal, &keys);
+}
+
+fn sel_event(before: &Watched, now: &Watched) -> EditorEventParams {
+    state_events(before, now)
+        .into_iter()
+        .find(|e| e.event == "SelectionChanged")
+        .expect("expected SelectionChanged")
+}
+
+// Why: `editor/diagnostics` filters by buffer, aggregates all buffers, handles
+// empty/unknown buffers, and reports 0-based Unicode char columns for UTF-8.
+#[test]
+fn diagnostics_filters_aggregates_and_uses_utf8_char_columns() {
+    use ruvi_core::diagnostics::{Diagnostic, DiagnosticSeverity as CoreSev};
+    let mk = |range, severity, msg: &str| Diagnostic {
+        range,
+        severity,
+        message: msg.to_owned(),
+        source: Some("rustc".to_owned()),
+        code: Some("E0308".to_owned()),
+        server: "ra".to_owned(),
+    };
+    let query = |ed: &EditorState, buf: Option<BufferRef>| {
+        handle_editor_diagnostics(ed, EditorDiagnosticsParams { buffer: buf })
+    };
+    let mut editor = EditorState::new();
+    // "héllo\n" = 7B (6 chars); "🦀rust\n" = 4B emoji + "rust\n". Bytes 11..15 = "rust" (1,1..1,5).
+    let b1 = editor.open_text("héllo\n🦀rust\n", Some("/proj/a.rs".into()));
+    let b2 = editor.open_text("let x = 1;\n", Some("/proj/b.rs".into()));
+    let clean = editor.open_text("clean\n", None);
+    let v1 = editor.buffer(b1).unwrap().version();
+    let v2 = editor.buffer(b2).unwrap().version();
+    assert!(editor.publish_diagnostics(b1, "ra", v1, vec![mk(11..15, CoreSev::Error, "bad")]));
+    assert!(editor.publish_diagnostics(b2, "ra", v2, vec![mk(4..5, CoreSev::Warn, "unused")]));
+
+    let one = query(&editor, Some(BufferRef(b1.0))).unwrap();
+    assert_eq!(one.diagnostics.len(), 1);
+    let d = &one.diagnostics[0];
+    assert_eq!(
+        (d.buffer, d.line, d.col, d.end_line, d.end_col),
+        (BufferRef(b1.0), 1, 1, 1, 5)
+    );
+    assert_eq!(d.path.as_deref(), Some(std::path::Path::new("/proj/a.rs")));
+    assert_eq!(
+        (d.severity, d.code.as_deref()),
+        (DiagnosticSeverity::Error, Some("E0308"))
+    );
+
+    let all = query(&editor, None).unwrap();
+    assert_eq!(all.diagnostics.len(), 2);
+    assert_eq!(all.diagnostics[1].severity, DiagnosticSeverity::Warning);
+    assert_eq!(
+        query(&editor, Some(BufferRef(clean.0)))
+            .unwrap()
+            .diagnostics,
+        [] as [_; 0]
+    );
+    assert_eq!(
+        query(&editor, Some(BufferRef(9999))).unwrap_err().code,
+        error_codes::INVALID_PARAMS
+    );
+}
+
+// Why: `SelectionChanged` fires on enter, extension, mode switch, and exit (`None`),
+// while staying silent when the selection has not changed.
+#[test]
+fn selection_changed_tracks_char_line_block_and_exit() {
+    use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
+    let (mut editor, id) = open("héllo\nworld\n");
+    let mut modal = ModalEngine::new();
+    let esc = KeyPress::new(KeyCode::Esc, KeyModifiers::NONE);
+    let sel = |mode: &str, start, end| {
+        Some(PluginSelection {
+            mode: mode.to_owned(),
+            start,
+            end,
+        })
+    };
+
+    let w0 = Watched::take(&editor, &modal);
+    feed_str(&mut editor, &mut modal, "v");
+    let w1 = Watched::take(&editor, &modal);
+    let e1 = sel_event(&w0, &w1);
+    assert_eq!(
+        (e1.buffer, e1.selection),
+        (Some(BufferRef(id.0)), sel("visual", at(0, 0), at(0, 0)))
+    );
+    assert_eq!(state_events(&w1, &w1.clone()), [] as [_; 0]);
+
+    feed_str(&mut editor, &mut modal, "ll");
+    let w2 = Watched::take(&editor, &modal);
+    assert_eq!(
+        sel_event(&w1, &w2).selection,
+        sel("visual", at(0, 0), at(0, 2))
+    );
+
+    feed_str(&mut editor, &mut modal, "Vj");
+    let w3 = Watched::take(&editor, &modal);
+    assert_eq!(
+        sel_event(&w2, &w3).selection,
+        sel("visual-line", at(0, 0), at(1, 5))
+    );
+
+    feed(&mut editor, &mut modal, &[esc]);
+    let w4 = Watched::take(&editor, &modal);
+    let e4 = sel_event(&w3, &w4);
+    assert_eq!((e4.buffer, e4.selection), (Some(BufferRef(id.0)), None));
+
+    editor.set_cursor(CharIdx(2));
+    feed(&mut editor, &mut modal, &[KeyPress::ctrl('v')]);
+    feed_str(&mut editor, &mut modal, "jh");
+    let w5 = Watched::take(&editor, &modal);
+    assert_eq!(
+        sel_event(&w4, &w5).selection,
+        sel("visual-block", at(0, 1), at(1, 2))
+    );
+}
+
+// Why: Wave 3 forwards `:'<,'>` and visual selections to `command/run` as 0-based inclusive ranges.
+#[test]
+fn command_run_range_helpers_normalize_and_resolve_ranges() {
+    use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, LineAddr, LineRange as ExRange};
+    let (mut editor, _) = open("l0\nl1\nl2\nl3\n");
+    let mut modal = ModalEngine::new();
+    let lr = |start, end| Some(LineRange { start, end });
+
+    assert_eq!(
+        command_run_params("Ask", "explain", lr(3, 1)).range,
+        lr(1, 3)
+    );
+    assert_eq!(visual_line_range(&editor, &modal), None);
+
+    feed_str(&mut editor, &mut modal, "jVj");
+    assert_eq!(visual_line_range(&editor, &modal), lr(1, 2));
+
+    feed(
+        &mut editor,
+        &mut modal,
+        &[KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)],
+    );
+    let marks = ExRange::Span(LineAddr::Mark('<'), LineAddr::Mark('>'));
+    let lines = ExRange::Span(LineAddr::Line(1), LineAddr::Line(3));
+    assert_eq!(resolve_ex_range(&editor, Some(marks)), lr(1, 2));
+    assert_eq!(resolve_ex_range(&editor, Some(lines)), lr(0, 2));
+}

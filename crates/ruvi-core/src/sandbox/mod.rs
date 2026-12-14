@@ -12,7 +12,10 @@
 //! paths (so Unix sockets elsewhere, such as the D-Bus session bus and the
 //! ssh agent, do not exist), a new network namespace unless `network` is
 //! granted (no TCP, UDP or abstract sockets), and the project's `.git`
-//! read-only even with `project-write`. Landlock still applies inside.
+//! read-only even with `project-write` (or `.git/hooks` and `.git/config`
+//! read-only when `git-write` is granted). Landlock still applies inside,
+//! and blocks creating Unix sockets everywhere unless `listen-local` grants
+//! it on the plugin's data directory.
 //!
 //! The policy is an allow list. Everything not listed is denied:
 //!
@@ -40,8 +43,8 @@ use crate::plugin_api::Capability;
 pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLauncher};
 #[cfg(test)]
 use self::bwrap::{
-    BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_SHARE_NET,
-    BWRAP_UNSHARE_ALL,
+    BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_REMOUNT_RO, BWRAP_RO_BIND,
+    BWRAP_RO_BIND_TRY, BWRAP_SHARE_NET, BWRAP_TMPFS, BWRAP_UNSHARE_ALL, DEV_NULL,
 };
 pub use self::policy::{
     ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, find_program, script_interpreters,
@@ -59,6 +62,8 @@ pub const READ_FLAG: &str = "--read";
 pub const WRITE_FLAG: &str = "--write";
 /// Trampoline option: a path whose programs may be run.
 pub const EXECUTE_FLAG: &str = "--execute";
+/// Trampoline option: a path where the program may create local Unix sockets.
+pub const LISTEN_LOCAL_FLAG: &str = "--listen-local";
 /// Trampoline option: allow TCP connections and listening.
 pub const NETWORK_FLAG: &str = "--network";
 /// Separates the trampoline options from the program and its arguments.
@@ -68,6 +73,13 @@ pub const PROGRAM_SEPARATOR: &str = "--";
 /// bubblewrap is used, so a plugin cannot plant hooks or `core.fsmonitor`
 /// that git would run later outside the sandbox.
 pub const GIT_DIR: &str = ".git";
+/// The repository config file inside [`GIT_DIR`], kept read-only even with
+/// `git-write` under bubblewrap.
+pub const GIT_CONFIG_FILE: &str = "config";
+/// The hooks directory inside [`GIT_DIR`], kept read-only (or masked by an
+/// empty read-only directory when absent) even with `git-write` under
+/// bubblewrap.
+pub const GIT_HOOKS_DIR: &str = "hooks";
 /// DNS resolver configuration. It is often a link into `/run`, which is
 /// not readable otherwise, so a plugin with `network` gets its target too.
 pub const RESOLV_CONF: &str = "/etc/resolv.conf";

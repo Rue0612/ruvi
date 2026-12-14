@@ -32,10 +32,12 @@ fn args_round_trip() {
         read: vec![PathBuf::from("/usr"), PathBuf::from("/a b")],
         write: vec![PathBuf::from("/data")],
         execute: vec![PathBuf::from("/usr/bin/sh")],
+        listen_local: vec![PathBuf::from("/data")],
         network: true,
-        protected: Vec::new(),
+        ..SandboxPolicy::default()
     };
     let mut args = policy.to_args();
+    assert!(args.iter().any(|a| a == LISTEN_LOCAL_FLAG));
     args.extend(["prog", "--read", "x"].map(OsString::from));
     let parsed = SandboxPolicy::parse_args(args).expect("valid args");
     assert_eq!(parsed.policy, policy);
@@ -51,6 +53,10 @@ fn bad_args_are_refused() {
     assert_eq!(
         parse(&["--read"]),
         Err(ArgsError::MissingPath("--read".into()))
+    );
+    assert_eq!(
+        parse(&["--listen-local"]),
+        Err(ArgsError::MissingPath("--listen-local".into()))
     );
     assert_eq!(
         parse(&["--bogus", "--"]),
@@ -94,6 +100,11 @@ fn report_warnings() {
         protected: vec![PathBuf::from("/work/project/.git")],
         ..SandboxPolicy::default()
     };
+    let writes_git = SandboxPolicy {
+        protected: vec![PathBuf::from("/work/project/.git/config")],
+        protected_empty_dirs: vec![PathBuf::from("/work/project/.git/hooks")],
+        ..SandboxPolicy::default()
+    };
     let none = SandboxReport { landlock_abi: 0 };
     let old = SandboxReport {
         landlock_abi: NETWORK_MIN_LANDLOCK_ABI - 1,
@@ -113,7 +124,11 @@ fn report_warnings() {
     assert!(text(new, &open, false).contains("Unix sockets"));
     assert!(text(new, &writes_project, false).contains(".git"));
     assert!(!text(new, &closed, false).contains(".git"));
-    for policy in [&closed, &open, &writes_project] {
+    let git_warn = text(new, &writes_git, false);
+    assert!(git_warn.contains(".git/hooks"), "{git_warn}");
+    assert!(git_warn.contains(".git/config"), "{git_warn}");
+    assert!(git_warn.contains("Landlock"), "{git_warn}");
+    for policy in [&closed, &open, &writes_project, &writes_git] {
         assert_eq!(old.warning(policy, true), None);
         assert_eq!(new.warning(policy, true), None);
     }
@@ -129,6 +144,7 @@ fn no_grants_policy() {
     std::fs::write(&program, b"\x7fELF").expect("write");
     let policy = plugin(dir.path(), &[], &program, None).policy();
     assert!(!policy.network);
+    assert_eq!(policy.listen_local, [] as [PathBuf; 0]);
     assert!(has(&policy.read, "/usr"));
     assert!(policy.read.contains(&dir.path().to_path_buf()));
     assert!(!has(&policy.read, "/work/project"));
@@ -156,6 +172,15 @@ fn project_and_network_grants() {
     assert!(has(&write.protected, "/work/project/.git"));
     let net = plugin(src, &[Capability::Network], program, None).policy();
     assert!(net.network);
+    let listen = plugin(src, &[Capability::ListenLocal], program, None).policy();
+    assert_eq!(listen.listen_local, vec![PathBuf::from("/data/plugin")]);
+    assert!(
+        listen
+            .to_args()
+            .windows(2)
+            .any(|w| w[0] == LISTEN_LOCAL_FLAG && w[1] == "/data/plugin")
+    );
+    assert!(!read.to_args().iter().any(|a| a == LISTEN_LOCAL_FLAG));
 }
 
 /// The bubblewrap world. `pairs` lists each bind as (option, path).
@@ -192,6 +217,7 @@ fn bubblewrap_world() {
         execute: vec![PathBuf::from("/usr/lib")],
         network: false,
         protected: vec![PathBuf::from("/work/project/.git")],
+        ..SandboxPolicy::default()
     };
     let args = policy.bubblewrap_args(Path::new("/opt/ruvi/bin/ruvi"));
     let has_arg = |a: &str| args.iter().any(|x| x == a);
@@ -361,4 +387,103 @@ fn current_system_matches_the_build_target() {
         Unsandboxed::current() == Some(Unsandboxed::Windows),
         cfg!(windows)
     );
+}
+
+/// `git-write` opens `.git` read-write while keeping `.git/config` and
+/// `.git/hooks` read-only under bubblewrap, masking them with empty read-only
+/// mounts when absent.
+#[test]
+fn git_write_policy_and_bwrap_args() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    let git = root.join(GIT_DIR);
+    let hooks = git.join(GIT_HOOKS_DIR);
+    let config = git.join(GIT_CONFIG_FILE);
+    std::fs::create_dir_all(&hooks).expect("mkdir hooks");
+    std::fs::write(&config, b"[core]\n").expect("write config");
+    let make = |granted: &[Capability]| {
+        PluginSandbox {
+            root: Some(&root),
+            ..plugin(
+                Path::new("/src"),
+                granted,
+                Path::new("/nonexistent/prog"),
+                None,
+            )
+        }
+        .policy()
+    };
+    let full = make(&[Capability::ProjectWrite, Capability::GitWrite]);
+    assert!(full.write.contains(&root));
+    assert!(!full.protected.contains(&git));
+    assert!(full.protected.contains(&config));
+    assert!(full.protected.contains(&hooks));
+    assert_eq!(full.protected_empty_dirs, [] as [PathBuf; 0]);
+    let bwrap_full = full.bubblewrap_args(Path::new("/opt/ruvi"));
+    let found = binds(&bwrap_full);
+    assert!(found.contains(&(BWRAP_BIND_TRY.into(), root.to_string_lossy().into())));
+    assert!(found.contains(&(BWRAP_RO_BIND_TRY.into(), config.to_string_lossy().into())));
+    assert!(found.contains(&(BWRAP_RO_BIND_TRY.into(), hooks.to_string_lossy().into())));
+
+    // Missing `.git/hooks` and `.git/config`: masked read-only under bubblewrap.
+    std::fs::remove_dir(&hooks).expect("rmdir hooks");
+    std::fs::remove_file(&config).expect("rm config");
+    let ro_proj = make(&[Capability::ProjectRead, Capability::GitWrite]);
+    assert!(ro_proj.read.contains(&root));
+    assert!(ro_proj.write.contains(&git));
+    assert_eq!(ro_proj.protected_empty_dirs, vec![hooks.clone()]);
+    assert_eq!(ro_proj.protected_empty_files, vec![config.clone()]);
+    let args = ro_proj.bubblewrap_args(Path::new("/opt/ruvi"));
+    let hooks_os = hooks.as_os_str();
+    let cfg_os = config.as_os_str();
+    let git_pos = args
+        .windows(3)
+        .position(|w| w[0] == BWRAP_BIND_TRY && w[1] == git.as_os_str())
+        .expect(".git rw bind");
+    let hooks_pos = args
+        .windows(4)
+        .position(|w| {
+            w[0] == BWRAP_TMPFS && w[1] == hooks_os && w[2] == BWRAP_REMOUNT_RO && w[3] == hooks_os
+        })
+        .expect("empty ro hooks mount");
+    let cfg_pos = args
+        .windows(3)
+        .position(|w| w[0] == BWRAP_RO_BIND && w[1] == DEV_NULL && w[2] == cfg_os)
+        .expect("empty ro config mount");
+    assert!(git_pos < hooks_pos && git_pos < cfg_pos);
+}
+
+/// A worktree `.git` file or missing `.git` is handled without panicking or
+/// emitting bogus subpath mounts.
+#[test]
+fn git_write_handles_worktree_file_and_missing_git() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let make = |root: &Path, granted: &[Capability]| {
+        PluginSandbox {
+            root: Some(root),
+            ..plugin(
+                Path::new("/src"),
+                granted,
+                Path::new("/nonexistent/prog"),
+                None,
+            )
+        }
+        .policy()
+    };
+    let wt = dir.path().join("worktree");
+    std::fs::create_dir(&wt).expect("mkdir");
+    std::fs::write(wt.join(GIT_DIR), b"gitdir: /main/.git/worktrees/wt\n").expect("write");
+    let wt_write = make(&wt, &[Capability::ProjectWrite, Capability::GitWrite]);
+    assert!(wt_write.protected.contains(&wt.join(GIT_DIR)));
+    assert_eq!(wt_write.protected_empty_dirs, [] as [PathBuf; 0]);
+    let wt_only = make(&wt, &[Capability::GitWrite]);
+    assert!(!wt_only.write.contains(&wt.join(GIT_DIR)));
+    assert_eq!(wt_only.protected_empty_dirs, [] as [PathBuf; 0]);
+
+    let plain = dir.path().join("plain");
+    std::fs::create_dir(&plain).expect("mkdir");
+    let missing = make(&plain, &[Capability::ProjectWrite, Capability::GitWrite]);
+    assert!(missing.protected.contains(&plain.join(GIT_DIR)));
+    assert_eq!(missing.protected_empty_dirs, [] as [PathBuf; 0]);
+    assert_eq!(missing.protected_empty_files, [] as [PathBuf; 0]);
 }

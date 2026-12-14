@@ -12,6 +12,7 @@ pub mod diff;
 pub mod display_map;
 pub mod editor;
 pub mod extmarks;
+pub mod flow;
 pub mod foldtext;
 pub mod guess_indent;
 pub mod highlight;
@@ -29,10 +30,12 @@ pub mod plugin_env;
 pub mod project;
 pub mod quickfix;
 pub mod registers;
+pub mod review;
 pub mod sandbox;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
+pub mod tab_context;
 pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;

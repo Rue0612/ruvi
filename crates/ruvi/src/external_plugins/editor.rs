@@ -12,14 +12,16 @@
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::editor::diagnostics::LocatedDiagnostic;
+use ruvi_core::editor::{BufferId, EditorState, VisualSelectionKind};
 use ruvi_core::tx::{ChangeSet, Edit, Gravity, Transaction, TxOrigin, UndoGroupId};
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferInfo, BufferRef, DEFAULT_MAX_MESSAGE_LEN, EditorEditParams, EditorEditResult,
-    EditorEventParams, EditorStateResult, EditorTextParams, EditorTextResult, Position,
-    STALE_VERSION, TextEdit,
+    BufferInfo, BufferRef, CommandRunParams, DEFAULT_MAX_MESSAGE_LEN, DiagnosticSeverity,
+    EditorDiagnosticsParams, EditorDiagnosticsResult, EditorEditParams, EditorEditResult,
+    EditorEventParams, EditorStateResult, EditorTextParams, EditorTextResult, LineRange,
+    PluginDiagnostic, PluginSelection, Position, STALE_VERSION, TextEdit,
 };
 
 /// Room kept free in a message for the JSON around a text result.
@@ -62,14 +64,77 @@ fn position_of(editor: &EditorState, buffer: BufferId, at: CharIdx) -> Position 
     }
 }
 
-/// What the state events (`TextChanged`, `CursorMoved`, `ModeChanged`)
-/// compare between two screen updates. Small and cheap to take: no text.
+/// Active visual selection formatted for `SelectionChanged`, if in a visual mode.
+fn active_selection(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    buffer: BufferId,
+) -> Option<PluginSelection> {
+    let sel = modal.visual_selection_snapshot(editor)?;
+    let buf = editor.buffer(buffer)?;
+    let pos = |line, col| Position { line, col };
+    let (mode, start, end) = match sel.kind {
+        VisualSelectionKind::Char => {
+            let (first, last) = if sel.anchor <= sel.cursor {
+                (sel.anchor, sel.cursor)
+            } else {
+                (sel.cursor, sel.anchor)
+            };
+            (
+                "visual",
+                position_of(editor, buffer, first),
+                position_of(editor, buffer, last),
+            )
+        }
+        VisualSelectionKind::Line => {
+            let (a, b) = (
+                position_of(editor, buffer, sel.anchor).line,
+                position_of(editor, buffer, sel.cursor).line,
+            );
+            let (start_line, end_line) = (a.min(b), a.max(b));
+            (
+                "visual-line",
+                pos(start_line, 0),
+                pos(end_line, super::open::line_content_chars(buf, end_line)),
+            )
+        }
+        VisualSelectionKind::Block => {
+            let a = position_of(editor, buffer, sel.anchor);
+            let b = position_of(editor, buffer, sel.cursor);
+            let (start_line, end_line) = (a.line.min(b.line), a.line.max(b.line));
+            let start_col = a.col.min(b.col);
+            let end_col = if sel.block_want_eol {
+                (start_line..=end_line)
+                    .map(|l| super::open::line_content_chars(buf, l))
+                    .max()
+                    .unwrap_or(start_col)
+            } else {
+                a.col.max(b.col)
+            };
+            (
+                "visual-block",
+                pos(start_line, start_col),
+                pos(end_line, end_col),
+            )
+        }
+    };
+    Some(PluginSelection {
+        mode: mode.to_owned(),
+        start,
+        end,
+    })
+}
+
+/// What the state events (`TextChanged`, `CursorMoved`, `ModeChanged`,
+/// `SelectionChanged`) compare between two screen updates. Small and cheap to
+/// take: no text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Watched {
     buffer: BufferId,
     version: u64,
     cursor: Position,
     mode: &'static str,
+    selection: Option<(BufferId, PluginSelection)>,
 }
 
 impl Watched {
@@ -77,11 +142,13 @@ impl Watched {
     #[must_use]
     pub fn take(editor: &EditorState, modal: &ModalEngine) -> Self {
         let buffer = editor.active_buffer_id();
+        let selection = active_selection(editor, modal, buffer).map(|sel| (buffer, sel));
         Self {
             buffer,
             version: editor.active_buffer().version().0,
             cursor: position_of(editor, buffer, editor.cursor()),
             mode: mode_name(modal.state().mode),
+            selection,
         }
     }
 }
@@ -111,6 +178,24 @@ pub fn state_events(before: &Watched, now: &Watched) -> Vec<EditorEventParams> {
         events.push(EditorEventParams {
             mode: Some(now.mode.to_owned()),
             ..EditorEventParams::named("ModeChanged")
+        });
+    }
+    if now.selection != before.selection {
+        let (sel_buf, selection) = match &now.selection {
+            Some((buf_id, sel)) => (Some(BufferRef(buf_id.0)), Some(sel.clone())),
+            None => (
+                before
+                    .selection
+                    .as_ref()
+                    .map(|(buf_id, _)| BufferRef(buf_id.0))
+                    .or(buffer),
+                None,
+            ),
+        };
+        events.push(EditorEventParams {
+            buffer: sel_buf,
+            selection,
+            ..EditorEventParams::named("SelectionChanged")
         });
     }
     events
@@ -207,16 +292,7 @@ pub(crate) fn byte_at(buf: &Buffer, pos: Position) -> Result<usize, String> {
     if pos.line >= rope.len_lines() {
         return Err(format!("line {} is past the end of the buffer", pos.line));
     }
-    let line = rope.line(pos.line);
-    let mut len = line.len_chars();
-    // The line break is not a column: the end of the line is the column
-    // right before it.
-    if pos.line + 1 < rope.len_lines() {
-        len -= 1;
-        if len > 0 && line.char(len - 1) == '\r' && line.char(len) == '\n' {
-            len -= 1;
-        }
-    }
+    let len = super::open::line_content_chars(buf, pos.line);
     if pos.col > len {
         return Err(format!(
             "column {} is past the end of line {} ({len} characters)",
@@ -316,6 +392,92 @@ fn resolve(buf: &Buffer, edit: &TextEdit) -> Result<Edit, String> {
         return Err("the end is before the start".to_owned());
     }
     Ok(Edit::new(ByteIdx(start), ByteIdx(end), edit.text.clone()))
+}
+
+fn to_plugin_diagnostic(d: LocatedDiagnostic) -> PluginDiagnostic {
+    use ruvi_core::diagnostics::DiagnosticSeverity as CoreSev;
+    let severity = match d.severity {
+        CoreSev::Error => DiagnosticSeverity::Error,
+        CoreSev::Warn => DiagnosticSeverity::Warning,
+        CoreSev::Info => DiagnosticSeverity::Info,
+        CoreSev::Hint => DiagnosticSeverity::Hint,
+    };
+    PluginDiagnostic {
+        buffer: BufferRef(d.buffer.0),
+        path: d.path,
+        line: d.line,
+        col: d.col,
+        end_line: d.end_line,
+        end_col: d.end_col,
+        severity,
+        source: d.source,
+        code: d.code,
+        message: d.message,
+    }
+}
+
+/// `editor/diagnostics`: diagnostics for one buffer or all open buffers.
+///
+/// # Errors
+/// `INVALID_PARAMS` when `params.buffer` does not name an open buffer.
+pub fn handle_editor_diagnostics(
+    editor: &EditorState,
+    params: EditorDiagnosticsParams,
+) -> Result<EditorDiagnosticsResult, ResponseError> {
+    let located = match params.buffer {
+        Some(buf_ref) => editor
+            .buffer_diagnostics(BufferId(buf_ref.0))
+            .ok_or_else(|| no_buffer(buf_ref))?,
+        None => editor.all_diagnostics(),
+    };
+    let diagnostics = located.into_iter().map(to_plugin_diagnostic).collect();
+    Ok(EditorDiagnosticsResult { diagnostics })
+}
+
+/// Builds `command/run` parameters with an optional 0-based inclusive line
+/// range, normalizing reversed bounds so `start <= end`.
+#[must_use]
+pub fn command_run_params(
+    name: impl Into<String>,
+    args: impl Into<String>,
+    range: Option<LineRange>,
+) -> CommandRunParams {
+    let range = range.map(|r| LineRange {
+        start: r.start.min(r.end),
+        end: r.start.max(r.end),
+    });
+    CommandRunParams {
+        name: name.into(),
+        args: args.into(),
+        range,
+    }
+}
+
+/// 0-based inclusive line range of the active Visual selection, if any.
+#[must_use]
+pub fn visual_line_range(editor: &EditorState, modal: &ModalEngine) -> Option<LineRange> {
+    let sel = modal.visual_selection_snapshot(editor)?;
+    let active = editor.active_buffer_id();
+    let a = position_of(editor, active, sel.anchor).line;
+    let b = position_of(editor, active, sel.cursor).line;
+    Some(LineRange {
+        start: a.min(b),
+        end: a.max(b),
+    })
+}
+
+/// Resolves a `ruvi-modal` Ex [`ruvi_modal::LineRange`] (e.g. `:'<,'>`, `:1,5`,
+/// `:%`) against the active buffer into a 0-based inclusive plugin [`LineRange`].
+#[must_use]
+pub fn resolve_ex_range(
+    editor: &EditorState,
+    range: Option<ruvi_modal::LineRange>,
+) -> Option<LineRange> {
+    let range = range?;
+    let (cursor_row, _) = editor.cursor_row_byte_col();
+    let (start, end) =
+        ruvi_modal::resolve_line_range(editor.active_buffer(), Some(range), cursor_row.0).ok()?;
+    Some(LineRange { start, end })
 }
 
 #[cfg(test)]

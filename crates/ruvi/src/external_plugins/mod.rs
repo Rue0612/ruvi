@@ -14,11 +14,16 @@
 //! calls: [`editor`] (`editor/*`), [`stream`] (`editor/stream/*`),
 //! [`packages`] (`packages/*`) and [`views`] (`ui/*`).
 
+pub(crate) mod confirm;
 mod dispatch;
 pub mod editor;
+pub(crate) mod flow;
 mod keybind;
+pub(crate) mod open;
 pub mod packages;
+pub(crate) mod review;
 pub mod stream;
+pub(crate) mod tabs;
 pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};

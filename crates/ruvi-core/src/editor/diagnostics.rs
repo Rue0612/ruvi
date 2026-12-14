@@ -3,6 +3,43 @@
 
 use super::*;
 
+/// A diagnostic resolved to 0-based `(line, char_col)` coordinates in its buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocatedDiagnostic {
+    /// Buffer that owns this diagnostic.
+    pub buffer: BufferId,
+    /// File path of the buffer, if bound to a file.
+    pub path: Option<PathBuf>,
+    /// 0-based start line.
+    pub line: usize,
+    /// 0-based start character column (Unicode scalar values).
+    pub col: usize,
+    /// 0-based end line.
+    pub end_line: usize,
+    /// 0-based end character column (Unicode scalar values).
+    pub end_col: usize,
+    /// Severity.
+    pub severity: crate::diagnostics::DiagnosticSeverity,
+    /// Diagnostic message.
+    pub message: String,
+    /// Reporting tool (`rustc`, `clippy`), if given.
+    pub source: Option<String>,
+    /// Diagnostic code (`E0308`), if given.
+    pub code: Option<String>,
+    /// Name of the server that published it.
+    pub server: String,
+}
+
+/// Converts a byte offset in `rope` to 0-based `(line, char_col)` coordinates,
+/// clamping safely to `rope.len_bytes()` and mid-codepoint offsets.
+fn byte_to_line_char_col(rope: &ropey::Rope, byte: usize) -> (usize, usize) {
+    let clamped = byte.min(rope.len_bytes());
+    let char_idx = rope.byte_to_char(clamped);
+    let line = rope.char_to_line(char_idx);
+    let col = char_idx - rope.line_to_char(line);
+    (line, col)
+}
+
 impl EditorState {
     /// Records what `server` published for `id`; `base` is the buffer version
     /// the ranges of `items` are valid for (see [`crate::diagnostics`]).
@@ -44,6 +81,54 @@ impl EditorState {
     pub fn active_diagnostics(&self) -> Vec<crate::diagnostics::Diagnostic> {
         self.diagnostics
             .for_buffer(self.active_buffer_id(), self.active_buffer())
+    }
+
+    /// Diagnostics for buffer `id` at its current text, resolved to 0-based
+    /// `(line, char_col)` coordinates. Returns `None` when `id` is not open.
+    #[must_use]
+    pub fn buffer_diagnostics(&self, id: BufferId) -> Option<Vec<LocatedDiagnostic>> {
+        let buf = self.buffers.get(&id)?;
+        Some(self.located_diagnostics_for(id, buf))
+    }
+
+    /// Diagnostics across all open buffers (in [`BufferId`] order), resolved to
+    /// 0-based `(line, char_col)` coordinates.
+    #[must_use]
+    pub fn all_diagnostics(&self) -> Vec<LocatedDiagnostic> {
+        let mut out = Vec::new();
+        for (&id, buf) in &self.buffers {
+            out.extend(self.located_diagnostics_for(id, buf));
+        }
+        out
+    }
+
+    fn located_diagnostics_for(&self, id: BufferId, buf: &Buffer) -> Vec<LocatedDiagnostic> {
+        let items = self.diagnostics.for_buffer(id, buf);
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let rope = buf.rope();
+        let path = buf.path().cloned();
+        items
+            .into_iter()
+            .map(|d| {
+                let (line, col) = byte_to_line_char_col(rope, d.range.start);
+                let (end_line, end_col) = byte_to_line_char_col(rope, d.range.end);
+                LocatedDiagnostic {
+                    buffer: id,
+                    path: path.clone(),
+                    line,
+                    col,
+                    end_line,
+                    end_col,
+                    severity: d.severity,
+                    message: d.message,
+                    source: d.source,
+                    code: d.code,
+                    server: d.server,
+                }
+            })
+            .collect()
     }
 
     /// `]d` / `[d`: moves the cursor `count` diagnostics forward or back

@@ -2,7 +2,7 @@
 
 mod buffers;
 mod decorations;
-mod diagnostics;
+pub mod diagnostics;
 mod diff;
 mod folds;
 mod marks;
