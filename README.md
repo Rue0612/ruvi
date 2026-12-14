@@ -24,13 +24,15 @@ Most modal editors either run plugins in-process (one misbehaving plugin freezes
 
 ## Official Plugins
 
-- **[AI Coding Harness](https://github.com/Rue0612/ruvi-harness)** — First-party out-of-process plugin owning multi-agent Git worktrees (`:Agent`) and a Landlock sandbox that confines each agent to its own worktree; ACP agent orchestration and structured diff/review flows are *coming soon* ([ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
+- **[AI Coding Harness (`ruvi-harness` / `ruvi-harnessd`)](https://github.com/Rue0612/ruvi-harness)** — First-party multi-crate harness workspace (standalone `collective` memory/cartography crate, zero-trust 3-zone `bwrap` + Landlock supervisor daemon `ruvi-harnessd`, thin Ruvi plugin `ruvi-harness`, native ACP + out-of-tree provider drivers for Antigravity, Claude, and OpenCode, portable `TaskCapsule` handoffs, and layered `review/*` + `ui/flow/*` walkthroughs; see [`docs/harness-architecture.md`](./docs/harness-architecture.md) and [ADRs 0008, 0012, 0015–0018](./docs/decisions/)).
+- **[MCP Editor Bridge (`ruvi-mcp`)](https://github.com/Rue0612/ruvi-mcp)** — Generic external MCP plugin letting any MCP-capable agent inspect open buffers, diagnostics, and selections and propose edits through Ruvi's interactive review UI ([ADR 0007](./docs/decisions/0007-ai-bridge-mcp-plugin.md)).
 
 ## Architecture & Engineering
 
 Ruvi is structured as a five-crate acyclic Rust 2024 workspace (`ruvi-core`, `ruvi-modal`, `ruvi-protocols`, `ruvi-tui`, `ruvi`), dual-licensed under **MIT OR Apache-2.0**, with `#![forbid(unsafe_code)]` enforced workspace-wide.
 
 - **Architecture overview:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
+- **AI harness architecture & research:** [`docs/harness-architecture.md`](./docs/harness-architecture.md) & [`docs/harness-review-guide.md`](./docs/harness-review-guide.md)
 - **Plugin API:** [`crates/ruvi/docs/plugin-api.md`](./crates/ruvi/docs/plugin-api.md)
 - **Package manager & lockfile:** [`crates/ruvi/docs/packages.md`](./crates/ruvi/docs/packages.md)
 - **Design decisions (ADRs):** [`docs/decisions/`](./docs/decisions/) — including [Bubblewrap + Landlock sandboxing](./docs/decisions/0009-bubblewrap-over-landlock.md), [Agent Worktrees](./docs/decisions/0005-agent-worktrees.md), [JSON-RPC plugin wire format](./docs/decisions/0001-plugin-wire-format-json.md), and [External AI Harness](./docs/decisions/0008-ai-harness-plugin.md).
