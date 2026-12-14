@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use super::{
-    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_CONFIG_FILE, GIT_DIR, GIT_HOOKS_DIR,
-    HOME_TOOLCHAIN_DIRS, LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PROC_SELF,
-    PROGRAM_SEPARATOR, READ_FLAG, RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG,
+    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
+    LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
+    RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
 };
 use crate::plugin_api::Capability;
 
@@ -32,18 +32,11 @@ pub struct SandboxPolicy {
     pub listen_local: Vec<PathBuf>,
     /// TCP connections and listening are allowed.
     pub network: bool,
-    /// Existing paths kept read-only even inside a `write` path. Landlock
-    /// cannot express this, so only bubblewrap enforces it; it is not part of
-    /// the trampoline arguments.
+    /// Existing paths kept read-only even inside a `write` path, while the
+    /// `write` paths inside them stay writable. Landlock cannot express this,
+    /// so only bubblewrap enforces it; it is not part of the trampoline
+    /// arguments.
     pub protected: Vec<PathBuf>,
-    /// Missing directory paths masked by an empty read-only mount under
-    /// bubblewrap (for example `.git/hooks` under `git-write`), so the plugin
-    /// cannot create them. Not part of the trampoline arguments.
-    pub protected_empty_dirs: Vec<PathBuf>,
-    /// Missing file paths masked by an empty read-only mount under bubblewrap
-    /// (for example `.git/config` when absent under `git-write`), so the
-    /// plugin cannot create them. Not part of the trampoline arguments.
-    pub protected_empty_files: Vec<PathBuf>,
 }
 
 /// What the trampoline was asked to run.
@@ -72,13 +65,15 @@ pub enum ArgsError {
 }
 
 impl SandboxPolicy {
-    /// Whether this policy relies on bubblewrap to keep subpaths read-only
-    /// inside a writable parent directory.
+    /// The protected paths that Landlock alone leaves writable, because
+    /// they lie inside a `write` path. Only bubblewrap keeps them read-only.
     #[must_use]
-    pub fn has_protected_paths(&self) -> bool {
-        !self.protected.is_empty()
-            || !self.protected_empty_dirs.is_empty()
-            || !self.protected_empty_files.is_empty()
+    pub fn protected_only_with_bubblewrap(&self) -> Vec<&Path> {
+        self.protected
+            .iter()
+            .filter(|p| self.write.iter().any(|w| p.starts_with(w)))
+            .map(PathBuf::as_path)
+            .collect()
     }
 
     /// The trampoline options for this policy, ending with `--` (the caller
@@ -189,6 +184,7 @@ impl PluginSandbox<'_> {
             apply_project_rules(
                 &mut policy,
                 root,
+                self.data_dir,
                 has(Capability::ProjectRead),
                 has(Capability::ProjectWrite),
                 has(Capability::GitWrite),
@@ -220,6 +216,7 @@ impl PluginSandbox<'_> {
         dedup(&mut policy.write);
         dedup(&mut policy.execute);
         dedup(&mut policy.listen_local);
+        dedup(&mut policy.protected);
         policy
     }
 }
@@ -228,49 +225,20 @@ impl PluginSandbox<'_> {
 fn apply_project_rules(
     policy: &mut SandboxPolicy,
     root: &Path,
+    data_dir: &Path,
     project_read: bool,
     project_write: bool,
     git_write: bool,
 ) {
-    let git_dir = root.join(GIT_DIR);
     if project_write {
         policy.write.push(root.to_path_buf());
     } else if project_read {
         policy.read.push(root.to_path_buf());
     }
     if git_write {
-        apply_git_write_rules(policy, &git_dir, project_write);
+        git::apply_git_write_rules(policy, root, data_dir, project_write);
     } else if project_write {
-        policy.protected.push(git_dir);
-    }
-}
-
-/// Allows writing `<root>/.git` while keeping `.git/config` and `.git/hooks`
-/// read-only under bubblewrap (masking them with empty read-only mounts when
-/// absent). If `.git` is missing, a symlink, or a worktree file, skips
-/// subpath mounts gracefully without panicking.
-fn apply_git_write_rules(policy: &mut SandboxPolicy, git_dir: &Path, project_write: bool) {
-    let is_real_dir = std::fs::symlink_metadata(git_dir).is_ok_and(|m| m.is_dir());
-    if !is_real_dir {
-        if project_write {
-            policy.protected.push(git_dir.to_path_buf());
-        }
-        return;
-    }
-    if !project_write {
-        policy.write.push(git_dir.to_path_buf());
-    }
-    let config = git_dir.join(GIT_CONFIG_FILE);
-    if std::fs::symlink_metadata(&config).is_ok() {
-        policy.protected.push(config);
-    } else {
-        policy.protected_empty_files.push(config);
-    }
-    let hooks = git_dir.join(GIT_HOOKS_DIR);
-    if std::fs::symlink_metadata(&hooks).is_ok() {
-        policy.protected.push(hooks);
-    } else {
-        policy.protected_empty_dirs.push(hooks);
+        policy.protected.push(root.join(GIT_DIR));
     }
 }
 

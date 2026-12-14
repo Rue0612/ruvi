@@ -49,12 +49,16 @@ something you have not allowed.
 - `project-read` — read files in the project
 - `project-write` — create and change files in the project
 - `exec` — start other programs
+- `listen-local` — listen on a local Unix socket in its data directory
+- `git-write` — create worktrees and commits in the project's git
+  repository; its hooks, config and everything else git runs code from
+  stay read-only
 
-The first six are checked by Ruvi on every call. The last four are enforced
+The first six are checked by Ruvi on every call. The last six are enforced
 by the operating system: on Linux each plugin runs under Landlock (and
 inside bubblewrap when it is installed) with only its own directory
 readable, its data directory writable, and nothing else unless granted (see
-"Sandbox" below). On other systems those four cannot be
+"Sandbox" below). On other systems those six cannot be
 enforced yet.
 
 ## `ruvi-plugin.toml`
@@ -156,6 +160,8 @@ What a plugin may touch:
 | Temporary files | `$TMPDIR` = `dataDir/.ruvi-tmp`; `/tmp` is closed | — |
 | The project (`root`) | nothing | `project-read` (read), `project-write` (read and write) |
 | The project's `.git` | nothing | `project-read` (read); with bubblewrap it stays read-only even with `project-write` |
+| The project's git repository (`.git`, or the main repository's when the project is a linked worktree) | nothing | `git-write`: read it, and write only `objects`, `refs`, `logs`, `worktrees` and `reftable`. The rest (`config`, `hooks`, `commondir`, `modules`...) stays read-only, and so do the `worktrees` entries of your own linked worktrees (with bubblewrap; see below) |
+| Unix sockets in its data directory | cannot create | `listen-local` (a program outside the sandbox can connect to them) |
 | Your home directory and everything else | nothing | — |
 | Other programs | only its own program (and its `#!` interpreter) | `exec`: system programs, every directory on `$PATH`, `~/.cargo` and `~/.rustup` |
 | TCP connections and listening | blocked | `network` |
@@ -177,7 +183,8 @@ other processes, and it dies with Ruvi.
   bubblewrap`, `apt install bubblewrap`, `dnf install bubblewrap`); Ruvi
   never installs it. Without it, Ruvi tells you the first time each plugin
   starts what stays open: Unix sockets always, UDP (and TCP on kernels
-  older than 6.7) without `network`, and `.git` with `project-write`.
+  older than 6.7) without `network`, `.git` with `project-write`, and with
+  `git-write` the `.git/worktrees` entries of your own linked worktrees.
 - bubblewrap needs unprivileged user namespaces. If your system forbids
   them (Ubuntu 24.04 does through AppArmor unless its `bwrap` profile is
   installed), plugins do not start and Ruvi shows bubblewrap's error; it
@@ -189,6 +196,24 @@ other processes, and it dies with Ruvi.
   `core.fsmonitor`), not nested repositories inside the project. Without
   bubblewrap `.git` is writable too: the git commands Ruvi runs itself
   never run hooks or a `core.fsmonitor` program, but the git you run does.
+- `git-write` is what an agent harness needs: `git worktree add` (for
+  example `git --git-dir=<root>/.git worktree add <dataDir>/<name>`),
+  commits in its worktrees, `git worktree lock`, `unlock` and `remove`. Git
+  reads code to run from many files in `.git`, so the grant opens only the
+  directories that hold data, never `.git` itself: a plugin cannot plant a
+  hook, change the config, or write `commondir` (which would move your
+  repository to a directory with its own hooks). It can still create and
+  move branches, so review what it commits before you merge it. It cannot
+  delete a branch (git rewrites `.git/packed-refs` for that) or `git gc`;
+  do those yourself. Ruvi creates `.git/worktrees` before the plugin
+  starts, since the plugin cannot. Worktrees checked out in the plugin's
+  data directory are its own; the `.git/worktrees` entries of your other
+  linked worktrees stay read-only, which only bubblewrap can do. The
+  worktrees the plugin makes are its own too: do not run git inside one
+  yourself, since the plugin controls its config; review them in Ruvi.
+- `listen-local` lets the plugin create Unix sockets in its data directory
+  (mode `0700`), for example so a program outside the sandbox can talk to
+  it. Without it, Landlock refuses to create a socket anywhere.
 - The kernel decides how much it can enforce. Without Landlock at all (it is
   off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
   the plugin runs **without** a sandbox, or with bubblewrap's isolation
