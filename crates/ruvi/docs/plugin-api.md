@@ -74,7 +74,11 @@ description = "A friendlier package store"
 
 [run]
 command = ["target/release/ruvi-store"]          # no shell, ever
-build   = ["cargo", "build", "--release", "--locked"]
+
+[release]                                         # prebuilt, see below
+assets = { x86_64-linux  = "ruvi-store-x86_64-linux",
+           aarch64-linux = "ruvi-store-aarch64-linux",
+           aarch64-macos = "ruvi-store-aarch64-macos" }
 
 [activation]
 commands = [{ name = "Store", desc = "Open the package store" }]
@@ -90,8 +94,11 @@ request = ["ui", "packages-read", "packages-write"]
 - `run.command` is the program and its arguments. A first element with a `/`
   is a path inside the plugin (`bin/main.py`); without one it is looked up in
   `$PATH` (`python3`, `node`). Absolute paths and `..` are refused.
-- `run.build` (optional) runs once after install and after each update, in
-  the plugin's source directory, inside the same sandbox.
+- `[release]` (optional) says the plugin ships a **prebuilt executable**
+  for each platform, so nobody builds it on install (see "Publishing a
+  plugin" below). Ruvi downloads the one for your platform and puts it at
+  the path `run.command` names. A plugin in an interpreted language (a
+  Python or shell script) has no `[release]`: its source is all it needs.
 - **Lazy start.** The plugin starts on the first of: one of its `commands`
   is run (or its key pressed), a buffer of one of its `filetypes` opens, or
   one of its `events` fires. `startup = true` starts it right after the first
@@ -105,6 +112,41 @@ request = ["ui", "packages-read", "packages-write"]
 - `events` are `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`,
   `TextYankPost`, `CursorHold`, `ColorScheme`, `FileDidRename`,
   `TextChanged`, `CursorMoved` and `ModeChanged` (see "Editor access").
+
+### Publishing a plugin (`plugin-release`)
+
+Ruvi never builds a plugin: building runs the plugin's build scripts and
+macros on the user's machine, and needs a compiler there. A compiled plugin
+publishes its executables instead, the way language servers do (decision
+0014):
+
+1. Tag each release `v1.2.3` (or `1.2.3`); `[[plugin]] version` resolves
+   against these tags.
+2. Attach to the GitHub release of that tag one executable per platform,
+   named as in `[release] assets`, and a file `SHA256SUMS` listing their
+   SHA-256 the way `sha256sum` prints them (`<hex>  <file name>`). An asset
+   whose name ends in `.gz` is a gzip-compressed executable; any other asset
+   is the executable itself.
+3. Platform names are `<arch>-<os>` as Rust spells them: `x86_64-linux`,
+   `aarch64-linux`, `x86_64-macos`, `aarch64-macos`, `x86_64-windows`.
+
+On install Ruvi fetches the source at the release's commit (for
+`ruvi-plugin.toml` and any files the plugin reads), downloads the asset for
+the user's platform from
+`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`, checks
+its SHA-256 and places it at `run.command`'s path, which must be free in the
+repository. The hash is checked against `packages.lock` when the lock
+already has one for that release and platform, and otherwise against the
+release's `SHA256SUMS`, then recorded in the lock: an asset replaced after it
+was locked is refused. On a platform the plugin does not publish, the
+install fails and says which platforms it has; a `[release]` plugin hosted
+outside GitHub cannot be installed.
+
+**While you develop a plugin**, pin your unreleased commit with `rev`
+instead of `version`. A `rev` has no release, so Ruvi installs only the
+source; build it yourself there (`cargo build --release` inside
+`~/.local/share/ruvi/plugins/<name>/source/`, again after each change of
+`rev`). Users install releases and never need a compiler.
 
 ## Protocol
 

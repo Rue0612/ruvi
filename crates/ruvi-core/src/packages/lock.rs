@@ -71,6 +71,11 @@ pub struct LockedPlugin {
     pub version: Option<String>,
     /// Full commit hash. It identifies the exact content, so it is the checksum.
     pub rev: String,
+    /// SHA-256 of the release executable per platform (`x86_64-linux`), for a
+    /// plugin that ships prebuilt executables (decision 0014). Each machine
+    /// adds the platform it installed.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub binaries: std::collections::BTreeMap<String, String>,
 }
 
 /// Contents of `packages.lock`.
@@ -230,6 +235,20 @@ impl Lockfile {
         servers.sort_by(|a, b| a.name.cmp(&b.name));
 
         let mut plugins: Vec<LockedPlugin> = installed_plugins(plugins_dir);
+        for plugin in &mut plugins {
+            // Keep the hashes other machines recorded for the same commit.
+            if let Some(old) = self.plugin(&plugin.name)
+                && old.url == plugin.url
+                && old.rev.eq_ignore_ascii_case(&plugin.rev)
+            {
+                for (platform, sha) in &old.binaries {
+                    plugin
+                        .binaries
+                        .entry(platform.clone())
+                        .or_insert_with(|| sha.clone());
+                }
+            }
+        }
         for old in &self.plugins {
             if !plugins.iter().any(|p| p.name == old.name)
                 && !plugins_dir.join(&old.name).exists()
@@ -279,6 +298,11 @@ fn installed_plugins(plugins_dir: &Path) -> Vec<LockedPlugin> {
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
         .filter_map(|name| plugins::read_manifest(plugins_dir, &name))
         .map(|m| LockedPlugin {
+            binaries: m
+                .binary
+                .into_iter()
+                .map(|b| (b.platform, b.sha256))
+                .collect(),
             name: m.name,
             url: m.url,
             version: m.version,
@@ -315,6 +339,7 @@ mod tests {
                 url: "https://example.com/p".into(),
                 version: Some("1.2.3".into()),
                 rev: "b".repeat(40),
+                binaries: [("x86_64-linux".to_owned(), "c".repeat(64))].into(),
             }],
         };
         let text = lock.to_text();
@@ -322,6 +347,56 @@ mod tests {
         assert_eq!(Lockfile::parse(&text).unwrap(), lock);
         assert!(Lockfile::parse("version = 99\n").is_err());
         assert!(Lockfile::parse("version = 1\nbogus = 1\n").is_err());
+    }
+
+    /// Each machine records the executable hash of its own platform; a
+    /// refresh keeps the others' hashes while the commit is the same, and
+    /// drops them when the plugin moved to another commit.
+    #[test]
+    fn plugin_binary_hashes_of_other_platforms_survive_a_refresh() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins_dir = tmp.path().join("plugins");
+        let installed = |rev: &str| {
+            let manifest = plugins::PluginManifest {
+                format: plugins::PLUGIN_FORMAT,
+                name: "store".into(),
+                url: "https://github.com/a/store".into(),
+                rev: rev.into(),
+                version: Some("1.0.0".into()),
+                binary: Some(plugins::InstalledBinary {
+                    platform: "x86_64-linux".into(),
+                    asset: "store-x86_64-linux".into(),
+                    sha256: "1".repeat(64),
+                }),
+            };
+            std::fs::create_dir_all(plugins_dir.join("store")).unwrap();
+            std::fs::write(
+                plugins_dir.join("store").join(plugins::MANIFEST_FILE),
+                toml::to_string(&manifest).unwrap(),
+            )
+            .unwrap();
+        };
+        let old = Lockfile {
+            plugins: vec![LockedPlugin {
+                name: "store".into(),
+                url: "https://github.com/a/store".into(),
+                version: Some("1.0.0".into()),
+                rev: "a".repeat(40),
+                binaries: [("aarch64-macos".to_owned(), "2".repeat(64))].into(),
+            }],
+            ..Lockfile::default()
+        };
+        let none = tmp.path().join("none");
+        installed(&"a".repeat(40));
+        let lock = old.refreshed(&none, &none, &plugins_dir, &[]);
+        let binaries = &lock.plugin("store").unwrap().binaries;
+        assert_eq!(binaries["x86_64-linux"], "1".repeat(64));
+        assert_eq!(binaries["aarch64-macos"], "2".repeat(64));
+
+        installed(&"b".repeat(40));
+        let lock = old.refreshed(&none, &none, &plugins_dir, &[]);
+        let binaries = &lock.plugin("store").unwrap().binaries;
+        assert_eq!(binaries.keys().collect::<Vec<_>>(), ["x86_64-linux"]);
     }
 
     #[test]

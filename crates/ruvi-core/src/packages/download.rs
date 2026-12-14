@@ -19,7 +19,7 @@ pub(super) fn run(program: &str, args: &[&OsStr], stdout: Option<&Path>) -> Resu
     }
     let output = cmd.output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("`{program}` is not installed (it is needed to install language servers)")
+            format!("`{program}` is not installed (it is needed to install packages)")
         } else {
             format!("could not run {program}: {e}")
         }
