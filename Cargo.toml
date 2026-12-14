@@ -87,7 +87,6 @@ sha2 = "0.11"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rustix = { version = "1.1", features = ["process"] }
-rlimit = "0.12"
 thiserror = "2.0"
 clap = { version = "4.6", features = ["derive"] }
 
@@ -97,9 +96,6 @@ tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "io-util", 
 tree-sitter = "0.25"
 tree-sitter-loader = { version = "0.25", default-features = false }
 lsp-types = { version = "0.97", features = ["proposed"] }
-rmcp = { version = "3.12", features = ["server", "client", "macros", "schemars"] }
-schemars = "1.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-rmp-serde = "1.3"
 landlock = "0.4"
 proptest = "1.12"

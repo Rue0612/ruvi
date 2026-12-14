@@ -261,3 +261,41 @@ fn confirm_review_and_flow_round_trip() {
         serde_json::from_value(serde_json::to_value(&flow).unwrap()).unwrap();
     assert_eq!(flow_back, flow);
 }
+
+#[test]
+fn layered_flow_map_fields_round_trip_and_handle_nullable_filter() {
+    let layered: UiFlowOpenParams = serde_json::from_value(json!({
+        "title": "Sandbox",
+        "mode": "map",
+        "filters": [
+            { "id": "tier-0", "label": "Tier 0", "style": "ok" },
+            { "id": "tier-2", "label": "Tier 2", "style": "risk" }
+        ],
+        "activeFilter": "tier-0",
+        "nodes": [{
+            "id": "policy",
+            "title": "Policy",
+            "group": "Zone B",
+            "tags": ["tier-0", "tier-2"]
+        }],
+        "edges": [{
+            "from": "policy",
+            "to": "policy",
+            "tags": ["tier-0"],
+            "style": "ok"
+        }]
+    }))
+    .unwrap();
+    assert_eq!(layered.filters.len(), 2);
+    assert_eq!(layered.active_filter.as_deref(), Some("tier-0"));
+    assert_eq!(layered.nodes[0].group.as_deref(), Some("Zone B"));
+    assert_eq!(layered.edges[0].style, FlowStyle::Ok);
+    let update_clear: UiFlowUpdateParams = serde_json::from_value(json!({
+        "flow": 1,
+        "activeFilter": null
+    }))
+    .unwrap();
+    assert_eq!(update_clear.active_filter, FlowFilterUpdate::Clear);
+    let update_omit: UiFlowUpdateParams = serde_json::from_value(json!({ "flow": 1 })).unwrap();
+    assert_eq!(update_omit.active_filter, FlowFilterUpdate::Keep);
+}
