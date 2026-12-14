@@ -1,9 +1,16 @@
 //! Ex command parsing, `:substitute` with `inccommand=split`, `:confirm`, and `:set` (`T2.4`).
 
+mod preview;
+
+pub use self::preview::{
+    SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
+    compute_substitute_preview_at,
+};
+
 use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
-use ruvi_core::editor::{EditorState, SubstitutePreviewRow, SubstitutePreviewSnapshot};
+use ruvi_core::editor::EditorState;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use crate::actions::{
@@ -62,48 +69,6 @@ pub struct SubstituteSpec {
     pub replacement: String,
     /// Substitute flags.
     pub flags: SubstituteFlags,
-}
-
-/// Single line diff entry produced by [`compute_substitute_preview`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubstitutePreviewLine {
-    /// 0-based buffer row index.
-    pub row: BufferRow,
-    /// Original line text (excluding trailing line ending).
-    pub before: String,
-    /// Proposed line text after substitution.
-    pub after: String,
-}
-
-/// Read-only live preview for `inccommand=split`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubstitutePreview {
-    /// Preview rows (capped at `max_preview_lines`).
-    pub lines: Vec<SubstitutePreviewLine>,
-    /// Total number of matches across the targeted range.
-    pub total_matches: usize,
-    /// Total number of lines affected across the targeted range.
-    pub affected_lines: usize,
-}
-
-impl SubstitutePreview {
-    /// Converts this preview into a [`SubstitutePreviewSnapshot`] for [`EditorState`].
-    #[must_use]
-    pub fn to_snapshot(&self) -> SubstitutePreviewSnapshot {
-        SubstitutePreviewSnapshot {
-            lines: self
-                .lines
-                .iter()
-                .map(|line| SubstitutePreviewRow {
-                    row: line.row,
-                    before: line.before.clone(),
-                    after: line.after.clone(),
-                })
-                .collect(),
-            total_matches: self.total_matches,
-            affected_lines: self.affected_lines,
-        }
-    }
 }
 
 /// Outcome returned by [`execute_substitute`].
@@ -1357,88 +1322,5 @@ pub fn execute_substitute(
         total_matches,
         affected_lines,
         message,
-    })
-}
-
-/// Computes a pure, read-only `inccommand=split` preview without mutating `buf`.
-///
-/// Uses row `0` when `spec.range` refers to the current line; callers with an active
-/// cursor row should prefer [`compute_substitute_preview_at`].
-#[must_use]
-pub fn compute_substitute_preview(
-    buf: &Buffer,
-    spec: &SubstituteSpec,
-    last_search: Option<&str>,
-    opts: SearchOptions,
-    max_preview_lines: usize,
-) -> Option<SubstitutePreview> {
-    compute_substitute_preview_at(buf, 0, spec, last_search, opts, max_preview_lines)
-}
-
-/// Cursor-aware read-only `inccommand=split` preview calculation.
-#[must_use]
-pub fn compute_substitute_preview_at(
-    buf: &Buffer,
-    cursor_row: usize,
-    spec: &SubstituteSpec,
-    last_search: Option<&str>,
-    opts: SearchOptions,
-    max_preview_lines: usize,
-) -> Option<SubstitutePreview> {
-    let (_, regex) = compile_substitute_regex(spec, last_search, opts).ok()?;
-    let (start_row, end_row) = resolve_line_range(buf, spec.range, cursor_row).ok()?;
-    let rust_repl = translate_vim_replacement(&spec.replacement);
-
-    let mut lines = Vec::new();
-    let mut total_matches = 0usize;
-    let mut affected_lines = 0usize;
-
-    for row in start_row..=end_row {
-        let (_, before) = line_content_str_and_start(buf, row);
-        let mut after = String::new();
-        let mut last_end = 0usize;
-        let mut line_matches = 0usize;
-
-        if spec.flags.global {
-            for caps in regex.captures_iter(&before) {
-                let Some(m) = caps.get(0) else {
-                    continue;
-                };
-                after.push_str(&before[last_end..m.start()]);
-                caps.expand(&rust_repl, &mut after);
-                last_end = m.end();
-                line_matches += 1;
-            }
-        } else if let Some(caps) = regex.captures(&before)
-            && let Some(m) = caps.get(0)
-        {
-            after.push_str(&before[..m.start()]);
-            caps.expand(&rust_repl, &mut after);
-            last_end = m.end();
-            line_matches += 1;
-        }
-
-        if line_matches > 0 {
-            after.push_str(&before[last_end..]);
-            total_matches += line_matches;
-            affected_lines += 1;
-            if lines.len() < max_preview_lines {
-                lines.push(SubstitutePreviewLine {
-                    row: BufferRow(row),
-                    before,
-                    after,
-                });
-            }
-        }
-    }
-
-    if total_matches == 0 {
-        return None;
-    }
-
-    Some(SubstitutePreview {
-        lines,
-        total_matches,
-        affected_lines,
     })
 }
