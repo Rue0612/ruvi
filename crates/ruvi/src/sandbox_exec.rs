@@ -67,8 +67,11 @@ mod backend {
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();
+        let make_sock: BitFlags<AccessFs> = AccessFs::MakeSock.into();
         let read = AccessFs::from_read(TARGET_ABI) & !execute;
-        let write = all & !execute;
+        // Strip MakeSock from all default write paths so Unix sockets can only
+        // be created under paths explicitly granted via `--listen-local`.
+        let write = all & !execute & !make_sock;
         let mut ruleset = Ruleset::default()
             .handle_access(all)
             .map_err(|e| e.to_string())?
@@ -84,6 +87,7 @@ mod backend {
             (&policy.read, read),
             (&policy.write, write),
             (&policy.execute, execute),
+            (&policy.listen_local, make_sock),
         ] {
             for path in paths {
                 created = allow(created, path, access)?;

@@ -1,0 +1,264 @@
+//! End-to-end tests of the External Plugin API v1 calls that keep state
+//! (`ui/confirm`, `ui/flow/*`, `review/*`, `editor/open`), with an `sh`
+//! plugin going through the real host: permission checks, dispatch, the
+//! user's keys and the notifications back.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::overlays::DialogInput;
+use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::plugin_api::Capability;
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, ModalEngine};
+use ruvi_protocols::plugin::PERMISSION_DENIED;
+
+use super::*;
+use crate::app::dialog::{DialogState, feed_with_state};
+
+/// A plugin whose `:Go` sends the request in `req.json` (with id 7),
+/// reads the answer, reads one more message (a notification) when the file
+/// `wait` exists and the answer is not an error, and reports both, without double quotes, as a command
+/// error so the test reads them on the command line.
+const FIXTURE: &str = r#"
+send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+read_msg() {
+  len=0
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -z "$line" ] && break
+    case "$line" in Content-Length:*) len=${line#*: } ;; esac
+  done
+  [ "$len" -gt 0 ] || exit 0
+  MSG=$(head -c "$len")
+}
+id_of() { printf '%s' "$MSG" | sed -n 's/.*"id":\([0-9]*\).*/\1/p'; }
+while true; do
+  read_msg
+  case "$MSG" in
+    *'"method":"initialize"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":{\"protocolVersion\":1}}" ;;
+    *'"method":"command/run"'*)
+      run=$(id_of)
+      send "$(cat req.json)"
+      read_msg
+      reply=$(printf '%s' "$MSG" | tr -d '"')
+      if [ -f wait ] && [ "${reply#*error}" = "$reply" ]; then
+        read_msg
+        reply="$reply then $(printf '%s' "$MSG" | tr -d '"')"
+      fi
+      send "{\"jsonrpc\":\"2.0\",\"id\":$run,\"error\":{\"code\":-32000,\"message\":\"answer $reply\"}}" ;;
+    *'"method":"shutdown"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":null}" ;;
+    *'"method":"exit"'*) exit 0 ;;
+  esac
+done
+"#;
+
+const MANIFEST: &str = r#"
+[plugin]
+name = "ui"
+version = "0.1.0"
+protocol = 1
+
+[run]
+command = ["sh", "run.sh"]
+
+[activation]
+commands = [{ name = "Go", desc = "Send the request" }]
+
+[permissions]
+request = ["ui", "review", "project-read"]
+"#;
+
+/// A file in the project for reviews to change.
+const SOURCE_FILE: &str = "lib.rs";
+const SOURCE_TEXT: &str = "one\ntwo\n";
+const REV: &str = "0123456789012345678901234567890123456789";
+const WAIT_LIMIT: Duration = Duration::from_secs(10);
+const POLL_EVERY: Duration = Duration::from_millis(10);
+
+struct Rig {
+    _tmp: tempfile::TempDir,
+    /// The project root the plugin works in.
+    root: PathBuf,
+    externals: Externals,
+    editor: EditorState,
+    modal: ModalEngine,
+    messages: Vec<String>,
+}
+
+impl Rig {
+    /// Installs the plugin with `request` in `req.json` (`{root}` is
+    /// replaced with the project root) and runs `:Go`.
+    fn start(request: &str, wait: bool) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let paths = XdgPaths {
+            config_dir: base.join("config"),
+            data_dir: base.join("data"),
+            state_dir: base.join("state"),
+        };
+        let root = base.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(SOURCE_FILE), SOURCE_TEXT).unwrap();
+        let package = paths.plugins_dir().join("ui");
+        let source = package.join("source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            package.join("installed.toml"),
+            format!(
+                "format = 1\nname = \"ui\"\nurl = \"https://example.com/ui\"\nrev = \"{REV}\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(source.join("run.sh"), FIXTURE).unwrap();
+        std::fs::write(source.join("ruvi-plugin.toml"), MANIFEST).unwrap();
+        let request = request
+            .replace("{root}", &root.display().to_string())
+            .replace("{file}", SOURCE_FILE);
+        std::fs::write(source.join("req.json"), request).unwrap();
+        if wait {
+            std::fs::write(source.join("wait"), "").unwrap();
+        }
+        let config = RuviConfig {
+            plugin: vec![PluginSpec {
+                name: "ui".to_owned(),
+                url: "https://example.com/ui".to_owned(),
+                rev: Some(REV.to_owned()),
+                allow: vec![Capability::Ui, Capability::Review, Capability::ProjectRead],
+                ..PluginSpec::default()
+            }],
+            ..RuviConfig::default()
+        };
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            Some(&root),
+            None,
+            Arc::new(|| {}),
+            Arc::new(|_| {}),
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let mut externals = loaded.expect("the plugin is installed");
+        let mut modal = ModalEngine::new();
+        assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
+        assert!(externals.run_command(&command_id("ui", "Go"), String::new()));
+        Self {
+            _tmp: tmp,
+            root,
+            externals,
+            editor: EditorState::new(),
+            modal,
+            messages: Vec::new(),
+        }
+    }
+
+    /// Polls the plugin (like the event loop does) until `done` holds.
+    fn until(&mut self, mut done: impl FnMut(&mut Self) -> bool) {
+        let deadline = Instant::now() + WAIT_LIMIT;
+        while !done(self) {
+            assert!(Instant::now() < deadline, "timed out: {:?}", self.messages);
+            let update = self.externals.poll(&mut self.editor, &self.modal);
+            self.messages.extend(update.messages);
+            let _ = self.externals.flush_plugin_ui(&self.editor);
+            std::thread::sleep(POLL_EVERY);
+        }
+    }
+
+    /// Waits for the plugin's report and stops it.
+    fn answer(mut self) -> (String, Self) {
+        self.until(|rig| rig.messages.iter().any(|m| m.contains("answer")));
+        self.externals.shutdown();
+        (self.messages.join("\n"), self)
+    }
+
+    fn key(&mut self, ch: char) {
+        let key = KeyPress::new(KeyCode::Char(ch), KeyModifiers::default());
+        let outcome = self.externals.plugin_ui_key(key, &mut self.editor, true);
+        assert_ne!(outcome, ReviewKeyOutcome::NotHandled, "{ch}");
+    }
+}
+
+// Why: a plugin question must reach the user as the standard dialog and
+// the picked choice must go back as the answer to the plugin's call.
+#[test]
+fn ui_confirm_answers_with_the_choice_the_user_picked() {
+    let mut rig = Rig::start(
+        r#"{"jsonrpc":"2.0","id":7,"method":"ui/confirm","params":{"title":"Delete?","message":"Delete the branch?","choices":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}}"#,
+        false,
+    );
+    rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
+    let mut dialog = DialogState::new();
+    let confirms = &mut rig.externals.plugin_ui_mut().confirms;
+    assert!(dialog.try_present_confirm(&mut rig.editor, confirms));
+    let title = rig.editor.dialog().unwrap().title.clone();
+    assert!(title.starts_with("Plugin ui: "), "{title}");
+    let (_, reply) = feed_with_state(
+        DialogInput::Confirm,
+        &mut rig.editor,
+        &mut rig.modal,
+        None,
+        &mut dialog,
+        &mut rig.externals.plugin_ui_mut().confirms,
+    );
+    reply.expect("the dialog was answered").respond();
+    assert!(rig.editor.dialog().is_none());
+    let (message, _) = rig.answer();
+    assert!(message.contains("choice:yes"), "{message}");
+}
+
+// Why: an action key on a flow node must reach the plugin as
+// `ui/flow/action`.
+#[test]
+fn a_flow_action_key_notifies_the_plugin() {
+    let mut rig = Rig::start(
+        r#"{"jsonrpc":"2.0","id":7,"method":"ui/flow/open","params":{"title":"Tour","nodes":[{"id":"start","title":"Start","body":"Read me","kind":"explain","actions":[{"id":"fix","label":"Fix","key":"f"}]}],"edges":[],"mode":"step"}}"#,
+        true,
+    );
+    rig.until(|rig| rig.externals.plugin_ui().flows.has_open());
+    rig.key('f');
+    let (message, _) = rig.answer();
+    assert!(message.contains("flow:1"), "{message}");
+    assert!(message.contains("then"), "{message}");
+    assert!(message.contains("ui/flow/action"), "{message}");
+    assert!(message.contains("action:fix"), "{message}");
+}
+
+// Why: a review the user accepts must change the file on disk and tell
+// the plugin with `review/resolved`.
+#[test]
+fn an_accepted_review_is_applied_and_resolved() {
+    let request = r#"{"jsonrpc":"2.0","id":7,"method":"review/propose","params":{"title":"Fix","changes":[{"path":"{root}/{file}","edits":[{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}]}]}}"#;
+    let mut rig = Rig::start(request, true);
+    let file = rig.root.join(SOURCE_FILE);
+    rig.until(|rig| rig.externals.plugin_ui().has_overlay());
+    rig.key('A');
+    let enter = KeyPress::new(KeyCode::Enter, KeyModifiers::default());
+    let outcome = rig.externals.plugin_ui_key(enter, &mut rig.editor, true);
+    assert_eq!(outcome, ReviewKeyOutcome::Handled);
+    let (message, _rig) = rig.answer();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "ONE\ntwo\n");
+    assert!(message.contains("review/resolved"), "{message}");
+    assert!(message.contains("decision:accepted"), "{message}");
+}
+
+// Why: `editor/open` must not open a file outside the project and the
+// plugin's data directory.
+#[test]
+fn editor_open_refuses_a_file_outside_the_project() {
+    let outside = std::env::temp_dir().canonicalize().unwrap();
+    let request = format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"editor/open","params":{{"path":"{}"}}}}"#,
+        Path::new(&outside).join("..").display()
+    );
+    let rig = Rig::start(&request, false);
+    let buffers = rig.editor.buffer_ids().count();
+    let (message, rig) = rig.answer();
+    assert!(
+        message.contains(&PERMISSION_DENIED.to_string()),
+        "{message}"
+    );
+    assert_eq!(rig.editor.buffer_ids().count(), buffers);
+}

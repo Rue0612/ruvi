@@ -82,11 +82,8 @@ fn def(name: &str, mode: &str, granted: &[Capability]) -> PluginDef {
                 .to_vec(),
             cwd: std::env::temp_dir(),
             data_dir: dir.join(name),
-            root: None,
             granted: granted.to_vec(),
-            sandbox: None,
-            env: Vec::new(),
-            unsandboxed_warning: None,
+            ..Launch::default()
         },
         activation_events: BTreeSet::new(),
         missing: Vec::new(),

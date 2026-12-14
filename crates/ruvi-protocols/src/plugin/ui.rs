@@ -1,0 +1,197 @@
+//! UI view and message types for the external plugin protocol.
+
+use serde::{Deserialize, Serialize};
+
+/// How a view is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewKind {
+    /// Centered floating window with a rounded border.
+    #[default]
+    Float,
+    /// Panel along the right edge, beside the editor.
+    PanelRight,
+    /// Panel along the bottom edge.
+    PanelBottom,
+}
+
+/// Named styles a span can use. Ruvi maps each one to a key of the active
+/// theme, so a plugin never picks a color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Style {
+    /// Normal text.
+    #[default]
+    Normal,
+    /// Headings and titles.
+    Title,
+    /// Secondary, dimmed text.
+    Muted,
+    /// Highlighted text (names, links).
+    Accent,
+    /// Key names in a legend (`i install`).
+    Key,
+    /// Something went well (installed).
+    Ok,
+    /// Needs attention (update available).
+    Warn,
+    /// Failed.
+    Error,
+    /// Neutral information.
+    Info,
+}
+
+/// A run of text with one style.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Span {
+    /// Text; control characters are shown escaped, never interpreted.
+    pub text: String,
+    /// Style.
+    #[serde(default)]
+    pub style: Style,
+}
+
+/// A key a view reacts to. Pressing it sends `ui/key` with `action`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewKey {
+    /// Key in Vim notation (`i`, `<CR>`, `<C-r>`).
+    pub key: String,
+    /// Plugin-chosen name sent back in `ui/key`.
+    pub action: String,
+    /// Shown in the view's key legend and which-key.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// Everything Ruvi needs to draw a view. Ruvi owns scrolling, the cursor
+/// line, `q`/`<Esc>` to close, and the colors.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    /// Placement.
+    #[serde(default)]
+    pub kind: ViewKind,
+    /// Title in the border.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Width as a percentage of the screen (1-100). Omitted: Ruvi's
+    /// configured default for this kind of view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u8>,
+    /// Height as a percentage of the screen (1-100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u8>,
+    /// Content, one entry per line.
+    #[serde(default)]
+    pub lines: Vec<Vec<Span>>,
+    /// Show a movable cursor line, so the view works as a list. `ui/key`
+    /// then carries the selected line.
+    #[serde(default)]
+    pub list: bool,
+    /// Keys the view reacts to.
+    #[serde(default)]
+    pub keys: Vec<ViewKey>,
+}
+
+/// `ui/open` result and the `window` of other `ui/*` calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ViewId(pub u64);
+
+/// `ui/open` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiOpenResult {
+    /// The new view.
+    pub view: ViewId,
+}
+
+/// `ui/update` parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiUpdateParams {
+    /// View to replace.
+    pub view: ViewId,
+    /// New content. The cursor line stays where it was when it still exists.
+    #[serde(flatten)]
+    pub content: View,
+}
+
+/// `ui/close` parameters and `ui/closed` notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewRef {
+    /// The view.
+    pub view: ViewId,
+}
+
+/// `ui/key` notification.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiKeyParams {
+    /// The view.
+    pub view: ViewId,
+    /// The `action` of the [`ViewKey`].
+    pub action: String,
+    /// Selected line (0-based) of a `list` view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
+/// Severity of `ui/notify` and `log`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Level {
+    /// Debug detail (log only).
+    Debug,
+    /// Normal message.
+    #[default]
+    Info,
+    /// Warning.
+    Warn,
+    /// Error.
+    Error,
+}
+
+/// `ui/notify` and `log` parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageParams {
+    /// Text.
+    pub message: String,
+    /// Severity.
+    #[serde(default)]
+    pub level: Level,
+}
+
+/// One selectable answer in [`UiConfirmParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmChoice {
+    /// Identifier returned in [`UiConfirmResult::choice`] when picked.
+    pub id: String,
+    /// Label shown to the user.
+    pub label: String,
+    /// Optional single-letter shortcut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<char>,
+}
+
+/// `ui/confirm` parameters (Plugin → Ruvi): ask the user a choice question
+/// through Ruvi's standard choice dialog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiConfirmParams {
+    /// Short dialog title (Ruvi prefixes it with `Plugin <name>: `).
+    pub title: String,
+    /// Question body shown to the user.
+    pub message: String,
+    /// Ordered answers (1..=9).
+    pub choices: Vec<ConfirmChoice>,
+    /// Choice id returned if the user cancels; `None` returns `null`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_id: Option<String>,
+}
+
+/// `ui/confirm` result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiConfirmResult {
+    /// Chosen choice id, or `None` when cancelled without a `cancel_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+}

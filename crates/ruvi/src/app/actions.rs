@@ -84,7 +84,7 @@ pub(crate) fn execute_actions(
                                 &services.theme,
                                 grid,
                                 frontend,
-                                Some(&services.plugins),
+                                Some(&*services),
                             )?;
                         }
                         #[cfg(not(unix))]
@@ -98,7 +98,7 @@ pub(crate) fn execute_actions(
                                 &services.theme,
                                 grid,
                                 frontend,
-                                Some(&services.plugins),
+                                Some(&*services),
                             )?;
                         }
                     }

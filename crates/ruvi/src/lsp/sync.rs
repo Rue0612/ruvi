@@ -15,274 +15,32 @@
 //! What the servers report with `$/progress` goes to the progress window
 //! ([`ProgressTracker`]).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use ruvi_core::buffer::Buffer;
-use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot, ProgressSnapshot};
+use ruvi_core::overlays::{DialogSnapshot, ProgressSnapshot};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
-use ruvi_core::statusline::guess_filetype;
-use ruvi_core::tx::BufferVersion;
-use ruvi_modal::KeyPress;
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
-use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
-use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::{
-    DiagnosticsUpdate, DocUpdate, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
+    DiagnosticsUpdate, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
 };
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
-use super::nav;
+pub use super::doc_tracker::DocTracker;
 use super::progress::ProgressTracker;
-use super::refactor::{self, ActionMenu, MenuKey};
+use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
+use super::trust::{TrustAnswer, TrustPrompts};
 use crate::config::{LspProgressConfig, TrustedRoots, XdgPaths};
 use crate::servers::load_catalog;
-
-/// What the servers last heard about one buffer.
-#[derive(Debug)]
-struct Doc {
-    path: PathBuf,
-    language: String,
-    /// Buffer version the servers have.
-    version: BufferVersion,
-}
-
-/// Plans the events that bring the servers up to date with the buffers.
-#[derive(Debug, Default)]
-pub struct DocTracker {
-    docs: BTreeMap<BufferId, Doc>,
-}
-
-impl DocTracker {
-    /// Events for everything that changed since the last call.
-    pub fn poll(&mut self, editor: &EditorState) -> Vec<SyncCommand> {
-        let mut out = Vec::new();
-
-        let gone: Vec<BufferId> = self
-            .docs
-            .keys()
-            .copied()
-            .filter(|id| editor.buffer(*id).is_none_or(|b| b.path().is_none()))
-            .collect();
-        for id in gone {
-            if let Some(doc) = self.docs.remove(&id) {
-                out.push(SyncCommand::Close { path: doc.path });
-            }
-        }
-
-        for id in editor.buffer_ids() {
-            let Some(buf) = editor.buffer(id) else {
-                continue;
-            };
-            let Some(path) = buf.path() else { continue };
-            let language = language_of(buf, path);
-            let version = buf.version();
-            match self.docs.get_mut(&id) {
-                Some(doc) if doc.path == *path && doc.language == language => {
-                    if doc.version != version {
-                        out.push(SyncCommand::Change {
-                            path: path.clone(),
-                            version,
-                            update: update_since(buf, doc.version),
-                        });
-                        doc.version = version;
-                    }
-                }
-                known => {
-                    if let Some(doc) = known {
-                        // Renamed (`:saveas`) or a new filetype: reopen.
-                        out.push(SyncCommand::Close {
-                            path: doc.path.clone(),
-                        });
-                    }
-                    let Some(language) = language_nonempty(language) else {
-                        self.docs.remove(&id);
-                        continue;
-                    };
-                    out.push(SyncCommand::Open {
-                        path: path.clone(),
-                        language: language.clone(),
-                        version,
-                        text: buf.rope().clone(),
-                    });
-                    self.docs.insert(
-                        id,
-                        Doc {
-                            path: path.clone(),
-                            language,
-                            version,
-                        },
-                    );
-                }
-            }
-        }
-        out
-    }
-
-    /// Forgets every file, so the next [`poll`](Self::poll) announces them
-    /// all again (the installed servers changed).
-    pub fn forget_all(&mut self) {
-        self.docs.clear();
-    }
-
-    /// Forgets the files under `root`, so the next [`poll`](Self::poll)
-    /// announces them again (their servers could not start before).
-    pub fn forget_under(&mut self, root: &Path) {
-        self.docs.retain(|_, doc| !doc.path.starts_with(root));
-    }
-
-    /// Events for a buffer that was just written: pending changes, then `didSave`.
-    pub fn saved(&mut self, editor: &EditorState, id: BufferId) -> Vec<SyncCommand> {
-        let mut out = self.poll(editor);
-        if let (Some(doc), Some(buf)) = (self.docs.get(&id), editor.buffer(id)) {
-            out.push(SyncCommand::Save {
-                path: doc.path.clone(),
-                text: buf.rope().clone(),
-            });
-        }
-        out
-    }
-}
-
-fn language_of(buf: &Buffer, path: &Path) -> String {
-    buf.filetype()
-        .map(str::to_owned)
-        .or_else(|| guess_filetype(path))
-        .unwrap_or_default()
-}
-
-fn language_nonempty(language: String) -> Option<String> {
-    (!language.is_empty()).then_some(language)
-}
-
-/// The edits since `from`, or the whole text when the history does not reach back.
-fn update_since(buf: &Buffer, from: BufferVersion) -> DocUpdate {
-    buf.changes_since(from).map_or_else(
-        || DocUpdate::Full(buf.rope().clone()),
-        |changes| DocUpdate::Incremental(changes.cloned().collect()),
-    )
-}
-
-/// A question about trusting one workspace root.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct TrustPrompt {
-    server: String,
-    root: PathBuf,
-}
-
-impl TrustPrompt {
-    fn dialog(&self) -> DialogSnapshot {
-        DialogSnapshot::new(
-            "Trust this folder?",
-            vec![
-                format!(
-                    "The language server {} wants to start in {}.",
-                    self.server,
-                    self.root.display()
-                ),
-                "It can run code from this folder (build scripts, macros). \
-                 Only trust projects you know."
-                    .to_owned(),
-            ],
-            vec![
-                DialogChoice::new("Trust", Some('y')),
-                DialogChoice::new("Not now", Some('n')),
-            ],
-            NOT_NOW_CHOICE,
-        )
-    }
-}
-
-/// Index of "Trust" in the trust dialog.
-const TRUST_CHOICE: usize = 0;
-/// Index of "Not now" in the trust dialog; cancelling picks it.
-const NOT_NOW_CHOICE: usize = 1;
-
-/// The user's answer to a [`TrustPrompt`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum TrustAnswer {
-    Yes(PathBuf),
-    No,
-}
-
-/// Roots waiting for an answer. Each root is asked about once per session.
-#[derive(Debug, Default)]
-struct TrustPrompts {
-    asked: BTreeSet<PathBuf>,
-    queue: VecDeque<TrustPrompt>,
-}
-
-impl TrustPrompts {
-    fn push(&mut self, server: String, root: PathBuf) {
-        if self.asked.insert(root.clone()) {
-            self.queue.push_back(TrustPrompt { server, root });
-        }
-    }
-
-    fn current(&self) -> Option<&TrustPrompt> {
-        self.queue.front()
-    }
-
-    /// Takes the answer to the current prompt (an index into its
-    /// dialog's choices). `None` when there is no prompt.
-    fn answer(&mut self, choice: usize) -> Option<TrustAnswer> {
-        let prompt = self.queue.pop_front()?;
-        Some(if choice == TRUST_CHOICE {
-            TrustAnswer::Yes(prompt.root)
-        } else {
-            TrustAnswer::No
-        })
-    }
-}
-
-/// The question the user is waiting on, and where it was asked.
-#[derive(Debug)]
-struct PendingNav {
-    id: u64,
-    buffer: BufferId,
-    cursor: CharIdx,
-    version: BufferVersion,
-}
-
-/// What a rename or code action question was, to word the answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum RefactorKind {
-    Rename(String),
-    List,
-    Run(String),
-}
-
-/// The rename or code action in flight, and where it was asked.
-#[derive(Debug)]
-struct PendingRefactor {
-    id: u64,
-    buffer: BufferId,
-    cursor: CharIdx,
-    version: BufferVersion,
-    byte: usize,
-    kind: RefactorKind,
-}
-
-/// The code action list on the screen, and where it was asked.
-#[derive(Debug)]
-struct OpenMenu {
-    menu: ActionMenu,
-    buffer: BufferId,
-    cursor: CharIdx,
-    version: BufferVersion,
-    byte: usize,
-}
 
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
 pub struct LspSync {
-    tracker: DocTracker,
-    handle: SyncHandle,
+    pub(super) tracker: DocTracker,
+    pub(super) handle: SyncHandle,
     trusted: Arc<RwLock<TrustedRoots>>,
     trusted_file: PathBuf,
     paths: XdgPaths,
@@ -293,15 +51,15 @@ pub struct LspSync {
     /// file and server, shown when Insert mode ends (`update_in_insert = false`).
     pending_diagnostics: Vec<DiagnosticsUpdate>,
     /// The hover / go-to question in flight (a new one replaces it).
-    pending_nav: Option<PendingNav>,
-    next_nav_id: u64,
+    pub(super) pending_nav: Option<PendingNav>,
+    pub(super) next_nav_id: u64,
     /// The rename or code action question in flight.
-    pending_refactor: Option<PendingRefactor>,
-    next_refactor_id: u64,
+    pub(super) pending_refactor: Option<PendingRefactor>,
+    pub(super) next_refactor_id: u64,
     /// The code action list being shown.
-    menu: Option<OpenMenu>,
+    pub(super) menu: Option<OpenMenu>,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
-    message: Option<String>,
+    pub(super) message: Option<String>,
     /// The progress window; `None` when `[lsp_progress] enabled = false`.
     progress: Option<ProgressTracker>,
     /// The progress window last given to the editor.
@@ -324,7 +82,9 @@ impl LspSync {
         let reload_paths = paths.clone();
         let setup: Setup = Box::new(move || {
             let trust: Arc<dyn WorkspaceTrust> = Arc::new(move |root: &Path| {
-                shared.read().is_ok_and(|roots| roots.is_trusted(root))
+                shared
+                    .read()
+                    .is_ok_and(|roots| super::trust::is_tab_root_trusted(&roots, root))
             });
             (definitions(&paths), trust)
         });
@@ -395,211 +155,6 @@ impl LspSync {
         let _ = std::thread::Builder::new()
             .name("ruvi-lsp-reload".to_owned())
             .spawn(move || sender.send(SyncCommand::Reload(definitions(&paths))));
-    }
-
-    /// Asks the servers about the symbol under the cursor (`K`, `grd`, ...).
-    /// The answer is shown by a later [`sync`](Self::sync); a message to show
-    /// right away is returned.
-    pub fn request(&mut self, editor: &EditorState, kind: NavKind) -> Option<String> {
-        for command in self.tracker.poll(editor) {
-            self.handle.send(command);
-        }
-        let id = editor.active_buffer_id();
-        let Some(doc) = self.tracker.docs.get(&id) else {
-            return Some("No language server for this buffer".to_owned());
-        };
-        let buf = editor.active_buffer();
-        let rope = buf.rope();
-        let cursor = editor.cursor();
-        self.next_nav_id += 1;
-        self.pending_nav = Some(PendingNav {
-            id: self.next_nav_id,
-            buffer: id,
-            cursor,
-            version: buf.version(),
-        });
-        self.handle.send(SyncCommand::Nav(NavRequest {
-            id: self.next_nav_id,
-            kind,
-            path: doc.path.clone(),
-            version: buf.version(),
-            text: rope.clone(),
-            byte: rope.char_to_byte(cursor.0.min(rope.len_chars())),
-        }));
-        None
-    }
-
-    /// Shows an answer, unless the cursor or the text moved since the question.
-    fn finish_nav(&mut self, editor: &mut EditorState, reply: NavReply) -> bool {
-        let Some(pending) = self.pending_nav.take_if(|p| p.id == reply.id) else {
-            return false;
-        };
-        if pending.buffer != editor.active_buffer_id()
-            || pending.cursor != editor.cursor()
-            || pending.version != editor.active_buffer().version()
-        {
-            return false;
-        }
-        self.message = nav::show(editor, reply.kind, reply.outcome);
-        true
-    }
-
-    /// Renames the symbol under the cursor to `new_name`. A message to show
-    /// right away is returned; the result arrives through [`sync`](Self::sync).
-    pub fn rename(&mut self, editor: &EditorState, new_name: &str) -> Option<String> {
-        let word = ruvi_modal::word_under_cursor(editor.active_buffer(), editor.cursor());
-        if word.as_deref() == Some(new_name) {
-            return Some("The name is the same".to_owned());
-        }
-        let rope = editor.active_buffer().rope();
-        let byte = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
-        self.ask_refactor(
-            editor,
-            byte,
-            RefactorKind::Rename(new_name.to_owned()),
-            RefactorOp::Rename(new_name.to_owned()),
-        )
-    }
-
-    /// Lists the code actions for the bytes `byte..end` of the active buffer.
-    pub fn code_actions(
-        &mut self,
-        editor: &EditorState,
-        byte: usize,
-        end: usize,
-    ) -> Option<String> {
-        self.ask_refactor(
-            editor,
-            byte,
-            RefactorKind::List,
-            RefactorOp::ListActions { end },
-        )
-    }
-
-    fn ask_refactor(
-        &mut self,
-        editor: &EditorState,
-        byte: usize,
-        kind: RefactorKind,
-        op: RefactorOp,
-    ) -> Option<String> {
-        for command in self.tracker.poll(editor) {
-            self.handle.send(command);
-        }
-        let id = editor.active_buffer_id();
-        let Some(doc) = self.tracker.docs.get(&id) else {
-            return Some("No language server for this buffer".to_owned());
-        };
-        let buf = editor.active_buffer();
-        self.next_refactor_id += 1;
-        self.pending_refactor = Some(PendingRefactor {
-            id: self.next_refactor_id,
-            buffer: id,
-            cursor: editor.cursor(),
-            version: buf.version(),
-            byte,
-            kind,
-        });
-        self.handle
-            .send(SyncCommand::Refactor(Box::new(RefactorRequest {
-                id: self.next_refactor_id,
-                path: doc.path.clone(),
-                version: buf.version(),
-                text: buf.rope().clone(),
-                byte,
-                op,
-                diagnostics: Vec::new(),
-                versions: std::collections::HashMap::new(),
-            })));
-        None
-    }
-
-    /// Shows or applies the answer to a rename or code action question.
-    fn finish_refactor(&mut self, editor: &mut EditorState, reply: RefactorReply) -> bool {
-        let Some(pending) = self.pending_refactor.take_if(|p| p.id == reply.id) else {
-            return false;
-        };
-        let moved = pending.buffer != editor.active_buffer_id()
-            || pending.cursor != editor.cursor()
-            || pending.version != editor.active_buffer().version();
-        self.message = match reply.outcome {
-            // The menu belongs to the place it was asked at.
-            RefactorOutcome::Actions(_) if moved => return false,
-            RefactorOutcome::Actions(items) => {
-                let menu = ActionMenu::new(items);
-                editor.open_text_float("Code actions", menu.lines());
-                self.menu = Some(OpenMenu {
-                    menu,
-                    buffer: pending.buffer,
-                    cursor: pending.cursor,
-                    version: pending.version,
-                    byte: pending.byte,
-                });
-                None
-            }
-            // Edits carry the versions they were made for, so moving the
-            // cursor while the server worked does not matter.
-            RefactorOutcome::Edit(plan) => Some(match refactor::apply_plan(editor, &plan) {
-                Ok(done) => done.summary(&match &pending.kind {
-                    RefactorKind::Rename(name) => format!("Renamed to {name}"),
-                    RefactorKind::Run(title) => title.clone(),
-                    RefactorKind::List => "Applied".to_owned(),
-                }),
-                Err(why) => format!("Not applied: {why}"),
-            }),
-            RefactorOutcome::Done(title) => Some(format!("Ran: {title}")),
-            RefactorOutcome::Nothing => Some(match pending.kind {
-                RefactorKind::Rename(_) => "Nothing to rename here".to_owned(),
-                RefactorKind::List => "No code actions here".to_owned(),
-                RefactorKind::Run(_) => "The action changed nothing".to_owned(),
-            }),
-            RefactorOutcome::Unsupported => {
-                Some("No language server gives that for this buffer".to_owned())
-            }
-            RefactorOutcome::Failed(why) => Some(format!("Language server: {why}")),
-        };
-        true
-    }
-
-    /// Whether the code action list is on the screen.
-    #[must_use]
-    pub const fn menu_open(&self) -> bool {
-        self.menu.is_some()
-    }
-
-    /// Feeds a key to the code action list. `None` when there is no list
-    /// (the key is not for us); otherwise whether the screen needs a redraw.
-    pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
-        let open = self.menu.as_mut()?;
-        let still_here = open.buffer == editor.active_buffer_id()
-            && open.cursor == editor.cursor()
-            && open.version == editor.active_buffer().version();
-        let action = if still_here {
-            open.menu.key(key)
-        } else {
-            MenuKey::Close
-        };
-        match action {
-            MenuKey::Stay => {}
-            MenuKey::Moved => editor.open_text_float("Code actions", open.menu.lines()),
-            MenuKey::Close => {
-                self.menu = None;
-                editor.prune_cursor_float(false);
-            }
-            MenuKey::Pick(index) => {
-                let open = self.menu.take()?;
-                editor.prune_cursor_float(false);
-                let item = open.menu.item(index)?.clone();
-                let kind = RefactorKind::Run(item.title.clone());
-                self.message = self.ask_refactor(
-                    editor,
-                    open.byte,
-                    kind,
-                    RefactorOp::RunAction(Box::new(item)),
-                );
-            }
-        }
-        Some(true)
     }
 
     /// A message for the command line, once.
@@ -711,153 +266,5 @@ fn table_to_json(table: &toml::Table) -> Option<lsp_types::LSPAny> {
 }
 
 #[cfg(test)]
-mod tests {
-    use ruvi_core::coords::ByteIdx;
-    use ruvi_core::editor::{EditorState, MemoryClipboard};
-    use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
-
-    use super::*;
-
-    fn editor() -> EditorState {
-        EditorState::with_options(
-            ruvi_core::editor::WindowOptions::default(),
-            Box::new(MemoryClipboard::new()),
-        )
-    }
-
-    fn type_text(editor: &mut EditorState, id: BufferId, at: usize, text: &str) {
-        let buf = editor.buffer_mut(id).unwrap();
-        let changes =
-            ChangeSet::from_edits(vec![Edit::new(ByteIdx(at), ByteIdx(at), text)], buf.rope())
-                .unwrap();
-        buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
-            .unwrap();
-    }
-
-    #[test]
-    fn open_change_save_and_close_follow_the_buffers() {
-        let mut ed = editor();
-        let mut tracker = DocTracker::default();
-        let path = PathBuf::from("/work/a.rs");
-        let id = ed.open_text("fn a() {}\n", Some(path.clone()));
-
-        let cmds = tracker.poll(&ed);
-        assert!(
-            matches!(&cmds[..], [SyncCommand::Open { path: p, language, .. }] if *p == path && language == "rust"),
-            "{cmds:?}"
-        );
-        assert!(tracker.poll(&ed).is_empty(), "nothing changed");
-
-        type_text(&mut ed, id, 0, "// hi\n");
-        type_text(&mut ed, id, 0, "// ho\n");
-        let cmds = tracker.poll(&ed);
-        assert!(
-            matches!(&cmds[..], [SyncCommand::Change { update: DocUpdate::Incremental(c), .. }] if c.len() == 2),
-            "two edits in one burst become one didChange: {cmds:?}"
-        );
-
-        let cmds = tracker.saved(&ed, id);
-        assert!(matches!(&cmds[..], [SyncCommand::Save { .. }]), "{cmds:?}");
-
-        ed.buffer_mut(id)
-            .unwrap()
-            .set_path(Some(PathBuf::from("/work/b.rs")));
-        let cmds = tracker.poll(&ed);
-        assert!(
-            matches!(&cmds[..], [SyncCommand::Close { path: old }, SyncCommand::Open { path: new, .. }]
-                if old == &path && new == &PathBuf::from("/work/b.rs")),
-            "{cmds:?}"
-        );
-
-        ed.buffer_mut(id).unwrap().set_path(None);
-        assert!(matches!(
-            &tracker.poll(&ed)[..],
-            [SyncCommand::Close { .. }]
-        ));
-    }
-
-    #[test]
-    fn each_root_is_asked_once_and_only_trust_trusts() {
-        let mut prompts = TrustPrompts::default();
-        assert!(
-            prompts.answer(TRUST_CHOICE).is_none(),
-            "no prompt to answer"
-        );
-        prompts.push("taplo".into(), PathBuf::from("/work"));
-        prompts.push("lua_ls".into(), PathBuf::from("/work"));
-        prompts.push("taplo".into(), PathBuf::from("/other"));
-        assert_eq!(prompts.queue.len(), 2, "same root is asked once");
-        let dialog = prompts.current().unwrap().dialog();
-        assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
-        assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
-        assert_eq!(dialog.choices[TRUST_CHOICE].label, "Trust");
-        assert_eq!(dialog.choices[TRUST_CHOICE].shortcut, Some('y'));
-        assert_eq!(dialog.choices[NOT_NOW_CHOICE].shortcut, Some('n'));
-        assert_eq!(dialog.cancel, NOT_NOW_CHOICE, "Esc means not now");
-
-        assert_eq!(
-            prompts.answer(TRUST_CHOICE),
-            Some(TrustAnswer::Yes(PathBuf::from("/work")))
-        );
-        assert_eq!(prompts.answer(NOT_NOW_CHOICE), Some(TrustAnswer::No));
-        prompts.push("taplo".into(), PathBuf::from("/work"));
-        assert!(
-            prompts.current().is_none(),
-            "a declined root is not asked again"
-        );
-    }
-
-    #[test]
-    fn forgetting_everything_announces_all_files_again() {
-        let mut ed = editor();
-        ed.open_text("fn a() {}\n", Some(PathBuf::from("/w/a.rs")));
-        let mut tracker = DocTracker::default();
-        assert_eq!(tracker.poll(&ed).len(), 1);
-        assert!(tracker.poll(&ed).is_empty());
-        tracker.forget_all();
-        assert!(matches!(
-            tracker.poll(&ed).as_slice(),
-            [SyncCommand::Open { .. }]
-        ));
-    }
-
-    #[test]
-    fn forgetting_a_root_announces_its_files_again() {
-        let mut ed = editor();
-        let mut tracker = DocTracker::default();
-        ed.open_text("a", Some(PathBuf::from("/work/a.lua")));
-        ed.open_text("b", Some(PathBuf::from("/other/b.lua")));
-        assert_eq!(tracker.poll(&ed).len(), 2);
-        tracker.forget_under(Path::new("/work"));
-        let cmds = tracker.poll(&ed);
-        assert!(
-            matches!(&cmds[..], [SyncCommand::Open { path, .. }] if path == &PathBuf::from("/work/a.lua")),
-            "{cmds:?}"
-        );
-    }
-
-    #[test]
-    fn a_long_burst_falls_back_to_the_full_text() {
-        let mut ed = editor();
-        let mut tracker = DocTracker::default();
-        let id = ed.open_text("x\n", Some(PathBuf::from("/work/a.lua")));
-        tracker.poll(&ed);
-        for _ in 0..70 {
-            type_text(&mut ed, id, 0, "y");
-        }
-        let cmds = tracker.poll(&ed);
-        assert!(
-            matches!(&cmds[..], [SyncCommand::Change { update: DocUpdate::Full(t), .. }] if t.len_chars() == 72),
-            "{cmds:?}"
-        );
-    }
-
-    #[test]
-    fn files_without_a_filetype_are_not_synced() {
-        let mut ed = editor();
-        let mut tracker = DocTracker::default();
-        ed.open_text("data", Some(PathBuf::from("/work/LICENSE")));
-        ed.open_text("scratch", None);
-        assert!(tracker.poll(&ed).is_empty());
-    }
-}
+#[path = "sync_tests.rs"]
+mod tests;

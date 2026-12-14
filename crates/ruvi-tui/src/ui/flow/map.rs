@@ -1,0 +1,345 @@
+//! Bird's-eye box-drawing flowchart renderer and screen hit-testing for `Map` mode.
+
+use ruvi_core::flow::{FlowMapEdgeLine, FlowMapNodeBox, FlowSnapshot, FlowViewMode};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::render::{UiTheme, draw_rounded_box};
+use crate::ui::sanitize::sanitize_text;
+
+use super::{
+    BORDER, MIN_OVERLAY_COLS, MIN_OVERLAY_ROWS, PADDING, RESERVED_BOTTOM_ROWS, Span, kind_color,
+    plain, put_spans, styled, truncate_display,
+};
+
+const MAP_MAX_PERCENT: u16 = 92;
+const MAP_MIN_INNER_WIDTH: usize = 44;
+const MAP_TITLE_PADDING: usize = 4;
+const PERCENT_FULL: u16 = 100;
+const MAP_FOOTER_ROWS: u16 = 1;
+
+#[derive(Clone, Copy)]
+struct CellStyle {
+    fg: Color,
+    bg: Color,
+    mods: CellModifiers,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct MapViewport {
+    top: u16,
+    left: u16,
+    width: u16,
+    height: u16,
+    inner_top: u16,
+    inner_left: u16,
+    inner_w: usize,
+    inner_h: usize,
+    scroll_x: usize,
+    scroll_y: usize,
+}
+
+/// Maps a terminal screen click `(col, row)` in `Map` mode to the clicked node id.
+#[must_use]
+pub fn hit_test_flow_map(
+    snapshot: &FlowSnapshot,
+    cols: u16,
+    rows: u16,
+    col: u16,
+    row: u16,
+) -> Option<&str> {
+    if snapshot.mode != FlowViewMode::Map {
+        return None;
+    }
+    let vp = map_viewport(snapshot, cols, rows)?;
+    let rel_x = usize::from(col.checked_sub(vp.inner_left)?);
+    let rel_y = usize::from(row.checked_sub(vp.inner_top)?);
+    if rel_x >= vp.inner_w || rel_y >= vp.inner_h {
+        return None;
+    }
+    snapshot
+        .map
+        .hit_test(rel_x + vp.scroll_x, rel_y + vp.scroll_y)
+}
+
+fn map_title(snapshot: &FlowSnapshot) -> String {
+    format!("{} [Map]", snapshot.display_title())
+}
+
+fn map_viewport(snapshot: &FlowSnapshot, cols: u16, rows: u16) -> Option<MapViewport> {
+    let usable = rows.saturating_sub(RESERVED_BOTTOM_ROWS);
+    if cols < MIN_OVERLAY_COLS || usable < MIN_OVERLAY_ROWS {
+        return None;
+    }
+    let scale = |total: u16, min: u16| -> u16 {
+        let scaled = u32::from(total) * u32::from(MAP_MAX_PERCENT) / u32::from(PERCENT_FULL);
+        u16::try_from(scaled).unwrap_or(total).max(min).min(total)
+    };
+    let max_w = scale(cols, MIN_OVERLAY_COLS);
+    let max_h = scale(usable, MIN_OVERLAY_ROWS);
+    let title_w = UnicodeWidthStr::width(map_title(snapshot).as_str()) + MAP_TITLE_PADDING;
+    let content_w = snapshot.map.width.max(title_w).max(MAP_MIN_INNER_WIDTH);
+    let want_w = u16::try_from(content_w)
+        .unwrap_or(max_w)
+        .saturating_add(BORDER + PADDING * 2);
+    let want_h = u16::try_from(snapshot.map.height)
+        .unwrap_or(max_h)
+        .saturating_add(BORDER + MAP_FOOTER_ROWS + 1);
+    let width = want_w.clamp(MIN_OVERLAY_COLS.min(max_w), max_w);
+    let height = want_h.clamp(MIN_OVERLAY_ROWS.min(max_h), max_h);
+    let top = usable.saturating_sub(height) / 2;
+    let left = cols.saturating_sub(width) / 2;
+    let inner_w = usize::from(width.saturating_sub(BORDER + PADDING * 2)).max(1);
+    let inner_h = usize::from(height.saturating_sub(BORDER + MAP_FOOTER_ROWS)).max(1);
+    let (scroll_x, scroll_y) = snapshot
+        .map
+        .boxes
+        .iter()
+        .find(|b| b.selected)
+        .map_or((0, 0), |b| {
+            (
+                (b.x + b.width).saturating_sub(inner_w),
+                (b.y + b.height).saturating_sub(inner_h),
+            )
+        });
+    Some(MapViewport {
+        top,
+        left,
+        width,
+        height,
+        inner_top: top + 1,
+        inner_left: left + 1 + PADDING,
+        inner_w,
+        inner_h,
+        scroll_x,
+        scroll_y,
+    })
+}
+
+pub(super) fn render_map_overlay(snapshot: &FlowSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
+    let Some(vp) = map_viewport(snapshot, grid.width(), grid.height()) else {
+        return;
+    };
+    let title = map_title(snapshot);
+    draw_rounded_box(
+        grid,
+        vp.top,
+        vp.left,
+        vp.width,
+        vp.height,
+        Some(&title),
+        theme.float_border_fg,
+        theme.float_bg,
+    );
+    for edge in &snapshot.map.edges {
+        draw_map_edge_line(edge, &snapshot.map.boxes, vp, grid, theme);
+    }
+    for edge in &snapshot.map.edges {
+        draw_map_edge_label(edge, &snapshot.map.boxes, vp, grid, theme);
+    }
+    for node_box in &snapshot.map.boxes {
+        draw_map_box(node_box, vp, grid, theme);
+    }
+    let footer_row = vp.top + vp.height - 2;
+    let footer: Vec<Span> = [
+        ("[m]", " Step  "),
+        ("[n/p]", " Move  "),
+        ("[Click]", " Jump  "),
+        ("[q]", " Close"),
+    ]
+    .into_iter()
+    .flat_map(|(k, d)| {
+        [
+            styled(k, theme.plugin_key_fg, CellModifiers::BOLD),
+            plain(d, theme.plugin_muted_fg),
+        ]
+    })
+    .collect();
+    put_spans(
+        grid,
+        footer_row,
+        vp.inner_left,
+        &footer,
+        vp.inner_w,
+        theme.float_bg,
+    );
+}
+
+fn draw_map_box(b: &FlowMapNodeBox, vp: MapViewport, grid: &mut CellGrid, theme: &UiTheme) {
+    let bg = if b.selected {
+        theme.dialog_selected_bg
+    } else {
+        theme.float_bg
+    };
+    let mods = if b.selected {
+        CellModifiers::BOLD
+    } else {
+        CellModifiers::NONE
+    };
+    let border = CellStyle {
+        fg: if b.selected {
+            theme.plugin_accent_fg
+        } else {
+            kind_color(b.kind, theme)
+        },
+        bg,
+        mods,
+    };
+    let fill = CellStyle {
+        fg: theme.float_fg,
+        bg,
+        mods: CellModifiers::NONE,
+    };
+    let text = CellStyle {
+        fg: if b.selected {
+            theme.float_title_fg
+        } else {
+            theme.float_fg
+        },
+        bg,
+        mods,
+    };
+    let (inner, bot, right, mid_y) = (
+        b.width.saturating_sub(2),
+        b.y + b.height - 1,
+        b.x + b.width - 1,
+        b.y + 1,
+    );
+    put_map_str(grid, vp, b.x, b.y, "┌", border);
+    put_map_str(grid, vp, right, b.y, "┐", border);
+    put_map_str(grid, vp, b.x, bot, "└", border);
+    put_map_str(grid, vp, right, bot, "┘", border);
+    put_map_str(grid, vp, b.x, mid_y, "│", border);
+    put_map_str(grid, vp, right, mid_y, "│", border);
+    for dx in 1..=inner {
+        put_map_str(grid, vp, b.x + dx, b.y, "─", border);
+        put_map_str(grid, vp, b.x + dx, bot, "─", border);
+        put_map_str(grid, vp, b.x + dx, mid_y, " ", fill);
+    }
+    let truncated = truncate_display(&b.title, inner.saturating_sub(2));
+    put_map_text(grid, vp, b.x + 2, mid_y, &truncated, text);
+}
+
+fn draw_map_edge_line(
+    edge: &FlowMapEdgeLine,
+    boxes: &[FlowMapNodeBox],
+    vp: MapViewport,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
+        return;
+    };
+    let style = CellStyle {
+        fg: theme.plugin_muted_fg,
+        bg: theme.float_bg,
+        mods: CellModifiers::NONE,
+    };
+    if to.y >= from.y + from.height {
+        let (fx, fy) = (from.x + from.width / 2, from.y + from.height);
+        let (tx, ty) = (to.x + to.width / 2, to.y.saturating_sub(1));
+        if fx == tx {
+            for y in fy..ty {
+                put_map_str(grid, vp, fx, y, "│", style);
+            }
+        } else {
+            let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
+            for x in lo..=hi {
+                put_map_str(grid, vp, x, fy, "─", style);
+            }
+            for y in (fy + 1)..ty {
+                put_map_str(grid, vp, tx, y, "│", style);
+            }
+        }
+        put_map_str(grid, vp, tx, ty, "↓", style);
+    } else {
+        let y = from.y + 1;
+        let (start, end, arrow) = if from.x + from.width <= to.x {
+            (from.x + from.width, to.x, "▶")
+        } else {
+            (to.x + to.width, from.x, "◀")
+        };
+        for x in start..end.saturating_sub(1) {
+            put_map_str(grid, vp, x, y, "─", style);
+        }
+        if end > start {
+            put_map_str(grid, vp, end - 1, y, arrow, style);
+        }
+    }
+}
+
+fn draw_map_edge_label(
+    edge: &FlowMapEdgeLine,
+    boxes: &[FlowMapNodeBox],
+    vp: MapViewport,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let Some(label) = &edge.label else {
+        return;
+    };
+    let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
+        return;
+    };
+    let style = CellStyle {
+        fg: theme.plugin_muted_fg,
+        bg: theme.float_bg,
+        mods: CellModifiers::NONE,
+    };
+    if to.y >= from.y + from.height {
+        put_map_text(
+            grid,
+            vp,
+            to.x + to.width / 2 + 2,
+            to.y.saturating_sub(1),
+            label,
+            style,
+        );
+    } else {
+        let start = if from.x + from.width <= to.x {
+            from.x + from.width
+        } else {
+            to.x + to.width
+        };
+        put_map_text(grid, vp, start, from.y, label, style);
+    }
+}
+
+fn put_map_str(
+    grid: &mut CellGrid,
+    vp: MapViewport,
+    cx: usize,
+    cy: usize,
+    glyph: &str,
+    style: CellStyle,
+) {
+    if cx < vp.scroll_x || cy < vp.scroll_y {
+        return;
+    }
+    let (rx, ry) = (cx - vp.scroll_x, cy - vp.scroll_y);
+    if rx >= vp.inner_w || ry >= vp.inner_h {
+        return;
+    }
+    let col = vp.inner_left + u16::try_from(rx).unwrap_or(0);
+    let row = vp.inner_top + u16::try_from(ry).unwrap_or(0);
+    grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
+}
+
+fn put_map_text(
+    grid: &mut CellGrid,
+    vp: MapViewport,
+    cx: usize,
+    cy: usize,
+    text: &str,
+    style: CellStyle,
+) {
+    let mut off = 0usize;
+    for g in sanitize_text(text).graphemes(true) {
+        let gw = UnicodeWidthStr::width(g);
+        if gw > 0 {
+            put_map_str(grid, vp, cx + off, cy, g, style);
+            off += gw;
+        }
+    }
+}

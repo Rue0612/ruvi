@@ -1,0 +1,348 @@
+//! Serves the External Plugin API v1 calls that keep state next to the
+//! editor (decision 0013): `ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`
+//! and `editor/open`, and sends their notifications (`ui/flow/action`,
+//! `ui/flow/closed`, `review/resolved`) back to the plugins.
+//!
+//! The capability checks happen in the plugin host before a call gets here
+//! (`plugin_method_access`); this module adds the path boundaries and the
+//! per-plugin ownership checks.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::tab_context::TabContextMap;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::plugin::{
+    EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewProposeParams, TabOpenParams,
+    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, methods,
+};
+use ruvi_protocols::plugin_host::HostCall;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use super::confirm::ConfirmQueue;
+use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
+use super::review::{PluginReviews, ResolvedReview};
+use super::review_keys::ReviewKeys;
+use super::{open, tabs};
+
+/// Whether [`PluginUi::serve`] answers `method`.
+pub(super) fn handles(method: &str) -> bool {
+    matches!(
+        method,
+        methods::UI_CONFIRM
+            | methods::UI_FLOW_OPEN
+            | methods::UI_FLOW_UPDATE
+            | methods::UI_FLOW_FOCUS
+            | methods::UI_FLOW_CLOSE
+            | methods::REVIEW_PROPOSE
+            | methods::REVIEW_FOCUS
+            | methods::TAB_OPEN
+            | methods::EDITOR_OPEN
+    )
+}
+
+/// Where the plugin that made a call may reach on disk.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CallScope<'a> {
+    /// The project root (the directory Ruvi was started in when unknown).
+    pub(super) project_root: &'a Path,
+    /// The calling plugin's private data directory.
+    pub(super) data_dir: &'a Path,
+}
+
+/// A notification for one plugin.
+#[derive(Debug)]
+pub(super) struct Notice {
+    pub(super) plugin: String,
+    pub(super) method: &'static str,
+    pub(super) params: Value,
+}
+
+/// State behind the plugin dialogs, flows, reviews and plugin tabs.
+#[derive(Debug, Default)]
+pub struct PluginUi {
+    /// Queued and active `ui/confirm` questions.
+    pub(crate) confirms: ConfirmQueue<HostCall>,
+    /// Open `ui/flow` overlays.
+    pub(crate) flows: PluginFlows,
+    /// Open `review/propose` sessions.
+    pub(crate) reviews: PluginReviews,
+    /// Roots of the tabs plugins opened (`tab/open`).
+    pub(crate) tabs: TabContextMap,
+    /// Key state of the review screen (`]c` / `[c`).
+    pub(crate) review_keys: ReviewKeys,
+    /// `review/resolved` notifications waiting to be sent.
+    resolved: Vec<ResolvedReview>,
+    /// Where the cursor was when anchors were last looked up.
+    anchor_probe: Option<(PathBuf, usize)>,
+    /// A served call changed what is on screen.
+    dirty: bool,
+}
+
+fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| {
+        ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
+    })
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+impl PluginUi {
+    /// The roots `editor/open` and `review/propose` may reach for a plugin:
+    /// the project root, its data directory and every plugin tab root.
+    fn allowed_roots(&self, scope: CallScope<'_>) -> Vec<PathBuf> {
+        let mut roots = vec![
+            scope.project_root.to_path_buf(),
+            scope.data_dir.to_path_buf(),
+        ];
+        roots.extend(tabs::all_tab_roots(&self.tabs));
+        roots
+    }
+
+    /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
+    /// is answered later, when the user picks a choice.
+    pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
+        let mut call = call;
+        self.dirty = true;
+        if call.method == methods::UI_CONFIRM {
+            self.confirms.enqueue_host_call(call);
+            return;
+        }
+        let params = std::mem::take(&mut call.params);
+        let plugin = call.plugin.clone();
+        let result = match call.method.as_str() {
+            methods::UI_FLOW_OPEN => take_params::<UiFlowOpenParams>(params)
+                .and_then(|p| self.flows.handle_open(&plugin, p))
+                .map(|(result, jump)| {
+                    self.jump(editor, jump, scope);
+                    to_value(&result)
+                }),
+            methods::UI_FLOW_UPDATE => take_params::<UiFlowUpdateParams>(params)
+                .and_then(|p| self.flows.handle_update(&plugin, p))
+                .map(|jump| self.jump(editor, jump, scope)),
+            methods::UI_FLOW_FOCUS => take_params::<UiFlowFocusParams>(params)
+                .and_then(|p| self.flows.handle_focus(&plugin, &p))
+                .map(|jump| self.jump(editor, jump, scope)),
+            methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
+                .and_then(|p| self.flows.handle_close(&plugin, p))
+                .map(|()| Value::Null),
+            methods::REVIEW_PROPOSE => take_params::<ReviewProposeParams>(params)
+                .and_then(|p| {
+                    let roots = self.allowed_roots(scope);
+                    self.reviews.propose(&plugin, &p, editor, &roots)
+                })
+                .map(|result| to_value(&result)),
+            methods::REVIEW_FOCUS => take_params::<ReviewFocusParams>(params)
+                .and_then(|p| self.reviews.focus(&plugin, &p))
+                .map(|()| Value::Null),
+            methods::TAB_OPEN => take_params::<TabOpenParams>(params)
+                .and_then(|p| {
+                    let tab_scope = tabs::TabOpenScope {
+                        plugin: &plugin,
+                        project_root: scope.project_root,
+                        plugin_data_dir: scope.data_dir,
+                        can_access_worktrees: tabs::can_access_worktrees(
+                            &call.granted.iter().copied().collect::<Vec<_>>(),
+                        ),
+                    };
+                    tabs::open(editor, &mut self.tabs, tab_scope, &p)
+                })
+                .map(|result| to_value(&result)),
+            methods::EDITOR_OPEN => take_params::<EditorOpenParams>(params)
+                .and_then(|p| {
+                    let roots = self.allowed_roots(scope);
+                    open::handle_editor_open(editor, &p, Some(scope.project_root), &roots)
+                })
+                .map(|result| to_value(&result)),
+            other => Err(ResponseError::new(
+                error_codes::METHOD_NOT_FOUND,
+                format!("`{other}` is not served here"),
+            )),
+        };
+        call.respond(result);
+    }
+
+    /// Moves the editor to where a flow node points. Buffer targets go
+    /// through the same path checks as `editor/open`; review targets focus
+    /// that review. Returns `null` for the call that caused it.
+    pub(super) fn jump(
+        &mut self,
+        editor: &mut EditorState,
+        jump: Option<FlowJumpTarget>,
+        scope: CallScope<'_>,
+    ) -> Value {
+        match jump {
+            Some(FlowJumpTarget::Buffer { path, line, .. }) => {
+                let params = EditorOpenParams {
+                    path: path.to_string_lossy().into_owned(),
+                    line,
+                    col: None,
+                    target: OpenTarget::Current,
+                    focus: true,
+                };
+                let roots = self.allowed_roots(scope);
+                if let Err(err) =
+                    open::handle_editor_open(editor, &params, Some(scope.project_root), &roots)
+                {
+                    tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
+                }
+                self.anchor_probe = line.map(|l| (path, l));
+            }
+            Some(FlowJumpTarget::Review {
+                review,
+                file,
+                hunk,
+                layout,
+            }) => {
+                let owner = self
+                    .reviews
+                    .store()
+                    .sessions()
+                    .iter()
+                    .find(|s| s.id == review.0)
+                    .map(|s| s.plugin.clone());
+                if let Some(plugin) = owner {
+                    let params = ReviewFocusParams {
+                        review,
+                        file: file.map(|f| f.to_string_lossy().into_owned()),
+                        hunk,
+                        layout,
+                        note: None,
+                    };
+                    let _ = self.reviews.focus(&plugin, &params);
+                }
+            }
+            // Plugin views keep their own scroll position for now.
+            Some(FlowJumpTarget::View { .. }) | None => {}
+        }
+        Value::Null
+    }
+
+    /// "Code as button": when the cursor rests on a line a flow node is
+    /// anchored to, that node becomes the active one. Returns `true` when the
+    /// overlay changed.
+    pub(super) fn follow_cursor(&mut self, editor: &EditorState) -> bool {
+        if !self.flows.has_open() || self.reviews.store().active().is_some() {
+            self.anchor_probe = None;
+            return false;
+        }
+        let Some(path) = editor.active_buffer().path().cloned() else {
+            return false;
+        };
+        let here = (path, editor.cursor_row_byte_col().0.0);
+        if self.anchor_probe.as_ref() == Some(&here) {
+            return false;
+        }
+        let active =
+            |flows: &PluginFlows| flows.active_snapshot().map(|s| (s.id, s.active_node.id));
+        let before = active(&self.flows);
+        let _ = self.flows.activate_at_buffer_line(&here.0, here.1);
+        self.anchor_probe = Some(here);
+        active(&self.flows) != before
+    }
+
+    /// Finishes the review on screen: applies the accepted hunks and queues
+    /// `review/resolved`. Returns the message to show when it cannot apply.
+    pub(crate) fn finish_review(&mut self, editor: &mut EditorState) -> Option<String> {
+        match self.reviews.finish_active(editor) {
+            Ok(resolved) => {
+                self.resolved.extend(resolved);
+                None
+            }
+            Err(err) => Some(format!("Review not applied: {}", err.message)),
+        }
+    }
+
+    /// Cancels the review on screen: nothing is applied.
+    pub(crate) fn cancel_review(&mut self) {
+        self.resolved.extend(self.reviews.cancel_active());
+    }
+
+    /// Every plugin that owns a dialog, flow, review or tab.
+    pub(super) fn owners(&self) -> BTreeSet<String> {
+        self.confirms
+            .owners()
+            .into_iter()
+            .chain(self.flows.owners())
+            .chain(
+                self.reviews
+                    .store()
+                    .sessions()
+                    .iter()
+                    .map(|s| s.plugin.as_str()),
+            )
+            .chain(
+                self.tabs
+                    .iter()
+                    .filter_map(|(_, c)| c.owner_plugin.as_deref()),
+            )
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Forgets everything owned by plugins that are no longer running and
+    /// the tabs that were closed. `ui/confirm` calls still waiting are
+    /// answered with `REQUEST_CANCELLED`. Returns whether anything went.
+    pub(super) fn retain_running(
+        &mut self,
+        editor: &EditorState,
+        running: &BTreeSet<String>,
+    ) -> bool {
+        let gone: Vec<String> = self
+            .owners()
+            .into_iter()
+            .filter(|owner| !running.contains(owner))
+            .collect();
+        for plugin in &gone {
+            self.confirms.drop_plugin(plugin).cancel_all();
+            self.flows.drop_plugin(plugin);
+            self.reviews.drop_plugin(plugin);
+            tabs::drop_plugin_tabs(&mut self.tabs, plugin);
+        }
+        let tabs_before = self.tabs.len();
+        tabs::prune_closed_tabs(&mut self.tabs, editor);
+        !gone.is_empty() || self.tabs.len() != tabs_before
+    }
+
+    /// Whether a served call changed what is on screen since the last call.
+    pub(super) fn take_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.dirty)
+    }
+
+    /// The notifications queued since the last call.
+    pub(super) fn take_notices(&mut self) -> Vec<Notice> {
+        let flows = self.flows.take_outgoing().into_iter().map(|out| match out {
+            FlowOutgoing::Action { plugin, params } => Notice {
+                plugin,
+                method: methods::UI_FLOW_ACTION,
+                params: to_value(&params),
+            },
+            FlowOutgoing::Closed { plugin, params } => Notice {
+                plugin,
+                method: methods::UI_FLOW_CLOSED,
+                params: to_value(&params),
+            },
+        });
+        let reviews = self.resolved.drain(..).map(|r| Notice {
+            plugin: r.plugin,
+            method: methods::REVIEW_RESOLVED,
+            params: to_value(&r.params),
+        });
+        flows.chain(reviews).collect()
+    }
+
+    /// Whether a flow or a review is on screen.
+    #[must_use]
+    pub fn has_overlay(&self) -> bool {
+        self.flows.has_open() || self.reviews.store().active().is_some()
+    }
+}
+
+#[cfg(test)]
+#[path = "host_ui_tests.rs"]
+mod tests;

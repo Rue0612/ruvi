@@ -30,21 +30,7 @@ fn insert_and_yank_events_reach_subscribed_plugins() {
         command_prefix: None,
         factory: Box::new(move || Box::new(EventLog(sink))),
     });
-    let mut services = RuntimeServices {
-        xdg_paths: None,
-        persistence: None,
-        persistent_state: PersistentState::default(),
-        watcher: None,
-        plugins,
-        externals: None,
-        plugin_events: Vec::new(),
-        key_hints: None,
-        theme: UiTheme::default(),
-        known_buffers: BTreeMap::new(),
-        ec_applied: BTreeSet::new(),
-        lsp: None,
-        tree_float: None,
-    };
+    let mut services = RuntimeServices::bare(plugins);
     let mut editor = EditorState::new();
     editor.open_text("hello\n", None);
     let mut modal = ModalEngine::new();

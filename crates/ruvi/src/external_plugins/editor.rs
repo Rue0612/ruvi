@@ -12,14 +12,16 @@
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::editor::diagnostics::LocatedDiagnostic;
+use ruvi_core::editor::{BufferId, EditorState, VisualSelectionKind};
 use ruvi_core::tx::{ChangeSet, Edit, Gravity, Transaction, TxOrigin, UndoGroupId};
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferInfo, BufferRef, DEFAULT_MAX_MESSAGE_LEN, EditorEditParams, EditorEditResult,
-    EditorEventParams, EditorStateResult, EditorTextParams, EditorTextResult, Position,
-    STALE_VERSION, TextEdit,
+    BufferInfo, BufferRef, CommandRunParams, DEFAULT_MAX_MESSAGE_LEN, DiagnosticSeverity,
+    EditorDiagnosticsParams, EditorDiagnosticsResult, EditorEditParams, EditorEditResult,
+    EditorEventParams, EditorStateResult, EditorTextParams, EditorTextResult, LineRange,
+    PluginDiagnostic, PluginSelection, Position, STALE_VERSION, TextEdit,
 };
 
 /// Room kept free in a message for the JSON around a text result.
@@ -62,14 +64,77 @@ fn position_of(editor: &EditorState, buffer: BufferId, at: CharIdx) -> Position 
     }
 }
 
-/// What the state events (`TextChanged`, `CursorMoved`, `ModeChanged`)
-/// compare between two screen updates. Small and cheap to take: no text.
+/// Active visual selection formatted for `SelectionChanged`, if in a visual mode.
+fn active_selection(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    buffer: BufferId,
+) -> Option<PluginSelection> {
+    let sel = modal.visual_selection_snapshot(editor)?;
+    let buf = editor.buffer(buffer)?;
+    let pos = |line, col| Position { line, col };
+    let (mode, start, end) = match sel.kind {
+        VisualSelectionKind::Char => {
+            let (first, last) = if sel.anchor <= sel.cursor {
+                (sel.anchor, sel.cursor)
+            } else {
+                (sel.cursor, sel.anchor)
+            };
+            (
+                "visual",
+                position_of(editor, buffer, first),
+                position_of(editor, buffer, last),
+            )
+        }
+        VisualSelectionKind::Line => {
+            let (a, b) = (
+                position_of(editor, buffer, sel.anchor).line,
+                position_of(editor, buffer, sel.cursor).line,
+            );
+            let (start_line, end_line) = (a.min(b), a.max(b));
+            (
+                "visual-line",
+                pos(start_line, 0),
+                pos(end_line, super::open::line_content_chars(buf, end_line)),
+            )
+        }
+        VisualSelectionKind::Block => {
+            let a = position_of(editor, buffer, sel.anchor);
+            let b = position_of(editor, buffer, sel.cursor);
+            let (start_line, end_line) = (a.line.min(b.line), a.line.max(b.line));
+            let start_col = a.col.min(b.col);
+            let end_col = if sel.block_want_eol {
+                (start_line..=end_line)
+                    .map(|l| super::open::line_content_chars(buf, l))
+                    .max()
+                    .unwrap_or(start_col)
+            } else {
+                a.col.max(b.col)
+            };
+            (
+                "visual-block",
+                pos(start_line, start_col),
+                pos(end_line, end_col),
+            )
+        }
+    };
+    Some(PluginSelection {
+        mode: mode.to_owned(),
+        start,
+        end,
+    })
+}
+
+/// What the state events (`TextChanged`, `CursorMoved`, `ModeChanged`,
+/// `SelectionChanged`) compare between two screen updates. Small and cheap to
+/// take: no text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Watched {
     buffer: BufferId,
     version: u64,
     cursor: Position,
     mode: &'static str,
+    selection: Option<(BufferId, PluginSelection)>,
 }
 
 impl Watched {
@@ -77,11 +142,13 @@ impl Watched {
     #[must_use]
     pub fn take(editor: &EditorState, modal: &ModalEngine) -> Self {
         let buffer = editor.active_buffer_id();
+        let selection = active_selection(editor, modal, buffer).map(|sel| (buffer, sel));
         Self {
             buffer,
             version: editor.active_buffer().version().0,
             cursor: position_of(editor, buffer, editor.cursor()),
             mode: mode_name(modal.state().mode),
+            selection,
         }
     }
 }
@@ -111,6 +178,24 @@ pub fn state_events(before: &Watched, now: &Watched) -> Vec<EditorEventParams> {
         events.push(EditorEventParams {
             mode: Some(now.mode.to_owned()),
             ..EditorEventParams::named("ModeChanged")
+        });
+    }
+    if now.selection != before.selection {
+        let (sel_buf, selection) = match &now.selection {
+            Some((buf_id, sel)) => (Some(BufferRef(buf_id.0)), Some(sel.clone())),
+            None => (
+                before
+                    .selection
+                    .as_ref()
+                    .map(|(buf_id, _)| BufferRef(buf_id.0))
+                    .or(buffer),
+                None,
+            ),
+        };
+        events.push(EditorEventParams {
+            buffer: sel_buf,
+            selection,
+            ..EditorEventParams::named("SelectionChanged")
         });
     }
     events
@@ -207,16 +292,7 @@ pub(crate) fn byte_at(buf: &Buffer, pos: Position) -> Result<usize, String> {
     if pos.line >= rope.len_lines() {
         return Err(format!("line {} is past the end of the buffer", pos.line));
     }
-    let line = rope.line(pos.line);
-    let mut len = line.len_chars();
-    // The line break is not a column: the end of the line is the column
-    // right before it.
-    if pos.line + 1 < rope.len_lines() {
-        len -= 1;
-        if len > 0 && line.char(len - 1) == '\r' && line.char(len) == '\n' {
-            len -= 1;
-        }
-    }
+    let len = super::open::line_content_chars(buf, pos.line);
     if pos.col > len {
         return Err(format!(
             "column {} is past the end of line {} ({len} characters)",
@@ -318,334 +394,92 @@ fn resolve(buf: &Buffer, edit: &TextEdit) -> Result<Edit, String> {
     Ok(Edit::new(ByteIdx(start), ByteIdx(end), edit.text.clone()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ruvi_protocols::plugin::LineRange;
-
-    fn open(text: &str) -> (EditorState, BufferId) {
-        let mut editor = EditorState::new();
-        let id = editor.open_text(text, None);
-        editor.switch_buffer(id);
-        (editor, id)
-    }
-
-    fn at(line: usize, col: usize) -> Position {
-        Position { line, col }
-    }
-
-    fn replace(start: Position, end: Position, text: &str) -> TextEdit {
-        TextEdit {
-            start,
-            end,
-            text: text.to_owned(),
-        }
-    }
-
-    fn params(id: BufferId, version: u64, edits: Vec<TextEdit>) -> EditorEditParams {
-        EditorEditParams {
-            buffer: BufferRef(id.0),
-            version,
-            edits,
-        }
-    }
-
-    fn content(editor: &EditorState, id: BufferId) -> String {
-        editor.buffer(id).unwrap().rope().to_string()
-    }
-
-    // Why: a plugin must be able to read a slice without copying the buffer.
-    #[test]
-    fn text_returns_only_the_lines_asked_for() {
-        let (editor, id) = open("one\ntwo\nthree\n");
-        let got = text(
-            &editor,
-            &EditorTextParams {
-                buffer: BufferRef(id.0),
-                lines: Some(LineRange { start: 1, end: 1 }),
-            },
-        )
-        .unwrap();
-        assert_eq!(got.text, "two\n");
-    }
-
-    // Why: the last line has no break to include, and an end past the buffer
-    // is clamped instead of failing (plugins ask for "the next 200 lines").
-    #[test]
-    fn text_clamps_the_end_and_rejects_a_start_past_it() {
-        let (editor, id) = open("one\ntwo");
-        let ask = |start, end| {
-            text(
-                &editor,
-                &EditorTextParams {
-                    buffer: BufferRef(id.0),
-                    lines: Some(LineRange { start, end }),
-                },
-            )
-        };
-        assert_eq!(ask(1, 99).unwrap().text, "two");
-        assert!(ask(5, 6).is_err());
-        assert!(ask(1, 0).is_err());
-    }
-
-    // Why: an unknown buffer id is the plugin's bug, reported as bad params.
-    #[test]
-    fn text_of_an_unknown_buffer_is_invalid_params() {
-        let (editor, _) = open("x");
-        let err = text(
-            &editor,
-            &EditorTextParams {
-                buffer: BufferRef(9999),
-                lines: None,
-            },
-        )
-        .unwrap_err();
-        assert_eq!(err.code, error_codes::INVALID_PARAMS);
-    }
-
-    // Why: columns count characters, not bytes: `é` is one column.
-    #[test]
-    fn edit_columns_count_characters() {
-        let (mut editor, id) = open("héllo\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 2), at(0, 3), "L")]),
-        )
-        .unwrap();
-        assert_eq!(content(&editor, id), "héLlo\n");
-    }
-
-    // Why: all edits refer to the text the plugin read, so two edits in one
-    // call must not shift each other, and the order sent does not matter.
-    #[test]
-    fn edits_refer_to_the_text_as_read_and_any_order() {
-        let (mut editor, id) = open("a\nb\nc\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(
-                id,
-                v,
-                vec![
-                    replace(at(2, 0), at(2, 1), "C"),
-                    replace(at(0, 0), at(0, 1), "A\nA2"),
-                ],
-            ),
-        )
-        .unwrap();
-        assert_eq!(content(&editor, id), "A\nA2\nb\nC\n");
-    }
-
-    // Why: one request must be one undo step (the spec promises it).
-    #[test]
-    fn one_request_is_one_undo_step() {
-        let (mut editor, id) = open("a\nb\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(
-                id,
-                v,
-                vec![
-                    replace(at(0, 0), at(0, 1), "x"),
-                    replace(at(1, 0), at(1, 1), "y"),
-                ],
-            ),
-        )
-        .unwrap();
-        assert_eq!(content(&editor, id), "x\ny\n");
-        editor.undo_active().unwrap();
-        assert_eq!(content(&editor, id), "a\nb\n");
-    }
-
-    // Why: the plugin worked on an old version; applying would corrupt text
-    // the user typed since. Nothing may change.
-    #[test]
-    fn a_stale_version_changes_nothing() {
-        let (mut editor, id) = open("abc\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 0), at(0, 0), "x")]),
-        )
-        .unwrap();
-        let err = edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 0), at(0, 0), "y")]),
-        )
-        .unwrap_err();
-        assert_eq!(err.code, STALE_VERSION);
-        assert_eq!(content(&editor, id), "xabc\n");
-    }
-
-    // Why: a bad edit among good ones must leave the buffer untouched
-    // (atomic), and each kind of bad position gets a clear error.
-    #[test]
-    fn a_bad_edit_rejects_the_whole_call() {
-        let (mut editor, id) = open("ab\ncd\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        for bad in [
-            replace(at(0, 3), at(0, 3), "x"), // column past the line end
-            replace(at(9, 0), at(9, 0), "x"), // line past the buffer
-            replace(at(1, 1), at(0, 0), "x"), // end before start
-        ] {
-            let err = edit(
-                &mut editor,
-                &params(id, v, vec![replace(at(0, 0), at(0, 1), "Z"), bad]),
-            )
-            .unwrap_err();
-            assert_eq!(err.code, error_codes::INVALID_PARAMS);
-        }
-        let overlap = vec![
-            replace(at(0, 0), at(0, 2), "x"),
-            replace(at(0, 1), at(1, 0), "y"),
-        ];
-        assert!(edit(&mut editor, &params(id, v, overlap)).is_err());
-        assert_eq!(content(&editor, id), "ab\ncd\n");
-        assert_eq!(editor.buffer(id).unwrap().version().0, v);
-    }
-
-    // Why: the end of a line is the column before its break; a plugin that
-    // appends at (line, len) must not eat or skip the newline.
-    #[test]
-    fn the_line_end_is_a_valid_column_and_keeps_the_break() {
-        let (mut editor, id) = open("ab\ncd\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 2), at(0, 2), "!")]),
-        )
-        .unwrap();
-        assert_eq!(content(&editor, id), "ab!\ncd\n");
-    }
-
-    // Why: the version in the answer lets a plugin chain edits without
-    // reading the buffer again.
-    #[test]
-    fn the_answer_carries_the_new_version() {
-        let (mut editor, id) = open("a\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        let first = edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 1), at(0, 1), "b")]),
-        )
-        .unwrap();
-        assert!(first.version > v);
-        edit(
-            &mut editor,
-            &params(id, first.version, vec![replace(at(0, 2), at(0, 2), "c")]),
-        )
-        .unwrap();
-        assert_eq!(content(&editor, id), "abc\n");
-    }
-
-    // Why: an empty edit list is a no-op that must not bump the version
-    // (nothing changed) nor add an undo step.
-    #[test]
-    fn no_edits_is_a_no_op() {
-        let (mut editor, id) = open("a\n");
-        let v = editor.buffer(id).unwrap().version().0;
-        let got = edit(&mut editor, &params(id, v, vec![])).unwrap();
-        assert_eq!(got.version, v);
-        assert!(!editor.buffer(id).unwrap().can_undo());
-    }
-
-    // Why: typing in the buffer while a plugin edits above the cursor must
-    // not make the cursor jump off its text.
-    #[test]
-    fn the_cursor_follows_its_text() {
-        let (mut editor, id) = open("one\ntwo\n");
-        editor.set_cursor(CharIdx(4)); // start of "two"
-        let v = editor.buffer(id).unwrap().version().0;
-        edit(
-            &mut editor,
-            &params(id, v, vec![replace(at(0, 0), at(0, 0), "zero\n")]),
-        )
-        .unwrap();
-        let pos = position_of(&editor, id, editor.cursor());
-        assert_eq!((pos.line, pos.col), (2, 0));
-    }
-
-    // Why: `editor/state` is how a plugin finds buffer ids and versions.
-    #[test]
-    fn state_lists_buffers_with_versions() {
-        let (editor, id) = open("a\nb\n");
-        let modal = ModalEngine::new();
-        let got = state(&editor, &modal);
-        assert_eq!(got.mode, "normal");
-        assert_eq!(got.active, BufferRef(id.0));
-        assert!(got.selection.is_none());
-        let info = got.buffers.iter().find(|b| b.buffer == got.active).unwrap();
-        assert_eq!(info.version, editor.buffer(id).unwrap().version().0);
-        assert!(!info.modified);
-    }
-
-    fn names(events: &[EditorEventParams]) -> Vec<&str> {
-        events.iter().map(|e| e.event.as_str()).collect()
-    }
-
-    // Why: nothing changed between two updates, so nothing may be sent.
-    #[test]
-    fn no_change_sends_nothing() {
-        let (editor, _) = open("a\n");
-        let modal = ModalEngine::new();
-        let a = Watched::take(&editor, &modal);
-        assert_eq!(state_events(&a, &a.clone()), [] as [_; 0]);
-    }
-
-    // Why: many keystrokes between two updates still give one event of each
-    // kind, carrying only the version and cursor, never the text.
-    #[test]
-    fn many_edits_between_updates_are_one_text_changed() {
-        let (mut editor, id) = open("a\n");
-        let modal = ModalEngine::new();
-        let before = Watched::take(&editor, &modal);
-        for _ in 0..5 {
-            let v = editor.buffer(id).unwrap().version().0;
-            edit(
-                &mut editor,
-                &params(id, v, vec![replace(at(0, 0), at(0, 0), "x")]),
-            )
-            .unwrap();
-        }
-        editor.set_cursor(CharIdx(2));
-        let now = Watched::take(&editor, &modal);
-        let events = state_events(&before, &now);
-        assert_eq!(names(&events), ["TextChanged", "CursorMoved"]);
-        assert_eq!(
-            events[0].version,
-            Some(editor.buffer(id).unwrap().version().0)
-        );
-        assert_eq!(events[1].cursor, Some(at(0, 2)));
-    }
-
-    // Why: a new active buffer has a different version for reasons that are
-    // not an edit; it must not look like a text change.
-    #[test]
-    fn switching_buffers_is_a_cursor_move_not_a_text_change() {
-        let (mut editor, _) = open("a\n");
-        let modal = ModalEngine::new();
-        let before = Watched::take(&editor, &modal);
-        let other = editor.open_text("b\nc\n", None);
-        editor.switch_buffer(other);
-        let events = state_events(&before, &Watched::take(&editor, &modal));
-        assert_eq!(names(&events), ["CursorMoved"]);
-        assert_eq!(events[0].buffer, Some(BufferRef(other.0)));
-    }
-
-    // Why: plugins see the same mode names as in `editor/state`.
-    #[test]
-    fn a_mode_change_carries_the_mode_name() {
-        let (editor, _) = open("a\n");
-        let modal = ModalEngine::new();
-        let before = Watched::take(&editor, &modal);
-        let now = Watched {
-            mode: mode_name(Mode::Insert),
-            ..before.clone()
-        };
-        let events = state_events(&before, &now);
-        assert_eq!(names(&events), ["ModeChanged"]);
-        assert_eq!(events[0].mode.as_deref(), Some("insert"));
+fn to_plugin_diagnostic(d: LocatedDiagnostic) -> PluginDiagnostic {
+    use ruvi_core::diagnostics::DiagnosticSeverity as CoreSev;
+    let severity = match d.severity {
+        CoreSev::Error => DiagnosticSeverity::Error,
+        CoreSev::Warn => DiagnosticSeverity::Warning,
+        CoreSev::Info => DiagnosticSeverity::Info,
+        CoreSev::Hint => DiagnosticSeverity::Hint,
+    };
+    PluginDiagnostic {
+        buffer: BufferRef(d.buffer.0),
+        path: d.path,
+        line: d.line,
+        col: d.col,
+        end_line: d.end_line,
+        end_col: d.end_col,
+        severity,
+        source: d.source,
+        code: d.code,
+        message: d.message,
     }
 }
+
+/// `editor/diagnostics`: diagnostics for one buffer or all open buffers.
+///
+/// # Errors
+/// `INVALID_PARAMS` when `params.buffer` does not name an open buffer.
+pub fn handle_editor_diagnostics(
+    editor: &EditorState,
+    params: EditorDiagnosticsParams,
+) -> Result<EditorDiagnosticsResult, ResponseError> {
+    let located = match params.buffer {
+        Some(buf_ref) => editor
+            .buffer_diagnostics(BufferId(buf_ref.0))
+            .ok_or_else(|| no_buffer(buf_ref))?,
+        None => editor.all_diagnostics(),
+    };
+    let diagnostics = located.into_iter().map(to_plugin_diagnostic).collect();
+    Ok(EditorDiagnosticsResult { diagnostics })
+}
+
+/// Builds `command/run` parameters with an optional 0-based inclusive line
+/// range, normalizing reversed bounds so `start <= end`.
+#[must_use]
+pub fn command_run_params(
+    name: impl Into<String>,
+    args: impl Into<String>,
+    range: Option<LineRange>,
+) -> CommandRunParams {
+    let range = range.map(|r| LineRange {
+        start: r.start.min(r.end),
+        end: r.start.max(r.end),
+    });
+    CommandRunParams {
+        name: name.into(),
+        args: args.into(),
+        range,
+    }
+}
+
+/// 0-based inclusive line range of the active Visual selection, if any.
+#[must_use]
+pub fn visual_line_range(editor: &EditorState, modal: &ModalEngine) -> Option<LineRange> {
+    let sel = modal.visual_selection_snapshot(editor)?;
+    let active = editor.active_buffer_id();
+    let a = position_of(editor, active, sel.anchor).line;
+    let b = position_of(editor, active, sel.cursor).line;
+    Some(LineRange {
+        start: a.min(b),
+        end: a.max(b),
+    })
+}
+
+/// Resolves a `ruvi-modal` Ex [`ruvi_modal::LineRange`] (e.g. `:'<,'>`, `:1,5`,
+/// `:%`) against the active buffer into a 0-based inclusive plugin [`LineRange`].
+#[must_use]
+pub fn resolve_ex_range(
+    editor: &EditorState,
+    range: Option<ruvi_modal::LineRange>,
+) -> Option<LineRange> {
+    let range = range?;
+    let (cursor_row, _) = editor.cursor_row_byte_col();
+    let (start, end) =
+        ruvi_modal::resolve_line_range(editor.active_buffer(), Some(range), cursor_row.0).ok()?;
+    Some(LineRange { start, end })
+}
+
+#[cfg(test)]
+#[path = "editor_tests.rs"]
+mod tests;

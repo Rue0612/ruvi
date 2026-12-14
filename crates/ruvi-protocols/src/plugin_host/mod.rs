@@ -28,8 +28,10 @@
 //! `ui/*`, `editor/*` and `packages/*` are served by adding a handler for the
 //! method on the editor side; this module does not change.
 
+mod actor;
 mod health;
 mod options;
+mod pump;
 mod session;
 mod supervisor;
 

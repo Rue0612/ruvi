@@ -259,6 +259,8 @@ struct RuntimeServices {
     lsp: Option<lsp::sync::LspSync>,
     /// The file tree's popup id, when the tree is on (names its keymap context).
     tree_float: Option<FloatId>,
+    /// Who the choice dialog on screen belongs to.
+    dialog: app::dialog::DialogState,
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -417,7 +419,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             &services.theme,
             &mut grid,
             &mut frontend,
-            Some(&services.plugins),
+            Some(&services),
         )?;
     }
 
@@ -596,7 +598,7 @@ fn event_loop(
                     &services.theme,
                     grid,
                     frontend,
-                    Some(&services.plugins),
+                    Some(&*services),
                 )?;
             }
             if !tty_permit_held && permit_tx.try_send(()).is_ok() {
@@ -656,16 +658,10 @@ fn event_loop(
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, services);
                                 }
-                            } else if let Some(message) = services
-                                .externals
-                                .as_mut()
-                                .and_then(|ext| ext.package_key(kp))
+                            } else if let Some(redraw) =
+                                app::plugin_ui::key(kp, editor, modal, services)
                             {
-                                if !message.is_empty() {
-                                    editor.set_confirm_prompt(None);
-                                    modal.set_status_message(Some(message));
-                                }
-                                needs_redraw = true;
+                                needs_redraw |= redraw;
                             } else if services
                                 .plugins
                                 .get_mut::<WhichKey>()
@@ -717,6 +713,13 @@ fn event_loop(
                             ) {
                                 needs_redraw |= app::dialog::feed(input, editor, modal, services);
                             }
+                        } else if app::plugin_ui::mouse(
+                            mouse,
+                            editor,
+                            (grid.width(), grid.height()),
+                            services,
+                        ) {
+                            needs_redraw = true;
                         } else if services.plugins.has_focus() {
                             let term = (grid.width(), grid.height());
                             if let Some((changed, requests)) =
@@ -766,7 +769,7 @@ fn event_loop(
                 &services.theme,
                 grid,
                 frontend,
-                Some(&services.plugins),
+                Some(&*services),
             )?;
         }
 
@@ -843,7 +846,7 @@ fn render_frame_with_tree<F: Frontend>(
     theme: &UiTheme,
     grid: &mut CellGrid,
     frontend: &mut F,
-    plugins: Option<&PluginHost>,
+    overlay: Option<&RuntimeServices>,
 ) -> Result<(), UiError> {
     let (term_cols, term_rows) = frontend.size().unwrap_or((grid.width(), grid.height()));
     if term_cols != grid.width() || term_rows != grid.height() {
@@ -861,8 +864,8 @@ fn render_frame_with_tree<F: Frontend>(
         modal.status_message(),
     );
     render_snapshot_to_grid(&snapshot, grid, theme);
-    if let Some(plugins) = plugins {
-        plugins.render(grid, theme);
+    if let Some(services) = overlay {
+        app::plugin_ui::render(services, editor, grid, theme);
     }
     frontend.render(grid)
 }

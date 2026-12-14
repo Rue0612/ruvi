@@ -501,8 +501,7 @@ fn run_sh_plugin(launcher: SandboxLauncher) -> String {
             // A shell plugin runs `sed`, `tr` and `head`.
             granted: vec![Capability::Exec],
             sandbox: Some(launcher),
-            env: Vec::new(),
-            unsandboxed_warning: None,
+            ..Launch::default()
         },
         activation_events: std::collections::BTreeSet::default(),
         missing: Vec::new(),

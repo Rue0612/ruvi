@@ -49,11 +49,19 @@ pub enum Capability {
     ProjectWrite,
     /// Start other programs (enforced by the sandbox).
     Exec,
+    /// Listen on a local Unix socket in the plugin's own data directory
+    /// (enforced by the sandbox).
+    ListenLocal,
+    /// Create worktrees and commits in the project's `.git` directory
+    /// (hooks and config stay protected under bubblewrap).
+    GitWrite,
+    /// Propose file edits for the user to review and accept or reject.
+    Review,
 }
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Ui,
         Self::EditorRead,
         Self::EditorWrite,
@@ -63,6 +71,9 @@ impl Capability {
         Self::ProjectRead,
         Self::ProjectWrite,
         Self::Exec,
+        Self::ListenLocal,
+        Self::GitWrite,
+        Self::Review,
     ];
 
     /// The name used in TOML and JSON (`"editor-read"`).
@@ -78,6 +89,9 @@ impl Capability {
             Self::ProjectRead => "project-read",
             Self::ProjectWrite => "project-write",
             Self::Exec => "exec",
+            Self::ListenLocal => "listen-local",
+            Self::GitWrite => "git-write",
+            Self::Review => "review",
         }
     }
 
@@ -95,6 +109,9 @@ impl Capability {
             Self::ProjectRead => "read files in the project",
             Self::ProjectWrite => "create and change files in the project",
             Self::Exec => "start other programs",
+            Self::ListenLocal => "listen on a local Unix socket in its data directory",
+            Self::GitWrite => "create worktrees and commits in the project's git repository",
+            Self::Review => "propose file edits for you to review and accept or reject",
         }
     }
 }
@@ -164,12 +181,18 @@ pub const EVENT_NAMES: &[&str] = &[
     "TextChanged",
     "CursorMoved",
     "ModeChanged",
+    "SelectionChanged",
 ];
 
 /// The events of [`EVENT_NAMES`] that report the editor's state rather than
 /// a lifecycle step. Ruvi compares that state once per screen update and
 /// sends at most one of each per update, so typing never floods a plugin.
-pub const STATE_EVENT_NAMES: &[&str] = &["TextChanged", "CursorMoved", "ModeChanged"];
+pub const STATE_EVENT_NAMES: &[&str] = &[
+    "TextChanged",
+    "CursorMoved",
+    "ModeChanged",
+    "SelectionChanged",
+];
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,175 @@
+//! Trampoline stderr reporting and unsandboxed-platform checks.
+//!
+//! When running with Landlock alone (without bubblewrap), Landlock cannot
+//! carve out read-only subpaths under a writable parent directory: both
+//! `.git` under a writable project (`project-write`) and `.git/hooks` /
+//! `.git/config` under a writable `.git` (`git-write`) remain writable until
+//! bubblewrap is installed. [`SandboxReport::warning`] reports this caveat.
+
+use std::ffi::OsStr;
+
+use super::{BUBBLEWRAP_PROGRAM, GIT_DIR, SandboxPolicy};
+
+/// Prefix of the one line the trampoline writes on stderr before it runs
+/// the program: either a [`SandboxReport`] or an error.
+pub const REPORT_PREFIX: &str = "ruvi-sandbox: ";
+/// Key of the Landlock ABI in the report line (`landlock-abi=<n>`).
+const LANDLOCK_ABI_KEY: &str = "landlock-abi=";
+/// Marks an error line (`ruvi-sandbox: error: <reason>`).
+pub const ERROR_MARK: &str = "error: ";
+
+/// First Landlock ABI that can restrict TCP (Linux 6.7).
+pub const NETWORK_MIN_LANDLOCK_ABI: u32 = 4;
+
+/// Name of the `[[plugin]]` key that lets a plugin run without a sandbox on
+/// native Windows (decision 0006, `:help plugin-sandbox`).
+pub const ALLOW_UNSANDBOXED_KEY: &str = "allow_unsandboxed";
+
+/// What the trampoline could enforce, reported on its stderr.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SandboxReport {
+    /// Landlock ABI version in effect; `0` means no Landlock at all.
+    pub landlock_abi: u32,
+}
+
+/// The first stderr line of the trampoline, read back by Ruvi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReportLine {
+    /// The rules apply (as far as the kernel allows) and the program runs.
+    Report(SandboxReport),
+    /// The trampoline failed; the program does not run.
+    Error(String),
+}
+
+impl SandboxReport {
+    /// The report line, without the newline.
+    #[must_use]
+    pub fn to_line(self) -> String {
+        format!("{REPORT_PREFIX}{LANDLOCK_ABI_KEY}{}", self.landlock_abi)
+    }
+
+    /// Reads a trampoline line. `None` when it is not one.
+    #[must_use]
+    pub fn parse_line(line: &str) -> Option<ReportLine> {
+        let rest = line.trim_end().strip_prefix(REPORT_PREFIX)?;
+        if let Some(reason) = rest.strip_prefix(ERROR_MARK) {
+            return Some(ReportLine::Error(reason.to_owned()));
+        }
+        let abi = rest.strip_prefix(LANDLOCK_ABI_KEY)?.parse().ok()?;
+        Some(ReportLine::Report(Self { landlock_abi: abi }))
+    }
+
+    /// What the user should know about this report, if anything: no
+    /// sandbox at all, or what stays open. `layered` says the trampoline
+    /// ran inside bubblewrap.
+    ///
+    /// Without bubblewrap (`layered == false`), Landlock cannot carve out
+    /// read-only subpaths under a writable parent directory, so `.git`
+    /// (under `project-write`) or `.git/hooks` and `.git/config` (under
+    /// `git-write`) remain writable and are called out in the warning.
+    #[must_use]
+    pub fn warning(self, policy: &SandboxPolicy, layered: bool) -> Option<String> {
+        if self.landlock_abi == 0 {
+            let what = if layered {
+                "is isolated by bubblewrap only"
+            } else {
+                "runs WITHOUT a sandbox"
+            };
+            return Some(format!(
+                "{what}: this Linux kernel has no Landlock \
+                 (enable it with the `lsm=landlock,...` boot option)"
+            ));
+        }
+        if layered {
+            return None;
+        }
+        let mut open = vec!["Unix sockets (such as the D-Bus session bus and the ssh agent)"];
+        if !policy.network {
+            open.push("UDP");
+            if self.landlock_abi < NETWORK_MIN_LANDLOCK_ABI {
+                open.push("TCP (Landlock blocks it from Linux 6.7)");
+            }
+        }
+        if policy.has_protected_paths() {
+            let protects_whole_git_dir = policy
+                .protected
+                .iter()
+                .any(|p| p.file_name() == Some(OsStr::new(GIT_DIR)));
+            if protects_whole_git_dir {
+                open.push("the project's `.git`");
+            } else {
+                open.push(
+                    "the project's `.git/hooks` and `.git/config` \
+                     (Landlock cannot carve out read-only subpaths under a writable parent)",
+                );
+            }
+        }
+        Some(format!(
+            "can still reach {}: install bubblewrap (`{BUBBLEWRAP_PROGRAM}`) \
+             with your system package manager to close them",
+            open.join(", ")
+        ))
+    }
+}
+
+/// A system where Ruvi has no plugin sandbox (`:help plugin-sandbox`).
+/// Linux always has one: there the trampoline reports what it enforces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsandboxed {
+    /// Native Windows: a plugin starts only when its `[[plugin]]` entry sets
+    /// [`ALLOW_UNSANDBOXED_KEY`], because WSL gives the Linux sandbox
+    /// (decision 0006).
+    Windows,
+    /// Any other system without the sandbox yet, such as macOS: the plugin
+    /// starts, and the user is told once.
+    Other,
+}
+
+impl Unsandboxed {
+    /// The system Ruvi runs on, when it has no plugin sandbox. `None` on
+    /// Linux, which always has one (a launcher that cannot be built turns
+    /// plugins off instead).
+    #[must_use]
+    pub const fn current() -> Option<Self> {
+        if cfg!(target_os = "linux") {
+            None
+        } else if cfg!(windows) {
+            Some(Self::Windows)
+        } else {
+            Some(Self::Other)
+        }
+    }
+
+    /// Whether a plugin may start here. `allowed` is the plugin's
+    /// [`ALLOW_UNSANDBOXED_KEY`] setting.
+    ///
+    /// # Errors
+    ///
+    /// On Windows without the opt-in: why the plugin does not start, and
+    /// how to fix it.
+    pub fn check(self, allowed: bool) -> Result<String, String> {
+        match self {
+            Self::Windows if !allowed => Err(format!(
+                "was not started: Ruvi has no plugin sandbox on Windows. Run Ruvi \
+                 under WSL to get the Linux sandbox, or set \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [[plugin]] entry to run it \
+                 anyway (`:help plugin-sandbox`)"
+            )),
+            Self::Windows => Ok(format!(
+                "runs WITHOUT a sandbox ({ALLOW_UNSANDBOXED_KEY}): it can read and \
+                 change everything you can; run Ruvi under WSL to get the Linux \
+                 sandbox"
+            )),
+            Self::Other => Ok("runs WITHOUT a sandbox: Ruvi has no plugin sandbox on \
+                 this system yet, so it can read and change everything you can \
+                 (`:help plugin-sandbox`)"
+                .to_owned()),
+        }
+    }
+}
+
+/// The trampoline error line, without the newline.
+#[must_use]
+pub fn error_line(reason: &str) -> String {
+    format!("{REPORT_PREFIX}{ERROR_MARK}{reason}")
+}
