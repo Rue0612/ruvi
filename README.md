@@ -1,41 +1,68 @@
-ATENTION: extreme early stages. Expect things breaking. Also AI disclosure.
-
 # Ruvi
 
-A terminal text editor written in Rust (2024 edition), dual-licensed under **MIT OR Apache-2.0**, with `#![forbid(unsafe_code)]` enforced workspace-wide.
+A modal terminal editor in Rust built around **out-of-process supervised plugins**, **Bubblewrap + Landlock sandboxing**, and **Git worktree isolation**.
 
-## Architecture
+> **Early stage:** Ruvi is under active development — expect rough edges and breaking changes.
+>
+> Looking for the AI coding harness? It is being built as a separate, first-party external plugin (**coming soon** — see [ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
 
-Ruvi is organized as a five-crate acyclic workspace:
+![Demo GIF showing Ruvi with Tree-sitter highlighting, File Tree, modal editing, live substitute preview, and a sandboxed JSON-RPC plugin](./docs/demo.gif)
 
-| Crate | Responsibility |
-| :--- | :--- |
-| **`ruvi-core`** | Headless synchronous editor core: `ropey::Rope` buffers, atomic `Transaction` / `ChangeSet` edits, typed coordinates, `ExtmarkStore`, `DisplayMap` (soft-wrap + `breakindent`), `EditorState`, `RenderSnapshot`, `Clipboard` trait, and atomic `tempfile` file I/O (zero `crossterm`, zero `tokio`). |
-| **`ruvi-modal`** | Modal editing state machine (`Normal`, `Insert`, `Command`, etc.), layered `KeymapRegistry` (`Popup > Buffer > ModeFiletype > Global`), typed `Action`/`OperatorHook`, Ex commands, and `RUVI_VIM_ORACLE=1` validation against headless Neovim (zero `crossterm`, zero `tokio`). |
-| **`ruvi-tui`** | Terminal-agnostic `ui` module (`Frontend` trait, zero-steady-state-allocation `CellGrid`, C0/C1/BiDi sanitizer, viewport renderer) and `tui` backend (`crossterm` `use-dev-tty`, single-buffer DEC 2026 serializer, `Color::Reset`, colored undercurls, Kitty `CSI u`, bracketed paste, mouse, panic hook, `rustix` `SIGTSTP`) with zero `tokio`. |
-| **`ruvi-protocols`** | Protocol boundary crate reserved for LSP, DAP, JSON-RPC, MCP, and tool discovery. |
-| **`ruvi`** | Synchronous first-frame-first binary (`fn main()`), `AppEvent` burst coalescing, `<C-z>`/`SIGCONT` terminal re-arming, `$EDITOR` CLI (`file:line:col`, `+line`, piped `stdin` + `/dev/tty`, `:cq`), lazy `arboard` clipboard, XDG `config.toml` + `themes/*.toml` (`inherits` + built-in `catppuccin-mocha`), `trusted_roots.toml`, and `tracing` logging to `~/.local/state/ruvi/ruvi.log`. |
+## Why Ruvi?
 
-## Build & Verification
+Most modal editors either run plugins in-process (one misbehaving plugin freezes the UI) or treat external tools as untyped text pipes. Ruvi is designed from the ground up as a fast, crash-isolated host for heavy workflows (LSPs, live text streams, and AI agents):
+
+- **Supervised out-of-process plugins:** Plugins run as separate processes over JSON-RPC 2.0 (`Content-Length` framing) with health monitoring, crash backoff/quarantine, and real-time text streams — if a plugin crashes, the editor stays alive.
+- **Real sandboxing:** Built-in Bubblewrap (`bwrap`) + Linux Landlock execution sandbox with capability grants (`allow = [...]`), scrubbed environment variables, read-only `.git` protection, and Git worktree isolation for autonomous tools.
+- **Vim grammar, tested against Neovim:** Modal editing, motions, visual modes, live `:substitute` preview, and Ex commands validated with headless Neovim oracle tests (`RUVI_VIM_ORACLE=1`) and property-based testing (`proptest`).
+- **Zero AI bloat in core (other than the code lol):** The editor stays lean, synchronous on startup, and `#![forbid(unsafe_code)]` workspace-wide; AI workflows live in optional external plugins consuming the standard plugin API.
+
+## Official Plugins
+
+- **AI Coding Harness** *(coming soon)* — First-party out-of-process plugin owning multi-agent Git worktrees, ACP agent orchestration, and structured diff/review flows over Ruvi's standard plugin API ([ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
+
+## Architecture & Engineering
+
+Ruvi is structured as a five-crate acyclic Rust 2024 workspace (`ruvi-core`, `ruvi-modal`, `ruvi-protocols`, `ruvi-tui`, `ruvi`), dual-licensed under **MIT OR Apache-2.0**, with `#![forbid(unsafe_code)]` enforced workspace-wide.
+
+- **Architecture overview:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
+- **Plugin API:** [`crates/ruvi/docs/plugin-api.md`](./crates/ruvi/docs/plugin-api.md)
+- **Package manager & lockfile:** [`crates/ruvi/docs/packages.md`](./crates/ruvi/docs/packages.md)
+- **Design decisions (ADRs):** [`docs/decisions/`](./docs/decisions/) — including [Bubblewrap + Landlock sandboxing](./docs/decisions/0009-bubblewrap-over-landlock.md), [Agent Worktrees](./docs/decisions/0005-agent-worktrees.md), [JSON-RPC plugin wire format](./docs/decisions/0001-plugin-wire-format-json.md), and [External AI Harness](./docs/decisions/0008-ai-harness-plugin.md).
+
+## Quick Start
 
 ```bash
-# Release binary
-cargo build --release
+cargo install --path crates/ruvi
+ruvi
+```
 
-# Workspace unit and integration tests
-cargo test --workspace
+### Installing External Plugins
 
-# Modal behavior oracle validation against headless Neovim
-RUVI_VIM_ORACLE=1 cargo test -p ruvi-modal
+Plugins are declared in `~/.config/ruvi/config.toml` with explicit capability grants and locked in `packages.lock`:
 
-# Lints (zero warnings)
-cargo clippy --workspace --all-targets -- -D warnings
+```toml
+[[plugin]]
+name    = "example"
+url     = "https://github.com/someone/ruvi-example"
+version = "0.1"
+allow   = ["ui", "editor-read"]
+```
 
-# Documentation (zero warnings)
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+Then run `ruvi --sync` (or manage grammars, language servers, and plugins interactively via `:Packages`). Once published, the first-party AI harness will install the exact same way.
 
-# License, advisory, and dependency checks
+## Development & Verification
+
+```bash
+cargo build --release --locked
+cargo test --workspace --locked
+RUVI_VIM_ORACLE=1 cargo test -p ruvi-modal --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo deny check
 ```
-# ruvi
-# ruvi
+
+## Transparency & Sponsorship
+
+Ruvi started as a stress-test of AI-assisted development and evolved into a daily-driver effort guided by strict architecture, ADRs, `#![forbid(unsafe_code)]`, and automated oracle/regression tests.
+
+If Ruvi or its ecosystem saves you time, consider supporting development via **[GitHub Sponsors](https://github.com/sponsors/Rue0612)** — sponsorships go directly toward covering API/AI costs used to build and test the editor and its plugins.
