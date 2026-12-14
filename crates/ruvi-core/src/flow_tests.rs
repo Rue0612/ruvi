@@ -12,6 +12,8 @@ fn node(id: &str, title: &str, body: &str) -> FlowNodeState {
         kind: FlowNodeKind::Explain,
         target: FlowTarget::None,
         actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
     }
 }
 
@@ -20,6 +22,8 @@ fn edge(from: &str, to: &str, label: Option<&str>) -> FlowEdgeState {
         from: from.to_owned(),
         to: to.to_owned(),
         label: label.map(str::to_owned),
+        tags: Vec::new(),
+        style: FlowStyle::Default,
     }
 }
 
@@ -49,6 +53,7 @@ fn linear_tutorial_steps_forward_and_backward() {
                 edges: vec![edge("n1", "n2", None), edge("n2", "n3", None)],
                 active: None,
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -99,6 +104,7 @@ fn branching_flow_navigation_map_layout_and_hit_test() {
                 ],
                 active: Some("entry".to_owned()),
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -151,6 +157,7 @@ fn cyclic_graph_layouts_deterministically_without_hanging() {
                 edges: vec![edge("a", "b", Some("next")), edge("b", "a", Some("retry"))],
                 active: None,
                 mode: FlowViewMode::Map,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -175,6 +182,7 @@ fn incremental_update_preserves_active_node_and_mode() {
                 edges: vec![edge("n1", "n2", Some("go"))],
                 active: Some("n2".to_owned()),
                 mode: FlowViewMode::Map,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -270,6 +278,7 @@ fn code_anchors_match_buffer_lines_and_review_hunks() {
                 edges: Vec::new(),
                 active: None,
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -330,6 +339,7 @@ fn inline_reply_input_and_immediate_actions() {
                 edges: Vec::new(),
                 active: None,
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
@@ -390,6 +400,7 @@ fn anti_spoofing_sanitization_bounds_and_ownership_cleanup() {
                 edges: Vec::new(),
                 active: None,
                 mode: FlowViewMode::Step,
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();

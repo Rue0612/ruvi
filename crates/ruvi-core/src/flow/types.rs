@@ -24,8 +24,60 @@ pub const MAX_ACTION_LABEL_CHARS: usize = 48;
 pub const MAX_EDGE_LABEL_CHARS: usize = 32;
 /// Maximum character length of an inline reply input buffer.
 pub const MAX_INPUT_CHARS: usize = 512;
+/// Most layer filter pills allowed in a single flow graph.
+pub const MAX_FLOW_FILTERS: usize = 12;
+/// Most layer tags allowed on a single node or edge.
+pub const MAX_FLOW_TAGS: usize = 8;
+/// Maximum character length of a layer tag or filter identifier.
+pub const MAX_TAG_CHARS: usize = 32;
+/// Maximum character length of a node visual group label.
+pub const MAX_GROUP_CHARS: usize = 48;
+/// Maximum character length of a layer filter pill label.
+pub const MAX_FILTER_LABEL_CHARS: usize = 24;
 /// Anti-spoofing prefix prepended to every plugin flow title.
 pub const FLOW_TITLE_PREFIX: &str = "Plugin ";
+
+/// Semantic style role for flow edges and layer filter pills, mapped to theme
+/// colors by frontends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlowStyle {
+    /// Neutral default styling.
+    #[default]
+    Default,
+    /// Accent highlight.
+    Accent,
+    /// Positive / safe / added path.
+    Ok,
+    /// Informational path.
+    Info,
+    /// Warning / caution path.
+    Warn,
+    /// High-risk / error / security boundary path.
+    Risk,
+}
+
+/// Tri-state update for the active layer filter in [`FlowUpdateSpec`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FlowFilterUpdate {
+    /// Leave the active layer filter unchanged.
+    #[default]
+    Keep,
+    /// Clear the active layer filter to show all nodes and edges.
+    Clear,
+    /// Activate the named layer filter id.
+    Set(String),
+}
+
+/// Interactive layer filter pill shown in `Map` mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowFilterState {
+    /// Tag identifier matched against node and edge `tags`.
+    pub id: String,
+    /// User-facing pill label.
+    pub label: String,
+    /// Theme style role.
+    pub style: FlowStyle,
+}
 
 /// Semantic tone of a flow node, mapped to theme colors by frontends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +178,10 @@ pub struct FlowNodeState {
     pub target: FlowTarget,
     /// Interactive actions offered on this node.
     pub actions: Vec<FlowActionState>,
+    /// Optional visual zone/subgraph group label for `Map` mode.
+    pub group: Option<String>,
+    /// Optional layer filter tags matched against [`FlowFilterState::id`].
+    pub tags: Vec<String>,
 }
 
 /// Directed edge between two nodes in a flow graph.
@@ -137,6 +193,10 @@ pub struct FlowEdgeState {
     pub to: String,
     /// Optional branch label.
     pub label: Option<String>,
+    /// Optional layer filter tags matched against [`FlowFilterState::id`].
+    pub tags: Vec<String>,
+    /// Theme style role for this edge in `Map` mode.
+    pub style: FlowStyle,
 }
 
 /// Active inline reply prompt state inside a flow card.
@@ -203,6 +263,11 @@ pub struct FlowMapNodeBox {
     pub height: usize,
     /// Whether this node is currently selected/active.
     pub selected: bool,
+    /// Optional visual zone/subgraph group label.
+    pub group: Option<String>,
+    /// Whether this node is dimmed by the active layer filter or outside the
+    /// active node's direct focus neighborhood.
+    pub dimmed: bool,
 }
 
 /// One directed connector in the bird's-eye flowchart layout.
@@ -222,6 +287,12 @@ pub struct FlowMapEdgeLine {
     pub from_layer: usize,
     /// Topological layer of the destination box.
     pub to_layer: usize,
+    /// Theme style role for this edge.
+    pub style: FlowStyle,
+    /// Whether this edge is highlighted (matches active filter or touches active node).
+    pub highlighted: bool,
+    /// Whether this edge is dimmed relative to the highlighted path.
+    pub dimmed: bool,
 }
 
 /// Deterministic layered flowchart layout for `Map` mode.
@@ -282,6 +353,10 @@ pub struct FlowSnapshot {
     pub has_next: bool,
     /// Active inline reply prompt, if open.
     pub input: Option<FlowInputState>,
+    /// Layer filter pills available in `Map` mode.
+    pub filters: Vec<FlowFilterState>,
+    /// Currently selected layer filter id (`None` = show all).
+    pub active_filter: Option<String>,
     /// Bird's-eye flowchart layout for `Map` mode.
     pub map: FlowMapLayout,
 }
@@ -307,6 +382,10 @@ pub struct FlowOpenSpec {
     pub active: Option<String>,
     /// Initial display mode.
     pub mode: FlowViewMode,
+    /// Optional layer filter pills for `Map` mode.
+    pub filters: Vec<FlowFilterState>,
+    /// Optional initially selected filter id.
+    pub active_filter: Option<String>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -328,6 +407,10 @@ pub struct FlowUpdateSpec {
     pub active: Option<String>,
     /// Switch view mode when `Some`.
     pub mode: Option<FlowViewMode>,
+    /// Replace layer filters when `Some`.
+    pub filters: Option<Vec<FlowFilterState>>,
+    /// Update active filter (`Keep`, `Clear`, or `Set(id)`).
+    pub active_filter: FlowFilterUpdate,
 }
 
 /// Validation and ownership errors for flow store operations.
@@ -368,4 +451,13 @@ pub enum FlowError {
     /// Reference to a node id that does not exist in the flow.
     #[error("unknown node `{0}`")]
     UnknownNode(String),
+    /// Layer filter count exceeded [`MAX_FLOW_FILTERS`].
+    #[error("flow may have at most {MAX_FLOW_FILTERS} layer filters")]
+    TooManyFilters,
+    /// Tag count on a node or edge exceeded [`MAX_FLOW_TAGS`].
+    #[error("`{0}` may have at most {MAX_FLOW_TAGS} tags")]
+    TooManyTags(String),
+    /// Reference to a filter id that does not exist in `filters`.
+    #[error("unknown layer filter `{0}`")]
+    UnknownFilter(String),
 }

@@ -5,25 +5,27 @@
 //! [`ruvi_tui::ui::flow::render_flow`], and produces structured [`FlowJumpTarget`]
 //! updates and [`FlowOutgoing`] notifications (`ui/flow/action`, `ui/flow/closed`).
 
+mod convert;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
-    FlowActionEvent, FlowActionState, FlowEdgeState, FlowError, FlowNodeKind, FlowNodeState,
-    FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStore, FlowTarget, FlowUpdateSpec,
-    FlowViewMode,
+    FlowActionEvent, FlowOpenSpec, FlowSnapshot, FlowStore, FlowUpdateSpec, FlowViewMode,
 };
 use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
-    FlowAction as ProtoFlowAction, FlowEdge as ProtoFlowEdge, FlowId, FlowNode as ProtoFlowNode,
-    FlowNodeKind as ProtoFlowNodeKind, FlowTarget as ProtoFlowTarget,
-    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, UiFlowActionParams,
-    UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult,
-    UiFlowUpdateParams, ViewId,
+    FlowId, ReviewId, ReviewLayout, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams, ViewId,
 };
-use ruvi_tui::ui::flow::{hit_test_flow_map, render_flow};
+use ruvi_tui::ui::flow::{FlowMapHit, hit_test_flow_map_target, render_flow};
 use ruvi_tui::ui::{CellGrid, UiTheme};
+
+use self::convert::{
+    flow_err_to_rpc, from_proto_filter_update, from_proto_mode, jump_target_from, map_edges,
+    map_filters, map_nodes,
+};
 
 /// Editor navigation target requested when a flow activates or switches nodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +129,8 @@ impl PluginFlows {
             edges: map_edges(params.edges),
             active: params.active,
             mode: from_proto_mode(params.mode),
+            filters: map_filters(params.filters),
+            active_filter: params.active_filter,
         };
         let id = self
             .store
@@ -154,6 +158,8 @@ impl PluginFlows {
             remove_nodes: params.remove_nodes,
             active: params.active,
             mode: params.mode.map(from_proto_mode),
+            filters: params.filters.map(map_filters),
+            active_filter: from_proto_filter_update(params.active_filter),
         };
         self.store
             .update(plugin, params.flow.0, spec)
@@ -223,6 +229,16 @@ impl PluginFlows {
             session.toggle_mode();
             return FlowKeyOutcome::handled(None, true);
         }
+        if session.mode == FlowViewMode::Map && !session.filters.is_empty() {
+            if key.code == KeyCode::BackTab || (key.code == KeyCode::Tab && key.modifiers.shift) {
+                let changed = session.cycle_filter_prev();
+                return FlowKeyOutcome::handled(None, changed);
+            }
+            if key.code == KeyCode::Tab && plain {
+                let changed = session.cycle_filter_next();
+                return FlowKeyOutcome::handled(None, changed);
+            }
+        }
         let moved = if matches!(key.code, KeyCode::Down | KeyCode::Right)
             || (plain && matches!(key.code, KeyCode::Char('n' | 'j' | 'l')))
         {
@@ -274,7 +290,8 @@ impl PluginFlows {
         FlowKeyOutcome::handled(None, redraw)
     }
 
-    /// Handles a mouse click in `Map` mode: selects the clicked box and returns its jump target.
+    /// Handles a mouse click in `Map` mode: switches layer filter when a pill is
+    /// clicked, or selects the clicked node box and returns its jump target.
     pub fn handle_map_click(
         &mut self,
         cols: u16,
@@ -283,10 +300,22 @@ impl PluginFlows {
         row: u16,
     ) -> Option<FlowJumpTarget> {
         let snap = self.store.active_snapshot()?;
-        let clicked = hit_test_flow_map(&snap, cols, rows, col, row)?.to_owned();
-        let session = self.store.active_mut()?;
-        session.select_node(&clicked);
-        jump_target_from(session.active_target())
+        let hit = hit_test_flow_map_target(&snap, cols, rows, col, row)?;
+        match hit {
+            FlowMapHit::Filter(filter_id) => {
+                let id = filter_id.map(str::to_owned);
+                if let Some(session) = self.store.active_mut() {
+                    session.set_filter(id.as_deref());
+                }
+                None
+            }
+            FlowMapHit::Node(node_id) => {
+                let clicked = node_id.to_owned();
+                let session = self.store.active_mut()?;
+                session.select_node(&clicked);
+                jump_target_from(session.active_target())
+            }
+        }
     }
 
     #[cfg(test)]
@@ -377,119 +406,6 @@ impl PluginFlows {
     }
 }
 
-fn flow_err_to_rpc(err: &FlowError) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, err.to_string())
-}
-
-const fn from_proto_mode(mode: ProtoFlowViewMode) -> FlowViewMode {
-    match mode {
-        ProtoFlowViewMode::Step => FlowViewMode::Step,
-        ProtoFlowViewMode::Map => FlowViewMode::Map,
-    }
-}
-
-fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
-    let kind = match node.kind {
-        ProtoFlowNodeKind::Explain => FlowNodeKind::Explain,
-        ProtoFlowNodeKind::Risk => FlowNodeKind::Risk,
-        ProtoFlowNodeKind::Question => FlowNodeKind::Question,
-        ProtoFlowNodeKind::Tip => FlowNodeKind::Tip,
-    };
-    let target = match node.target {
-        ProtoFlowTarget::Buffer {
-            path,
-            line,
-            end_line,
-        } => FlowTarget::Buffer {
-            path: PathBuf::from(path),
-            line,
-            end_line,
-        },
-        ProtoFlowTarget::Review {
-            review,
-            file,
-            hunk,
-            layout,
-        } => FlowTarget::Review {
-            review: review.0,
-            file: file.map(PathBuf::from),
-            hunk,
-            layout: layout.map(|l| match l {
-                ReviewLayout::SideBySide => FlowReviewLayout::SideBySide,
-                ReviewLayout::Inline => FlowReviewLayout::Inline,
-            }),
-        },
-        ProtoFlowTarget::View { view, line } => FlowTarget::View { view: view.0, line },
-        ProtoFlowTarget::None => FlowTarget::None,
-    };
-    FlowNodeState {
-        id: node.id,
-        title: node.title,
-        body: node.body,
-        kind,
-        target,
-        actions: node
-            .actions
-            .into_iter()
-            .map(|a: ProtoFlowAction| FlowActionState {
-                id: a.id,
-                label: a.label,
-                key: a.key,
-                input: a.input,
-                placeholder: a.placeholder,
-            })
-            .collect(),
-    }
-}
-
-fn map_nodes(nodes: Vec<ProtoFlowNode>) -> Vec<FlowNodeState> {
-    nodes.into_iter().map(from_proto_node).collect()
-}
-
-fn map_edges(edges: Vec<ProtoFlowEdge>) -> Vec<FlowEdgeState> {
-    edges
-        .into_iter()
-        .map(|edge| FlowEdgeState {
-            from: edge.from,
-            to: edge.to,
-            label: edge.label,
-        })
-        .collect()
-}
-
-fn jump_target_from(target: &FlowTarget) -> Option<FlowJumpTarget> {
-    match target {
-        FlowTarget::Buffer {
-            path,
-            line,
-            end_line,
-        } => Some(FlowJumpTarget::Buffer {
-            path: path.clone(),
-            line: *line,
-            end_line: *end_line,
-        }),
-        FlowTarget::Review {
-            review,
-            file,
-            hunk,
-            layout,
-        } => Some(FlowJumpTarget::Review {
-            review: ReviewId(*review),
-            file: file.clone(),
-            hunk: *hunk,
-            layout: layout.map(|l| match l {
-                FlowReviewLayout::SideBySide => ReviewLayout::SideBySide,
-                FlowReviewLayout::Inline => ReviewLayout::Inline,
-            }),
-        }),
-        FlowTarget::View { view, line } => Some(FlowJumpTarget::View {
-            view: ViewId(*view),
-            line: *line,
-        }),
-        FlowTarget::None => None,
-    }
-}
-
 #[cfg(test)]
-#[path = "flow_tests.rs"]
+#[path = "../flow_tests.rs"]
 mod tests;

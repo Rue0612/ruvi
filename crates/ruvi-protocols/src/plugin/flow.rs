@@ -25,6 +25,77 @@ pub enum FlowNodeKind {
     Tip,
 }
 
+/// Semantic style role for flow edges and layer filter pills, mapped strictly
+/// to `UiTheme` keys by Ruvi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FlowStyle {
+    /// Neutral default styling.
+    #[default]
+    Default,
+    /// Accent highlight.
+    Accent,
+    /// Positive / safe / added path.
+    Ok,
+    /// Informational path.
+    Info,
+    /// Warning / caution path.
+    Warn,
+    /// High-risk / error / security boundary path.
+    Risk,
+}
+
+/// Tri-state update for [`UiFlowUpdateParams::active_filter`]: omitted keeps
+/// the current filter, `null` clears back to all, and a string activates that
+/// layer filter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FlowFilterUpdate {
+    /// Leave the active layer filter unchanged (field omitted in JSON).
+    #[default]
+    Keep,
+    /// Clear the active layer filter to show all nodes and edges (`null` in JSON).
+    Clear,
+    /// Activate the named layer filter id.
+    Set(String),
+}
+
+impl FlowFilterUpdate {
+    const fn is_keep(&self) -> bool {
+        matches!(self, Self::Keep)
+    }
+}
+
+impl Serialize for FlowFilterUpdate {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Keep | Self::Clear => serializer.serialize_none(),
+            Self::Set(id) => serializer.serialize_some(id),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FlowFilterUpdate {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match Option::<String>::deserialize(deserializer)? {
+            None => Self::Clear,
+            Some(id) => Self::Set(id),
+        })
+    }
+}
+
+/// Interactive layer filter pill shown at the top of `Map` mode.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowFilter {
+    /// Tag identifier matched against node and edge `tags`.
+    pub id: String,
+    /// Short user-facing pill label.
+    pub label: String,
+    /// Optional theme style role for the filter pill and legend.
+    #[serde(default)]
+    pub style: FlowStyle,
+}
+
 /// Where a [`FlowNode`] anchors in the editor.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -106,6 +177,12 @@ pub struct FlowNode {
     /// Interactive actions offered on this node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<FlowAction>,
+    /// Optional visual zone/subgraph group label for `Map` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Optional layer filter tags matched against [`FlowFilter::id`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// Directed edge connecting two nodes in a `ui/flow` graph.
@@ -119,6 +196,12 @@ pub struct FlowEdge {
     /// Optional branch/transition label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Optional layer filter tags matched against [`FlowFilter::id`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Optional theme style role for this edge in `Map` mode.
+    #[serde(default)]
+    pub style: FlowStyle,
 }
 
 /// Display mode of a `ui/flow` overlay.
@@ -150,6 +233,12 @@ pub struct UiFlowOpenParams {
     /// Initial view mode (`step` by default).
     #[serde(default)]
     pub mode: FlowViewMode,
+    /// Optional interactive layer filters rendered as pills in `Map` mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<FlowFilter>,
+    /// Optional initially selected [`FlowFilter::id`] (`None` means show all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_filter: Option<String>,
 }
 
 /// `ui/flow/open` result.
@@ -191,6 +280,12 @@ pub struct UiFlowUpdateParams {
     /// Switch view mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<FlowViewMode>,
+    /// Replace layer filters when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filters: Option<Vec<FlowFilter>>,
+    /// Set active layer filter (`null` resets to show all; omitted keeps current).
+    #[serde(default, skip_serializing_if = "FlowFilterUpdate::is_keep")]
+    pub active_filter: FlowFilterUpdate,
 }
 
 /// `ui/flow/focus` parameters (Plugin → Ruvi).

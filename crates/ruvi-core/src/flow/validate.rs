@@ -5,9 +5,11 @@ use std::path::{Component, Path};
 
 use super::session::FlowSession;
 use super::types::{
-    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowNodeState, FlowUpdateSpec,
-    MAX_ACTION_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_NODES,
-    MAX_FLOW_TITLE_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS,
+    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
+    FlowFilterUpdate, FlowNodeState, FlowUpdateSpec, MAX_ACTION_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
+    MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES,
+    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
+    MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 
 /// Formats the anti-spoofing flow title (`Plugin <plugin>: <title>`).
@@ -99,6 +101,14 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
             placeholder,
         });
     }
+    let group = match node.group {
+        Some(g) => {
+            let clean = sanitize_checked_single(&g, "node.group", MAX_GROUP_CHARS)?;
+            (!clean.is_empty()).then_some(clean)
+        }
+        None => None,
+    };
+    let tags = validate_tags(node.tags, &id)?;
     Ok(FlowNodeState {
         id,
         title,
@@ -106,7 +116,65 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
         kind: node.kind,
         target: node.target,
         actions,
+        group,
+        tags,
     })
+}
+
+fn validate_tags(raw: Vec<String>, owner: &str) -> Result<Vec<String>, FlowError> {
+    if raw.len() > MAX_FLOW_TAGS {
+        return Err(FlowError::TooManyTags(owner.to_owned()));
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for tag in raw {
+        let clean = sanitize_checked_single(&tag, "tag", MAX_TAG_CHARS)?;
+        if clean.is_empty() {
+            return Err(FlowError::InvalidId(clean));
+        }
+        if seen.insert(clean.clone()) {
+            out.push(clean);
+        }
+    }
+    Ok(out)
+}
+
+pub(super) fn validate_filters(
+    raw: Vec<FlowFilterState>,
+) -> Result<Vec<FlowFilterState>, FlowError> {
+    if raw.len() > MAX_FLOW_FILTERS {
+        return Err(FlowError::TooManyFilters);
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for filter in raw {
+        let id = sanitize_checked_single(&filter.id, "filter.id", MAX_TAG_CHARS)?;
+        if id.is_empty() || !seen.insert(id.clone()) {
+            return Err(FlowError::InvalidId(id));
+        }
+        let label = sanitize_checked_single(&filter.label, "filter.label", MAX_FILTER_LABEL_CHARS)?;
+        let label = if label.is_empty() { id.clone() } else { label };
+        out.push(FlowFilterState {
+            id,
+            label,
+            style: filter.style,
+        });
+    }
+    Ok(out)
+}
+
+pub(super) fn validate_active_filter(
+    raw: Option<String>,
+    filters: &[FlowFilterState],
+) -> Result<Option<String>, FlowError> {
+    let Some(id) = raw else {
+        return Ok(None);
+    };
+    let clean = sanitize_single_line(&id);
+    if !filters.iter().any(|f| f.id == clean) {
+        return Err(FlowError::UnknownFilter(clean));
+    }
+    Ok(Some(clean))
 }
 
 pub(super) fn validate_nodes(raw: Vec<FlowNodeState>) -> Result<Vec<FlowNodeState>, FlowError> {
@@ -144,7 +212,14 @@ fn validate_edge(edge: FlowEdgeState, nodes: &[FlowNodeState]) -> Result<FlowEdg
         }
         None => None,
     };
-    Ok(FlowEdgeState { from, to, label })
+    let tags = validate_tags(edge.tags, &format!("{from}->{to}"))?;
+    Ok(FlowEdgeState {
+        from,
+        to,
+        label,
+        tags,
+        style: edge.style,
+    })
 }
 
 pub(super) fn validate_edges(
@@ -231,6 +306,32 @@ pub(super) fn apply_update(
     }
     if let Some(mode) = spec.mode {
         session.mode = mode;
+    }
+    apply_filter_updates(session, spec.filters, spec.active_filter)?;
+    Ok(())
+}
+
+fn apply_filter_updates(
+    session: &mut FlowSession,
+    filters: Option<Vec<FlowFilterState>>,
+    active_filter: FlowFilterUpdate,
+) -> Result<(), FlowError> {
+    if let Some(new_filters) = filters {
+        session.filters = validate_filters(new_filters)?;
+        if session
+            .active_filter
+            .as_deref()
+            .is_some_and(|id| !session.filters.iter().any(|f| f.id == id))
+        {
+            session.active_filter = None;
+        }
+    }
+    match active_filter {
+        FlowFilterUpdate::Keep => {}
+        FlowFilterUpdate::Clear => session.active_filter = None,
+        FlowFilterUpdate::Set(id) => {
+            session.active_filter = validate_active_filter(Some(id), &session.filters)?;
+        }
     }
     Ok(())
 }

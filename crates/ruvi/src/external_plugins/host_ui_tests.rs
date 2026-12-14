@@ -26,6 +26,8 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
             end_line: Some(line),
         },
         actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
     };
     UiFlowOpenParams {
         title: Some("Tour".into()),
@@ -33,6 +35,8 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         edges: Vec::new(),
         active: Some("first".into()),
         mode: FlowViewMode::Step,
+        filters: Vec::new(),
+        active_filter: None,
     }
 }
 

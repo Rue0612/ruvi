@@ -4,6 +4,7 @@
 //! branches, action bar, and inline reply prompt) and `Map` mode (bird's-eye
 //! box-drawing flowchart with mouse hit-testing) using exclusively [`UiTheme`] keys.
 
+mod layers;
 mod map;
 
 use ruvi_core::flow::{FlowNodeKind, FlowSnapshot, FlowViewMode};
@@ -14,7 +15,8 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
-pub use self::map::hit_test_flow_map;
+pub use self::layers::FlowMapHit;
+pub use self::map::{hit_test_flow_map, hit_test_flow_map_target};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;
