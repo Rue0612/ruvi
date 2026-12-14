@@ -157,3 +157,41 @@ pub struct MessageParams {
     #[serde(default)]
     pub level: Level,
 }
+
+/// One selectable answer in [`UiConfirmParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmChoice {
+    /// Identifier returned in [`UiConfirmResult::choice`] when picked.
+    pub id: String,
+    /// Label shown to the user.
+    pub label: String,
+    /// Optional single-letter shortcut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<char>,
+}
+
+/// `ui/confirm` parameters (Plugin → Ruvi): ask the user a choice question
+/// through Ruvi's standard choice dialog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiConfirmParams {
+    /// Short dialog title (Ruvi prefixes it with `Plugin <name>: `).
+    pub title: String,
+    /// Question body shown to the user.
+    pub message: String,
+    /// Ordered answers (1..=9).
+    pub choices: Vec<ConfirmChoice>,
+    /// Choice id returned if the user cancels; `None` returns `null`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_id: Option<String>,
+}
+
+/// `ui/confirm` result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiConfirmResult {
+    /// Chosen choice id, or `None` when cancelled without a `cancel_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+}

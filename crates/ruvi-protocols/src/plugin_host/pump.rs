@@ -26,7 +26,7 @@ pub(super) struct Pump {
 
 /// Calls that answer when a job ends or the user decided, not at once.
 fn method_is_long(method: &str) -> bool {
-    method == methods::PACKAGES_RUN
+    matches!(method, methods::PACKAGES_RUN | methods::UI_CONFIRM)
 }
 
 pub(super) async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, ctx: Pump) {
@@ -68,6 +68,31 @@ fn log_line(plugin: &str, params: Option<&Value>) {
     }
 }
 
+fn missing_capabilities_error(
+    method: &str,
+    capabilities: &[Capability],
+    granted: &BTreeSet<Capability>,
+) -> Option<String> {
+    let missing: Vec<&str> = capabilities
+        .iter()
+        .filter(|cap| !granted.contains(cap))
+        .map(|cap| cap.name())
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    if missing.len() == 1 {
+        Some(format!("`{method}` needs the `{}` permission", missing[0]))
+    } else {
+        let list = missing
+            .iter()
+            .map(|c| format!("`{c}`"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        Some(format!("`{method}` needs the {list} permissions"))
+    }
+}
+
 /// Checks a plugin → Ruvi request and hands it to the editor thread.
 fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String, params: Value) {
     let refuse = |code: i64, message: String| {
@@ -78,45 +103,50 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
             error_codes::METHOD_NOT_FOUND,
             format!("unknown method `{method}`"),
         ),
-        Some(Access::Needs(capability)) if !ctx.granted.contains(&capability) => refuse(
-            PERMISSION_DENIED,
-            format!("`{method}` needs the `{capability}` permission"),
-        ),
-        Some(_) if method == methods::LOG => {
+        Some(Access::Needs(capabilities)) => {
+            if let Some(message) = missing_capabilities_error(&method, capabilities, &ctx.granted) {
+                refuse(PERMISSION_DENIED, message);
+                return;
+            }
+            dispatch_call(conn, ctx, id, method, params);
+        }
+        Some(Access::Open) if method == methods::LOG => {
             // `log` is a notification; as a request it is just acknowledged.
             let _ = conn.respond(id, Ok(Value::Null));
         }
-        Some(_) => {
-            let (reply, answer) = oneshot::channel();
-            let timeout = if method_is_long(&method) {
-                ctx.long_request_timeout
-            } else {
-                ctx.request_timeout
-            };
-            ctx.out.send(HostEvent::Call(HostCall::new(
-                ctx.name.clone(),
-                Arc::clone(&ctx.granted),
-                method,
-                params,
-                reply,
-            )));
-            let conn = Arc::clone(conn);
-            tokio::spawn(async move {
-                let result = match tokio::time::timeout(timeout, answer).await {
-                    Ok(Ok(result)) => result,
-                    Ok(Err(_)) => Err(ResponseError::new(
-                        error_codes::INTERNAL_ERROR,
-                        "Ruvi dropped the call",
-                    )),
-                    Err(_) => Err(ResponseError::new(
-                        error_codes::INTERNAL_ERROR,
-                        "Ruvi did not answer in time",
-                    )),
-                };
-                let _ = conn.respond(id, result);
-            });
-        }
+        Some(Access::Open) => dispatch_call(conn, ctx, id, method, params),
     }
+}
+
+fn dispatch_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String, params: Value) {
+    let (reply, answer) = oneshot::channel();
+    let timeout = if method_is_long(&method) {
+        ctx.long_request_timeout
+    } else {
+        ctx.request_timeout
+    };
+    ctx.out.send(HostEvent::Call(HostCall::new(
+        ctx.name.clone(),
+        Arc::clone(&ctx.granted),
+        method,
+        params,
+        reply,
+    )));
+    let conn = Arc::clone(conn);
+    tokio::spawn(async move {
+        let result = match tokio::time::timeout(timeout, answer).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err(ResponseError::new(
+                error_codes::INTERNAL_ERROR,
+                "Ruvi dropped the call",
+            )),
+            Err(_) => Err(ResponseError::new(
+                error_codes::INTERNAL_ERROR,
+                "Ruvi did not answer in time",
+            )),
+        };
+        let _ = conn.respond(id, result);
+    });
 }
 
 #[cfg(test)]
@@ -126,12 +156,38 @@ mod long_call_tests {
     #[test]
     fn only_calls_that_wait_for_the_user_get_the_long_timeout() {
         assert!(method_is_long(methods::PACKAGES_RUN));
+        assert!(method_is_long(methods::UI_CONFIRM));
         for m in [
             methods::PACKAGES_LIST,
             methods::EDITOR_EDIT,
             methods::UI_OPEN,
+            methods::REVIEW_PROPOSE,
         ] {
             assert!(!method_is_long(m), "{m}");
         }
+    }
+
+    #[test]
+    fn multi_capability_check_requires_every_capability() {
+        let req = &[Capability::Ui, Capability::ProjectRead];
+        let none = BTreeSet::new();
+        let err = missing_capabilities_error(methods::EDITOR_OPEN, req, &none).unwrap();
+        assert!(
+            err.contains("`ui`") && err.contains("`project-read`"),
+            "{err}"
+        );
+
+        let ui_only = BTreeSet::from([Capability::Ui]);
+        let err = missing_capabilities_error(methods::EDITOR_OPEN, req, &ui_only).unwrap();
+        assert!(
+            err.contains("`project-read`") && !err.contains("`ui`"),
+            "{err}"
+        );
+
+        let both = BTreeSet::from([Capability::Ui, Capability::ProjectRead]);
+        assert_eq!(
+            missing_capabilities_error(methods::EDITOR_OPEN, req, &both),
+            None
+        );
     }
 }

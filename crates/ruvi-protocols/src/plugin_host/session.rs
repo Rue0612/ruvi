@@ -11,7 +11,7 @@ use ruvi_core::sandbox::{
     BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SandboxLauncher,
     SandboxPolicy, SandboxReport, find_program,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
@@ -24,7 +24,7 @@ use crate::plugin::{
 };
 
 /// Everything needed to start a plugin process.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
     /// Plugin name (the `[[plugin]]` name; also the data directory name).
     pub name: String,
@@ -51,6 +51,51 @@ pub struct Launch {
     /// What to tell the user (once) when `sandbox` is `None` because the
     /// system has no plugin sandbox (`:help plugin-sandbox`).
     pub unsandboxed_warning: Option<String>,
+    /// Merged global and per-project plugin configuration (`{}` when empty),
+    /// sent in `initialize`.
+    pub config: Value,
+}
+
+impl Default for Launch {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            command: Vec::new(),
+            cwd: PathBuf::new(),
+            data_dir: PathBuf::new(),
+            root: None,
+            granted: Vec::new(),
+            sandbox: None,
+            env: Vec::new(),
+            unsandboxed_warning: None,
+            config: Value::Object(Map::new()),
+        }
+    }
+}
+
+/// Permissions applied to every plugin's private `data_dir` on Unix: owner
+/// only (`0o700`), so local Unix sockets (`listen-local`) and plugin state
+/// cannot be accessed by other users on the machine.
+#[cfg(unix)]
+pub const DATA_DIR_MODE: u32 = 0o700;
+
+/// Creates `path` if missing and tightens its mode to [`DATA_DIR_MODE`] on Unix.
+fn ensure_data_dir(path: &Path) -> Result<(), StartError> {
+    std::fs::create_dir_all(path).map_err(|source| StartError::DataDir {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(DATA_DIR_MODE)).map_err(
+            |source| StartError::DataDir {
+                path: path.to_path_buf(),
+                source,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Why a plugin could not be started.
@@ -236,10 +281,7 @@ impl Session {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(StartError::NoCommand);
         };
-        std::fs::create_dir_all(&launch.data_dir).map_err(|source| StartError::DataDir {
-            path: launch.data_dir.clone(),
-            source,
-        })?;
+        ensure_data_dir(&launch.data_dir)?;
         let Spawn {
             mut command,
             sandbox,
@@ -296,6 +338,7 @@ impl Session {
             granted: launch.granted.clone(),
             data_dir: launch.data_dir.clone(),
             root: launch.root.clone(),
+            config: launch.config.clone(),
         };
         // Dropping `child` on an error below kills the process.
         let value = tokio::time::timeout(
@@ -357,5 +400,28 @@ impl Session {
     /// Kills the process at once (it already broke the protocol or died).
     pub async fn kill(mut self) {
         let _ = self.child.kill().await;
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn ensure_data_dir_creates_and_tightens_permissions_to_0700() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fresh = tmp.path().join("fresh");
+        ensure_data_dir(&fresh).expect("create fresh data dir");
+        let mode = std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, DATA_DIR_MODE);
+
+        let loose = tmp.path().join("loose");
+        std::fs::create_dir(&loose).unwrap();
+        std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ensure_data_dir(&loose).expect("tighten existing data dir");
+        let mode = std::fs::metadata(&loose).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, DATA_DIR_MODE);
     }
 }

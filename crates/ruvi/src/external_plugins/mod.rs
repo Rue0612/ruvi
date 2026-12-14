@@ -155,7 +155,11 @@ impl Externals {
                     continue;
                 }
             };
-            let grants = Grants::resolve(&manifest.permissions.request, &spec.allow);
+            let resolved =
+                root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
+            let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
+            let config = serde_json::to_value(&resolved.config)
+                .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),
@@ -165,8 +169,9 @@ impl Externals {
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
                     sandbox: sandbox.cloned(),
-                    env: spec.env.clone(),
+                    env: resolved.env,
                     unsandboxed_warning,
+                    config,
                 },
                 activation_events: manifest.activation.events.iter().cloned().collect(),
                 missing: grants.missing.iter().copied().collect(),

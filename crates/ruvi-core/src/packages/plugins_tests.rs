@@ -264,3 +264,103 @@ fn allow_unsandboxed_is_off_unless_set() {
     let key = crate::sandbox::ALLOW_UNSANDBOXED_KEY;
     assert!(entry(&format!("{key} = true")).allow_unsandboxed);
 }
+
+#[test]
+fn project_overrides_match_longest_prefix_and_shallow_merge_config() {
+    let raw = r#"
+name = "harness"
+url = "https://example.com/harness"
+version = "1.0"
+allow = ["ui", "editor-read"]
+env = ["BASE_KEY"]
+
+[config]
+model = "default-model"
+retries = 2
+nested = { a = 1, b = 2 }
+
+[[projects]]
+path = "/work"
+allow = ["ui", "editor-read", "project-read"]
+config = { model = "work-model", nested = { a = 99 }, extra = true }
+
+[[projects]]
+path = "/work/secret"
+allow = ["ui", "editor-read", "review", "git-write"]
+env = ["SECRET_KEY"]
+config = { model = "secret-model" }
+"#;
+    let spec: PluginSpec = toml::from_str(raw).expect("valid plugin spec");
+    assert!(spec.validate().is_ok());
+
+    // Outside any override: global values stay intact.
+    let outside = spec.resolved_for_project(Path::new("/other/repo"));
+    assert_eq!(outside.allow, [Capability::Ui, Capability::EditorRead]);
+    assert_eq!(outside.env, ["BASE_KEY"]);
+    assert_eq!(outside.config["model"].as_str(), Some("default-model"));
+    assert_eq!(outside.config["retries"].as_integer(), Some(2));
+
+    // Component boundary: `/work2` must NOT match `/work`.
+    let sibling = spec.resolved_for_project(Path::new("/work2/repo"));
+    assert_eq!(sibling.allow, [Capability::Ui, Capability::EditorRead]);
+
+    // Matching `/work/app`: inherits global `env`, replaces `allow`, shallow-merges `config`.
+    let work_app = spec.resolved_for_project(Path::new("/work/app"));
+    assert_eq!(
+        work_app.allow,
+        [
+            Capability::Ui,
+            Capability::EditorRead,
+            Capability::ProjectRead
+        ]
+    );
+    assert_eq!(work_app.env, ["BASE_KEY"]);
+    assert_eq!(work_app.config["model"].as_str(), Some("work-model"));
+    assert_eq!(work_app.config["retries"].as_integer(), Some(2));
+    assert_eq!(work_app.config["extra"].as_bool(), Some(true));
+    // Shallow merge replaces top-level `nested` table wholesale.
+    let nested = work_app.config["nested"].as_table().unwrap();
+    assert_eq!(nested.get("a").and_then(toml::Value::as_integer), Some(99));
+    assert!(!nested.contains_key("b"));
+
+    // Longest prefix wins: `/work/secret/sub` picks `/work/secret`, not `/work`.
+    let secret = spec.resolved_for_project(Path::new("/work/secret/sub"));
+    assert_eq!(
+        secret.allow,
+        [
+            Capability::Ui,
+            Capability::EditorRead,
+            Capability::Review,
+            Capability::GitWrite,
+        ]
+    );
+    assert_eq!(secret.env, ["SECRET_KEY"]);
+    assert_eq!(secret.config["model"].as_str(), Some("secret-model"));
+    assert_eq!(secret.config["retries"].as_integer(), Some(2));
+    assert!(!secret.config.contains_key("extra"));
+}
+
+#[test]
+fn project_overrides_validate_paths_and_env_names() {
+    let hash = "a".repeat(40);
+    let mut entry = spec("https://example.com/p", &hash);
+    entry.projects = vec![PluginProjectOverride {
+        path: "relative/dir".into(),
+        ..PluginProjectOverride::default()
+    }];
+    assert!(entry.validate().is_err());
+
+    entry.projects = vec![PluginProjectOverride {
+        path: "~/projects/ruvi".into(),
+        env: Some(vec!["BAD=NAME".into()]),
+        ..PluginProjectOverride::default()
+    }];
+    assert!(entry.validate().is_err());
+
+    entry.projects = vec![PluginProjectOverride {
+        path: "~/projects/ruvi".into(),
+        env: Some(vec!["GOOD_NAME".into()]),
+        ..PluginProjectOverride::default()
+    }];
+    assert!(entry.validate().is_ok());
+}

@@ -140,6 +140,149 @@ pub struct EditorEventParams {
     /// The new mode name, for `ModeChanged` (as in `editor/state`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// The active selection, for `SelectionChanged` (`None` when cleared).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<PluginSelection>,
+}
+
+/// Visual selection payload for `SelectionChanged`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSelection {
+    /// Mode name (`visual`, `visual-line`, `visual-block`).
+    pub mode: String,
+    /// Selection start (inclusive, ordered before `end`).
+    pub start: Position,
+    /// Selection end (inclusive).
+    pub end: Position,
+}
+
+/// Where `editor/open` opens a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenTarget {
+    /// Reuse the active window.
+    #[default]
+    Current,
+    /// Open in a new tab.
+    Tab,
+    /// Open in a split of the current tab.
+    Split,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// `editor/open` parameters (Plugin → Ruvi).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorOpenParams {
+    /// File path (relative to project root or absolute).
+    pub path: String,
+    /// Optional 0-based line to jump to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// Optional 0-based char column to jump to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col: Option<usize>,
+    /// Window placement (`current`, `tab`, or `split`).
+    #[serde(default)]
+    pub target: OpenTarget,
+    /// Whether to focus the opened window/tab (defaults to `true`).
+    #[serde(default = "default_true")]
+    pub focus: bool,
+}
+
+/// `editor/open` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorOpenResult {
+    /// Opened (or already-open) buffer id.
+    pub buffer: BufferRef,
+}
+
+/// `editor/diagnostics` parameters (Plugin → Ruvi).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorDiagnosticsParams {
+    /// Restrict results to this buffer; when omitted, return diagnostics for
+    /// all open buffers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<BufferRef>,
+}
+
+/// Severity of a [`PluginDiagnostic`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiagnosticSeverity {
+    /// Error.
+    Error,
+    /// Warning.
+    Warning,
+    /// Information.
+    Info,
+    /// Hint.
+    Hint,
+}
+
+/// One diagnostic entry returned by `editor/diagnostics`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginDiagnostic {
+    /// Buffer id.
+    pub buffer: BufferRef,
+    /// File path of the buffer, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    /// 0-based start line.
+    pub line: usize,
+    /// 0-based start char column.
+    pub col: usize,
+    /// 0-based end line.
+    pub end_line: usize,
+    /// 0-based end char column.
+    pub end_col: usize,
+    /// Severity.
+    pub severity: DiagnosticSeverity,
+    /// Reporting tool (`rustc`, `clippy`, ...), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Diagnostic code (`E0308`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// Diagnostic message.
+    pub message: String,
+}
+
+/// `editor/diagnostics` result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorDiagnosticsResult {
+    /// Matching diagnostics.
+    pub diagnostics: Vec<PluginDiagnostic>,
+}
+
+/// A tabpage, as plugins see it (`tab/open`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TabRef(pub u64);
+
+/// `tab/open` parameters (Plugin → Ruvi).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabOpenParams {
+    /// Directory that becomes this tab's file-tree, picker and LSP root.
+    pub root: String,
+    /// Optional custom tab label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Whether to focus the new tab (defaults to `true`).
+    #[serde(default = "default_true")]
+    pub focus: bool,
+}
+
+/// `tab/open` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabOpenResult {
+    /// New tab id.
+    pub tab: TabRef,
 }
 
 /// A text stream, as plugins see it (`editor/stream/*`).
@@ -193,6 +336,7 @@ impl EditorEventParams {
             version: None,
             cursor: None,
             mode: None,
+            selection: None,
         }
     }
 }

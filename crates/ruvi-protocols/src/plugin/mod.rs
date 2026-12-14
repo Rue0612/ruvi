@@ -30,26 +30,40 @@
 //! without extra work.
 
 mod editor;
+mod flow;
 mod packages;
+mod review;
 mod ui;
 
 use std::path::PathBuf;
 
 pub use ruvi_core::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 pub use self::editor::{
-    BufferInfo, BufferRef, EditorEditParams, EditorEditResult, EditorEventParams,
-    EditorStateResult, EditorTextParams, EditorTextResult, Position, StreamCloseParams,
-    StreamOpenParams, StreamOpenResult, StreamRef, StreamWriteParams, SubscribeParams, TextEdit,
+    BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
+    EditorEditParams, EditorEditResult, EditorEventParams, EditorOpenParams, EditorOpenResult,
+    EditorStateResult, EditorTextParams, EditorTextResult, OpenTarget, PluginDiagnostic,
+    PluginSelection, Position, StreamCloseParams, StreamOpenParams, StreamOpenResult, StreamRef,
+    StreamWriteParams, SubscribeParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
+};
+pub use self::flow::{
+    FlowAction, FlowEdge, FlowId, FlowNode, FlowNodeKind, FlowTarget, FlowViewMode,
+    UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams,
+    UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
     PackagesRunResult,
 };
+pub use self::review::{
+    ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams, ReviewId, ReviewLayout,
+    ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
+};
 pub use self::ui::{
-    Level, MessageParams, Span, Style, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId,
-    ViewKey, ViewKind, ViewRef,
+    ConfirmChoice, Level, MessageParams, Span, Style, UiConfirmParams, UiConfirmResult,
+    UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId, ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code for a call the plugin has no permission for. Inside
@@ -80,6 +94,12 @@ pub mod methods {
     pub const UI_KEY: &str = "ui/key";
     /// Ruvi → plugin notification: the user closed a plugin view.
     pub const UI_CLOSED: &str = "ui/closed";
+    /// Ruvi → plugin notification: the user finished or cancelled a review.
+    pub const REVIEW_RESOLVED: &str = "review/resolved";
+    /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
+    pub const UI_FLOW_ACTION: &str = "ui/flow/action";
+    /// Ruvi → plugin notification: the user closed a flow overlay.
+    pub const UI_FLOW_CLOSED: &str = "ui/flow/closed";
 
     /// Plugin → Ruvi request: open a float or panel.
     pub const UI_OPEN: &str = "ui/open";
@@ -89,12 +109,26 @@ pub mod methods {
     pub const UI_CLOSE: &str = "ui/close";
     /// Plugin → Ruvi request: show a message on the command line.
     pub const UI_NOTIFY: &str = "ui/notify";
+    /// Plugin → Ruvi request: ask the user a choice question.
+    pub const UI_CONFIRM: &str = "ui/confirm";
+    /// Plugin → Ruvi request: open a composable flow overlay.
+    pub const UI_FLOW_OPEN: &str = "ui/flow/open";
+    /// Plugin → Ruvi request: replace or patch an open flow overlay.
+    pub const UI_FLOW_UPDATE: &str = "ui/flow/update";
+    /// Plugin → Ruvi request: jump to a node or switch mode in a flow overlay.
+    pub const UI_FLOW_FOCUS: &str = "ui/flow/focus";
+    /// Plugin → Ruvi request: close a flow overlay.
+    pub const UI_FLOW_CLOSE: &str = "ui/flow/close";
     /// Plugin → Ruvi request: add an Ex command at run time.
     pub const COMMAND_REGISTER: &str = "command/register";
     /// Plugin → Ruvi request: the active buffer, cursor, mode and open buffers.
     pub const EDITOR_STATE: &str = "editor/state";
     /// Plugin → Ruvi request: text of a buffer (or some of its lines).
     pub const EDITOR_TEXT: &str = "editor/text";
+    /// Plugin → Ruvi request: open a file in the editor.
+    pub const EDITOR_OPEN: &str = "editor/open";
+    /// Plugin → Ruvi request: query diagnostics for one or all buffers.
+    pub const EDITOR_DIAGNOSTICS: &str = "editor/diagnostics";
     /// Plugin → Ruvi request: change a buffer, as one undoable step.
     pub const EDITOR_EDIT: &str = "editor/edit";
     /// Plugin → Ruvi request: choose which editor events to receive.
@@ -105,6 +139,12 @@ pub mod methods {
     pub const EDITOR_STREAM_WRITE: &str = "editor/stream/write";
     /// Plugin → Ruvi request: end a stream, keeping or removing its text.
     pub const EDITOR_STREAM_CLOSE: &str = "editor/stream/close";
+    /// Plugin → Ruvi request: propose edits for the user to review.
+    pub const REVIEW_PROPOSE: &str = "review/propose";
+    /// Plugin → Ruvi request: focus a file, hunk, layout or note in a review.
+    pub const REVIEW_FOCUS: &str = "review/focus";
+    /// Plugin → Ruvi request: open a tab rooted at a directory.
+    pub const TAB_OPEN: &str = "tab/open";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
     pub const PACKAGES_LIST: &str = "packages/list";
     /// Plugin → Ruvi request: install, update, remove or roll back packages.
@@ -118,8 +158,8 @@ pub mod methods {
 pub enum Access {
     /// Every plugin may call it.
     Open,
-    /// Only a plugin granted this capability.
-    Needs(Capability),
+    /// Only a plugin granted every capability in this slice.
+    Needs(&'static [Capability]),
 }
 
 /// The permission a plugin → Ruvi method needs; `None` for an unknown method.
@@ -129,20 +169,38 @@ pub enum Access {
 #[must_use]
 pub fn plugin_method_access(method: &str) -> Option<Access> {
     use methods as m;
+    const UI: &[Capability] = &[Capability::Ui];
+    const UI_AND_PROJECT_READ: &[Capability] = &[Capability::Ui, Capability::ProjectRead];
+    const EDITOR_READ: &[Capability] = &[Capability::EditorRead];
+    const EDITOR_WRITE: &[Capability] = &[Capability::EditorWrite];
+    const REVIEW: &[Capability] = &[Capability::Review];
+    const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
+    const PACKAGES_WRITE: &[Capability] = &[Capability::PackagesWrite];
+
     let access = match method {
         m::LOG => Access::Open,
-        m::UI_OPEN | m::UI_UPDATE | m::UI_CLOSE | m::UI_NOTIFY | m::COMMAND_REGISTER => {
-            Access::Needs(Capability::Ui)
-        }
-        m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE => {
-            Access::Needs(Capability::EditorRead)
+        m::UI_OPEN
+        | m::UI_UPDATE
+        | m::UI_CLOSE
+        | m::UI_NOTIFY
+        | m::UI_CONFIRM
+        | m::UI_FLOW_OPEN
+        | m::UI_FLOW_UPDATE
+        | m::UI_FLOW_FOCUS
+        | m::UI_FLOW_CLOSE
+        | m::COMMAND_REGISTER
+        | m::TAB_OPEN => Access::Needs(UI),
+        m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
+        m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
+            Access::Needs(EDITOR_READ)
         }
         m::EDITOR_EDIT
         | m::EDITOR_STREAM_OPEN
         | m::EDITOR_STREAM_WRITE
-        | m::EDITOR_STREAM_CLOSE => Access::Needs(Capability::EditorWrite),
-        m::PACKAGES_LIST => Access::Needs(Capability::PackagesRead),
-        m::PACKAGES_RUN => Access::Needs(Capability::PackagesWrite),
+        | m::EDITOR_STREAM_CLOSE => Access::Needs(EDITOR_WRITE),
+        m::REVIEW_PROPOSE | m::REVIEW_FOCUS => Access::Needs(REVIEW),
+        m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
+        m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
         _ => return None,
     };
     Some(access)
@@ -154,14 +212,24 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::UI_UPDATE,
     methods::UI_CLOSE,
     methods::UI_NOTIFY,
+    methods::UI_CONFIRM,
+    methods::UI_FLOW_OPEN,
+    methods::UI_FLOW_UPDATE,
+    methods::UI_FLOW_FOCUS,
+    methods::UI_FLOW_CLOSE,
     methods::COMMAND_REGISTER,
     methods::EDITOR_STATE,
     methods::EDITOR_TEXT,
+    methods::EDITOR_OPEN,
+    methods::EDITOR_DIAGNOSTICS,
     methods::EDITOR_EDIT,
     methods::EDITOR_SUBSCRIBE,
     methods::EDITOR_STREAM_OPEN,
     methods::EDITOR_STREAM_WRITE,
     methods::EDITOR_STREAM_CLOSE,
+    methods::REVIEW_PROPOSE,
+    methods::REVIEW_FOCUS,
+    methods::TAB_OPEN,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,
@@ -170,8 +238,12 @@ pub const PLUGIN_METHODS: &[&str] = &[
 // ---------------------------------------------------------------------------
 // Life cycle
 
+fn default_config() -> Value {
+    Value::Object(Map::new())
+}
+
 /// `initialize` parameters.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InitializeParams {
     /// [`PROTOCOL_VERSION`].
@@ -187,6 +259,9 @@ pub struct InitializeParams {
     /// Project root, when Ruvi found one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<PathBuf>,
+    /// Merged global and per-project plugin configuration (`{}` when empty).
+    #[serde(default = "default_config")]
+    pub config: Value,
 }
 
 /// `initialize` result.

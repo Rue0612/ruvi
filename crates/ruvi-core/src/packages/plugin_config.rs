@@ -1,0 +1,170 @@
+//! Per-project overrides and resolution for `[[plugin]]` entries.
+//!
+//! Global plugin settings and per-project overrides (`[[plugin.projects]]`)
+//! live exclusively in the user's trusted `~/.config/ruvi/config.toml`
+//! (decision 0013). Matching picks the override whose normalized/canonical
+//! path is the longest prefix of the active project root.
+
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::PluginSpec;
+use crate::packages::PackageError;
+use crate::plugin_api::Capability;
+use crate::plugin_env::valid_env_name;
+
+/// Per-project override inside a `[[plugin]]` entry (`[[plugin.projects]]`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginProjectOverride {
+    /// Directory prefix (absolute path, or `~`/`~/...`).
+    pub path: String,
+    /// Replaces the plugin's global `allow` list when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow: Option<Vec<Capability>>,
+    /// Replaces the plugin's global `env` list when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Vec<String>>,
+    /// Keys shallow-merged over the plugin's global `config` table.
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
+    pub config: toml::Table,
+}
+
+/// Effective permissions, environment allow-list and config table of a
+/// [`PluginSpec`] for a given project root.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResolvedPluginSpec {
+    /// Effective capabilities allowed by the user.
+    pub allow: Vec<Capability>,
+    /// Effective environment variable names forwarded to the plugin.
+    pub env: Vec<String>,
+    /// Effective configuration table (global `config` shallow-merged with the
+    /// matching project override).
+    pub config: toml::Table,
+}
+
+impl PluginProjectOverride {
+    /// Validates one per-project override entry.
+    ///
+    /// # Errors
+    /// [`PackageError::Plugin`] when `path` or any `env` entry is invalid.
+    pub(super) fn validate(&self, plugin_name: &str) -> Result<(), PackageError> {
+        let bad = |message: String| PackageError::Plugin {
+            name: plugin_name.to_owned(),
+            message,
+        };
+        if self.path.is_empty() || self.path.chars().any(char::is_control) {
+            return Err(bad(
+                "projects.path must be a non-empty path without control characters".to_owned(),
+            ));
+        }
+        let tilde = self.path == "~" || self.path.starts_with("~/");
+        if !tilde && !Path::new(&self.path).is_absolute() {
+            return Err(bad(format!(
+                "projects.path `{}` must be an absolute path or start with `~/`",
+                self.path
+            )));
+        }
+        if let Some(env) = &self.env
+            && let Some(name) = env.iter().find(|name| !valid_env_name(name))
+        {
+            return Err(bad(format!(
+                "projects.env: `{name}` is not a variable name (ASCII letters, digits and `_`, not starting with a digit)"
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl PluginSpec {
+    /// Returns the global (non-project-overridden) view of this plugin spec.
+    #[must_use]
+    pub fn resolved_global(&self) -> ResolvedPluginSpec {
+        ResolvedPluginSpec {
+            allow: self.allow.clone(),
+            env: self.env.clone(),
+            config: self.config.clone(),
+        }
+    }
+
+    /// Resolves `allow`, `env` and `config` for `project_root`.
+    ///
+    /// Matches the `projects` override with the longest normalized/canonical
+    /// path prefix of `project_root`. If an override matches:
+    /// - `allow` replaces the global `allow` when `Some`;
+    /// - `env` replaces the global `env` when `Some`;
+    /// - `config` keys are shallow-merged on top of the global `config` table.
+    #[must_use]
+    pub fn resolved_for_project(&self, project_root: &Path) -> ResolvedPluginSpec {
+        let mut resolved = self.resolved_global();
+        if self.projects.is_empty() {
+            return resolved;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let root = normalize_path(project_root);
+        let best = self
+            .projects
+            .iter()
+            .filter_map(|ov| {
+                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
+                root.starts_with(&prefix).then_some((
+                    prefix.components().count(),
+                    prefix.as_os_str().len(),
+                    ov,
+                ))
+            })
+            .max_by_key(|&(comps, len, _)| (comps, len));
+        if let Some((_, _, ov)) = best {
+            if let Some(allow) = &ov.allow {
+                resolved.allow.clone_from(allow);
+            }
+            if let Some(env) = &ov.env {
+                resolved.env.clone_from(env);
+            }
+            for (k, v) in &ov.config {
+                resolved.config.insert(k.clone(), v.clone());
+            }
+        }
+        resolved
+    }
+}
+
+/// Expands leading `~` or `~/...` against `home`.
+fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
+    if let Some(home) = home {
+        if raw == "~" {
+            return home.to_path_buf();
+        }
+        if let Some(rest) = raw.strip_prefix("~/") {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+/// Canonicalizes `path` when it exists on disk; otherwise resolves `.` and
+/// `..` lexically so prefix comparisons work on non-existent test paths too.
+fn normalize_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(
+                    out.components().next_back(),
+                    None | Some(Component::RootDir | Component::Prefix(_))
+                ) {
+                    out.pop();
+                }
+            }
+            Component::Normal(seg) if seg == OsStr::new("") => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}

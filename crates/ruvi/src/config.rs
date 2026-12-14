@@ -512,7 +512,7 @@ pub struct KeymapsConfig {
 }
 
 /// Complete editor configuration (Layer 1 defaults + Layer 2 `config.toml` overrides).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RuviConfig {
     /// Leader key notation (`" "`).

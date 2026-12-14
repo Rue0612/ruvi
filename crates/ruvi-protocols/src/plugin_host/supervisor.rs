@@ -16,7 +16,7 @@ use crate::jsonrpc::ResponseError;
 use crate::plugin::{Capability, CommandRunParams};
 
 /// A plugin the host knows about.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PluginDef {
     /// How to start it (and what it is granted).
     pub launch: Launch,
@@ -173,7 +173,7 @@ impl Out {
 // The supervisor: routes commands to the plugin tasks
 
 enum Cmd {
-    Register(PluginDef),
+    Register(Box<PluginDef>),
     To { plugin: String, msg: Msg },
     Event { event: String, params: Value },
     Shutdown(Sender<()>),
@@ -184,6 +184,7 @@ async fn supervise(mut rx: async_mpsc::UnboundedReceiver<Cmd>, options: HostOpti
     while let Some(cmd) = rx.recv().await {
         match cmd {
             Cmd::Register(def) => {
+                let def = *def;
                 let name = def.launch.name.clone();
                 let (tx, actor_rx) = async_mpsc::unbounded_channel();
                 tokio::spawn(actor_main(def, options, actor_rx, tx.clone(), out.clone()));
@@ -288,7 +289,7 @@ impl PluginHost {
             .extend(def.activation_events.iter().cloned());
         self.out.update(&def.launch.name, |_| {});
         if let Some(running) = &self.running {
-            let _ = running.cmds.send(Cmd::Register(def.clone()));
+            let _ = running.cmds.send(Cmd::Register(Box::new(def.clone())));
         }
         self.defs.push(def);
     }
@@ -321,7 +322,7 @@ impl PluginHost {
             };
             let (tx, rx) = async_mpsc::unbounded_channel();
             for def in &self.defs {
-                let _ = tx.send(Cmd::Register(def.clone()));
+                let _ = tx.send(Cmd::Register(Box::new(def.clone())));
             }
             let (options, out) = (self.options, self.out.clone());
             let thread = std::thread::Builder::new()

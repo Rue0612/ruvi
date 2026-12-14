@@ -24,12 +24,48 @@ fn only_log_is_open() {
     assert_eq!(open, [&methods::LOG]);
     assert_eq!(
         plugin_method_access(methods::PACKAGES_RUN),
-        Some(Access::Needs(Capability::PackagesWrite))
+        Some(Access::Needs(&[Capability::PackagesWrite]))
     );
     assert_eq!(
         plugin_method_access(methods::EDITOR_EDIT),
-        Some(Access::Needs(Capability::EditorWrite))
+        Some(Access::Needs(&[Capability::EditorWrite]))
     );
+    assert_eq!(
+        plugin_method_access(methods::EDITOR_OPEN),
+        Some(Access::Needs(&[Capability::Ui, Capability::ProjectRead]))
+    );
+    assert_eq!(
+        plugin_method_access(methods::EDITOR_DIAGNOSTICS),
+        Some(Access::Needs(&[Capability::EditorRead]))
+    );
+    assert_eq!(
+        plugin_method_access(methods::REVIEW_PROPOSE),
+        Some(Access::Needs(&[Capability::Review]))
+    );
+    assert_eq!(
+        plugin_method_access(methods::REVIEW_FOCUS),
+        Some(Access::Needs(&[Capability::Review]))
+    );
+    assert_eq!(
+        plugin_method_access(methods::UI_CONFIRM),
+        Some(Access::Needs(&[Capability::Ui]))
+    );
+    assert_eq!(
+        plugin_method_access(methods::TAB_OPEN),
+        Some(Access::Needs(&[Capability::Ui]))
+    );
+    for flow in [
+        methods::UI_FLOW_OPEN,
+        methods::UI_FLOW_UPDATE,
+        methods::UI_FLOW_FOCUS,
+        methods::UI_FLOW_CLOSE,
+    ] {
+        assert_eq!(
+            plugin_method_access(flow),
+            Some(Access::Needs(&[Capability::Ui])),
+            "{flow}"
+        );
+    }
 }
 
 #[test]
@@ -51,6 +87,7 @@ fn initialize_matches_the_documented_shape() {
     .unwrap();
     assert_eq!(p.granted, [Capability::Ui, Capability::PackagesRead]);
     assert_eq!(p.root, None);
+    assert_eq!(p.config, json!({}));
     let r: InitializeResult = serde_json::from_value(json!({ "protocolVersion": 1 })).unwrap();
     assert_eq!(r.subscribe, [] as [&str; 0]);
 }
@@ -95,4 +132,132 @@ fn package_ops_use_plain_words() {
     }))
     .unwrap();
     assert_eq!((p.op, p.kind), (PackageOp::Install, PackageKind::Server));
+}
+
+#[test]
+fn editor_open_diagnostics_selection_and_tab_round_trip() {
+    let open: EditorOpenParams = serde_json::from_value(json!({ "path": "src/main.rs" })).unwrap();
+    assert_eq!(open.target, OpenTarget::Current);
+    assert!(open.focus);
+    assert_eq!(open.line, None);
+
+    let open_tab: EditorOpenParams = serde_json::from_value(json!({
+        "path": "src/lib.rs", "line": 10, "col": 4, "target": "tab", "focus": false
+    }))
+    .unwrap();
+    assert_eq!(open_tab.target, OpenTarget::Tab);
+    assert!(!open_tab.focus);
+
+    let diag = EditorDiagnosticsResult {
+        diagnostics: vec![PluginDiagnostic {
+            buffer: BufferRef(2),
+            path: Some("/work/a.rs".into()),
+            line: 1,
+            col: 2,
+            end_line: 1,
+            end_col: 6,
+            severity: DiagnosticSeverity::Warning,
+            source: Some("clippy".into()),
+            code: Some("W01".into()),
+            message: "unused".into(),
+        }],
+    };
+    let back: EditorDiagnosticsResult =
+        serde_json::from_value(serde_json::to_value(&diag).unwrap()).unwrap();
+    assert_eq!(back, diag);
+
+    let ev = EditorEventParams {
+        buffer: Some(BufferRef(1)),
+        selection: Some(PluginSelection {
+            mode: "visual".into(),
+            start: Position { line: 0, col: 1 },
+            end: Position { line: 0, col: 4 },
+        }),
+        ..EditorEventParams::named("SelectionChanged")
+    };
+    let ev_back: EditorEventParams =
+        serde_json::from_value(serde_json::to_value(&ev).unwrap()).unwrap();
+    assert_eq!(ev_back, ev);
+
+    let tab: TabOpenParams = serde_json::from_value(json!({ "root": "/work/wt" })).unwrap();
+    assert!(tab.focus);
+    assert_eq!(tab.title, None);
+}
+
+#[test]
+fn confirm_review_and_flow_round_trip() {
+    let confirm: UiConfirmParams = serde_json::from_value(json!({
+        "title": "Allow client?",
+        "message": "Claude Code wants to connect.",
+        "choices": [
+            { "id": "once", "label": "Allow once", "shortcut": "y" },
+            { "id": "always", "label": "Always", "shortcut": "a" },
+            { "id": "no", "label": "Deny", "shortcut": "n" }
+        ],
+        "cancelId": "no"
+    }))
+    .unwrap();
+    assert_eq!(confirm.choices.len(), 3);
+    assert_eq!(confirm.cancel_id.as_deref(), Some("no"));
+
+    let review: ReviewProposeParams = serde_json::from_value(json!({
+        "title": "Fix bug",
+        "layout": "inline",
+        "changes": [{
+            "path": "src/lib.rs",
+            "edits": [{
+                "start": { "line": 0, "col": 0 },
+                "end": { "line": 0, "col": 1 },
+                "text": "x"
+            }]
+        }]
+    }))
+    .unwrap();
+    assert_eq!(review.layout, ReviewLayout::Inline);
+    let resolved = ReviewResolvedParams {
+        review: ReviewId(7),
+        decision: ReviewDecision::Partial,
+        applied: vec![ReviewAppliedFile {
+            path: Some("src/lib.rs".into()),
+            buffer: Some(BufferRef(1)),
+            version: Some(3),
+            accepted_hunks: 1,
+            rejected_hunks: 1,
+        }],
+    };
+    let resolved_back: ReviewResolvedParams =
+        serde_json::from_value(serde_json::to_value(&resolved).unwrap()).unwrap();
+    assert_eq!(resolved_back, resolved);
+
+    let flow: UiFlowOpenParams = serde_json::from_value(json!({
+        "title": "Walkthrough",
+        "mode": "map",
+        "nodes": [{
+            "id": "n1",
+            "title": "Entry",
+            "body": "Validates input.",
+            "kind": "risk",
+            "target": { "kind": "buffer", "path": "src/lib.rs", "line": 5, "endLine": 12 },
+            "actions": [{ "id": "reply", "label": "Ask", "key": "r", "input": true, "placeholder": "Question..." }]
+        }, {
+            "id": "n2",
+            "title": "Review hunk",
+            "target": { "kind": "review", "review": 7, "file": "src/lib.rs", "hunk": 0, "layout": "side_by_side" }
+        }],
+        "edges": [{ "from": "n1", "to": "n2", "label": "next" }]
+    }))
+    .unwrap();
+    assert_eq!(flow.mode, FlowViewMode::Map);
+    assert_eq!(flow.nodes[0].kind, FlowNodeKind::Risk);
+    assert!(matches!(
+        flow.nodes[0].target,
+        FlowTarget::Buffer {
+            line: Some(5),
+            end_line: Some(12),
+            ..
+        }
+    ));
+    let flow_back: UiFlowOpenParams =
+        serde_json::from_value(serde_json::to_value(&flow).unwrap()).unwrap();
+    assert_eq!(flow_back, flow);
 }

@@ -25,6 +25,10 @@ use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
 
+#[path = "plugin_config.rs"]
+mod project_config;
+pub use project_config::{PluginProjectOverride, ResolvedPluginSpec};
+
 /// Name of the manifest Ruvi writes next to a plugin's source.
 pub const MANIFEST_FILE: &str = "installed.toml";
 /// Directory, inside a plugin package, that holds the checked-out source.
@@ -33,7 +37,7 @@ pub const SOURCE_DIR: &str = "source";
 pub const PLUGIN_FORMAT: u32 = 1;
 
 /// A `[[plugin]]` entry: where a plugin comes from and which release.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PluginSpec {
     /// Plugin name: ASCII letters, digits, `_` and `-`.
@@ -66,6 +70,14 @@ pub struct PluginSpec {
     /// `:help plugin-sandbox`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_unsandboxed: bool,
+    /// Plugin-specific configuration passed to the plugin on `initialize`
+    /// as a JSON object (`{}` when empty).
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
+    pub config: toml::Table,
+    /// Per-project overrides of `allow`, `env` and `config`
+    /// (`[[plugin.projects]]`, decision 0013).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<PluginProjectOverride>,
 }
 
 /// What an installed plugin records about itself.
@@ -124,6 +136,9 @@ impl PluginSpec {
             return Err(bad(&format!(
                 "env: `{name}` is not a variable name (ASCII letters, digits and `_`, not starting with a digit)"
             )));
+        }
+        for project in &self.projects {
+            project.validate(&self.name)?;
         }
         match (&self.version, &self.rev) {
             (Some(_), Some(_)) => {
