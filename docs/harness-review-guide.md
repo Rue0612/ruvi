@@ -80,10 +80,10 @@ rules:
 
 ### Code-as-Button Anchors (`target`)
 - Attach a `target` to every code-bound node:
-  - Review hunk: `{ "type": "review", "review": 1, "file": "...", "hunk": 0 }`
-  - Buffer range: `{ "type": "buffer", "path": "...", "line": 40, "end_line": 58 }`
-  - Plugin view: `{ "type": "view", "view": 3, "line": 12 }`
-  - Non-anchored summary/branch node: `{ "type": "none" }`
+  - Review hunk: `{ "kind": "review", "review": 1, "file": "...", "hunk": 0 }`
+  - Buffer range: `{ "kind": "buffer", "path": "...", "line": 40, "endLine": 58 }`
+  - Plugin view: `{ "kind": "view", "view": 3, "line": 12 }`
+  - Non-anchored summary/branch node: `{ "kind": "none" }`
 - Ruvi highlights anchored ranges inline (Google-Docs comment style). Moving
   the cursor onto or clicking an anchored range activates that node and exposes
   its outgoing branches and actions directly from the code.
@@ -118,12 +118,12 @@ Do **not** replay the full repo or full chat transcript. Send the model only:
    branch).
 
 ### Updating the Live Flow Without Closing It
-- **Clarification (`reply`):** call `ui/flow/update` with `upsert_nodes` (the
-  concise answer node), `upsert_edges` linking `active_node -> answer_node`,
+- **Clarification (`reply`):** call `ui/flow/update` with `upsertNodes` (the
+  concise answer node), `upsertEdges` linking `active_node -> answer_node`,
   and `active` set to the new node.
 - **Small edit request (`edit`):** generate the focused edits, call
   `review/propose` to create a follow-up review (receiving e.g. `review: 2`),
-  and call `ui/flow/update` with `upsert_nodes` + `upsert_edges` targeting
+  and call `ui/flow/update` with `upsertNodes` + `upsertEdges` targeting
   `review: 2`. The user inspects and accepts or rejects the revision inside the
   same open flow.
 - **Lifecycle cleanup:** listen for `review/resolved` (to annotate resolved
@@ -192,7 +192,7 @@ Response (`Ruvi -> Plugin`):
         "body": "Separates .git write access from general project_write so worktree plugins cannot edit source files.",
         "kind": "explain",
         "target": {
-          "type": "review",
+          "kind": "review",
           "review": 1,
           "file": "crates/ruvi-core/src/sandbox/policy.rs",
           "hunk": 0,
@@ -208,7 +208,7 @@ Response (`Ruvi -> Plugin`):
         "body": "Verify both paths stay ro-mounted under git-write so a compromised plugin cannot plant hooks or fsmonitor.",
         "kind": "risk",
         "target": {
-          "type": "review",
+          "kind": "review",
           "review": 1,
           "file": "crates/ruvi-core/src/sandbox/bwrap.rs",
           "hunk": 0,
@@ -272,14 +272,14 @@ and updates the live graph:
   "params": {
     "flow": 1,
     "active": "bwrap-guards-q1",
-    "upsert_nodes": [
+    "upsertNodes": [
       {
         "id": "bwrap-guards-q1",
         "title": "Answer: Missing .git/hooks",
         "body": "When .git/hooks is absent, bwrap mounts an empty read-only directory at that path so the plugin cannot create hooks.",
         "kind": "explain",
         "target": {
-          "type": "review",
+          "kind": "review",
           "review": 1,
           "file": "crates/ruvi-core/src/sandbox/bwrap.rs",
           "hunk": 0,
@@ -290,7 +290,7 @@ and updates the live graph:
         ]
       }
     ],
-    "upsert_edges": [
+    "upsertEdges": [
       { "from": "bwrap-guards", "to": "bwrap-guards-q1", "label": "clarifies" }
     ]
   }
@@ -322,14 +322,14 @@ then link it into the active flow:
   "params": {
     "flow": 1,
     "active": "missing-hooks-test",
-    "upsert_nodes": [
+    "upsertNodes": [
       {
         "id": "missing-hooks-test",
         "title": "5. Tests: Missing .git/hooks ro-mount",
         "body": "Verifies bwrap receives an empty ro bind when .git/hooks is absent.",
         "kind": "explain",
         "target": {
-          "type": "review",
+          "kind": "review",
           "review": 2,
           "file": "crates/ruvi-core/src/sandbox_tests.rs",
           "hunk": 0,
@@ -338,7 +338,7 @@ then link it into the active flow:
         "actions": []
       }
     ],
-    "upsert_edges": [
+    "upsertEdges": [
       { "from": "bwrap-guards-q1", "to": "missing-hooks-test", "label": "verified by" }
     ]
   }
@@ -354,8 +354,8 @@ then link it into the active flow:
     "review": 1,
     "decision": "accepted",
     "applied": [
-      { "path": "crates/ruvi-core/src/sandbox/policy.rs", "accepted_hunks": 1, "rejected_hunks": 0 },
-      { "path": "crates/ruvi-core/src/sandbox/bwrap.rs", "accepted_hunks": 1, "rejected_hunks": 0 }
+      { "path": "crates/ruvi-core/src/sandbox/policy.rs", "acceptedHunks": 1, "rejectedHunks": 0 },
+      { "path": "crates/ruvi-core/src/sandbox/bwrap.rs", "acceptedHunks": 1, "rejectedHunks": 0 }
     ]
   }
 }

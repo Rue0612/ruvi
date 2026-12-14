@@ -17,7 +17,7 @@ Run `:help <topic>` (or `:h <topic>`) to open any topic below:
 - `options` (`config.toml`) — Every config option with type, default and example
 - `theme` (`colors`, `syntax-groups`) — Theme file keys, syntax groups and file icon kinds
 - `keys` (`keymap`, `mappings`) — Every default key by mode
-- `packages` (`packages.lock`, `sync`, `rollback`) — Grammars and language servers: lockfile, sync, update, rollback
+- `packages` (`packages.lock`, `sync`, `rollback`) — Grammars, language servers and plugins: lockfile, sync, update, rollback
 - `plugin-api` (`ruvi-plugin.toml`, `capabilities`) — Writing external plugins: manifest, permissions and protocol
 - `agents` (`worktrees`) — Agent worktrees, from the ruvi-harness plugin
 - `cli` (`flags`, `install-grammar`) — Command-line flags
