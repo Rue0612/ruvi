@@ -517,14 +517,9 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     assert_eq!(parse_ex_command(":h").unwrap(), ExCommand::Help(None));
     assert_eq!(parse_ex_command(":Packages").unwrap(), ExCommand::Packages);
     assert!(parse_ex_command(":Packages now").is_err());
-    assert_eq!(
-        parse_ex_command(":Agent new  claude ").unwrap(),
-        ExCommand::Agent("new  claude".to_owned()),
-        "the agents feature parses the subcommand"
-    );
-    assert_eq!(
-        parse_ex_command(":Agent").unwrap(),
-        ExCommand::Agent(String::new())
+    assert!(
+        parse_ex_command(":Agent").is_err(),
+        "`:Agent` comes from the ruvi-harness plugin"
     );
     assert_eq!(
         parse_ex_command(":help search").unwrap(),

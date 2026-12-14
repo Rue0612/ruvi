@@ -9,7 +9,7 @@ A modal terminal editor in Rust built around **out-of-process supervised plugins
 
 > **Early stage:** Ruvi is under active development — expect rough edges and breaking changes.
 >
-> Looking for the AI coding harness? It is being built as a separate, first-party external plugin (**coming soon** — see [ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
+> Looking for the AI coding harness? It is a separate, first-party external plugin, [ruvi-harness](https://github.com/Rue0612/ruvi-harness): agent worktrees and the agent sandbox today, agent orchestration **coming soon** (see [ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
 
 ![Demo GIF showing Ruvi with Tree-sitter highlighting, File Tree, modal editing, live substitute preview, and a sandboxed JSON-RPC plugin](./docs/demo.gif)
 
@@ -24,7 +24,7 @@ Most modal editors either run plugins in-process (one misbehaving plugin freezes
 
 ## Official Plugins
 
-- **AI Coding Harness** *(coming soon)* — First-party out-of-process plugin owning multi-agent Git worktrees, ACP agent orchestration, and structured diff/review flows over Ruvi's standard plugin API ([ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
+- **[AI Coding Harness](https://github.com/Rue0612/ruvi-harness)** — First-party out-of-process plugin owning multi-agent Git worktrees (`:Agent`) and a Landlock sandbox that confines each agent to its own worktree; ACP agent orchestration and structured diff/review flows are *coming soon* ([ADR 0008](./docs/decisions/0008-ai-harness-plugin.md)).
 
 ## Architecture & Engineering
 

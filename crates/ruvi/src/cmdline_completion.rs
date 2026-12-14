@@ -170,7 +170,6 @@ const COMMANDS: &[Command] = &[
         Args::Command,
     ),
     cmd("help", &["h"], "Open the help", Args::HelpTag),
-    cmd("Agent", &[], "Manage agent worktrees", Args::None),
     cmd("Packages", &[], "Manage packages", Args::None),
     cmd("set", &["se"], "Set an option", Args::Option),
 ];

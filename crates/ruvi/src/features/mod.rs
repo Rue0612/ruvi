@@ -1,5 +1,5 @@
 //! Built-in features of Ruvi: the file tree, the picker, which-key, the
-//! package manager UI, `:Agent` and the external terminal launcher.
+//! package manager UI and the external terminal launcher.
 //!
 //! These are core, compiled into the binary and configured in `config.toml`
 //! (ARCHITECTURE.md, "Core vs. plugins"). They hook into the editor through
@@ -7,7 +7,6 @@
 //! Real plugins run outside the binary; the editor side of those lives in
 //! [`crate::external_plugins`].
 
-pub mod agents;
 pub mod external_term;
 pub mod file_tree;
 pub mod packages;

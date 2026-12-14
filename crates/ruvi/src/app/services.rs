@@ -238,18 +238,6 @@ pub(crate) fn init_post_frame1_services(
         project_root.clone(),
         config.have_nerd_font,
     ));
-    if let Some(paths) = xdg_paths.as_ref() {
-        let message_tx = wake_tx.clone();
-        let root = std::env::current_dir()
-            .map_or_else(|_| project_root.clone(), |cwd| cwd.join(&project_root));
-        plugins.register(features::agents::plugin_spec(
-            root,
-            paths.data_dir.clone(),
-            Arc::new(move |message| {
-                let _ = message_tx.try_send(AppEvent::StatusMessage(message));
-            }),
-        ));
-    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(
