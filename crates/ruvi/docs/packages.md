@@ -6,8 +6,9 @@ grammars (`:help grammars`) and language servers (`:help lsp`).
 - **Declarative.** `config.toml` says what to keep installed:
   `[treesitter] ensure_installed` and `[servers] ensure_installed`, plus `[[plugin]]` entries for external plugins.
 - **Locked.** Every install records its exact version in
-  `~/.config/ruvi/packages.lock`: the git commit of a grammar, or the release
-  of a server with the SHA-256 of each platform's download. Keep this file
+  `~/.config/ruvi/packages.lock`: the git commit of a grammar, the release
+  of a server with the SHA-256 of each platform's download, or the commit of
+  a plugin with the SHA-256 of its prebuilt executable. Keep this file
   with your `config.toml`: on another machine Ruvi installs exactly the same
   versions. The file is generated; do not edit it by hand.
 - **Atomic.** A package is downloaded, checked and built in a staging
@@ -71,12 +72,18 @@ version = "1.2"
   `version` (not both). Short hashes, tags and branches are refused there.
 - `url` is `https://...`, `ssh://...`, `git@host:path`, or an absolute path.
   `name` is letters, digits, `_` and `-`.
-- Installing **only fetches the source** into
-  `~/.local/share/ruvi/plugins/<name>/source/`. Ruvi builds nothing and runs
-  nothing from a plugin, and git hooks are disabled. Ruvi runs an installed
-  plugin when it is first used (`:help plugin-api`), on Linux inside the
-  plugin sandbox (`:help plugin-sandbox`). Without a sandbox (macOS,
-  Windows) Ruvi tells you once per plugin.
+- Installing **fetches the source** into
+  `~/.local/share/ruvi/plugins/<name>/source/`. A plugin that ships
+  prebuilt executables (`[release]` in its `ruvi-plugin.toml`) also gets
+  the one for your platform from its GitHub release, checked by SHA-256
+  like a language server's download; the hash goes into `packages.lock`
+  (`binaries`), so another machine gets the exact same file. Ruvi never
+  builds a plugin and runs nothing from it on install, and git hooks are
+  disabled. A `rev` entry has no release, so it installs the source only
+  (for a plugin's developer, who builds it there; `:help plugin-release`).
+  Ruvi runs an installed plugin when it is first used (`:help plugin-api`),
+  on Linux inside the plugin sandbox (`:help plugin-sandbox`). Without a
+  sandbox (macOS, Windows) Ruvi tells you once per plugin.
 - `allow = ["ui", ...]` grants the plugin capabilities (default: none). See
   `:help plugin-api` for the list and for writing a plugin.
 - `env = ["ANTHROPIC_API_KEY", ...]` passes those environment variables to
@@ -130,7 +137,8 @@ from the entry's repository and its release satisfies `version` (or it is at
 `rev`), and `update available (1.0.0 (wants 2))` when you changed the entry and
 the install has not followed yet. A newer release inside the range is found
 when you press `u` or `U`, because that is when Ruvi asks the repository.
-Install only fetches the source; nothing in a plugin is built or run.
+Install fetches the source and, for a plugin with releases, its prebuilt
+executable; nothing in a plugin is built or run.
 
 Changes run on a background thread through the same package manager as the
 command line, so the editor stays responsive and you can close the screen

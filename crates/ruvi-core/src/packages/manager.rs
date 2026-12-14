@@ -652,7 +652,7 @@ impl<'a> Manager<'a> {
             {
                 return Ok(None);
             }
-            plugins::install_plugin(&self.dirs.plugins, spec, &resolved).map(Some)
+            plugins::install_plugin(&self.dirs.plugins, spec, &resolved, locked).map(Some)
         });
         let outcome = match result {
             Ok(Some(m)) => installed_outcome(from, plugins::label(m.version.as_deref(), &m.rev)),
