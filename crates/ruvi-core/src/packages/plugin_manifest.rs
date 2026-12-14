@@ -14,7 +14,9 @@
 //!
 //! [run]
 //! command = ["target/release/ruvi-store"]
-//! build = ["cargo", "build", "--release", "--locked"]
+//!
+//! [release]
+//! assets = { x86_64-linux = "ruvi-store-x86_64-linux", aarch64-macos = "ruvi-store-aarch64-macos" }
 //!
 //! [activation]
 //! commands = [{ name = "Store", desc = "Open the package store" }]
@@ -24,6 +26,7 @@
 //! request = ["ui", "packages-read", "packages-write"]
 //! ```
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
@@ -48,8 +51,11 @@ pub const KEY_MODES: &[&str] = &["n", "x", "i"];
 pub struct PluginManifestFile {
     /// Who the plugin is.
     pub plugin: About,
-    /// How to build and start it.
+    /// How to start it.
     pub run: Run,
+    /// Prebuilt executables published in the plugin's releases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Release>,
     /// When to start it.
     #[serde(default)]
     pub activation: Activation,
@@ -81,11 +87,27 @@ pub struct Run {
     /// inside the plugin's source (`target/release/x`, `bin/x.py`); without
     /// one it is looked up in `$PATH` (`python3`, `node`).
     pub command: Vec<String>,
-    /// Optional build step, run once after install and after each update,
-    /// in the plugin's source directory and inside the same sandbox.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub build: Vec<String>,
 }
+
+/// `[release]`: the plugin ships a prebuilt executable per platform, so
+/// nobody builds it on install (decision 0014).
+///
+/// Each release of the plugin (the git tag that `version` resolves to)
+/// carries one asset per platform plus a [`CHECKSUMS_ASSET`] file. Ruvi
+/// downloads the asset for this platform, checks its SHA-256 and puts it at
+/// the path `run.command` names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Release {
+    /// Asset file name per platform (`x86_64-linux`, `aarch64-macos`, see
+    /// [`super::servers::current_platform`]). A name ending in `.gz` is a
+    /// gzip-compressed executable; anything else is the executable itself.
+    pub assets: BTreeMap<String, String>,
+}
+
+/// Name of the release asset that lists the SHA-256 of every other asset,
+/// one `<hex>  <file name>` line each (the output of `sha256sum`).
+pub const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 
 /// `[activation]`: the plugin starts on the first of these, never at startup
 /// unless `startup = true`.
@@ -207,8 +229,10 @@ impl PluginManifestFile {
                 self.plugin.protocol
             )));
         }
-        check_argv(&self.run.command, "run.command", false).map_err(bad)?;
-        check_argv(&self.run.build, "run.build", true).map_err(bad)?;
+        check_argv(&self.run.command, "run.command").map_err(bad)?;
+        if let Some(release) = &self.release {
+            check_release(release, &self.run.command).map_err(bad)?;
+        }
 
         let a = &self.activation;
         for c in &a.commands {
@@ -271,13 +295,9 @@ pub fn valid_command_name(name: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_alphanumeric())
 }
 
-fn check_argv(argv: &[String], field: &str, may_be_empty: bool) -> Result<(), String> {
+fn check_argv(argv: &[String], field: &str) -> Result<(), String> {
     let Some(program) = argv.first() else {
-        return if may_be_empty {
-            Ok(())
-        } else {
-            Err(format!("{field} must name a program"))
-        };
+        return Err(format!("{field} must name a program"));
     };
     if argv.iter().any(|a| a.contains('\0')) {
         return Err(format!("{field} must not contain NUL bytes"));
@@ -299,6 +319,45 @@ fn check_argv(argv: &[String], field: &str, may_be_empty: bool) -> Result<(), St
     Ok(())
 }
 
+/// A release puts its executable at `run.command`'s program, so that program
+/// must be a path inside the plugin, and every asset a plain file name.
+fn check_release(release: &Release, command: &[String]) -> Result<(), String> {
+    let program = command.first().map_or("", String::as_str);
+    if !program.contains('/') {
+        return Err(format!(
+            "with [release], run.command must be a path inside the plugin (like `bin/{program}`), \
+             where Ruvi puts the downloaded executable"
+        ));
+    }
+    if release.assets.is_empty() {
+        return Err("release.assets must list at least one platform".to_owned());
+    }
+    for (platform, asset) in &release.assets {
+        if !valid_file_name(platform) {
+            return Err(format!(
+                "release.assets: `{platform}` is not a platform name"
+            ));
+        }
+        if !valid_file_name(asset) || asset == CHECKSUMS_ASSET {
+            return Err(format!(
+                "release.assets: `{asset}` is not a release file name"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A release file name: ASCII letters, digits, `.`, `_` and `-`, not starting
+/// with `.` (so never a path or `..`).
+#[must_use]
+pub fn valid_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,7 +371,9 @@ description = "A friendlier package store"
 
 [run]
 command = ["target/release/ruvi-store"]
-build = ["cargo", "build", "--release", "--locked"]
+
+[release]
+assets = { x86_64-linux = "ruvi-store-x86_64-linux", aarch64-macos = "ruvi-store-aarch64-macos.gz" }
 
 [activation]
 commands = [{ name = "Store", desc = "Open the package store" }]
@@ -358,7 +419,13 @@ request = ["ui", "packages-read", "packages-write"]
             let text = GOOD.replace("target/release/ruvi-store", bad);
             assert!(err(&text).contains("relative path"), "{bad}");
         }
-        let path_lookup = GOOD.replace("target/release/ruvi-store", "python3\", \"main.py");
+        // A script plugin has no [release] and may use a program from `$PATH`.
+        let script = GOOD
+            .lines()
+            .filter(|l| !l.starts_with("[release]") && !l.starts_with("assets"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let path_lookup = script.replace("target/release/ruvi-store", "python3\", \"main.py");
         assert!(PluginManifestFile::parse(&path_lookup, "store").is_ok());
         let empty = GOOD.replace("[\"target/release/ruvi-store\"]", "[]");
         assert!(err(&empty).contains("must name a program"));
@@ -370,6 +437,29 @@ request = ["ui", "packages-read", "packages-write"]
         let ev = GOOD.replace("[activation]", "[activation]\nevents = [\"BufEnter\"]");
         assert!(err(&ev).contains("event `BufEnter`"));
         assert!(err(&GOOD.replace("[run]", "[run]\nshell = true")).contains("unknown field"));
+    }
+
+    /// The downloaded executable goes where `run.command` points, so a
+    /// release needs a path there, and asset names can never be paths.
+    #[test]
+    fn releases_need_a_command_path_and_plain_asset_names() {
+        let m = PluginManifestFile::parse(GOOD, "store").unwrap();
+        let assets = &m.release.unwrap().assets;
+        assert_eq!(assets["x86_64-linux"], "ruvi-store-x86_64-linux");
+        let lookup = GOOD.replace("target/release/ruvi-store", "ruvi-store");
+        assert!(err(&lookup).contains("path inside the plugin"));
+        for bad in ["../x", "a/b", ".hidden", "SHA256SUMS", ""] {
+            let text = GOOD.replace("ruvi-store-x86_64-linux", bad);
+            assert!(err(&text).contains("release.assets"), "{bad}");
+        }
+        assert!(err(&GOOD.replace("x86_64-linux =", "\"x86/64\" =")).contains("platform"));
+        let none = GOOD.replace(
+            "assets = { x86_64-linux = \"ruvi-store-x86_64-linux\", aarch64-macos = \"ruvi-store-aarch64-macos.gz\" }",
+            "assets = {}",
+        );
+        assert!(err(&none).contains("at least one platform"));
+        let old_build = GOOD.replace("[release]", "build = [\"cargo\"]\n\n[release]");
+        assert!(err(&old_build).contains("unknown field"));
     }
 
     #[test]

@@ -29,7 +29,7 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-core/src/packages/manager.rs", 811),
     ("ruvi-core/src/packages/manager_tests.rs", 536),
     ("ruvi-core/src/packages/mod.rs", 666),
-    ("ruvi-core/src/packages/servers.rs", 753),
+    ("ruvi-core/src/packages/servers.rs", 653),
     ("ruvi-core/src/packages/status.rs", 541),
     ("ruvi-core/src/syntax_map.rs", 589),
     ("ruvi-core/src/treesitter/language.rs", 503),

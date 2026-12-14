@@ -9,9 +9,11 @@
 //! `--update-plugin` moves to a newer matching release. `rev` (a full commit
 //! hash) is an escape hatch for repositories without release tags.
 //!
-//! Installing a plugin only **fetches its source** and checks the commit hash.
-//! Nothing from the plugin is built or run: running plugins needs the RPC and
-//! sandbox layers (T7.1/T7.2). Plugins use the same atomic store, `.prev`
+//! Installing a plugin **fetches its source** and checks the commit hash.
+//! A plugin that ships prebuilt executables (`[release]` in its
+//! `ruvi-plugin.toml`) also gets the one for this platform from the release,
+//! checked by SHA-256 ([`release`], decision 0014). Nothing from the plugin is
+//! built or run on install. Plugins use the same atomic store, `.prev`
 //! rollback and `packages.lock` as every other package.
 
 use std::collections::BTreeMap;
@@ -28,6 +30,9 @@ use crate::plugin_env::valid_env_name;
 #[path = "plugin_config.rs"]
 mod project_config;
 pub use project_config::{PluginProjectOverride, ResolvedPluginSpec};
+#[path = "plugin_release.rs"]
+pub mod release;
+pub use release::{InstalledBinary, ReleaseTag};
 
 /// Name of the manifest Ruvi writes next to a plugin's source.
 pub const MANIFEST_FILE: &str = "installed.toml";
@@ -94,6 +99,10 @@ pub struct PluginManifest {
     /// Release version it was resolved to (`None` for a `rev` entry).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The prebuilt executable downloaded from the release, if the plugin
+    /// ships one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<InstalledBinary>,
 }
 
 /// The release and commit a [`PluginSpec`] resolved to.
@@ -103,6 +112,8 @@ pub struct Resolved {
     pub version: Option<String>,
     /// Full commit hash.
     pub rev: String,
+    /// Release tag name (`None` for a `rev` entry).
+    pub tag: Option<String>,
 }
 
 impl PluginSpec {
@@ -189,13 +200,13 @@ pub fn label(version: Option<&str>, rev: &str) -> String {
     version.map_or_else(|| short_rev(rev), str::to_owned)
 }
 
-/// Release tags of the repository at `url`: version to full commit hash.
+/// Release tags of the repository at `url`: version to tag and full commit hash.
 /// Annotated tags are resolved to the commit they point at. Tags that are not
 /// semver (`v1.2.3` or `1.2.3`) are ignored.
 ///
 /// # Errors
 /// [`PackageError::Git`] when `git ls-remote` fails.
-pub fn list_releases(url: &str) -> Result<BTreeMap<Version, String>, PackageError> {
+pub fn list_releases(url: &str) -> Result<BTreeMap<Version, ReleaseTag>, PackageError> {
     let git_err = |message: String| PackageError::Git {
         url: url.to_owned(),
         message,
@@ -213,9 +224,9 @@ pub fn list_releases(url: &str) -> Result<BTreeMap<Version, String>, PackageErro
     Ok(parse_releases(&String::from_utf8_lossy(&output.stdout)))
 }
 
-fn parse_releases(ls_remote: &str) -> BTreeMap<Version, String> {
-    let mut direct: BTreeMap<Version, String> = BTreeMap::new();
-    let mut peeled: BTreeMap<Version, String> = BTreeMap::new();
+fn parse_releases(ls_remote: &str) -> BTreeMap<Version, ReleaseTag> {
+    let mut direct: BTreeMap<Version, ReleaseTag> = BTreeMap::new();
+    let mut peeled: BTreeMap<Version, ReleaseTag> = BTreeMap::new();
     for line in ls_remote.lines() {
         let Some((hash, name)) = line.split_once('\t') else {
             continue;
@@ -231,7 +242,13 @@ fn parse_releases(ls_remote: &str) -> BTreeMap<Version, String> {
             continue;
         }
         let map = if is_peeled { &mut peeled } else { &mut direct };
-        map.insert(version, hash.to_ascii_lowercase());
+        map.insert(
+            version,
+            ReleaseTag {
+                rev: hash.to_ascii_lowercase(),
+                tag: tag.to_owned(),
+            },
+        );
     }
     direct.extend(peeled);
     direct
@@ -270,6 +287,7 @@ pub fn resolve(
         return Ok(Resolved {
             version: None,
             rev: rev.clone(),
+            tag: None,
         });
     }
     let req_text = spec.version.as_deref().unwrap_or_default();
@@ -281,15 +299,15 @@ pub fn resolve(
         && let Some(version) = l.version.as_deref()
         && satisfies(req_text, version)
     {
-        if let Ok(v) = Version::parse(version)
-            && let Some(now) = releases.get(&v)
-            && !now.eq_ignore_ascii_case(&l.rev)
+        let now = Version::parse(version).ok().and_then(|v| releases.get(&v));
+        if let Some(now) = now
+            && !now.rev.eq_ignore_ascii_case(&l.rev)
         {
             return Err(fail(format!(
                 "release {version} now points to commit {} but packages.lock has {}; \
                  the tag was moved. Refusing to install. If you trust the change, run \
                  `ruvi --update-plugin {}` or remove the plugin from packages.lock",
-                short_rev(now),
+                short_rev(&now.rev),
                 short_rev(&l.rev),
                 spec.name
             )));
@@ -297,15 +315,17 @@ pub fn resolve(
         return Ok(Resolved {
             version: Some(version.to_owned()),
             rev: l.rev.clone(),
+            tag: now.map(|t| t.tag.clone()),
         });
     }
     releases
         .iter()
         .rev()
         .find(|(v, _)| req.matches(v))
-        .map(|(v, rev)| Resolved {
+        .map(|(v, t)| Resolved {
             version: Some(v.to_string()),
-            rev: rev.clone(),
+            rev: t.rev.clone(),
+            tag: Some(t.tag.clone()),
         })
         .ok_or_else(|| {
             fail(format!(
@@ -343,16 +363,39 @@ pub fn source_dir(root: &Path, name: &str) -> PathBuf {
     root.join(name).join(SOURCE_DIR)
 }
 
-/// Fetches the commit `resolved` for `spec` into a staging directory and swaps
-/// it into `<root>/<name>`. Runs no code from the plugin.
+/// Fetches the commit `resolved` for `spec` into a staging directory, adds
+/// the release executable for this platform when the plugin ships one, and
+/// swaps the result into `<root>/<name>`. Runs no code from the plugin.
+///
+/// `locked` is the plugin's `packages.lock` entry: its hash for this
+/// platform, when it pins the same commit, is the one the download must have.
 ///
 /// # Errors
-/// An invalid entry, a failed fetch, or a commit that is not the pinned one.
-/// The installed version, if any, is unchanged on failure.
+/// An invalid entry, a failed fetch, a commit that is not the pinned one, an
+/// invalid `ruvi-plugin.toml`, or a release executable that cannot be
+/// downloaded or does not match its checksum. The installed version, if any,
+/// is unchanged on failure.
 pub fn install_plugin(
     root: &Path,
     spec: &PluginSpec,
     resolved: &Resolved,
+    locked: Option<&super::lock::LockedPlugin>,
+) -> Result<PluginManifest, PackageError> {
+    let base = resolved
+        .tag
+        .as_deref()
+        .and_then(|tag| release::github_release_base(&spec.url, tag));
+    install_plugin_from(root, spec, resolved, locked, base.as_deref())
+}
+
+/// [`install_plugin`] with the release download base given (tests use a
+/// local directory).
+fn install_plugin_from(
+    root: &Path,
+    spec: &PluginSpec,
+    resolved: &Resolved,
+    locked: Option<&super::lock::LockedPlugin>,
+    release_base: Option<&str>,
 ) -> Result<PluginManifest, PackageError> {
     spec.validate()?;
     let fail = |e: std::io::Error| PackageError::Install {
@@ -361,18 +404,28 @@ pub fn install_plugin(
     };
     let staging = store::staging_dir(root).map_err(fail)?;
     let package = staging.path().join(&spec.name);
+    let source = package.join(SOURCE_DIR);
     GitSource {
         url: spec.url.clone(),
         rev: resolved.rev.clone(),
         tag: None,
     }
-    .fetch(&package.join(SOURCE_DIR))?;
+    .fetch(&source)?;
+    let binary = release::fetch_binary(
+        spec,
+        resolved,
+        locked,
+        release_base,
+        &source,
+        staging.path(),
+    )?;
     let manifest = PluginManifest {
         format: PLUGIN_FORMAT,
         name: spec.name.clone(),
         url: spec.url.clone(),
         rev: resolved.rev.clone(),
         version: resolved.version.clone(),
+        binary,
     };
     let text = toml::to_string(&manifest).map_err(|e| PackageError::Install {
         name: spec.name.clone(),
@@ -386,3 +439,7 @@ pub fn install_plugin(
 #[cfg(test)]
 #[path = "plugins_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plugin_release_tests.rs"]
+mod release_tests;

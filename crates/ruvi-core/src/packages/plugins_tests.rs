@@ -17,6 +17,7 @@ fn resolved(rev: &str) -> Resolved {
     Resolved {
         version: None,
         rev: rev.into(),
+        tag: None,
     }
 }
 
@@ -108,7 +109,7 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
 
     let root = tmp.path().join("plugins");
     let url = repo.display().to_string();
-    let m = install_plugin(&root, &spec(&url, &rev1), &resolved(&rev1)).unwrap();
+    let m = install_plugin(&root, &spec(&url, &rev1), &resolved(&rev1), None).unwrap();
     assert_eq!(m.rev, rev1);
     assert_eq!(read_manifest(&root, "harness").unwrap(), m);
     assert_eq!(
@@ -119,7 +120,7 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
     assert!(!source_dir(&root, "harness").join("target").exists());
 
     // Moving to another commit keeps the old one for rollback.
-    install_plugin(&root, &spec(&url, &rev2), &resolved(&rev2)).unwrap();
+    install_plugin(&root, &spec(&url, &rev2), &resolved(&rev2), None).unwrap();
     assert_eq!(
         std::fs::read_to_string(source_dir(&root, "harness").join("one")).unwrap(),
         "2"
@@ -132,6 +133,7 @@ fn install_fetches_the_pinned_commit_and_runs_nothing() {
         &root,
         &spec(&url, &"c".repeat(40)),
         &resolved(&"c".repeat(40)),
+        None,
     )
     .unwrap_err();
     assert!(matches!(err, PackageError::Git { .. }), "{err}");
@@ -157,7 +159,7 @@ fn ls_remote_output_gives_semver_releases_with_annotated_tags_peeled() {
     let releases = parse_releases(&out);
     let seen: Vec<_> = releases
         .iter()
-        .map(|(v, h)| (v.to_string(), h.clone()))
+        .map(|(v, t)| (v.to_string(), t.rev.clone()))
         .collect();
     assert_eq!(
         seen,
@@ -215,9 +217,12 @@ fn resolve_picks_the_newest_match_skips_prereleases_and_follows_the_lock() {
         url: url.clone(),
         version: Some("1.0.0".into()),
         rev: revs[0].clone(),
+        binaries: BTreeMap::new(),
     };
     let kept = resolve(&with("1"), Some(&lock), false).unwrap();
     assert_eq!(kept.version.as_deref(), Some("1.0.0"));
+    // The tag name is kept, so the release's files can be downloaded.
+    assert_eq!(kept.tag.as_deref(), Some("v1.0.0"));
     let moved = resolve(&with("1"), Some(&lock), true).unwrap();
     assert_eq!(moved.version.as_deref(), Some("1.1.0"));
     // A requirement the lock no longer satisfies re-resolves.
