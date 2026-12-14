@@ -1,5 +1,10 @@
 # Ruvi
 
+[![CI](https://img.shields.io/github/actions/workflow/status/Rue0612/ruvi/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Rue0612/ruvi/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](./Cargo.toml)
+[![GitHub Stars](https://img.shields.io/github/stars/Rue0612/ruvi?style=flat-square&logo=github&label=Stars)](https://github.com/Rue0612/ruvi/stargazers)
+[![GitHub Sponsors](https://img.shields.io/github/sponsors/Rue0612?style=flat-square&logo=githubsponsors&logoColor=white&color=ea4aaa&label=Sponsor)](https://github.com/sponsors/Rue0612)
+
 A modal terminal editor in Rust built around **out-of-process supervised plugins**, **Bubblewrap + Landlock sandboxing**, and **Git worktree isolation**.
 
 > **Early stage:** Ruvi is under active development — expect rough edges and breaking changes.
@@ -66,3 +71,5 @@ cargo deny check
 Ruvi started as a stress-test of AI-assisted development and evolved into a daily-driver effort guided by strict architecture, ADRs, `#![forbid(unsafe_code)]`, and automated oracle/regression tests.
 
 If Ruvi or its ecosystem saves you time, consider supporting development via **[GitHub Sponsors](https://github.com/sponsors/Rue0612)** — sponsorships go directly toward covering API/AI costs used to build and test the editor and its plugins.
+
+[![Sponsor @Rue0612 on GitHub Sponsors](https://img.shields.io/badge/Sponsor-%40Rue0612-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Rue0612)
