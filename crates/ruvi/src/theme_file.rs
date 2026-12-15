@@ -1,6 +1,9 @@
 //! The TOML shape of a theme file (`~/.config/ruvi/themes/<name>.toml`).
 
+use ruvi_tui::ui::{Color, UiTheme};
 use serde::{Deserialize, Serialize};
+
+use super::{ThemeError, apply_color};
 
 /// Deserialized TOML representation of `~/.config/ruvi/themes/<name>.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +175,10 @@ pub struct ThemeFile {
     pub plugin_error_fg: Option<String>,
     /// Plugin views: plugin view text: neutral information.
     pub plugin_info_fg: Option<String>,
+    /// Plugin views: the brand color (`brand` style).
+    pub plugin_brand_fg: Option<String>,
+    /// Plugin views: the darker brand color (`brand-dark` style).
+    pub plugin_brand_dark_fg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -197,4 +204,55 @@ pub struct ThemeFile {
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
     /// File explorer icon colors by file kind (`[file_icons]` table, e.g. `rust = "#FAB387"`).
     pub file_icons: Option<std::collections::BTreeMap<String, String>>,
+}
+
+impl ThemeFile {
+    /// The text colors of plugin views (`plugin_*_fg`, `:help plugin-api`).
+    pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
+        let set = |target: &mut Color, raw: &Option<String>, field| {
+            apply_color(target, raw.as_deref(), field)
+        };
+        set(
+            &mut theme.plugin_accent_fg,
+            &self.plugin_accent_fg,
+            "plugin_accent_fg",
+        )?;
+        set(
+            &mut theme.plugin_key_fg,
+            &self.plugin_key_fg,
+            "plugin_key_fg",
+        )?;
+        set(
+            &mut theme.plugin_muted_fg,
+            &self.plugin_muted_fg,
+            "plugin_muted_fg",
+        )?;
+        set(&mut theme.plugin_ok_fg, &self.plugin_ok_fg, "plugin_ok_fg")?;
+        set(
+            &mut theme.plugin_warn_fg,
+            &self.plugin_warn_fg,
+            "plugin_warn_fg",
+        )?;
+        set(
+            &mut theme.plugin_error_fg,
+            &self.plugin_error_fg,
+            "plugin_error_fg",
+        )?;
+        set(
+            &mut theme.plugin_info_fg,
+            &self.plugin_info_fg,
+            "plugin_info_fg",
+        )?;
+        set(
+            &mut theme.plugin_brand_fg,
+            &self.plugin_brand_fg,
+            "plugin_brand_fg",
+        )?;
+        set(
+            &mut theme.plugin_brand_dark_fg,
+            &self.plugin_brand_dark_fg,
+            "plugin_brand_dark_fg",
+        )?;
+        Ok(())
+    }
 }

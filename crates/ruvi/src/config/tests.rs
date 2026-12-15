@@ -83,7 +83,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     let dir = tempdir().unwrap();
     let missing = dir.path().join("missing.toml");
     let (cfg_missing, warn_missing) = RuviConfig::load_from_path(&missing);
-    assert_eq!(cfg_missing, RuviConfig::default());
+    assert_eq!(cfg_missing, shipped::shipped_config());
     assert!(warn_missing.is_none());
 
     let partial = dir.path().join("config.toml");

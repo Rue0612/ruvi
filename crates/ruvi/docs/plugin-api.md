@@ -430,7 +430,12 @@ Ex command, so bind it with `":Name"`.
   `list` view). A plugin that is not running misses it; Ruvi never starts a
   plugin for a key.
 - `ui/closed` (notification) `{ "view": 3 }`. Sent when the user closes the
-  view with `q` or `<Esc>`, not when the plugin closes it itself.
+  view with `q` or `<Esc>`, not when the plugin closes it itself. For the
+  home view (`{ "view": 0 }`), sent when the home goes away because the user
+  started working (see "Home screen").
+- `home/show` (notification) `{}`. Sent once after Frame 1 to the plugin
+  that `home` names in `config.toml`, when Ruvi started without a file. The
+  plugin may then open one `home` view (see "Home screen").
 - `ui/flow/action` (notification) `{ "flow": 1, "node": "start", "action": "fix", "text"? }`.
   Sent when the user presses an action's key on the active node of a flow
   (`text` only for an action with `input: true`).
@@ -501,12 +506,17 @@ plugin never picks a color.
 }
 ```
 
-- `kind`: `float` (centered, rounded border), `panel-right` or `panel-bottom`.
+- `kind`: `float` (centered, rounded border), `panel-right` or
+  `panel-bottom`. `home` is the home screen, see "Home screen" below.
 - `width`/`height`: percent of the screen; omitted means Ruvi's default for
   that kind of view.
 - `style`: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`,
-  `error` or `info`. Each maps to a key of the active theme. Colors such as
-  `"#ff0000"` are refused.
+  `error`, `info`, `brand` or `brand-dark`. Each maps to a key of the active
+  theme. Colors such as `"#ff0000"` are refused.
+- `bg` (optional, on a span): a style whose theme color fills the span's
+  background, for example `{ "text": "▀", "style": "brand", "bg": "brand-dark" }`
+  draws a half-block with two colors. Without `bg`, the span uses the view's
+  background.
 - `list: true` gives the view a cursor line; `ui/key` then carries `line`.
 - Ruvi handles scrolling (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, the
   mouse wheel) and `q`/`<Esc>` (close; a plugin cannot take these two). It
@@ -526,6 +536,38 @@ plugin never picks a color.
 A "store" plugin, for example, opens a `list` view from `packages/list`,
 and on `ui/key` with action `install` calls `packages/run` and then
 `ui/update` with the new rows.
+
+### Home screen
+
+When Ruvi starts without a file, a directory or text on stdin, a plugin can
+draw a home screen (`home` in `config.toml`, `:help options`; decision 0019).
+The shipped `config.toml` sets `home = "ruvi-home"` and lists that plugin;
+any other plugin can be the home instead.
+
+1. Ruvi draws Frame 1 (the empty editor) without waiting for any plugin.
+2. Then it starts the plugin `home` names and sends it `home/show`.
+3. The plugin answers with `ui/open` and `"kind": "home"`. The result is
+   `{ "view": 0 }`; the plugin animates the home with `ui/update` on view 0,
+   at its own pace, and stops updating when the animation is over, so an idle
+   Ruvi stays at 0% CPU.
+4. The home goes away for good when a file is opened, the text changes or
+   Insert mode starts. The plugin gets `ui/closed` with `{ "view": 0 }`; a
+   later `ui/open` of a home fails.
+
+A home view:
+
+- fills the editor area (the screen without the statusline and the command
+  line) with the theme's background, and Ruvi centers its lines in it. A
+  home larger than the screen is not drawn at all, so it is never cut.
+- has no border, title, legend or keys and never takes the keyboard: every
+  key goes to the editor. `keys` and `list` are refused with `-32602`;
+  `title`, `width` and `height` are ignored.
+- uses the same styles as other views, except that `normal` is the editor's
+  text color. Use `brand`, `brand-dark` and `bg` for a logo in half-blocks
+  (`▀`, `▄`, `█`).
+- can only be opened by the plugin `home` names, after `home/show`, and
+  needs the `ui` capability like any view. Other plugins get `-32602`.
+  Floats and panels are drawn on top of it.
 
 ### Questions, flows and reviews
 

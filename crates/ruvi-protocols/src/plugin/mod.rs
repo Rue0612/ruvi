@@ -94,6 +94,9 @@ pub mod methods {
     pub const UI_KEY: &str = "ui/key";
     /// Ruvi → plugin notification: the user closed a plugin view.
     pub const UI_CLOSED: &str = "ui/closed";
+    /// Ruvi → plugin notification: `config.toml`'s `home` names this plugin
+    /// and Ruvi started without a file, so it may open a `home` view now.
+    pub const HOME_SHOW: &str = "home/show";
     /// Ruvi → plugin notification: the user finished or cancelled a review.
     pub const REVIEW_RESOLVED: &str = "review/resolved";
     /// Ruvi → plugin notification: the user triggered an action in a flow overlay.

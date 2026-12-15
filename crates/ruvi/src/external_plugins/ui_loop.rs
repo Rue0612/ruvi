@@ -120,6 +120,13 @@ impl Externals {
         true
     }
 
+    /// Removes the home screen for good once the user started working:
+    /// `working` is true when a file is open, the text changed or Insert
+    /// mode started. Returns whether the home was on screen.
+    pub fn dismiss_home(&mut self, working: bool) -> bool {
+        working && self.ui.home.is_pending() && self.ui.home.dismiss()
+    }
+
     /// Sends the queued notifications (`ui/flow/action`, `ui/flow/closed`,
     /// `review/resolved`), forgets what stopped plugins and closed tabs
     /// owned, and follows the cursor onto flow anchors. Call once per tick,

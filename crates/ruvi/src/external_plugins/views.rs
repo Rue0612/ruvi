@@ -24,6 +24,7 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
 };
 
+use super::view_style::{span_modifiers, style_color};
 use crate::config::PluginsConfig;
 use crate::features::file_tree::write_sanitized_graphemes;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
@@ -163,6 +164,9 @@ impl PluginViews {
 
     /// Checks a view and parses its keys.
     fn prepare(view: &View) -> Result<Vec<(KeyPress, usize)>, String> {
+        if view.kind == ViewKind::Home {
+            return Err("a home view is opened with ui/open, never turned into one".to_owned());
+        }
         if view.lines.len() > MAX_VIEW_LINES {
             return Err(format!(
                 "a view may have at most {MAX_VIEW_LINES} lines, this one has {}",
@@ -300,6 +304,8 @@ impl PluginViews {
                     height,
                 }
             }
+            // Drawn by `super::home`, never as a window.
+            ViewKind::Home => return None,
             ViewKind::PanelBottom => {
                 let width = percent_of(cols, view.width.unwrap_or(FULL), MIN_COLS);
                 let height = percent_of(
@@ -497,21 +503,6 @@ const fn scroll_for(stored: usize, cursor: usize, total: usize, rows: usize) -> 
     scroll
 }
 
-/// The theme color of a text style.
-const fn style_color(style: Style, theme: &UiTheme) -> Color {
-    match style {
-        Style::Normal => theme.float_fg,
-        Style::Title => theme.float_title_fg,
-        Style::Muted => theme.plugin_muted_fg,
-        Style::Accent => theme.plugin_accent_fg,
-        Style::Key => theme.plugin_key_fg,
-        Style::Ok => theme.plugin_ok_fg,
-        Style::Warn => theme.plugin_warn_fg,
-        Style::Error => theme.plugin_error_fg,
-        Style::Info => theme.plugin_info_fg,
-    }
-}
-
 fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color, theme: &UiTheme) {
     for off in 0..cols {
         let col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
@@ -530,11 +521,6 @@ fn put_span(
     bg: Color,
     theme: &UiTheme,
 ) -> usize {
-    let modifiers = if span.style == Style::Title {
-        CellModifiers::BOLD
-    } else {
-        CellModifiers::NONE
-    };
     write_sanitized_graphemes(
         grid,
         row,
@@ -543,8 +529,8 @@ fn put_span(
         max_cols,
         &span.text,
         style_color(span.style, theme),
-        bg,
-        modifiers,
+        span.bg.map_or(bg, |style| style_color(style, theme)),
+        span_modifiers(span.style),
     )
 }
 

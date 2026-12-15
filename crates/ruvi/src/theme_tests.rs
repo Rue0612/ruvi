@@ -187,3 +187,18 @@ fn file_icons_table_overrides_kinds() {
         Err(ThemeError::UnknownFileIconKind("nope".into()))
     );
 }
+
+#[test]
+fn plugin_brand_colors_come_from_the_theme_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("brand.toml"),
+        "plugin_brand_fg = \"#D4571F\"\nplugin_brand_dark_fg = \"#9C3A12\"\n",
+    )
+    .unwrap();
+    let theme = load_theme("brand", dir.path(), true).unwrap();
+    assert_eq!(theme.plugin_brand_fg, Color::Rgb(0xD4, 0x57, 0x1F));
+    assert_eq!(theme.plugin_brand_dark_fg, Color::Rgb(0x9C, 0x3A, 0x12));
+    let builtin = builtin_catppuccin_mocha(true);
+    assert_ne!(builtin.plugin_brand_fg, builtin.plugin_brand_dark_fg);
+}

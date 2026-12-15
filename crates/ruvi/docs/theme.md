@@ -95,7 +95,7 @@ rust = "#fab387"
 - `yank_fg` — Just-yanked text foreground (`IncSearch`)
 - `yank_bg` — Just-yanked text background (`IncSearch`)
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages` colors: installed and current, update available, failed and error messages, the running job (`:help packages`)
-- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg` — text styles of windows that external plugins open (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`); the `normal` and `title` styles use `float_fg` and `float_title_fg` (`:help plugin-api`)
+- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — text styles of windows that external plugins open (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`); the `normal` and `title` styles use `float_fg` and `float_title_fg`. A span's `bg` uses the same keys. The brand keys default to ruvi's rust orange (`#E2622A`) and its darker shade (`#A8431A`), and the home screen draws ruvi's logo with them (`:help plugin-api`)
 - `indent_guide_fg` — Indent guide color (`IblIndent`)
 - `indent_scope_fg` — Scope guide and underline color (`IblScope`)
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)

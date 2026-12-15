@@ -14,6 +14,7 @@ fn span(text: &str, style: Style) -> Span {
     Span {
         text: text.to_owned(),
         style,
+        bg: None,
     }
 }
 

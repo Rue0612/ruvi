@@ -56,6 +56,15 @@ fn colors_are_only_written_in_the_default_theme() {
 
     let mut offenders = Vec::new();
     for file in &files {
+        // Unit tests kept in their own file may build any color, like
+        // the inline `#[cfg(test)]` modules below.
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
         let text = fs::read_to_string(file).unwrap();
         let mut in_default_theme = false;
         for (i, line) in text.lines().enumerate() {
@@ -84,7 +93,9 @@ fn colors_are_only_written_in_the_default_theme() {
 fn every_ui_theme_color_can_be_set_from_a_theme_file() {
     let ui_theme =
         fs::read_to_string(workspace_crates().join("ruvi-tui/src/ui/render/theme.rs")).unwrap();
-    let theme_loader = fs::read_to_string(workspace_crates().join("ruvi/src/theme.rs")).unwrap();
+    let theme_loader = ["ruvi/src/theme.rs", "ruvi/src/theme_file.rs"]
+        .map(|file| fs::read_to_string(workspace_crates().join(file)).unwrap())
+        .concat();
     let start = ui_theme.find("pub struct UiTheme {").unwrap();
     let body = &ui_theme[start..start + ui_theme[start..].find("\n}").unwrap()];
     let fields: Vec<&str> = body

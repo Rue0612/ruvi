@@ -279,7 +279,7 @@ pub(crate) fn init_post_frame1_services(
     }
 
     if let Some(ext) = externals.as_mut() {
-        ext.start_startup_plugins();
+        ext.start_startup_plugins(app::plugin_ui::home_plugin(config, parsed_cli, editor));
     }
 
     let mut services = RuntimeServices {

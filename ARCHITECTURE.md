@@ -62,6 +62,7 @@ flowchart TD
    - **Real-Time Text Streams (`editor/stream/{open,write,close}`):** Tracked via `ExtmarkStore`, coalesced at most once per frame (~16 ms), joined into one undo step, with `"cancel": true` removing all streamed text cleanly without stale-version failures.
    - **Interactive Multi-File Review (`review/{propose,focus,resolved}`):** Gated on dedicated `review` capability. One frontend-agnostic state drives both `side_by_side` and `inline` layouts; accepted hunks apply per file as one atomic undoable `Transaction` guarded by `BufferVersion(u64)` stale checks.
    - **Composable `ui/flow` Overlay (`ui/flow/{open,update,focus,close,action,closed}`):** One frontend-agnostic primitive covering linear tutorials and branching code/review maps (`mode: "step" | "map"`), code-as-button anchors, inline input actions, and layered filter/focus views (0018).
+   - **Replaceable Home Screen (`home/show`, `ui/open` kind `home`, decision 0019):** After Frame 1, the plugin named by `home` in `config.toml` draws a centered, keyless home over the empty editor until a file is opened, the text changes or Insert starts; the shipped `config.toml` lists `ruvi-home` explicitly.
    - **Strict Capability & Path Confinement:** `editor/open` requires both `ui` + `project-read` and path bounds; `tab/open` honors `trusted_roots.toml` before starting LSP; `ui/confirm` prefixes titles with `Plugin <name>: `; `[[plugin.projects]]` lives only in `~/.config/ruvi/config.toml`.
 
 ### 3.2 Security & Performance Invariants

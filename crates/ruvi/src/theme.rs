@@ -518,41 +518,7 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.packages_busy_fg.as_deref(),
         "packages_busy_fg",
     )?;
-    apply_color(
-        &mut theme.plugin_accent_fg,
-        file.plugin_accent_fg.as_deref(),
-        "plugin_accent_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_key_fg,
-        file.plugin_key_fg.as_deref(),
-        "plugin_key_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_muted_fg,
-        file.plugin_muted_fg.as_deref(),
-        "plugin_muted_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_ok_fg,
-        file.plugin_ok_fg.as_deref(),
-        "plugin_ok_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_warn_fg,
-        file.plugin_warn_fg.as_deref(),
-        "plugin_warn_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_error_fg,
-        file.plugin_error_fg.as_deref(),
-        "plugin_error_fg",
-    )?;
-    apply_color(
-        &mut theme.plugin_info_fg,
-        file.plugin_info_fg.as_deref(),
-        "plugin_info_fg",
-    )?;
+    file.apply_plugin_colors(theme)?;
     apply_color(
         &mut theme.indent_guide_fg,
         file.indent_guide_fg.as_deref(),

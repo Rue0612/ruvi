@@ -1,0 +1,159 @@
+//! End-to-end test of the home screen with a real process: a tiny plugin
+//! written in `sh` answers `home/show` with a `home` view, and hears
+//! `ui/closed` when the user starts working (decision 0019).
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::plugin_api::Capability;
+
+use super::views::ViewSizes;
+use super::*;
+
+const FIXTURE: &str = r#"
+send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+read_msg() {
+  len=0
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -z "$line" ] && break
+    case "$line" in Content-Length:*) len=${line#*: } ;; esac
+  done
+  [ "$len" -gt 0 ] || exit 0
+  MSG=$(head -c "$len")
+}
+id_of() { printf '%s' "$MSG" | sed -n 's/.*"id":\([0-9]*\).*/\1/p'; }
+notify() { send "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"ui/notify\",\"params\":{\"message\":\"$1\"}}"; }
+while true; do
+  read_msg
+  case "$MSG" in
+    *'"method":"initialize"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":{\"protocolVersion\":1}}" ;;
+    *'"method":"home/show"'*)
+      send '{"jsonrpc":"2.0","id":20,"method":"ui/open","params":{"kind":"home","lines":[[{"text":"▀","style":"brand","bg":"brand-dark"}],[{"text":"ruvi"}]]}}'
+      notify shown 21 ;;
+    *'"method":"ui/closed"'*) notify closed 22 ;;
+    *'"method":"shutdown"'*)
+      send "{\"jsonrpc\":\"2.0\",\"id\":$(id_of),\"result\":null}" ;;
+    *'"method":"exit"'*) exit 0 ;;
+  esac
+done
+"#;
+
+/// How long to wait for the plugin's answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// How long to wait to see that nothing happens.
+const QUIET: Duration = Duration::from_millis(300);
+const REV: &str = "0123456789012345678901234567890123456789";
+
+struct Rig {
+    _tmp: tempfile::TempDir,
+    externals: Externals,
+    modal: ModalEngine,
+    views: PluginViews,
+    editor: EditorState,
+}
+
+fn rig() -> Rig {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths {
+        config_dir: tmp.path().join("config"),
+        data_dir: tmp.path().join("data"),
+        state_dir: tmp.path().join("state"),
+    };
+    let package = paths.plugins_dir().join("home");
+    let source = package.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(
+        package.join("installed.toml"),
+        format!(
+            "format = 1\nname = \"home\"\nurl = \"https://example.com/home\"\nrev = \"{REV}\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(source.join("run.sh"), FIXTURE).unwrap();
+    std::fs::write(
+        source.join("ruvi-plugin.toml"),
+        "[plugin]\nname = \"home\"\nversion = \"0.1.0\"\nprotocol = 1\n\n[run]\ncommand = [\"sh\", \"run.sh\"]\n\n[permissions]\nrequest = [\"ui\"]\n",
+    )
+    .unwrap();
+    let config = RuviConfig {
+        home: "home".to_owned(),
+        plugin: vec![PluginSpec {
+            name: "home".to_owned(),
+            url: "https://example.com/home".to_owned(),
+            rev: Some(REV.to_owned()),
+            allow: vec![Capability::Ui],
+            ..PluginSpec::default()
+        }],
+        ..RuviConfig::default()
+    };
+    let (loaded, warnings) = Externals::load(
+        &config,
+        &paths,
+        None,
+        None,
+        Arc::new(|| {}),
+        Arc::new(|_| {}),
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    Rig {
+        _tmp: tmp,
+        externals: loaded.expect("installed"),
+        modal: ModalEngine::new(),
+        views: PluginViews::new(ViewSizes {
+            float_width: 60,
+            float_height: 70,
+            panel_width: 40,
+            panel_height: 40,
+        }),
+        editor: EditorState::new(),
+    }
+}
+
+impl Rig {
+    /// Polls and serves until `messages` has `count` entries or `wait` ends.
+    fn serve(&mut self, count: usize, wait: Duration) -> Vec<String> {
+        let deadline = Instant::now() + wait;
+        let mut messages = Vec::new();
+        while messages.len() < count && Instant::now() < deadline {
+            let update = self.externals.poll(&mut self.editor, &self.modal);
+            messages.extend(update.messages);
+            messages.extend(self.externals.serve_ui(
+                update.ui_calls,
+                &mut self.views,
+                &mut self.modal,
+            ));
+            self.externals.flush_plugin_ui(&self.editor);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        messages
+    }
+}
+
+#[test]
+fn the_home_plugin_draws_the_home_and_hears_when_it_goes_away() {
+    let mut rig = rig();
+    rig.externals.start_startup_plugins(Some("home"));
+    assert_eq!(rig.serve(1, PATIENCE), ["home: shown"]);
+    assert_eq!(rig.externals.plugin_ui().home.owner(), Some("home"));
+    assert!(!rig.views.has_open(), "the home is not a window");
+
+    assert!(!rig.externals.dismiss_home(false), "nothing started yet");
+    assert!(rig.externals.dismiss_home(true));
+    assert_eq!(rig.externals.plugin_ui().home.owner(), None);
+    assert_eq!(rig.serve(1, PATIENCE), ["home: closed"]);
+    rig.externals.shutdown();
+}
+
+#[test]
+fn without_home_the_plugin_is_not_started() {
+    let mut rig = rig();
+    rig.externals.start_startup_plugins(None);
+    assert_eq!(rig.serve(1, QUIET), [] as [&str; 0]);
+    assert_eq!(rig.externals.plugin_ui().home.owner(), None);
+    rig.externals.start_startup_plugins(Some("missing"));
+    assert!(!rig.externals.plugin_ui().home.is_pending());
+    rig.externals.shutdown();
+}

@@ -1,0 +1,225 @@
+//! The home screen a plugin draws when Ruvi starts without a file
+//! (`home` in `config.toml`, decision 0019).
+//!
+//! Frame 1 never waits for it: Ruvi draws the empty editor, starts the plugin
+//! `home` names after that frame and sends it `home/show`. The plugin answers
+//! with `ui/open` and a view of kind `home`, which this module keeps and draws
+//! centered over the editor area, under every window, with no border and no
+//! legend. The home never takes a key: every key goes to the editor, and the
+//! home goes away for good as soon as a file is opened, the text changes or
+//! Insert mode starts ([`HomeScreen::dismiss`]). The plugin then gets
+//! `ui/closed`.
+
+use ruvi_core::display_map::char_display_width;
+use ruvi_protocols::plugin::{Span, Style, View, ViewId, ViewKind};
+use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
+
+use super::view_style::{span_modifiers, style_color};
+use super::views::MAX_VIEW_LINES;
+use crate::features::file_tree::write_sanitized_graphemes;
+
+/// The id of the home view. Window ids start at 1, so it never names one.
+pub const HOME_VIEW: ViewId = ViewId(0);
+/// Rows under the editor area: the statusline and the command line.
+const STATUS_ROWS: u16 = 2;
+
+/// A `ui/closed` to send: `plugin`'s home view went away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomeClosed {
+    /// The plugin that drew the home.
+    pub plugin: String,
+}
+
+/// The home screen and who may draw it.
+#[derive(Debug, Default)]
+pub struct HomeScreen {
+    /// The plugin `home` names, once Ruvi asked it to show the home.
+    owner: Option<String>,
+    /// What the plugin asked to show.
+    view: Option<View>,
+    /// The home was shown and went away; it never comes back in this run.
+    finished: bool,
+    /// `ui/closed` notifications waiting to be sent.
+    outbox: Vec<HomeClosed>,
+}
+
+impl HomeScreen {
+    /// Lets `plugin` (the one `home` names) open the home view.
+    pub fn expect(&mut self, plugin: &str) {
+        if !self.finished {
+            self.owner = Some(plugin.to_owned());
+        }
+    }
+
+    /// Checks that `owner` may draw the home and that `view` can be one.
+    fn check(&self, owner: &str, view: &View) -> Result<(), String> {
+        if self.finished || self.owner.as_deref() != Some(owner) {
+            return Err(
+                "only the plugin `home` names in config.toml may open a home view, after home/show and before the home goes away"
+                    .to_owned(),
+            );
+        }
+        if view.kind != ViewKind::Home {
+            return Err("the home view stays a home view".to_owned());
+        }
+        if !view.keys.is_empty() || view.list {
+            return Err("a home view takes no keys and has no cursor line".to_owned());
+        }
+        if view.lines.len() > MAX_VIEW_LINES {
+            return Err(format!(
+                "a view may have at most {MAX_VIEW_LINES} lines, this one has {}",
+                view.lines.len()
+            ));
+        }
+        Ok(())
+    }
+
+    /// `ui/open` with `kind: "home"`.
+    ///
+    /// # Errors
+    /// A message for the plugin when it is not the home plugin, the home
+    /// already went away, or the view has keys or a cursor line.
+    pub fn open(&mut self, owner: &str, view: View) -> Result<ViewId, String> {
+        self.check(owner, &view)?;
+        self.view = Some(view);
+        Ok(HOME_VIEW)
+    }
+
+    /// `ui/update` of the home view.
+    ///
+    /// # Errors
+    /// As [`HomeScreen::open`], and when the home view is not open.
+    pub fn update(&mut self, owner: &str, view: View) -> Result<(), String> {
+        if self.view.is_none() {
+            return Err(format!("view {} is not open", HOME_VIEW.0));
+        }
+        self.check(owner, &view)?;
+        self.view = Some(view);
+        Ok(())
+    }
+
+    /// `ui/close` of the home view: it goes away for good.
+    ///
+    /// # Errors
+    /// When `owner` did not open the home view.
+    pub fn close(&mut self, owner: &str) -> Result<(), String> {
+        if self.view.is_none() || self.owner.as_deref() != Some(owner) {
+            return Err(format!("view {} is not open", HOME_VIEW.0));
+        }
+        self.view = None;
+        self.finished = true;
+        Ok(())
+    }
+
+    /// Removes the home for good because the user started working (opened
+    /// a file, changed the text, entered Insert mode). Returns whether it
+    /// was on screen; its plugin then gets `ui/closed`.
+    pub fn dismiss(&mut self) -> bool {
+        self.finished = true;
+        let shown = self.view.take().is_some();
+        if shown && let Some(plugin) = self.owner.clone() {
+            self.outbox.push(HomeClosed { plugin });
+        }
+        shown
+    }
+
+    /// Whether the home may still appear (its plugin was asked and it did
+    /// not go away yet).
+    #[must_use]
+    pub const fn is_pending(&self) -> bool {
+        self.owner.is_some() && !self.finished
+    }
+
+    /// The plugin drawing the home, while it is on screen.
+    #[must_use]
+    pub fn owner(&self) -> Option<&str> {
+        self.view.as_ref().and(self.owner.as_deref())
+    }
+
+    /// Forgets the home of a plugin that stopped.
+    pub fn drop_plugin(&mut self, plugin: &str) {
+        if self.owner.as_deref() == Some(plugin) {
+            self.view = None;
+            self.finished = true;
+        }
+    }
+
+    /// The `ui/closed` notifications to send, oldest first.
+    pub fn take_outgoing(&mut self) -> Vec<HomeClosed> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Draws the home centered in the editor area (the screen without the
+    /// statusline and the command line), clearing that area first. A home
+    /// larger than the area is not drawn at all, so it is never cut.
+    pub fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let rows = grid.height().saturating_sub(STATUS_ROWS);
+        let cols = grid.width();
+        let width = view.lines.iter().map(|l| line_width(l)).max().unwrap_or(0);
+        let height = view.lines.len();
+        if width > usize::from(cols) || height > usize::from(rows) {
+            return;
+        }
+        for row in 0..rows {
+            for col in 0..cols {
+                grid.set_cell_with_char(
+                    row,
+                    col,
+                    ' ',
+                    theme.fg,
+                    theme.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+        let top = (usize::from(rows) - height) / 2;
+        let left = (usize::from(cols) - width) / 2;
+        let left = u16::try_from(left).unwrap_or(0);
+        for (index, line) in view.lines.iter().enumerate() {
+            let row = u16::try_from(top + index).unwrap_or(0);
+            let mut off = 0;
+            for span in line {
+                off = write_sanitized_graphemes(
+                    grid,
+                    row,
+                    left,
+                    off,
+                    width,
+                    &span.text,
+                    home_color(span.style, theme),
+                    span.bg.map_or(theme.bg, |style| home_color(style, theme)),
+                    span_modifiers(span.style),
+                );
+            }
+        }
+    }
+}
+
+/// Columns a line of spans takes once control characters are escaped.
+fn line_width(line: &[Span]) -> usize {
+    line.iter()
+        .map(|span| {
+            sanitize_text(&span.text)
+                .chars()
+                .map(char_display_width)
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// The theme color of a style on the home: like in windows, except that
+/// normal text uses the editor's text color, since the home has no window.
+const fn home_color(style: Style, theme: &UiTheme) -> Color {
+    match style {
+        Style::Normal => theme.fg,
+        other => style_color(other, theme),
+    }
+}
+
+#[cfg(test)]
+#[path = "home_tests.rs"]
+mod tests;

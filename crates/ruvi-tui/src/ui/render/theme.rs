@@ -262,6 +262,10 @@ pub struct UiTheme {
     pub plugin_error_fg: Color,
     /// Plugin view text: neutral information.
     pub plugin_info_fg: Color,
+    /// Plugin views: the brand color (the `brand` style; ruvi's cursor).
+    pub plugin_brand_fg: Color,
+    /// Plugin views: the darker brand color (the `brand-dark` style).
+    pub plugin_brand_dark_fg: Color,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -393,6 +397,8 @@ impl UiTheme {
             plugin_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             plugin_error_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
+            plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
             todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
