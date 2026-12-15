@@ -1,0 +1,200 @@
+//! The TOML shape of a theme file (`~/.config/ruvi/themes/<name>.toml`).
+
+use serde::{Deserialize, Serialize};
+
+/// Deserialized TOML representation of `~/.config/ruvi/themes/<name>.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeFile {
+    /// Optional parent theme name to inherit from.
+    pub inherits: Option<String>,
+    /// Optional override for transparent terminal background (`Color::Reset`).
+    pub transparent_background: Option<bool>,
+    /// Normal text foreground color.
+    pub fg: Option<String>,
+    /// Normal buffer background color.
+    pub bg: Option<String>,
+    /// Cursorline background color.
+    pub cursorline_bg: Option<String>,
+    /// Inactive gutter line-number foreground color.
+    pub gutter_fg: Option<String>,
+    /// Active gutter line-number foreground color.
+    pub gutter_active_fg: Option<String>,
+    /// Signcolumn glyph foreground color.
+    pub sign_fg: Option<String>,
+    /// Statusline foreground color.
+    pub statusline_fg: Option<String>,
+    /// Statusline background color.
+    pub statusline_bg: Option<String>,
+    /// Statusline mode badge foreground color.
+    pub statusline_mode_fg: Option<String>,
+    /// Statusline mode badge background color.
+    pub statusline_mode_bg: Option<String>,
+    /// Command-line foreground color.
+    pub cmdline_fg: Option<String>,
+    /// Command-line background color.
+    pub cmdline_bg: Option<String>,
+    /// Floating window border color.
+    pub float_border_fg: Option<String>,
+    /// Floating window title color.
+    pub float_title_fg: Option<String>,
+    /// Floating window interior foreground color.
+    pub float_fg: Option<String>,
+    /// Floating window interior background color.
+    pub float_bg: Option<String>,
+    /// Visible `listchars` whitespace glyph color.
+    pub whitespace_fg: Option<String>,
+    /// Post-EOF `~` filler glyph color.
+    pub tilde_fg: Option<String>,
+    /// Fold marker color in the fold column.
+    pub foldcolumn_fg: Option<String>,
+    /// Closed fold line foreground color.
+    pub folded_fg: Option<String>,
+    /// Closed fold line background color.
+    pub folded_bg: Option<String>,
+    /// Key hint popup group color.
+    pub which_key_group_fg: Option<String>,
+    /// Key hint popup description color.
+    pub which_key_desc_fg: Option<String>,
+    /// Key hint popup separator and value color.
+    pub which_key_separator_fg: Option<String>,
+    /// Progress window server name color.
+    pub progress_title_fg: Option<String>,
+    /// Progress window spinner and done mark color.
+    pub progress_icon_fg: Option<String>,
+    /// Progress window running work title color.
+    pub progress_running_fg: Option<String>,
+    /// Progress window finished work title color.
+    pub progress_done_fg: Option<String>,
+    /// Choice dialog shortcut letters and selection marker.
+    pub dialog_key_fg: Option<String>,
+    /// Choice dialog background of the selected answer.
+    pub dialog_selected_bg: Option<String>,
+    /// Mark letters in the sign column.
+    pub mark_sign_fg: Option<String>,
+    /// Error sign, undercurl and virtual text color (`DiagnosticError`).
+    pub diagnostic_error_fg: Option<String>,
+    /// Warning sign, undercurl and virtual text color (`DiagnosticWarn`).
+    pub diagnostic_warn_fg: Option<String>,
+    /// Info sign and virtual text color (`DiagnosticInfo`).
+    pub diagnostic_info_fg: Option<String>,
+    /// Hint sign and virtual text color (`DiagnosticHint`).
+    pub diagnostic_hint_fg: Option<String>,
+    /// Error virtual text background (`DiagnosticVirtualTextError`).
+    pub diagnostic_error_bg: Option<String>,
+    /// Warning virtual text background.
+    pub diagnostic_warn_bg: Option<String>,
+    /// Info virtual text background.
+    pub diagnostic_info_bg: Option<String>,
+    /// Hint virtual text background.
+    pub diagnostic_hint_bg: Option<String>,
+    /// Tabline background after the last tab.
+    pub tabline_fill_bg: Option<String>,
+    /// Tabline window-count color.
+    pub tabline_count_fg: Option<String>,
+    /// Statusline mode color in Insert mode.
+    pub statusline_insert_bg: Option<String>,
+    /// Statusline mode color in Visual modes.
+    pub statusline_visual_bg: Option<String>,
+    /// Statusline mode color in Replace mode.
+    pub statusline_replace_bg: Option<String>,
+    /// Statusline mode color in Command mode.
+    pub statusline_command_bg: Option<String>,
+    /// Statusline mode color in other modes (Select, Terminal, ...).
+    pub statusline_other_bg: Option<String>,
+    /// Statusline git/diagnostics and file info text color.
+    pub statusline_devinfo_fg: Option<String>,
+    /// Statusline git/diagnostics and file info background color.
+    pub statusline_devinfo_bg: Option<String>,
+    /// Warning undercurl color.
+    pub undercurl_warn: Option<String>,
+    /// Error undercurl color.
+    pub undercurl_error: Option<String>,
+    /// Info undercurl color.
+    pub undercurl_info: Option<String>,
+    /// Hint undercurl color.
+    pub undercurl_hint: Option<String>,
+    /// Active Visual selection highlight background color.
+    pub visual_bg: Option<String>,
+    /// Split pane divider (`│` / `─`) foreground color.
+    pub divider_fg: Option<String>,
+    /// Inactive tabline text foreground color.
+    pub tabline_fg: Option<String>,
+    /// Inactive tabline background color.
+    pub tabline_bg: Option<String>,
+    /// Active tabline tab foreground color.
+    pub tabline_active_fg: Option<String>,
+    /// Active tabline tab background color.
+    pub tabline_active_bg: Option<String>,
+    /// Inactive split pane statusline foreground color.
+    pub statusline_inactive_fg: Option<String>,
+    /// Inactive split pane statusline background color.
+    pub statusline_inactive_bg: Option<String>,
+    /// Added diff line background color.
+    pub diff_add_bg: Option<String>,
+    /// Deleted/filler diff line background color.
+    pub diff_delete_bg: Option<String>,
+    /// Modified diff line background color.
+    pub diff_change_bg: Option<String>,
+    /// Inline changed byte span background color inside modified diff lines.
+    pub diff_text_bg: Option<String>,
+    /// Search match foreground color (`Search`).
+    pub search_fg: Option<String>,
+    /// Search match background color (`Search`).
+    pub search_bg: Option<String>,
+    /// Current focused search match foreground color (`CurSearch`).
+    pub cursearch_fg: Option<String>,
+    /// Current focused search match background color (`CurSearch`).
+    pub cursearch_bg: Option<String>,
+    /// Just-yanked text foreground (`IncSearch`).
+    pub yank_fg: Option<String>,
+    /// Just-yanked text background (`IncSearch`).
+    pub yank_bg: Option<String>,
+    /// `:Packages`: an installed, current package.
+    pub packages_ok_fg: Option<String>,
+    /// `:Packages`: a package with an update available.
+    pub packages_outdated_fg: Option<String>,
+    /// `:Packages`: a failed job and error messages.
+    pub packages_failed_fg: Option<String>,
+    /// `:Packages`: the running job.
+    pub packages_busy_fg: Option<String>,
+    /// Plugin views: highlighted text in plugin views.
+    pub plugin_accent_fg: Option<String>,
+    /// Plugin views: key names in a plugin view's legend.
+    pub plugin_key_fg: Option<String>,
+    /// Plugin views: secondary text in plugin views.
+    pub plugin_muted_fg: Option<String>,
+    /// Plugin views: plugin view text: something went well.
+    pub plugin_ok_fg: Option<String>,
+    /// Plugin views: plugin view text: needs attention.
+    pub plugin_warn_fg: Option<String>,
+    /// Plugin views: plugin view text: failed.
+    pub plugin_error_fg: Option<String>,
+    /// Plugin views: plugin view text: neutral information.
+    pub plugin_info_fg: Option<String>,
+    /// Indent guide color (`IblIndent`).
+    pub indent_guide_fg: Option<String>,
+    /// Scope guide and underline color (`IblScope`).
+    pub indent_scope_fg: Option<String>,
+    /// Todo comment color: `FIX`, `FIXME`, `BUG`, `FIXIT`, `ISSUE` (`TodoFgFIX`).
+    pub todo_fix_fg: Option<String>,
+    /// Todo comment color: `TODO` (`TodoFgTODO`).
+    pub todo_todo_fg: Option<String>,
+    /// Todo comment color: `HACK` (`TodoFgHACK`).
+    pub todo_hack_fg: Option<String>,
+    /// Todo comment color: `WARN`, `WARNING`, `XXX` (`TodoFgWARN`).
+    pub todo_warn_fg: Option<String>,
+    /// Todo comment color: `PERF`, `OPTIM`, `PERFORMANCE`, `OPTIMIZE` (`TodoFgPERF`).
+    pub todo_perf_fg: Option<String>,
+    /// Todo comment color: `NOTE`, `INFO` (`TodoFgNOTE`).
+    pub todo_note_fg: Option<String>,
+    /// Todo comment color: `TEST`, `TESTING`, `PASSED`, `FAILED` (`TodoFgTEST`).
+    pub todo_test_fg: Option<String>,
+    /// Text color of the todo keyword badge, drawn on the keyword color (`TodoBg*`).
+    pub todo_keyword_fg: Option<String>,
+    /// Syntax colors by highlight group (`[syntax]` table, e.g. `keyword = "#CBA6F7"`;
+    /// `"none"` keeps the normal text color).
+    pub syntax: Option<std::collections::BTreeMap<String, String>>,
+    /// File explorer icon colors by file kind (`[file_icons]` table, e.g. `rust = "#FAB387"`).
+    pub file_icons: Option<std::collections::BTreeMap<String, String>>,
+}

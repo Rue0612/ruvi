@@ -87,7 +87,7 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi/src/packages.rs", 519),
     ("ruvi/src/plugin.rs", 614),
     ("ruvi/src/tests.rs", 672),
-    ("ruvi/src/theme.rs", 870),
+    ("ruvi/src/theme.rs", 676),
     ("ruvi/tests/challenger_regressions.rs", 606),
     ("ruvi/tests/sandbox_exec.rs", 532),
     ("ruvi/tests/wave2a_e2e.rs", 511),

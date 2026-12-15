@@ -84,7 +84,7 @@ fn every_config_option_has_a_help_entry() {
 
 #[test]
 fn every_theme_key_has_a_help_entry() {
-    let src = include_str!("theme.rs");
+    let src = include_str!("theme_file.rs");
     let body = &src[src.find("pub struct ThemeFile").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let keys: Vec<String> = body
