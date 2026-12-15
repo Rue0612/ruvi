@@ -67,7 +67,7 @@ fn update_replaces_the_lines_and_close_ends_the_home() {
     home.close(OWNER).unwrap();
     assert_eq!(home.owner(), None);
     assert!(home.open(OWNER, home_view(Vec::new())).is_err());
-    assert!(home.take_outgoing().is_empty());
+    assert_eq!(home.take_outgoing(), []);
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn dismiss_closes_for_good_and_tells_the_plugin_once() {
 fn dismiss_before_the_plugin_answers_keeps_the_home_away() {
     let mut home = expecting();
     assert!(!home.dismiss());
-    assert!(home.take_outgoing().is_empty());
+    assert_eq!(home.take_outgoing(), []);
     assert!(home.open(OWNER, home_view(Vec::new())).is_err());
 }
 
@@ -105,7 +105,7 @@ fn a_stopped_plugin_loses_its_home() {
     assert_eq!(home.owner(), Some(OWNER));
     home.drop_plugin(OWNER);
     assert_eq!(home.owner(), None);
-    assert!(home.take_outgoing().is_empty());
+    assert_eq!(home.take_outgoing(), []);
 }
 
 #[test]

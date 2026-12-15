@@ -31,7 +31,7 @@ fn the_shipped_config_changes_nothing_else() {
         ..RuviConfig::default()
     };
     assert_eq!(shipped, only_home);
-    assert!(RuviConfig::default().home.is_empty());
+    assert_eq!(RuviConfig::default().home, "");
 }
 
 #[test]
