@@ -1,0 +1,189 @@
+use tempfile::tempdir;
+
+use super::*;
+
+#[test]
+fn builtin_catppuccin_mocha_respects_transparent_background() {
+    let transparent = builtin_catppuccin_mocha(true);
+    assert_eq!(transparent.bg, Color::Reset);
+    assert_eq!(transparent.cmdline_bg, Color::Reset);
+
+    let opaque = builtin_catppuccin_mocha(false);
+    assert_eq!(opaque.bg, Color::Rgb(0x1E, 0x1E, 0x2E));
+    assert_eq!(opaque.cmdline_bg, Color::Rgb(0x1E, 0x1E, 0x2E));
+    assert_eq!(opaque.fg, transparent.fg);
+}
+
+#[test]
+fn resolves_inherits_chain_from_toml() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("base.toml"),
+        r##"
+inherits = "catppuccin-mocha"
+fg = "#ECEFF4"
+statusline_mode_bg = "#A3BE8C"
+"##,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("child.toml"),
+        r##"
+inherits = "base"
+cursorline_bg = "#2E3440"
+"##,
+    )
+    .unwrap();
+
+    let theme = load_theme("child", dir.path(), true).unwrap();
+    assert_eq!(theme.fg, Color::Rgb(0xEC, 0xEF, 0xF4));
+    assert_eq!(theme.statusline_mode_bg, Color::Rgb(0xA3, 0xBE, 0x8C));
+    assert_eq!(theme.cursorline_bg, Color::Rgb(0x2E, 0x34, 0x40));
+    assert_eq!(theme.bg, Color::Reset);
+}
+
+#[test]
+fn detects_inheritance_cycles_without_recursing_infinitely() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.toml"), "inherits = \"b\"\n").unwrap();
+    fs::write(dir.path().join("b.toml"), "inherits = \"a\"\n").unwrap();
+
+    let err = load_theme("a", dir.path(), true).unwrap_err();
+    assert_eq!(
+        err,
+        ThemeError::CycleDetected(vec!["a".to_owned(), "b".to_owned(), "a".to_owned()])
+    );
+
+    // Graceful fallback never panics
+    let fallback = load_theme_or_default("a", dir.path(), true);
+    assert_eq!(fallback, builtin_catppuccin_mocha(true));
+}
+
+#[test]
+fn rejects_path_traversal_and_invalid_hex() {
+    let dir = tempdir().unwrap();
+    assert!(matches!(
+        load_theme("../evil", dir.path(), true),
+        Err(ThemeError::InvalidName(_))
+    ));
+
+    fs::write(dir.path().join("bad.toml"), "fg = \"#GGGGGG\"\n").unwrap();
+    assert!(matches!(
+        load_theme("bad", dir.path(), true),
+        Err(ThemeError::InvalidColor { field: "fg", .. })
+    ));
+}
+
+#[test]
+fn loads_wave2a_extended_fields_and_preserves_m1_compatibility() {
+    let dir = tempdir().unwrap();
+    // M1-only theme file must still load cleanly with default Wave 2A palette fields.
+    fs::write(
+        dir.path().join("m1_only.toml"),
+        r##"
+inherits = "catppuccin-mocha"
+fg = "#E0E0E0"
+"##,
+    )
+    .unwrap();
+    let m1 = load_theme("m1_only", dir.path(), true).unwrap();
+    let defaults = builtin_catppuccin_mocha(true);
+    assert_eq!(m1.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
+    assert_eq!(m1.visual_bg, defaults.visual_bg);
+    assert_eq!(m1.divider_fg, defaults.divider_fg);
+    assert_eq!(m1.tabline_bg, defaults.tabline_bg);
+    assert_eq!(m1.tabline_fill_bg, Color::Reset);
+    assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
+
+    // Extended Wave 2A fields override and inherit properly.
+    fs::write(
+        dir.path().join("wave2a.toml"),
+        r##"
+inherits = "m1_only"
+visual_bg = "#112233"
+divider_fg = "#223344"
+tabline_fg = "#334455"
+tabline_bg = "#445566"
+tabline_active_fg = "#556677"
+tabline_active_bg = "#667788"
+statusline_inactive_fg = "#778899"
+statusline_inactive_bg = "#8899AA"
+diff_add_bg = "#102010"
+diff_delete_bg = "#201010"
+diff_change_bg = "#101020"
+diff_text_bg = "#303050"
+"##,
+    )
+    .unwrap();
+    let ext = load_theme("wave2a", dir.path(), true).unwrap();
+    assert_eq!(ext.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
+    assert_eq!(ext.visual_bg, Color::Rgb(0x11, 0x22, 0x33));
+    assert_eq!(ext.divider_fg, Color::Rgb(0x22, 0x33, 0x44));
+    assert_eq!(ext.tabline_fg, Color::Rgb(0x33, 0x44, 0x55));
+    assert_eq!(ext.tabline_bg, Color::Rgb(0x44, 0x55, 0x66));
+    assert_eq!(ext.tabline_active_fg, Color::Rgb(0x55, 0x66, 0x77));
+    assert_eq!(ext.tabline_active_bg, Color::Rgb(0x66, 0x77, 0x88));
+    assert_eq!(ext.statusline_inactive_fg, Color::Rgb(0x77, 0x88, 0x99));
+    assert_eq!(ext.statusline_inactive_bg, Color::Rgb(0x88, 0x99, 0xAA));
+    assert_eq!(ext.diff_add_bg, Color::Rgb(0x10, 0x20, 0x10));
+    assert_eq!(ext.diff_delete_bg, Color::Rgb(0x20, 0x10, 0x10));
+    assert_eq!(ext.diff_change_bg, Color::Rgb(0x10, 0x10, 0x20));
+    assert_eq!(ext.diff_text_bg, Color::Rgb(0x30, 0x30, 0x50));
+
+    fs::write(
+        dir.path().join("bad_diff.toml"),
+        "diff_add_bg = \"not-hex\"\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        load_theme("bad_diff", dir.path(), true),
+        Err(ThemeError::InvalidColor {
+            field: "diff_add_bg",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn syntax_table_overrides_groups() {
+    let mut theme = builtin_catppuccin_mocha(true);
+    let file: ThemeFile = toml::from_str(
+        "[syntax]\nkeyword = \"#010203\"\ncomment = \"#0A0B0C\"\nstring = \"none\"\n",
+    )
+    .unwrap();
+    apply_theme_file(&mut theme, &file).unwrap();
+    assert_eq!(
+        theme.syntax.get(HighlightGroup::Keyword).unwrap().fg,
+        Some(Color::Rgb(1, 2, 3))
+    );
+    // Overriding the color keeps the group's modifiers (comments stay italic).
+    let comment = theme.syntax.get(HighlightGroup::Comment).unwrap();
+    assert_eq!(comment.fg, Some(Color::Rgb(10, 11, 12)));
+    assert_eq!(comment.modifiers, CellModifiers::ITALIC);
+    assert_eq!(theme.syntax.get(HighlightGroup::String), None);
+
+    let bad: ThemeFile = toml::from_str("[syntax]\nnot_a_group = \"#000000\"\n").unwrap();
+    assert_eq!(
+        apply_theme_file(&mut theme, &bad),
+        Err(ThemeError::UnknownSyntaxGroup("not_a_group".into()))
+    );
+}
+
+#[test]
+fn file_icons_table_overrides_kinds() {
+    let mut theme = builtin_catppuccin_mocha(true);
+    let default_md = theme.file_icons.get(FileIconKind::Markdown);
+    let file: ThemeFile = toml::from_str("[file_icons]\nrust = \"#010203\"\n").unwrap();
+    apply_theme_file(&mut theme, &file).unwrap();
+    assert_eq!(
+        theme.file_icons.get(FileIconKind::Rust),
+        Color::Rgb(1, 2, 3)
+    );
+    assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+
+    let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
+    assert_eq!(
+        apply_theme_file(&mut theme, &bad),
+        Err(ThemeError::UnknownFileIconKind("nope".into()))
+    );
+}
