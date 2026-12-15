@@ -518,8 +518,8 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     assert_eq!(parse_ex_command(":Packages").unwrap(), ExCommand::Packages);
     assert!(parse_ex_command(":Packages now").is_err());
     assert!(
-        parse_ex_command(":Agent").is_err(),
-        "`:Agent` comes from the ruvi-harness plugin"
+        parse_ex_command(":Harness").is_err(),
+        "`:Harness` comes from the ruvi-harness plugin"
     );
     assert_eq!(
         parse_ex_command(":help search").unwrap(),
