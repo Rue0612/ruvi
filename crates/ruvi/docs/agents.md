@@ -1,4 +1,4 @@
-# Agent Worktrees (`:Agent`)
+# Agent Worktrees (`:Harness`)
 
 Agent worktrees are not built into Ruvi: they come from the
 **ruvi-harness** plugin (<https://github.com/Rue0612/ruvi-harness>), which
@@ -24,18 +24,18 @@ lists its commands and its `config` keys.
 
 ## Commands
 
-The plugin adds `:Agent`:
+The plugin adds `:Harness`:
 
-- `:Agent new {name}` — Create a worktree on a new branch
+- `:Harness new {name}` — Create a worktree on a new branch
   `ruvi/agent/{name}-{n}`, starting at your current `HEAD`.
-- `:Agent list` (or just `:Agent`) — Show every agent of this repository.
-- `:Agent open {id}` — Open the worktree in a new tab.
-- `:Agent checkpoint {id} [message]` — Commit everything in the worktree to
+- `:Harness list` (or just `:Harness`) — Show every agent of this repository.
+- `:Harness open {id}` — Open the worktree in a new tab.
+- `:Harness checkpoint {id} [message]` — Commit everything in the worktree to
   its branch.
-- `:Agent remove {id}` — Remove the worktree and its branch, refusing when
-  work would be lost; `:Agent discard {id}` throws that work away.
+- `:Harness remove {id}` — Remove the worktree and its branch, refusing when
+  work would be lost; `:Harness discard {id}` throws that work away.
 
-The plugin sandbox cannot delete a branch, so after `:Agent remove` it may
+The plugin sandbox cannot delete a branch, so after `:Harness remove` it may
 say to run `git branch -D ruvi/agent/{id}` yourself.
 
 ## Where worktrees live
