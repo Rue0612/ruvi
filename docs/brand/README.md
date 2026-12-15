@@ -11,6 +11,82 @@ uses the same cursor while it is still being assembled.
 
 The project's name is **ruvi**, written in lowercase in the mark and the wordmark.
 
+## Why it looks this way
+
+### One idea: the letter and the cursor
+
+The mark is the editor at its simplest: a letter with the block cursor next
+to it. It follows editors with a simple mark, such as Neovim: one idea,
+one shape, and still readable at 16 px.
+
+### Every letter of the name is in the mark
+
+Like the Toyota emblem, which hides every letter of its name, the mark spells
+the name it stands for.
+
+| Letter | ruvi | ruvi harness |
+|---|---|---|
+| r | the letter itself | the letter itself |
+| u | the cursor's two sides and bottom | the cursor's two sides and bottom |
+| v | the V cut in the cursor's foot | missing: the cursor isn't finished, so the V isn't cut yet |
+| i | the cursor itself, one tall stroke | the cursor itself |
+| h | | the cursor with its top-right piece gone, tall on the left and lower on the right; at small sizes the braille `⣷` |
+
+So ruvi hides r, u, v and i. ruvi harness keeps r, u and i, loses the v and
+gains the h: the same cursor, still being built.
+
+### The V: a hint of a ruby
+
+The V makes the cursor feel like a cut ruby, with a single cut in a flat
+block. A full ruby or gem drawing was dropped because it points to Ruby on
+Rails. The top and the V point are one solid shape and the corners are darker,
+never lighter, so the cursor stays the brightest thing in the mark, as it is
+on screen.
+
+### The harness cursor: rust and work in progress
+
+The harness cursor has the same shape with a piece missing and dots coming
+off it. It reads two ways: the cursor rusting, for Rust, and the cursor still
+being assembled, for AI agents doing work in progress. The dots follow the
+icon's rounded corner, as if they were bending around it.
+
+### Small sizes stay apart
+
+At 16 px the 13 dots disappear and the two icons would look the same. So at
+32 px and below the harness cursor turns into one braille cell, `⣷`: ruvi
+stays solid and the harness reads as dotted. The 16 px icons are drawn pixel
+by pixel for the same reason.
+
+### Rust orange
+
+The orange ties the mark to Rust, the language ruvi is written in. It is close
+to Rust's orange but not the same color, and there is no gear, to stay clear
+of the Rust trademark.
+
+### The cursor is the real cursor
+
+The block has the exact size of the cursor ruvi asks the terminal for, one full
+JetBrains Mono cell. The mark and the editor show the same cursor.
+
+### JetBrains Mono
+
+The mark is made of two monospace cells, like the terminal. JetBrains Mono's r
+has no foot, like the first sketch of the mark; fonts whose r has slab feet
+were dropped.
+
+### The name
+
+The name is just **ruvi**, from "Rue's vi". "IDE" is not part of it and may
+appear only in a tagline. In the wordmark the cursor sits on the r, as in
+normal mode; in **ruvi harness** it is being built on the h.
+
+### Terminal-only animations
+
+The animations use only characters a terminal cell can show, so they run in
+any terminal. Braille dots are what many command-line loading spinners use,
+and they are good for taking the cursor apart and building words. The V shows only from the cursor's second blink: with it from the start,
+the animation showed too much at once.
+
 ## Marks
 
 | | ruvi | ruvi harness |
@@ -30,7 +106,6 @@ The project's name is **ruvi**, written in lowercase in the mark and the wordmar
 - The V is two thirds of the cell width deep, capped at 45 % of its height. The top and the V point are one solid orange shape; the two lower corners are dark orange.
 - Harness: the pair is scaled to 84 %, the cursor is cut on a 4 × 9 grid, the top-right piece is gone, and 13 square dots trail off it, following the icon's rounded corner.
 - App icon: the mark on a tile in the background color, corner radius 22 % of the side.
-- Hidden letters: the r, the u of the cursor's sides, the v at its foot and the i of the cursor itself.
 
 ## Colors
 
