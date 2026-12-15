@@ -40,7 +40,7 @@ Ruvi is structured as a five-crate acyclic Rust 2024 workspace (`ruvi-core`, `ru
 - **AI harness architecture & research:** [`docs/harness-architecture.md`](./docs/harness-architecture.md) & [`docs/harness-review-guide.md`](./docs/harness-review-guide.md)
 - **Plugin API:** [`crates/ruvi/docs/plugin-api.md`](./crates/ruvi/docs/plugin-api.md)
 - **Package manager & lockfile:** [`crates/ruvi/docs/packages.md`](./crates/ruvi/docs/packages.md)
-- **Brand guide (logo, icons, colours):** [`docs/brand/`](./docs/brand/README.md)
+- **Brand guide (logo, icons, colors):** [`docs/brand/`](./docs/brand/README.md)
 - **Design decisions (ADRs):** [`docs/decisions/`](./docs/decisions/) — including [Bubblewrap + Landlock sandboxing](./docs/decisions/0009-bubblewrap-over-landlock.md), [Agent Worktrees](./docs/decisions/0005-agent-worktrees.md), [JSON-RPC plugin wire format](./docs/decisions/0001-plugin-wire-format-json.md), and [External AI Harness](./docs/decisions/0008-ai-harness-plugin.md).
 
 ## Quick Start

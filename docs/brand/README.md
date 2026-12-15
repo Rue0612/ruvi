@@ -29,15 +29,15 @@ The project's name is **ruvi**, written in lowercase in the mark and the wordmar
 - That is exactly the block cursor ruvi asks the terminal for in normal mode (`ESC [2 q`), so the cursor never changes proportion.
 - The V is two thirds of the cell width deep, capped at 45 % of its height. The top and the V point are one solid orange shape; the two lower corners are dark orange.
 - Harness: the pair is scaled to 84 %, the cursor is cut on a 4 × 9 grid, the top-right piece is gone, and 13 square dots trail off it, following the icon's rounded corner.
-- App icon: the mark on a tile in the background colour, corner radius 22 % of the side.
+- App icon: the mark on a tile in the background color, corner radius 22 % of the side.
 - Hidden letters: the r, the u of the cursor's sides, the v at its foot and the i of the cursor itself.
 
-## Colours
+## Colors
 
-Flat colours only. Nothing is ever lighter than the cursor.
+Flat colors only. Nothing is ever lighter than the cursor.
 
 These values are for the marks, icons and documentation. Inside the editor every
-colour still comes from the theme ([AGENTS.md](../../AGENTS.md) rule 4); no code
+color still comes from the theme ([AGENTS.md](../../AGENTS.md) rule 4); no code
 uses these values.
 
 | Role | Light | Dark | Used for |
@@ -51,10 +51,11 @@ uses these values.
 ## Font
 
 JetBrains Mono 500, lowercase, for both the mark and the name.
-In the name the cursor sits on a letter as in normal mode: on the **r** in `ruvi` (with the V), on the **h** in `ruvi harness` (rust cursor). The letter under it shows in the background colour.
+In the name the cursor sits on a letter as in normal mode: on the **r** in `ruvi` (with the V), on the **h** in `ruvi harness` (rust cursor). The letter under it shows in the background color.
 
-The files in this folder hold the letters as outlined paths. No font file is
-bundled, so nothing here is under the font's licence (SIL Open Font License 1.1).
+The files in this folder hold the letters as outlined paths; no font file is
+bundled. JetBrains Mono is under the SIL Open Font License 1.1, whose FAQ says
+artwork made with an OFL font is not covered by the OFL.
 
 ## Animations
 
