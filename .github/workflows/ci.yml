@@ -189,10 +189,11 @@ jobs:
       # The 15 ms cold-start gate. Needs the release binary built above; with
       # RUVI_REQUIRE_COLD_START set, the test fails instead of skipping when
       # the binary is missing. Other jobs leave it unset and skip the test.
+      # One test at a time, so the two timed runs never share the CPU.
       - name: Cold-start gate (< 15 ms)
         env:
           RUVI_REQUIRE_COLD_START: "1"
-        run: cargo test --release --locked -p ruvi --test cold_start -- --nocapture
+        run: cargo test --release --locked -p ruvi --test cold_start -- --nocapture --test-threads=1
 
   # Portability: ruvi (library, binary and tests) must compile on Windows and
   # macOS. Running the tests there is a follow-up: many unit tests assume Unix

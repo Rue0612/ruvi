@@ -8,6 +8,28 @@
 - Package lockfile: `~/.config/ruvi/packages.lock` (`:help packages`)
 - State & Logs (recovery, `ruvi.log`): `~/.local/state/ruvi/`
 
+## The shipped `config.toml`
+
+When `~/.config/ruvi/config.toml` does not exist, Ruvi uses the config it
+ships with and, after the first screen is drawn, writes it there so you can
+see and change it. It only sets the home screen and lists its plugin:
+
+```toml
+home = "ruvi-home"
+
+[[plugin]]
+name    = "ruvi-home"
+url     = "https://github.com/Rue0612/ruvi-home"
+version = "0.1"
+allow   = ["ui"]
+```
+
+Ruvi installs `ruvi-home` in the background like any listed plugin, so the
+home screen appears from the next start. An existing `config.toml` is never
+changed: to get the home screen there, copy these lines into it. Plugins are
+always listed in `config.toml`; Ruvi never installs one on its own (decision
+0019). Everything else keeps the defaults below.
+
 ## Layer-1 Defaults (`config.toml`)
 
 ```toml
@@ -47,6 +69,7 @@ confirm = true
 autoread = true
 theme = "catppuccin-mocha"
 transparent_background = true
+home = ""            # no home screen; the shipped config.toml sets "ruvi-home"
 ```
 
 ## Themes & Hot-Reload

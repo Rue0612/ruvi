@@ -306,11 +306,11 @@ pub fn spawn_sync<E: Send + 'static>(
         tracing::warn!("{problem}");
     }
     let wanted = wanted(config);
-    // Everything that touches the disk or network runs off the main thread
-    // so startup never waits on it.
+    // Disk and network work (the first-start config.toml too) stays off the main thread.
     let _ = std::thread::Builder::new()
         .name("ruvi-packages".to_owned())
         .spawn(move || {
+            crate::config::shipped::write_on_first_start(&paths);
             let dirs = dirs(&paths);
             let (grammars, servers) = catalogs(&paths, &mut std::io::sink());
             let report = match Manager::open(&dirs, &grammars, &servers, false) {

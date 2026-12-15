@@ -1,7 +1,11 @@
-//! The colors the renderer uses: syntax and file icon palettes and the
+//! The colors the renderer uses: the syntax palette and the
 //! [`UiTheme`] every UI color comes from.
 
 use super::*;
+
+#[path = "file_icons.rs"]
+mod file_icons;
+pub use self::file_icons::{FileIconKind, FileIconPalette};
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,165 +131,6 @@ impl SyntaxPalette {
         p.set(HighlightGroup::Raw, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::DiffPlus, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::DiffMinus, Some(SyntaxStyle::fg(RED)));
-        p
-    }
-}
-
-/// File categories that get their own icon color in file explorers (like `nvim-web-devicons`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FileIconKind {
-    /// Any file without a more specific kind.
-    Default,
-    /// Rust sources and Cargo manifests.
-    Rust,
-    /// TOML, YAML, INI and similar config files.
-    Config,
-    /// Markdown and other prose documents.
-    Markdown,
-    /// JSON files.
-    Json,
-    /// Lockfiles.
-    Lock,
-    /// Shell scripts.
-    Shell,
-    /// Python sources.
-    Python,
-    /// Lua sources.
-    Lua,
-    /// JavaScript sources.
-    JavaScript,
-    /// TypeScript sources.
-    TypeScript,
-    /// HTML documents.
-    Html,
-    /// CSS/SCSS stylesheets.
-    Css,
-    /// C/C++ sources and headers.
-    C,
-    /// Go sources.
-    Go,
-    /// Nix expressions.
-    Nix,
-    /// Git metadata (`.gitignore`, `.gitattributes`, ...).
-    Git,
-    /// Raster and vector images.
-    Image,
-    /// Plain text and logs.
-    Text,
-    /// License files.
-    License,
-}
-
-impl FileIconKind {
-    /// Every kind, in declaration order.
-    pub const ALL: [Self; 20] = [
-        Self::Default,
-        Self::Rust,
-        Self::Config,
-        Self::Markdown,
-        Self::Json,
-        Self::Lock,
-        Self::Shell,
-        Self::Python,
-        Self::Lua,
-        Self::JavaScript,
-        Self::TypeScript,
-        Self::Html,
-        Self::Css,
-        Self::C,
-        Self::Go,
-        Self::Nix,
-        Self::Git,
-        Self::Image,
-        Self::Text,
-        Self::License,
-    ];
-
-    /// Key used in a theme's `[file_icons]` table.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Rust => "rust",
-            Self::Config => "config",
-            Self::Markdown => "markdown",
-            Self::Json => "json",
-            Self::Lock => "lock",
-            Self::Shell => "shell",
-            Self::Python => "python",
-            Self::Lua => "lua",
-            Self::JavaScript => "javascript",
-            Self::TypeScript => "typescript",
-            Self::Html => "html",
-            Self::Css => "css",
-            Self::C => "c",
-            Self::Go => "go",
-            Self::Nix => "nix",
-            Self::Git => "git",
-            Self::Image => "image",
-            Self::Text => "text",
-            Self::License => "license",
-        }
-    }
-
-    /// Parses a `[file_icons]` key.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.name() == name)
-    }
-}
-
-/// Icon colors for every [`FileIconKind`], indexed by the kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileIconPalette([Color; FileIconKind::ALL.len()]);
-
-impl FileIconPalette {
-    /// Icon color for `kind`.
-    #[must_use]
-    pub const fn get(&self, kind: FileIconKind) -> Color {
-        self.0[kind as usize]
-    }
-
-    /// Sets the icon color for `kind`.
-    pub const fn set(&mut self, kind: FileIconKind, color: Color) {
-        self.0[kind as usize] = color;
-    }
-
-    /// Catppuccin Mocha icon colors (as the `catppuccin/nvim` devicons integration uses them).
-    #[must_use]
-    pub const fn catppuccin_mocha() -> Self {
-        const RED: Color = Color::Rgb(243, 139, 168);
-        const MAROON: Color = Color::Rgb(235, 160, 172);
-        const PEACH: Color = Color::Rgb(250, 179, 135);
-        const YELLOW: Color = Color::Rgb(249, 226, 175);
-        const GREEN: Color = Color::Rgb(166, 227, 161);
-        const SKY: Color = Color::Rgb(137, 220, 235);
-        const SAPPHIRE: Color = Color::Rgb(116, 199, 236);
-        const BLUE: Color = Color::Rgb(137, 180, 250);
-        const MAUVE: Color = Color::Rgb(203, 166, 247);
-        const SUBTEXT0: Color = Color::Rgb(166, 173, 200);
-        const OVERLAY1: Color = Color::Rgb(127, 132, 156);
-
-        let mut p = Self([SUBTEXT0; FileIconKind::ALL.len()]);
-        p.set(FileIconKind::Rust, PEACH);
-        p.set(FileIconKind::Config, MAROON);
-        p.set(FileIconKind::Markdown, SKY);
-        p.set(FileIconKind::Json, YELLOW);
-        p.set(FileIconKind::Lock, OVERLAY1);
-        p.set(FileIconKind::Shell, GREEN);
-        p.set(FileIconKind::Python, YELLOW);
-        p.set(FileIconKind::Lua, BLUE);
-        p.set(FileIconKind::JavaScript, YELLOW);
-        p.set(FileIconKind::TypeScript, BLUE);
-        p.set(FileIconKind::Html, PEACH);
-        p.set(FileIconKind::Css, BLUE);
-        p.set(FileIconKind::C, BLUE);
-        p.set(FileIconKind::Go, SAPPHIRE);
-        p.set(FileIconKind::Nix, SKY);
-        p.set(FileIconKind::Git, RED);
-        p.set(FileIconKind::Image, MAUVE);
-        p.set(FileIconKind::Text, OVERLAY1);
-        p.set(FileIconKind::License, YELLOW);
         p
     }
 }
@@ -417,6 +262,10 @@ pub struct UiTheme {
     pub plugin_error_fg: Color,
     /// Plugin view text: neutral information.
     pub plugin_info_fg: Color,
+    /// Plugin views: the brand color (the `brand` style; ruvi's cursor).
+    pub plugin_brand_fg: Color,
+    /// Plugin views: the darker brand color (the `brand-dark` style).
+    pub plugin_brand_dark_fg: Color,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -548,6 +397,8 @@ impl UiTheme {
             plugin_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             plugin_error_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
+            plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
             todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8

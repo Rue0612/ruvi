@@ -66,7 +66,8 @@ pub(crate) fn tick(
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    let mut redraw = false;
+    let working = modal.mode() == Mode::Insert || !is_blank(editor);
+    let mut redraw = externals.dismiss_home(working);
     for plugin in externals.stopped_ui_owners() {
         let confirms = &mut externals.plugin_ui_mut().confirms;
         let dropped = services.dialog.drop_plugin(editor, confirms, &plugin);
@@ -81,16 +82,40 @@ pub(crate) fn tick(
     redraw
 }
 
-/// Draws the plugin views, the review and the flow over the editor. The
-/// dialog goes on top again, so a question is never hidden.
+/// Whether the editor shows an empty, unnamed, unchanged buffer: the only
+/// state the home screen covers.
+fn is_blank(editor: &EditorState) -> bool {
+    let buffer = editor.active_buffer();
+    buffer.path().is_none() && !buffer.is_dirty() && buffer.len_bytes() == 0
+}
+
+/// The plugin to ask for the home screen (`home` in `config.toml`), or
+/// `None` when `home` is empty or Ruvi starts with a file, a directory or
+/// text on stdin (decision 0019).
+pub(crate) fn home_plugin<'a>(
+    config: &'a RuviConfig,
+    cli: &ParsedCli,
+    editor: &EditorState,
+) -> Option<&'a str> {
+    let asked = cli.files.is_empty() && cli.pending_tree_dir.is_none() && is_blank(editor);
+    (asked && !config.home.is_empty()).then_some(config.home.as_str())
+}
+
+/// Draws the home screen, then the plugin views, the review and the flow
+/// over the editor. The dialog goes on top again, so a question is never
+/// hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
     editor: &EditorState,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    let ui = services.externals.as_ref().map(Externals::plugin_ui);
+    if let Some(ui) = ui {
+        ui.home.render(grid, theme);
+    }
     services.plugins.render(grid, theme);
-    let Some(ui) = services.externals.as_ref().map(Externals::plugin_ui) else {
+    let Some(ui) = ui else {
         return;
     };
     if let Some(snapshot) = ui.reviews.active_snapshot() {

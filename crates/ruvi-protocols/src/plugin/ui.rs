@@ -13,6 +13,11 @@ pub enum ViewKind {
     PanelRight,
     /// Panel along the bottom edge.
     PanelBottom,
+    /// The home screen: fills the editor area with no border, centered, and
+    /// never takes the keyboard. Only the plugin `config.toml`'s `home` names
+    /// may open one, after `home/show`, and Ruvi closes it as soon as you
+    /// open a file, change the text or enter Insert mode (decision 0019).
+    Home,
 }
 
 /// Named styles a span can use. Ruvi maps each one to a key of the active
@@ -39,6 +44,10 @@ pub enum Style {
     Error,
     /// Neutral information.
     Info,
+    /// The brand color (ruvi's rust orange in the built-in theme).
+    Brand,
+    /// The darker brand color, for shading next to [`Style::Brand`].
+    BrandDark,
 }
 
 /// A run of text with one style.
@@ -46,9 +55,13 @@ pub enum Style {
 pub struct Span {
     /// Text; control characters are shown escaped, never interpreted.
     pub text: String,
-    /// Style.
+    /// Style of the text.
     #[serde(default)]
     pub style: Style,
+    /// Background: the color of this style fills the cells behind the text
+    /// (for example under a half block `▀`). Omitted: the view's background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<Style>,
 }
 
 /// A key a view reacts to. Pressing it sends `ui/key` with `action`.

@@ -15,7 +15,7 @@ use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewProposeParams, TabOpenParams,
-    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, methods,
+    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::Serialize;
@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use super::confirm::ConfirmQueue;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
+use super::home::{HOME_VIEW, HomeScreen};
 use super::review::{PluginReviews, ResolvedReview};
 use super::review_keys::ReviewKeys;
 use super::{open, tabs};
@@ -74,6 +75,8 @@ pub struct PluginUi {
     pub(crate) tabs: TabContextMap,
     /// Key state of the review screen (`]c` / `[c`).
     pub(crate) review_keys: ReviewKeys,
+    /// The home screen a plugin draws when Ruvi starts without a file.
+    pub(crate) home: HomeScreen,
     /// `review/resolved` notifications waiting to be sent.
     resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
@@ -263,7 +266,7 @@ impl PluginUi {
         self.resolved.extend(self.reviews.cancel_active());
     }
 
-    /// Every plugin that owns a dialog, flow, review or tab.
+    /// Every plugin that owns a dialog, flow, review, tab or the home.
     pub(super) fn owners(&self) -> BTreeSet<String> {
         self.confirms
             .owners()
@@ -281,6 +284,7 @@ impl PluginUi {
                     .iter()
                     .filter_map(|(_, c)| c.owner_plugin.as_deref()),
             )
+            .chain(self.home.owner())
             .map(str::to_owned)
             .collect()
     }
@@ -303,6 +307,7 @@ impl PluginUi {
             self.flows.drop_plugin(plugin);
             self.reviews.drop_plugin(plugin);
             tabs::drop_plugin_tabs(&mut self.tabs, plugin);
+            self.home.drop_plugin(plugin);
         }
         let tabs_before = self.tabs.len();
         tabs::prune_closed_tabs(&mut self.tabs, editor);
@@ -333,7 +338,12 @@ impl PluginUi {
             method: methods::REVIEW_RESOLVED,
             params: to_value(&r.params),
         });
-        flows.chain(reviews).collect()
+        let home = self.home.take_outgoing().into_iter().map(|closed| Notice {
+            plugin: closed.plugin,
+            method: methods::UI_CLOSED,
+            params: to_value(&ViewRef { view: HOME_VIEW }),
+        });
+        flows.chain(reviews).chain(home).collect()
     }
 
     /// Whether a flow or a review is on screen.

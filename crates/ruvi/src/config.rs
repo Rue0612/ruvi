@@ -599,6 +599,9 @@ pub struct RuviConfig {
     pub autoread: bool,
     /// Active theme name (`"catppuccin-mocha"`).
     pub theme: String,
+    /// Plugin that draws the home screen when Ruvi starts without a file
+    /// (`""`: none; the shipped config sets `"ruvi-home"`).
+    pub home: String,
     /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
     pub transparent_background: bool,
     /// Tree-sitter grammar packages (`[treesitter]`).
@@ -679,6 +682,7 @@ impl Default for RuviConfig {
             confirm: true,
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),
+            home: String::new(),
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
@@ -713,14 +717,15 @@ impl RuviConfig {
 
     /// Loads configuration from `path`, returning `(config, optional_warning)`.
     ///
-    /// A missing file produces `(RuviConfig::default(), None)`. Malformed TOML or I/O
-    /// errors return `(RuviConfig::default(), Some(reason))`.
+    /// A missing file produces the shipped config (`(shipped_config(), None)`,
+    /// decision 0019). Malformed TOML or I/O errors return
+    /// `(RuviConfig::default(), Some(reason))`.
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
         let raw = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(err) if err.kind() == ErrorKind::NotFound => {
-                return (Self::default(), None);
+                return (shipped::shipped_config(), None);
             }
             Err(err) => {
                 return (
@@ -976,5 +981,6 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+pub mod shipped;
 #[cfg(test)]
 mod tests;

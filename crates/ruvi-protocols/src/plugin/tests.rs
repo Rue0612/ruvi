@@ -111,6 +111,26 @@ fn a_view_is_declarative_and_uses_named_styles() {
 }
 
 #[test]
+fn a_home_view_uses_brand_styles_and_span_backgrounds() {
+    let v: View = serde_json::from_value(json!({
+        "kind": "home",
+        "lines": [[{ "text": "▀", "style": "brand", "bg": "brand-dark" }, { "text": "ruvi" }]]
+    }))
+    .unwrap();
+    assert_eq!(v.kind, ViewKind::Home);
+    assert_eq!(v.lines[0][0].style, Style::Brand);
+    assert_eq!(v.lines[0][0].bg, Some(Style::BrandDark));
+    assert_eq!(v.lines[0][1].bg, None, "no bg: the view's background");
+    let plain = serde_json::to_value(&v.lines[0][1]).unwrap();
+    assert_eq!(
+        plain,
+        json!({ "text": "ruvi", "style": "normal" }),
+        "bg is omitted"
+    );
+    assert_eq!(methods::HOME_SHOW, "home/show");
+}
+
+#[test]
 fn edits_round_trip() {
     let p = EditorEditParams {
         buffer: BufferRef(1),

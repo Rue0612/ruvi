@@ -10,12 +10,14 @@ use ruvi_modal::ModalEngine;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, CommandRegisterParams, EditorEventParams, MessageParams, StreamCloseParams,
-    StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View, ViewRef, methods,
+    StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View, ViewKind, ViewRef,
+    methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use super::home::HOME_VIEW;
 use super::views::PluginViews;
 use super::{Externals, command_id, editor, host_ui};
 use crate::plugin::PluginEvent;
@@ -105,15 +107,30 @@ impl Externals {
             let plugin = call.plugin.clone();
             let result = match call.method.as_str() {
                 methods::UI_OPEN => parse::<View>(&call.params).and_then(|view| {
-                    let id = views.open(&plugin, view).map_err(invalid)?;
+                    let id = if view.kind == ViewKind::Home {
+                        self.ui.home.open(&plugin, view)
+                    } else {
+                        views.open(&plugin, view)
+                    };
+                    let id = id.map_err(invalid)?;
                     Ok(to_value(&UiOpenResult { view: id }))
                 }),
                 methods::UI_UPDATE => parse::<UiUpdateParams>(&call.params).and_then(|p| {
-                    views.update(&plugin, p.view, p.content).map_err(invalid)?;
+                    if p.view == HOME_VIEW {
+                        self.ui.home.update(&plugin, p.content)
+                    } else {
+                        views.update(&plugin, p.view, p.content)
+                    }
+                    .map_err(invalid)?;
                     Ok(Value::Null)
                 }),
                 methods::UI_CLOSE => parse::<ViewRef>(&call.params).and_then(|p| {
-                    views.close(&plugin, p.view).map_err(invalid)?;
+                    if p.view == HOME_VIEW {
+                        self.ui.home.close(&plugin)
+                    } else {
+                        views.close(&plugin, p.view)
+                    }
+                    .map_err(invalid)?;
                     Ok(Value::Null)
                 }),
                 methods::UI_NOTIFY => parse::<MessageParams>(&call.params).map(|p| {

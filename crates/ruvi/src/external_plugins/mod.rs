@@ -19,6 +19,7 @@ pub(crate) mod confirm;
 mod dispatch;
 pub mod editor;
 pub(crate) mod flow;
+pub(crate) mod home;
 mod host_ui;
 mod keybind;
 pub(crate) mod open;
@@ -28,6 +29,7 @@ mod review_keys;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
+mod view_style;
 pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -275,7 +277,7 @@ impl Externals {
 
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
-    pub fn start_startup_plugins(&mut self) {
+    pub fn start_startup_plugins(&mut self, home: Option<&str>) {
         let names: Vec<String> = self
             .declared
             .iter()
@@ -285,6 +287,26 @@ impl Externals {
         for name in names {
             self.host.activate(&name);
         }
+        if let Some(home) = home {
+            self.show_home(home);
+        }
+    }
+
+    /// Starts the plugin `home` names and asks it to show the home screen
+    /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
+    /// it. A plugin that is not declared and installed is skipped.
+    fn show_home(&mut self, plugin: &str) {
+        if !self.declared.contains_key(plugin) {
+            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
+            return;
+        }
+        self.ui.home.expect(plugin);
+        self.host.activate(plugin);
+        self.host.notify(
+            plugin,
+            methods::HOME_SHOW,
+            serde_json::Value::Object(serde_json::Map::new()),
+        );
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns
@@ -463,6 +485,8 @@ impl Externals {
     }
 }
 
+#[cfg(all(test, unix))]
+mod home_e2e_tests;
 #[cfg(all(test, unix))]
 mod integration_tests;
 #[cfg(all(test, unix))]
