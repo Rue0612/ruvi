@@ -104,7 +104,9 @@ request = ["ui", "packages-read", "packages-write"]
   frame, for plugins that watch something outside Ruvi. A plugin never delays
   startup.
 - `commands` start with an uppercase letter and use only letters and digits
-  (`Store`, `OpencodeAsk`), so they never shadow a built-in command.
+  (`Store`, `OpencodeAsk`), so they never shadow a built-in command. A
+  command may also list `args` and set `complete = true` to have its
+  arguments completed (see "Completing command arguments").
 - `keys` are defaults: `mode` is `n`, `x` or `i`, and `command` must be one of
   the plugin's `commands`. You can rebind them in `config.toml` like any key
   (see "Rebinding plugin keys").
@@ -330,9 +332,11 @@ and fetched by `ruvi --sync`) is started the first time it is needed:
 - one of its `activation.events` happens (it receives that event);
 - or, with `activation.startup = true`, right after the first screen is drawn.
 
-The commands in `activation.commands` become Ex commands (`:Store args`; what
-follows the name is sent as `args`; a `:'<,'>` range is not sent yet). A name
-that is already a built-in command is refused with a message. The keys in
+The commands in `activation.commands` become Ex commands (`plugin-commands`:
+`:Store args`; what follows the name is sent as `args`; a `:'<,'>` range is not
+sent yet). A name that is already a built-in command is refused with a message.
+Plugin commands, including those added with `command/register`, show in the
+`:` completion popup with their `desc` (`:help cmdline-completion`). The keys in
 `activation.keys` are bound in the modes they name (`n`, `x`, `i`) and show in
 which-key with their `desc`.
 
@@ -398,6 +402,33 @@ view_panel_width = 40        # default size of a plugin panel, in percent
 view_panel_height = 40
 ```
 
+### Completing command arguments (`plugin-completion`)
+
+The `:` completion popup completes a plugin command's arguments from two
+sources, shown together (first the manifest's, then the plugin's, without
+duplicates) and ranked by what you type:
+
+```toml
+[activation]
+commands = [{ name = "Harness", desc = "Agents", complete = true, args = [
+  { name = "new",  desc = "Create an agent" },
+  { name = "open", desc = "Open an agent's worktree" },
+] }]
+```
+
+- `args` are the values of the **first** argument (subcommands, say), each
+  one word with an optional `desc`. They show at once, even before the
+  plugin started, and cost nothing (at most 256 per command).
+- `complete = true` lets Ruvi ask the **running** plugin with
+  `command/complete` for values only it knows (agent ids, branches), for
+  any argument. Ruvi asks once per argument position while `:` is open
+  (typing more of the same argument filters the answer it has), and again
+  the next time you open `:`. It never starts a plugin to ask, never waits
+  for the answer while you type (the values join the popup when they
+  arrive), and gives up after 1 second.
+
+`command/register` takes the same `args` and `complete`.
+
 ### Rebinding plugin keys
 
 Every command of a plugin has the id `plugin.<name>.<Command>`, and its
@@ -419,6 +450,14 @@ Ex command, so bind it with `":Name"`.
 
 - `command/run` (request) `{ "name": "Store", "args": "", "range": { "start": 0, "end": 9 } }`.
   Answer `null`; an error answer is shown to you.
+- `command/complete` (request) `{ "name": "Harness", "args": "open cl" }`, only
+  for a command with `complete = true`, only while the plugin runs. `args` is
+  what is typed after the name, up to the cursor, not trimmed; the argument
+  being completed is the text after its last space (empty right after a
+  space). Answer `{ "items": [{ "name": "claude-1", "desc": "running" }] }`
+  with every value that argument can take: Ruvi filters and ranks them by
+  what is typed and keeps the first 1000. An error or a late answer counts
+  as no values (see "Completing command arguments").
 - `editor/event` (notification) `{ "event": "BufWritePost", "buffer": 1, "path": "..." }`
   (`oldPath` too for `FileDidRename`; `version`, `cursor` or `mode` for the
   state events, see "Editor access").
@@ -450,7 +489,7 @@ Ex command, so bind it with `":Name"`.
 | `ui/open` | `ui` | a view → `{ "view": id }` |
 | `ui/update` | `ui` | `{ "view": id, ...view }` → `null` |
 | `ui/close` | `ui` | `{ "view": id }` → `null` |
-| `command/register` | `ui` | `{ "name", "desc" }` → `null`. Adds `:Name` while the plugin runs; the rules for names are the manifest's, and a name that is a built-in command fails with `-32803`. Registering a name twice is harmless. |
+| `command/register` | `ui` | `{ "name", "desc", "args"?: [{ "name", "desc" }], "complete"? }` → `null`. Adds `:Name` while the plugin runs; the rules for names are the manifest's, and a name that is a built-in command fails with `-32803`. Registering a name twice is harmless. |
 | `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |

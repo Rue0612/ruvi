@@ -52,6 +52,15 @@ pub(crate) fn externals_tick(
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
     let mut redraw = false;
+    // `:` completion of plugin command arguments (`:help plugin-completion`).
+    if let Some(query) = modal.take_completion_query()
+        && let Some(answer) = externals.request_completion(&query)
+    {
+        update.completions.push(answer);
+    }
+    for (query, items) in std::mem::take(&mut update.completions) {
+        redraw |= modal.answer_completion(&query, items, editor);
+    }
     if !update.ui_calls.is_empty()
         && services.plugins.load(plugin_views::PLUGIN_NAME)
         && let Some(views) = services.plugins.get_mut::<PluginViews>()

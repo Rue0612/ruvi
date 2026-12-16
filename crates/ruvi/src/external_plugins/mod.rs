@@ -15,6 +15,7 @@
 //! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
+mod complete;
 pub(crate) mod confirm;
 mod dispatch;
 pub mod editor;
@@ -31,6 +32,7 @@ pub(crate) mod tabs;
 mod ui_loop;
 mod view_style;
 pub mod views;
+mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -39,16 +41,14 @@ use std::sync::Arc;
 use ruvi_core::editor::EditorState;
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
-use ruvi_core::plugin_api::{Grants, STATE_EVENT_NAMES};
+use ruvi_core::plugin_api::Grants;
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
 use ruvi_core::statusline::guess_filetype;
-use ruvi_modal::{CommandId, KeyPress, ModalEngine};
+use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
 #[cfg(all(test, unix))]
 use ruvi_protocols::jsonrpc::error_codes;
-use ruvi_protocols::plugin::{CommandRunParams, StreamRef, ViewRef, methods};
-use ruvi_protocols::plugin_host::{
-    HostCall, HostEvent, Launch, PluginDef, PluginHost, PluginState,
-};
+use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
+use ruvi_protocols::plugin_host::{HostCall, HostEvent, Launch, PluginDef, PluginHost};
 
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
@@ -56,7 +56,6 @@ use self::packages::{OnChanged, PackageBridge};
 pub(crate) use self::review_keys::ReviewKeyOutcome;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
-use self::views::{Outgoing, PluginViews};
 
 use crate::config::{RuviConfig, XdgPaths};
 use crate::plugin::PluginEvent;
@@ -70,6 +69,8 @@ pub struct Update {
     /// command table, so the event loop serves them with
     /// [`Externals::serve_ui`].
     pub ui_calls: Vec<HostCall>,
+    /// Answers to `command/complete`, for [`ModalEngine::answer_completion`].
+    pub completions: Vec<(CompletionQuery, Vec<CompletionItem>)>,
 }
 
 /// What the manifest of one plugin declares about when it starts.
@@ -247,8 +248,8 @@ impl Externals {
         let mut warnings = Vec::new();
         for (plugin, declared) in &self.declared {
             for command in &declared.commands {
-                let id = command_id(plugin, &command.name);
-                if !modal.register_user_command(&command.name, id) {
+                let user = complete::manifest_command(plugin, command);
+                if !modal.register_user_command(&command.name, user) {
                     warnings.push(format!(
                         "Plugin {plugin}: :{} is already a command; use its key or another name",
                         command.name
@@ -355,45 +356,6 @@ impl Externals {
         }
     }
 
-    /// Sends `TextChanged`, `CursorMoved` and `ModeChanged` for what changed
-    /// since the last call. Call once per screen update: each event goes out
-    /// at most once per call, however many keys were typed in between.
-    pub fn watch(&mut self, editor: &mut EditorState, modal: &ModalEngine) {
-        if !self.streams.is_empty() {
-            let status = self.host.status();
-            self.streams.retain(editor, |plugin| {
-                status
-                    .get(plugin)
-                    .is_some_and(|s| s.state == PluginState::Running)
-            });
-        }
-        let wanted: Vec<&str> = STATE_EVENT_NAMES
-            .iter()
-            .copied()
-            .filter(|name| self.host.wants_event(name))
-            .collect();
-        if wanted.is_empty() {
-            // Forget the state, so a later subscriber does not get a change
-            // that happened before it asked.
-            self.watched = None;
-            return;
-        }
-        let now = editor::Watched::take(editor, modal);
-        let events = self
-            .watched
-            .as_ref()
-            .map(|before| editor::state_events(before, &now))
-            .unwrap_or_default();
-        self.watched = Some(now);
-        for params in events {
-            if wanted.contains(&params.event.as_str()) {
-                let name = params.event.clone();
-                let value = serde_json::to_value(&params).unwrap_or_default();
-                self.host.emit(&name, value);
-            }
-        }
-    }
-
     /// Collects what the plugins did since the last call: messages for the
     /// user, and calls to serve.
     pub fn poll(&mut self, editor: &mut EditorState, modal: &ModalEngine) -> Update {
@@ -410,47 +372,17 @@ impl Externals {
                     update.ui_calls.push(call);
                 }
                 HostEvent::Call(call) => self.serve(call, editor, modal),
+                HostEvent::Completed {
+                    plugin,
+                    params,
+                    items,
+                } => update
+                    .completions
+                    .push(complete::answer(&plugin, params, &items)),
             }
         }
         self.flush_streams(editor);
         update
-    }
-
-    /// Sends what the views queued (`ui/key`, `ui/closed`) to the plugins, and
-    /// closes the views of plugins that are no longer running. Returns `true`
-    /// when a view was closed, so the screen needs a redraw.
-    pub fn flush_views(&mut self, views: &mut PluginViews) -> bool {
-        let status = self.host.status();
-        let gone: Vec<String> = views
-            .owners()
-            .into_iter()
-            .filter(|owner| {
-                status
-                    .get(*owner)
-                    .is_none_or(|s| s.state != PluginState::Running)
-            })
-            .map(str::to_owned)
-            .collect();
-        let closed = !gone.is_empty();
-        for owner in gone {
-            views.close_all_of(&owner);
-        }
-        for outgoing in views.take_outgoing() {
-            match outgoing {
-                Outgoing::Key { plugin, params } => {
-                    self.host
-                        .notify(&plugin, methods::UI_KEY, dispatch::to_value(&params));
-                }
-                Outgoing::Closed { plugin, view } => {
-                    self.host.notify(
-                        &plugin,
-                        methods::UI_CLOSED,
-                        dispatch::to_value(&ViewRef { view }),
-                    );
-                }
-            }
-        }
-        closed
     }
 
     /// The question to show the user now when a plugin asked for a package
@@ -485,6 +417,8 @@ impl Externals {
     }
 }
 
+#[cfg(all(test, unix))]
+mod complete_tests;
 #[cfg(all(test, unix))]
 mod home_e2e_tests;
 #[cfg(all(test, unix))]

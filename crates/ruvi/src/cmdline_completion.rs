@@ -1,17 +1,22 @@
 //! Completion source for the `:` command line (see `:help cmdline-completion`).
 //!
-//! Commands are listed with a short description, then the arguments each
-//! command takes: files, help tags and `:set` options. Matching uses the
+//! Commands are listed with a short description (built-ins, then the
+//! commands plugins add), then the arguments each command takes: files,
+//! help tags, `:set` options and the values of plugin command arguments. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use ruvi_core::editor::EditorState;
-use ruvi_modal::{CmdlineCompleter, CompletionItem, CompletionResult};
+use ruvi_modal::{
+    CmdlineCompleter, CompletionContext, CompletionItem, CompletionQuery, CompletionResult,
+    UserCommands,
+};
 
 use crate::file_index::Ranker;
 use crate::help;
+
+mod plugin_args;
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +212,7 @@ const MAX_DIR_ENTRIES: usize = 5000;
 pub struct ExCompleter {
     ranker: Mutex<Ranker>,
     help_tags: Mutex<Option<Vec<(String, &'static str)>>>,
+    plugin_args: Mutex<plugin_args::Asked>,
 }
 
 impl ExCompleter {
@@ -271,8 +277,14 @@ impl ExCompleter {
         scored.into_iter().map(|s| s.3).collect()
     }
 
-    fn commands(&self, word: &str, start: usize, max_items: usize) -> Option<CompletionResult> {
-        let entries = COMMANDS.iter().map(|c| {
+    fn commands(
+        &self,
+        word: &str,
+        start: usize,
+        user: &UserCommands,
+        max_items: usize,
+    ) -> Option<CompletionResult> {
+        let builtin = COMMANDS.iter().map(|c| {
             let detail = if c.aliases.is_empty() {
                 c.desc.to_owned()
             } else {
@@ -285,7 +297,10 @@ impl ExCompleter {
                 c.aliases.iter().map(|a| (*a).to_owned()).collect(),
             )
         });
-        let items = self.rank(word, entries, max_items);
+        let added = user
+            .iter()
+            .map(|(name, c)| (name.clone(), String::new(), c.desc.clone(), Vec::new()));
+        let items = self.rank(word, builtin.chain(added), max_items);
         (!items.is_empty()).then_some(CompletionResult { start, items })
     }
 
@@ -385,19 +400,32 @@ fn find_command(name: &str) -> Option<&'static Command> {
 }
 
 impl CmdlineCompleter for ExCompleter {
-    fn complete(
-        &self,
-        line: &str,
-        _editor: &EditorState,
-        max_items: usize,
-    ) -> Option<CompletionResult> {
-        self.complete_at(line, 0, max_items)
+    fn complete(&self, line: &str, cx: &CompletionContext<'_>) -> Option<CompletionResult> {
+        self.complete_at(line, 0, cx.user_commands, cx.max_items)
+    }
+
+    fn take_query(&self) -> Option<CompletionQuery> {
+        plugin_args::lock(&self.plugin_args).take_query()
+    }
+
+    fn answer(&self, query: &CompletionQuery, items: Vec<CompletionItem>) {
+        plugin_args::lock(&self.plugin_args).answer(query, items);
+    }
+
+    fn reset(&self) {
+        plugin_args::lock(&self.plugin_args).reset();
     }
 }
 
 impl ExCompleter {
     /// Completes `line`, which starts at byte `base` of the whole line.
-    fn complete_at(&self, line: &str, base: usize, max_items: usize) -> Option<CompletionResult> {
+    fn complete_at(
+        &self,
+        line: &str,
+        base: usize,
+        user: &UserCommands,
+        max_items: usize,
+    ) -> Option<CompletionResult> {
         let trimmed = line.trim_start();
         let lead = line.len() - trimmed.len();
         let Some(split) = trimmed.find(char::is_whitespace) else {
@@ -406,15 +434,19 @@ impl ExCompleter {
             if !trimmed.chars().next().is_none_or(char::is_alphabetic) {
                 return None;
             }
-            return self.commands(trimmed, base + lead, max_items);
+            return self.commands(trimmed, base + lead, user, max_items);
         };
-        let command = find_command(&trimmed[..split])?;
+        let name = &trimmed[..split];
         let after = &trimmed[split..];
         let arg = after.trim_start();
         let arg_start = base + lead + split + (after.len() - arg.len());
+        let Some(command) = find_command(name) else {
+            let command = user.get(name)?;
+            return self.plugin_args(name, command, arg, arg_start, max_items);
+        };
         match command.args {
             Args::None => None,
-            Args::Command => self.complete_at(arg, arg_start, max_items),
+            Args::Command => self.complete_at(arg, arg_start, user, max_items),
             // Paths may hold spaces: the whole argument is the path.
             Args::File => self.files(arg, arg_start, max_items),
             Args::HelpTag => self.help_tags(arg, arg_start, max_items),
@@ -427,99 +459,5 @@ impl ExCompleter {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruvi_modal::{ModalError, parse_ex_command, parse_set_option};
-
-    fn texts(r: Option<CompletionResult>) -> Vec<String> {
-        r.map(|r| r.items.into_iter().map(|i| i.text).collect())
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn every_listed_command_and_alias_is_known_to_the_parser() {
-        for c in COMMANDS {
-            for name in std::iter::once(&c.name).chain(c.aliases.iter()) {
-                let known = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
-                assert!(known, "`:{name}` is listed but the parser rejects it");
-            }
-        }
-    }
-
-    #[test]
-    fn every_listed_option_is_known_to_the_parser() {
-        for (name, short, _) in OPTIONS {
-            for n in [name, short].into_iter().filter(|n| !n.is_empty()) {
-                let arg = match *name {
-                    "inccommand" => format!("{n}=split"),
-                    "tabstop" | "shiftwidth" | "scrolloff" => format!("{n}=4"),
-                    _ => (*n).to_owned(),
-                };
-                assert!(parse_set_option(&arg).is_ok(), "`:set {arg}` fails");
-            }
-        }
-    }
-
-    #[test]
-    fn empty_line_lists_commands_in_table_order() {
-        let c = ExCompleter::new();
-        let got = texts(c.complete_at("", 0, 3));
-        assert_eq!(got, ["quit", "quit!", "qall"]);
-    }
-
-    #[test]
-    fn short_names_match_and_exact_beats_fuzzy() {
-        let c = ExCompleter::new();
-        assert_eq!(texts(c.complete_at("w", 0, 5))[0], "write");
-        assert_eq!(texts(c.complete_at("bn", 0, 5))[0], "bnext");
-        assert_eq!(texts(c.complete_at("wq", 0, 5))[0], "wq");
-        // Prefix matches come before looser subsequence matches.
-        let got = texts(c.complete_at("tabn", 0, 5));
-        assert_eq!(got[0], "tabnext");
-    }
-
-    #[test]
-    fn ranges_and_substitute_have_no_popup() {
-        let c = ExCompleter::new();
-        assert!(c.complete_at("%s/a/b/", 0, 5).is_none());
-        assert!(c.complete_at("1,5", 0, 5).is_none());
-    }
-
-    #[test]
-    fn set_completes_option_names_after_the_last_word() {
-        let c = ExCompleter::new();
-        let r = c.complete_at("set nu wr", 0, 5).unwrap();
-        assert_eq!(r.start, 7);
-        assert_eq!(r.items[0].text, "wrap");
-        assert!(c.complete_at("set ts=", 0, 5).is_none());
-    }
-
-    #[test]
-    fn help_completes_tags_and_confirm_nests() {
-        let c = ExCompleter::new();
-        let r = c.complete_at("help whic", 0, 5).unwrap();
-        assert_eq!(r.start, 5);
-        assert_ne!(r.items, [] as [_; 0]);
-        let r = c.complete_at("confirm wq", 0, 5).unwrap();
-        assert_eq!(r.start, 8);
-        assert_eq!(r.items[0].text, "wq");
-    }
-
-    #[test]
-    fn files_complete_the_last_path_segment() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("src")).unwrap();
-        std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
-        std::fs::write(dir.path().join("src/.hidden"), "").unwrap();
-        let c = ExCompleter::new();
-        let line = format!("edit {}/src/ma", dir.path().display());
-        let r = c.complete_at(&line, 0, 5).unwrap();
-        assert_eq!(texts(Some(r.clone())), ["main.rs"]);
-        assert_eq!(
-            &line[..r.start],
-            format!("edit {}/src/", dir.path().display())
-        );
-        let line = format!("e {}/src/", dir.path().display());
-        assert_eq!(texts(c.complete_at(&line, 0, 5)), ["main.rs"]);
-    }
-}
+#[path = "cmdline_completion_tests.rs"]
+mod tests;

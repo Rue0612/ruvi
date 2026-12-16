@@ -88,6 +88,10 @@ pub mod methods {
     pub const EXIT: &str = "exit";
     /// Ruvi → plugin request: the user ran one of the plugin's commands.
     pub const COMMAND_RUN: &str = "command/run";
+    /// Ruvi → plugin request: values for the argument being typed after one
+    /// of the plugin's commands (only for commands declared with
+    /// `complete = true`, only while the plugin runs).
+    pub const COMMAND_COMPLETE: &str = "command/complete";
     /// Ruvi → plugin notification: an editor event the plugin subscribed to.
     pub const EDITOR_EVENT: &str = "editor/event";
     /// Ruvi → plugin notification: a key bound by a plugin view was pressed.
@@ -306,7 +310,50 @@ pub struct CommandRegisterParams {
     /// Shown in completion and the command picker.
     #[serde(default)]
     pub desc: String,
+    /// Values offered for the first argument, like the manifest's `args`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<CommandArg>,
+    /// Whether Ruvi may ask `command/complete` for this command.
+    #[serde(default)]
+    pub complete: bool,
 }
+
+/// One value an argument can take, with what it means.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandArg {
+    /// The value, one word (`claude-1`).
+    pub name: String,
+    /// Shown next to it in completion.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// `command/complete` parameters (Ruvi → plugin).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandCompleteParams {
+    /// Command name without the `:` (`Harness`).
+    pub name: String,
+    /// What is typed after the command name, up to the cursor, not trimmed:
+    /// the argument being completed is the text after its last whitespace
+    /// (empty right after a space).
+    pub args: String,
+}
+
+/// `command/complete` result: every value the argument being typed can
+/// take. Ruvi filters and ranks them by what is typed, so a plugin may
+/// return them all; it keeps the first [`MAX_COMPLETE_ITEMS`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandCompleteResult {
+    /// The values, best first.
+    #[serde(default)]
+    pub items: Vec<CommandArg>,
+}
+
+/// Most values Ruvi keeps from one `command/complete` answer.
+pub const MAX_COMPLETE_ITEMS: usize = 1000;
 
 /// 0-based inclusive line range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

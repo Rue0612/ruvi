@@ -13,7 +13,7 @@ use super::actor::{Msg, actor_main};
 use super::options::HostOptions;
 use super::session::Launch;
 use crate::jsonrpc::ResponseError;
-use crate::plugin::{Capability, CommandRunParams};
+use crate::plugin::{Capability, CommandArg, CommandCompleteParams, CommandRunParams};
 
 /// A plugin the host knows about.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +131,16 @@ pub enum HostEvent {
         command: String,
         /// `Err` carries the message to show the user.
         result: Result<(), String>,
+    },
+    /// The answer to [`PluginHost::complete`]: empty when the plugin is not
+    /// running, failed or did not answer in time.
+    Completed {
+        /// Plugin that was asked.
+        plugin: String,
+        /// What it was asked.
+        params: CommandCompleteParams,
+        /// The values it gave.
+        items: Vec<CommandArg>,
     },
 }
 
@@ -354,6 +364,16 @@ impl PluginHost {
         self.send(Cmd::To {
             plugin: plugin.to_owned(),
             msg: Msg::Run(params),
+        });
+    }
+
+    /// Asks `plugin` for the values of the argument being typed
+    /// (`command/complete`). Never starts the plugin. The answer arrives as
+    /// [`HostEvent::Completed`].
+    pub fn complete(&mut self, plugin: &str, params: CommandCompleteParams) {
+        self.send(Cmd::To {
+            plugin: plugin.to_owned(),
+            msg: Msg::Complete(params),
         });
     }
 

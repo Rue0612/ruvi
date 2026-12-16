@@ -181,9 +181,9 @@ impl ModalEngine {
             let (name, args) = body
                 .split_once(char::is_whitespace)
                 .map_or((body, ""), |(n, a)| (n, a.trim()));
-            if let Some(id) = self.user_commands.get(name) {
+            if let Some(command) = self.user_commands.get(name) {
                 self.custom_args = Some(args.to_owned());
-                return Ok(DispatchOutcome::Custom(id.clone()));
+                return Ok(DispatchOutcome::Custom(command.id.clone()));
             }
             return match ExCommand::parse(&raw) {
                 Ok(cmd) => self.execute_ex_command(cmd, editor),

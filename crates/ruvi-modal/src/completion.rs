@@ -29,6 +29,30 @@ pub struct CompletionResult {
     pub items: Vec<CompletionItem>,
 }
 
+/// What a [`CmdlineCompleter`] can look at besides the typed line.
+#[derive(Clone, Copy)]
+pub struct CompletionContext<'a> {
+    /// The editor, for buffers, options and the working directory.
+    pub editor: &'a EditorState,
+    /// Ex commands added at run time (plugins), completed like built-ins.
+    pub user_commands: &'a UserCommands,
+    /// Most candidates to return.
+    pub max_items: usize,
+}
+
+/// A question for the owner of a user command (a plugin): which values can
+/// the argument being typed take? The host sends it on and hands the answer
+/// back with [`ModalEngine::answer_completion`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CompletionQuery {
+    /// The user command's id ([`UserCommand::id`]).
+    pub command: CommandId,
+    /// The command's name (`Harness`).
+    pub name: String,
+    /// What is typed after the name, up to the cursor, not trimmed.
+    pub args: String,
+}
+
 /// Source of Ex command-line completions, installed by the host.
 pub trait CmdlineCompleter: Send + Sync {
     /// Candidates for the word that ends at the end of `line_before_cursor`
@@ -36,9 +60,21 @@ pub trait CmdlineCompleter: Send + Sync {
     fn complete(
         &self,
         line_before_cursor: &str,
-        editor: &EditorState,
-        max_items: usize,
+        cx: &CompletionContext<'_>,
     ) -> Option<CompletionResult>;
+
+    /// A question the last [`CmdlineCompleter::complete`] left for the host
+    /// to send, taken once.
+    fn take_query(&self) -> Option<CompletionQuery> {
+        None
+    }
+
+    /// The answer to a [`CompletionQuery`] (empty when there was none).
+    fn answer(&self, _query: &CompletionQuery, _items: Vec<CompletionItem>) {}
+
+    /// The command line was opened: forget the answers of the last one, so
+    /// values that changed since (a new agent) are asked for again.
+    fn reset(&self) {}
 }
 
 /// User settings for the popup.
@@ -88,6 +124,47 @@ impl ModalEngine {
         self.completion = None;
     }
 
+    /// A question for a plugin that the completer left after the last edit
+    /// (see [`CmdlineCompleter::take_query`]). The host sends it and later
+    /// calls [`ModalEngine::answer_completion`].
+    #[must_use]
+    pub fn take_completion_query(&self) -> Option<CompletionQuery> {
+        self.completer.as_ref()?.take_query()
+    }
+
+    /// Hands the answer to `query` to the completer and, when the command
+    /// line is still open and nothing is selected in the popup, recomputes
+    /// the popup so the new values show. Returns whether it did.
+    pub fn answer_completion(
+        &mut self,
+        query: &CompletionQuery,
+        items: Vec<CompletionItem>,
+        editor: &EditorState,
+    ) -> bool {
+        let Some(completer) = self.completer.as_ref() else {
+            return false;
+        };
+        completer.answer(query, items);
+        let selecting = self
+            .completion
+            .as_ref()
+            .is_some_and(|c| c.selected.is_some());
+        if self.mode != Mode::Command || selecting {
+            return false;
+        }
+        self.refresh_completion(editor);
+        true
+    }
+
+    /// The command line opened: the completer forgets earlier answers, then
+    /// the popup is computed for the empty line.
+    pub(crate) fn open_completion(&mut self, editor: &EditorState) {
+        if let Some(completer) = self.completer.as_ref() {
+            completer.reset();
+        }
+        self.refresh_completion(editor);
+    }
+
     /// Recomputes the popup for the current line. Called after every edit.
     pub(crate) fn refresh_completion(&mut self, editor: &EditorState) {
         self.completion = None;
@@ -102,8 +179,12 @@ impl ModalEngine {
         if typed.chars().count() < self.completion_settings.min_chars {
             return;
         }
-        let Some(result) = completer.complete(typed, editor, self.completion_settings.max_items)
-        else {
+        let cx = CompletionContext {
+            editor,
+            user_commands: &self.user_commands,
+            max_items: self.completion_settings.max_items,
+        };
+        let Some(result) = completer.complete(typed, &cx) else {
             return;
         };
         if result.items.is_empty() {

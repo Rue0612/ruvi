@@ -13,10 +13,19 @@ use super::pump::{Pump, pump};
 use super::session::Session;
 use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
 use crate::lsp::connection::Connection;
-use crate::plugin::{Capability, CommandRunParams, methods};
+use crate::plugin::{
+    Capability, CommandCompleteParams, CommandCompleteResult, CommandRunParams, MAX_COMPLETE_ITEMS,
+    methods,
+};
+
+/// How long Ruvi waits for a `command/complete` answer. Typing never waits:
+/// the popup shows the static values at once and adds these when they come.
+const COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub(super) enum Msg {
     Run(CommandRunParams),
+    /// `command/complete`, only to a running plugin: never starts it.
+    Complete(CommandCompleteParams),
     Event {
         event: String,
         params: Value,
@@ -218,6 +227,7 @@ impl Actor {
     async fn handle(&mut self, msg: Msg) -> bool {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
+            Msg::Complete(params) => self.complete(params),
             Msg::Event { event, params } => self.deliver_event(&event, params).await,
             Msg::Activate => {
                 // Failures are already reported; there is no caller to tell.
@@ -296,6 +306,42 @@ impl Actor {
                 plugin: name,
                 command,
                 result,
+            });
+        });
+    }
+
+    /// Asks a running plugin for completions. A plugin that is not running,
+    /// fails or is too slow answers with no items, so the asker never waits
+    /// for an answer that does not come.
+    fn complete(&mut self, params: CommandCompleteParams) {
+        let plugin = self.name().to_owned();
+        let out = self.out.clone();
+        let Some(conn) = self.running() else {
+            out.send(HostEvent::Completed {
+                plugin,
+                params,
+                items: Vec::new(),
+            });
+            return;
+        };
+        tokio::spawn(async move {
+            let value = serde_json::to_value(&params).unwrap_or(Value::Null);
+            let answer = tokio::time::timeout(
+                COMPLETE_TIMEOUT,
+                conn.request(methods::COMMAND_COMPLETE, Some(value)),
+            )
+            .await;
+            let mut items = match answer {
+                Ok(Ok(value)) => serde_json::from_value::<CommandCompleteResult>(value)
+                    .map(|r| r.items)
+                    .unwrap_or_default(),
+                Ok(Err(_)) | Err(_) => Vec::new(),
+            };
+            items.truncate(MAX_COMPLETE_ITEMS);
+            out.send(HostEvent::Completed {
+                plugin,
+                params,
+                items,
             });
         });
     }

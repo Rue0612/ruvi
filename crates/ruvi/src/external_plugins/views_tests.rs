@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::plugin_api::Capability;
 use ruvi_modal::{Action, DispatchOutcome, KeyPress};
+use ruvi_protocols::plugin::{CommandArg, CommandRegisterParams};
 
-use super::views::ViewSizes;
+use super::views::{PluginViews, ViewSizes};
 use super::*;
 
 const FIXTURE: &str = r#"
@@ -219,7 +220,16 @@ fn without_the_ui_capability_the_calls_fail_before_reaching_the_views() {
 #[test]
 fn commands_are_validated_and_never_shadow_built_ins() {
     let mut rig = rig(vec![Capability::Ui]);
-    let mut register = |name: &str| rig.externals.register_command("demo", name, &mut rig.modal);
+    let mut register = |name: &str| {
+        let params = CommandRegisterParams {
+            name: name.to_owned(),
+            desc: String::new(),
+            args: Vec::new(),
+            complete: false,
+        };
+        rig.externals
+            .register_command("demo", &params, &mut rig.modal)
+    };
     assert!(register("Fresh").is_ok());
     assert!(register("Fresh").is_ok(), "registering twice is harmless");
     assert!(
@@ -235,4 +245,29 @@ fn commands_are_validated_and_never_shadow_built_ins() {
     assert!(rig.externals.knows_command("plugin.demo.Store"));
     assert!(!rig.externals.knows_command("plugin.demo.Fresh"));
     assert!(!rig.externals.knows_command("plugin.ghost.Store"));
+}
+
+/// What `command/register` says about completion reaches the `:` popup.
+#[test]
+fn registered_commands_keep_their_description() {
+    let mut rig = rig(vec![Capability::Ui]);
+    let params = CommandRegisterParams {
+        name: "Fresh".to_owned(),
+        desc: "Fresh things".to_owned(),
+        args: vec![CommandArg {
+            name: "now".to_owned(),
+            desc: "Right now".to_owned(),
+        }],
+        complete: true,
+    };
+    let registered = rig
+        .externals
+        .register_command("demo", &params, &mut rig.modal);
+    assert!(registered.is_ok());
+    let command = &rig.modal.user_commands()["Fresh"];
+    assert_eq!(command.desc, "Fresh things");
+    assert_eq!(command.id.as_str(), "plugin.demo.Fresh");
+    assert_eq!(command.args[0].text, "now");
+    assert_eq!(command.args[0].detail, "Right now");
+    assert!(command.complete);
 }

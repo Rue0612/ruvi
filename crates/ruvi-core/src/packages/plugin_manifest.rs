@@ -142,7 +142,29 @@ pub struct CommandDecl {
     /// Shown in which-key, the command picker and completion.
     #[serde(default)]
     pub desc: String,
+    /// Values offered when completing the command's first argument
+    /// (`:Harness new`), without starting the plugin.
+    #[serde(default)]
+    pub args: Vec<ArgDecl>,
+    /// Ask the running plugin (`command/complete`) for argument completions
+    /// too, for values only it knows (`:Harness open claude-1`).
+    #[serde(default)]
+    pub complete: bool,
 }
+
+/// One value a command's first argument can take.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ArgDecl {
+    /// The value, one word (`new`).
+    pub name: String,
+    /// Shown next to it in completion.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// Most `args` one command may declare.
+pub const MAX_COMMAND_ARGS: usize = 256;
 
 /// A default key for one of the plugin's commands.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -247,6 +269,7 @@ impl PluginManifestFile {
             if a.commands[..i].iter().any(|o| o.name == c.name) {
                 return Err(bad(format!("command `{}` is declared twice", c.name)));
             }
+            check_args(c).map_err(bad)?;
         }
         for k in &a.keys {
             if !KEY_MODES.contains(&k.mode.as_str()) {
@@ -293,6 +316,30 @@ impl PluginManifestFile {
 pub fn valid_command_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A command's `args` are single words, at most [`MAX_COMMAND_ARGS`].
+fn check_args(command: &CommandDecl) -> Result<(), String> {
+    if command.args.len() > MAX_COMMAND_ARGS {
+        return Err(format!(
+            "command `{}` declares more than {MAX_COMMAND_ARGS} args",
+            command.name
+        ));
+    }
+    for arg in &command.args {
+        if arg.name.is_empty()
+            || arg
+                .name
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(format!(
+                "command `{}` has an arg `{}` that is not one word",
+                command.name, arg.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_argv(argv: &[String], field: &str) -> Result<(), String> {
@@ -359,140 +406,5 @@ pub fn valid_file_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const GOOD: &str = r#"
-[plugin]
-name = "store"
-version = "0.1.0"
-protocol = 1
-description = "A friendlier package store"
-
-[run]
-command = ["target/release/ruvi-store"]
-
-[release]
-assets = { x86_64-linux = "ruvi-store-x86_64-linux", aarch64-macos = "ruvi-store-aarch64-macos.gz" }
-
-[activation]
-commands = [{ name = "Store", desc = "Open the package store" }]
-keys = [{ mode = "n", lhs = "<leader>ps", command = "Store", desc = "Package store" }]
-
-[permissions]
-request = ["ui", "packages-read", "packages-write"]
-"#;
-
-    fn err(text: &str) -> String {
-        PluginManifestFile::parse(text, "store")
-            .unwrap_err()
-            .to_string()
-    }
-
-    #[test]
-    fn parses_the_documented_example() {
-        let m = PluginManifestFile::parse(GOOD, "store").unwrap();
-        assert_eq!(m.run.command, ["target/release/ruvi-store"]);
-        assert_eq!(
-            m.permissions.request,
-            [
-                Capability::Ui,
-                Capability::PackagesRead,
-                Capability::PackagesWrite
-            ]
-        );
-        assert!(m.has_activation());
-        assert!(!m.activation.startup);
-    }
-
-    #[test]
-    fn rejects_another_name_or_protocol() {
-        assert!(
-            err(&GOOD.replace("name = \"store\"", "name = \"other\"")).contains("expected `store`")
-        );
-        assert!(err(&GOOD.replace("protocol = 1", "protocol = 2")).contains("speaks 1"));
-    }
-
-    #[test]
-    fn programs_stay_inside_the_plugin() {
-        for bad in ["/usr/bin/sh", "../escape", "bin/../../x"] {
-            let text = GOOD.replace("target/release/ruvi-store", bad);
-            assert!(err(&text).contains("relative path"), "{bad}");
-        }
-        // A script plugin has no [release] and may use a program from `$PATH`.
-        let script = GOOD
-            .lines()
-            .filter(|l| !l.starts_with("[release]") && !l.starts_with("assets"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let path_lookup = script.replace("target/release/ruvi-store", "python3\", \"main.py");
-        assert!(PluginManifestFile::parse(&path_lookup, "store").is_ok());
-        let empty = GOOD.replace("[\"target/release/ruvi-store\"]", "[]");
-        assert!(err(&empty).contains("must name a program"));
-    }
-
-    #[test]
-    fn rejects_unknown_capabilities_events_and_fields() {
-        assert!(err(&GOOD.replace("\"packages-write\"", "\"root\"")).contains("invalid"));
-        let ev = GOOD.replace("[activation]", "[activation]\nevents = [\"BufEnter\"]");
-        assert!(err(&ev).contains("event `BufEnter`"));
-        assert!(err(&GOOD.replace("[run]", "[run]\nshell = true")).contains("unknown field"));
-    }
-
-    /// The downloaded executable goes where `run.command` points, so a
-    /// release needs a path there, and asset names can never be paths.
-    #[test]
-    fn releases_need_a_command_path_and_plain_asset_names() {
-        let m = PluginManifestFile::parse(GOOD, "store").unwrap();
-        let assets = &m.release.unwrap().assets;
-        assert_eq!(assets["x86_64-linux"], "ruvi-store-x86_64-linux");
-        let lookup = GOOD.replace("target/release/ruvi-store", "ruvi-store");
-        assert!(err(&lookup).contains("path inside the plugin"));
-        for bad in ["../x", "a/b", ".hidden", "SHA256SUMS", ""] {
-            let text = GOOD.replace("ruvi-store-x86_64-linux", bad);
-            assert!(err(&text).contains("release.assets"), "{bad}");
-        }
-        assert!(err(&GOOD.replace("x86_64-linux =", "\"x86/64\" =")).contains("platform"));
-        let none = GOOD.replace(
-            "assets = { x86_64-linux = \"ruvi-store-x86_64-linux\", aarch64-macos = \"ruvi-store-aarch64-macos.gz\" }",
-            "assets = {}",
-        );
-        assert!(err(&none).contains("at least one platform"));
-        let old_build = GOOD.replace("[release]", "build = [\"cargo\"]\n\n[release]");
-        assert!(err(&old_build).contains("unknown field"));
-    }
-
-    #[test]
-    fn keys_must_point_at_declared_commands() {
-        assert!(
-            err(&GOOD.replace("command = \"Store\"", "command = \"Shop\""))
-                .contains("not in activation.commands")
-        );
-        assert!(err(&GOOD.replace("mode = \"n\"", "mode = \"c\"")).contains("mode `c`"));
-    }
-
-    #[test]
-    fn command_names_cannot_shadow_builtins() {
-        assert!(valid_command_name("Store"));
-        assert!(valid_command_name("OpencodeAsk2"));
-        for bad in ["store", "w", "", "Store!", "Sto re"] {
-            assert!(!valid_command_name(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn load_refuses_missing_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(PluginManifestFile::load(dir.path(), "store").is_err());
-        std::fs::write(dir.path().join(MANIFEST_NAME), GOOD).unwrap();
-        assert!(PluginManifestFile::load(dir.path(), "store").is_ok());
-        let big = "#".repeat(usize::try_from(MAX_MANIFEST_LEN).unwrap() + 1);
-        std::fs::write(dir.path().join(MANIFEST_NAME), big).unwrap();
-        assert!(
-            PluginManifestFile::load(dir.path(), "store")
-                .unwrap_err()
-                .to_string()
-                .contains("larger")
-        );
-    }
-}
+#[path = "plugin_manifest_tests.rs"]
+mod tests;

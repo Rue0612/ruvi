@@ -64,7 +64,7 @@ impl Externals {
             .collect()
     }
 
-    fn running(&self) -> BTreeSet<String> {
+    pub(super) fn running(&self) -> BTreeSet<String> {
         self.host
             .status()
             .into_iter()

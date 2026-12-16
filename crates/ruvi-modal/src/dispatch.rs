@@ -616,7 +616,7 @@ impl ModalEngine {
                 self.history_draft.clear();
                 self.status_message = None;
                 editor.set_substitute_preview(None);
-                self.refresh_completion(editor);
+                self.open_completion(editor);
                 Ok(DispatchOutcome::Continue)
             }
             Action::CommandComplete {
