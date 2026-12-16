@@ -102,6 +102,7 @@ const COMMANDS: &[Command] = &[
         Args::None,
     ),
     cmd("buffers", &["ls"], "List the buffers", Args::None),
+    cmd("messages", &["mes"], "Show the message history", Args::None),
     cmd(
         "split",
         &["sp"],

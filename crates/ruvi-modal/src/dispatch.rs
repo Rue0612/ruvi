@@ -40,7 +40,7 @@ impl ModalEngine {
                 Ok(outcome)
             }
             Err(err) => {
-                self.status_message = Some(err.to_string());
+                self.status_message.show(err.to_string());
                 self.last_buffer_id = Some(editor.active_buffer_id());
                 self.last_cursor = Some(editor.cursor());
                 Err(err)
@@ -362,7 +362,7 @@ impl ModalEngine {
                 self.search_highlight_active = false;
                 self.last_current_match = None;
                 editor.clear_search_highlights();
-                self.status_message = None;
+                self.status_message.clear();
                 Ok(DispatchOutcome::Continue)
             }
             Action::EnterSearch(dir) => {
@@ -380,7 +380,7 @@ impl ModalEngine {
                 self.cmdline_cursor = 0;
                 self.history_cursor = None;
                 self.history_draft.clear();
-                self.status_message = None;
+                self.status_message.clear();
                 Ok(DispatchOutcome::Continue)
             }
             Action::RepeatSearch { reverse, count } => {
@@ -448,7 +448,7 @@ impl ModalEngine {
             // --- Marks, JumpList, ChangeList, Macros ---
             Action::SetMark(name) => {
                 if !editor.set_mark(name) {
-                    self.status_message = Some(format!("invalid mark name: '{name}'"));
+                    self.show_message(format!("invalid mark name: '{name}'"));
                 }
                 Ok(DispatchOutcome::Continue)
             }
@@ -585,7 +585,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::JumpDiagnostic { forward, count } => {
-                self.status_message = Some(
+                self.status_message.show(
                     editor
                         .jump_diagnostic(forward, count.max(1))
                         .unwrap_or_else(|| "No diagnostics found".to_owned()),
@@ -594,13 +594,13 @@ impl ModalEngine {
             }
             Action::OpenDiagnosticFloat => {
                 if !editor.open_diagnostic_float(true) {
-                    self.status_message = Some("No diagnostics found".to_owned());
+                    self.status_message.show("No diagnostics found".to_owned());
                 }
                 Ok(DispatchOutcome::Continue)
             }
             Action::DiagnosticsToLoclist => {
                 if editor.diagnostics_to_loclist() == 0 {
-                    self.status_message = Some("No diagnostics found".to_owned());
+                    self.status_message.show("No diagnostics found".to_owned());
                 }
                 Ok(DispatchOutcome::Continue)
             }
@@ -614,7 +614,7 @@ impl ModalEngine {
                 self.cmdline_cursor = 0;
                 self.history_cursor = None;
                 self.history_draft.clear();
-                self.status_message = None;
+                self.status_message.clear();
                 editor.set_substitute_preview(None);
                 self.open_completion(editor);
                 Ok(DispatchOutcome::Continue)
@@ -684,7 +684,7 @@ impl ModalEngine {
             Action::CQuit => self.execute_ex_command(ExCommand::CQuit, editor),
             Action::ToggleWrap => {
                 let wrapped = editor.toggle_wrap();
-                self.status_message = Some(if wrapped {
+                self.status_message.show(if wrapped {
                     "wrap enabled".to_owned()
                 } else {
                     "wrap disabled".to_owned()

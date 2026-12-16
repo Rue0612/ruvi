@@ -46,8 +46,8 @@ impl ModalEngine {
                     && matches!(spec.kind, TextObjectKind::Ai { .. })
                     && !matches!(op, OperatorKind::Change | OperatorKind::Delete)
                 {
-                    self.status_message =
-                        Some("Textobject region is empty. Nothing is done.".to_owned());
+                    self.status_message
+                        .show("Textobject region is empty. Nothing is done.".to_owned());
                     return Ok(());
                 }
                 // `d` on an empty `mini.ai` region deletes nothing but moves inside it.
@@ -174,7 +174,7 @@ impl ModalEngine {
         self.mode = Mode::Insert;
         self.insert_undo_group = Some(gid);
         self.pending_autoindent_row = None;
-        self.status_message = None;
+        self.status_message.clear();
         self.motion_state.curswant = None;
         self.motion_state.visual_curswant = None;
         if !self.replaying_dot {

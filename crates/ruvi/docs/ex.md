@@ -20,6 +20,17 @@ Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` canc
 - `:bd` / `:bd!` — Delete active buffer while preserving window splits
 - `:ls` / `:buffers` — List open buffers
 
+## Message History (`:messages`)
+
+Every message the command line shows (errors, `:s` results, plugin
+notifications, warnings) is kept in a history of the last 500 messages; the
+oldest is dropped first. Questions waiting for an answer, like the `:confirm`
+prompt, are not kept.
+
+- `:messages` / `:mes` — Show the history in a read-only window, newest last,
+  with the cursor on the newest. Nothing opens when the history is empty.
+- `:messages clear` — Empty the history
+
 ## Command-line Completion (`cmdline-completion`)
 
 Typing `:` opens a popup above the command line with the commands that
@@ -80,6 +91,7 @@ Every Ex command with its accepted aliases. A leading range works on `:s`.
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
 - `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`)
+- `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Prompt instead of failing on unsaved changes
 - `:noh` (`:nohlsearch`) — Clear search highlight
 - `:s` (`:substitute`) — `:help search`

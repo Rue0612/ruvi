@@ -309,7 +309,7 @@ impl ModalEngine {
     ) -> Result<bool, ModalError> {
         let Some((left, right)) = ai::surround_output(ch) else {
             self.finish_visual_to_normal_if_active(editor);
-            self.status_message = Some(format!(
+            self.status_message.show(format!(
                 "Surrounding '{ch}' asks for text, which Ruvi does not support yet."
             ));
             return Ok(false);
@@ -432,7 +432,7 @@ impl ModalEngine {
         let new_parts = match output {
             Some(ch) => {
                 let Some(parts) = ai::surround_output(ch) else {
-                    self.status_message = Some(format!(
+                    self.status_message.show(format!(
                         "Surrounding '{ch}' asks for text, which Ruvi does not support yet."
                     ));
                     return Ok(false);
@@ -456,7 +456,7 @@ impl ModalEngine {
             } else {
                 String::new()
             };
-            self.status_message = Some(format!(
+            self.status_message.show(format!(
                 "No surrounding \"{times}{input}\" found within {} lines and `search_method = '{method}'`.",
                 self.surround_n_lines
             ));
