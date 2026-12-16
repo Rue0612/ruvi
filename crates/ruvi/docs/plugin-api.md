@@ -635,6 +635,8 @@ A home view:
 - fills the editor area (the screen without the statusline and the command
   line) with the theme's background, and Ruvi centers its lines in it. A
   home larger than the screen is not drawn at all, so it is never cut.
+- hides the editor's cursor, which would sit on line 1 of the empty buffer
+  under it; the command line's cursor still shows when you type `:`.
 - has no border, title, legend or keys and never takes the keyboard: every
   key goes to the editor. `keys` and `list` are refused with `-32602`;
   `title`, `width` and `height` are ignored.

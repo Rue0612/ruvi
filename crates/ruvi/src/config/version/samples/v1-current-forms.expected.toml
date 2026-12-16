@@ -1,0 +1,11 @@
+config_version = 2 # written by hand
+
+number = false
+
+[plugin.ruvi-home]
+url     = "https://github.com/Rue0612/ruvi-home"
+version = "0.1"
+allow   = ["ui"]
+
+[plugin.ruvi-home.config]
+plugins = "kept: only top-level keys are migrated"
