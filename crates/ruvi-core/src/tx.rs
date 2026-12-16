@@ -65,6 +65,9 @@ pub enum TxError {
         /// Offending byte offset.
         offset: usize,
     },
+    /// The buffer is a scratch buffer only its owner may change.
+    #[error("E21: Cannot make changes, 'modifiable' is off")]
+    NotModifiable,
     /// Edits were not strictly sorted and non-overlapping.
     #[error(
         "edits must be sorted and non-overlapping (prev_end {prev_end} > next_start {next_start})"

@@ -17,7 +17,9 @@ impl EditorState {
             row: tabline_rows,
             col: 0,
             width: term_cols,
-            height: term_rows.saturating_sub(tabline_rows + cmdline_rows),
+            height: term_rows
+                .saturating_sub(tabline_rows + cmdline_rows)
+                .saturating_sub(self.tab_dock_rows(self.active_tab)),
         };
         let active_tab = &self.tab_pages[&self.active_tab];
         let (rects, dividers) = active_tab

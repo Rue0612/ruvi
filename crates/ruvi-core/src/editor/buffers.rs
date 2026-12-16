@@ -66,7 +66,7 @@ impl EditorState {
     /// Cycles the active window to the next open buffer in ID order (`:bnext`).
     pub fn next_buffer(&mut self) -> BufferId {
         let cur = self.active_buffer_id();
-        let ids: Vec<BufferId> = self.buffers.keys().copied().collect();
+        let ids: Vec<BufferId> = self.listed_buffer_ids().collect();
         if ids.is_empty() {
             return cur;
         }
@@ -79,7 +79,7 @@ impl EditorState {
     /// Cycles the active window to the previous open buffer in ID order (`:bprev`).
     pub fn prev_buffer(&mut self) -> BufferId {
         let cur = self.active_buffer_id();
-        let ids: Vec<BufferId> = self.buffers.keys().copied().collect();
+        let ids: Vec<BufferId> = self.listed_buffer_ids().collect();
         if ids.is_empty() {
             return cur;
         }
@@ -136,6 +136,7 @@ impl EditorState {
         }
 
         self.buffers.remove(&id);
+        self.scratch.remove(&id);
         self.refresh_diff_cache();
         Ok(())
     }
@@ -175,6 +176,11 @@ impl EditorState {
     /// Saves the active buffer atomically to `path` (or its bound path if `None`).
     pub fn save_active(&mut self, path: Option<&Path>, force: bool) -> Result<PathBuf, IoError> {
         let bid = self.active_buffer_id();
+        if self.scratch.contains(&bid) {
+            return Err(IoError::Io(std::io::Error::other(
+                "E382: Cannot write, this is a scratch buffer",
+            )));
+        }
         let buf = self
             .buffers
             .get_mut(&bid)
@@ -191,6 +197,18 @@ impl EditorState {
 
     /// Commits a [`Transaction`] to `buffer_id` and updates affected windows.
     pub fn commit_buffer(
+        &mut self,
+        buffer_id: BufferId,
+        tx: Transaction,
+    ) -> Result<Vec<InputEdit>, TxError> {
+        if self.scratch.contains(&buffer_id) {
+            return Err(TxError::NotModifiable);
+        }
+        self.commit_buffer_unchecked(buffer_id, tx)
+    }
+
+    /// [`Self::commit_buffer`] without the scratch-buffer check.
+    pub(super) fn commit_buffer_unchecked(
         &mut self,
         buffer_id: BufferId,
         tx: Transaction,
@@ -251,6 +269,9 @@ impl EditorState {
     pub fn undo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
+        if self.scratch.contains(&bid) {
+            return Err(TxError::NotModifiable);
+        }
         let outcome = {
             let buf = self
                 .buffers
@@ -276,6 +297,9 @@ impl EditorState {
     pub fn redo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
+        if self.scratch.contains(&bid) {
+            return Err(TxError::NotModifiable);
+        }
         let outcome = {
             let buf = self
                 .buffers
