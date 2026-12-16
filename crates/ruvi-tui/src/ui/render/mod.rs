@@ -2,15 +2,17 @@
 
 mod bars;
 mod cmdline;
+pub(crate) mod message;
 mod pane;
 mod substitute_preview;
 mod theme;
 
 use self::bars::{
     format_usize_to_buf, render_dividers, render_modern_statusline, render_pane_statusline,
-    render_status_message, render_tabline,
+    render_tabline,
 };
 use self::cmdline::{cmdline_top_row, render_cmdline};
+use self::message::render_messages;
 use self::pane::{diagnostic_fg, display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
@@ -395,10 +397,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
-        } else if let Some(prompt) = &snapshot.confirm_prompt {
-            render_status_message(prompt, grid, row, theme);
-        } else if let Some(msg) = &snapshot.status_msg {
-            render_status_message(msg, grid, row, theme);
+        } else {
+            cmd_cursor = render_messages(snapshot, grid, row, theme);
         }
     }
 
