@@ -11,10 +11,6 @@ fn the_shipped_config_parses_and_lists_the_home_plugin_explicitly() {
     let parsed: RuviConfig = toml::from_str(SHIPPED_CONFIG).expect("shipped config parses");
     assert_eq!(parsed, shipped_config());
     assert_eq!(parsed.home, "ruvi-home");
-    assert!(
-        parsed.removed_plugins.is_none(),
-        "the shipped config uses [plugin.<name>]"
-    );
     let home_specs = parsed.plugin_specs();
     let home = home_specs
         .iter()

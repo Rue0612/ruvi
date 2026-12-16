@@ -516,6 +516,11 @@ pub struct KeymapsConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RuviConfig {
+    /// Format version of the file (decision 0026). A file without it is
+    /// version 1; loading migrates an older file to
+    /// [`version::CURRENT_CONFIG_VERSION`], the value of the defaults.
+    #[serde(default = "version::first_config_version")]
+    pub config_version: u32,
     /// Leader key notation (`" "`).
     pub leader: String,
     /// Local leader key notation (`" "`).
@@ -614,10 +619,6 @@ pub struct RuviConfig {
     pub plugin: BTreeMap<String, PluginSpec>,
     /// How Ruvi runs plugins (`[plugin_host]`).
     pub plugin_host: PluginHostConfig,
-    /// A `[plugins]` table, the form decision 0023 replaced. It is not used;
-    /// loading reports it so the plugins in it do not vanish silently.
-    #[serde(rename = "plugins", skip_serializing)]
-    pub removed_plugins: Option<toml::Value>,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
@@ -643,6 +644,7 @@ pub struct RuviConfig {
 impl Default for RuviConfig {
     fn default() -> Self {
         Self {
+            config_version: version::CURRENT_CONFIG_VERSION,
             leader: " ".to_owned(),
             localleader: " ".to_owned(),
             have_nerd_font: true,
@@ -694,7 +696,6 @@ impl Default for RuviConfig {
             servers: ServersConfig::default(),
             plugin: BTreeMap::new(),
             plugin_host: PluginHostConfig::default(),
-            removed_plugins: None,
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             cmdline_completion: CmdlineCompletionConfig::default(),
@@ -742,7 +743,9 @@ impl RuviConfig {
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
     /// decision 0019). Invalid TOML or an I/O error returns
     /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
-    /// dropped and the valid sections stay (see [`report::recover`]).
+    /// dropped and the valid sections stay (see [`report::recover`]). A file
+    /// at an older `config_version` is migrated and rewritten first, and one
+    /// newer than this Ruvi is not read (see [`version`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
         let raw = match fs::read_to_string(path) {
@@ -758,15 +761,11 @@ impl RuviConfig {
             }
         };
 
+        // The common case parses once: a file already at the current
+        // version. Anything else goes through the migrators (decision 0026).
         match toml::from_str::<Self>(&raw) {
-            Ok(cfg) => {
-                let note = report::removed_plugins_note(&cfg);
-                (cfg, note)
-            }
-            Err(err) => {
-                let (cfg, message) = report::recover(&raw, &err);
-                (cfg, Some(message))
-            }
+            Ok(cfg) if cfg.config_version == version::CURRENT_CONFIG_VERSION => (cfg, None),
+            _ => version::load_other_version(path, &raw),
         }
     }
 
@@ -1011,3 +1010,4 @@ mod report;
 pub mod shipped;
 #[cfg(test)]
 mod tests;
+pub mod version;

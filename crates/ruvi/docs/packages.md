@@ -60,10 +60,11 @@ version = "1.2"
   per-project overrides in `[[plugin.harness.projects]]`, anywhere in the
   file. How Ruvi runs plugins (restarts, timeouts, window sizes) is set in
   `[plugin_host]` (`:help plugin_host.max_restarts`).
-- The older forms, `[[plugin]]` with `name = "..."` and `[plugins.<name>]`,
-  are no longer read (decision 0023). Ruvi says so at startup and names the
-  header to write instead; the plugins in them are not installed until you
-  rename them.
+- The older forms, `[[plugin]]` with `name = "..."` and `[plugins.<name>]`
+  (decision 0023), belong to `config_version` 1. Ruvi migrates such a file
+  on start: each plugin becomes `[plugin.<name>]` and the settings of
+  `[plugins]` move to `[plugin_host]`, with the old file kept as
+  `config.toml.bak` (`:help config_version`).
 - `version` is a semver requirement, written like in `Cargo.toml`: `"1.2"`
   means `^1.2` (any `1.x` from `1.2.0`), `"=1.2.3"` is exact, `">=1, <2"`
   works too. It is matched against the repository's release tags (`v1.2.3`

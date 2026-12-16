@@ -8,6 +8,13 @@ are used. File location: `:help xdg`.
 
 ## General
 
+### `config_version`
+Integer, default `2`, the first setting of the shipped `config.toml`. The
+format the file is written in; a file without it is version 1. Ruvi migrates
+an older file on start, keeping the old text as `config.toml.bak`, and does
+not read a newer one. Leave it as Ruvi wrote it; `:help config` explains
+the migrations ("config_version and migrations").
+
 ### `leader`
 String, default `" "` (Space). The one key that `<leader>` stands for, in
 default keys and in `[keymaps]` (`:help config`, "Keymaps"). Anything that is

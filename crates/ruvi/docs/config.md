@@ -15,6 +15,7 @@ ships with and, after the first screen is drawn, writes it there so you can
 see and change it. It only sets the home screen and lists its plugin:
 
 ```toml
+config_version = 2
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -45,9 +46,49 @@ and uses the built-in defaults (no plugins, no home screen), and the message
 ends with `(using defaults)`. Fix the file and restart Ruvi. The same message
 is written to `~/.local/state/ruvi/ruvi.log`.
 
+## `config_version` and migrations
+
+The first setting of `config.toml` says which format the file is written in:
+
+```toml
+config_version = 2
+```
+
+A file without it is version 1, the format before the key existed. When a
+new Ruvi changes the format, it raises the version and ships a migrator for
+the step. This is the only time Ruvi writes to an existing `config.toml`. On
+start, a file at an older version is migrated one version at a
+time: Ruvi saves the text it read as `config.toml.bak`, next to
+`config.toml` (replacing an older backup), and writes the migrated file back.
+Comments, blank lines and the order of your keys are kept. The message line
+says it once:
+
+```
+config.toml: migrated to config_version 2; old file kept as config.toml.bak
+```
+
+- If the file cannot be written (read-only, or a link into a read-only
+  store), the migrated settings still apply and the message says
+  `in memory only` on every start, until the file is updated by hand.
+- If an old file cannot be migrated as it is (say, a plugin declared both as
+  `[plugins.x]` and `[plugin.x]`), Ruvi leaves it alone, reads what it can
+  and says what to fix.
+- A `config_version` newer than the running Ruvi, or one that is not a whole
+  number from 1 up, is not read: Ruvi uses the defaults, says which version
+  it supports and leaves the file untouched. Update Ruvi, or restore
+  `config.toml.bak`.
+- Ruvi migrates only its own keys. A plugin's options, under
+  `[plugin.<name>.config]`, belong to the plugin and are copied unchanged.
+
+The steps so far: 1 to 2 turns the old plugin forms, `[[plugin]]` entries
+and `[plugins.<name>]` tables, into `[plugin.<name>]`, and moves the
+settings of `[plugins]` to `[plugin_host]` (`:help packages`). Decision 0026
+has the reasons.
+
 ## Layer-1 Defaults (`config.toml`)
 
 ```toml
+config_version = 2   # the file format (:help config_version)
 leader = " "
 localleader = " "
 have_nerd_font = true

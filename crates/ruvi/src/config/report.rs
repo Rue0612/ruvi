@@ -10,7 +10,7 @@ use super::{RuviConfig, XdgPaths};
 const FIRST: usize = 1;
 
 /// Name shown in front of the position, as the user knows the file.
-const FILE_LABEL: &str = "config.toml";
+pub(super) const FILE_LABEL: &str = "config.toml";
 
 impl RuviConfig {
     /// Loads configuration from `paths.config_file()`, falling back safely to Layer 1
@@ -44,40 +44,6 @@ impl RuviConfig {
     }
 }
 
-/// See-also pointer at the end of a removed-form message.
-const SEE_HELP: &str = "see :help packages";
-
-/// A line telling the user that `config.toml` still has a `[plugins]` table,
-/// which decision 0023 replaced, or `None` when it has none. Its plugins are
-/// not installed, so this must not fail silently.
-pub(super) fn removed_plugins_note(cfg: &RuviConfig) -> Option<String> {
-    let removed = cfg.removed_plugins.as_ref()?;
-    let first_plugin = removed
-        .as_table()
-        .and_then(|t| t.iter().find(|(_, v)| v.is_table()).map(|(k, _)| k));
-    Some(match first_plugin {
-        Some(name) => format!(
-            "{FILE_LABEL}: [plugins.{name}] is no longer read; rename it to [plugin.{name}], and move [plugins] settings to [plugin_host] ({SEE_HELP})"
-        ),
-        None => format!(
-            "{FILE_LABEL}: [plugins] is no longer read; move its settings to [plugin_host] ({SEE_HELP})"
-        ),
-    })
-}
-
-/// A line for a `[[plugin]]` array, the form decision 0023 removed, naming
-/// the header its first entry now takes; `None` when `value` is not one.
-fn removed_array_note(value: &toml::Value) -> Option<String> {
-    let first = value.as_array()?.first();
-    let name = first
-        .and_then(|entry| entry.get("name"))
-        .and_then(toml::Value::as_str)
-        .unwrap_or("<name>");
-    Some(format!(
-        "{FILE_LABEL}: [[plugin]] is no longer read; write [plugin.{name}] without `name` ({SEE_HELP})"
-    ))
-}
-
 /// Builds the config from the valid top-level sections of `raw`, whose full parse failed with
 /// `err` (Rue, 2026-12-16: one bad section must not discard the rest). Invalid TOML syntax,
 /// where no section can be told apart, gives the defaults. Returns the config and the message.
@@ -94,18 +60,8 @@ pub(super) fn recover(raw: &str, err: &toml::de::Error) -> (RuviConfig, String) 
     };
     let names: Vec<_> = bad.keys().map(String::as_str).collect();
     let note = format!("ignored `{}`, rest applied", names.join("`, `"));
-    let message = match bad.get(PLUGIN_KEY).and_then(removed_array_note) {
-        Some(removed) => format!("{removed} ({note})"),
-        None => describe(raw, err, &note),
-    };
-    match removed_plugins_note(&cfg) {
-        Some(removed) => (cfg, format!("{message}; {removed}")),
-        None => (cfg, message),
-    }
+    (cfg, describe(raw, err, &note))
 }
-
-/// Top-level key of the `[plugin.<name>]` tables.
-const PLUGIN_KEY: &str = "plugin";
 
 /// What the message says when no section could be kept.
 const DROPPED_ALL: &str = "using defaults";
@@ -176,47 +132,6 @@ mod tests {
         );
         assert!(text.starts_with("config.toml:2:"), "{text}");
         assert!(text.ends_with("(ignored `number`, rest applied)"), "{text}");
-    }
-
-    /// The removed `[[plugin]]` array names the header to write instead, and
-    /// the other sections still apply.
-    #[test]
-    fn removed_plugin_array_names_the_new_header() {
-        let raw =
-            "scrolloff = 7\n[[plugin]]\nname = \"ruvi-home\"\nurl = \"https://example.com/h\"\n";
-        let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
-        let (cfg, text) = recover(raw, &err);
-        assert_eq!(cfg.scrolloff, 7);
-        assert!(cfg.plugin.is_empty());
-        assert!(text.contains("[plugin.ruvi-home]"), "{text}");
-        assert!(text.ends_with("(ignored `plugin`, rest applied)"), "{text}");
-    }
-
-    /// A `[plugins.<name>]` table, from before decision 0023, is reported
-    /// with the header to rename it to, not ignored silently.
-    #[test]
-    fn removed_plugins_table_is_reported() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        let raw =
-            "[plugins]\nmax_restarts = 2\n[plugins.ruvi-home]\nurl = \"https://example.com/h\"\n";
-        std::fs::write(&path, raw).unwrap();
-        let (cfg, message) = RuviConfig::load_from_path(&path);
-        let message = message.expect("reported");
-        assert!(
-            message.contains("rename it to [plugin.ruvi-home]"),
-            "{message}"
-        );
-        assert!(message.contains("[plugin_host]"), "{message}");
-        assert_eq!(cfg.plugin_specs(), Vec::new());
-
-        let only_settings = toml::from_str::<RuviConfig>("[plugins]\nmax_restarts = 2\n").unwrap();
-        let note = removed_plugins_note(&only_settings).expect("reported");
-        assert!(
-            note.contains("move its settings to [plugin_host]"),
-            "{note}"
-        );
-        assert_eq!(removed_plugins_note(&RuviConfig::default()), None);
     }
 
     /// Columns count characters, not bytes, so non-ASCII text before the error is fine.

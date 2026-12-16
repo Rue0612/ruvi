@@ -28,7 +28,7 @@ fn run_ruvi_pty(
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n[windows]\nopen = \"split\"\n",
+            "config_version = 2\nfoldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n[windows]\nopen = \"split\"\n",
         )
         .unwrap();
     }
@@ -436,6 +436,7 @@ fn pty_extended_theme_fields_and_splitright_splitbelow_config() {
     fs::write(
         cfg_dir.join("config.toml"),
         r#"
+config_version = 2
 theme = "wave2a"
 splitright = false
 splitbelow = false
