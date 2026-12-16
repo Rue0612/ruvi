@@ -10,4 +10,5 @@ pub(crate) mod input;
 pub(crate) mod mouse;
 pub(crate) mod plugin_ui;
 pub(crate) mod read_only_view;
+pub(crate) mod render;
 pub(crate) mod services;
