@@ -1,7 +1,8 @@
+use ruvi_core::packages::plugin_manifest::CommandDecl;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKey, ViewKind};
 use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
-use super::{HOME_VIEW, HomeClosed, HomeScreen};
+use super::{HOME_VIEW, HomeClosed, HomeScreen, show_params};
 
 const OWNER: &str = "ruvi-home";
 
@@ -212,4 +213,30 @@ fn a_home_too_large_to_draw_keeps_the_editor_cursor() {
     .unwrap();
     home.render(&mut grid, &theme);
     assert_eq!(grid.cursor_pos(), Some((0, 1)));
+}
+
+#[test]
+fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
+    // The home shows `:help`, `:q` or `:Harness` only when they exist
+    // (decision 0024), so `home/show` lists what the user can type.
+    let harness: CommandDecl =
+        serde_json::from_value(serde_json::json!({ "name": "Harness", "desc": "Agents" })).unwrap();
+    let params = show_params(std::iter::once(&harness));
+    let names: Vec<&str> = params.commands.iter().map(|c| c.name.as_str()).collect();
+    for name in ["help", "Packages", "quit", "q"] {
+        assert!(names.contains(&name), "{name} missing");
+    }
+    let help = params.commands.iter().find(|c| c.name == "help").unwrap();
+    assert_eq!(help.desc, "Open the help");
+    let last = params.commands.last().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.desc.as_str()),
+        ("Harness", "Agents")
+    );
+}
+
+#[test]
+fn show_params_without_plugins_have_no_plugin_command() {
+    let params = show_params(std::iter::empty());
+    assert!(params.commands.iter().all(|c| c.name != "Harness"));
 }

@@ -206,11 +206,9 @@ impl Externals {
         }
         self.ui.home.expect(plugin);
         self.host.activate(plugin);
-        self.host.notify(
-            plugin,
-            methods::HOME_SHOW,
-            serde_json::Value::Object(serde_json::Map::new()),
-        );
+        let commands = self.declared.values().flat_map(|d| d.commands.iter());
+        let params = serde_json::to_value(home::show_params(commands)).unwrap_or_default();
+        self.host.notify(plugin, methods::HOME_SHOW, params);
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns

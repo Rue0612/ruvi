@@ -502,9 +502,13 @@ Ex command, so bind it with `":Name"`.
   view with `q` or `<Esc>`, not when the plugin closes it itself. For the
   home view (`{ "view": 0 }`), sent when the home goes away because the user
   started working (see "Home screen").
-- `home/show` (notification) `{}`. Sent once after Frame 1 to the plugin
-  that `home` names in `config.toml`, when Ruvi started without a file. The
-  plugin may then open one `home` view (see "Home screen").
+- `home/show` (notification) `{ "commands": [{ "name": "help", "desc": "Open the help" }] }`.
+  Sent once after Frame 1 to the plugin that `home` names in `config.toml`,
+  when Ruvi started without a file. The plugin may then open one `home` view
+  (see "Home screen"). `commands` lists every command the user can type:
+  the built-ins (each alias as its own entry, like `quit` and `q`), then the
+  commands of the installed plugins, so a home can hint at `:Harness` only
+  when that plugin is installed (decision 0024).
 - `ui/flow/action` (notification) `{ "flow": 1, "node": "start", "action": "fix", "text"? }`.
   Sent when the user presses an action's key on the active node of a flow
   (`text` only for an action with `input: true`).
@@ -621,10 +625,11 @@ The shipped `config.toml` sets `home = "ruvi-home"` and lists that plugin;
 any other plugin can be the home instead.
 
 1. Ruvi draws Frame 1 (the empty editor) without waiting for any plugin.
-2. Then it starts the plugin `home` names and sends it `home/show`. When
-   that plugin is not installed yet (the first start), Ruvi sends
-   `home/show` as soon as the background sync installed it, unless the user
-   already started working (step 4).
+2. Then it starts the plugin `home` names and sends it `home/show`, with
+   the commands the user can type (for hints like `:help`). When that
+   plugin is not installed yet (the first start), Ruvi sends `home/show` as
+   soon as the background sync installed it, unless the user already started
+   working (step 4).
 3. The plugin answers with `ui/open` and `"kind": "home"`. The result is
    `{ "view": 0 }`; the plugin animates the home with `ui/update` on view 0,
    at its own pace, and stops updating when the animation is over, so an idle

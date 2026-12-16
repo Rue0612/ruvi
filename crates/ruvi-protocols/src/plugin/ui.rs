@@ -184,6 +184,28 @@ pub struct ConfirmChoice {
     pub shortcut: Option<char>,
 }
 
+/// `home/show` parameters (Ruvi → plugin): what the home may point the user
+/// to (decision 0024).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeShowParams {
+    /// Every command the user can type now: the built-ins (each alias as
+    /// its own entry), then the commands of the installed plugins.
+    #[serde(default)]
+    pub commands: Vec<HomeCommand>,
+}
+
+/// One command the user can type, for [`HomeShowParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeCommand {
+    /// Name without the `:` (`help`, `q`, `Harness`).
+    pub name: String,
+    /// Short description, as completion shows it.
+    #[serde(default)]
+    pub desc: String,
+}
+
 /// `ui/confirm` parameters (Plugin → Ruvi): ask the user a choice question
 /// through Ruvi's standard choice dialog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
