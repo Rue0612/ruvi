@@ -19,7 +19,7 @@ use std::fmt;
 use std::fs::File;
 use std::path::PathBuf;
 
-use super::lock::Lockfile;
+use super::lock::{LockedPlugin, Lockfile};
 use super::plugins::{self, PluginSpec};
 use super::servers::{
     ServerCatalog, ServerLocation, current_platform, install_server_pinned, locate_server,
@@ -359,9 +359,9 @@ impl<'a> Manager<'a> {
                 .iter()
                 .find(|p| p.name == name)
                 .cloned()
-                .or_else(|| lock.plugin(&name).map(locked_spec));
+                .or_else(|| lock.plugin(&name).map(LockedPlugin::as_spec));
             if let Some(spec) = spec {
-                self.install_plugin(&spec, &lock, false, &mut report);
+                self.install_plugin_and_sidecars(&spec, &lock, false, &mut report);
             }
         }
 
@@ -590,9 +590,9 @@ impl<'a> Manager<'a> {
             .iter()
             .find(|p| p.name == name)
             .cloned()
-            .or_else(|| lock.plugin(name).map(locked_spec));
+            .or_else(|| lock.plugin(name).map(LockedPlugin::as_spec));
         match spec {
-            Some(spec) => self.install_plugin(&spec, lock, newest, report),
+            Some(spec) => self.install_plugin_and_sidecars(&spec, lock, newest, report),
             None => report.push(
                 Kind::Plugin,
                 name,
@@ -769,17 +769,6 @@ impl<'a> Manager<'a> {
     }
 }
 
-fn locked_spec(l: &super::lock::LockedPlugin) -> PluginSpec {
-    PluginSpec {
-        name: l.name.clone(),
-        url: l.url.clone(),
-        // A locked release is asked for exactly; the lock also checks its tag.
-        version: l.version.as_ref().map(|v| format!("={v}")),
-        rev: l.version.is_none().then(|| l.rev.clone()),
-        ..PluginSpec::default()
-    }
-}
-
 fn installed_outcome(from: Option<String>, to: String) -> Outcome {
     match from {
         Some(from) if from != to => Outcome::Updated { from, to },
@@ -803,6 +792,9 @@ fn valid_name(s: &str) -> bool {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
+
+#[path = "manager_sidecars.rs"]
+mod sidecars;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

@@ -15,12 +15,12 @@ use.
 
 ## Decision
 - A plugin may declare **sidecars** in its `ruvi-plugin.toml`:
-  `[sidecars] config = "backends"`. Every table under that key of the
+  `[sidecars] config = "agents"`. Every table under that key of the
   plugin's own config whose entry has a `url` is a sidecar, keyed by the
   table's name:
 
   ```toml
-  [plugin.ruvi-harness.config.backends.claude]
+  [plugin.ruvi-harness.config.agents.claude]
   kind = "driver"
   url = "https://github.com/Rue0612/ruvi-harness-claude-driver"
   version = "0.1"
@@ -44,13 +44,15 @@ use.
   rollback as every package. This path is the contract with the plugin: the
   plugin (or its daemon) reads `installed.toml` and runs the executable
   itself. Ruvi never runs a sidecar.
-- Reports name a sidecar `<plugin>/<name>`. It is removed, updated and
-  rolled back with its plugin, not on its own.
+- Reports name a sidecar `<plugin>/<name>`. Sync installs it right after
+  its plugin, and `--update-plugin <name>` moves it to its newest matching
+  release with the plugin. A sidecar no config lists is left on disk like
+  any unlisted package, and its lock pin goes when its plugin's does.
 
 ## Rationale
 - One package manager does every download, with the same checksum and lock
   rules, so a driver is as reproducible across machines as a plugin.
-- Only backends the user listed are downloaded: nothing is bundled.
+- Only agents the user listed are downloaded: nothing is bundled.
 - Ruvi learns no harness concept. The plugin's manifest says which part of its
   config holds sidecars, so core stays generic and decision 0012 holds: a
   sidecar is not a plugin, has no `[plugin.<name>]` table, no capabilities and
