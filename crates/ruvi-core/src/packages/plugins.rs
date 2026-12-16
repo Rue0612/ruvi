@@ -1,5 +1,5 @@
 //! External plugins: optional integrations (an AI harness, say) that the user
-//! declares in `config.toml` as `[[plugin]]`.
+//! declares in `config.toml` as `[plugins.<name>]`.
 //!
 //! Plugins are versioned by **releases**, the way cargo versions crates:
 //! `version = "1.2"` is a semver requirement (`^1.2`) resolved against the
@@ -41,11 +41,13 @@ pub const SOURCE_DIR: &str = "source";
 /// Current plugin package format.
 pub const PLUGIN_FORMAT: u32 = 1;
 
-/// A `[[plugin]]` entry: where a plugin comes from and which release.
+/// A `[plugins.<name>]` entry (or the deprecated `[[plugin]]`): where a plugin comes from and which release.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PluginSpec {
-    /// Plugin name: ASCII letters, digits, `_` and `-`.
+    /// Plugin name: ASCII letters, digits, `_` and `-`. In a
+    /// `[plugins.<name>]` table it is the table key and not written inside.
+    #[serde(default)]
     pub name: String,
     /// Git repository (`https://`, `ssh://`, `git@host:path` or an absolute path).
     pub url: String,
@@ -80,7 +82,7 @@ pub struct PluginSpec {
     #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
     pub config: toml::Table,
     /// Per-project overrides of `allow`, `env` and `config`
-    /// (`[[plugin.projects]]`, decision 0013).
+    /// (`[[plugins.<name>.projects]]`, decision 0013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<PluginProjectOverride>,
 }

@@ -5,7 +5,7 @@
 //! - **OS Boundary Hygiene:** XDG directories created with `0o700`; sensitive state
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -302,11 +302,12 @@ impl Default for CmdlineCompletionConfig {
     }
 }
 
-/// How Ruvi runs external plugins (`[plugins]` in `config.toml`). Not to be
-/// confused with `[[plugin]]`, which says which plugins to install.
+/// External plugins (`[plugins]` in `config.toml`): the scalar keys say how
+/// Ruvi runs them, and each sub-table `[plugins.<name>]` declares one plugin
+/// to install (decision 0020).
 ///
 /// Every default is the one in [`HostOptions::default`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PluginsConfig {
     /// Crashes inside `restart_window_ms` a plugin may have and still be
@@ -341,6 +342,10 @@ pub struct PluginsConfig {
     pub view_panel_width: u8,
     /// Height of a plugin panel at the bottom edge, as a percentage (`40`).
     pub view_panel_height: u8,
+    /// The plugins to install, one `[plugins.<name>]` table each. The name is
+    /// the table key, so `name` is not written inside (decision 0020).
+    #[serde(flatten)]
+    pub entries: BTreeMap<String, PluginSpec>,
 }
 
 impl Default for PluginsConfig {
@@ -361,6 +366,7 @@ impl Default for PluginsConfig {
             view_float_height: DEFAULT_VIEW_FLOAT_HEIGHT,
             view_panel_width: DEFAULT_VIEW_PANEL_WIDTH,
             view_panel_height: DEFAULT_VIEW_PANEL_HEIGHT,
+            entries: BTreeMap::new(),
         }
     }
 }
@@ -608,9 +614,10 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
-    /// External plugins (`[[plugin]]`: `name`, `url`, full commit `rev`).
+    /// Deprecated `[[plugin]]` entries (`name`, `url`, ...). Read for
+    /// compatibility; use [`RuviConfig::plugin_specs`] to get every plugin.
     pub plugin: Vec<PluginSpec>,
-    /// How external plugins run: restarts, timeouts, limits (`[plugins]`).
+    /// External plugins and how they run (`[plugins]`, `[plugins.<name>]`).
     pub plugins: PluginsConfig,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
@@ -703,6 +710,36 @@ impl Default for RuviConfig {
 }
 
 impl RuviConfig {
+    /// Every declared external plugin: the `[plugins.<name>]` tables (sorted
+    /// by name, the name taken from the header) followed by any deprecated
+    /// `[plugins.<name>]` tables. Not validated or de-duplicated; see
+    /// `packages::config_problems`.
+    #[must_use]
+    pub fn plugin_specs(&self) -> Vec<PluginSpec> {
+        // A `name` inside the table that disagrees with the header is an
+        // error (reported by `config_problems`); that entry is left out.
+        let keyed = self
+            .plugins
+            .entries
+            .iter()
+            .filter(|(key, spec)| spec.name.is_empty() || spec.name == **key)
+            .map(|(key, spec)| PluginSpec {
+                name: key.clone(),
+                ..spec.clone()
+            });
+        keyed.chain(self.plugin.iter().cloned()).collect()
+    }
+
+    /// Declares `specs` as `[plugins.<name>]` entries (tests).
+    #[cfg(test)]
+    pub(crate) fn with_plugins(mut self, specs: Vec<PluginSpec>) -> Self {
+        for spec in specs {
+            let name = spec.name.clone();
+            self.plugins.entries.insert(name, spec);
+        }
+        self
+    }
+
     /// Loads configuration from `path`, returning `(config, optional_warning)`.
     ///
     /// A missing file produces the shipped config (`(shipped_config(), None)`,

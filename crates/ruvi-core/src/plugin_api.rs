@@ -7,7 +7,7 @@
 //! the [`Capability`] permissions and the editor event names.
 //!
 //! Plugins are **secure by default**: a plugin can only use what its manifest
-//! asks for *and* the user allowed in its `[[plugin]]` entry. Everything else
+//! asks for *and* the user allowed in its `[plugins.<name>]` table. Everything else
 //! is refused.
 
 use std::collections::BTreeSet;

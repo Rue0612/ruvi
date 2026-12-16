@@ -3,7 +3,7 @@
 //! A plugin never inherits Ruvi's whole environment: API keys, tokens and
 //! the addresses of the D-Bus session bus or the ssh agent would reach every
 //! plugin. It gets only the variables in [`BASE_VARS`] (plus [`BASE_PREFIXES`])
-//! and the names the user lists in `[[plugin]] env = [...]`
+//! and the names the user lists in `[plugins.<name>] env = [...]`
 //! (`:help plugin-env`). This module is pure: it filters a list of
 //! variables, so it can be tested without touching the process environment.
 
@@ -57,7 +57,7 @@ pub const BASE_VARS: &[&str] = &[
 /// (`LC_ALL`, `LC_CTYPE`, ...).
 pub const BASE_PREFIXES: &[&str] = &["LC_"];
 
-/// Whether `name` can be listed in `[[plugin]] env`: an ASCII letter or `_`,
+/// Whether `name` can be listed in `[plugins.<name>] env`: an ASCII letter or `_`,
 /// then ASCII letters, digits or `_`.
 #[must_use]
 pub fn valid_env_name(name: &str) -> bool {

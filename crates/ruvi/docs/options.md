@@ -64,7 +64,7 @@ Bool, default `true`. Use the terminal background instead of the theme's `bg`.
 ### `home`
 String, default `""` (no home screen). The external plugin that draws the
 home screen when Ruvi starts without a file, a directory or text on stdin.
-The plugin must also have its own `[[plugin]]` entry with `allow = ["ui"]`:
+The plugin must also have its own `[plugins.<name>]` table with `allow = ["ui"]`:
 Ruvi never installs a plugin that `config.toml` does not list. The
 `config.toml` that Ruvi writes on its first start sets `home = "ruvi-home"`
 and lists that plugin (`:help config`); set `home = ""` to start on an empty
@@ -75,8 +75,7 @@ change the text or enter Insert mode. Writing your own home:
 ```toml
 home = "ruvi-home"
 
-[[plugin]]
-name    = "ruvi-home"
+[plugins.ruvi-home]
 url     = "https://github.com/Rue0612/ruvi-home"
 version = "0.1"
 allow   = ["ui"]

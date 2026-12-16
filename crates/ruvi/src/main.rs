@@ -246,7 +246,7 @@ struct RuntimeServices {
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
-    /// Installed external plugins (`[[plugin]]`); `None` when there are none.
+    /// Installed external plugins (`[plugins.<name>]`); `None` when there are none.
     externals: Option<external_plugins::Externals>,
     /// Lifecycle events waiting for [`flush_plugin_events`].
     plugin_events: Vec<PluginEvent>,
