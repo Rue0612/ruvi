@@ -123,15 +123,15 @@ impl Rig {
             std::fs::write(source.join("wait"), "").unwrap();
         }
         let config = RuviConfig {
-            plugin: vec![PluginSpec {
-                name: "ui".to_owned(),
-                url: "https://example.com/ui".to_owned(),
-                rev: Some(REV.to_owned()),
-                allow: vec![Capability::Ui, Capability::Review, Capability::ProjectRead],
-                ..PluginSpec::default()
-            }],
             ..RuviConfig::default()
-        };
+        }
+        .with_plugins(vec![PluginSpec {
+            name: "ui".to_owned(),
+            url: "https://example.com/ui".to_owned(),
+            rev: Some(REV.to_owned()),
+            allow: vec![Capability::Ui, Capability::Review, Capability::ProjectRead],
+            ..PluginSpec::default()
+        }]);
         let (loaded, warnings) = Externals::load(
             &config,
             &paths,

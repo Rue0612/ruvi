@@ -40,35 +40,9 @@ pub fn dirs(paths: &XdgPaths) -> Dirs {
     }
 }
 
-/// Problems in the `[[plugin]]` entries of `config.toml`, one line each
-/// (invalid fields, repeated names). Plugins with problems are not installed.
-#[must_use]
-pub fn config_problems(config: &RuviConfig) -> Vec<String> {
-    let mut problems = Vec::new();
-    for (i, spec) in config.plugin.iter().enumerate() {
-        if let Err(e) = spec.validate() {
-            problems.push(format!("config.toml [[plugin]] #{}: {e}", i + 1));
-        } else if config.plugin[..i].iter().any(|p| p.name == spec.name) {
-            problems.push(format!(
-                "config.toml [[plugin]] #{}: plugin `{}` is listed twice",
-                i + 1,
-                spec.name
-            ));
-        }
-    }
-    problems
-}
-
-/// The valid, unique `[[plugin]]` entries.
-fn plugin_specs(config: &RuviConfig) -> Vec<PluginSpec> {
-    let mut specs: Vec<PluginSpec> = Vec::new();
-    for spec in &config.plugin {
-        if spec.validate().is_ok() && !specs.iter().any(|p| p.name == spec.name) {
-            specs.push(spec.clone());
-        }
-    }
-    specs
-}
+mod plugin_entries;
+use plugin_entries::plugin_specs;
+pub use plugin_entries::{config_problems, deprecated_form_warning};
 
 /// What `config.toml` asks to keep installed.
 #[must_use]

@@ -17,8 +17,7 @@ see and change it. It only sets the home screen and lists its plugin:
 ```toml
 home = "ruvi-home"
 
-[[plugin]]
-name    = "ruvi-home"
+[plugins.ruvi-home]
 url     = "https://github.com/Rue0612/ruvi-home"
 version = "0.1"
 allow   = ["ui"]
@@ -381,11 +380,11 @@ runs your system package manager (that needs `sudo` and is not pinned).
   unpacking use `curl` (HTTPS only), `gzip`, `tar` and `unzip`.
 - `ruvi --remove-server <name>` uninstalls a server Ruvi installed;
   `ruvi --rollback-server <name>` undoes that or the last update.
-- `[[plugin]]` entries (`name`, `url`, and `version` like `"1.2"`, or a full commit `rev`) install external
+- `[plugins.<name>]` tables (`name`, `url`, and `version` like `"1.2"`, or a full commit `rev`) install external
   plugins; see `:help packages`. `allow = [...]` grants a plugin capabilities (default none); see
   `:help plugin-api`. `env = [...]` names environment variables passed to it (default none; a
   plugin never inherits the rest of Ruvi's environment, `:help plugin-env`). `allow_unsandboxed = true`
-  lets it run on native Windows, where Ruvi has no plugin sandbox (default `false`, `:help allow_unsandboxed`). The `[plugins]` table (not `[[plugin]]`) sets how plugins run: restarts,
+  lets it run on native Windows, where Ruvi has no plugin sandbox (default `false`, `:help allow_unsandboxed`). The `[plugins]` table (the `[plugins.<name>]` sub-tables list the plugins) sets how plugins run: restarts,
   timeouts and message size (`:help plugins.max_restarts`).
 - A server Ruvi cannot install (no release and no crate, like `jsonls`) is
   not an error: Ruvi shows a warning with the command for your package

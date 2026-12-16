@@ -123,12 +123,12 @@ fn a_plugin_that_is_not_installed_is_skipped_quietly() {
         state_dir: tmp.path().join("state"),
     };
     let config = RuviConfig {
-        plugin: vec![PluginSpec {
-            name: "ghost".to_owned(),
-            ..PluginSpec::default()
-        }],
         ..RuviConfig::default()
-    };
+    }
+    .with_plugins(vec![PluginSpec {
+        name: "ghost".to_owned(),
+        ..PluginSpec::default()
+    }]);
     let (loaded, warnings) = Externals::load(
         &config,
         &paths,

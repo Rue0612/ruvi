@@ -1,6 +1,6 @@
-//! Per-project overrides and resolution for `[[plugin]]` entries.
+//! Per-project overrides and resolution for `[plugins.<name>]` tables.
 //!
-//! Global plugin settings and per-project overrides (`[[plugin.projects]]`)
+//! Global plugin settings and per-project overrides (`[[plugins.<name>.projects]]`)
 //! live exclusively in the user's trusted `~/.config/ruvi/config.toml`
 //! (decision 0013). Matching picks the override whose normalized/canonical
 //! path is the longest prefix of the active project root.
@@ -15,7 +15,7 @@ use crate::packages::PackageError;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
 
-/// Per-project override inside a `[[plugin]]` entry (`[[plugin.projects]]`).
+/// Per-project override inside a `[plugins.<name>]` table (`[[plugins.<name>.projects]]`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PluginProjectOverride {

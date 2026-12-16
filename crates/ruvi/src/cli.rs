@@ -49,7 +49,7 @@ pub struct CliArgs {
     /// Swap language servers back to their previous version, then exit.
     #[arg(long, value_name = "SERVER", value_delimiter = ',', num_args = 1..)]
     pub rollback_server: Vec<String>,
-    /// Install external plugins listed as `[[plugin]]` in `config.toml` (`harness` or `all`), then exit.
+    /// Install external plugins listed as `[plugins.<name>]` in `config.toml` (`harness` or `all`), then exit.
     #[arg(long, value_name = "PLUGIN|all", value_delimiter = ',', num_args = 1..)]
     pub install_plugin: Vec<String>,
     /// Move installed plugins to the newest release matching `version` in `config.toml` (`harness` or `all`), then exit.
@@ -61,7 +61,7 @@ pub struct CliArgs {
     /// Swap external plugins back to their previous version, then exit.
     #[arg(long, value_name = "PLUGIN", value_delimiter = ',', num_args = 1..)]
     pub rollback_plugin: Vec<String>,
-    /// List `[[plugin]]` entries and the installed plugins, then exit.
+    /// List `[plugins.<name>]` tables and the installed plugins, then exit.
     #[arg(long)]
     pub list_plugins: bool,
     /// Install everything `config.toml` and `packages.lock` ask for, at the locked versions, then exit.
@@ -105,7 +105,7 @@ pub enum ServerCommand {
 /// An external-plugin command that runs instead of the editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginCommand {
-    /// `--install-plugin` (`all` = every `[[plugin]]` entry).
+    /// `--install-plugin` (`all` = every `[plugins.<name>]` table).
     Install(Vec<String>),
     /// `--remove-plugin`.
     Remove(Vec<String>),

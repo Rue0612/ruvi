@@ -66,7 +66,7 @@ pub enum PackageError {
         /// Commit actually checked out.
         actual: String,
     },
-    /// A `[[plugin]]` entry is not valid.
+    /// A `[plugins.<name>]` table is not valid.
     #[error("plugin `{name}`: {message}")]
     Plugin {
         /// Plugin name as written.

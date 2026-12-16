@@ -24,8 +24,7 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 ## Install and allow a plugin
 
 ```toml
-[[plugin]]
-name    = "store"
+[plugins.store]
 url     = "https://github.com/someone/ruvi-store"
 version = "0.1"
 allow   = ["ui", "packages-read", "packages-write"]
@@ -67,7 +66,7 @@ Every plugin repository has this file at its root:
 
 ```toml
 [plugin]
-name        = "store"           # must match the [[plugin]] name
+name        = "store"           # must match the [plugins.<name>] name
 version     = "0.1.0"
 protocol    = 1                 # protocol version, see below
 description = "A friendlier package store"
@@ -120,7 +119,7 @@ macros on the user's machine, and needs a compiler there. A compiled plugin
 publishes its executables instead, the way language servers do (decision
 0014):
 
-1. Tag each release `v1.2.3` (or `1.2.3`); `[[plugin]] version` resolves
+1. Tag each release `v1.2.3` (or `1.2.3`); `[plugins.<name>] version` resolves
    against these tags.
 2. Attach to the GitHub release of that tag one executable per platform,
    named as in `[release] assets`, and a file `SHA256SUMS` listing their
@@ -276,11 +275,10 @@ program: it can read and change everything you can, and reach the network.
   later (decision 0006).
 - **Windows**: run Ruvi under WSL, where it is Linux and every plugin runs
   in the sandbox. Natively, a plugin does **not start** unless its
-  `[[plugin]]` entry allows it, and Ruvi says so at startup:
+  `[plugins.<name>]` table allows it, and Ruvi says so at startup:
 
   ```toml
-  [[plugin]]
-  name    = "store"
+  [plugins.store]
   url     = "https://github.com/someone/ruvi-store"
   version = "0.1"
   allow_unsandboxed = true   # default false; only read on systems without the sandbox
@@ -311,8 +309,7 @@ To give a plugin more, name the variables in its entry. Only the names go in
 `config.toml`; the values come from the environment Ruvi was started in:
 
 ```toml
-[[plugin]]
-name    = "assistant"
+[plugins.assistant]
 url     = "https://github.com/someone/ruvi-assistant"
 version = "1"
 allow   = ["ui", "editor-read", "network"]
@@ -325,7 +322,7 @@ plugin you trust with it: with `network` it can send it anywhere.
 
 ## Running plugins
 
-Ruvi starts nothing at startup. An installed plugin (listed in `[[plugin]]`
+Ruvi starts nothing at startup. An installed plugin (listed in `[plugins.<name>]`
 and fetched by `ruvi --sync`) is started the first time it is needed:
 
 - you run one of its commands (`:Store`) or press one of its keys;
@@ -682,7 +679,7 @@ release or commit). Reading is quick and never waits for another Ruvi.
 
 `packages/run` goes through the same package manager as `:Packages` and the
 command line, so a plugin gets the same lockfile, checksums, atomic installs
-and rollback. A plugin can only install what the catalogs and your `[[plugin]]`
+and rollback. A plugin can only install what the catalogs and your `[plugins.<name>]`
 entries already name; it cannot add a download source.
 
 - Names are letters, digits, `.`, `_` and `-` (at most 64 bytes), up to 64
