@@ -30,6 +30,19 @@ changed: to get the home screen there, copy these lines into it. Plugins are
 always listed in `config.toml`; Ruvi never installs one on its own (decision
 0019). Everything else keeps the defaults below.
 
+## When `config.toml` has an error
+
+If `config.toml` cannot be read or parsed, Ruvi starts with the built-in
+defaults (no plugins, no home screen) and says so on the message line at
+startup, with the place of the error:
+
+```
+config.toml:12:9: invalid type: string "many", expected usize (using defaults)
+```
+
+The line and column are 1-based. Fix the file and restart Ruvi. The same
+message is written to `~/.local/state/ruvi/ruvi.log`.
+
 ## Layer-1 Defaults (`config.toml`)
 
 ```toml

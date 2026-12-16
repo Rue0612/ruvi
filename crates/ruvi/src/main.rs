@@ -265,18 +265,19 @@ struct RuntimeServices {
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, config, ui_theme, trusted_roots) = if let Ok(paths) = XdgPaths::resolve() {
-        let _ = init_tracing(&paths);
-        let cfg = RuviConfig::load(&paths);
-        let theme =
-            load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
-        let trust = TrustedRoots::load_or_default(&paths);
-        (Some(paths), cfg, theme, trust)
-    } else {
-        let cfg = RuviConfig::default();
-        let theme = builtin_catppuccin_mocha(cfg.transparent_background);
-        (None, cfg, theme, TrustedRoots::default())
-    };
+    let (xdg_paths, config, ui_theme, trusted_roots, config_error) =
+        if let Ok(paths) = XdgPaths::resolve() {
+            let _ = init_tracing(&paths);
+            let (cfg, config_error) = RuviConfig::load_reporting(&paths);
+            let theme =
+                load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
+            let trust = TrustedRoots::load_or_default(&paths);
+            (Some(paths), cfg, theme, trust, config_error)
+        } else {
+            let cfg = RuviConfig::default();
+            let theme = builtin_catppuccin_mocha(cfg.transparent_background);
+            (None, cfg, theme, TrustedRoots::default(), None)
+        };
 
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
     let mut editor =
@@ -315,7 +316,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     modal.set_inccommand(config.inccommand_mode());
     modal.set_autoread(config.autoread);
 
-    let mut startup_error: Option<String> = None;
+    let mut startup_error = config_error;
     if let Some(bytes) = stdin_bytes {
         editor.open_bytes(&bytes, None);
     }
@@ -340,9 +341,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
 
-    if let Some(ref err_msg) = startup_error {
-        modal.set_status_message(Some(err_msg.clone()));
-    }
+    modal.set_status_message(startup_error.clone());
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;

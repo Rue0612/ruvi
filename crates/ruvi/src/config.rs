@@ -703,18 +703,6 @@ impl Default for RuviConfig {
 }
 
 impl RuviConfig {
-    /// Loads configuration from `paths.config_file()`, falling back safely to Layer 1
-    /// defaults when missing or malformed.
-    #[must_use]
-    pub fn load(paths: &XdgPaths) -> Self {
-        let path = paths.config_file();
-        let (cfg, warning) = Self::load_from_path(&path);
-        if let Some(msg) = warning {
-            tracing::warn!(path = %path.display(), "{msg}");
-        }
-        cfg
-    }
-
     /// Loads configuration from `path`, returning `(config, optional_warning)`.
     ///
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
@@ -737,10 +725,7 @@ impl RuviConfig {
 
         match toml::from_str::<Self>(&raw) {
             Ok(cfg) => (cfg, None),
-            Err(err) => (
-                Self::default(),
-                Some(format!("malformed config.toml (using defaults): {err}")),
-            ),
+            Err(err) => (Self::default(), Some(report::describe(&raw, &err))),
         }
     }
 
@@ -981,6 +966,7 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod report;
 pub mod shipped;
 #[cfg(test)]
 mod tests;
