@@ -16,17 +16,14 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
-use ruvi_modal::{CommandId, KeyCode, KeyPress};
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, CursorShape, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
-    file_icon,
-};
+use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
+use ruvi_modal::{KeyCode, KeyPress};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_box, file_icon};
 
 use super::file_tree::{display_width, write_sanitized_graphemes};
 use crate::file_index::{FileIndex, Ranker};
 use crate::grep::{self, GrepResults, Needle};
-use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "picker";
@@ -34,8 +31,6 @@ pub const PLUGIN_NAME: &str = "picker";
 pub const FILES_COMMAND: &str = "picker.files";
 /// Command that opens the live text search.
 pub const GREP_COMMAND: &str = "picker.grep";
-/// Rows moved per mouse wheel notch.
-const WHEEL_ROWS: usize = 3;
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
 #[must_use]
@@ -472,43 +467,8 @@ impl Picker {
     }
 }
 
-impl Plugin for Picker {
-    fn name(&self) -> &'static str {
-        PLUGIN_NAME
-    }
-
-    fn handle_command(&mut self, cmd: &CommandId, _cx: &mut PluginContext<'_>) -> bool {
-        match cmd.as_str() {
-            FILES_COMMAND => self.open(),
-            GREP_COMMAND => self.open_grep(),
-            _ => return false,
-        }
-        true
-    }
-
-    fn has_focus(&self) -> bool {
-        self.open
-    }
-
-    fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
-        self.scrolloff = editor_scrolloff(cx.editor);
-        self.handle_key_inner(key, cx);
-    }
-
-    fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
-        match mouse.kind {
-            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
-            MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
-            _ => return false,
-        }
-        self.scrolloff = editor_scrolloff(cx.editor);
-        true
-    }
-
-    fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        self.render_into_grid(grid, theme);
-    }
-}
+#[path = "picker_plugin.rs"]
+mod plugin;
 
 #[path = "picker_grep_rows.rs"]
 mod grep_rows;

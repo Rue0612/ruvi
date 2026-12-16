@@ -1,7 +1,7 @@
 use super::*;
 use crate::plugin::PluginHost;
 use ruvi_core::editor::{EditorState, FloatId};
-use ruvi_modal::{KeyModifiers, KeymapRegistry};
+use ruvi_modal::{CommandId, KeyModifiers, KeymapRegistry};
 use std::fs;
 use std::path::Path;
 
