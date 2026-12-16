@@ -26,7 +26,7 @@ use crate::plugin::{
 /// Everything needed to start a plugin process.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
-    /// Plugin name (the `[[plugin]]` name; also the data directory name).
+    /// Plugin name (the `[plugins.<name>]` name; also the data directory name).
     pub name: String,
     /// Program and arguments from `[run] command` in `ruvi-plugin.toml`. The
     /// program is run directly, never through a shell. A relative path that
@@ -45,7 +45,7 @@ pub struct Launch {
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
     pub sandbox: Option<SandboxLauncher>,
     /// Environment variables passed on top of
-    /// [`ruvi_core::plugin_env::BASE_VARS`] (`[[plugin]] env`). Everything
+    /// [`ruvi_core::plugin_env::BASE_VARS`] (`[plugins.<name>] env`). Everything
     /// else in Ruvi's environment is withheld (`:help plugin-env`).
     pub env: Vec<String>,
     /// What to tell the user (once) when `sandbox` is `None` because the

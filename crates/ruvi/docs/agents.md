@@ -11,8 +11,7 @@ repository).
 Add it to `config.toml` and run `ruvi --sync` (or use `:Packages`):
 
 ```toml
-[[plugin]]
-name    = "ruvi-harness"
+[plugins.ruvi-harness]
 url     = "https://github.com/Rue0612/ruvi-harness"
 version = "0.1"
 allow   = ["ui", "exec", "git-write"]

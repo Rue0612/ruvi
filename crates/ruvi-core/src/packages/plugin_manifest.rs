@@ -68,7 +68,7 @@ pub struct PluginManifestFile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct About {
-    /// Must equal the `name` of the `[[plugin]]` entry that installed it.
+    /// Must equal the `name` of the `[plugins.<name>]` table that installed it.
     pub name: String,
     /// The plugin's own version (informational; releases are git tags).
     pub version: String,
@@ -164,7 +164,7 @@ pub struct KeyDecl {
 #[serde(deny_unknown_fields)]
 pub struct Permissions {
     /// Capabilities the plugin asks for. The user grants them with
-    /// `allow = [...]` in the plugin's `[[plugin]]` entry.
+    /// `allow = [...]` in the plugin's `[plugins.<name>]` table.
     #[serde(default)]
     pub request: Vec<Capability>,
 }

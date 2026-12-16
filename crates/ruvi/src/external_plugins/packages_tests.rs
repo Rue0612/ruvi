@@ -97,15 +97,15 @@ request = [{request}]
     );
     std::fs::write(source.join("ruvi-plugin.toml"), manifest).unwrap();
     let config = RuviConfig {
-        plugin: vec![PluginSpec {
-            name: "demo".to_owned(),
-            url: "https://example.com/demo".to_owned(),
-            rev: Some("0123456789012345678901234567890123456789".to_owned()),
-            allow,
-            ..PluginSpec::default()
-        }],
         ..RuviConfig::default()
-    };
+    }
+    .with_plugins(vec![PluginSpec {
+        name: "demo".to_owned(),
+        url: "https://example.com/demo".to_owned(),
+        rev: Some("0123456789012345678901234567890123456789".to_owned()),
+        allow,
+        ..PluginSpec::default()
+    }]);
     let (loaded, warnings) = Externals::load(
         &config,
         &paths,

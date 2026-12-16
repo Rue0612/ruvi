@@ -22,7 +22,7 @@ pub const ERROR_MARK: &str = "error: ";
 /// First Landlock ABI that can restrict TCP (Linux 6.7).
 pub const NETWORK_MIN_LANDLOCK_ABI: u32 = 4;
 
-/// Name of the `[[plugin]]` key that lets a plugin run without a sandbox on
+/// Name of the `[plugins.<name>]` key that lets a plugin run without a sandbox on
 /// native Windows (decision 0006, `:help plugin-sandbox`).
 pub const ALLOW_UNSANDBOXED_KEY: &str = "allow_unsandboxed";
 
@@ -117,7 +117,7 @@ impl SandboxReport {
 /// Linux always has one: there the trampoline reports what it enforces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unsandboxed {
-    /// Native Windows: a plugin starts only when its `[[plugin]]` entry sets
+    /// Native Windows: a plugin starts only when its `[plugins.<name>]` table sets
     /// [`ALLOW_UNSANDBOXED_KEY`], because WSL gives the Linux sandbox
     /// (decision 0006).
     Windows,
@@ -153,7 +153,7 @@ impl Unsandboxed {
             Self::Windows if !allowed => Err(format!(
                 "was not started: Ruvi has no plugin sandbox on Windows. Run Ruvi \
                  under WSL to get the Linux sandbox, or set \
-                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [[plugin]] entry to run it \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [plugins.<name>] table to run it \
                  anyway (`:help plugin-sandbox`)"
             )),
             Self::Windows => Ok(format!(

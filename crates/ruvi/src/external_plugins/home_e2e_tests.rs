@@ -80,15 +80,15 @@ fn rig() -> Rig {
     .unwrap();
     let config = RuviConfig {
         home: "home".to_owned(),
-        plugin: vec![PluginSpec {
-            name: "home".to_owned(),
-            url: "https://example.com/home".to_owned(),
-            rev: Some(REV.to_owned()),
-            allow: vec![Capability::Ui],
-            ..PluginSpec::default()
-        }],
         ..RuviConfig::default()
-    };
+    }
+    .with_plugins(vec![PluginSpec {
+        name: "home".to_owned(),
+        url: "https://example.com/home".to_owned(),
+        rev: Some(REV.to_owned()),
+        allow: vec![Capability::Ui],
+        ..PluginSpec::default()
+    }]);
     let (loaded, warnings) = Externals::load(
         &config,
         &paths,

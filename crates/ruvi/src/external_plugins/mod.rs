@@ -149,10 +149,10 @@ impl Externals {
         let mut host = PluginHost::new(config.plugins.host_options(), wake);
         let mut declared = BTreeMap::new();
         let mut by_filetype: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut warnings = Vec::new();
+        let mut warnings = Vec::from_iter(crate::packages::deprecated_form_warning(config));
         let mut data_dirs = BTreeMap::new();
         let plugins_dir = paths.plugins_dir();
-        for spec in &config.plugin {
+        for spec in &config.plugin_specs() {
             if plugins::read_manifest(&plugins_dir, &spec.name).is_none() {
                 tracing::debug!(plugin = %spec.name, "plugin is not installed; run `ruvi --sync`");
                 continue;

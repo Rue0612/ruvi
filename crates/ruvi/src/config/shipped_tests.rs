@@ -11,11 +11,15 @@ fn the_shipped_config_parses_and_lists_the_home_plugin_explicitly() {
     let parsed: RuviConfig = toml::from_str(SHIPPED_CONFIG).expect("shipped config parses");
     assert_eq!(parsed, shipped_config());
     assert_eq!(parsed.home, "ruvi-home");
-    let home = parsed
-        .plugin
+    assert!(
+        parsed.plugin.is_empty(),
+        "the shipped config uses [plugins.<name>]"
+    );
+    let home_specs = parsed.plugin_specs();
+    let home = home_specs
         .iter()
         .find(|p| p.name == parsed.home)
-        .expect("the home plugin has its own [[plugin]] entry");
+        .expect("the home plugin has its own [plugins.ruvi-home] entry");
     assert!(home.validate().is_ok(), "{:?}", home.validate());
     assert_eq!(home.url, "https://github.com/Rue0612/ruvi-home");
     assert!(home.version.is_some() && home.rev.is_none());
@@ -27,7 +31,7 @@ fn the_shipped_config_changes_nothing_else() {
     let shipped = shipped_config();
     let only_home = RuviConfig {
         home: shipped.home.clone(),
-        plugin: shipped.plugin.clone(),
+        plugins: shipped.plugins.clone(),
         ..RuviConfig::default()
     };
     assert_eq!(shipped, only_home);

@@ -82,7 +82,7 @@ fn short_rev(rev: &str, tag: Option<&str>) -> String {
     tag.map_or_else(|| rev.chars().take(12).collect(), str::to_owned)
 }
 
-/// Lists every grammar and server in the catalogs, every `[[plugin]]` entry,
+/// Lists every grammar and server in the catalogs, every `[plugins.<name>]` table,
 /// and everything installed, servers first, then grammars, then plugins, each
 /// group sorted by name.
 ///
@@ -102,7 +102,7 @@ pub fn snapshot(
     out
 }
 
-/// What a `[[plugin]]` entry asks for, as shown next to the installed version:
+/// What a `[plugins.<name>]` table asks for, as shown next to the installed version:
 /// the release requirement, or the short commit.
 fn wanted_label(spec: &PluginSpec) -> String {
     match (&spec.version, &spec.rev) {
@@ -113,7 +113,7 @@ fn wanted_label(spec: &PluginSpec) -> String {
 }
 
 /// Plugins are judged offline: an installed plugin is current while it still
-/// matches its `[[plugin]]` entry (same repository, and a release that
+/// matches its `[plugins.<name>]` table (same repository, and a release that
 /// satisfies `version` or the exact `rev`). It is outdated when the entry
 /// changed and the install did not follow; `update` then fetches the newest
 /// matching release. Newer releases are only looked up when updating.

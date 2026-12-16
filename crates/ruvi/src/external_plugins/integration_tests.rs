@@ -73,14 +73,14 @@ keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
     .unwrap();
 
     let config = RuviConfig {
-        plugin: vec![PluginSpec {
-            name: "demo".to_owned(),
-            url: "https://example.com/demo".to_owned(),
-            rev: Some("0123456789012345678901234567890123456789".to_owned()),
-            ..PluginSpec::default()
-        }],
         ..RuviConfig::default()
-    };
+    }
+    .with_plugins(vec![PluginSpec {
+        name: "demo".to_owned(),
+        url: "https://example.com/demo".to_owned(),
+        rev: Some("0123456789012345678901234567890123456789".to_owned()),
+        ..PluginSpec::default()
+    }]);
     let (loaded, warnings) = Externals::load(
         &config,
         &paths,
@@ -249,15 +249,15 @@ request = ["editor-write"]
     )
     .unwrap();
     let config = RuviConfig {
-        plugin: vec![PluginSpec {
-            name: "edit".to_owned(),
-            url: "https://example.com/edit".to_owned(),
-            rev: Some("0123456789012345678901234567890123456789".to_owned()),
-            allow,
-            ..PluginSpec::default()
-        }],
         ..RuviConfig::default()
-    };
+    }
+    .with_plugins(vec![PluginSpec {
+        name: "edit".to_owned(),
+        url: "https://example.com/edit".to_owned(),
+        rev: Some("0123456789012345678901234567890123456789".to_owned()),
+        allow,
+        ..PluginSpec::default()
+    }]);
     let (loaded, _) = Externals::load(
         &config,
         &paths,
