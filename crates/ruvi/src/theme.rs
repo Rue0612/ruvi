@@ -15,6 +15,10 @@ use thiserror::Error;
 #[path = "theme_file.rs"]
 mod theme_file;
 pub use self::theme_file::ThemeFile;
+#[path = "theme_color.rs"]
+mod theme_color;
+use self::theme_color::apply_color;
+pub use self::theme_color::parse_color;
 
 const MAX_INHERIT_DEPTH: usize = 32;
 const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
@@ -319,6 +323,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "dialog_selected_bg",
     )?;
     apply_color(
+        &mut theme.more_msg_fg,
+        file.more_msg_fg.as_deref(),
+        "more_msg_fg",
+    )?;
+    apply_color(
         &mut theme.mark_sign_fg,
         file.mark_sign_fg.as_deref(),
         "mark_sign_fg",
@@ -591,50 +600,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
             .set(kind, parse_color(value, "file_icons")?);
     }
     Ok(())
-}
-
-fn apply_color(
-    target: &mut Color,
-    raw: Option<&str>,
-    field: &'static str,
-) -> Result<(), ThemeError> {
-    if let Some(value) = raw {
-        *target = parse_color(value, field)?;
-    }
-    Ok(())
-}
-
-/// Parses a color string (`"#RRGGBB"`, `"reset"`, or `"transparent"`) into [`Color`].
-pub fn parse_color(raw: &str, field: &'static str) -> Result<Color, ThemeError> {
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("reset") || trimmed.eq_ignore_ascii_case("transparent") {
-        return Ok(Color::Reset);
-    }
-    let hex = trimmed
-        .strip_prefix('#')
-        .ok_or_else(|| ThemeError::InvalidColor {
-            field,
-            value: raw.to_owned(),
-        })?;
-    if hex.len() != 6 || !hex.is_ascii() {
-        return Err(ThemeError::InvalidColor {
-            field,
-            value: raw.to_owned(),
-        });
-    }
-    let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| ThemeError::InvalidColor {
-        field,
-        value: raw.to_owned(),
-    })?;
-    let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| ThemeError::InvalidColor {
-        field,
-        value: raw.to_owned(),
-    })?;
-    let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| ThemeError::InvalidColor {
-        field,
-        value: raw.to_owned(),
-    })?;
-    Ok(Color::Rgb(r, g, b))
 }
 
 #[cfg(test)]
