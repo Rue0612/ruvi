@@ -162,7 +162,7 @@ impl Rig {
             assert!(Instant::now() < deadline, "timed out: {:?}", self.messages);
             let update = self.externals.poll(&mut self.editor, &self.modal);
             self.messages.extend(update.messages);
-            let _ = self.externals.flush_plugin_ui(&self.editor);
+            let _ = self.externals.flush_plugin_ui(&mut self.editor);
             std::thread::sleep(POLL_EVERY);
         }
     }

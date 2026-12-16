@@ -6,8 +6,10 @@ pub mod diagnostics;
 mod diff;
 mod folds;
 mod marks;
+mod message_area;
 mod quickfix;
 mod registers;
+mod scratch;
 mod snapshot;
 mod substitute_preview;
 mod windows;
@@ -467,6 +469,8 @@ pub struct RenderSnapshot {
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
     pub status_msg: Option<String>,
+    /// First row of `status_msg` on the more prompt's page.
+    pub status_msg_top: usize,
     /// Floating window overlays.
     pub floats: Vec<FloatSnapshot>,
     /// Float anchored at the cursor of the active window, if any.
@@ -635,9 +639,12 @@ pub struct EditorState {
     yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
+    message_pager: crate::message_pager::MessagePager,
     progress: Option<crate::overlays::ProgressSnapshot>,
     dialog: Option<crate::overlays::DialogSnapshot>,
     last_layout_area: Rect,
+    scratch: BTreeSet<BufferId>,
+    dock_rows: BTreeMap<TabId, u16>,
     diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
@@ -719,6 +726,7 @@ impl EditorState {
             yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
+            message_pager: crate::message_pager::MessagePager::default(),
             progress: None,
             dialog: None,
             last_layout_area: Rect {
@@ -727,6 +735,8 @@ impl EditorState {
                 width: 80,
                 height: 24,
             },
+            scratch: BTreeSet::new(),
+            dock_rows: BTreeMap::new(),
             diff_cache: None,
             default_options: options,
             #[cfg(feature = "treesitter")]

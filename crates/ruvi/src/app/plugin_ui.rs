@@ -2,10 +2,12 @@
 //! event loop: their keys, clicks, tick and drawing. The state lives in
 //! [`crate::external_plugins::PluginUi`].
 
+use ruvi_core::layout::Rect;
+use ruvi_tui::ui::docked_input::render_docked_input;
 use ruvi_tui::ui::review::render_review;
-use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, render_dialog};
+use ruvi_tui::ui::{CursorShape, MouseButton, MouseEvent, MouseKind, render_dialog};
 
-use crate::external_plugins::{Externals, ReviewKeyOutcome};
+use crate::external_plugins::{Externals, PluginUi, ReviewKeyOutcome};
 use crate::*;
 
 /// Feeds a key to the package question, the review or the flow on screen.
@@ -25,6 +27,10 @@ pub(crate) fn key(
         return Some(true);
     }
     let normal = modal.mode() == Mode::Normal && modal.pending_keys().is_empty();
+    let ui = externals.plugin_ui_mut();
+    if ui.reviews.store().active().is_none() && ui.docked.key(kp, editor, normal) {
+        return Some(true);
+    }
     match externals.plugin_ui_key(kp, editor, normal) {
         ReviewKeyOutcome::NotHandled => None,
         ReviewKeyOutcome::Handled => Some(true),
@@ -33,6 +39,20 @@ pub(crate) fn key(
             Some(true)
         }
     }
+}
+
+/// Whether the editor takes a paste: not when the docked input of the
+/// active tab has the focus (it takes the text) or a plugin view does.
+pub(crate) fn editor_takes_paste(
+    text: &str,
+    editor: &mut EditorState,
+    services: &mut RuntimeServices,
+) -> bool {
+    let docked = services
+        .externals
+        .as_mut()
+        .is_some_and(|ext| ext.plugin_ui_mut().docked.paste(text, editor));
+    !docked && !services.plugins.has_focus()
 }
 
 /// Feeds a mouse event to the review or the flow on screen. The review takes
@@ -112,6 +132,7 @@ pub(crate) fn render(
 ) {
     let ui = services.externals.as_ref().map(Externals::plugin_ui);
     if let Some(ui) = ui {
+        render_docked(ui, editor, grid, theme);
         ui.home.render(grid, theme);
     }
     services.plugins.render(grid, theme);
@@ -126,5 +147,24 @@ pub(crate) fn render(
         && let Some(dialog) = editor.dialog()
     {
         render_dialog(dialog, grid, theme);
+    }
+}
+
+/// Draws the docked input of the active tab in the rows its layout keeps
+/// free below the windows, with the cursor in it when it has the focus.
+fn render_docked(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+    let tab = editor.active_tab_id();
+    let Some(input) = ui.docked.inputs.get(&tab) else {
+        return;
+    };
+    let content = editor.last_layout_area();
+    let area = Rect {
+        row: content.row + content.height,
+        col: content.col,
+        width: content.width,
+        height: editor.tab_dock_rows(tab),
+    };
+    if let Some(cursor) = render_docked_input(&input.view(), area, grid, theme) {
+        grid.set_cursor(Some(cursor), CursorShape::Bar);
     }
 }

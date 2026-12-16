@@ -85,6 +85,7 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
             root: sub_a.to_string_lossy().into_owned(),
             title: Some("  Crate A  ".to_owned()),
             focus: false,
+            transcript: false,
         },
     )
     .unwrap();
@@ -112,6 +113,7 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
             root: "crate-b".to_owned(),
             title: Some("   ".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap();
@@ -154,6 +156,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             root: data_sub.to_string_lossy().into_owned(),
             title: Some("Scratch".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap();
@@ -172,6 +175,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             root: outside.to_string_lossy().into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -191,6 +195,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
                 .into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -206,6 +211,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             root: file.to_string_lossy().into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -253,6 +259,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             root: project_wt.to_string_lossy().into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -281,6 +288,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             root: project_wt.to_string_lossy().into_owned(),
             title: Some("agent-1".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap();
@@ -298,6 +306,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             root: other_wt.to_string_lossy().into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -312,6 +321,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             root: spoof_wt.to_string_lossy().into_owned(),
             title: None,
             focus: true,
+            transcript: false,
         },
     )
     .unwrap_err();
@@ -352,6 +362,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             root: dir_a.to_string_lossy().into_owned(),
             title: Some("A1".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap()
@@ -364,6 +375,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             root: dir_a.to_string_lossy().into_owned(),
             title: Some("A2".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap()
@@ -376,6 +388,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             root: dir_b.to_string_lossy().into_owned(),
             title: Some("B".to_owned()),
             focus: true,
+            transcript: false,
         },
     )
     .unwrap()
@@ -404,6 +417,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             root: dir_b.to_string_lossy().into_owned(),
             title: None,
             focus: false,
+            transcript: false,
         },
     )
     .unwrap()

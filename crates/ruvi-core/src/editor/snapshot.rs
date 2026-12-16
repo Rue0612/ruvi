@@ -17,7 +17,9 @@ impl EditorState {
             row: tabline_rows,
             col: 0,
             width: term_cols,
-            height: term_rows.saturating_sub(tabline_rows + cmdline_rows),
+            height: term_rows
+                .saturating_sub(tabline_rows + cmdline_rows)
+                .saturating_sub(self.tab_dock_rows(self.active_tab)),
         };
         let active_tab = &self.tab_pages[&self.active_tab];
         let (rects, dividers) = active_tab
@@ -236,6 +238,7 @@ impl EditorState {
             file_name: buf.path().map(|p| p.display().to_string()),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
+            status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
             floats: self.floats.clone(),
             cursor_float: self.cursor_float.as_ref().map(|f| f.float.clone()),
             mode: mode.to_owned(),

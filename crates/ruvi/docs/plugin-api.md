@@ -477,6 +477,11 @@ Ex command, so bind it with `":Name"`.
   (`text` only for an action with `input: true`).
 - `ui/flow/closed` (notification) `{ "flow": 1 }`. Sent when the user closes
   a flow with `q` or `<Esc>`.
+- `ui/input/submit` (notification) `{ "input": 1, "text": "..." }`. Sent
+  when the user presses `<CR>` in a docked input; lines are separated by
+  `\n` (see "Chat screens").
+- `ui/input/closed` (notification) `{ "input": 1 }`. Sent when a docked
+  input goes away without the plugin closing it: its tab closed.
 - `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks" }] }`.
   Sent when the user finishes or cancels a review.
 
@@ -494,12 +499,14 @@ Ex command, so bind it with `":Name"`.
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
-| `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
-| `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
-| `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
+| `editor/stream/open` | `editor-write`, or `ui` in the plugin's transcript | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
+| `editor/stream/write` | `editor-write`, or `ui` in the plugin's transcript | `{ "stream", "text" }` → `null` |
+| `editor/stream/close` | `editor-write`, or `ui` in the plugin's transcript | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only files in the project, the plugin's data directory or a tab the plugin opened. |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity", "source"?, "code"?, "message" }] }`. Without `buffer`, every buffer. |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true }` → `{ "tab" }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false }` → `{ "tab", "buffer"? }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. With `"transcript": true` the tab shows a buffer the plugin owns, answered as `buffer` (see "Chat screens"). |
+| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }`. Docks a text box at the bottom of a tab the plugin opened; one per tab (see "Chat screens"). |
+| `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow": id }` |
 | `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "active"?, "mode"?, "filters"?, "activeFilter"? }` → `null` |
@@ -604,6 +611,45 @@ A home view:
 - can only be opened by the plugin `home` names, after `home/show`, and
   needs the `ui` capability like any view. Other plugins get `-32602`.
   Floats and panels are drawn on top of it.
+
+### Chat screens
+
+A chat-style plugin (an AI agent, for example) shows its answers in a tab
+and takes the next message in a box at the bottom of that tab
+(decision 0022). Both need only the `ui` capability.
+
+1. `tab/open` with `"transcript": true` opens the tab on a **transcript**:
+   a buffer the plugin owns, answered as `buffer`. It has no file, is never
+   saved, is left out of buffer lists (`:ls`, `:bnext`) and the user cannot
+   change it (edits and `u` are refused) but can move, search and yank in
+   it as in any buffer. The plugin writes it with `editor/stream/*` (see
+   "Writing in real time"); with only `ui`, a stream may open in the
+   plugin's own transcript and nowhere else, and no plugin may stream into
+   another plugin's transcript. The transcript is deleted when the tab
+   closes.
+2. `ui/input/open` with that tab docks a text box below the tab's windows,
+   drawn by Ruvi in the theme's float colors. It is part of the tab, never
+   a float or a split, and takes the keyboard at once. `prompt` is drawn
+   before the text and `placeholder`, dimmed, while the box is empty; both
+   are shown on one line, control characters escaped. A second input in
+   the same tab, or an input in a tab another plugin opened, fails.
+3. In the box, keys edit as on the command line. The text wraps and the box
+   grows upward up to 8 rows, then scrolls.
+
+   | Key | Does |
+   | :--- | :--- |
+   | `<CR>` | Sends the text as `ui/input/submit`, empties the box and keeps it open |
+   | `<C-j>`, `<S-CR>` | Adds a line |
+   | `<Up>`, `<Down>` | Earlier and later texts sent from this box (the last 100) |
+   | `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move the cursor |
+   | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete as on the command line |
+   | `<Esc>`, `<C-[>`, `<C-c>` | Leave the box for the transcript |
+
+   In the transcript, in Normal mode, `i`, `a` or `<CR>` go back to the box.
+   Pasted text goes into the box while it has the keyboard.
+4. `ui/input/close` removes the box. When the tab closes, Ruvi removes it
+   and sends `ui/input/closed`; when the plugin stops, its box goes and its
+   transcript stays until the tab closes.
 
 ### Questions, flows and reviews
 

@@ -62,6 +62,26 @@ Movement, operators, text objects and marks: `:help motions`, `:help editing`.
 - `<Up>` / `<Down>` — Older / newer history
 - `<BS>` — Delete the character before the cursor
 
+## Long messages
+
+A message that does not fit on the bottom row (an error, a plugin
+notification, a message with several lines) wraps over the rows above it,
+like Vim, with "Press ENTER or type command to continue" under it:
+
+- `<CR>` / `<Space>` / `<Esc>` / `<C-c>` — Close the message
+- Any other key — Close the message and run the key (`:` opens the command line)
+
+A message taller than the screen shows one page at a time above `-- More --`:
+
+- `<Space>` / `f` / `<PageDown>` / `<C-f>` — Next page
+- `b` / `<PageUp>` / `<C-b>` — Previous page
+- `j` / `<CR>` / `<Down>` — One line down; `k` / `<Up>` — one line up
+- `d` / `u` — Half a page down / up
+- `g` / `G` — First / last page
+- `q` / `<Esc>` / `<C-c>` — Close the message; `:` — close it and open the command line
+
+Theme key: `more_msg_fg` (the two prompts).
+
 ## File tree
 
 Keys while the tree is focused are listed in `:help file_tree`.

@@ -1,0 +1,34 @@
+//! Drawing one frame: syncs the viewports and syntax, snapshots the editor
+//! and hands the grid to the frontend.
+
+use crate::*;
+
+pub(crate) fn render_frame_with_tree<F: Frontend>(
+    editor: &mut EditorState,
+    modal: &ModalEngine,
+    theme: &UiTheme,
+    grid: &mut CellGrid,
+    frontend: &mut F,
+    overlay: Option<&RuntimeServices>,
+) -> Result<(), UiError> {
+    let (term_cols, term_rows) = frontend.size().unwrap_or((grid.width(), grid.height()));
+    if term_cols != grid.width() || term_rows != grid.height() {
+        grid.resize(term_cols, term_rows);
+    }
+    if viewports_need_sync(editor, term_cols, term_rows) {
+        sync_viewport(editor, term_cols, term_rows);
+    }
+    editor.sync_syntax(SYNTAX_FRAME_BUDGET);
+    editor.prune_cursor_float(matches!(modal.mode().label(), "NORMAL"));
+    editor.set_visual_selection(modal.visual_selection_snapshot(editor));
+    let snapshot = editor.render_snapshot(
+        modal.mode().label(),
+        modal.cmdline_snapshot(),
+        modal.status_message(),
+    );
+    render_snapshot_to_grid(&snapshot, grid, theme);
+    if let Some(services) = overlay {
+        app::plugin_ui::render(services, editor, grid, theme);
+    }
+    frontend.render(grid)
+}
