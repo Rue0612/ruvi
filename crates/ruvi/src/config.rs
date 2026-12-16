@@ -740,23 +740,12 @@ impl RuviConfig {
         self
     }
 
-    /// Loads configuration from `paths.config_file()`, falling back safely to Layer 1
-    /// defaults when missing or malformed.
-    #[must_use]
-    pub fn load(paths: &XdgPaths) -> Self {
-        let path = paths.config_file();
-        let (cfg, warning) = Self::load_from_path(&path);
-        if let Some(msg) = warning {
-            tracing::warn!(path = %path.display(), "{msg}");
-        }
-        cfg
-    }
-
     /// Loads configuration from `path`, returning `(config, optional_warning)`.
     ///
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
-    /// decision 0019). Malformed TOML or I/O errors return
-    /// `(RuviConfig::default(), Some(reason))`.
+    /// decision 0019). Invalid TOML or an I/O error returns
+    /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
+    /// dropped and the valid sections stay (see [`report::recover`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
         let raw = match fs::read_to_string(path) {
@@ -774,10 +763,10 @@ impl RuviConfig {
 
         match toml::from_str::<Self>(&raw) {
             Ok(cfg) => (cfg, None),
-            Err(err) => (
-                Self::default(),
-                Some(format!("malformed config.toml (using defaults): {err}")),
-            ),
+            Err(err) => {
+                let (cfg, message) = report::recover(&raw, &err);
+                (cfg, Some(message))
+            }
         }
     }
 
@@ -1018,6 +1007,7 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod report;
 pub mod shipped;
 #[cfg(test)]
 mod tests;
