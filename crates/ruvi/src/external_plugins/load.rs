@@ -21,7 +21,7 @@ impl Externals {
     /// Returns `None` when there is nothing to run. Problems with one plugin
     /// (no manifest, invalid manifest) are returned as messages, and the
     /// plugin is skipped. Plugins are started through `sandbox` (see
-    /// [`sandbox_launcher`]); `None` runs them without a sandbox.
+    /// [`sandbox_launcher`](super::sandbox_launcher)); `None` runs them without a sandbox.
     pub fn load(
         config: &RuviConfig,
         paths: &XdgPaths,
