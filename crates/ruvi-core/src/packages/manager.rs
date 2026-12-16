@@ -35,7 +35,7 @@ pub enum Kind {
     Grammar,
     /// A language server.
     Server,
-    /// An external plugin from a `[plugins.<name>]` table (installed, never run, for now).
+    /// An external plugin from a `[plugin.<name>]` table (installed, never run, for now).
     Plugin,
 }
 
@@ -83,7 +83,7 @@ pub struct Wanted {
     pub disabled_grammars: Vec<String>,
     /// `[servers] ensure_installed`.
     pub servers: Vec<String>,
-    /// `[plugins.<name>]` tables.
+    /// `[plugin.<name>]` tables.
     pub plugins: Vec<PluginSpec>,
     /// `tools.extra_paths`: where to look for servers installed some other way.
     pub extra_paths: Vec<PathBuf>,
@@ -283,7 +283,7 @@ impl<'a> Manager<'a> {
         })
     }
 
-    /// Sets the `[plugins.<name>]` tables that [`Manager::install`] and
+    /// Sets the `[plugin.<name>]` tables that [`Manager::install`] and
     /// [`Manager::update`] use for [`Kind::Plugin`]: a plugin's version is
     /// the commit its entry names, so changing `rev` and updating moves it.
     #[must_use]
@@ -583,7 +583,7 @@ impl<'a> Manager<'a> {
         plugins::read_manifest(&self.dirs.plugins, name)
     }
 
-    /// Installs a plugin from its `[plugins.<name>]` table (or, without one, the lock).
+    /// Installs a plugin from its `[plugin.<name>]` table (or, without one, the lock).
     fn install_named_plugin(&self, name: &str, lock: &Lockfile, newest: bool, report: &mut Report) {
         let spec = self
             .plugin_specs

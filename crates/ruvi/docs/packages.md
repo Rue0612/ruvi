@@ -4,7 +4,7 @@ Ruvi manages its own packages, like cargo manages crates: Tree-sitter
 grammars (`:help grammars`) and language servers (`:help lsp`).
 
 - **Declarative.** `config.toml` says what to keep installed:
-  `[treesitter] ensure_installed` and `[servers] ensure_installed`, plus `[plugins.<name>]` tables for external plugins.
+  `[treesitter] ensure_installed` and `[servers] ensure_installed`, plus `[plugin.<name>]` tables for external plugins.
 - **Locked.** Every install records its exact version in
   `~/.config/ruvi/packages.lock`: the git commit of a grammar, the release
   of a server with the SHA-256 of each platform's download, or the commit of
@@ -50,20 +50,20 @@ an optional, external integration (an AI harness, for example). Plugins work
 by **releases**, like crates in cargo. Declare one in `config.toml`:
 
 ```toml
-[plugins.harness]
+[plugin.harness]
 url     = "https://github.com/someone/ruvi-harness"
 version = "1.2"
 ```
 
-- The name is the table header (`[plugins.harness]`); do not write `name`
-  inside. The plugin's own options go in `[plugins.harness.config.*]`, and
-  per-project overrides in `[[plugins.harness.projects]]`, anywhere in the
-  file. The scalar keys of `[plugins]` itself (`max_restarts`, ...) still set
-  how plugins run, so a plugin cannot be named like one of them
-  (`:help plugins.max_restarts`).
-- The old `[[plugin]]` form (with `name = "..."`) still works, but Ruvi shows
-  a deprecation warning at startup: rename it to `[plugins.<name>]` and
-  `[plugin.config.*]` to `[plugins.<name>.config.*]`.
+- The name is the table header (`[plugin.harness]`); do not write `name`
+  inside. The plugin's own options go in `[plugin.harness.config.*]`, and
+  per-project overrides in `[[plugin.harness.projects]]`, anywhere in the
+  file. How Ruvi runs plugins (restarts, timeouts, window sizes) is set in
+  `[plugin_host]` (`:help plugin_host.max_restarts`).
+- The older forms, `[[plugin]]` with `name = "..."` and `[plugins.<name>]`,
+  are no longer read (decision 0023). Ruvi says so at startup and names the
+  header to write instead; the plugins in them are not installed until you
+  rename them.
 - `version` is a semver requirement, written like in `Cargo.toml`: `"1.2"`
   means `^1.2` (any `1.x` from `1.2.0`), `"=1.2.3"` is exact, `">=1, <2"`
   works too. It is matched against the repository's release tags (`v1.2.3`
@@ -111,7 +111,7 @@ version = "1.2"
 ## The `:Packages` screen
 
 `:Packages` opens a float that lists every grammar and language server Ruvi
-knows, every `[plugins.<name>]` table of `config.toml`, plus anything installed that
+knows, every `[plugin.<name>]` table of `config.toml`, plus anything installed that
 the catalog or `config.toml` no longer lists. Each row shows where the package
 stands:
 
@@ -123,7 +123,7 @@ stands:
   and does not install its own (press `i` to install Ruvi's copy anyway)
 - `no build for this platform` — Ruvi cannot install this server here
 - `not in catalog` — Installed, but the catalog does not list it
-- `not in config` — A plugin that is installed but has no `[plugins.<name>]` table
+- `not in config` — A plugin that is installed but has no `[plugin.<name>]` table
   (it can only be removed or rolled back)
 - `failed` — The last install or update failed; the error is shown under the
   list while the row is selected
@@ -179,7 +179,7 @@ reopening them. See `:help config` ("Open files and servers").
 - `ruvi --rollback-grammar <LANG>` / `ruvi --rollback-server <SERVER>` — Swap
   back to the previous version
 - `ruvi --install-plugin <NAME|all>` / `--update-plugin` / `--remove-plugin`
-  / `--rollback-plugin` — Same for `[plugins.<name>]` tables
+  / `--rollback-plugin` — Same for `[plugin.<name>]` tables
 - `ruvi --list-grammars` / `ruvi --list-servers` / `ruvi --list-plugins` —
   Show what is installed
 

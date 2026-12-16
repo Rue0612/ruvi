@@ -1,6 +1,6 @@
 //! Limits and timings of the plugin supervisor.
 //!
-//! Every value is a `[plugins]` option in `config.toml` (see
+//! Every value is a `[plugin_host]` option in `config.toml` (see
 //! `:help plugin-supervisor`); the defaults live here, in one place.
 
 use std::time::Duration;

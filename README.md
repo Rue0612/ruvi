@@ -55,7 +55,7 @@ ruvi
 Plugins are declared in `~/.config/ruvi/config.toml` with explicit capability grants and locked in `packages.lock`:
 
 ```toml
-[plugins.example]
+[plugin.example]
 url     = "https://github.com/someone/ruvi-example"
 version = "0.1"
 allow   = ["ui", "editor-read"]

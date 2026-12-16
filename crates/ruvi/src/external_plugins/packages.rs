@@ -8,7 +8,7 @@
 //! a plugin gets the same guarantees: the lockfile, checksums, atomic installs,
 //! the `.prev` copy for rollback, and the lock that lets one Ruvi change
 //! packages at a time. Plugins can only install what the catalogs and
-//! `[plugins.<name>]` tables of `config.toml` already name; they cannot add a new
+//! `[plugin.<name>]` tables of `config.toml` already name; they cannot add a new
 //! download source.
 //!
 //! The editor thread never waits: reading and changing packages runs on a

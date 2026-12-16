@@ -139,7 +139,7 @@ fn main() {
     if let Some(command) = &parsed_cli.grammar_command {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 grammars::run(
                     command,
                     &paths,
@@ -159,7 +159,7 @@ fn main() {
     if parsed_cli.sync_packages {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 packages::run_sync(
                     &paths,
                     &config,
@@ -178,7 +178,7 @@ fn main() {
     if let Some(command) = &parsed_cli.plugin_command {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 packages::run_plugins(
                     command,
                     &paths,
@@ -246,7 +246,7 @@ struct RuntimeServices {
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
-    /// Installed external plugins (`[plugins.<name>]`); `None` when there are none.
+    /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.
     externals: Option<external_plugins::Externals>,
     /// Lifecycle events waiting for [`flush_plugin_events`].
     plugin_events: Vec<PluginEvent>,

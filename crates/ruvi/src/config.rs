@@ -302,14 +302,14 @@ impl Default for CmdlineCompletionConfig {
     }
 }
 
-/// External plugins (`[plugins]` in `config.toml`): the scalar keys say how
-/// Ruvi runs them, and each sub-table `[plugins.<name>]` declares one plugin
-/// to install (decision 0020).
+/// How Ruvi runs external plugins (`[plugin_host]` in `config.toml`): restarts,
+/// timeouts and the size of plugin windows (decision 0023). The plugins
+/// themselves are `[plugin.<name>]` tables ([`RuviConfig::plugin`]).
 ///
 /// Every default is the one in [`HostOptions::default`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PluginsConfig {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginHostConfig {
     /// Crashes inside `restart_window_ms` a plugin may have and still be
     /// restarted; one more turns it off until Ruvi restarts (`3`).
     pub max_restarts: u32,
@@ -342,13 +342,9 @@ pub struct PluginsConfig {
     pub view_panel_width: u8,
     /// Height of a plugin panel at the bottom edge, as a percentage (`40`).
     pub view_panel_height: u8,
-    /// The plugins to install, one `[plugins.<name>]` table each. The name is
-    /// the table key, so `name` is not written inside (decision 0020).
-    #[serde(flatten)]
-    pub entries: BTreeMap<String, PluginSpec>,
 }
 
-impl Default for PluginsConfig {
+impl Default for PluginHostConfig {
     fn default() -> Self {
         let host = HostOptions::default();
         let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
@@ -366,21 +362,20 @@ impl Default for PluginsConfig {
             view_float_height: DEFAULT_VIEW_FLOAT_HEIGHT,
             view_panel_width: DEFAULT_VIEW_PANEL_WIDTH,
             view_panel_height: DEFAULT_VIEW_PANEL_HEIGHT,
-            entries: BTreeMap::new(),
         }
     }
 }
 
-/// Default `plugins.view_float_width` (percent of the screen).
+/// Default `plugin_host.view_float_width` (percent of the screen).
 const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
-/// Default `plugins.view_float_height` (percent of the screen).
+/// Default `plugin_host.view_float_height` (percent of the screen).
 const DEFAULT_VIEW_FLOAT_HEIGHT: u8 = 70;
-/// Default `plugins.view_panel_width` (percent of the screen).
+/// Default `plugin_host.view_panel_width` (percent of the screen).
 const DEFAULT_VIEW_PANEL_WIDTH: u8 = 40;
-/// Default `plugins.view_panel_height` (percent of the screen).
+/// Default `plugin_host.view_panel_height` (percent of the screen).
 const DEFAULT_VIEW_PANEL_HEIGHT: u8 = 40;
 
-impl PluginsConfig {
+impl PluginHostConfig {
     /// The supervisor settings these options describe.
     #[must_use]
     pub fn host_options(&self) -> HostOptions {
@@ -614,11 +609,15 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
-    /// Deprecated `[[plugin]]` entries (`name`, `url`, ...). Read for
-    /// compatibility; use [`RuviConfig::plugin_specs`] to get every plugin.
-    pub plugin: Vec<PluginSpec>,
-    /// External plugins and how they run (`[plugins]`, `[plugins.<name>]`).
-    pub plugins: PluginsConfig,
+    /// The plugins to install, one `[plugin.<name>]` table each. The name is
+    /// the table key, so `name` is not written inside (decision 0023).
+    pub plugin: BTreeMap<String, PluginSpec>,
+    /// How Ruvi runs plugins (`[plugin_host]`).
+    pub plugin_host: PluginHostConfig,
+    /// A `[plugins]` table, the form decision 0023 replaced. It is not used;
+    /// loading reports it so the plugins in it do not vanish silently.
+    #[serde(rename = "plugins", skip_serializing)]
+    pub removed_plugins: Option<toml::Value>,
     /// Statusline layout (`[statusline]`).
     pub statusline: StatuslineConfig,
     /// Gutter marks and fold markers (`[statuscolumn]`).
@@ -693,8 +692,9 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
-            plugin: Vec::new(),
-            plugins: PluginsConfig::default(),
+            plugin: BTreeMap::new(),
+            plugin_host: PluginHostConfig::default(),
+            removed_plugins: None,
             statusline: StatuslineConfig::default(),
             statuscolumn: StatuscolumnConfig::default(),
             cmdline_completion: CmdlineCompletionConfig::default(),
@@ -710,32 +710,29 @@ impl Default for RuviConfig {
 }
 
 impl RuviConfig {
-    /// Every declared external plugin: the `[plugins.<name>]` tables (sorted
-    /// by name, the name taken from the header) followed by any deprecated
-    /// `[plugins.<name>]` tables. Not validated or de-duplicated; see
+    /// Every declared external plugin, sorted by name, the name taken from
+    /// the `[plugin.<name>]` header. Not validated; see
     /// `packages::config_problems`.
     #[must_use]
     pub fn plugin_specs(&self) -> Vec<PluginSpec> {
         // A `name` inside the table that disagrees with the header is an
         // error (reported by `config_problems`); that entry is left out.
-        let keyed = self
-            .plugins
-            .entries
+        self.plugin
             .iter()
             .filter(|(key, spec)| spec.name.is_empty() || spec.name == **key)
             .map(|(key, spec)| PluginSpec {
                 name: key.clone(),
                 ..spec.clone()
-            });
-        keyed.chain(self.plugin.iter().cloned()).collect()
+            })
+            .collect()
     }
 
-    /// Declares `specs` as `[plugins.<name>]` entries (tests).
+    /// Declares `specs` as `[plugin.<name>]` entries (tests).
     #[cfg(test)]
     pub(crate) fn with_plugins(mut self, specs: Vec<PluginSpec>) -> Self {
         for spec in specs {
             let name = spec.name.clone();
-            self.plugins.entries.insert(name, spec);
+            self.plugin.insert(name, spec);
         }
         self
     }
@@ -762,7 +759,10 @@ impl RuviConfig {
         };
 
         match toml::from_str::<Self>(&raw) {
-            Ok(cfg) => (cfg, None),
+            Ok(cfg) => {
+                let note = report::removed_plugins_note(&cfg);
+                (cfg, note)
+            }
             Err(err) => {
                 let (cfg, message) = report::recover(&raw, &err);
                 (cfg, Some(message))

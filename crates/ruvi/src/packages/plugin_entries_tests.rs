@@ -1,4 +1,4 @@
-//! Tests for the `[plugins.<name>]` form and the deprecated `[[plugin]]` form.
+//! Tests for the `[plugin.<name>]` tables and `[plugin_host]`.
 
 use ruvi_core::packages::plugins::{MANIFEST_FILE, PLUGIN_FORMAT};
 
@@ -19,10 +19,10 @@ fn parse(toml: &str) -> RuviConfig {
 fn keyed_tables_name_the_plugin_and_keep_its_config_in_place() {
     let config = parse(&format!(
         r#"
-[plugins.harness.config.backends.claude]
+[plugin.harness.config.backends.claude]
 model = "x"
 
-[plugins.harness]
+[plugin.harness]
 url = "https://example.com/h"
 rev = "{REV}"
 allow = ["ui"]
@@ -33,82 +33,67 @@ allow = ["ui"]
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].name, "harness");
     assert!(specs[0].config.contains_key("backends"));
-    assert_eq!(deprecated_form_warning(&config), None);
 }
 
-/// `[plugins]` still carries the host settings next to the plugin tables.
+/// The host settings live in `[plugin_host]`, apart from the plugin tables,
+/// and a misspelled setting is an error rather than ignored.
 #[test]
-fn host_settings_and_plugin_tables_share_the_plugins_table() {
+fn host_settings_have_their_own_table() {
     let config = parse(&format!(
-        "[plugins]\nmax_restarts = 7\n[plugins.a]\nurl = \"https://example.com/a\"\nrev = \"{REV}\"\n"
+        "[plugin_host]\nmax_restarts = 7\n[plugin.a]\nurl = \"https://example.com/a\"\nrev = \"{REV}\"\n"
     ));
-    assert_eq!(config.plugins.max_restarts, 7);
-    assert_eq!(config.plugins.entries.len(), 1);
-    assert!(toml::from_str::<RuviConfig>("[plugins]\nmax_restart = 7\n").is_err());
+    assert_eq!(config.plugin_host.max_restarts, 7);
+    assert_eq!(config.plugin.len(), 1);
+    assert!(toml::from_str::<RuviConfig>("[plugin_host]\nmax_restart = 7\n").is_err());
 }
 
 #[test]
-fn the_old_form_still_works_and_warns() {
-    let config = parse(&format!(
-        "[[plugin]]\nname = \"old\"\nurl = \"https://example.com/o\"\nrev = \"{REV}\"\n"
-    ));
-    assert_eq!(config_problems(&config), Vec::<String>::new());
-    assert_eq!(plugin_specs(&config)[0].name, "old");
-    let warning = deprecated_form_warning(&config).expect("warns");
-    assert!(warning.contains("[plugins.old]"), "{warning}");
-}
-
-#[test]
-fn bad_names_and_repeats_are_reported() {
+fn bad_names_are_reported() {
     let config = parse(&format!(
         r#"
-[plugins.a]
+[plugin.a]
 name = "b"
 url = "https://example.com/a"
 rev = "{REV}"
 
-[plugins."bad name"]
+[plugin."bad name"]
 url = "https://example.com/a"
 rev = "{REV}"
 
-[[plugin]]
-name = "c"
-url = "https://example.com/c"
-rev = "{REV}"
-
-[plugins.c]
+[plugin.c]
 url = "https://example.com/c"
 rev = "{REV}"
 "#
     ));
     let problems = config_problems(&config);
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(
         problems
             .iter()
-            .any(|p| p.contains("[plugins.a]") && p.contains("section header"))
+            .any(|p| p.contains("[plugin.a]") && p.contains("section header"))
     );
     assert!(problems.iter().any(|p| p.contains("bad name")));
-    assert!(problems.iter().any(|p| p.contains("twice")));
     let names: Vec<_> = plugin_specs(&config).into_iter().map(|p| p.name).collect();
     assert_eq!(names, ["c"]);
 }
 
-/// Startup gates the external plugin host on this: keyed tables alone must
-/// count, or `[plugins.<name>]` plugins never load.
+/// Startup gates the external plugin host on this: a `[plugin.<name>]`
+/// table counts, host settings alone and the removed `[plugins]` do not.
 #[test]
-fn either_form_declares_plugins() {
+fn only_plugin_tables_declare_plugins() {
     let entry = format!("url = \"https://example.com/h\"\nrev = \"{REV}\"\n");
     assert!(declares_plugins(&parse(&format!(
+        "[plugin.harness]\n{entry}"
+    ))));
+    assert!(!declares_plugins(&parse(&format!(
         "[plugins.harness]\n{entry}"
     ))));
-    assert!(declares_plugins(&parse(&format!(
-        "[[plugin]]\nname = \"old\"\n{entry}"
-    ))));
-    assert!(!declares_plugins(&parse("[plugins]\nmax_restarts = 7\n")));
+    assert!(!declares_plugins(&parse(
+        "[plugin_host]\nmax_restarts = 7\n"
+    )));
 }
 
-/// An installed plugin declared as `[plugins.<name>]` is listed once, not
+/// An installed plugin declared as `[plugin.<name>]` is listed once, not
 /// again as an installed plugin that `config.toml` does not mention.
 #[test]
 fn listing_does_not_repeat_an_installed_keyed_plugin() {
@@ -128,7 +113,7 @@ fn listing_does_not_repeat_an_installed_keyed_plugin() {
     )
     .unwrap();
     let config = parse(&format!(
-        "[plugins.harness]\nurl = \"https://example.com/h\"\nrev = \"{REV}\"\n"
+        "[plugin.harness]\nurl = \"https://example.com/h\"\nrev = \"{REV}\"\n"
     ));
 
     let (mut out, mut err) = (Vec::new(), Vec::new());
