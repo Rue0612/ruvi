@@ -323,6 +323,11 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "dialog_selected_bg",
     )?;
     apply_color(
+        &mut theme.more_msg_fg,
+        file.more_msg_fg.as_deref(),
+        "more_msg_fg",
+    )?;
+    apply_color(
         &mut theme.mark_sign_fg,
         file.mark_sign_fg.as_deref(),
         "mark_sign_fg",

@@ -7,6 +7,7 @@ pub(crate) mod actions;
 pub(crate) mod buffers;
 pub(crate) mod dialog;
 pub(crate) mod input;
+pub(crate) mod messages;
 pub(crate) mod mouse;
 pub(crate) mod plugin_ui;
 pub(crate) mod read_only_view;

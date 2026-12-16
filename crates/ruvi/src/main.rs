@@ -76,6 +76,7 @@ use crate::app::buffers::{
     on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
 };
 use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
+use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
 use crate::app::services::{externals_tick, init_post_frame1_services, lsp_tick};
@@ -646,7 +647,11 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if let Some(redraw) = services
+                            let prompt = app::messages::key(kp, editor, modal, term);
+                            needs_redraw |= prompt != PromptOutcome::NoPrompt;
+                            if prompt == PromptOutcome::Took {
+                                // The prompt under a long message took the key.
+                            } else if let Some(redraw) = services
                                 .lsp
                                 .as_mut()
                                 .and_then(|lsp| lsp.menu_key(editor, kp))

@@ -236,6 +236,7 @@ impl EditorState {
             file_name: buf.path().map(|p| p.display().to_string()),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
+            status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
             floats: self.floats.clone(),
             cursor_float: self.cursor_float.as_ref().map(|f| f.float.clone()),
             mode: mode.to_owned(),
