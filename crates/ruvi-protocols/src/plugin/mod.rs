@@ -31,6 +31,7 @@
 
 mod editor;
 mod flow;
+mod input;
 mod packages;
 mod review;
 mod ui;
@@ -52,6 +53,9 @@ pub use self::flow::{
     FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowId, FlowNode, FlowNodeKind, FlowStyle,
     FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
+};
+pub use self::input::{
+    InputRef, UiInputOpenParams, UiInputOpenResult, UiInputRefParams, UiInputSubmitParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
@@ -107,6 +111,10 @@ pub mod methods {
     pub const UI_FLOW_ACTION: &str = "ui/flow/action";
     /// Ruvi → plugin notification: the user closed a flow overlay.
     pub const UI_FLOW_CLOSED: &str = "ui/flow/closed";
+    /// Ruvi → plugin notification: the user sent the text of a docked input.
+    pub const UI_INPUT_SUBMIT: &str = "ui/input/submit";
+    /// Ruvi → plugin notification: a docked input closed (its tab closed).
+    pub const UI_INPUT_CLOSED: &str = "ui/input/closed";
 
     /// Plugin → Ruvi request: open a float or panel.
     pub const UI_OPEN: &str = "ui/open";
@@ -126,6 +134,10 @@ pub mod methods {
     pub const UI_FLOW_FOCUS: &str = "ui/flow/focus";
     /// Plugin → Ruvi request: close a flow overlay.
     pub const UI_FLOW_CLOSE: &str = "ui/flow/close";
+    /// Plugin → Ruvi request: dock a text box at the bottom of a plugin tab.
+    pub const UI_INPUT_OPEN: &str = "ui/input/open";
+    /// Plugin → Ruvi request: remove a docked input.
+    pub const UI_INPUT_CLOSE: &str = "ui/input/close";
     /// Plugin → Ruvi request: add an Ex command at run time.
     pub const COMMAND_REGISTER: &str = "command/register";
     /// Plugin → Ruvi request: the active buffer, cursor, mode and open buffers.
@@ -167,6 +179,15 @@ pub enum Access {
     Open,
     /// Only a plugin granted every capability in this slice.
     Needs(&'static [Capability]),
+    /// A plugin granted every capability in `all` may call it on anything;
+    /// one granted only `owned` may call it on what it owns (the transcript
+    /// buffer of a tab it opened, decision 0022), which the host checks.
+    Scoped {
+        /// Capabilities that allow any target.
+        all: &'static [Capability],
+        /// Capabilities that allow the plugin's own targets.
+        owned: &'static [Capability],
+    },
 }
 
 /// The permission a plugin → Ruvi method needs; `None` for an unknown method.
@@ -195,16 +216,19 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::UI_FLOW_UPDATE
         | m::UI_FLOW_FOCUS
         | m::UI_FLOW_CLOSE
+        | m::UI_INPUT_OPEN
+        | m::UI_INPUT_CLOSE
         | m::COMMAND_REGISTER
         | m::TAB_OPEN => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
         }
-        m::EDITOR_EDIT
-        | m::EDITOR_STREAM_OPEN
-        | m::EDITOR_STREAM_WRITE
-        | m::EDITOR_STREAM_CLOSE => Access::Needs(EDITOR_WRITE),
+        m::EDITOR_EDIT => Access::Needs(EDITOR_WRITE),
+        m::EDITOR_STREAM_OPEN | m::EDITOR_STREAM_WRITE | m::EDITOR_STREAM_CLOSE => Access::Scoped {
+            all: EDITOR_WRITE,
+            owned: UI,
+        },
         m::REVIEW_PROPOSE | m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
@@ -224,6 +248,8 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::UI_FLOW_UPDATE,
     methods::UI_FLOW_FOCUS,
     methods::UI_FLOW_CLOSE,
+    methods::UI_INPUT_OPEN,
+    methods::UI_INPUT_CLOSE,
     methods::COMMAND_REGISTER,
     methods::EDITOR_STATE,
     methods::EDITOR_TEXT,

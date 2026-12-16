@@ -276,6 +276,11 @@ pub struct TabOpenParams {
     /// Whether to focus the new tab (defaults to `true`).
     #[serde(default = "default_true")]
     pub focus: bool,
+    /// Show a transcript buffer the plugin owns (decision 0022): no file,
+    /// read-only to the user, never saved, unlisted. With only `ui`, the
+    /// plugin may stream into it with `editor/stream/*`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transcript: bool,
 }
 
 /// `tab/open` result.
@@ -283,6 +288,9 @@ pub struct TabOpenParams {
 pub struct TabOpenResult {
     /// New tab id.
     pub tab: TabRef,
+    /// The transcript buffer, when `transcript` was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<BufferRef>,
 }
 
 /// A text stream, as plugins see it (`editor/stream/*`).
