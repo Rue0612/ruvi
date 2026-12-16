@@ -132,5 +132,5 @@ fn sidecar_pins_survive_a_refresh_until_their_plugin_is_dropped() {
     assert_eq!(kept.sidecars, old.sidecars);
     let dropped = [(super::super::manager::Kind::Plugin, "harness".to_owned())];
     let gone = old.refreshed(&grammars, &servers, &plugins_dir, &dropped);
-    assert!(gone.sidecars.is_empty());
+    assert_eq!(gone.sidecars, Vec::new());
 }

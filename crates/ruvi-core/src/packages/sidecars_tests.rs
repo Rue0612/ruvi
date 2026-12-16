@@ -129,7 +129,8 @@ fn a_sidecar_without_a_version_is_an_error() {
 /// A config without the declared key has no sidecars.
 #[test]
 fn no_table_no_sidecars() {
-    assert!(sidecar_specs(&plugin_with("theme = \"dark\"\n"), &decl()).is_empty());
+    let found = sidecar_specs(&plugin_with("theme = \"dark\"\n"), &decl());
+    assert!(matches!(found.as_slice(), []));
 }
 
 /// The executable lands in `bin/`, runnable, and the install is recorded
