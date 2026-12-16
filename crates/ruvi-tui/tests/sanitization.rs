@@ -207,10 +207,11 @@ fn injection_across_all_ui_surfaces_never_reaches_grid_or_ansi_stream() {
     );
     render_snapshot_to_grid(&snap_cmd, &mut grid, &theme);
     assert_grid_contains_no_unsafe_controls(&grid);
-    // Unsafe prompt '\x1b' falls back to ':'
-    assert_eq!(
-        grid.resolve_grapheme(&grid.get(term_rows - 1, 0).unwrap().grapheme),
-        ":"
+    // Unsafe prompt '\x1b' falls back to ':'. The long payload wraps the
+    // command line, so the prompt sits on its top row, before "e ".
+    assert!(
+        (0..term_rows).any(|row| grid.row_text(row).starts_with(":e ")),
+        "sanitized ':' prompt not found"
     );
     let bytes_cmd = serializer.serialize(&grid);
     assert_serialized_ansi_has_no_injected_sequences(bytes_cmd);
