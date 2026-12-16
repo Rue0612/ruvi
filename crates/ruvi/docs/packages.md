@@ -24,8 +24,13 @@ grammars (`:help grammars`) and language servers (`:help lsp`).
 ## Sync
 
 After the first frame is drawn, Ruvi syncs in the background: it installs
-what `ensure_installed` and `packages.lock` list but is missing or at another
-version than the locked one. Startup never waits for it. A server listed in
+what `ensure_installed`, the `[plugin.<name>]` tables and `packages.lock`
+list but is missing or at another version than the locked one. Startup never
+waits for it. A plugin it installs is loaded right away, without a restart:
+its commands and keys work, and when it is the `home` plugin and you have not
+started working yet, the home screen shows (decision 0019). A plugin that
+cannot be installed (no network, for example) shows one message on the
+command line, and Ruvi tries again at the next start. A server listed in
 `[servers] ensure_installed` that is already in `$PATH` (system package,
 rustup, Mason) is used as is and not installed. A server with no release
 and no crate (`jsonls`) is never installed by Ruvi: it shows a warning with

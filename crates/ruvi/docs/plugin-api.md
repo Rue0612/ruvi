@@ -621,7 +621,10 @@ The shipped `config.toml` sets `home = "ruvi-home"` and lists that plugin;
 any other plugin can be the home instead.
 
 1. Ruvi draws Frame 1 (the empty editor) without waiting for any plugin.
-2. Then it starts the plugin `home` names and sends it `home/show`.
+2. Then it starts the plugin `home` names and sends it `home/show`. When
+   that plugin is not installed yet (the first start), Ruvi sends
+   `home/show` as soon as the background sync installed it, unless the user
+   already started working (step 4).
 3. The plugin answers with `ui/open` and `"kind": "home"`. The result is
    `{ "view": 0 }`; the plugin animates the home with `ui/update` on view 0,
    at its own pace, and stops updating when the animation is over, so an idle

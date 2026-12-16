@@ -79,7 +79,7 @@ use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
-use crate::app::services::{externals_tick, init_post_frame1_services, lsp_tick};
+use crate::app::services::{background_event, externals_tick, init_post_frame1_services, lsp_tick};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
@@ -117,6 +117,8 @@ pub enum AppEvent {
     /// A language server was installed, updated, removed or rolled back;
     /// attach (or detach) the open files.
     ServersChanged,
+    /// The background sync installed these plugins; load them (decision 0019).
+    PluginsInstalled(Vec<String>),
     /// A message from a background job, shown on the command line (e.g. a
     /// language server Ruvi cannot install).
     StatusMessage(String),
@@ -263,6 +265,8 @@ struct RuntimeServices {
     tree_float: Option<FloatId>,
     /// Who the choice dialog on screen belongs to.
     dialog: app::dialog::DialogState,
+    /// Loads the plugins the background sync installs after startup.
+    late_plugins: app::late_plugins::PluginLoader,
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -404,9 +408,12 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             paths,
             &config,
             event_tx.clone(),
-            AppEvent::GrammarsChanged,
-            AppEvent::ServersChanged,
-            AppEvent::StatusMessage,
+            packages::SyncEvents {
+                grammars: AppEvent::GrammarsChanged,
+                servers: AppEvent::ServersChanged,
+                plugins: AppEvent::PluginsInstalled,
+                message: AppEvent::StatusMessage,
+            },
         );
     }
 
@@ -626,20 +633,11 @@ fn event_loop(
                         needs_redraw = true;
                     }
                 }
-                AppEvent::GrammarsChanged => {
-                    if let Some(paths) = services.xdg_paths.as_ref() {
-                        editor.set_grammar_registry(grammar_registry(paths, config));
-                    }
-                    needs_redraw = true;
-                }
-                AppEvent::ServersChanged => {
-                    if let Some(lsp) = services.lsp.as_ref() {
-                        lsp.servers_changed();
-                    }
-                }
-                AppEvent::StatusMessage(message) => {
-                    modal.set_status_message(Some(message));
-                    needs_redraw = true;
+                AppEvent::GrammarsChanged
+                | AppEvent::ServersChanged
+                | AppEvent::PluginsInstalled(_)
+                | AppEvent::StatusMessage(_) => {
+                    needs_redraw |= background_event(event, editor, modal, config, services);
                 }
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {

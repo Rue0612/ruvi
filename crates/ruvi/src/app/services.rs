@@ -39,6 +39,39 @@ pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -
     }
 }
 
+/// What a background job reported: packages changed on disk, or a message.
+/// Returns `true` when the screen needs a redraw.
+pub(crate) fn background_event(
+    event: AppEvent,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) -> bool {
+    match event {
+        AppEvent::GrammarsChanged => {
+            if let Some(paths) = services.xdg_paths.as_ref() {
+                editor.set_grammar_registry(grammar_registry(paths, config));
+            }
+            true
+        }
+        AppEvent::ServersChanged => {
+            if let Some(lsp) = services.lsp.as_ref() {
+                lsp.servers_changed();
+            }
+            false
+        }
+        AppEvent::PluginsInstalled(names) => {
+            app::late_plugins::plugins_installed(&names, editor, modal, config, services)
+        }
+        AppEvent::StatusMessage(message) => {
+            modal.set_status_message(Some(message));
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Shows what the external plugins reported and serves their calls. Returns
 /// `true` when the screen needs a redraw.
 pub(crate) fn externals_tick(
@@ -46,6 +79,7 @@ pub(crate) fn externals_tick(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
+    services.late_plugins.note_work(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
@@ -161,12 +195,6 @@ pub(crate) fn init_post_frame1_services(
 
     let mut plugins = PluginHost::new();
     let tree_float_id = editor.alloc_float_id();
-    let external_wake: Arc<dyn Fn() + Send + Sync> = {
-        let tx = wake_tx.clone();
-        Arc::new(move || {
-            let _ = tx.try_send(AppEvent::Redraw);
-        })
-    };
     keymaps::register_feature_defaults(
         modal.registry_mut(),
         keymaps::Features {
@@ -174,31 +202,13 @@ pub(crate) fn init_post_frame1_services(
             terminal: !config.external_terminal.is_empty(),
         },
     );
-    let mut externals = None;
-    let mut external_warnings: Vec<String> = Vec::new();
-    if let Some(paths) = xdg_paths.as_ref()
-        && crate::packages::declares_plugins(config)
-    {
-        let wake = Arc::clone(&external_wake);
-        let changed_tx = wake_tx.clone();
-        let on_packages_changed: external_plugins::packages::OnChanged = Arc::new(move |kind| {
-            let _ = changed_tx.try_send(packages_changed_event(kind));
-        });
-        let (loaded, warnings) = match external_plugins::sandbox_launcher() {
-            Ok(sandbox) => external_plugins::Externals::load(
-                config,
-                paths,
-                Some(&project_root),
-                sandbox.as_ref(),
-                wake,
-                on_packages_changed,
-            ),
-            // Never fall back to running plugins without their sandbox.
-            Err(err) => (None, vec![format!("Plugins are off: {err}")]),
-        };
-        externals = loaded;
-        external_warnings = warnings;
-    }
+    let mut late_plugins = app::late_plugins::PluginLoader::new(project_root.clone(), &wake_tx);
+    let (mut externals, mut external_warnings) = match xdg_paths.as_ref() {
+        Some(paths) if crate::packages::declares_plugins(config) => {
+            late_plugins.load(config, paths)
+        }
+        _ => (None, Vec::new()),
+    };
     let keymap_warnings = keymaps::apply_user_keymaps(
         modal.registry_mut(),
         &config.keymaps,
@@ -288,9 +298,11 @@ pub(crate) fn init_post_frame1_services(
         }
     }
 
+    let home = app::plugin_ui::home_plugin(config, parsed_cli, editor);
     if let Some(ext) = externals.as_mut() {
-        ext.start_startup_plugins(app::plugin_ui::home_plugin(config, parsed_cli, editor));
+        ext.start_startup_plugins(home);
     }
+    late_plugins.wait_for_home(home, externals.as_ref());
 
     let mut services = RuntimeServices {
         tree_float: config.file_tree.then_some(tree_float_id),
@@ -307,6 +319,7 @@ pub(crate) fn init_post_frame1_services(
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         lsp: None,
+        late_plugins,
     };
 
     sync_buffer_services(
@@ -356,6 +369,10 @@ impl RuntimeServices {
             lsp: None,
             tree_float: None,
             dialog: app::dialog::DialogState::new(),
+            late_plugins: app::late_plugins::PluginLoader::new(
+                PathBuf::new(),
+                &mpsc::sync_channel(1).0,
+            ),
         }
     }
 }

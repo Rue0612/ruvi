@@ -18,7 +18,9 @@ hard rules: Frame 1 within the cold-start budget, and 0% CPU when idle.
   default in code is `""` (none).
 - Ruvi draws Frame 1 (the empty editor) without waiting for any plugin. Then,
   when it started without a file, a directory or text on stdin, it starts that
-  plugin and sends it `home/show`.
+  plugin and sends it `home/show`. When the plugin is not installed yet, it
+  does so as soon as the background sync installed it, unless the user
+  already started working (see "Update 2026-12-16").
 - The plugin opens one view of the new kind `home` (`ui/open`, view id 0)
   and animates it with `ui/update`. Ruvi fills the editor area with the
   theme's background and centers the lines; no border, legend or keys, and
@@ -64,7 +66,30 @@ hard rules: Frame 1 within the cold-start budget, and 0% CPU when idle.
 - A cursor that blinks forever: keeps the plugin and Ruvi waking up, against
   the 0% idle CPU rule.
 
+## Update 2026-12-16: the home shows on the first start
+Rue asked for the home to show on the very first start, not from the second.
+
+- Chosen: the background sync after Frame 1 already installs every listed
+  plugin that is missing. When it installed plugins, it tells the event loop,
+  which registers them like the ones found at startup (commands, keys,
+  `startup = true`), and sends `home/show` to the `home` plugin if the user
+  has not opened a file, changed the text or entered Insert mode since Ruvi
+  started. A plugin that fails to install shows one message; the next start
+  tries again.
+- This runs whenever `config.toml` lists a plugin that is not installed, not
+  only when Ruvi just wrote the shipped config: someone who copies the home
+  lines into their own `config.toml`, or moves to a new machine, gets the same
+  result, and it is one code path. When everything is installed the sync only
+  reads the disk, as before.
+- Rejected: syncing only right after writing the shipped config (a special
+  case that leaves the copy-the-lines case on the old behavior); waiting for
+  the download before Frame 1 (breaks the cold-start budget and needs the
+  network to open the editor); a `config.toml` switch for it (the background
+  sync already runs on every start, and nothing here needs turning off).
+
 ## Known limits
-- On the very first start `ruvi-home` is not installed yet, so the home shows
-  from the next start.
+- Offline on the first start, the home shows from the first start that can
+  download `ruvi-home`.
+- A plugin the sync updated while it was already loaded keeps its old
+  manifest (commands, keys) until the next start.
 - The default needs a published `ruvi-home` release (`v0.1.x`).
