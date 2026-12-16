@@ -105,7 +105,7 @@ pub mod methods {
     pub const UI_CLOSED: &str = "ui/closed";
     /// Ruvi → plugin notification: `config.toml`'s `home` names this plugin
     /// and Ruvi started without a file, so it may open a `home` view now.
-    /// Params: [`HomeShowParams`].
+    /// Params: [`HomeShowParams`](super::HomeShowParams).
     pub const HOME_SHOW: &str = "home/show";
     /// Ruvi → plugin notification: the user finished or cancelled a review.
     pub const REVIEW_RESOLVED: &str = "review/resolved";
