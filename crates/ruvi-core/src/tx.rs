@@ -5,6 +5,9 @@ use thiserror::Error;
 
 use crate::coords::{ByteIdx, CharIdx, TextPoint};
 
+mod points;
+pub use self::points::{byte_to_text_point, is_rope_char_boundary};
+
 /// Monotonically increasing buffer revision counter.
 ///
 /// Starts at `0` on buffer creation and increments by `1` for every committed
@@ -468,32 +471,6 @@ pub(crate) fn apply_changeset_unchecked(rope: &mut Rope, changes: &ChangeSet) {
         if !edit.replacement.is_empty() {
             rope.insert(start_char, &edit.replacement);
         }
-    }
-}
-
-/// Returns `true` iff `byte_idx <= rope.len_bytes()` and `byte_idx` lies on a
-/// UTF-8 character boundary.
-#[must_use]
-pub fn is_rope_char_boundary(rope: &Rope, byte_idx: usize) -> bool {
-    if byte_idx > rope.len_bytes() {
-        return false;
-    }
-    if byte_idx == 0 || byte_idx == rope.len_bytes() {
-        return true;
-    }
-    let (chunk, chunk_start, _, _) = rope.chunk_at_byte(byte_idx);
-    chunk.is_char_boundary(byte_idx - chunk_start)
-}
-
-/// Converts a valid byte offset in `rope` into a [`TextPoint`] `(row, byte_col)`.
-#[must_use]
-pub fn byte_to_text_point(rope: &Rope, byte_idx: usize) -> TextPoint {
-    let clamped = byte_idx.min(rope.len_bytes());
-    let row = rope.byte_to_line(clamped);
-    let line_start = rope.line_to_byte(row);
-    TextPoint {
-        row,
-        column: clamped - line_start,
     }
 }
 
