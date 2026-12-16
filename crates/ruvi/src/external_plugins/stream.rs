@@ -158,12 +158,12 @@ impl Streams {
                 .buffer(stream.buffer)
                 .and_then(|buf| ChangeSet::single(Edit::new(start, end, ""), buf.rope()).ok())
                 .ok_or_else(|| gone(params.stream))?;
-            editor::commit(
+            editor::commit_with(
                 editor,
                 stream.buffer,
                 changes,
-                TxOrigin::InsertGroup,
-                Some(stream.group),
+                (TxOrigin::InsertGroup, Some(stream.group)),
+                EditorState::commit_scratch,
             )?;
         }
         Ok(())
@@ -227,7 +227,13 @@ impl Streams {
             self.open.remove(&id);
             return Err(gone(id));
         };
-        editor::commit(editor, buffer, changes, TxOrigin::InsertGroup, Some(group))?;
+        editor::commit_with(
+            editor,
+            buffer,
+            changes,
+            (TxOrigin::InsertGroup, Some(group)),
+            EditorState::commit_scratch,
+        )?;
         Ok(())
     }
 }

@@ -15,6 +15,7 @@
 //! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
+mod commit;
 mod complete;
 pub(crate) mod confirm;
 mod dispatch;
