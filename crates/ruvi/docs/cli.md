@@ -32,13 +32,13 @@ See `:help lsp` for the catalog and custom `[[server]]` entries.
 
 ## External plugins
 
-- `--install-plugin <PLUGIN|all>...` — Fetch external plugins listed as `[plugins.<name>]` in `config.toml`
+- `--install-plugin <PLUGIN|all>...` — Fetch external plugins listed as `[plugin.<name>]` in `config.toml`
 - `--update-plugin <PLUGIN|all>...` — Move plugins to the newest release that matches `version` in `config.toml`
 - `--remove-plugin <PLUGIN>...` — Remove plugins (kept as the previous version)
 - `--rollback-plugin <PLUGIN>...` — Swap plugins back to their previous version
-- `--list-plugins` — Show `[plugins.<name>]` tables and installed plugins
+- `--list-plugins` — Show `[plugin.<name>]` tables and installed plugins
 
-See `:help packages` for `[plugins.<name>]` tables.
+See `:help packages` for `[plugin.<name>]` tables.
 
 `--sandbox-exec` is internal: Ruvi starts plugins through it on Linux (`:help plugin-sandbox`). It is not meant to be typed and is not in `--help`.
 

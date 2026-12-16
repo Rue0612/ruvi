@@ -4,13 +4,13 @@ use super::*;
 
 #[test]
 fn packages_run_gets_its_own_longer_timeout() {
-    let cfg = PluginsConfig::default();
+    let cfg = PluginHostConfig::default();
     assert_eq!(cfg.long_request_timeout_ms, 600_000);
     let host = cfg.host_options();
     assert!(host.long_request_timeout > host.request_timeout);
-    let custom = PluginsConfig {
+    let custom = PluginHostConfig {
         long_request_timeout_ms: 1234,
-        ..PluginsConfig::default()
+        ..PluginHostConfig::default()
     };
     assert_eq!(
         custom.host_options().long_request_timeout,

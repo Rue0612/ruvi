@@ -85,7 +85,7 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("a.rs");
     fs::write(&path, "one\n").unwrap();
-    let editor = EditorState::new();
+    let mut editor = EditorState::new();
     let mut ui = PluginUi::default();
     ui.flows.handle_open("gone", anchored_flow("a.rs")).unwrap();
     ui.flows
@@ -112,10 +112,10 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
     );
 
     let running = BTreeSet::from(["alive".to_owned()]);
-    assert!(ui.retain_running(&editor, &running));
+    assert!(ui.retain_running(&mut editor, &running));
     assert_eq!(ui.owners(), BTreeSet::from(["alive".to_owned()]));
     // Nothing more to forget the second time.
-    assert!(!ui.retain_running(&editor, &running));
+    assert!(!ui.retain_running(&mut editor, &running));
     // A stopped plugin gets no notification.
     assert!(ui.take_notices().is_empty());
 }

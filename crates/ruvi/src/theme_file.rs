@@ -73,6 +73,8 @@ pub struct ThemeFile {
     pub dialog_key_fg: Option<String>,
     /// Choice dialog background of the selected answer.
     pub dialog_selected_bg: Option<String>,
+    /// Hit-enter and more prompts under a long message.
+    pub more_msg_fg: Option<String>,
     /// Mark letters in the sign column.
     pub mark_sign_fg: Option<String>,
     /// Error sign, undercurl and virtual text color (`DiagnosticError`).

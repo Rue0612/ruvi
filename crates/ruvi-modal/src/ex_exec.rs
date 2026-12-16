@@ -469,7 +469,7 @@ impl ModalEngine {
             ExCommand::BufList => {
                 let active_id = editor.active_buffer_id();
                 let mut entries = Vec::new();
-                for bid in editor.buffer_ids() {
+                for bid in editor.listed_buffer_ids() {
                     if let Some(buf) = editor.buffer(bid) {
                         let marker = if bid == active_id { "%a" } else { "  " };
                         let dirty = if buf.is_dirty() { "+" } else { " " };

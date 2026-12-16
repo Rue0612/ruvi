@@ -20,6 +20,7 @@ pub mod indent_guides;
 pub mod io;
 pub mod layout;
 pub mod list_scroll;
+pub mod message_pager;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
@@ -36,6 +37,7 @@ pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
 pub mod tab_context;
+pub mod text_input;
 pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;

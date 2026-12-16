@@ -76,7 +76,9 @@ use crate::app::buffers::{
     on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
 };
 use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
+use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
+use crate::app::render::render_frame_with_tree;
 use crate::app::services::{externals_tick, init_post_frame1_services, lsp_tick};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
@@ -139,7 +141,7 @@ fn main() {
     if let Some(command) = &parsed_cli.grammar_command {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 grammars::run(
                     command,
                     &paths,
@@ -159,7 +161,7 @@ fn main() {
     if parsed_cli.sync_packages {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 packages::run_sync(
                     &paths,
                     &config,
@@ -178,7 +180,7 @@ fn main() {
     if let Some(command) = &parsed_cli.plugin_command {
         let code = match XdgPaths::resolve() {
             Ok(paths) => {
-                let config = RuviConfig::load(&paths);
+                let config = RuviConfig::load_for_cli(&paths);
                 packages::run_plugins(
                     command,
                     &paths,
@@ -246,7 +248,7 @@ struct RuntimeServices {
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
-    /// Installed external plugins (`[plugins.<name>]`); `None` when there are none.
+    /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.
     externals: Option<external_plugins::Externals>,
     /// Lifecycle events waiting for [`flush_plugin_events`].
     plugin_events: Vec<PluginEvent>,
@@ -645,7 +647,11 @@ fn event_loop(
                             last_key_at = Instant::now();
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
-                            if let Some(redraw) = services
+                            let prompt = app::messages::key(kp, editor, modal, term);
+                            needs_redraw |= prompt != PromptOutcome::NoPrompt;
+                            if prompt == PromptOutcome::Took {
+                                // The prompt under a long message took the key.
+                            } else if let Some(redraw) = services
                                 .lsp
                                 .as_mut()
                                 .and_then(|lsp| lsp.menu_key(editor, kp))
@@ -689,7 +695,7 @@ fn event_loop(
                         }
                     }
                     InputEvent::Paste(text) => {
-                        if !services.plugins.has_focus() {
+                        if app::plugin_ui::editor_takes_paste(&text, editor, services) {
                             let actions = modal.handle_paste(text);
                             if let Some(exit_code) = execute_actions(
                                 actions, editor, modal, config, grid, frontend, services,
@@ -837,36 +843,6 @@ fn render_frame<F: Frontend>(
     frontend: &mut F,
 ) -> Result<(), UiError> {
     render_frame_with_tree(editor, modal, theme, grid, frontend, None)
-}
-
-fn render_frame_with_tree<F: Frontend>(
-    editor: &mut EditorState,
-    modal: &ModalEngine,
-    theme: &UiTheme,
-    grid: &mut CellGrid,
-    frontend: &mut F,
-    overlay: Option<&RuntimeServices>,
-) -> Result<(), UiError> {
-    let (term_cols, term_rows) = frontend.size().unwrap_or((grid.width(), grid.height()));
-    if term_cols != grid.width() || term_rows != grid.height() {
-        grid.resize(term_cols, term_rows);
-    }
-    if viewports_need_sync(editor, term_cols, term_rows) {
-        sync_viewport(editor, term_cols, term_rows);
-    }
-    editor.sync_syntax(SYNTAX_FRAME_BUDGET);
-    editor.prune_cursor_float(matches!(modal.mode().label(), "NORMAL"));
-    editor.set_visual_selection(modal.visual_selection_snapshot(editor));
-    let snapshot = editor.render_snapshot(
-        modal.mode().label(),
-        modal.cmdline_snapshot(),
-        modal.status_message(),
-    );
-    render_snapshot_to_grid(&snapshot, grid, theme);
-    if let Some(services) = overlay {
-        app::plugin_ui::render(services, editor, grid, theme);
-    }
-    frontend.render(grid)
 }
 
 /// Applies optional 1-based `(line, col)` CLI jump coordinates to `editor`'s active buffer.

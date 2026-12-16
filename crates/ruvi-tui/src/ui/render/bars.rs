@@ -399,32 +399,6 @@ pub(super) fn render_modern_statusline(
     }
 }
 
-pub(super) fn render_status_message(msg: &str, grid: &mut CellGrid, row: u16, theme: &UiTheme) {
-    let width = grid.width();
-    for c in 0..width {
-        grid.set_cell_with_char(
-            row,
-            c,
-            ' ',
-            theme.cmdline_fg,
-            theme.cmdline_bg,
-            None,
-            CellModifiers::NONE,
-        );
-    }
-    let clean = sanitize_text(msg);
-    let _ = write_span(
-        grid,
-        row,
-        0,
-        width,
-        clean.as_ref(),
-        theme.cmdline_fg,
-        theme.cmdline_bg,
-        CellModifiers::NONE,
-    );
-}
-
 pub(super) fn format_usize_to_buf(buf: &mut [u8; 24], mut n: usize) -> usize {
     if n == 0 {
         buf[0] = b'0';

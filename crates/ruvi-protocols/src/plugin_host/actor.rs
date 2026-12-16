@@ -166,7 +166,7 @@ impl Actor {
         self.out.notice(
             self.name(),
             format!(
-                "Plugin {} wants permissions it was not given (add {list} to allow = [...] in its [plugins.<name>] table)",
+                "Plugin {} wants permissions it was not given (add {list} to allow = [...] in its [plugin.<name>] table)",
                 self.name()
             ),
         );

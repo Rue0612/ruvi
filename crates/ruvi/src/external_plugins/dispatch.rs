@@ -10,8 +10,8 @@ use ruvi_modal::ModalEngine;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, CommandRegisterParams, EditorEventParams, MessageParams, StreamCloseParams,
-    StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View, ViewKind, ViewRef,
-    methods,
+    StreamOpenParams, StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View,
+    ViewKind, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::{Serialize, de::DeserializeOwned};
@@ -225,8 +225,15 @@ impl Externals {
                 self.subscribe(&call.plugin, p)?;
                 Ok(Value::Null)
             }),
-            methods::EDITOR_STREAM_OPEN => take_params(params)
-                .and_then(|p| self.streams.open(editor, &call.plugin, p))
+            methods::EDITOR_STREAM_OPEN => take_params::<StreamOpenParams>(params)
+                .and_then(|p| {
+                    let buffer = ruvi_core::editor::BufferId(p.buffer.0);
+                    let granted = &call.granted;
+                    self.ui
+                        .docked
+                        .may_stream(editor, &call.plugin, buffer, granted)?;
+                    self.streams.open(editor, &call.plugin, p)
+                })
                 .and_then(to_result),
             methods::EDITOR_STREAM_CLOSE => take_params::<StreamCloseParams>(params)
                 .and_then(|p| self.streams.close(editor, &call.plugin, p))

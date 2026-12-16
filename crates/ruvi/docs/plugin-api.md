@@ -24,7 +24,7 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 ## Install and allow a plugin
 
 ```toml
-[plugins.store]
+[plugin.store]
 url     = "https://github.com/someone/ruvi-store"
 version = "0.1"
 allow   = ["ui", "packages-read", "packages-write"]
@@ -66,7 +66,7 @@ Every plugin repository has this file at its root:
 
 ```toml
 [plugin]
-name        = "store"           # must match the [plugins.<name>] name
+name        = "store"           # must match the [plugin.<name>] name
 version     = "0.1.0"
 protocol    = 1                 # protocol version, see below
 description = "A friendlier package store"
@@ -121,7 +121,7 @@ macros on the user's machine, and needs a compiler there. A compiled plugin
 publishes its executables instead, the way language servers do (decision
 0014):
 
-1. Tag each release `v1.2.3` (or `1.2.3`); `[plugins.<name>] version` resolves
+1. Tag each release `v1.2.3` (or `1.2.3`); `[plugin.<name>] version` resolves
    against these tags.
 2. Attach to the GitHub release of that tag one executable per platform,
    named as in `[release] assets`, and a file `SHA256SUMS` listing their
@@ -154,7 +154,7 @@ source; build it yourself there (`cargo build --release` inside
 Messages are JSON-RPC 2.0 objects, each sent as
 `Content-Length: <bytes>\r\n\r\n<json>`. Batches are not used. Lines and
 columns are 0-based, and a column counts Unicode characters (not bytes or
-UTF-16 units). Messages larger than `plugins.max_message_len` (8 MiB) end the
+UTF-16 units). Messages larger than `plugin_host.max_message_len` (8 MiB) end the
 connection.
 
 ### Performance
@@ -168,7 +168,7 @@ The encoding is plain JSON; speed comes from sending little:
   one update per frame (about 16 ms). Ruvi redraws at most once per frame, so
   smaller batches only cost CPU.
 - Write each header and body in one call, and use a fast JSON library.
-- A message must stay under `plugins.max_message_len` (8 MiB).
+- A message must stay under `plugin_host.max_message_len` (8 MiB).
 
 ### Life cycle
 
@@ -277,10 +277,10 @@ program: it can read and change everything you can, and reach the network.
   later (decision 0006).
 - **Windows**: run Ruvi under WSL, where it is Linux and every plugin runs
   in the sandbox. Natively, a plugin does **not start** unless its
-  `[plugins.<name>]` table allows it, and Ruvi says so at startup:
+  `[plugin.<name>]` table allows it, and Ruvi says so at startup:
 
   ```toml
-  [plugins.store]
+  [plugin.store]
   url     = "https://github.com/someone/ruvi-store"
   version = "0.1"
   allow_unsandboxed = true   # default false; only read on systems without the sandbox
@@ -311,7 +311,7 @@ To give a plugin more, name the variables in its entry. Only the names go in
 `config.toml`; the values come from the environment Ruvi was started in:
 
 ```toml
-[plugins.assistant]
+[plugin.assistant]
 url     = "https://github.com/someone/ruvi-assistant"
 version = "1"
 allow   = ["ui", "editor-read", "network"]
@@ -324,7 +324,7 @@ plugin you trust with it: with `network` it can send it anywhere.
 
 ## Running plugins
 
-Ruvi starts nothing at startup. An installed plugin (listed in `[plugins.<name>]`
+Ruvi starts nothing at startup. An installed plugin (listed in `[plugin.<name>]`
 and fetched by `ruvi --sync`) is started the first time it is needed:
 
 - you run one of its commands (`:Store`) or press one of its keys;
@@ -373,20 +373,20 @@ one message, the first time they start, naming what to add.
 **Crashes.** A plugin that ends without being asked to, or fails to start
 (wrong protocol version, no answer to `initialize`, bad command), has
 crashed. Its next use after a short wait starts it again; using it sooner
-shows "try again in Ns". The wait is `plugins.backoff_ms` after the first
-crash and doubles with every further one up to `plugins.backoff_max_ms`. More
-than `plugins.max_restarts` crashes inside `plugins.restart_window_ms`
+shows "try again in Ns". The wait is `plugin_host.backoff_ms` after the first
+crash and doubles with every further one up to `plugin_host.backoff_max_ms`. More
+than `plugin_host.max_restarts` crashes inside `plugin_host.restart_window_ms`
 quarantines the plugin: it is not started again until you restart Ruvi.
 
 **Stopping.** When Ruvi quits it sends `shutdown` and `exit` to every running
 plugin and kills the ones that do not exit within
-`plugins.shutdown_timeout_ms`.
+`plugin_host.shutdown_timeout_ms`.
 
-Every limit is an option under `[plugins]` in `config.toml`
-(`:help plugins.max_restarts`, ...):
+Every limit is an option under `[plugin_host]` in `config.toml`
+(`:help plugin_host.max_restarts`, ...):
 
 ```toml
-[plugins]
+[plugin_host]
 max_restarts = 3             # crashes allowed inside the window
 restart_window_ms = 60000
 backoff_ms = 500             # wait after the first crash; doubles each time
@@ -477,6 +477,11 @@ Ex command, so bind it with `":Name"`.
   (`text` only for an action with `input: true`).
 - `ui/flow/closed` (notification) `{ "flow": 1 }`. Sent when the user closes
   a flow with `q` or `<Esc>`.
+- `ui/input/submit` (notification) `{ "input": 1, "text": "..." }`. Sent
+  when the user presses `<CR>` in a docked input; lines are separated by
+  `\n` (see "Chat screens").
+- `ui/input/closed` (notification) `{ "input": 1 }`. Sent when a docked
+  input goes away without the plugin closing it: its tab closed.
 - `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks" }] }`.
   Sent when the user finishes or cancels a review.
 
@@ -494,12 +499,14 @@ Ex command, so bind it with `":Name"`.
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
-| `editor/stream/open` | `editor-write` | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
-| `editor/stream/write` | `editor-write` | `{ "stream", "text" }` → `null` |
-| `editor/stream/close` | `editor-write` | `{ "stream", "cancel"?: false }` → `null` |
+| `editor/stream/open` | `editor-write`, or `ui` in the plugin's transcript | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
+| `editor/stream/write` | `editor-write`, or `ui` in the plugin's transcript | `{ "stream", "text" }` → `null` |
+| `editor/stream/close` | `editor-write`, or `ui` in the plugin's transcript | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only files in the project, the plugin's data directory or a tab the plugin opened. |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity", "source"?, "code"?, "message" }] }`. Without `buffer`, every buffer. |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true }` → `{ "tab" }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false }` → `{ "tab", "buffer"? }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. With `"transcript": true` the tab shows a buffer the plugin owns, answered as `buffer` (see "Chat screens"). |
+| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }`. Docks a text box at the bottom of a tab the plugin opened; one per tab (see "Chat screens"). |
+| `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow": id }` |
 | `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "active"?, "mode"?, "filters"?, "activeFilter"? }` → `null` |
@@ -566,7 +573,7 @@ plugin never picks a color.
 - Limits: at most 8 views per plugin and 10,000 lines per view. A bad view
   (unknown style, a color, a size outside 1-100, a key that is not one key)
   fails with `-32602` and nothing opens.
-- Default sizes are `plugins.view_float_width` and friends (see above); the
+- Default sizes are `plugin_host.view_float_width` and friends (see above); the
   colors are the theme's `plugin_*_fg` keys (`:help theme`).
 
 A "store" plugin, for example, opens a `list` view from `packages/list`,
@@ -606,6 +613,45 @@ A home view:
 - can only be opened by the plugin `home` names, after `home/show`, and
   needs the `ui` capability like any view. Other plugins get `-32602`.
   Floats and panels are drawn on top of it.
+
+### Chat screens
+
+A chat-style plugin (an AI agent, for example) shows its answers in a tab
+and takes the next message in a box at the bottom of that tab
+(decision 0022). Both need only the `ui` capability.
+
+1. `tab/open` with `"transcript": true` opens the tab on a **transcript**:
+   a buffer the plugin owns, answered as `buffer`. It has no file, is never
+   saved, is left out of buffer lists (`:ls`, `:bnext`) and the user cannot
+   change it (edits and `u` are refused) but can move, search and yank in
+   it as in any buffer. The plugin writes it with `editor/stream/*` (see
+   "Writing in real time"); with only `ui`, a stream may open in the
+   plugin's own transcript and nowhere else, and no plugin may stream into
+   another plugin's transcript. The transcript is deleted when the tab
+   closes.
+2. `ui/input/open` with that tab docks a text box below the tab's windows,
+   drawn by Ruvi in the theme's float colors. It is part of the tab, never
+   a float or a split, and takes the keyboard at once. `prompt` is drawn
+   before the text and `placeholder`, dimmed, while the box is empty; both
+   are shown on one line, control characters escaped. A second input in
+   the same tab, or an input in a tab another plugin opened, fails.
+3. In the box, keys edit as on the command line. The text wraps and the box
+   grows upward up to 8 rows, then scrolls.
+
+   | Key | Does |
+   | :--- | :--- |
+   | `<CR>` | Sends the text as `ui/input/submit`, empties the box and keeps it open |
+   | `<C-j>`, `<S-CR>` | Adds a line |
+   | `<Up>`, `<Down>` | Earlier and later texts sent from this box (the last 100) |
+   | `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move the cursor |
+   | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete as on the command line |
+   | `<Esc>`, `<C-[>`, `<C-c>` | Leave the box for the transcript |
+
+   In the transcript, in Normal mode, `i`, `a` or `<CR>` go back to the box.
+   Pasted text goes into the box while it has the keyboard.
+4. `ui/input/close` removes the box. When the tab closes, Ruvi removes it
+   and sends `ui/input/closed`; when the plugin stops, its box goes and its
+   transcript stays until the tab closes.
 
 ### Questions, flows and reviews
 
@@ -720,7 +766,7 @@ release or commit). Reading is quick and never waits for another Ruvi.
 
 `packages/run` goes through the same package manager as `:Packages` and the
 command line, so a plugin gets the same lockfile, checksums, atomic installs
-and rollback. A plugin can only install what the catalogs and your `[plugins.<name>]`
+and rollback. A plugin can only install what the catalogs and your `[plugin.<name>]`
 entries already name; it cannot add a download source.
 
 - Names are letters, digits, `.`, `_` and `-` (at most 64 bytes), up to 64
@@ -731,8 +777,8 @@ entries already name; it cannot add a download source.
   run without a question.
 - The call **answers when the job ends**: `{ "changes": [{ "name", "ok",
   "message" }] }`, one entry per package, `ok` false when it failed. It may
-  wait for you, so Ruvi allows `plugins.long_request_timeout_ms` (10 minutes)
-  for it instead of `plugins.request_timeout_ms`.
+  wait for you, so Ruvi allows `plugin_host.long_request_timeout_ms` (10 minutes)
+  for it instead of `plugin_host.request_timeout_ms`.
 - One run at a time: a second call while one is running (or another Ruvi holds
   the package lock) fails with `-32803`.
 - When packages of a kind changed, Ruvi reloads them (new grammars and

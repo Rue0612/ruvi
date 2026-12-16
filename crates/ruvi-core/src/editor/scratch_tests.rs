@@ -1,0 +1,67 @@
+//! Tests for scratch buffers and tab dock rows (decision 0022).
+
+use std::path::PathBuf;
+
+use super::super::EditorState;
+use crate::coords::ByteIdx;
+use crate::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
+
+fn insert(editor: &EditorState, text: &str) -> Transaction {
+    let rope = editor.active_buffer().rope();
+    let changes = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), text), rope).unwrap();
+    Transaction::new(changes, None, None, None, TxOrigin::User)
+}
+
+/// The user cannot change, undo, save or list a scratch buffer; its owner
+/// writes it with `commit_scratch` and it never becomes dirty, so `:q`
+/// never asks to save it.
+#[test]
+fn only_the_owner_changes_a_scratch_buffer_and_it_stays_clean() {
+    let mut editor = EditorState::new();
+    let id = editor.open_text("", Some(PathBuf::from("/tmp/x")));
+    assert!(editor.set_scratch(id));
+    assert!(editor.active_buffer().path().is_none());
+
+    let tx = insert(&editor, "user");
+    assert_eq!(editor.commit_active(tx), Err(TxError::NotModifiable));
+    let tx = insert(&editor, "reply");
+    editor.commit_scratch(id, tx).unwrap();
+    assert_eq!(editor.active_buffer().rope().to_string(), "reply");
+    assert!(!editor.active_buffer().is_dirty());
+    assert_eq!(editor.undo_active().unwrap_err(), TxError::NotModifiable);
+    assert!(editor.save_active(None, true).is_err());
+    assert!(!editor.listed_buffer_ids().any(|b| b == id));
+}
+
+/// `:bnext` skips scratch buffers; deleting one forgets it.
+#[test]
+fn buffer_cycling_skips_scratch_and_delete_forgets_it() {
+    let mut editor = EditorState::new();
+    let a = editor.open_text("a", Some(PathBuf::from("/tmp/a")));
+    let scratch = editor.open_text("s", None);
+    let b = editor.open_text("b", Some(PathBuf::from("/tmp/b")));
+    editor.set_scratch(scratch);
+    assert_eq!(editor.next_buffer(), a);
+    assert_eq!(editor.next_buffer(), b);
+    editor.delete_buffer(scratch, true).unwrap();
+    assert!(!editor.is_scratch(scratch));
+}
+
+/// Dock rows shrink the active tab's window area and only that tab's.
+#[test]
+fn dock_rows_shrink_only_their_tab() {
+    let mut editor = EditorState::new();
+    let first = editor.active_tab_id();
+    let (_, _, full) = editor.compute_tab_layout(80, 24);
+    assert!(editor.set_tab_dock_rows(first, 3));
+    assert!(!editor.set_tab_dock_rows(first, 3));
+    let (_, _, docked) = editor.compute_tab_layout(80, 24);
+    assert_eq!(docked.height, full.height - 3);
+    let _ = editor.new_tab();
+    let (_, _, other) = editor.compute_tab_layout(80, 24);
+    assert!(editor.switch_tab(first));
+    let (_, _, back) = editor.compute_tab_layout(80, 24);
+    assert_eq!(back.height + 3, other.height);
+    assert!(editor.set_tab_dock_rows(first, 0));
+    assert_eq!(editor.tab_dock_rows(first), 0);
+}

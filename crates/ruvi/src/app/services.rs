@@ -229,7 +229,7 @@ pub(crate) fn init_post_frame1_services(
     }
     if externals.is_some() {
         plugins.register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
-            &config.plugins,
+            &config.plugin_host,
         )));
     }
     if config.file_tree {

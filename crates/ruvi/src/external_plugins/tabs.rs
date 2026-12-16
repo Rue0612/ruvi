@@ -85,6 +85,7 @@ pub(crate) fn open(
 
     Ok(TabOpenResult {
         tab: TabRef(tab_id.0),
+        buffer: None,
     })
 }
 

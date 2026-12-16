@@ -1,0 +1,85 @@
+//! Tests for [`super::TextInput`].
+
+use super::{INPUT_HISTORY_LEN, TextInput};
+
+fn typed(text: &str) -> TextInput {
+    let mut input = TextInput::default();
+    input.insert(text);
+    input
+}
+
+/// Editing works on characters, not bytes, so multi-byte text is safe.
+#[test]
+fn edits_move_by_characters() {
+    let mut input = typed("aé🦀");
+    input.backspace();
+    assert_eq!(input.text(), "aé");
+    input.left();
+    input.delete();
+    assert_eq!(input.text(), "a");
+    input.insert("b c");
+    input.delete_word();
+    assert_eq!(input.text(), "ab ");
+    input.insert("x\nyz");
+    input.home();
+    input.insert(">");
+    assert_eq!(input.text(), "ab x\n>yz");
+    input.end();
+    input.delete_to_line_start();
+    assert_eq!(input.text(), "ab x\n");
+}
+
+/// Pasted text is cleaned: no tabs, no `\r`, no other control characters.
+#[test]
+fn insert_cleans_control_characters() {
+    assert_eq!(typed("a\tb\r\nc\u{1b}[31m\rd").text(), "a b\nc[31m\nd");
+}
+
+/// Submit clears the box; `<Up>`/`<Down>` walk the history and come back to
+/// what was being typed; the history is bounded.
+#[test]
+fn submit_and_history() {
+    let mut input = typed("one");
+    assert_eq!(input.submit(), "one");
+    assert_eq!(input.text(), "");
+    input.insert("two");
+    let _ = input.submit();
+    input.insert("draft");
+    input.older();
+    assert_eq!(input.text(), "two");
+    input.older();
+    input.older();
+    assert_eq!(input.text(), "one");
+    input.newer();
+    input.newer();
+    assert_eq!(input.text(), "draft");
+    for i in 0..=INPUT_HISTORY_LEN {
+        input.insert(&i.to_string());
+        let _ = input.submit();
+    }
+    for _ in 0..=INPUT_HISTORY_LEN {
+        input.older();
+    }
+    assert_eq!(input.text(), "1", "the oldest entry was dropped");
+}
+
+/// Wrapping counts display columns: a wide character that does not fit
+/// moves to the next row, and the cursor follows.
+#[test]
+fn layout_wraps_by_display_width() {
+    let input = typed("ab界c\nd");
+    let layout = input.layout(3);
+    let rows: Vec<&str> = layout
+        .rows
+        .iter()
+        .map(|r| &input.text()[r.clone()])
+        .collect();
+    assert_eq!(rows, ["ab", "界c", "d"]);
+    assert_eq!(layout.cursor, (2, 1));
+    // A full last row puts the cursor on a new row.
+    let full = typed("abc");
+    assert_eq!(full.layout(3).rows.len(), 2);
+    assert_eq!(full.layout(3).cursor, (1, 0));
+    // Width 1 still makes progress with a wide character.
+    assert_eq!(typed("界界").layout(1).rows.len(), 3);
+}
