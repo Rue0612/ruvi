@@ -9,7 +9,7 @@ use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::plugin_api::Capability;
 use ruvi_modal::{Action, DispatchOutcome, KeyPress};
 
-use super::views::ViewSizes;
+use super::views::{PluginViews, ViewSizes};
 use super::*;
 
 const FIXTURE: &str = r#"
