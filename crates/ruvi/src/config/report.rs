@@ -33,13 +33,35 @@ impl RuviConfig {
     }
 }
 
-/// One line for the message bar: `config.toml:LINE:COL: reason (using defaults)`.
-pub(super) fn describe(raw: &str, err: &toml::de::Error) -> String {
+/// Builds the config from the valid top-level sections of `raw`, whose full parse failed with
+/// `err` (Rue, 2026-12-16: one bad section must not discard the rest). Invalid TOML syntax,
+/// where no section can be told apart, gives the defaults. Returns the config and the message.
+pub(super) fn recover(raw: &str, err: &toml::de::Error) -> (RuviConfig, String) {
+    let Ok(table) = raw.parse::<toml::Table>() else {
+        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL));
+    };
+    let (valid, bad): (toml::Table, toml::Table) = table.into_iter().partition(|(key, value)| {
+        let single = toml::Table::from_iter([(key.clone(), value.clone())]);
+        single.try_into::<RuviConfig>().is_ok()
+    });
+    let Ok(cfg) = valid.try_into::<RuviConfig>() else {
+        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL));
+    };
+    let names: Vec<_> = bad.keys().map(String::as_str).collect();
+    let note = format!("ignored `{}`, rest applied", names.join("`, `"));
+    (cfg, describe(raw, err, &note))
+}
+
+/// What the message says when no section could be kept.
+const DROPPED_ALL: &str = "using defaults";
+
+/// One line for the message bar: `config.toml:LINE:COL: reason (outcome)`.
+fn describe(raw: &str, err: &toml::de::Error, outcome: &str) -> String {
     let position = err.span().map(|span| line_col(raw, span.start));
     let reason = err.message().lines().next().unwrap_or_default();
     match position {
-        Some((line, col)) => format!("{FILE_LABEL}:{line}:{col}: {reason} (using defaults)"),
-        None => format!("{FILE_LABEL}: {reason} (using defaults)"),
+        Some((line, col)) => format!("{FILE_LABEL}:{line}:{col}: {reason} ({outcome})"),
+        None => format!("{FILE_LABEL}: {reason} ({outcome})"),
     }
 }
 
@@ -60,7 +82,7 @@ mod tests {
     fn syntax_error_names_line_and_column() {
         let raw = "number = true\nscrolloff = [unclosed\n";
         let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
-        let text = describe(raw, &err);
+        let text = recover(raw, &err).1;
         assert!(text.starts_with("config.toml:2:"), "{text}");
         assert!(text.ends_with("(using defaults)"), "{text}");
         assert!(!text.contains('\n'), "it must fit the one-line message bar");
@@ -71,10 +93,10 @@ mod tests {
     fn type_error_names_its_line() {
         let raw = "number = true\n\nscrolloff = \"many\"\n";
         let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
-        assert!(describe(raw, &err).starts_with("config.toml:3:"));
+        assert!(recover(raw, &err).1.starts_with("config.toml:3:"));
     }
 
-    /// Loading a broken file returns the defaults and the one-line reason the editor shows.
+    /// Loading a file with invalid syntax returns the defaults and the one-line reason the editor shows.
     #[test]
     fn broken_file_yields_defaults_and_a_message() {
         let dir = tempfile::tempdir().unwrap();
@@ -83,6 +105,22 @@ mod tests {
         let (cfg, message) = RuviConfig::load_from_path(&path);
         assert_eq!(cfg, RuviConfig::default());
         assert!(message.unwrap().starts_with("config.toml:2:"));
+    }
+
+    /// A section with a bad value is dropped; the valid sections stay applied.
+    #[test]
+    fn bad_section_is_dropped_and_the_rest_kept() {
+        let raw = "scrolloff = 7\nnumber = \"yes\"\n";
+        let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
+        let (cfg, text) = recover(raw, &err);
+        assert_eq!(cfg.scrolloff, 7, "the valid key stays");
+        assert_eq!(
+            cfg.number,
+            RuviConfig::default().number,
+            "the bad key resets"
+        );
+        assert!(text.starts_with("config.toml:2:"), "{text}");
+        assert!(text.ends_with("(ignored `number`, rest applied)"), "{text}");
     }
 
     /// Columns count characters, not bytes, so non-ASCII text before the error is fine.

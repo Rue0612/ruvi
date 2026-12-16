@@ -743,8 +743,9 @@ impl RuviConfig {
     /// Loads configuration from `path`, returning `(config, optional_warning)`.
     ///
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
-    /// decision 0019). Malformed TOML or I/O errors return
-    /// `(RuviConfig::default(), Some(reason))`.
+    /// decision 0019). Invalid TOML or an I/O error returns
+    /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
+    /// dropped and the valid sections stay (see [`report::recover`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
         let raw = match fs::read_to_string(path) {
@@ -762,7 +763,10 @@ impl RuviConfig {
 
         match toml::from_str::<Self>(&raw) {
             Ok(cfg) => (cfg, None),
-            Err(err) => (Self::default(), Some(report::describe(&raw, &err))),
+            Err(err) => {
+                let (cfg, message) = report::recover(&raw, &err);
+                (cfg, Some(message))
+            }
         }
     }
 
