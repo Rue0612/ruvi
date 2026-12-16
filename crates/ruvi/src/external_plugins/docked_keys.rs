@@ -1,0 +1,96 @@
+//! Keys of the docked tab input (decision 0022): editing as on the command
+//! line, `<CR>` sends, `<C-j>` adds a line, `<Up>`/`<Down>` recall, `<Esc>`
+//! goes to the transcript, and `i`, `a` or `<CR>` there come back.
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::text_input::TextInput;
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
+
+use super::docked::Docked;
+
+/// What a key does in a focused box.
+#[derive(Clone, Copy, Debug)]
+enum InputKey {
+    Submit,
+    Leave,
+    Edit(fn(&mut TextInput)),
+    Insert(char),
+    /// Keys the box takes and ignores, so they never reach the window.
+    Ignore,
+}
+
+fn input_key(key: KeyPress) -> InputKey {
+    let m = key.modifiers;
+    let plain = !m.ctrl && !m.alt;
+    match key.code {
+        KeyCode::Enter if plain && !m.shift => InputKey::Submit,
+        KeyCode::Enter => InputKey::Insert('\n'),
+        KeyCode::Esc => InputKey::Leave,
+        KeyCode::Char('[' | 'c') if m == KeyModifiers::CTRL => InputKey::Leave,
+        KeyCode::Char('j') if m == KeyModifiers::CTRL => InputKey::Insert('\n'),
+        KeyCode::Char('h') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::backspace),
+        KeyCode::Char('w') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::delete_word),
+        KeyCode::Char('u') if m == KeyModifiers::CTRL => {
+            InputKey::Edit(TextInput::delete_to_line_start)
+        }
+        KeyCode::Char('b') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::home),
+        KeyCode::Char('e') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::end),
+        KeyCode::Backspace => InputKey::Edit(TextInput::backspace),
+        KeyCode::Delete => InputKey::Edit(TextInput::delete),
+        KeyCode::Left => InputKey::Edit(TextInput::left),
+        KeyCode::Right => InputKey::Edit(TextInput::right),
+        KeyCode::Home => InputKey::Edit(TextInput::home),
+        KeyCode::End => InputKey::Edit(TextInput::end),
+        KeyCode::Up => InputKey::Edit(TextInput::older),
+        KeyCode::Down => InputKey::Edit(TextInput::newer),
+        KeyCode::Char(ch) if plain && !ch.is_control() => InputKey::Insert(ch),
+        _ => InputKey::Ignore,
+    }
+}
+
+/// Whether `key` in the transcript focuses the box again (`i`, `a`, `<CR>`).
+fn refocuses(key: KeyPress) -> bool {
+    key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('i' | 'a') | KeyCode::Enter)
+}
+
+impl Docked {
+    /// Feeds `key` to the input of the active tab. A focused box takes every
+    /// key; otherwise `i`, `a` or `<CR>` in the tab's transcript, in Normal
+    /// mode with no keys pending (`normal`), focus it. Returns whether the
+    /// key was taken.
+    pub(crate) fn key(&mut self, key: KeyPress, editor: &mut EditorState, normal: bool) -> bool {
+        let tab = editor.active_tab_id();
+        let in_transcript = self.is_transcript_of(tab, editor.active_buffer_id());
+        let Some(input) = self.inputs.get_mut(&tab) else {
+            return false;
+        };
+        if !input.focused {
+            let take = normal && in_transcript && refocuses(key);
+            input.focused |= take;
+            return take;
+        }
+        match input_key(key) {
+            InputKey::Submit => self.submit(tab),
+            InputKey::Leave => input.focused = false,
+            InputKey::Edit(edit) => edit(&mut input.text),
+            InputKey::Insert(ch) => input.text.insert(ch.encode_utf8(&mut [0; 4])),
+            InputKey::Ignore => {}
+        }
+        let _ = self.sync_rows(editor);
+        true
+    }
+
+    /// Pastes `text` into the focused input of the active tab. Returns
+    /// whether it took the paste.
+    pub(crate) fn paste(&mut self, text: &str, editor: &mut EditorState) -> bool {
+        let Some(input) = self.inputs.get_mut(&editor.active_tab_id()) else {
+            return false;
+        };
+        if !input.focused {
+            return false;
+        }
+        input.text.insert(text);
+        let _ = self.sync_rows(editor);
+        true
+    }
+}

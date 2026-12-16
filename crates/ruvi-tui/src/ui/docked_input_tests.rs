@@ -41,7 +41,7 @@ fn typed(text: &str) -> TextInput {
 fn empty_box_shows_prompt_and_placeholder() {
     let (rows, cursor) = draw(&TextInput::default(), "> ", 10);
     assert_eq!(rows, ["> Ask"]);
-    assert_eq!(cursor, Some((2, 0)));
+    assert_eq!(cursor, Some((0, 2)));
 }
 
 /// At a narrow width the text wraps under the prompt and the box grows;
@@ -50,7 +50,7 @@ fn empty_box_shows_prompt_and_placeholder() {
 fn narrow_width_wraps_and_grows() {
     let (rows, cursor) = draw(&typed("ab界cd"), "> ", 5);
     assert_eq!(rows, ["> ab", "  界c", "  d"]);
-    assert_eq!(cursor, Some((3, 2)));
+    assert_eq!(cursor, Some((2, 3)));
 }
 
 /// Past the max rows the box stops growing and scrolls to the cursor.
@@ -63,7 +63,7 @@ fn long_text_scrolls_at_max_rows() {
     let (rows, cursor) = draw(&typed(&text), "> ", 10);
     assert_eq!(rows.len(), usize::from(INPUT_MAX_ROWS));
     assert_eq!(rows.last().map(String::as_str), Some("  19"));
-    assert_eq!(cursor, Some((4, INPUT_MAX_ROWS - 1)));
+    assert_eq!(cursor, Some((INPUT_MAX_ROWS - 1, 4)));
 }
 
 /// A prompt wider than the screen still leaves a column for the text, and

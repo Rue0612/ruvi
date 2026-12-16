@@ -19,6 +19,8 @@ mod commit;
 mod complete;
 pub(crate) mod confirm;
 mod dispatch;
+mod docked;
+mod docked_keys;
 pub mod editor;
 pub(crate) mod flow;
 pub(crate) mod home;

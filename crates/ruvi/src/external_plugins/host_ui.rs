@@ -15,7 +15,8 @@ use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewProposeParams, TabOpenParams,
-    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, ViewRef, methods,
+    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams,
+    UiInputRefParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::Serialize;
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::confirm::ConfirmQueue;
+use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::review::{PluginReviews, ResolvedReview};
@@ -42,6 +44,8 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
             | methods::EDITOR_OPEN
+            | methods::UI_INPUT_OPEN
+            | methods::UI_INPUT_CLOSE
     )
 }
 
@@ -77,6 +81,8 @@ pub struct PluginUi {
     pub(crate) review_keys: ReviewKeys,
     /// The home screen a plugin draws when Ruvi starts without a file.
     pub(crate) home: HomeScreen,
+    /// Docked tab inputs and transcript buffers (decision 0022).
+    pub(crate) docked: Docked,
     /// `review/resolved` notifications waiting to be sent.
     resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
@@ -153,9 +159,23 @@ impl PluginUi {
                             &call.granted.iter().copied().collect::<Vec<_>>(),
                         ),
                     };
-                    tabs::open(editor, &mut self.tabs, tab_scope, &p)
+                    let mut result = tabs::open(editor, &mut self.tabs, tab_scope, &p)?;
+                    if p.transcript {
+                        let tab = ruvi_core::editor::TabId(result.tab.0);
+                        result.buffer = self.docked.add_transcript(editor, tab, &plugin);
+                    }
+                    Ok(result)
                 })
                 .map(|result| to_value(&result)),
+            methods::UI_INPUT_OPEN => take_params::<UiInputOpenParams>(params)
+                .and_then(|p| self.docked.open(&plugin, p, &self.tabs))
+                .map(|result| {
+                    let _ = self.docked.sync_rows(editor);
+                    to_value(&result)
+                }),
+            methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
+                .and_then(|p| self.docked.close(editor, &plugin, p.input))
+                .map(|()| Value::Null),
             methods::EDITOR_OPEN => take_params::<EditorOpenParams>(params)
                 .and_then(|p| {
                     let roots = self.allowed_roots(scope);
@@ -285,6 +305,7 @@ impl PluginUi {
                     .filter_map(|(_, c)| c.owner_plugin.as_deref()),
             )
             .chain(self.home.owner())
+            .chain(self.docked.owners())
             .map(str::to_owned)
             .collect()
     }
@@ -294,7 +315,7 @@ impl PluginUi {
     /// answered with `REQUEST_CANCELLED`. Returns whether anything went.
     pub(super) fn retain_running(
         &mut self,
-        editor: &EditorState,
+        editor: &mut EditorState,
         running: &BTreeSet<String>,
     ) -> bool {
         let gone: Vec<String> = self
@@ -311,7 +332,8 @@ impl PluginUi {
         }
         let tabs_before = self.tabs.len();
         tabs::prune_closed_tabs(&mut self.tabs, editor);
-        !gone.is_empty() || self.tabs.len() != tabs_before
+        let docked = self.docked.retain(editor, running);
+        !gone.is_empty() || self.tabs.len() != tabs_before || docked
     }
 
     /// Whether a served call changed what is on screen since the last call.
@@ -343,7 +365,8 @@ impl PluginUi {
             method: methods::UI_CLOSED,
             params: to_value(&ViewRef { view: HOME_VIEW }),
         });
-        flows.chain(reviews).chain(home).collect()
+        let docked = self.docked.take_outgoing();
+        flows.chain(reviews).chain(home).chain(docked).collect()
     }
 
     /// Whether a flow or a review is on screen.

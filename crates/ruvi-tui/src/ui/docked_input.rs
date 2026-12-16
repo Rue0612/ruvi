@@ -71,7 +71,7 @@ fn put(
     col
 }
 
-/// Draws the box in `area`. Returns the screen `(col, row)` of the cursor
+/// Draws the box in `area`. Returns the screen `(row, col)` of the cursor
 /// when the box is focused.
 pub fn render_docked_input(
     view: &DockedInputView<'_>,
@@ -132,7 +132,7 @@ pub fn render_docked_input(
     let (cursor_row, cursor_col) = layout.cursor;
     let row = area.row + u16::try_from(cursor_row - first).ok()?;
     let col = (text_col + u16::try_from(cursor_col).ok()?).min(end - 1);
-    view.focused.then_some((col, row))
+    view.focused.then_some((row, col))
 }
 
 #[cfg(test)]

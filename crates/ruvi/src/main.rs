@@ -689,7 +689,7 @@ fn event_loop(
                         }
                     }
                     InputEvent::Paste(text) => {
-                        if !services.plugins.has_focus() {
+                        if app::plugin_ui::editor_takes_paste(&text, editor, services) {
                             let actions = modal.handle_paste(text);
                             if let Some(exit_code) = execute_actions(
                                 actions, editor, modal, config, grid, frontend, services,
