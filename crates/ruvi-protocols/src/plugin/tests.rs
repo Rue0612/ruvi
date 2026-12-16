@@ -395,7 +395,7 @@ fn transcript_tab_and_docked_input_round_trip() {
 fn home_show_params_read_an_empty_object_and_write_commands() {
     // Older Ruvi sent `{}`; a home plugin then sees no commands (decision 0024).
     let empty: HomeShowParams = serde_json::from_value(serde_json::json!({})).unwrap();
-    assert!(empty.commands.is_empty());
+    assert_eq!(empty.commands, []);
     let params = HomeShowParams {
         commands: vec![HomeCommand {
             name: "help".to_owned(),
