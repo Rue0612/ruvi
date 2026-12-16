@@ -149,7 +149,7 @@ impl ModalEngine {
         self.mode = Mode::Insert;
         self.insert_undo_group = Some(gid);
         self.pending_autoindent_row = None;
-        self.status_message = None;
+        self.status_message.clear();
         self.motion_state.curswant = None;
 
         // Position cursor on `geom.min_row`:

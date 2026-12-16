@@ -25,6 +25,7 @@ pub mod keymap_spec;
 mod keys;
 pub(crate) mod lua_pattern;
 pub mod macros;
+mod messages;
 pub mod motions;
 mod operators;
 mod repeat;
@@ -70,6 +71,8 @@ pub use ex::{
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 pub use key_conflicts::KeyTaken;
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
+pub use messages::MESSAGE_HISTORY_LEN;
+use messages::MessageLine;
 pub use scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence,
     KeymapEntry, KeymapRegistry, Leaders, ScopeContext,
@@ -130,6 +133,8 @@ pub enum DispatchOutcome {
     Suspend,
     /// Host should open embedded `:help` for an optional topic.
     OpenHelp(Option<String>),
+    /// Host should show the message history (`:messages`).
+    OpenMessages,
     /// Host-handled custom command identifier emitted by a keybinding.
     Custom(CommandId),
 }
@@ -243,7 +248,7 @@ pub struct ModalEngine {
     cmdline_cursor: usize,
     cmdline_kind: CmdlineKind,
     saved_visual_for_search: Option<VisualState>,
-    status_message: Option<String>,
+    status_message: MessageLine,
     search_highlight_active: bool,
     search_engine: SearchEngine,
     last_current_match: Option<SearchMatch>,
@@ -330,7 +335,7 @@ impl ModalEngine {
             cmdline_cursor: 0,
             cmdline_kind: CmdlineKind::Ex,
             saved_visual_for_search: None,
-            status_message: None,
+            status_message: MessageLine::default(),
             search_highlight_active: false,
             search_engine: SearchEngine::new(),
             last_current_match: None,
@@ -402,17 +407,6 @@ impl ModalEngine {
     /// Sets the pending-key timeout (`timeoutlen`).
     pub const fn set_timeoutlen(&mut self, timeoutlen: Duration) {
         self.timeoutlen = timeoutlen;
-    }
-
-    /// Returns the current status or error message, if any.
-    #[must_use]
-    pub fn status_message(&self) -> Option<&str> {
-        self.status_message.as_deref()
-    }
-
-    /// Sets or clears the status message.
-    pub fn set_status_message(&mut self, msg: Option<String>) {
-        self.status_message = msg;
     }
 
     /// Returns `true` if search match highlighting is currently active.
@@ -672,7 +666,7 @@ impl ModalEngine {
             count: self.count,
             pending_keys: self.pending_keys.clone(),
             cmdline: self.cmdline_snapshot(),
-            status_message: self.status_message.clone(),
+            status_message: self.status_message.current().map(str::to_owned),
             search_highlight_active: self.search_highlight_active,
         }
     }

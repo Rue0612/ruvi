@@ -1,14 +1,16 @@
 //! Viewport renderer, theme palette, and rounded floating box primitives.
 
 mod bars;
+mod cmdline;
 mod pane;
 mod substitute_preview;
 mod theme;
 
 use self::bars::{
-    format_usize_to_buf, render_cmdline, render_cmdline_completion, render_dividers,
-    render_modern_statusline, render_pane_statusline, render_status_message, render_tabline,
+    format_usize_to_buf, render_dividers, render_modern_statusline, render_pane_statusline,
+    render_status_message, render_tabline,
 };
+use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::pane::{diagnostic_fg, display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
@@ -379,16 +381,13 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     }
 
     // Command line, confirm prompt, or status message on bottom row (when term_rows >= 2)
-    let cmd_row = if term_rows >= 2 {
-        Some(term_rows - 1)
-    } else {
-        None
-    };
+    let cmd_row = (term_rows >= 2).then(|| term_rows - 1);
 
     if let (Some(preview), Some(bottom_row)) = (&snapshot.substitute_preview, cmd_row)
         && term_rows >= 3
     {
-        render_substitute_preview(preview, grid, bottom_row, theme);
+        let top = cmdline_top_row(snapshot.cmdline.as_ref(), grid.width(), bottom_row);
+        render_substitute_preview(preview, grid, top, theme);
     }
 
     let mut cmd_cursor: Option<(u16, u16)> = None;
@@ -396,9 +395,6 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
-            if let Some(completion) = &cmd.completion {
-                render_cmdline_completion(completion, &cmd.text, grid, row, theme);
-            }
         } else if let Some(prompt) = &snapshot.confirm_prompt {
             render_status_message(prompt, grid, row, theme);
         } else if let Some(msg) = &snapshot.status_msg {

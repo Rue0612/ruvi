@@ -78,8 +78,9 @@ pub(crate) fn externals_tick(
     let Some(externals) = services.externals.as_mut() else {
         return redraw;
     };
-    if let Some(message) = update.messages.last() {
-        modal.set_status_message(Some(message.clone()));
+    // Every message enters `:messages`; the newest stays on the command line.
+    for message in std::mem::take(&mut update.messages) {
+        modal.set_status_message(Some(message));
         redraw = true;
     }
     // A plugin asks before it removes anything or changes a plugin. Like the

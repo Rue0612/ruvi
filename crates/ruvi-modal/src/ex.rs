@@ -502,6 +502,15 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::BufDelete { force: true })
         }
+        "mes" | "messages" => {
+            if rest.is_empty() || rest == "clear" {
+                Ok(ExCommand::Messages(rest == "clear"))
+            } else {
+                Err(ModalError::InvalidCommandArgs(format!(
+                    ":{cmd} takes no argument or `clear`"
+                )))
+            }
+        }
         "ls" | "buffers" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::BufList)

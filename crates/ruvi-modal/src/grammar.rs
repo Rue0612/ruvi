@@ -265,7 +265,7 @@ pub(crate) fn resolve_literal_arg(
     mode: &mut Mode,
     count: &mut Option<usize>,
     grammar: &mut GrammarState,
-    status_message: &mut Option<String>,
+    status_message: &mut crate::messages::MessageLine,
 ) -> Vec<Action> {
     if is_abort_key(key) {
         let was_visual = mode.is_visual();
@@ -311,7 +311,7 @@ pub(crate) fn resolve_literal_arg(
             if let Some(reg) = RegisterName::parse(ch) {
                 grammar.pending_register = Some(reg);
             } else {
-                *status_message = Some(ModalError::InvalidRegister(ch).to_string());
+                status_message.show(ModalError::InvalidRegister(ch).to_string());
                 grammar.clear();
                 *count = None;
                 if *mode == Mode::OperatorPending {
