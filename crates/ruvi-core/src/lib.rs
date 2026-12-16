@@ -36,6 +36,7 @@ pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
 pub mod tab_context;
+pub mod text_input;
 pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
