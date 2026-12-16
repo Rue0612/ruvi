@@ -34,6 +34,8 @@ matches come first. After the command name it completes arguments:
 - `:help` tags
 - `:set` option names
 - command names after `:confirm`
+- the arguments of plugin commands: values the plugin lists in its manifest
+  and, while it runs, values it gives when asked (`:help plugin-completion`)
 
 Ranges and `:s/…/…/` get no popup. Keys (Command-line mode):
 

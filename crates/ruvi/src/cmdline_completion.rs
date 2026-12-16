@@ -2,18 +2,21 @@
 //!
 //! Commands are listed with a short description (built-ins, then the
 //! commands plugins add), then the arguments each command takes: files,
-//! help tags and `:set` options. Matching uses the
+//! help tags, `:set` options and the values of plugin command arguments. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use ruvi_modal::{
-    CmdlineCompleter, CompletionContext, CompletionItem, CompletionResult, UserCommands,
+    CmdlineCompleter, CompletionContext, CompletionItem, CompletionQuery, CompletionResult,
+    UserCommands,
 };
 
 use crate::file_index::Ranker;
 use crate::help;
+
+mod plugin_args;
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +212,7 @@ const MAX_DIR_ENTRIES: usize = 5000;
 pub struct ExCompleter {
     ranker: Mutex<Ranker>,
     help_tags: Mutex<Option<Vec<(String, &'static str)>>>,
+    plugin_args: Mutex<plugin_args::Asked>,
 }
 
 impl ExCompleter {
@@ -399,6 +403,18 @@ impl CmdlineCompleter for ExCompleter {
     fn complete(&self, line: &str, cx: &CompletionContext<'_>) -> Option<CompletionResult> {
         self.complete_at(line, 0, cx.user_commands, cx.max_items)
     }
+
+    fn take_query(&self) -> Option<CompletionQuery> {
+        plugin_args::lock(&self.plugin_args).take_query()
+    }
+
+    fn answer(&self, query: &CompletionQuery, items: Vec<CompletionItem>) {
+        plugin_args::lock(&self.plugin_args).answer(query, items);
+    }
+
+    fn reset(&self) {
+        plugin_args::lock(&self.plugin_args).reset();
+    }
 }
 
 impl ExCompleter {
@@ -420,10 +436,14 @@ impl ExCompleter {
             }
             return self.commands(trimmed, base + lead, user, max_items);
         };
-        let command = find_command(&trimmed[..split])?;
+        let name = &trimmed[..split];
         let after = &trimmed[split..];
         let arg = after.trim_start();
         let arg_start = base + lead + split + (after.len() - arg.len());
+        let Some(command) = find_command(name) else {
+            let command = user.get(name)?;
+            return self.plugin_args(name, command, arg, arg_start, max_items);
+        };
         match command.args {
             Args::None => None,
             Args::Command => self.complete_at(arg, arg_start, user, max_items),

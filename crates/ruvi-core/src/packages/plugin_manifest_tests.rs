@@ -109,6 +109,30 @@ fn keys_must_point_at_declared_commands() {
     assert!(err(&GOOD.replace("mode = \"n\"", "mode = \"c\"")).contains("mode `c`"));
 }
 
+/// `args` and `complete` drive `:` completion of a command's arguments
+/// (`:help plugin-completion`); an arg must be one word so it completes
+/// as one.
+#[test]
+fn command_args_are_single_words() {
+    let with_args = GOOD.replace(
+        r#"desc = "Open the package store" }"#,
+        r#"desc = "Open the package store", complete = true, args = [{ name = "install", desc = "Install a package" }, { name = "list" }] }"#,
+    );
+    let m = PluginManifestFile::parse(&with_args, "store").unwrap();
+    let command = &m.activation.commands[0];
+    assert!(command.complete);
+    assert_eq!(command.args.len(), 2);
+    assert_eq!(command.args[0].name, "install");
+    assert_eq!(command.args[1].desc, "");
+    for bad in ["", "two words", "tab\there"] {
+        let text = GOOD.replace(
+            r#"desc = "Open the package store" }"#,
+            &format!(r#"desc = "x", args = [{{ name = "{bad}" }}] }}"#),
+        );
+        assert!(err(&text).contains("not one word"), "{bad}");
+    }
+}
+
 #[test]
 fn command_names_cannot_shadow_builtins() {
     assert!(valid_command_name("Store"));

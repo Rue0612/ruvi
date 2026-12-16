@@ -58,7 +58,7 @@ pub use actions::{
 };
 pub use completion::{
     CmdlineCompleter, CmdlineCompletionSettings, CompletionContext, CompletionItem,
-    CompletionResult,
+    CompletionQuery, CompletionResult,
 };
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,

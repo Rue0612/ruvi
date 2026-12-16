@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::home::HOME_VIEW;
 use super::views::PluginViews;
-use super::{Externals, command_id, editor, host_ui};
+use super::{Externals, editor, host_ui};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -138,7 +138,7 @@ impl Externals {
                     Value::Null
                 }),
                 methods::COMMAND_REGISTER => parse::<CommandRegisterParams>(&call.params)
-                    .and_then(|p| self.register_command(&plugin, &p.name, &p.desc, modal)),
+                    .and_then(|p| self.register_command(&plugin, &p, modal)),
                 other => Err(ResponseError::new(
                     error_codes::METHOD_NOT_FOUND,
                     format!("`{other}` is not a ui call"),
@@ -153,10 +153,10 @@ impl Externals {
     pub(super) fn register_command(
         &mut self,
         plugin: &str,
-        name: &str,
-        desc: &str,
+        params: &CommandRegisterParams,
         modal: &mut ModalEngine,
     ) -> Result<Value, ResponseError> {
+        let name = params.name.as_str();
         if !valid_command_name(name) {
             return Err(invalid(format!(
                 "`{name}` is not a valid command name: start with an uppercase letter, then letters and digits"
@@ -170,7 +170,7 @@ impl Externals {
         if declared || self.registered.contains(&key) {
             return Ok(Value::Null);
         }
-        if !modal.register_user_command(name, command_id(plugin, name), desc) {
+        if !modal.register_user_command(name, super::complete::registered_command(plugin, params)) {
             return Err(ResponseError::new(
                 error_codes::REQUEST_FAILED,
                 format!(":{name} is already a command"),

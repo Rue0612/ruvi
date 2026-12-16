@@ -1,5 +1,7 @@
 use super::*;
-use ruvi_modal::{CommandId, ModalError, UserCommand, parse_ex_command, parse_set_option};
+use ruvi_modal::{
+    CmdlineCompleter, CommandId, ModalError, UserCommand, parse_ex_command, parse_set_option,
+};
 
 fn none() -> UserCommands {
     UserCommands::new()
@@ -104,10 +106,10 @@ fn plugin_commands_complete_with_their_description() {
     let mut user = UserCommands::new();
     user.insert(
         "Harness".to_owned(),
-        UserCommand {
-            id: CommandId::new("plugin.ruvi-harness.Harness"),
-            desc: "Agents and their worktrees".to_owned(),
-        },
+        UserCommand::new(
+            CommandId::new("plugin.ruvi-harness.Harness"),
+            "Agents and their worktrees",
+        ),
     );
     let c = ExCompleter::new();
     let r = c.complete_at("Har", 0, &user, 5).unwrap();
@@ -120,4 +122,88 @@ fn plugin_commands_complete_with_their_description() {
     // `:confirm` nests into plugin commands too.
     let r = c.complete_at("confirm Harn", 0, &user, 5).unwrap();
     assert_eq!(r.items[0].text, "Harness");
+}
+
+fn value(text: &str, detail: &str) -> CompletionItem {
+    CompletionItem {
+        text: text.to_owned(),
+        label: String::new(),
+        detail: detail.to_owned(),
+    }
+}
+
+/// `:Harness` as the ruvi-harness plugin declares it: subcommands known in
+/// advance, agent ids only the running plugin knows.
+fn harness(complete: bool) -> UserCommands {
+    let mut command = UserCommand::new(CommandId::new("plugin.ruvi-harness.Harness"), "Agents");
+    command.args = vec![
+        value("new", "Create an agent"),
+        value("list", "List agents"),
+        value("open", "Open an agent's worktree"),
+    ];
+    command.complete = complete;
+    let mut user = UserCommands::new();
+    user.insert("Harness".to_owned(), command);
+    user
+}
+
+/// The declared values complete the first argument at once, ranked by what
+/// is typed, and never a later one (they are subcommands).
+#[test]
+fn declared_plugin_args_complete_the_first_argument() {
+    let c = ExCompleter::new();
+    let user = harness(false);
+    let r = c.complete_at("Harness ", 0, &user, 10).unwrap();
+    assert_eq!(r.start, 8);
+    assert_eq!(texts(Some(r.clone())), ["new", "list", "open"]);
+    assert_eq!(r.items[0].detail, "Create an agent");
+    let r = c.complete_at("Harness li", 0, &user, 10).unwrap();
+    assert_eq!((r.start, r.items[0].text.as_str()), (8, "list"));
+    assert!(c.complete_at("Harness open cl", 0, &user, 10).is_none());
+    assert!(c.take_query().is_none(), "complete = false never asks");
+}
+
+/// With `complete = true` one question goes out per argument position, the
+/// answer is ranked locally as the user types, and `:` opened again asks
+/// again (values like agent ids change).
+#[test]
+fn plugins_are_asked_once_per_argument_and_answers_merge() {
+    let c = ExCompleter::new();
+    let user = harness(true);
+    assert!(c.complete_at("Harness open ", 0, &user, 10).is_none());
+    let query = c.take_query().expect("a question for the plugin");
+    assert_eq!(query.command.as_str(), "plugin.ruvi-harness.Harness");
+    assert_eq!(
+        (query.name.as_str(), query.args.as_str()),
+        ("Harness", "open ")
+    );
+    assert!(c.complete_at("Harness open c", 0, &user, 10).is_none());
+    assert!(
+        c.take_query().is_none(),
+        "same argument, no second question"
+    );
+
+    c.answer(
+        &query,
+        vec![value("claude-1", "running"), value("codex-2", "idle")],
+    );
+    let r = c.complete_at("Harness open cl", 0, &user, 10).unwrap();
+    assert_eq!(r.start, 13);
+    assert_eq!(r.items[0].text, "claude-1");
+    assert_eq!(r.items[0].detail, "running");
+
+    // The first argument merges declared values and the answer, no duplicates.
+    let first = c.complete_at("Harness ", 0, &user, 10);
+    let first_query = c.take_query().unwrap();
+    assert_eq!(texts(first), ["new", "list", "open"]);
+    c.answer(
+        &first_query,
+        vec![value("list", "dup"), value("stop", "Stop")],
+    );
+    let got = texts(c.complete_at("Harness ", 0, &user, 10));
+    assert_eq!(got, ["new", "list", "open", "stop"]);
+
+    c.reset();
+    assert!(c.complete_at("Harness open cl", 0, &user, 10).is_none());
+    assert!(c.take_query().is_some(), "asked again after reset");
 }

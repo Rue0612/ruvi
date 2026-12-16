@@ -142,7 +142,29 @@ pub struct CommandDecl {
     /// Shown in which-key, the command picker and completion.
     #[serde(default)]
     pub desc: String,
+    /// Values offered when completing the command's first argument
+    /// (`:Harness new`), without starting the plugin.
+    #[serde(default)]
+    pub args: Vec<ArgDecl>,
+    /// Ask the running plugin (`command/complete`) for argument completions
+    /// too, for values only it knows (`:Harness open claude-1`).
+    #[serde(default)]
+    pub complete: bool,
 }
+
+/// One value a command's first argument can take.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ArgDecl {
+    /// The value, one word (`new`).
+    pub name: String,
+    /// Shown next to it in completion.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// Most `args` one command may declare.
+pub const MAX_COMMAND_ARGS: usize = 256;
 
 /// A default key for one of the plugin's commands.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -247,6 +269,7 @@ impl PluginManifestFile {
             if a.commands[..i].iter().any(|o| o.name == c.name) {
                 return Err(bad(format!("command `{}` is declared twice", c.name)));
             }
+            check_args(c).map_err(bad)?;
         }
         for k in &a.keys {
             if !KEY_MODES.contains(&k.mode.as_str()) {
@@ -293,6 +316,30 @@ impl PluginManifestFile {
 pub fn valid_command_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A command's `args` are single words, at most [`MAX_COMMAND_ARGS`].
+fn check_args(command: &CommandDecl) -> Result<(), String> {
+    if command.args.len() > MAX_COMMAND_ARGS {
+        return Err(format!(
+            "command `{}` declares more than {MAX_COMMAND_ARGS} args",
+            command.name
+        ));
+    }
+    for arg in &command.args {
+        if arg.name.is_empty()
+            || arg
+                .name
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(format!(
+                "command `{}` has an arg `{}` that is not one word",
+                command.name, arg.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_argv(argv: &[String], field: &str) -> Result<(), String> {

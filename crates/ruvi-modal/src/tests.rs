@@ -393,13 +393,13 @@ fn user_commands_dispatch_custom_with_their_arguments() {
     let mut editor = EditorState::new();
     let mut engine = ModalEngine::new();
     let id = CommandId::new("plugin.store.Store");
-    assert!(engine.register_user_command("Store", id.clone(), "Open the store"));
+    assert!(engine.register_user_command("Store", UserCommand::new(id.clone(), "")));
     assert!(
-        !engine.register_user_command("Store", CommandId::new("other"), ""),
+        !engine.register_user_command("Store", UserCommand::new(CommandId::new("o"), "")),
         "a taken name stays with its first owner"
     );
     assert!(
-        !engine.register_user_command("Packages", CommandId::new("other"), ""),
+        !engine.register_user_command("Packages", UserCommand::new(CommandId::new("o"), "")),
         "a built-in command cannot be shadowed"
     );
 

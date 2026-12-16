@@ -15,6 +15,7 @@
 //! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
+mod complete;
 pub(crate) mod confirm;
 mod dispatch;
 pub mod editor;
@@ -43,7 +44,7 @@ use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
 use ruvi_core::statusline::guess_filetype;
-use ruvi_modal::{CommandId, KeyPress, ModalEngine};
+use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
 #[cfg(all(test, unix))]
 use ruvi_protocols::jsonrpc::error_codes;
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
@@ -68,6 +69,8 @@ pub struct Update {
     /// command table, so the event loop serves them with
     /// [`Externals::serve_ui`].
     pub ui_calls: Vec<HostCall>,
+    /// Answers to `command/complete`, for [`ModalEngine::answer_completion`].
+    pub completions: Vec<(CompletionQuery, Vec<CompletionItem>)>,
 }
 
 /// What the manifest of one plugin declares about when it starts.
@@ -245,8 +248,8 @@ impl Externals {
         let mut warnings = Vec::new();
         for (plugin, declared) in &self.declared {
             for command in &declared.commands {
-                let id = command_id(plugin, &command.name);
-                if !modal.register_user_command(&command.name, id, &command.desc) {
+                let user = complete::manifest_command(plugin, command);
+                if !modal.register_user_command(&command.name, user) {
                     warnings.push(format!(
                         "Plugin {plugin}: :{} is already a command; use its key or another name",
                         command.name
@@ -369,6 +372,13 @@ impl Externals {
                     update.ui_calls.push(call);
                 }
                 HostEvent::Call(call) => self.serve(call, editor, modal),
+                HostEvent::Completed {
+                    plugin,
+                    params,
+                    items,
+                } => update
+                    .completions
+                    .push(complete::answer(&plugin, params, &items)),
             }
         }
         self.flush_streams(editor);
@@ -407,6 +417,8 @@ impl Externals {
     }
 }
 
+#[cfg(all(test, unix))]
+mod complete_tests;
 #[cfg(all(test, unix))]
 mod home_e2e_tests;
 #[cfg(all(test, unix))]
