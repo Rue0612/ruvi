@@ -248,7 +248,7 @@ impl Externals {
         for (plugin, declared) in &self.declared {
             for command in &declared.commands {
                 let id = command_id(plugin, &command.name);
-                if !modal.register_user_command(&command.name, id) {
+                if !modal.register_user_command(&command.name, id, &command.desc) {
                     warnings.push(format!(
                         "Plugin {plugin}: :{} is already a command; use its key or another name",
                         command.name

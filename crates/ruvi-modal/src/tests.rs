@@ -393,13 +393,13 @@ fn user_commands_dispatch_custom_with_their_arguments() {
     let mut editor = EditorState::new();
     let mut engine = ModalEngine::new();
     let id = CommandId::new("plugin.store.Store");
-    assert!(engine.register_user_command("Store", id.clone()));
+    assert!(engine.register_user_command("Store", id.clone(), "Open the store"));
     assert!(
-        !engine.register_user_command("Store", CommandId::new("other")),
+        !engine.register_user_command("Store", CommandId::new("other"), ""),
         "a taken name stays with its first owner"
     );
     assert!(
-        !engine.register_user_command("Packages", CommandId::new("other")),
+        !engine.register_user_command("Packages", CommandId::new("other"), ""),
         "a built-in command cannot be shadowed"
     );
 
@@ -501,7 +501,7 @@ fn insert_positions_cr_bs_and_multibyte_utf8() {
 
 struct FakeCompleter;
 impl CmdlineCompleter for FakeCompleter {
-    fn complete(&self, line: &str, _editor: &EditorState, _max: usize) -> Option<CompletionResult> {
+    fn complete(&self, line: &str, _cx: &CompletionContext<'_>) -> Option<CompletionResult> {
         let (start, word) = line
             .rsplit_once(' ')
             .map_or((0, line), |(a, w)| (a.len() + 1, w));

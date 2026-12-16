@@ -330,9 +330,11 @@ and fetched by `ruvi --sync`) is started the first time it is needed:
 - one of its `activation.events` happens (it receives that event);
 - or, with `activation.startup = true`, right after the first screen is drawn.
 
-The commands in `activation.commands` become Ex commands (`:Store args`; what
-follows the name is sent as `args`; a `:'<,'>` range is not sent yet). A name
-that is already a built-in command is refused with a message. The keys in
+The commands in `activation.commands` become Ex commands (`plugin-commands`:
+`:Store args`; what follows the name is sent as `args`; a `:'<,'>` range is not
+sent yet). A name that is already a built-in command is refused with a message.
+Plugin commands, including those added with `command/register`, show in the
+`:` completion popup with their `desc` (`:help cmdline-completion`). The keys in
 `activation.keys` are bound in the modes they name (`n`, `x`, `i`) and show in
 which-key with their `desc`.
 

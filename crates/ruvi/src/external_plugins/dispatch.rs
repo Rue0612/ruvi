@@ -138,7 +138,7 @@ impl Externals {
                     Value::Null
                 }),
                 methods::COMMAND_REGISTER => parse::<CommandRegisterParams>(&call.params)
-                    .and_then(|p| self.register_command(&plugin, &p.name, modal)),
+                    .and_then(|p| self.register_command(&plugin, &p.name, &p.desc, modal)),
                 other => Err(ResponseError::new(
                     error_codes::METHOD_NOT_FOUND,
                     format!("`{other}` is not a ui call"),
@@ -154,6 +154,7 @@ impl Externals {
         &mut self,
         plugin: &str,
         name: &str,
+        desc: &str,
         modal: &mut ModalEngine,
     ) -> Result<Value, ResponseError> {
         if !valid_command_name(name) {
@@ -169,7 +170,7 @@ impl Externals {
         if declared || self.registered.contains(&key) {
             return Ok(Value::Null);
         }
-        if !modal.register_user_command(name, command_id(plugin, name)) {
+        if !modal.register_user_command(name, command_id(plugin, name), desc) {
             return Err(ResponseError::new(
                 error_codes::REQUEST_FAILED,
                 format!(":{name} is already a command"),

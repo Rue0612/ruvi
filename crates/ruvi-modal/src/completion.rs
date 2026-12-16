@@ -29,6 +29,17 @@ pub struct CompletionResult {
     pub items: Vec<CompletionItem>,
 }
 
+/// What a [`CmdlineCompleter`] can look at besides the typed line.
+#[derive(Clone, Copy)]
+pub struct CompletionContext<'a> {
+    /// The editor, for buffers, options and the working directory.
+    pub editor: &'a EditorState,
+    /// Ex commands added at run time (plugins), completed like built-ins.
+    pub user_commands: &'a UserCommands,
+    /// Most candidates to return.
+    pub max_items: usize,
+}
+
 /// Source of Ex command-line completions, installed by the host.
 pub trait CmdlineCompleter: Send + Sync {
     /// Candidates for the word that ends at the end of `line_before_cursor`
@@ -36,8 +47,7 @@ pub trait CmdlineCompleter: Send + Sync {
     fn complete(
         &self,
         line_before_cursor: &str,
-        editor: &EditorState,
-        max_items: usize,
+        cx: &CompletionContext<'_>,
     ) -> Option<CompletionResult>;
 }
 
@@ -102,8 +112,12 @@ impl ModalEngine {
         if typed.chars().count() < self.completion_settings.min_chars {
             return;
         }
-        let Some(result) = completer.complete(typed, editor, self.completion_settings.max_items)
-        else {
+        let cx = CompletionContext {
+            editor,
+            user_commands: &self.user_commands,
+            max_items: self.completion_settings.max_items,
+        };
+        let Some(result) = completer.complete(typed, &cx) else {
             return;
         };
         if result.items.is_empty() {

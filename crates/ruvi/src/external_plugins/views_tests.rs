@@ -219,7 +219,10 @@ fn without_the_ui_capability_the_calls_fail_before_reaching_the_views() {
 #[test]
 fn commands_are_validated_and_never_shadow_built_ins() {
     let mut rig = rig(vec![Capability::Ui]);
-    let mut register = |name: &str| rig.externals.register_command("demo", name, &mut rig.modal);
+    let mut register = |name: &str| {
+        rig.externals
+            .register_command("demo", name, "", &mut rig.modal)
+    };
     assert!(register("Fresh").is_ok());
     assert!(register("Fresh").is_ok(), "registering twice is harmless");
     assert!(
@@ -235,4 +238,17 @@ fn commands_are_validated_and_never_shadow_built_ins() {
     assert!(rig.externals.knows_command("plugin.demo.Store"));
     assert!(!rig.externals.knows_command("plugin.demo.Fresh"));
     assert!(!rig.externals.knows_command("plugin.ghost.Store"));
+}
+
+/// The `desc` of `command/register` reaches command-line completion.
+#[test]
+fn registered_commands_keep_their_description() {
+    let mut rig = rig(vec![Capability::Ui]);
+    let registered =
+        rig.externals
+            .register_command("demo", "Fresh", "Fresh things", &mut rig.modal);
+    assert!(registered.is_ok());
+    let command = &rig.modal.user_commands()["Fresh"];
+    assert_eq!(command.desc, "Fresh things");
+    assert_eq!(command.id.as_str(), "plugin.demo.Fresh");
 }

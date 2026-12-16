@@ -1,14 +1,16 @@
 //! Completion source for the `:` command line (see `:help cmdline-completion`).
 //!
-//! Commands are listed with a short description, then the arguments each
-//! command takes: files, help tags and `:set` options. Matching uses the
+//! Commands are listed with a short description (built-ins, then the
+//! commands plugins add), then the arguments each command takes: files,
+//! help tags and `:set` options. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use ruvi_core::editor::EditorState;
-use ruvi_modal::{CmdlineCompleter, CompletionItem, CompletionResult};
+use ruvi_modal::{
+    CmdlineCompleter, CompletionContext, CompletionItem, CompletionResult, UserCommands,
+};
 
 use crate::file_index::Ranker;
 use crate::help;
@@ -271,8 +273,14 @@ impl ExCompleter {
         scored.into_iter().map(|s| s.3).collect()
     }
 
-    fn commands(&self, word: &str, start: usize, max_items: usize) -> Option<CompletionResult> {
-        let entries = COMMANDS.iter().map(|c| {
+    fn commands(
+        &self,
+        word: &str,
+        start: usize,
+        user: &UserCommands,
+        max_items: usize,
+    ) -> Option<CompletionResult> {
+        let builtin = COMMANDS.iter().map(|c| {
             let detail = if c.aliases.is_empty() {
                 c.desc.to_owned()
             } else {
@@ -285,7 +293,10 @@ impl ExCompleter {
                 c.aliases.iter().map(|a| (*a).to_owned()).collect(),
             )
         });
-        let items = self.rank(word, entries, max_items);
+        let added = user
+            .iter()
+            .map(|(name, c)| (name.clone(), String::new(), c.desc.clone(), Vec::new()));
+        let items = self.rank(word, builtin.chain(added), max_items);
         (!items.is_empty()).then_some(CompletionResult { start, items })
     }
 
@@ -385,19 +396,20 @@ fn find_command(name: &str) -> Option<&'static Command> {
 }
 
 impl CmdlineCompleter for ExCompleter {
-    fn complete(
-        &self,
-        line: &str,
-        _editor: &EditorState,
-        max_items: usize,
-    ) -> Option<CompletionResult> {
-        self.complete_at(line, 0, max_items)
+    fn complete(&self, line: &str, cx: &CompletionContext<'_>) -> Option<CompletionResult> {
+        self.complete_at(line, 0, cx.user_commands, cx.max_items)
     }
 }
 
 impl ExCompleter {
     /// Completes `line`, which starts at byte `base` of the whole line.
-    fn complete_at(&self, line: &str, base: usize, max_items: usize) -> Option<CompletionResult> {
+    fn complete_at(
+        &self,
+        line: &str,
+        base: usize,
+        user: &UserCommands,
+        max_items: usize,
+    ) -> Option<CompletionResult> {
         let trimmed = line.trim_start();
         let lead = line.len() - trimmed.len();
         let Some(split) = trimmed.find(char::is_whitespace) else {
@@ -406,7 +418,7 @@ impl ExCompleter {
             if !trimmed.chars().next().is_none_or(char::is_alphabetic) {
                 return None;
             }
-            return self.commands(trimmed, base + lead, max_items);
+            return self.commands(trimmed, base + lead, user, max_items);
         };
         let command = find_command(&trimmed[..split])?;
         let after = &trimmed[split..];
@@ -414,7 +426,7 @@ impl ExCompleter {
         let arg_start = base + lead + split + (after.len() - arg.len());
         match command.args {
             Args::None => None,
-            Args::Command => self.complete_at(arg, arg_start, max_items),
+            Args::Command => self.complete_at(arg, arg_start, user, max_items),
             // Paths may hold spaces: the whole argument is the path.
             Args::File => self.files(arg, arg_start, max_items),
             Args::HelpTag => self.help_tags(arg, arg_start, max_items),

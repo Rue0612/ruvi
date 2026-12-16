@@ -30,6 +30,7 @@ mod operators;
 mod repeat;
 pub mod scopes;
 pub mod search;
+mod user_commands;
 mod visual;
 
 use std::collections::{BTreeMap, HashMap};
@@ -56,7 +57,8 @@ pub use actions::{
     VisualKind,
 };
 pub use completion::{
-    CmdlineCompleter, CmdlineCompletionSettings, CompletionItem, CompletionResult,
+    CmdlineCompleter, CmdlineCompletionSettings, CompletionContext, CompletionItem,
+    CompletionResult,
 };
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
@@ -77,6 +79,7 @@ pub use search::{
     SearchJump, SearchMatch, SearchOptions, compile_search_regex, find_all_matches, find_next,
     project_matches_to_highlights, strip_case_flags, whole_word_pattern, word_under_cursor,
 };
+pub use user_commands::{UserCommand, UserCommands};
 
 use grammar::{
     BlockInsertSession, GrammarState, LastVisualState, RepeatableEdit, VisualRepeatOp, VisualState,
@@ -258,8 +261,8 @@ pub struct ModalEngine {
     action_depth: u32,
     registry: KeymapRegistry,
     operator_hooks: HashMap<OperatorHookId, Arc<dyn OperatorHook>>,
-    /// Ex commands added at run time (plugins): name -> command id.
-    user_commands: HashMap<String, CommandId>,
+    /// Ex commands added at run time (plugins).
+    user_commands: UserCommands,
     /// What was typed after the user command that produced the last
     /// [`DispatchOutcome::Custom`].
     custom_args: Option<String>,
@@ -344,7 +347,7 @@ impl ModalEngine {
             action_depth: 0,
             registry,
             operator_hooks: HashMap::new(),
-            user_commands: HashMap::new(),
+            user_commands: UserCommands::new(),
             custom_args: None,
             last_scope_ctx: None,
             last_buffer_id: None,
@@ -614,21 +617,6 @@ impl ModalEngine {
     /// Returns a mutable reference to the [`KeymapRegistry`].
     pub const fn registry_mut(&mut self) -> &mut KeymapRegistry {
         &mut self.registry
-    }
-
-    /// Adds the Ex command `:name`, which dispatches
-    /// [`DispatchOutcome::Custom`]`(id)`; what follows the name is available
-    /// from [`ModalEngine::take_custom_args`].
-    ///
-    /// Returns `false` and changes nothing when `name` is a built-in
-    /// command or already taken, so a plugin can never shadow `:write`.
-    pub fn register_user_command(&mut self, name: &str, id: CommandId) -> bool {
-        let builtin = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
-        if builtin || self.user_commands.contains_key(name) {
-            return false;
-        }
-        self.user_commands.insert(name.to_owned(), id);
-        true
     }
 
     /// The text typed after a user command, for the

@@ -24,6 +24,8 @@ Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` canc
 
 Typing `:` opens a popup above the command line with the commands that
 match what you typed, each with a short description and its short names.
+Commands that plugins add (`:help plugin-commands`) are listed after the
+built-in ones, with the description from the plugin's manifest.
 Matching is fuzzy (the same matcher as the file picker); exact and prefix
 matches come first. After the command name it completes arguments:
 
