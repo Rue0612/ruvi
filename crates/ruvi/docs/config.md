@@ -26,8 +26,7 @@ allow   = ["ui"]
 
 Ruvi installs `ruvi-home` in the background like any listed plugin, so the
 home screen appears from the next start. An existing `config.toml` is never
-changed, except to migrate it to a newer format (below): to get the home
-screen there, copy these lines into it. Plugins are
+changed: to get the home screen there, copy these lines into it. Plugins are
 always listed in `config.toml`; Ruvi never installs one on its own (decision
 0019). Everything else keeps the defaults below.
 
@@ -57,7 +56,8 @@ config_version = 2
 
 A file without it is version 1, the format before the key existed. When a
 new Ruvi changes the format, it raises the version and ships a migrator for
-the step. On start, a file at an older version is migrated one version at a
+the step. This is the only time Ruvi writes to an existing `config.toml`. On
+start, a file at an older version is migrated one version at a
 time: Ruvi saves the text it read as `config.toml.bak`, next to
 `config.toml` (replacing an older backup), and writes the migrated file back.
 Comments, blank lines and the order of your keys are kept. The message line
