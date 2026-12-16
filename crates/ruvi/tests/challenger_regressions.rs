@@ -24,7 +24,7 @@ fn run_ruvi_pty_screen(
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
+            "config_version = 2\nfoldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
         )
         .unwrap();
     }
@@ -217,7 +217,7 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     // Valid config pointing at cyclic theme -> falls back to builtin catppuccin-mocha
     fs::write(
         cfg_dir.join("config.toml"),
-        "theme = \"a\"\n[cmdline_completion]\nenabled = false\n",
+        "config_version = 2\ntheme = \"a\"\n[cmdline_completion]\nenabled = false\n",
     )
     .unwrap();
     let (rc2, scr2) = run_ruvi_pty_screen(&[], dir.path(), 10, 40, &[(b"\x1b[?2026l", b":q\r")]);
@@ -228,7 +228,7 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     fs::write(themes_dir.join("orphan.toml"), "inherits = \"missing\"\n").unwrap();
     fs::write(
         cfg_dir.join("config.toml"),
-        "theme = \"orphan\"\n[cmdline_completion]\nenabled = false\n",
+        "config_version = 2\ntheme = \"orphan\"\n[cmdline_completion]\nenabled = false\n",
     )
     .unwrap();
     let (rc3, scr3) = run_ruvi_pty_screen(&[], dir.path(), 10, 40, &[(b"\x1b[?2026l", b":q\r")]);

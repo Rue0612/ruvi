@@ -1,0 +1,20 @@
+# Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
+config_version = 2
+
+home = "ruvi-home"
+
+# How Ruvi runs plugins.
+[plugin_host]
+max_restarts = 2 # retry twice
+
+# The home screen.
+[plugin.ruvi-home]
+url     = "https://github.com/Rue0612/ruvi-home"
+version = "0.1"
+allow   = ["ui"]
+
+[plugin.ruvi-home.config]
+name = "kept: a plugin's own keys are not Ruvi's"
+
+[treesitter]
+ensure_installed = []

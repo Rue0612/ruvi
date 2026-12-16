@@ -1,0 +1,17 @@
+home = "ruvi-home"
+
+# How Ruvi runs plugins.
+[plugins]
+max_restarts = 2 # retry twice
+
+# The home screen.
+[plugins.ruvi-home]
+url     = "https://github.com/Rue0612/ruvi-home"
+version = "0.1"
+allow   = ["ui"]
+
+[plugins.ruvi-home.config]
+name = "kept: a plugin's own keys are not Ruvi's"
+
+[treesitter]
+ensure_installed = []

@@ -90,6 +90,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
+config_version = 2
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
