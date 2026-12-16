@@ -128,7 +128,7 @@ pub fn github_release_base(url: &str, tag: &str) -> Option<String> {
 }
 
 /// What [`BinaryInstall::run`] needs to know about one plugin install.
-pub(super) struct BinaryInstall<'a> {
+pub(in crate::packages) struct BinaryInstall<'a> {
     /// Plugin name, for errors.
     pub name: &'a str,
     /// The plugin's `[release]` table.
@@ -150,7 +150,11 @@ impl BinaryInstall<'_> {
     /// # Errors
     /// No asset for this platform, a path already taken by the repository,
     /// a failed download, a missing or wrong checksum.
-    pub(super) fn run(&self, source: &Path, work: &Path) -> Result<InstalledBinary, PackageError> {
+    pub(in crate::packages) fn run(
+        &self,
+        source: &Path,
+        work: &Path,
+    ) -> Result<InstalledBinary, PackageError> {
         let fail = |message: String| PackageError::Install {
             name: self.name.to_owned(),
             message,

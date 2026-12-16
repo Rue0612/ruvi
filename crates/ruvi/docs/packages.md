@@ -108,6 +108,22 @@ version = "1.2"
 - Bad entries (no `version` or `rev`, both, an invalid requirement, a name
   used twice, no matching release) are reported with the entry and are not
   installed; the other packages still are.
+- Some plugins also download helper programs that you list in their
+  config, such as the agent drivers of `ruvi-harness`:
+
+  ```toml
+  [plugin.ruvi-harness.config.agents.claude]
+  kind    = "driver"
+  url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
+  version = "0.1"
+  ```
+
+  Each table with a `url` is a **sidecar**: sync installs the release that
+  `version` allows, checks its SHA-256 and pins it in `packages.lock`, right
+  after the plugin, and `--update-plugin` moves it with the plugin. Only
+  what you list is downloaded. Reports call it `<plugin>/<name>`
+  (`ruvi-harness/claude`). A sidecar needs `version` (no `rev`), and is
+  never run by Ruvi: the plugin runs it (`:help plugin-sidecars`).
 
 ## The `:Packages` screen
 

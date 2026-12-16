@@ -2,9 +2,8 @@
 //! installation into Ruvi's data directory.
 //!
 //! Kinds: Tree-sitter grammars ([`GrammarSpec`], pinned commits, compiled),
-//! language servers ([`servers`], pinned downloads or `cargo install`) and
-//! [`plugins`] (pinned releases, never built), all handled the same way.
-//!
+//! language servers ([`servers`], pinned downloads or `cargo install`),
+//! [`plugins`] and their [`sidecars`] (pinned releases, never built).
 //! Fetching only ever runs `git` through [`std::process::Command`] (no
 //! shell), checks out the exact pinned commit, and verifies it.
 
@@ -20,6 +19,7 @@ pub mod manager;
 pub mod plugin_manifest;
 pub mod plugins;
 pub mod servers;
+pub mod sidecars;
 pub mod status;
 pub mod store;
 

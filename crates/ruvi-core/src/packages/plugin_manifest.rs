@@ -62,6 +62,18 @@ pub struct PluginManifestFile {
     /// What it needs.
     #[serde(default)]
     pub permissions: Permissions,
+    /// Helper executables its config lists (decision 0025).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidecars: Option<SidecarsDecl>,
+}
+
+/// `[sidecars]`: where in the plugin's config the sidecar tables are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SidecarsDecl {
+    /// Key of the plugin's config whose tables with a `url` are sidecars
+    /// (`"agents"` for `[plugin.<name>.config.agents.<id>]`).
+    pub config: String,
 }
 
 /// `[plugin]`.
@@ -255,6 +267,14 @@ impl PluginManifestFile {
         if let Some(release) = &self.release {
             check_release(release, &self.run.command).map_err(bad)?;
         }
+        if let Some(sidecars) = &self.sidecars
+            && !valid_name(&sidecars.config)
+        {
+            return Err(bad(format!(
+                "sidecars.config `{}` is not a config key",
+                sidecars.config
+            )));
+        }
 
         let a = &self.activation;
         for c in &a.commands {
@@ -376,6 +396,11 @@ fn check_release(release: &Release, command: &[String]) -> Result<(), String> {
              where Ruvi puts the downloaded executable"
         ));
     }
+    check_assets(release)
+}
+
+/// Checks `[release] assets`: at least one platform, plain file names.
+pub(crate) fn check_assets(release: &Release) -> Result<(), String> {
     if release.assets.is_empty() {
         return Err("release.assets must list at least one platform".to_owned());
     }

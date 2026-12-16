@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::PackageError;
 use super::plugins;
 use super::servers::{CargoSource, Download, installed_servers};
+use super::sidecars::{installed_sidecars, sidecars_root};
 use crate::treesitter::read_manifest;
 
 /// File name of the lockfile in Ruvi's config directory.
@@ -78,6 +79,55 @@ pub struct LockedPlugin {
     pub binaries: std::collections::BTreeMap<String, String>,
 }
 
+impl LockedPlugin {
+    /// The `[plugin.<name>]` entry that installs exactly this pin, for a
+    /// plugin known only from the lock (a new machine with just the dotfiles).
+    #[must_use]
+    pub fn as_spec(&self) -> plugins::PluginSpec {
+        plugins::PluginSpec {
+            name: self.name.clone(),
+            url: self.url.clone(),
+            // A locked release is asked for exactly; the lock also checks its tag.
+            version: self.version.as_ref().map(|v| format!("={v}")),
+            rev: self.version.is_none().then(|| self.rev.clone()),
+            ..plugins::PluginSpec::default()
+        }
+    }
+}
+
+/// A plugin sidecar pinned to one release (decision 0025).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LockedSidecar {
+    /// Plugin whose config lists it.
+    pub plugin: String,
+    /// Its table's name in that config.
+    pub name: String,
+    /// Repository URL.
+    pub url: String,
+    /// Release version it resolved to.
+    pub version: String,
+    /// Full commit hash of that release.
+    pub rev: String,
+    /// SHA-256 of the release executable per platform.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub binaries: std::collections::BTreeMap<String, String>,
+}
+
+impl LockedSidecar {
+    /// The same pin as a plugin's, to resolve the release with.
+    #[must_use]
+    pub fn as_plugin(&self) -> LockedPlugin {
+        LockedPlugin {
+            name: self.plugin.clone(),
+            url: self.url.clone(),
+            version: Some(self.version.clone()),
+            rev: self.rev.clone(),
+            binaries: self.binaries.clone(),
+        }
+    }
+}
+
 /// Contents of `packages.lock`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +143,9 @@ pub struct Lockfile {
     /// Locked external plugins, sorted by name.
     #[serde(default, rename = "plugin", skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<LockedPlugin>,
+    /// Locked plugin sidecars, sorted by plugin then name.
+    #[serde(default, rename = "sidecar", skip_serializing_if = "Vec::is_empty")]
+    pub sidecars: Vec<LockedSidecar>,
 }
 
 impl Default for Lockfile {
@@ -102,6 +155,7 @@ impl Default for Lockfile {
             grammars: Vec::new(),
             servers: Vec::new(),
             plugins: Vec::new(),
+            sidecars: Vec::new(),
         }
     }
 }
@@ -181,7 +235,10 @@ impl Lockfile {
     /// `true` when nothing is locked.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.grammars.is_empty() && self.servers.is_empty() && self.plugins.is_empty()
+        self.grammars.is_empty()
+            && self.servers.is_empty()
+            && self.plugins.is_empty()
+            && self.sidecars.is_empty()
     }
 
     /// Rebuilds the lockfile from what is installed in `grammars_dir` and
@@ -259,12 +316,71 @@ impl Lockfile {
         }
         plugins.sort_by(|a, b| a.name.cmp(&b.name));
 
+        let sidecars = self.refreshed_sidecars(&sidecars_root(plugins_dir), dropped);
         Self {
             version: LOCK_VERSION,
             grammars,
             servers,
             plugins,
+            sidecars,
         }
+    }
+
+    /// The sidecar `name` of `plugin`, if locked.
+    #[must_use]
+    pub fn sidecar(&self, plugin: &str, name: &str) -> Option<&LockedSidecar> {
+        self.sidecars
+            .iter()
+            .find(|s| s.plugin == plugin && s.name == name)
+    }
+
+    /// [`Self::refreshed`] for sidecars: the installed ones, keeping hashes
+    /// other machines recorded, plus old pins that are not installed here
+    /// unless their plugin was dropped.
+    fn refreshed_sidecars(
+        &self,
+        root: &Path,
+        dropped: &[(super::manager::Kind, String)],
+    ) -> Vec<LockedSidecar> {
+        let mut sidecars: Vec<LockedSidecar> = installed_sidecars(root)
+            .into_iter()
+            .map(|m| {
+                let mut locked = LockedSidecar {
+                    binaries: [(m.binary.platform, m.binary.sha256)].into(),
+                    plugin: m.plugin,
+                    name: m.name,
+                    url: m.url,
+                    version: m.version,
+                    rev: m.rev,
+                };
+                if let Some(old) = self.sidecar(&locked.plugin, &locked.name)
+                    && old.url == locked.url
+                    && old.rev.eq_ignore_ascii_case(&locked.rev)
+                {
+                    for (platform, sha) in &old.binaries {
+                        locked
+                            .binaries
+                            .entry(platform.clone())
+                            .or_insert_with(|| sha.clone());
+                    }
+                }
+                locked
+            })
+            .collect();
+        for old in &self.sidecars {
+            let dropped = dropped
+                .iter()
+                .any(|(k, n)| *k == super::manager::Kind::Plugin && *n == old.plugin);
+            if !dropped
+                && !sidecars
+                    .iter()
+                    .any(|s| s.plugin == old.plugin && s.name == old.name)
+            {
+                sidecars.push(old.clone());
+            }
+        }
+        sidecars.sort_by(|a, b| (&a.plugin, &a.name).cmp(&(&b.plugin, &b.name)));
+        sidecars
     }
 }
 
@@ -316,105 +432,5 @@ fn lock_err(path: &Path, message: &str) -> PackageError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_and_rejects_newer_formats() {
-        let lock = Lockfile {
-            version: LOCK_VERSION,
-            grammars: vec![LockedGrammar {
-                name: "rust".into(),
-                url: "https://example.com/g".into(),
-                rev: "a".repeat(40),
-                queries_rev: None,
-            }],
-            servers: vec![LockedServer {
-                name: "taplo".into(),
-                version: "1.0".into(),
-                ..LockedServer::default()
-            }],
-            plugins: vec![LockedPlugin {
-                name: "harness".into(),
-                url: "https://example.com/p".into(),
-                version: Some("1.2.3".into()),
-                rev: "b".repeat(40),
-                binaries: [("x86_64-linux".to_owned(), "c".repeat(64))].into(),
-            }],
-        };
-        let text = lock.to_text();
-        assert!(text.starts_with("# This file is generated by Ruvi"));
-        assert_eq!(Lockfile::parse(&text).unwrap(), lock);
-        assert!(Lockfile::parse("version = 99\n").is_err());
-        assert!(Lockfile::parse("version = 1\nbogus = 1\n").is_err());
-    }
-
-    /// Each machine records the executable hash of its own platform; a
-    /// refresh keeps the others' hashes while the commit is the same, and
-    /// drops them when the plugin moved to another commit.
-    #[test]
-    fn plugin_binary_hashes_of_other_platforms_survive_a_refresh() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugins_dir = tmp.path().join("plugins");
-        let installed = |rev: &str| {
-            let manifest = plugins::PluginManifest {
-                format: plugins::PLUGIN_FORMAT,
-                name: "store".into(),
-                url: "https://github.com/a/store".into(),
-                rev: rev.into(),
-                version: Some("1.0.0".into()),
-                binary: Some(plugins::InstalledBinary {
-                    platform: "x86_64-linux".into(),
-                    asset: "store-x86_64-linux".into(),
-                    sha256: "1".repeat(64),
-                }),
-            };
-            std::fs::create_dir_all(plugins_dir.join("store")).unwrap();
-            std::fs::write(
-                plugins_dir.join("store").join(plugins::MANIFEST_FILE),
-                toml::to_string(&manifest).unwrap(),
-            )
-            .unwrap();
-        };
-        let old = Lockfile {
-            plugins: vec![LockedPlugin {
-                name: "store".into(),
-                url: "https://github.com/a/store".into(),
-                version: Some("1.0.0".into()),
-                rev: "a".repeat(40),
-                binaries: [("aarch64-macos".to_owned(), "2".repeat(64))].into(),
-            }],
-            ..Lockfile::default()
-        };
-        let none = tmp.path().join("none");
-        installed(&"a".repeat(40));
-        let lock = old.refreshed(&none, &none, &plugins_dir, &[]);
-        let binaries = &lock.plugin("store").unwrap().binaries;
-        assert_eq!(binaries["x86_64-linux"], "1".repeat(64));
-        assert_eq!(binaries["aarch64-macos"], "2".repeat(64));
-
-        installed(&"b".repeat(40));
-        let lock = old.refreshed(&none, &none, &plugins_dir, &[]);
-        let binaries = &lock.plugin("store").unwrap().binaries;
-        assert_eq!(binaries.keys().collect::<Vec<_>>(), ["x86_64-linux"]);
-    }
-
-    #[test]
-    fn missing_file_is_empty_and_writes_are_atomic_and_idempotent() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("cfg").join(LOCK_FILE);
-        assert!(Lockfile::read(&path).unwrap().is_empty());
-        let lock = Lockfile::default();
-        lock.write(&path).unwrap();
-        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
-        lock.write(&path).unwrap();
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().modified().unwrap(),
-            modified
-        );
-        assert_eq!(Lockfile::read(&path).unwrap(), lock);
-        std::fs::write(&path, "not toml [").unwrap();
-        let err = Lockfile::read(&path).unwrap_err().to_string();
-        assert!(err.contains(LOCK_FILE), "{err}");
-    }
-}
+#[path = "lock_tests.rs"]
+mod tests;
