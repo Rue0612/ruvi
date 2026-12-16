@@ -11,7 +11,8 @@
 //! `ui/closed`.
 
 use ruvi_core::display_map::char_display_width;
-use ruvi_protocols::plugin::{Span, Style, View, ViewId, ViewKind};
+use ruvi_core::packages::plugin_manifest::CommandDecl;
+use ruvi_protocols::plugin::{HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind};
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
 
 use super::view_style::{span_modifiers, style_color};
@@ -202,6 +203,23 @@ impl HomeScreen {
                 );
             }
         }
+    }
+}
+
+/// `home/show`'s params: every command the user can type, the built-ins
+/// first, then `plugin_commands` (decision 0024), so the home can point to
+/// `:help` or to a plugin's command only when that plugin is installed.
+pub fn show_params<'a>(plugin_commands: impl Iterator<Item = &'a CommandDecl>) -> HomeShowParams {
+    let builtin = crate::cmdline_completion::builtin_commands().map(|(name, desc)| HomeCommand {
+        name: name.to_owned(),
+        desc: desc.to_owned(),
+    });
+    let added = plugin_commands.map(|c| HomeCommand {
+        name: c.name.clone(),
+        desc: c.desc.clone(),
+    });
+    HomeShowParams {
+        commands: builtin.chain(added).collect(),
     }
 }
 

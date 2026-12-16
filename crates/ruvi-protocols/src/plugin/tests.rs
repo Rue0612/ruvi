@@ -391,4 +391,19 @@ fn transcript_tab_and_docked_input_round_trip() {
     );
     let closed: UiInputRefParams = serde_json::from_value(json!({ "input": 1 })).unwrap();
     assert_eq!(closed.input, InputRef(1));
+#[test]
+fn home_show_params_read_an_empty_object_and_write_commands() {
+    // Older Ruvi sent `{}`; a home plugin then sees no commands (decision 0024).
+    let empty: HomeShowParams = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert!(empty.commands.is_empty());
+    let params = HomeShowParams {
+        commands: vec![HomeCommand {
+            name: "help".to_owned(),
+            desc: "Open the help".to_owned(),
+        }],
+    };
+    assert_eq!(
+        serde_json::to_value(&params).unwrap(),
+        serde_json::json!({ "commands": [{ "name": "help", "desc": "Open the help" }] })
+    );
 }

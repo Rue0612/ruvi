@@ -180,6 +180,16 @@ const COMMANDS: &[Command] = &[
     cmd("set", &["se"], "Set an option", Args::Option),
 ];
 
+/// Every built-in command name and alias, with its description (the home
+/// screen's `home/show`, decision 0024).
+pub(crate) fn builtin_commands() -> impl Iterator<Item = (&'static str, &'static str)> {
+    COMMANDS.iter().flat_map(|c| {
+        std::iter::once(c.name)
+            .chain(c.aliases.iter().copied())
+            .map(|name| (name, c.desc))
+    })
+}
+
 /// `:set` options: name, short name, boolean or not, description.
 pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     ("wrap", "", "Soft-wrap long lines"),
