@@ -1,5 +1,5 @@
 use ruvi_protocols::plugin::{Span, Style, View, ViewKey, ViewKind};
-use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
 use super::{HOME_VIEW, HomeClosed, HomeScreen};
 
@@ -163,4 +163,53 @@ fn a_home_larger_than_the_screen_is_not_drawn() {
     .unwrap();
     home.render(&mut grid, &theme);
     assert_eq!(grid.row_text(0), "");
+}
+
+#[test]
+fn the_home_hides_the_editor_cursor_it_covers() {
+    // Regression: the empty buffer's cursor (line 1, after the gutter) stayed
+    // on screen over the home, at the top left of the start screen.
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(10, 7);
+    grid.set_cursor(Some((0, 4)), CursorShape::Block);
+    let mut home = expecting();
+    home.open(
+        OWNER,
+        home_view(vec![vec![span("hi", Style::Normal, None)]]),
+    )
+    .unwrap();
+    home.render(&mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), None);
+}
+
+#[test]
+fn the_home_keeps_the_command_line_cursor() {
+    // Typing `:` does not dismiss the home, and the command line is below it.
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(10, 7);
+    grid.set_cursor(Some((6, 1)), CursorShape::Bar);
+    let mut home = expecting();
+    home.open(
+        OWNER,
+        home_view(vec![vec![span("hi", Style::Normal, None)]]),
+    )
+    .unwrap();
+    home.render(&mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), Some((6, 1)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Bar);
+}
+
+#[test]
+fn a_home_too_large_to_draw_keeps_the_editor_cursor() {
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(3, 4);
+    grid.set_cursor(Some((0, 1)), CursorShape::Block);
+    let mut home = expecting();
+    home.open(
+        OWNER,
+        home_view(vec![vec![span("wide", Style::Normal, None)]]),
+    )
+    .unwrap();
+    home.render(&mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), Some((0, 1)));
 }
