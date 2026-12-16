@@ -86,8 +86,7 @@ pub(crate) fn tick(
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    let working = modal.mode() == Mode::Insert || !is_blank(editor);
-    let mut redraw = externals.dismiss_home(working);
+    let mut redraw = externals.dismiss_home(is_working(editor, modal));
     for plugin in externals.stopped_ui_owners() {
         let confirms = &mut externals.plugin_ui_mut().confirms;
         let dropped = services.dialog.drop_plugin(editor, confirms, &plugin);
@@ -100,6 +99,12 @@ pub(crate) fn tick(
         redraw |= services.dialog.try_present_confirm(editor, confirms);
     }
     redraw
+}
+
+/// Whether the user started working: Insert mode, or anything but the
+/// blank buffer. Either one removes the home screen for good.
+pub(crate) fn is_working(editor: &EditorState, modal: &ModalEngine) -> bool {
+    modal.mode() == Mode::Insert || !is_blank(editor)
 }
 
 /// Whether the editor shows an empty, unnamed, unchanged buffer: the only

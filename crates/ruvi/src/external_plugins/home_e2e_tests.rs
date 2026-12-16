@@ -62,6 +62,38 @@ fn rig() -> Rig {
         data_dir: tmp.path().join("data"),
         state_dir: tmp.path().join("state"),
     };
+    let config = install_home_fixture(&paths);
+    let (loaded, warnings) = Externals::load(
+        &config,
+        &paths,
+        None,
+        None,
+        Arc::new(|| {}),
+        Arc::new(|_| {}),
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    Rig {
+        _tmp: tmp,
+        externals: loaded.expect("installed"),
+        modal: ModalEngine::new(),
+        views: test_views(),
+        editor: EditorState::new(),
+    }
+}
+
+/// View sizes for tests that serve `ui/*` calls.
+pub(crate) fn test_views() -> PluginViews {
+    PluginViews::new(ViewSizes {
+        float_width: 60,
+        float_height: 70,
+        panel_width: 40,
+        panel_height: 40,
+    })
+}
+
+/// Installs the `home` test plugin under `paths`, as a sync would, and
+/// returns a config that lists it and names it as the home.
+pub(crate) fn install_home_fixture(paths: &XdgPaths) -> RuviConfig {
     let package = paths.plugins_dir().join("home");
     let source = package.join("source");
     std::fs::create_dir_all(&source).unwrap();
@@ -78,7 +110,7 @@ fn rig() -> Rig {
         "[plugin]\nname = \"home\"\nversion = \"0.1.0\"\nprotocol = 1\n\n[run]\ncommand = [\"sh\", \"run.sh\"]\n\n[permissions]\nrequest = [\"ui\"]\n",
     )
     .unwrap();
-    let config = RuviConfig {
+    RuviConfig {
         home: "home".to_owned(),
         ..RuviConfig::default()
     }
@@ -88,28 +120,7 @@ fn rig() -> Rig {
         rev: Some(REV.to_owned()),
         allow: vec![Capability::Ui],
         ..PluginSpec::default()
-    }]);
-    let (loaded, warnings) = Externals::load(
-        &config,
-        &paths,
-        None,
-        None,
-        Arc::new(|| {}),
-        Arc::new(|_| {}),
-    );
-    assert!(warnings.is_empty(), "{warnings:?}");
-    Rig {
-        _tmp: tmp,
-        externals: loaded.expect("installed"),
-        modal: ModalEngine::new(),
-        views: PluginViews::new(ViewSizes {
-            float_width: 60,
-            float_height: 70,
-            panel_width: 40,
-            panel_height: 40,
-        }),
-        editor: EditorState::new(),
-    }
+    }])
 }
 
 impl Rig {

@@ -137,8 +137,19 @@ impl Externals {
     /// `[keymaps]`, a built-in Vim key or an earlier plugin's key), so the
     /// user always wins (`:help plugin-keys`).
     pub fn bind(&self, modal: &mut ModalEngine) -> Vec<String> {
+        let names: Vec<String> = self.declared.keys().cloned().collect();
+        self.bind_plugins(modal, &names)
+    }
+
+    /// [`Externals::bind`] for the plugins in `names` only, such as the ones
+    /// [`Externals::add_installed`] just registered.
+    pub fn bind_plugins(&self, modal: &mut ModalEngine, names: &[String]) -> Vec<String> {
         let mut warnings = Vec::new();
-        for (plugin, declared) in &self.declared {
+        let wanted = self
+            .declared
+            .iter()
+            .filter(|(name, _)| names.contains(name));
+        for (plugin, declared) in wanted {
             for command in &declared.commands {
                 let user = complete::manifest_command(plugin, command);
                 if !modal.register_user_command(&command.name, user) {
@@ -322,7 +333,7 @@ impl Externals {
 #[cfg(all(test, unix))]
 mod complete_tests;
 #[cfg(all(test, unix))]
-mod home_e2e_tests;
+pub(crate) mod home_e2e_tests;
 #[cfg(all(test, unix))]
 mod integration_tests;
 #[cfg(all(test, unix))]

@@ -36,13 +36,52 @@ impl Externals {
             Arc::clone(&wake),
             on_packages_changed,
         );
-        let mut host = PluginHost::new(config.plugin_host.host_options(), wake);
-        let mut declared = BTreeMap::new();
-        let mut by_filetype: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let host = PluginHost::new(config.plugin_host.host_options(), wake);
+        let mut externals = Self {
+            host,
+            declared: BTreeMap::new(),
+            by_filetype: BTreeMap::new(),
+            watched: None,
+            streams: Streams::default(),
+            writes: Vec::new(),
+            registered: BTreeSet::new(),
+            packages,
+            project_root: root.map_or_else(
+                || std::env::current_dir().unwrap_or_default(),
+                Path::to_path_buf,
+            ),
+            data_dirs: BTreeMap::new(),
+            ui: PluginUi::default(),
+        };
+        let (_, warnings) = externals.add_installed(config, paths, root, sandbox, None);
+        if externals.declared.is_empty() {
+            return (None, warnings);
+        }
+        (Some(externals), warnings)
+    }
+
+    /// Registers the installed plugins `config` lists that are not
+    /// registered yet: all of them, or only those in `only`. Used by
+    /// [`Externals::load`] and when the background sync installed plugins
+    /// after startup (decision 0019). Returns the names it registered and
+    /// messages about the plugins it skipped.
+    pub fn add_installed(
+        &mut self,
+        config: &RuviConfig,
+        paths: &XdgPaths,
+        root: Option<&Path>,
+        sandbox: Option<&SandboxLauncher>,
+        only: Option<&[String]>,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut added = Vec::new();
         let mut warnings = Vec::new();
-        let mut data_dirs = BTreeMap::new();
         let plugins_dir = paths.plugins_dir();
         for spec in &config.plugin_specs() {
+            if self.declared.contains_key(&spec.name)
+                || only.is_some_and(|names| !names.contains(&spec.name))
+            {
+                continue;
+            }
             if plugins::read_manifest(&plugins_dir, &spec.name).is_none() {
                 tracing::debug!(plugin = %spec.name, "plugin is not installed; run `ruvi --sync`");
                 continue;
@@ -71,8 +110,9 @@ impl Externals {
             let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
-            data_dirs.insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
-            host.register(PluginDef {
+            self.data_dirs
+                .insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
+            self.host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),
                     command: manifest.run.command.clone(),
@@ -89,12 +129,12 @@ impl Externals {
                 missing: grants.missing.iter().copied().collect(),
             });
             for filetype in &manifest.activation.filetypes {
-                by_filetype
+                self.by_filetype
                     .entry(filetype.clone())
                     .or_default()
                     .push(spec.name.clone());
             }
-            declared.insert(
+            self.declared.insert(
                 spec.name.clone(),
                 Declared {
                     commands: manifest.activation.commands.clone(),
@@ -103,26 +143,35 @@ impl Externals {
                     startup: manifest.activation.startup,
                 },
             );
+            added.push(spec.name.clone());
         }
-        if declared.is_empty() {
-            return (None, warnings);
+        (added, warnings)
+    }
+
+    /// Starts those of `names` that ask for it (`startup = true`), for
+    /// plugins registered after startup.
+    pub fn start_added(&mut self, names: &[String]) {
+        for name in names {
+            if self.declared.get(name).is_some_and(|d| d.startup) {
+                self.host.activate(name);
+            }
         }
-        let externals = Self {
-            host,
-            declared,
-            by_filetype,
-            watched: None,
-            streams: Streams::default(),
-            writes: Vec::new(),
-            registered: BTreeSet::new(),
-            packages,
-            project_root: root.map_or_else(
-                || std::env::current_dir().unwrap_or_default(),
-                Path::to_path_buf,
-            ),
-            data_dirs,
-            ui: PluginUi::default(),
-        };
-        (Some(externals), warnings)
+    }
+
+    /// Whether `plugin` is installed and registered.
+    #[must_use]
+    pub fn declares(&self, plugin: &str) -> bool {
+        self.declared.contains_key(plugin)
+    }
+
+    /// Asks `plugin` for the home screen now, when it is registered: the
+    /// background sync installed it after startup and the user has not
+    /// started working yet (decision 0019). Returns whether it asked.
+    pub fn show_home_late(&mut self, plugin: &str) -> bool {
+        if !self.declares(plugin) {
+            return false;
+        }
+        self.show_home(plugin);
+        true
     }
 }

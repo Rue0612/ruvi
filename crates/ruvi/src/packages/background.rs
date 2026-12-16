@@ -3,24 +3,40 @@
 use std::sync::mpsc;
 
 use ruvi_core::packages::PackageError;
-use ruvi_core::packages::manager::{Kind, Manager, Outcome};
+use ruvi_core::packages::manager::{Kind, Manager, Outcome, Report};
 
 use super::{catalogs, config_problems, dirs, wanted};
 use crate::config::{RuviConfig, XdgPaths};
 
+/// The events [`spawn_sync`] sends to the event loop.
+pub struct SyncEvents<E, P, M> {
+    /// Grammars changed on disk.
+    pub grammars: E,
+    /// Language servers changed on disk.
+    pub servers: E,
+    /// These plugins were installed or updated (decision 0019).
+    pub plugins: P,
+    /// A message for the command line: a server Ruvi cannot install (with
+    /// how the user can) or a plugin that failed to install.
+    pub message: M,
+}
+
 /// Syncs packages in the background after startup, so a new machine with
-/// the user's `config.toml` and `packages.lock` gets the same packages.
-/// Sends `on_grammars` when grammars changed, and `on_missing(message)` for a
-/// server Ruvi cannot install (the message says how the user can). Skips
-/// quietly when another Ruvi is already changing packages.
-pub fn spawn_sync<E: Send + 'static>(
+/// the user's `config.toml` and `packages.lock` gets the same packages, and
+/// the first start gets the plugins of the shipped `config.toml`. Sends one
+/// of `events` for each kind that changed and a message for what failed
+/// ([`events_for`]). Skips quietly when another Ruvi is already changing
+/// packages.
+pub fn spawn_sync<E, P, M>(
     paths: XdgPaths,
     config: &RuviConfig,
     tx: mpsc::SyncSender<E>,
-    on_grammars: E,
-    on_servers: E,
-    on_missing: impl Fn(String) -> E + Send + 'static,
-) {
+    events: SyncEvents<E, P, M>,
+) where
+    E: Clone + Send + 'static,
+    P: Fn(Vec<String>) -> E + Send + 'static,
+    M: Fn(String) -> E + Send + 'static,
+{
     for problem in config_problems(config) {
         tracing::warn!("{problem}");
     }
@@ -46,17 +62,58 @@ pub fn spawn_sync<E: Send + 'static>(
                             tracing::info!("{change}");
                         }
                     }
-                    if let Some(message) = report.missing().next() {
-                        let _ = tx.send(on_missing(message.to_owned()));
-                    }
-                    if report.changed(Kind::Grammar) {
-                        let _ = tx.send(on_grammars);
-                    }
-                    if report.changed(Kind::Server) {
-                        let _ = tx.send(on_servers);
+                    for event in events_for(&report, &events) {
+                        let _ = tx.send(event);
                     }
                 }
                 Err(e) => tracing::warn!("package sync failed: {e}"),
             }
         });
 }
+
+/// The events a sync `report` calls for, in the order to send them: the
+/// changed kinds, then one message. A plugin that failed to install (no
+/// network on the first start, for example) gets the message, so the user
+/// knows why its home screen or commands are missing; otherwise a server
+/// Ruvi cannot install does.
+pub fn events_for<E, P, M>(report: &Report, events: &SyncEvents<E, P, M>) -> Vec<E>
+where
+    E: Clone,
+    P: Fn(Vec<String>) -> E,
+    M: Fn(String) -> E,
+{
+    let mut out = Vec::new();
+    if report.changed(Kind::Grammar) {
+        out.push(events.grammars.clone());
+    }
+    if report.changed(Kind::Server) {
+        out.push(events.servers.clone());
+    }
+    let plugins: Vec<String> = report
+        .changes
+        .iter()
+        .filter(|c| {
+            c.kind == Kind::Plugin
+                && matches!(c.outcome, Outcome::Installed(_) | Outcome::Updated { .. })
+        })
+        .map(|c| c.name.clone())
+        .collect();
+    if !plugins.is_empty() {
+        out.push((events.plugins)(plugins));
+    }
+    let failed_plugin = report.changes.iter().find_map(|c| match &c.outcome {
+        Outcome::Failed(err) if c.kind == Kind::Plugin => Some(format!(
+            "Could not install plugin {}: {err}. Ruvi tries again at the next start",
+            c.name
+        )),
+        _ => None,
+    });
+    if let Some(message) = failed_plugin.or_else(|| report.missing().next().map(str::to_owned)) {
+        out.push((events.message)(message));
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "background_tests.rs"]
+mod tests;

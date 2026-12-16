@@ -23,8 +23,11 @@ version = "0.1"
 allow   = ["ui"]
 ```
 
-Ruvi installs `ruvi-home` in the background like any listed plugin, so the
-home screen appears from the next start. An existing `config.toml` is never
+Ruvi installs `ruvi-home` in the background like any listed plugin, and the
+home screen appears as soon as the download finishes, on that same first
+start, unless you already opened a file, typed or entered Insert mode.
+Offline, a message says the plugin could not be installed and Ruvi tries
+again at the next start. An existing `config.toml` is never
 changed: to get the home screen there, copy these lines into it. Plugins are
 always listed in `config.toml`; Ruvi never installs one on its own (decision
 0019). Everything else keeps the defaults below.
