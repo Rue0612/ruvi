@@ -1,14 +1,16 @@
 //! Viewport renderer, theme palette, and rounded floating box primitives.
 
 mod bars;
+mod cmdline;
 mod pane;
 mod substitute_preview;
 mod theme;
 
 use self::bars::{
-    format_usize_to_buf, render_cmdline, render_cmdline_completion, render_dividers,
-    render_modern_statusline, render_pane_statusline, render_status_message, render_tabline,
+    format_usize_to_buf, render_dividers, render_modern_statusline, render_pane_statusline,
+    render_status_message, render_tabline,
 };
+use self::cmdline::render_cmdline;
 use self::pane::{diagnostic_fg, display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
@@ -396,9 +398,6 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
-            if let Some(completion) = &cmd.completion {
-                render_cmdline_completion(completion, &cmd.text, grid, row, theme);
-            }
         } else if let Some(prompt) = &snapshot.confirm_prompt {
             render_status_message(prompt, grid, row, theme);
         } else if let Some(msg) = &snapshot.status_msg {
