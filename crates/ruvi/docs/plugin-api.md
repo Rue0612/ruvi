@@ -149,6 +149,39 @@ source; build it yourself there (`cargo build --release` inside
 `~/.local/share/ruvi/plugins/<name>/source/`, again after each change of
 `rev`). Users install releases and never need a compiler.
 
+### Sidecars (`plugin-sidecars`)
+
+A plugin can let users download helper programs, such as an agent driver,
+by listing them in its config. Name the config key that holds them in
+`ruvi-plugin.toml`:
+
+```toml
+[sidecars]
+config = "agents"
+```
+
+Then every table under `[plugin.<name>.config.agents]` that has a `url` is
+a sidecar, and needs a `version` requirement (a `rev` is refused: a sidecar
+always comes from a release). Its repository has a `ruvi-sidecar.toml` at
+the root:
+
+```toml
+[sidecar]
+executable = "my-driver"          # file name, placed in bin/
+
+[release]                         # same rules as a plugin's [release]
+assets = { x86_64-linux = "my-driver-x86_64-linux" }
+```
+
+Other tables in that file are for the plugin, and Ruvi ignores them. The
+release is published like a plugin's ("Publishing a plugin" above). Ruvi
+installs it right after the plugin, with the same checksum and lock rules,
+at `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/`: `bin/<executable>`,
+the source at the release commit in `source/`, and `installed.toml` with
+the `url`, `version` and `rev` it installed. Ruvi never runs a sidecar; the
+plugin reads `installed.toml` and runs the executable itself (decision
+0025). Per-project overrides never add sidecars.
+
 ## Protocol
 
 Messages are JSON-RPC 2.0 objects, each sent as
@@ -605,6 +638,8 @@ A home view:
 - fills the editor area (the screen without the statusline and the command
   line) with the theme's background, and Ruvi centers its lines in it. A
   home larger than the screen is not drawn at all, so it is never cut.
+- hides the editor's cursor, which would sit on line 1 of the empty buffer
+  under it; the command line's cursor still shows when you type `:`.
 - has no border, title, legend or keys and never takes the keyboard: every
   key goes to the editor. `keys` and `list` are refused with `-32602`;
   `title`, `width` and `height` are ignored.

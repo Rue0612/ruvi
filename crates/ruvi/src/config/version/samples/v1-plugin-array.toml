@@ -1,0 +1,17 @@
+# My settings, from before config_version existed.
+scrolloff = 8
+
+# The home screen.
+[[plugin]]
+name    = "ruvi-home" # draws the home
+url     = "https://github.com/Rue0612/ruvi-home"
+version = "0.1"
+allow   = ["ui"]
+
+# Options of ruvi-home, which belong to the plugin.
+[plugin.config]
+name = "kept: a plugin's own keys are not Ruvi's"
+
+[[plugin]]
+name = "ruvi-harness"
+url  = "https://github.com/Rue0612/ruvi-harness"

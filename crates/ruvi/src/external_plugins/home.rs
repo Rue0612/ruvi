@@ -152,6 +152,9 @@ impl HomeScreen {
     /// Draws the home centered in the editor area (the screen without the
     /// statusline and the command line), clearing that area first. A home
     /// larger than the area is not drawn at all, so it is never cut.
+    ///
+    /// The editor's cursor (line 1 of the empty buffer) is under the home,
+    /// so it is hidden; a cursor below the area (the command line's) stays.
     pub fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         let Some(view) = &self.view else {
             return;
@@ -162,6 +165,9 @@ impl HomeScreen {
         let height = view.lines.len();
         if width > usize::from(cols) || height > usize::from(rows) {
             return;
+        }
+        if grid.cursor_pos().is_some_and(|(row, _)| row < rows) {
+            grid.set_cursor(None, grid.cursor_shape());
         }
         for row in 0..rows {
             for col in 0..cols {

@@ -34,7 +34,7 @@ fn run_ruvi_in_pty(
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "foldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
+            "config_version = 2\nfoldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
         )
         .unwrap();
     }
@@ -271,7 +271,7 @@ fn pty_leader_shows_key_hints_and_escape_closes_them() {
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(
         &config,
-        "foldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
+        "config_version = 2\nfoldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
     )
     .unwrap();
     let res = run_ruvi_in_pty(
@@ -396,6 +396,7 @@ fn pty_theme_inheritance_config_override_and_secure_log_permissions() {
     fs::write(
         config_dir.join("config.toml"),
         r#"
+config_version = 2
 theme = "custom"
 relativenumber = true
 "#,
