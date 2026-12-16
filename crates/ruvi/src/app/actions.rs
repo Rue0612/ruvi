@@ -1,6 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
+use super::read_only_view::open_messages;
 use crate::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -102,6 +103,7 @@ pub(crate) fn execute_actions(
                             )?;
                         }
                     }
+                    DispatchOutcome::OpenMessages => open_messages(editor, modal, grid),
                     DispatchOutcome::OpenHelp(topic) => {
                         open_help_topic(topic.as_deref(), editor, modal, services.tree_float);
                         if viewports_need_sync(editor, grid.width(), grid.height()) {
@@ -226,35 +228,7 @@ pub(crate) fn open_help_buffer(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
 ) {
-    // Help in tabs is reused from any tab; help in splits only from this one (Vim).
-    let help_in_tabs = editor.window_placement().mode_for(WindowKind::Help) == WindowOpen::Tab;
-    let candidates: Vec<WindowId> = if help_in_tabs {
-        editor.tabs().values().flatten().copied().collect()
-    } else {
-        editor
-            .tabs()
-            .get(&editor.active_tab_id())
-            .cloned()
-            .unwrap_or_default()
-    };
-    let existing_help_win = candidates.into_iter().find(|wid| {
-        editor
-            .window(*wid)
-            .and_then(|w| editor.buffer(w.buffer_id))
-            .is_some_and(|b| b.filetype() == Some("help"))
-    });
-
-    if let Some(wid) = existing_help_win {
-        editor.focus_window(wid);
-    } else {
-        editor.open_window(WindowKind::Help, SplitAxis::Horizontal, false);
-    }
-    let buf_id = editor.open_text(text, None);
-    if let Some(buf) = editor.buffer_mut(buf_id) {
-        buf.set_readonly(true);
-        buf.set_filetype(Some(CompactString::const_new("help")));
-        buf.mark_saved();
-    }
+    super::read_only_view::open(text, "help", editor);
     modal.set_status_message(Some(format!("Help: {title}")));
 }
 

@@ -146,7 +146,7 @@ impl ModalEngine {
                 self.search_highlight_active = false;
                 self.last_current_match = None;
                 editor.clear_search_highlights();
-                self.status_message = None;
+                self.status_message.clear();
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Edit(path) => {
@@ -480,7 +480,7 @@ impl ModalEngine {
                         entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
                     }
                 }
-                self.status_message = Some(entries.join(" | "));
+                self.status_message.show(entries.join(" | "));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
@@ -493,6 +493,8 @@ impl ModalEngine {
                 }
             }
             ExCommand::Help(topic) => Ok(DispatchOutcome::OpenHelp(topic)),
+            ExCommand::Messages(true) => Ok(self.clear_message_history_outcome()),
+            ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
@@ -521,7 +523,7 @@ impl ModalEngine {
         match outcome {
             SubstituteOutcome::Applied { message, .. }
             | SubstituteOutcome::CountOnly { message, .. } => {
-                self.status_message = Some(message);
+                self.status_message.show(message);
                 clamp_cursor_to_normal_grapheme(editor);
                 self.sync_search_highlights(editor, None);
                 Ok(DispatchOutcome::Continue)
@@ -539,7 +541,7 @@ impl ModalEngine {
                 }
                 editor.set_confirm_prompt(Some(prompt.clone()));
                 editor.set_search_highlights(BTreeMap::new(), highlight);
-                self.status_message = Some(prompt);
+                self.status_message.prompt(prompt);
                 self.pending_sub_confirm = Some(session);
                 Ok(DispatchOutcome::Continue)
             }
@@ -668,7 +670,7 @@ impl ModalEngine {
         };
         let prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
         editor.set_confirm_prompt(Some(prompt.message.clone()));
-        self.status_message = Some(prompt.message.clone());
+        self.status_message.prompt(prompt.message.clone());
         self.pending_confirm = Some(prompt);
     }
 
@@ -712,7 +714,7 @@ impl ModalEngine {
                 }
                 Some(ConfirmChoice::Cancel) => {
                     editor.set_confirm_prompt(None);
-                    self.status_message = None;
+                    self.status_message.clear();
                     return Ok(DispatchOutcome::Continue);
                 }
                 None => {
@@ -735,7 +737,7 @@ impl ModalEngine {
                     }
                     editor.set_confirm_prompt(Some(prompt.clone()));
                     editor.set_search_highlights(BTreeMap::new(), highlight);
-                    self.status_message = Some(prompt);
+                    self.status_message.prompt(prompt);
                     self.pending_sub_confirm = Some(session);
                     return Ok(DispatchOutcome::Continue);
                 }
@@ -744,7 +746,7 @@ impl ModalEngine {
                     editor.clear_search_highlights();
                     let outcome = session.commit(editor)?;
                     if let SubstituteOutcome::Applied { message, .. } = outcome {
-                        self.status_message = Some(message);
+                        self.status_message.show(message);
                     }
                     clamp_cursor_to_normal_grapheme(editor);
                     self.sync_search_highlights(editor, None);

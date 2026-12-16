@@ -582,6 +582,8 @@ pub enum ExCommand {
     },
     /// List open buffers (`:ls` / `:buffers`).
     BufList,
+    /// Show the message history (`:messages`); `true` empties it (`:messages clear`).
+    Messages(bool),
     /// Search-and-replace command (`:[range]s/.../.../[flags]`).
     Substitute(SubstituteSpec),
     /// Execute an Ex command with interactive confirmation for dirty buffers (`:confirm <cmd>`).

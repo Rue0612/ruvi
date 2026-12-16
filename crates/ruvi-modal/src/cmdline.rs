@@ -382,12 +382,12 @@ impl ModalEngine {
             clamp_cursor_to_normal_grapheme(editor);
         }
         if jump.wrapped {
-            self.status_message = Some(match dir {
+            self.status_message.show(match dir {
                 SearchDirection::Forward => "search hit BOTTOM, continuing at TOP".to_owned(),
                 SearchDirection::Backward => "search hit TOP, continuing at BOTTOM".to_owned(),
             });
         } else {
-            self.status_message = None;
+            self.status_message.clear();
         }
         self.sync_search_highlights(editor, Some(jump.match_info));
         Ok(DispatchOutcome::Continue)
@@ -455,7 +455,7 @@ impl ModalEngine {
                 let buf = editor.active_buffer();
                 let lines = buf.len_lines();
                 let bytes = buf.len_bytes();
-                self.status_message = Some(format!(
+                self.status_message.show(format!(
                     "\"{}\" {}L, {}B written",
                     saved_path.display(),
                     lines,
