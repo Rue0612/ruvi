@@ -1,5 +1,5 @@
 //! The `:Packages` screen: install, update, remove and roll back tree-sitter
-//! grammars, language servers and `[plugins.<name>]` plugins without leaving the editor.
+//! grammars, language servers and `[plugin.<name>]` plugins without leaving the editor.
 //!
 //! A rounded float lists every package the catalogs know and every package
 //! that is installed, with where it stands (installed, update available, not
@@ -505,7 +505,7 @@ fn summarize(
     {
         texts.push(match kind {
             Kind::Plugin => format!(
-                "{name} is a [plugins.<name>] table in config.toml, so Ruvi installs it again at the next start"
+                "{name} is a [plugin.<name>] table in config.toml, so Ruvi installs it again at the next start"
             ),
             _ => format!("{name} is in ensure_installed, so Ruvi installs it again at the next start"),
         });
@@ -531,7 +531,7 @@ fn listed(wanted: &Wanted, kind: Kind, name: &str) -> bool {
     let list = match kind {
         Kind::Grammar => &wanted.grammars,
         Kind::Server => &wanted.servers,
-        // Plugins are declared by `[plugins.<name>]` tables, not by a name list.
+        // Plugins are declared by `[plugin.<name>]` tables, not by a name list.
         Kind::Plugin => return wanted.plugins.iter().any(|p| p.name == name),
     };
     list.iter().any(|n| n == name)
@@ -587,7 +587,7 @@ fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
 /// Where a package that is installed but unlisted would have to be listed.
 const fn unlisted_where(kind: Kind) -> &'static str {
     match kind {
-        Kind::Plugin => "config.toml as a [plugins.<name>] table",
+        Kind::Plugin => "config.toml as a [plugin.<name>] table",
         Kind::Grammar | Kind::Server => "the catalog",
     }
 }
@@ -1262,7 +1262,7 @@ mod tests {
         rig.wait_idle();
         assert_eq!(rig.state_of("toy"), State::Available);
         let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("[plugins.<name>]"), "{notice}");
+        assert!(notice.contains("[plugin.<name>]"), "{notice}");
     }
 
     #[test]
@@ -1284,7 +1284,7 @@ mod tests {
         rig.press('G');
         rig.press('i');
         let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("[plugins.<name>]"), "{notice}");
+        assert!(notice.contains("[plugin.<name>]"), "{notice}");
         rig.press('u');
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("nothing to update"), "{notice}");

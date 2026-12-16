@@ -64,7 +64,7 @@ Bool, default `true`. Use the terminal background instead of the theme's `bg`.
 ### `home`
 String, default `""` (no home screen). The external plugin that draws the
 home screen when Ruvi starts without a file, a directory or text on stdin.
-The plugin must also have its own `[plugins.<name>]` table with `allow = ["ui"]`:
+The plugin must also have its own `[plugin.<name>]` table with `allow = ["ui"]`:
 Ruvi never installs a plugin that `config.toml` does not list. The
 `config.toml` that Ruvi writes on its first start sets `home = "ruvi-home"`
 and lists that plugin (`:help config`); set `home = ""` to start on an empty
@@ -75,7 +75,7 @@ change the text or enter Insert mode. Writing your own home:
 ```toml
 home = "ruvi-home"
 
-[plugins.ruvi-home]
+[plugin.ruvi-home]
 url     = "https://github.com/Rue0612/ruvi-home"
 version = "0.1"
 allow   = ["ui"]
@@ -256,53 +256,53 @@ Integer, default `10`. Rows of the popup shown at once; it scrolls.
 Integer, default `0`. Characters typed on the line before the popup opens
 (`0` opens it as soon as `:` is typed).
 
-### `plugins.max_restarts`
+### `plugin_host.max_restarts`
 Integer, default `3`. How many times an external plugin may crash inside
-`plugins.restart_window_ms` and still be restarted; one more turns it off until
+`plugin_host.restart_window_ms` and still be restarted; one more turns it off until
 Ruvi restarts (`:help plugin-api`).
 
-### `plugins.restart_window_ms`
+### `plugin_host.restart_window_ms`
 Integer, default `60000`. Crashes older than this many milliseconds no longer
 count.
 
-### `plugins.backoff_ms`
+### `plugin_host.backoff_ms`
 Integer, default `500`. Milliseconds a crashed plugin waits before it may be
 started again; the wait doubles with each crash in the window.
 
-### `plugins.backoff_max_ms`
+### `plugin_host.backoff_max_ms`
 Integer, default `30000`. Longest wait between a crash and the next start.
 
-### `plugins.startup_timeout_ms`
+### `plugin_host.startup_timeout_ms`
 Integer, default `10000`. Time a plugin gets to answer `initialize`.
 
-### `plugins.shutdown_timeout_ms`
+### `plugin_host.shutdown_timeout_ms`
 Integer, default `2000`. Time a plugin gets to answer `shutdown` and exit
 before Ruvi kills it.
 
-### `plugins.request_timeout_ms`
+### `plugin_host.request_timeout_ms`
 Integer, default `30000`. Time a plugin gets to finish a command, and Ruvi gets
 to answer a plugin's call.
 
-### `plugins.long_request_timeout_ms`
+### `plugin_host.long_request_timeout_ms`
 Integer, default `600000` (10 minutes). Time Ruvi has to answer a plugin's
 `packages/run` call, which waits for your y/n and for the download. Other calls
-use `plugins.request_timeout_ms`.
+use `plugin_host.request_timeout_ms`.
 
-### `plugins.max_message_len`
+### `plugin_host.max_message_len`
 Integer, default `8388608`. Largest message in bytes accepted from a plugin; a
 bigger one ends the connection.
 
-### `plugins.view_float_width`
+### `plugin_host.view_float_width`
 Integer, default `60`. Width, in percent of the screen (1-100), of a floating
 plugin window that does not choose its own (`:help plugin-api`, "Views").
 
-### `plugins.view_float_height`
+### `plugin_host.view_float_height`
 Integer, default `70`. Height of such a floating window, in percent.
 
-### `plugins.view_panel_width`
+### `plugin_host.view_panel_width`
 Integer, default `40`. Width of a plugin panel at the right edge, in percent.
 
-### `plugins.view_panel_height`
+### `plugin_host.view_panel_height`
 Integer, default `40`. Height of a plugin panel at the bottom edge, in percent.
 
 ### `statuscolumn.marks`

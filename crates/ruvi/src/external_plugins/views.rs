@@ -25,7 +25,7 @@ use ruvi_tui::ui::{
 };
 
 use super::view_style::{span_modifiers, style_color};
-use crate::config::PluginsConfig;
+use crate::config::PluginHostConfig;
 use crate::features::file_tree::write_sanitized_graphemes;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -54,7 +54,7 @@ const CLOSE_KEY: &str = "q";
 /// Text of the legend entry Ruvi adds itself.
 const CLOSE_DESC: &str = "close";
 
-/// Default sizes of views that do not choose one (`[plugins] view_*`).
+/// Default sizes of views that do not choose one (`[plugin_host] view_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewSizes {
     /// Float width, percent of the screen.
@@ -67,8 +67,8 @@ pub struct ViewSizes {
     pub panel_height: u8,
 }
 
-impl From<&PluginsConfig> for ViewSizes {
-    fn from(config: &PluginsConfig) -> Self {
+impl From<&PluginHostConfig> for ViewSizes {
+    fn from(config: &PluginHostConfig) -> Self {
         Self {
             float_width: config.view_float_width,
             float_height: config.view_float_height,

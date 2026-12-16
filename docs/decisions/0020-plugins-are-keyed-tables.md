@@ -1,6 +1,6 @@
 # 0020. Plugins are `[plugins.<name>]` tables, not `[[plugin]]`
 
-- Status: accepted
+- Status: superseded by 0023 (the header became singular, `[plugin.<name>]`, and `[[plugin]]` is no longer read)
 - Decided by: Rue, 2026-12-16
 
 ## Context

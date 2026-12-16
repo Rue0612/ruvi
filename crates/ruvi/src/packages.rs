@@ -42,7 +42,7 @@ pub fn dirs(paths: &XdgPaths) -> Dirs {
 
 mod plugin_entries;
 use plugin_entries::plugin_specs;
-pub use plugin_entries::{config_problems, declares_plugins, deprecated_form_warning};
+pub use plugin_entries::{config_problems, declares_plugins};
 
 /// What `config.toml` asks to keep installed.
 #[must_use]
@@ -359,36 +359,27 @@ mod tests {
     fn plugin_entries_come_from_config_and_bad_ones_are_reported() {
         let config: RuviConfig = toml::from_str(&format!(
             r#"
-[[plugin]]
-name = "harness"
+[plugin.harness]
 url = "https://example.com/h"
 rev = "{}"
 
-[[plugin]]
-name = "branchy"
+[plugin.branchy]
 url = "https://example.com/b"
 rev = "main"
-
-[[plugin]]
-name = "harness"
-url = "https://example.com/h"
-rev = "{}"
 "#,
             "a".repeat(40),
-            "a".repeat(40)
         ))
         .unwrap();
         let problems = config_problems(&config);
-        assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].contains("#2") && problems[0].contains("40-character"));
-        assert!(problems[1].contains("#3") && problems[1].contains("twice"));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("[plugin.branchy]") && problems[0].contains("40-character"));
         let names: Vec<_> = wanted(&config)
             .plugins
             .into_iter()
             .map(|p| p.name)
             .collect();
         assert_eq!(names, ["harness"]);
-        assert!(toml::from_str::<RuviConfig>("[[plugin]]\nname = \"x\"\nbogus = 1\n").is_err());
+        assert!(toml::from_str::<RuviConfig>("[plugin.x]\nbogus = 1\n").is_err());
     }
 
     #[test]
@@ -424,7 +415,7 @@ rev = "{}"
             )
         };
 
-        config.plugin = vec![entry(&rev1)];
+        config = config.with_plugins(vec![entry(&rev1)]);
         let (code, out, _) = run(PluginCommand::List, &config);
         assert_eq!(code, 0);
         assert!(
@@ -436,7 +427,7 @@ rev = "{}"
         assert!(out.contains("Installed plugin harness"), "{out}");
         assert!(paths.lock_file().exists());
 
-        config.plugin = vec![entry(&rev2)];
+        config = config.with_plugins(vec![entry(&rev2)]);
         let (_, out, _) = run(PluginCommand::List, &config);
         assert!(out.contains("config.toml wants"), "{out}");
         let (code, out, _) = run(PluginCommand::Update(vec!["all".into()]), &config);

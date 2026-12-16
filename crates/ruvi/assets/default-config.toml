@@ -10,7 +10,7 @@ home = "ruvi-home"
 # Plugins are always listed here: Ruvi installs nothing that this file does
 # not name. ruvi-home draws the home screen and needs only the `ui`
 # capability (`:help plugin-api`).
-[plugins.ruvi-home]
+[plugin.ruvi-home]
 url     = "https://github.com/Rue0612/ruvi-home"
 version = "0.1"
 allow   = ["ui"]
