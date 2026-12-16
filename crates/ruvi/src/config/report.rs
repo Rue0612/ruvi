@@ -208,7 +208,7 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("[plugin_host]"), "{message}");
-        assert!(cfg.plugin_specs().is_empty());
+        assert_eq!(cfg.plugin_specs(), Vec::new());
 
         let only_settings = toml::from_str::<RuviConfig>("[plugins]\nmax_restarts = 2\n").unwrap();
         let note = removed_plugins_note(&only_settings).expect("reported");
