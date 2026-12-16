@@ -56,6 +56,13 @@ pub fn deprecated_form_warning(config: &RuviConfig) -> Option<String> {
     ))
 }
 
+/// Whether `config` declares any plugin, in either form. Startup loads the
+/// external plugin host only then.
+#[must_use]
+pub fn declares_plugins(config: &RuviConfig) -> bool {
+    !config.plugin_specs().is_empty()
+}
+
 /// The valid, unique plugin entries (keyed tables first, then `[[plugin]]`).
 pub(super) fn plugin_specs(config: &RuviConfig) -> Vec<PluginSpec> {
     let mut specs: Vec<PluginSpec> = Vec::new();

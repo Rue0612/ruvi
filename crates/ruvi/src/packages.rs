@@ -42,7 +42,7 @@ pub fn dirs(paths: &XdgPaths) -> Dirs {
 
 mod plugin_entries;
 use plugin_entries::plugin_specs;
-pub use plugin_entries::{config_problems, deprecated_form_warning};
+pub use plugin_entries::{config_problems, declares_plugins, deprecated_form_warning};
 
 /// What `config.toml` asks to keep installed.
 #[must_use]
@@ -216,10 +216,11 @@ fn list_plugins(dirs: &Dirs, config: &RuviConfig, out: &mut dyn Write, err: &mut
         let _ = writeln!(out, "  {:<16} {status}", spec.name);
     }
     if let Ok(entries) = std::fs::read_dir(&dirs.plugins) {
+        let declared = config.plugin_specs();
         let mut names: Vec<String> = entries
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().to_str().map(str::to_owned))
-            .filter(|n| !config.plugin.iter().any(|p| &p.name == n))
+            .filter(|n| !declared.iter().any(|p| &p.name == n))
             .collect();
         names.sort();
         for name in names {

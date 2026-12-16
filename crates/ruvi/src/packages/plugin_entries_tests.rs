@@ -1,6 +1,11 @@
 //! Tests for the `[plugins.<name>]` form and the deprecated `[[plugin]]` form.
 
+use ruvi_core::packages::plugins::{MANIFEST_FILE, PLUGIN_FORMAT};
+
+use super::super::run_plugins;
 use super::*;
+use crate::cli::PluginCommand;
+use crate::config::XdgPaths;
 
 const REV: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -87,4 +92,51 @@ rev = "{REV}"
     assert!(problems.iter().any(|p| p.contains("twice")));
     let names: Vec<_> = plugin_specs(&config).into_iter().map(|p| p.name).collect();
     assert_eq!(names, ["c"]);
+}
+
+/// Startup gates the external plugin host on this: keyed tables alone must
+/// count, or `[plugins.<name>]` plugins never load.
+#[test]
+fn either_form_declares_plugins() {
+    let entry = format!("url = \"https://example.com/h\"\nrev = \"{REV}\"\n");
+    assert!(declares_plugins(&parse(&format!(
+        "[plugins.harness]\n{entry}"
+    ))));
+    assert!(declares_plugins(&parse(&format!(
+        "[[plugin]]\nname = \"old\"\n{entry}"
+    ))));
+    assert!(!declares_plugins(&parse("[plugins]\nmax_restarts = 7\n")));
+}
+
+/// An installed plugin declared as `[plugins.<name>]` is listed once, not
+/// again as an installed plugin that `config.toml` does not mention.
+#[test]
+fn listing_does_not_repeat_an_installed_keyed_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let installed = paths.plugins_dir().join("harness");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(
+        installed.join(MANIFEST_FILE),
+        format!(
+            "format = {PLUGIN_FORMAT}\nname = \"harness\"\nurl = \"https://example.com/h\"\nrev = \"{REV}\"\n"
+        ),
+    )
+    .unwrap();
+    let config = parse(&format!(
+        "[plugins.harness]\nurl = \"https://example.com/h\"\nrev = \"{REV}\"\n"
+    ));
+
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_plugins(&PluginCommand::List, &paths, &config, &mut out, &mut err);
+
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    assert_eq!(out.matches("harness").count(), 1, "{out}");
+    assert!(out.contains("installed"), "{out}");
+    assert!(!out.contains("not in config.toml"), "{out}");
 }
