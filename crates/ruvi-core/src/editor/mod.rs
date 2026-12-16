@@ -9,6 +9,7 @@ mod marks;
 mod message_area;
 mod quickfix;
 mod registers;
+mod scratch;
 mod snapshot;
 mod substitute_preview;
 mod windows;
@@ -642,6 +643,8 @@ pub struct EditorState {
     progress: Option<crate::overlays::ProgressSnapshot>,
     dialog: Option<crate::overlays::DialogSnapshot>,
     last_layout_area: Rect,
+    scratch: BTreeSet<BufferId>,
+    dock_rows: BTreeMap<TabId, u16>,
     diff_cache: Option<Arc<DiffPairCache>>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
@@ -732,6 +735,8 @@ impl EditorState {
                 width: 80,
                 height: 24,
             },
+            scratch: BTreeSet::new(),
+            dock_rows: BTreeMap::new(),
             diff_cache: None,
             default_options: options,
             #[cfg(feature = "treesitter")]

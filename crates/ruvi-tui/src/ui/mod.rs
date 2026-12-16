@@ -1,5 +1,6 @@
 //! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
 
+pub mod docked_input;
 pub mod flow;
 pub mod frontend;
 pub mod grid;

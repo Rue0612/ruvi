@@ -132,13 +132,14 @@ impl Externals {
     /// owned, and follows the cursor onto flow anchors. Call once per tick,
     /// after the dialog of a stopped plugin was closed (see
     /// [`Self::stopped_ui_owners`]).
-    pub fn flush_plugin_ui(&mut self, editor: &EditorState) -> UiFlush {
+    pub fn flush_plugin_ui(&mut self, editor: &mut EditorState) -> UiFlush {
         let running = self.running();
         let mut redraw = self.ui.retain_running(editor, &running);
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);
         }
+        redraw |= self.ui.docked.sync_rows(editor);
         redraw |= self.ui.follow_cursor(editor);
         redraw |= self.ui.take_dirty();
         UiFlush { redraw }

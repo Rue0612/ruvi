@@ -14,7 +14,9 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::diagnostics::LocatedDiagnostic;
 use ruvi_core::editor::{BufferId, EditorState, VisualSelectionKind};
-use ruvi_core::tx::{ChangeSet, Edit, Gravity, Transaction, TxOrigin, UndoGroupId};
+use ruvi_core::tx::{ChangeSet, Edit, TxOrigin};
+
+pub(crate) use super::commit::{commit, commit_with};
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -344,45 +346,6 @@ pub fn edit(
 
     let version = commit(editor, id, changes, TxOrigin::External, None)?;
     Ok(EditorEditResult { version })
-}
-
-/// Commits `changes` to buffer `id` and keeps the cursor on the text it was
-/// on. Returns the buffer's version afterwards. Nothing happens for an
-/// empty change.
-///
-/// # Errors
-/// `REQUEST_FAILED` when the buffer refuses the change.
-pub(crate) fn commit(
-    editor: &mut EditorState,
-    id: BufferId,
-    changes: ChangeSet,
-    origin: TxOrigin,
-    group: Option<UndoGroupId>,
-) -> Result<u64, ResponseError> {
-    let version = |editor: &EditorState| editor.buffer(id).map_or(0, |b| b.version().0);
-    if changes.is_empty() {
-        return Ok(version(editor));
-    }
-    let active = editor.active_buffer_id() == id;
-    let cursor = editor.cursor();
-    let moved = active.then(|| {
-        let rope = editor.active_buffer().rope();
-        let byte = rope.char_to_byte(cursor.0.min(rope.len_chars()));
-        changes.map_offset(ByteIdx(byte), Gravity::Left).0
-    });
-    let tx = Transaction::new(changes, active.then_some(cursor), None, group, origin);
-    editor.commit_buffer(id, tx).map_err(|err| {
-        ResponseError::new(
-            error_codes::REQUEST_FAILED,
-            format!("the edit was refused: {err}"),
-        )
-    })?;
-    if let Some(byte) = moved {
-        let rope = editor.active_buffer().rope();
-        let byte = byte.min(rope.len_bytes());
-        editor.set_cursor(CharIdx(rope.byte_to_char(byte)));
-    }
-    Ok(version(editor))
 }
 
 fn resolve(buf: &Buffer, edit: &TextEdit) -> Result<Edit, String> {

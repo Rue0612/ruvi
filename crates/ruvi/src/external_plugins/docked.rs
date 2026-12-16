@@ -1,0 +1,268 @@
+//! Docked tab inputs and plugin transcript buffers (decision 0022).
+//!
+//! `tab/open { transcript: true }` turns the new tab's buffer into a scratch
+//! buffer the plugin owns: it may stream into it with only `ui`, nobody else
+//! may, and the buffer goes when the tab closes. `ui/input/open` docks a
+//! [`TextInput`] at the bottom of a tab the plugin opened; its keys are in
+//! `docked_keys.rs`, its drawing in `ruvi_tui::ui::docked_input`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ruvi_core::editor::{BufferId, EditorState, TabId};
+use ruvi_core::plugin_api::Capability;
+use ruvi_core::tab_context::TabContextMap;
+use ruvi_core::text_input::TextInput;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::plugin::{
+    BufferRef, InputRef, PERMISSION_DENIED, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
+    UiInputSubmitParams, methods,
+};
+use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
+use ruvi_tui::ui::sanitize_text;
+use serde::Serialize;
+
+use super::host_ui::Notice;
+
+/// One docked input.
+#[derive(Debug)]
+pub(crate) struct DockedInput {
+    pub(crate) id: InputRef,
+    pub(crate) plugin: String,
+    prompt: String,
+    placeholder: String,
+    pub(crate) text: TextInput,
+    /// Whether keys go to the box instead of the tab's window.
+    pub(crate) focused: bool,
+}
+
+impl DockedInput {
+    /// What the frontend draws.
+    pub(crate) fn view(&self) -> DockedInputView<'_> {
+        DockedInputView {
+            prompt: &self.prompt,
+            placeholder: &self.placeholder,
+            input: &self.text,
+            focused: self.focused,
+        }
+    }
+}
+
+/// The transcript buffer of a tab. `plugin` is `None` once it stopped.
+#[derive(Debug)]
+struct Transcript {
+    plugin: Option<String>,
+    buffer: BufferId,
+}
+
+/// Every docked input and transcript, by tab.
+#[derive(Debug, Default)]
+pub struct Docked {
+    pub(crate) inputs: BTreeMap<TabId, DockedInput>,
+    transcripts: BTreeMap<TabId, Transcript>,
+    next: u64,
+    outgoing: Vec<Notice>,
+}
+
+fn denied(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(PERMISSION_DENIED, message)
+}
+
+fn invalid(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn to_value<T: Serialize>(value: &T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
+/// Plugin text on one line: control characters shown escaped, newlines as spaces.
+fn one_line(text: Option<String>) -> String {
+    sanitize_text(&text.unwrap_or_default().replace(['\n', '\r'], " ")).into_owned()
+}
+
+impl Docked {
+    /// Makes the buffer of `tab` (just opened by `plugin`) its transcript.
+    pub(crate) fn add_transcript(
+        &mut self,
+        editor: &mut EditorState,
+        tab: TabId,
+        plugin: &str,
+    ) -> Option<BufferRef> {
+        let window = *editor.tabs().get(&tab)?.first()?;
+        let buffer = editor.window(window)?.buffer_id;
+        editor.set_scratch(buffer);
+        let plugin = Some(plugin.to_owned());
+        self.transcripts.insert(tab, Transcript { plugin, buffer });
+        Some(BufferRef(buffer.0))
+    }
+
+    /// Whether `plugin`, granted `granted`, may open a stream in `buffer`:
+    /// a transcript only by its own plugin, any other buffer only with
+    /// `editor-write`.
+    pub(crate) fn may_stream(
+        &self,
+        editor: &EditorState,
+        plugin: &str,
+        buffer: BufferId,
+        granted: &BTreeSet<Capability>,
+    ) -> Result<(), ResponseError> {
+        if editor.is_scratch(buffer) {
+            let own = self
+                .transcripts
+                .values()
+                .any(|t| t.buffer == buffer && t.plugin.as_deref() == Some(plugin));
+            return if own {
+                Ok(())
+            } else {
+                Err(denied(format!(
+                    "buffer {} is not this plugin's transcript",
+                    buffer.0
+                )))
+            };
+        }
+        if granted.contains(&Capability::EditorWrite) {
+            Ok(())
+        } else {
+            Err(denied(
+                "streams need the `editor-write` permission, except into the plugin's transcript",
+            ))
+        }
+    }
+
+    /// `ui/input/open`: a box at the bottom of a tab `plugin` opened, focused.
+    pub(crate) fn open(
+        &mut self,
+        plugin: &str,
+        params: UiInputOpenParams,
+        tabs: &TabContextMap,
+    ) -> Result<UiInputOpenResult, ResponseError> {
+        let tab = TabId(params.tab.0);
+        let owner = tabs.get(tab).and_then(|c| c.owner_plugin.as_deref());
+        if owner != Some(plugin) {
+            return Err(denied(format!(
+                "tab {} was not opened by this plugin",
+                tab.0
+            )));
+        }
+        if self.inputs.contains_key(&tab) {
+            return Err(invalid(format!("tab {} already has an input", tab.0)));
+        }
+        self.next += 1;
+        let id = InputRef(self.next);
+        let input = DockedInput {
+            id,
+            plugin: plugin.to_owned(),
+            prompt: one_line(params.prompt),
+            placeholder: one_line(params.placeholder),
+            text: TextInput::default(),
+            focused: true,
+        };
+        self.inputs.insert(tab, input);
+        Ok(UiInputOpenResult { input: id })
+    }
+
+    /// `ui/input/close`: removes one of `plugin`'s inputs.
+    pub(crate) fn close(
+        &mut self,
+        editor: &mut EditorState,
+        plugin: &str,
+        input: InputRef,
+    ) -> Result<(), ResponseError> {
+        let tab = self
+            .inputs
+            .iter()
+            .find(|(_, i)| i.id == input && i.plugin == plugin)
+            .map(|(tab, _)| *tab)
+            .ok_or_else(|| invalid(format!("no input {}", input.0)))?;
+        self.inputs.remove(&tab);
+        editor.set_tab_dock_rows(tab, 0);
+        Ok(())
+    }
+
+    /// Plugins that own an input or a transcript.
+    pub(crate) fn owners(&self) -> impl Iterator<Item = &str> {
+        let inputs = self.inputs.values().map(|i| i.plugin.as_str());
+        inputs.chain(
+            self.transcripts
+                .values()
+                .filter_map(|t| t.plugin.as_deref()),
+        )
+    }
+
+    /// Closes the inputs of closed tabs and stopped plugins (queuing
+    /// `ui/input/closed`), deletes the transcripts of closed tabs and
+    /// orphans those of stopped plugins. Returns whether anything changed.
+    pub(crate) fn retain(&mut self, editor: &mut EditorState, running: &BTreeSet<String>) -> bool {
+        let open: BTreeSet<TabId> = editor.tabs().keys().copied().collect();
+        let gone: Vec<TabId> = self
+            .inputs
+            .iter()
+            .filter(|(tab, i)| !open.contains(tab) || !running.contains(&i.plugin))
+            .map(|(tab, _)| *tab)
+            .collect();
+        for tab in &gone {
+            if let Some(input) = self.inputs.remove(tab) {
+                editor.set_tab_dock_rows(*tab, 0);
+                self.outgoing.push(Notice {
+                    plugin: input.plugin,
+                    method: methods::UI_INPUT_CLOSED,
+                    params: to_value(&UiInputRefParams { input: input.id }),
+                });
+            }
+        }
+        let before = self.transcripts.len();
+        self.transcripts.retain(|tab, t| {
+            if !open.contains(tab) {
+                let _ = editor.delete_buffer(t.buffer, true);
+                return false;
+            }
+            if t.plugin.as_ref().is_some_and(|p| !running.contains(p)) {
+                t.plugin = None;
+            }
+            true
+        });
+        !gone.is_empty() || self.transcripts.len() != before
+    }
+
+    /// Queues `ui/input/submit` with what the box of `tab` held.
+    pub(crate) fn submit(&mut self, tab: TabId) {
+        if let Some(input) = self.inputs.get_mut(&tab) {
+            let text = input.text.submit();
+            self.outgoing.push(Notice {
+                plugin: input.plugin.clone(),
+                method: methods::UI_INPUT_SUBMIT,
+                params: to_value(&UiInputSubmitParams {
+                    input: input.id,
+                    text,
+                }),
+            });
+        }
+    }
+
+    /// The notifications queued since the last call.
+    pub(super) fn take_outgoing(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.outgoing)
+    }
+
+    /// Whether `buffer` is the transcript of `tab`.
+    pub(crate) fn is_transcript_of(&self, tab: TabId, buffer: BufferId) -> bool {
+        self.transcripts
+            .get(&tab)
+            .is_some_and(|t| t.buffer == buffer)
+    }
+
+    /// Keeps as many rows free at the bottom of each tab as its input needs
+    /// at the current width. Returns whether a tab's rows changed.
+    pub(crate) fn sync_rows(&self, editor: &mut EditorState) -> bool {
+        let width = editor.last_layout_area().width;
+        let mut changed = false;
+        for (tab, input) in &self.inputs {
+            changed |= editor.set_tab_dock_rows(*tab, docked_input_rows(&input.view(), width));
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+#[path = "docked_tests.rs"]
+mod tests;

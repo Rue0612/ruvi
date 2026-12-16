@@ -319,3 +319,76 @@ fn layered_flow_map_fields_round_trip_and_handle_nullable_filter() {
     let update_omit: UiFlowUpdateParams = serde_json::from_value(json!({ "flow": 1 })).unwrap();
     assert_eq!(update_omit.active_filter, FlowFilterUpdate::Keep);
 }
+
+/// Decision 0022: streams need `editor-write`, or only `ui` when the target
+/// is the plugin's own transcript (checked by the host); `editor/edit` stays
+/// `editor-write` only, and the docked input needs `ui`.
+#[test]
+fn streams_are_scoped_and_inputs_need_ui() {
+    for stream in [
+        methods::EDITOR_STREAM_OPEN,
+        methods::EDITOR_STREAM_WRITE,
+        methods::EDITOR_STREAM_CLOSE,
+    ] {
+        assert_eq!(
+            plugin_method_access(stream),
+            Some(Access::Scoped {
+                all: &[Capability::EditorWrite],
+                owned: &[Capability::Ui],
+            }),
+            "{stream}"
+        );
+    }
+    for input in [methods::UI_INPUT_OPEN, methods::UI_INPUT_CLOSE] {
+        assert!(PLUGIN_METHODS.contains(&input), "{input}");
+        assert_eq!(
+            plugin_method_access(input),
+            Some(Access::Needs(&[Capability::Ui])),
+            "{input}"
+        );
+    }
+}
+
+/// The documented wire shapes of `tab/open` with a transcript and of the
+/// `ui/input/*` calls and notifications.
+#[test]
+fn transcript_tab_and_docked_input_round_trip() {
+    let open: TabOpenParams =
+        serde_json::from_value(json!({ "root": "/p", "transcript": true })).unwrap();
+    assert!(open.transcript && open.focus);
+    let plain: TabOpenParams = serde_json::from_value(json!({ "root": "/p" })).unwrap();
+    assert!(!plain.transcript);
+    assert_eq!(
+        serde_json::to_value(&plain).unwrap(),
+        json!({ "root": "/p", "focus": true })
+    );
+    let result = TabOpenResult {
+        tab: TabRef(2),
+        buffer: Some(BufferRef(7)),
+    };
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({ "tab": 2, "buffer": 7 })
+    );
+
+    let input: UiInputOpenParams =
+        serde_json::from_value(json!({ "tab": 2, "prompt": "> ", "placeholder": "Ask" })).unwrap();
+    assert_eq!(input.tab, TabRef(2));
+    assert_eq!(input.prompt.as_deref(), Some("> "));
+    let bare: UiInputOpenParams = serde_json::from_value(json!({ "tab": 2 })).unwrap();
+    assert_eq!(serde_json::to_value(&bare).unwrap(), json!({ "tab": 2 }));
+    let opened = UiInputOpenResult { input: InputRef(1) };
+    assert_eq!(serde_json::to_value(opened).unwrap(), json!({ "input": 1 }));
+    let submit = UiInputSubmitParams {
+        input: InputRef(1),
+        text: "a\nb".to_owned(),
+    };
+    let wire = serde_json::to_value(&submit).unwrap();
+    assert_eq!(wire, json!({ "input": 1, "text": "a\nb" }));
+    assert_eq!(
+        serde_json::from_value::<UiInputSubmitParams>(wire).unwrap(),
+        submit
+    );
+    let closed: UiInputRefParams = serde_json::from_value(json!({ "input": 1 })).unwrap();
+    assert_eq!(closed.input, InputRef(1));
+}

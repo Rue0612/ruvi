@@ -125,7 +125,7 @@ impl Rig {
                 &mut self.views,
                 &mut self.modal,
             ));
-            self.externals.flush_plugin_ui(&self.editor);
+            self.externals.flush_plugin_ui(&mut self.editor);
             std::thread::sleep(Duration::from_millis(10));
         }
         messages
