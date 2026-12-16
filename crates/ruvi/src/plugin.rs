@@ -15,7 +15,7 @@
 //! the event loop applies in order.
 
 use std::any::Any;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::{BufferId, EditorState, YankEvent};
 use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};
@@ -140,6 +140,10 @@ pub struct PluginContext<'a> {
     pub registry: &'a KeymapRegistry,
     /// Terminal size `(cols, rows)`.
     pub term_size: (u16, u16),
+    /// Root of the active tab when a plugin opened it on its own root
+    /// (`tab/open`); `None` on an ordinary tab, where a feature uses the
+    /// project root it was created with. Up to date when a command runs.
+    pub tab_root: Option<&'a Path>,
     requests: &'a mut Vec<HostRequest>,
 }
 
@@ -224,6 +228,8 @@ enum SlotState {
 #[derive(Default)]
 pub struct PluginHost {
     slots: Vec<Slot>,
+    /// Passed to plugins as [`PluginContext::tab_root`].
+    tab_root: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -275,6 +281,14 @@ impl PluginHost {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the active tab's plugin root ([`PluginContext::tab_root`]). The
+    /// app calls it before running a command.
+    pub fn set_tab_root(&mut self, root: Option<&Path>) {
+        if self.tab_root.as_deref() != root {
+            self.tab_root = root.map(Path::to_path_buf);
+        }
     }
 
     /// Registers `spec`, creating the plugin now when it loads on startup.
@@ -360,6 +374,7 @@ impl PluginHost {
                     editor,
                     registry,
                     term_size,
+                    tab_root: self.tab_root.as_deref(),
                     requests: &mut requests,
                 };
                 slot.load().on_event(event, &mut cx);
@@ -383,6 +398,7 @@ impl PluginHost {
             editor,
             registry,
             term_size,
+            tab_root: self.tab_root.as_deref(),
             requests: &mut requests,
         };
         if !slot.load().handle_command(cmd, &mut cx) {
@@ -421,6 +437,7 @@ impl PluginHost {
             editor,
             registry,
             term_size,
+            tab_root: self.tab_root.as_deref(),
             requests: &mut requests,
         };
         self.slots[idx].load().handle_key(key, &mut cx);
@@ -442,6 +459,7 @@ impl PluginHost {
             editor,
             registry,
             term_size,
+            tab_root: self.tab_root.as_deref(),
             requests: &mut requests,
         };
         let changed = self.slots[idx].load().handle_mouse(mouse, &mut cx);
@@ -455,6 +473,10 @@ impl PluginHost {
         }
     }
 }
+
+#[path = "plugin_tab_root.rs"]
+mod tab_root;
+pub use tab_root::TabRootFollower;
 
 #[cfg(test)]
 #[path = "plugin_tests.rs"]

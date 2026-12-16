@@ -402,6 +402,16 @@ impl Externals {
         self.declared.is_empty()
     }
 
+    /// Root of the active tab when a plugin opened it with `tab/open` (for
+    /// example an agent's git worktree); `None` on an ordinary tab.
+    #[must_use]
+    pub fn active_tab_root(&self, editor: &EditorState) -> Option<&Path> {
+        self.ui
+            .tabs
+            .get(editor.active_tab_id())
+            .map(|ctx| ctx.root.as_path())
+    }
+
     /// Stops the plugins. Call when Ruvi quits.
     pub fn shutdown(&mut self) {
         self.host.shutdown();

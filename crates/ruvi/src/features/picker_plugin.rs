@@ -15,7 +15,10 @@ impl Plugin for Picker {
         PLUGIN_NAME
     }
 
-    fn handle_command(&mut self, cmd: &CommandId, _cx: &mut PluginContext<'_>) -> bool {
+    fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
+        if let Some(root) = self.tab_root.follow(cx.tab_root) {
+            self.root = root;
+        }
         match cmd.as_str() {
             FILES_COMMAND => self.open(),
             GREP_COMMAND => self.open_grep(),

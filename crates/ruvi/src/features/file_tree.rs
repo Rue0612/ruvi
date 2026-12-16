@@ -231,6 +231,8 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
 /// Floating rounded directory explorer overlay (`\`).
 pub struct FileTree {
     root: PathBuf,
+    /// Switches `root` to the active tab's root.
+    tab_root: crate::plugin::TabRootFollower,
     float_id: FloatId,
     have_nerd_font: bool,
     open: bool,
@@ -258,6 +260,7 @@ impl FileTree {
     #[must_use]
     pub fn new(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> Self {
         Self {
+            tab_root: crate::plugin::TabRootFollower::new(root.clone()),
             root,
             float_id,
             have_nerd_font,
@@ -341,6 +344,13 @@ impl FileTree {
             self.close();
         } else {
             self.open(root);
+        }
+    }
+
+    /// Re-roots the tree when the active tab's root changed.
+    pub fn follow_tab_root(&mut self, tab_root: Option<&Path>) {
+        if let Some(root) = self.tab_root.follow(tab_root) {
+            self.set_root_internal(root);
         }
     }
 
@@ -1760,6 +1770,7 @@ impl Plugin for FileTree {
     }
 
     fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
+        self.follow_tab_root(cx.tab_root);
         let outcome = Self::handle_command(self, cmd);
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);

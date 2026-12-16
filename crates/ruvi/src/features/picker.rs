@@ -23,6 +23,7 @@ use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_b
 use super::file_tree::{display_width, write_sanitized_graphemes};
 use crate::file_index::{FileIndex, Ranker};
 use crate::grep::{self, GrepResults, Needle};
+use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
 /// Name of the plugin.
@@ -57,6 +58,8 @@ pub struct Picker {
     needle: Option<Needle>,
     grep: GrepResults,
     root: PathBuf,
+    /// Switches `root` to the active tab's root.
+    tab_root: TabRootFollower,
     have_nerd_font: bool,
     open: bool,
     index: FileIndex,
@@ -80,6 +83,7 @@ impl Picker {
             source: Source::Files,
             needle: None,
             grep: GrepResults::default(),
+            tab_root: TabRootFollower::new(root.clone()),
             root,
             have_nerd_font,
             open: false,

@@ -153,6 +153,7 @@ pub(crate) fn execute_actions(
                     }
                     DispatchOutcome::Custom(cmd_id) => {
                         let term = (grid.width(), grid.height());
+                        sync_tab_root(editor, services);
                         if let Some(requests) = services.plugins.dispatch_command(
                             &cmd_id,
                             editor,
@@ -294,6 +295,8 @@ pub(crate) fn apply_host_requests(
                 if config.file_tree {
                     services.plugins.load(file_tree::PLUGIN_NAME);
                     if let Some(tree) = services.plugins.get_mut::<FileTree>() {
+                        let root = services.externals.as_ref();
+                        tree.follow_tab_root(root.and_then(|ext| ext.active_tab_root(editor)));
                         tree.reveal(&path);
                     }
                 } else {
@@ -402,4 +405,14 @@ pub(crate) fn flush_plugin_events(
     tracing::warn!("plugin events kept cascading; dropping the rest");
     services.plugin_events.clear();
     had_events
+}
+
+/// Tells the built-in features (file tree, picker) the root of the active
+/// tab when a plugin opened it on its own root (`tab/open`).
+fn sync_tab_root(editor: &EditorState, services: &mut RuntimeServices) {
+    let root = services
+        .externals
+        .as_ref()
+        .and_then(|ext| ext.active_tab_root(editor));
+    services.plugins.set_tab_root(root);
 }
