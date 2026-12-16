@@ -1,0 +1,140 @@
+//! Draws a docked tab input (decision 0022): the prompt, then the wrapped
+//! text, growing upward to [`INPUT_MAX_ROWS`] rows and scrolling after that.
+//! The text, cursor and wrapping live in [`ruvi_core::text_input`].
+
+use ruvi_core::layout::Rect;
+use ruvi_core::text_input::TextInput;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::render::UiTheme;
+use crate::ui::sanitize::sanitize_text;
+
+/// Most rows a docked input grows to before it scrolls.
+pub const INPUT_MAX_ROWS: u16 = 8;
+
+/// What to draw for one docked input.
+#[derive(Clone, Copy, Debug)]
+pub struct DockedInputView<'a> {
+    /// Shown before the text (plugin text).
+    pub prompt: &'a str,
+    /// Shown, dimmed, while the box is empty (plugin text).
+    pub placeholder: &'a str,
+    /// The text and cursor.
+    pub input: &'a TextInput,
+    /// Whether keys go to the box (the cursor is drawn in it).
+    pub focused: bool,
+}
+
+/// Display width of the prompt, leaving at least one column for text.
+fn prompt_width(prompt: &str, width: u16) -> u16 {
+    let w = u16::try_from(UnicodeWidthStr::width(prompt)).unwrap_or(u16::MAX);
+    w.min(width.saturating_sub(1))
+}
+
+/// Rows the box needs at `width` columns: one per wrapped row, at least
+/// one, at most [`INPUT_MAX_ROWS`].
+#[must_use]
+pub fn docked_input_rows(view: &DockedInputView<'_>, width: u16) -> u16 {
+    let prompt = sanitize_text(view.prompt);
+    let text_width = width.saturating_sub(prompt_width(&prompt, width)).max(1);
+    let rows = view.input.layout(usize::from(text_width)).rows.len();
+    u16::try_from(rows)
+        .unwrap_or(u16::MAX)
+        .clamp(1, INPUT_MAX_ROWS)
+}
+
+/// Writes `text` from `(row, col)` up to column `end`; returns the next column.
+fn put(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    end: u16,
+    text: &str,
+    fg: Color,
+    bg: Color,
+) -> u16 {
+    let mut col = col;
+    for ch in text.chars() {
+        let w = u16::try_from(ch.width().unwrap_or(0)).unwrap_or(0);
+        if w == 0 {
+            continue;
+        }
+        if col + w > end {
+            break;
+        }
+        grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
+        if w == 2 {
+            grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
+        }
+        col += w;
+    }
+    col
+}
+
+/// Draws the box in `area`. Returns the screen `(col, row)` of the cursor
+/// when the box is focused.
+pub fn render_docked_input(
+    view: &DockedInputView<'_>,
+    area: Rect,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<(u16, u16)> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let (fg, bg) = (theme.float_fg, theme.float_bg);
+    let end = area.col + area.width;
+    for row in area.row..area.row + area.height {
+        for col in area.col..end {
+            grid.set_cell(row, col, " ", fg, bg, None, CellModifiers::NONE);
+        }
+    }
+    let prompt = sanitize_text(view.prompt);
+    let text_col = area.col + prompt_width(&prompt, area.width);
+    let _ = put(
+        grid,
+        (area.row, area.col),
+        text_col,
+        &prompt,
+        theme.plugin_accent_fg,
+        bg,
+    );
+    let layout = view.input.layout(usize::from(end - text_col));
+    let text = view.input.text();
+    if text.is_empty() {
+        let placeholder = sanitize_text(view.placeholder);
+        let _ = put(
+            grid,
+            (area.row, text_col),
+            end,
+            &placeholder,
+            theme.plugin_muted_fg,
+            bg,
+        );
+    }
+    let first = layout.cursor.0.saturating_sub(usize::from(area.height) - 1);
+    for (offset, range) in layout.rows.iter().skip(first).enumerate() {
+        let Ok(offset) = u16::try_from(offset) else {
+            break;
+        };
+        if offset >= area.height {
+            break;
+        }
+        let _ = put(
+            grid,
+            (area.row + offset, text_col),
+            end,
+            &text[range.clone()],
+            fg,
+            bg,
+        );
+    }
+    let (cursor_row, cursor_col) = layout.cursor;
+    let row = area.row + u16::try_from(cursor_row - first).ok()?;
+    let col = (text_col + u16::try_from(cursor_col).ok()?).min(end - 1);
+    view.focused.then_some((col, row))
+}
+
+#[cfg(test)]
+#[path = "docked_input_tests.rs"]
+mod tests;
