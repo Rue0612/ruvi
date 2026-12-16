@@ -177,7 +177,7 @@ Each icon below is shown at its actual size; 512 and 1024 px are in [`png/`](./p
 
 ## Animations
 
-GitHub can't play them here, so they are described in words. Terminal animations use only characters a cell can hold: letters, and braille (U+2800–U+28FF) drawn with square dots. The cursor blinks every 530 ms; typing is 140 ms per letter.
+GitHub can't play them here, so they are described in words. Terminal animations use only characters a cell can hold: letters, and braille (U+2800–U+28FF) drawn with square dots. The cursor blinks every 600 ms (lit, then dark, like GTK); typing is 140 ms per letter.
 
 - **ruvi, command line:** `ruvi` is typed, the cursor walks back to the r and keeps blinking. The first blink is the plain block; from the second on it lights with the V (an imitation: the hardware cursor can't draw the V). The letter under the cursor shows in reverse video.
 - **ruvi harness, command line:** `ruvi` is typed, the cursor moves to the h's cell, comes apart into a braille spinner (`⣾⣽⣻⢿⡿⣟⣯⣷`, 70 ms per frame) while `arness` settles out of dots, then blinks on the h, rebuilding `⣀ ⣤ ⣶ ⣷` from the bottom each time it lights.
