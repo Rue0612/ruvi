@@ -176,7 +176,7 @@ pub(crate) fn init_post_frame1_services(
     let mut externals = None;
     let mut external_warnings: Vec<String> = Vec::new();
     if let Some(paths) = xdg_paths.as_ref()
-        && !config.plugin.is_empty()
+        && crate::packages::declares_plugins(config)
     {
         let wake = Arc::clone(&external_wake);
         let changed_tx = wake_tx.clone();
