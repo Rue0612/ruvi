@@ -62,7 +62,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-modal/tests/oracle/mini_nvim.rs", 936),
     ("ruvi-modal/tests/wave2b_search_ex.rs", 645),
     ("ruvi-protocols/src/lsp/client.rs", 527),
-    ("ruvi-protocols/src/lsp/refactor.rs", 606),
     ("ruvi-protocols/src/lsp/sync.rs", 1052),
     ("ruvi-protocols/src/lsp/tests.rs", 827),
     ("ruvi-protocols/src/plugin_host/tests.rs", 592),
