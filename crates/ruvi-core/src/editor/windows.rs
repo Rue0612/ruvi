@@ -464,3 +464,31 @@ impl EditorState {
         }
     }
 }
+
+impl EditorState {
+    /// Replaces the default [`WindowOptions`] and those of every open window
+    /// with `new`, and refreshes their display maps.
+    ///
+    /// A window's `tabstop` may come from its file's `.editorconfig`, so it is
+    /// kept unless the config's own `tabstop` changed (`old_tabstop != new.tabstop`).
+    pub fn apply_options_to_all_windows(&mut self, old_tabstop: u8, new: &WindowOptions) {
+        let keep_tabstop = old_tabstop == new.tabstop;
+        self.default_options = new.clone();
+        let active = self.active_window;
+        let active_top = self.windows.get(&active).map(|win| win.top_visual_row);
+        for win in self.windows.values_mut() {
+            let mut options = new.clone();
+            if keep_tabstop {
+                options.tabstop = win.options.tabstop;
+            }
+            win.options = options;
+            if let Some(buf) = self.buffers.get(&win.buffer_id) {
+                rebuild_window_display_map(win, buf);
+                ensure_cursor_visible_in_window(win, buf);
+            }
+        }
+        if let Some(old_top) = active_top {
+            self.sync_scrollbind_from_active(old_top);
+        }
+    }
+}

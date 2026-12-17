@@ -1006,7 +1006,7 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
-mod report;
+pub mod report;
 pub mod shipped;
 #[cfg(test)]
 mod tests;

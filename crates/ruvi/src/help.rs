@@ -97,6 +97,7 @@ const TOPICS: &[HelpTopic] = &[
         title: "Configuration, Themes & Keymaps",
         aliases: &[
             "config",
+            "config-reload",
             "themes",
             "keymaps",
             "xdg",

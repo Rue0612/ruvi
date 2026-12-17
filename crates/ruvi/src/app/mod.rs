@@ -12,5 +12,6 @@ pub(crate) mod messages;
 pub(crate) mod mouse;
 pub(crate) mod plugin_ui;
 pub(crate) mod read_only_view;
+pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod services;

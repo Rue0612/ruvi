@@ -1,0 +1,215 @@
+//! Applying `config.toml` while Ruvi runs (hot reload).
+//!
+//! The file is watched (see `ruvi_core::watcher`) and read again when it is
+//! saved. A file that cannot be read at all keeps the running config and shows
+//! the reason; a section with a bad value is dropped and the rest applied (the
+//! same recovery as at startup, `config/report.rs`).
+//!
+//! Everything cheap to change takes effect at once. What would mean starting or
+//! stopping a process, or what the running plugins were built from, keeps its
+//! old value and is named in the message (`restart to apply: ...`); see
+//! [`pin_running`]. `:help config-reload` lists them.
+
+use std::time::Duration;
+
+use ruvi_modal::KeymapRegistry;
+
+use crate::config::report::Reload;
+use crate::*;
+
+/// Shown after a reload that changed something and had no problem to report.
+const RELOADED_MESSAGE: &str = "config.toml reloaded";
+
+/// Introduces the options that need a restart in the message.
+const RESTART_NOTE: &str = "restart to apply";
+
+/// What the reload needs to remember from startup.
+pub(crate) struct ConfigReload {
+    /// The keys before the user's `[keymaps]` were applied, so a reload can
+    /// start from them again and drop a key the user removed.
+    keymap_baseline: KeymapRegistry,
+}
+
+impl ConfigReload {
+    /// Remembers `keymap_baseline`, the registry with only the built-in keys.
+    pub(crate) const fn new(keymap_baseline: KeymapRegistry) -> Self {
+        Self { keymap_baseline }
+    }
+}
+
+/// Gives the editor and the modal engine the settings of `config` that can change at any time.
+/// Used at startup and by every reload.
+pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &mut ModalEngine) {
+    editor.set_unnamedplus(config.clipboard == "unnamedplus");
+    editor.set_split_options(config.splitright, config.splitbelow);
+    modal.set_timeoutlen(config.timeoutlen_duration());
+    modal.set_key_hints_enabled(config.which_key);
+    modal.set_cmdline_completion(
+        config.cmdline_completion.enabled.then(|| {
+            std::sync::Arc::new(cmdline_completion::ExCompleter::new())
+                as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
+        }),
+        ruvi_modal::CmdlineCompletionSettings {
+            enabled: config.cmdline_completion.enabled,
+            max_items: config.cmdline_completion.max_items,
+            visible_rows: config.cmdline_completion.visible_rows,
+            min_chars: config.cmdline_completion.min_chars,
+        },
+    );
+    modal.set_autopairs(config.autopairs);
+    modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
+    modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
+    editor.set_yank_highlight(
+        (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
+    );
+    editor.set_showtabline(config.showtabline);
+    editor.set_window_placement(config.windows);
+    let mut statusline = editor.statusline_settings().clone();
+    statusline.style = config.statusline.style.into();
+    statusline.icons = config.have_nerd_font;
+    editor.set_statusline_settings(statusline);
+    modal.set_search_options(config.to_search_options());
+    modal.set_inccommand(config.inccommand_mode());
+    modal.set_autoread(config.autoread);
+}
+
+/// Copies the options that cannot change while Ruvi runs from `old` into
+/// `new`, and returns their names (the ones the user changed).
+fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> Vec<&'static str> {
+    let mut pinned = Vec::new();
+    macro_rules! pin {
+        ($($field:ident),+ $(,)?) => {$(
+            if new.$field != old.$field {
+                pinned.push(stringify!($field));
+                new.$field = old.$field.clone();
+            }
+        )+};
+    }
+    // `leader` and `localleader`: the built-in keys were written with them.
+    // `file_tree`, `external_terminal`, `have_nerd_font`: built into the
+    // plugins and keys registered at startup. `lsp`, `lsp_progress`, `servers`,
+    // `treesitter`, `plugin`, `plugin_host`, `home`: processes, installs and
+    // plugin loading that run once.
+    pin!(
+        leader,
+        localleader,
+        have_nerd_font,
+        file_tree,
+        external_terminal,
+        lsp,
+        lsp_progress,
+        servers,
+        treesitter,
+        plugin,
+        plugin_host,
+        home,
+    );
+    pinned
+}
+
+/// Reads `config.toml` again and applies it. Returns `true` when the screen must be redrawn.
+pub(crate) fn reload_config(
+    config: &mut RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(paths) = services.xdg_paths.clone() else {
+        return false;
+    };
+    let (mut new, problem) = match RuviConfig::load_for_reload(&paths) {
+        Reload::Kept(message) => {
+            modal.set_status_message(Some(message));
+            return true;
+        }
+        Reload::Loaded(new, problem) => (*new, problem),
+    };
+    let pinned = pin_running(&mut new, config);
+    if new == *config && problem.is_none() {
+        return false;
+    }
+    let old = std::mem::replace(config, new);
+    apply_changes(&old, config, editor, modal, frontend, services);
+    let keymap_problem = reapply_keymaps(
+        config,
+        modal,
+        &services.config_reload.keymap_baseline,
+        services.tree_float,
+        services.externals.as_ref(),
+    );
+    modal.set_status_message(Some(message(problem, keymap_problem, &pinned)));
+    true
+}
+
+/// Applies what differs between `old` and `new` to the running editor.
+fn apply_changes(
+    old: &RuviConfig,
+    new: &RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
+) {
+    apply_live(new, editor, modal);
+    editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
+    if old.clipboard != new.clipboard {
+        if new.clipboard == "unnamedplus" {
+            editor.set_clipboard(Box::new(OsClipboard::new()));
+        } else {
+            editor.set_clipboard(Box::new(MemoryClipboard::new()));
+        }
+    }
+    if old.theme != new.theme || old.transparent_background != new.transparent_background {
+        if let Some(paths) = &services.xdg_paths {
+            services.theme =
+                load_theme_or_default(&new.theme, &paths.themes_dir(), new.transparent_background);
+        }
+        services.plugin_events.push(PluginEvent::ColorScheme);
+        frontend.invalidate_all();
+    }
+}
+
+/// Starts the keys again from the built-in ones and applies the new `[keymaps]`
+/// and the plugins' keys. Returns the line for the first key that could not be bound.
+fn reapply_keymaps(
+    config: &RuviConfig,
+    modal: &mut ModalEngine,
+    baseline: &KeymapRegistry,
+    tree: Option<FloatId>,
+    externals: Option<&external_plugins::Externals>,
+) -> Option<String> {
+    *modal.registry_mut() = baseline.clone();
+    let mut warnings =
+        crate::keymaps::apply_user_keymaps(modal.registry_mut(), &config.keymaps, tree, &|id| {
+            externals.is_some_and(|ext| ext.knows_command(id))
+        });
+    // Plugin keys come after `[keymaps]`, so they never replace the user's keys.
+    let plugin_warnings = externals.map(|ext| ext.bind(modal)).unwrap_or_default();
+    let first = warnings.first().cloned();
+    let more = warnings.len().saturating_sub(1);
+    warnings.extend(plugin_warnings);
+    for warning in &warnings {
+        tracing::warn!("{warning}");
+    }
+    first.map(|first| match more {
+        0 => format!("config.toml: {first}"),
+        more => format!("config.toml: {first} (+{more} more, see the log)"),
+    })
+}
+
+/// The one line shown after a reload: the first problem, or that it worked,
+/// and the options that wait for a restart.
+fn message(problem: Option<String>, keymap_problem: Option<String>, pinned: &[&str]) -> String {
+    let mut line = problem
+        .or(keymap_problem)
+        .unwrap_or_else(|| RELOADED_MESSAGE.to_owned());
+    if !pinned.is_empty() {
+        line = format!("{line} ({RESTART_NOTE}: {})", pinned.join(", "));
+    }
+    line
+}
+
+#[cfg(test)]
+#[path = "reload_tests.rs"]
+mod tests;

@@ -52,7 +52,7 @@ use ruvi_core::project::{
     apply_editorconfig, detect_project_root, find_git_dir, resolve_editorconfig,
 };
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
-use ruvi_core::statusline::{StatuslineSettings, read_git_head};
+use ruvi_core::statusline::read_git_head;
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::watcher::{
     DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
@@ -267,11 +267,13 @@ struct RuntimeServices {
     dialog: app::dialog::DialogState,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
+    /// What a `config.toml` reload needs from startup.
+    config_reload: app::reload::ConfigReload,
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, config, ui_theme, trusted_roots, config_error) =
+    let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
             let (cfg, config_error) = RuviConfig::load_reporting(&paths);
@@ -288,39 +290,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
     let mut editor =
         EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
-    editor.set_unnamedplus(config.clipboard == "unnamedplus");
-    editor.set_split_options(config.splitright, config.splitbelow);
     let mut modal = ModalEngine::with_leaders(config.leaders());
-    modal.set_timeoutlen(config.timeoutlen_duration());
-    modal.set_key_hints_enabled(config.which_key);
-    modal.set_cmdline_completion(
-        config.cmdline_completion.enabled.then(|| {
-            std::sync::Arc::new(cmdline_completion::ExCompleter::new())
-                as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
-        }),
-        ruvi_modal::CmdlineCompletionSettings {
-            enabled: config.cmdline_completion.enabled,
-            max_items: config.cmdline_completion.max_items,
-            visible_rows: config.cmdline_completion.visible_rows,
-            min_chars: config.cmdline_completion.min_chars,
-        },
-    );
-    modal.set_autopairs(config.autopairs);
-    modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
-    modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
-    editor.set_yank_highlight(
-        (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
-    );
-    editor.set_showtabline(config.showtabline);
-    editor.set_window_placement(config.windows);
-    editor.set_statusline_settings(StatuslineSettings {
-        style: config.statusline.style.into(),
-        icons: config.have_nerd_font,
-        ..StatuslineSettings::default()
-    });
-    modal.set_search_options(config.to_search_options());
-    modal.set_inccommand(config.inccommand_mode());
-    modal.set_autoread(config.autoread);
+    app::reload::apply_live(&config, &mut editor, &mut modal);
 
     let mut startup_error = config_error;
     if let Some(bytes) = stdin_bytes {
@@ -464,7 +435,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let exit_code = event_loop(
         &mut editor,
         &mut modal,
-        &config,
+        &mut config,
         &mut grid,
         &mut frontend,
         &mut services,
@@ -483,7 +454,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
 fn event_loop(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    config: &RuviConfig,
+    config: &mut RuviConfig,
     grid: &mut CellGrid,
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
@@ -496,7 +467,6 @@ fn event_loop(
     let mut last_key_at = Instant::now();
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
-    let updatetime = Duration::from_millis(config.updatetime);
 
     loop {
         raw_burst.clear();
@@ -506,8 +476,9 @@ fn event_loop(
         let hold_armed = !cursor_hold_fired
             && matches!(modal.mode(), Mode::Normal)
             && services.plugins.wants(EventKind::CursorHold);
-        let hold_wait =
-            hold_armed.then(|| updatetime.saturating_sub(now.duration_since(last_key_at)));
+        let hold_wait = hold_armed.then(|| {
+            Duration::from_millis(config.updatetime).saturating_sub(now.duration_since(last_key_at))
+        });
         let pending_wait = modal.pending_timeout();
         let watcher_wait = services
             .watcher
@@ -584,7 +555,7 @@ fn event_loop(
             if editor.expire_yank_flash(Instant::now()) {
                 needs_redraw = true;
             }
-            if hold_armed && last_key_at.elapsed() >= updatetime {
+            if hold_armed && last_key_at.elapsed() >= Duration::from_millis(config.updatetime) {
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
