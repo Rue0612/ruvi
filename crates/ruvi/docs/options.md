@@ -3,17 +3,13 @@
 Every `config.toml` key, with type, default and an example. Keys in a
 `[table]` are written `table.key`. Run `:help <name>` to jump to one (for
 example `:help scrolloff` or `:help statusline.style`). Unknown keys are
-ignored; a file with a syntax error is skipped with a warning and the defaults
-are used. File location: `:help xdg`.
+ignored; other errors: `:help config`. File location: `:help xdg`.
 
 ## General
 
 ### `config_version`
-Integer, default `2`, the first setting of the shipped `config.toml`. The
-format the file is written in; a file without it is version 1. Ruvi migrates
-an older file on start, keeping the old text as `config.toml.bak`, and does
-not read a newer one. Leave it as Ruvi wrote it; `:help config` explains
-the migrations ("config_version and migrations").
+Integer, default `2`. The format the file is written in; leave it as Ruvi
+wrote it. Migrations: `:help config` ("config_version and migrations").
 
 ### `leader`
 String, default `" "` (Space). The one key that `<leader>` stands for, in
