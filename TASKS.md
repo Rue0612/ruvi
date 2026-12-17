@@ -5,32 +5,8 @@
 1. **Disjoint Path Ownership:** Never edit outside a task's `Owned Paths` without coordinator approval; tasks in the same `Parallel Wave` touch disjoint modules so agents run conflict-free.
 2. **Coordinator Shared Ownership:** The Coordinator (or wave-boundary integration step) exclusively owns shared manifest/barrel/wiring files (`Cargo.toml` root & crates, `lib.rs`, `crates/ruvi/src/features/mod.rs`, `main.rs` wiring). `T1.1` pre-declares `[workspace.dependencies]`.
 3. **Contract Freeze Before Fan-Out:** Foundation waves (`1A`–`1D`, `2A`) freeze the 6 architectural contracts before parallel waves fan out.
-4. **Mandatory Gate:** Every task must satisfy `#![forbid(unsafe_code)]`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, and its `Verify` check.
-5. **Cross-Platform Compatibility:** Maintain compatibility across **Linux**, **macOS**, and **Windows** (primary focus: **Linux — CachyOS / Niri**); gate Unix/Linux-only APIs (`0700`/`0600` file modes, signals, Unix sockets, `landlock`) behind `#[cfg(unix)]` / `#[cfg(target_os = "linux")]` with safe cross-platform fallbacks.
-6. **Explain Before Any Permission Prompt:** Never trigger an unsandboxed command (`BypassSandbox: true`), network call, or dependency fetch/update without first explaining to Rue in Portuguese why it is needed and receiving explicit approval.
-7. **Core vs. Plugin Rule (Rue, 2026-12-11):** Whatever every IDE user needs is core and ships in the `ruvi` repository and binary: the modules under `crates/ruvi/src/features/` are built-in features (file tree, which-key, statusline, tabline, picker, LSP, DAP, git, editing kit), compiled in and configured via TOML; they use the internal `Plugin` lifecycle trait only for wiring and lazy setup. Only optional or external integrations (the two official AI plugins `ruvi-mcp` and `ruvi-harness`, decisions 0007/0008/0012/0015) are real plugins: out-of-process JSON-RPC, installed separately.
-8. **Zero Known CVEs:** Keep `[advisories] ignore = []` in `deny.toml`; never add or upgrade a crate with known CVEs, and run an advisory check whenever dependencies change.
-9. **Living `:help` (Rue, 2026-12-11):** Every task that adds or changes a config option, key, command or feature updates the embedded `:help` docs in the same PR, so `:help` always documents everything Ruvi can do (see `T3.6`).
-
-```mermaid
-flowchart LR
-    W1A["1A: T1.1 Workspace+DryRun"] --> W1B["1B: T1.2 Core+DisplayMap+InputEdit"]
-    W1B --> W1C["1C (Parallel): T1.3 TUI | T1.4 Modal"]
-    W1C --> W1D["1D: T1.5 Binary+Config+Clipboard"]
-    W1D --> W2A["2A (Parallel): T2.1 SingleBuf Vim+Oracle | T2.2 Splits+QF+Diff"]
-    W2A --> W2B["2B (Parallel): T2.3 Persist | T2.4 Search+Ex+Confirm+Help | T2.5 Watch+EC | T2.6 FileTree"]
-    W2B --> W3A["3A (Parallel): T3.1 TS Grammar Packages+Foldtext | T3.2a PluginTrait+Chrome"]
-    W3A --> W3B["3B (Parallel): T3.2b EditKit+Term | T3.3 Picker | T3.5 Gitsigns | T3.6 Help"]
-    W3B --> W4A["4A: T4.1 Protocols+LSP+Tools"]
-    W4A --> W4B["4B (Parallel): T4.2a LSP+ToolsUI | T4.2b Comp+Format+Lint [Beta 0.1]"]
-    W4B --> W5A["5A: T5.1 DAP"]
-    W4B --> W5P["5P (Parallel w/ M5): T6.1 Worktrees | T6.3 Anim"]
-    W5A --> W5B["5B: T5.2 DAP UI+Runner"]
-    W5B --> W5C["5C: T5.3 RPC+MCP AgentDebug"]
-    W5C --> W6A["6A: T6.4 Telemetry+Audit [Beta 0.2]"]
-    W5P --> W6A
-    W6A --> V1["v1: T7.1-T7.6 RPC+LiveStream, Landlock, Lazy, AI Plugins"]
-```
+4. **Mandatory Gate:** Every task follows `AGENTS.md` (rules and local checks) and passes its `Verify` check. Platform gating: `ARCHITECTURE.md` §1; core vs. plugin: §5.
+5. **Living `:help` (Rue, 2026-12-11):** Every task that adds or changes a config option, key, command or feature updates the embedded `:help` docs in the same PR, so `:help` always documents everything Ruvi can do (see `T3.6`).
 
 ---
 
@@ -63,7 +39,7 @@ flowchart LR
 | `T3.2b` | `crates/ruvi/src/features/editing_kit/**`, `crates/ruvi/src/features/external_term.rs` | `T3.2a` | `3B` | Modular `editing_kit` (`ai` `n_lines=500`, `surround` `sa/sd/sr` keeping core `s`, `autopairs`, `guess_indent`, `ibl`, `todo_comments` `signs=false`, `yank_hl`) + `external_term` (`<leader>tt` in `% :p:h` via `Command::new`). | Textobject, surround `sa/sd/sr` & `% :p:h` launcher tests pass. |
 | `T3.3` | `crates/ruvi/src/file_index.rs`, `crates/ruvi/src/features/picker.rs` (the file picker, `<leader>sf`, is done; other pickers follow) | `T3.1`, `T3.2a` | `3B` | Shared file-index engine (`ignore` walker, small in-house fuzzy ranker (no MPL dependency)) used by the picker and the file tree, which stay separate UIs (the tree's `/` filters it; the picker's `<C-t>` reveals a file in it). `grep-searcher`+`grep-regex` picker (`<leader>sf/sg/sw(n,v)/sh/sk/sc/ss/sd/sr/s./sT/sn/<leader>//s/`, `<leader><leader>` buffers, `git_status` picker, live theme preview, `:help`), `ui_select`, auto-wrap `ui_input` (max 60x10). | Ranking, `ui_input` wrap, live theme preview & `Popup` scope tests pass. |
 | `T3.5` | `crates/ruvi/src/features/gitsigns.rs` | `T3.1`, `T3.2a` | `3B` | `gix` reads + `imara-diff` + `Command::new("git")` for safe `.git/index` partial hunk staging, Visual `<leader>hs/hr`, `scrollbind` `<leader>hd/hD` + diff `]c/[c`, `ub/uD`, plus Git status badges fed into `file_tree`. | Temp git repo integration test passes. |
-| `T3.6` | `crates/ruvi/src/help.rs`, `crates/ruvi/docs/**` | `T2.4`, `T3.2a` | `3B` | Complete `:help` reference (Rue, 2026-12-11): every `config.toml` option and `[table]` with type, default and example; theme keys; every key mapping and `:` command by mode; features (file tree, which-key, statusline/tabline, folds, grammar packages + `ruvi --install-grammar`, search/`:s`, splits/quickfix/diff, persistence, watcher); CLI flags. `:help <topic>` jumps to any option, key or command name; a `:help index` lists all topics. Kept current by protocol rule 9. | Test that every `RuviConfig` field, theme key, default keymap and ex command has a `:help` entry; tag lookup tests pass. |
+| `T3.6` | `crates/ruvi/src/help.rs`, `crates/ruvi/docs/**` | `T2.4`, `T3.2a` | `3B` | Complete `:help` reference (Rue, 2026-12-11): every `config.toml` option and `[table]` with type, default and example; theme keys; every key mapping and `:` command by mode; features (file tree, which-key, statusline/tabline, folds, grammar packages + `ruvi --install-grammar`, search/`:s`, splits/quickfix/diff, persistence, watcher); CLI flags. `:help <topic>` jumps to any option, key or command name; a `:help index` lists all topics. Kept current by protocol rule 5. | Test that every `RuviConfig` field, theme key, default keymap and ex command has a `:help` entry; tag lookup tests pass. |
 
 ### M4: LSP, Completion, Format & Tools (Daily Driver Gate)
 | ID | Owned Paths | Depends On | Wave | Deliverable | Verify |

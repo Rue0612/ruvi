@@ -1,9 +1,7 @@
 # CLAUDE.md — ruvi
 
-ruvi is a terminal text editor written in Rust. Goals: robust, optimizable,
-readable, with a clean architecture.
+ruvi is a terminal text editor in Rust. Goals: robust, optimizable, readable, clean architecture.
 
-All working rules (communication, effort calibration, code rules, debugging,
-tests, pull requests, decision log) live in `AGENTS.md` and are imported here:
+All working rules live in `AGENTS.md`:
 
 @AGENTS.md
