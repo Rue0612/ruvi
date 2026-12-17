@@ -31,6 +31,7 @@ use ruvi_core::tx::BufferVersion;
 use serde::Serialize;
 
 use super::client::LspClient;
+use super::format::{self, FormatSettings};
 use super::position::byte_to_position;
 use super::uri::{path_to_uri, uri_to_path};
 use super::{PositionEncoding, RequestError};
@@ -53,6 +54,8 @@ pub enum RefactorOp {
     },
     /// Run the action the user chose from a [`RefactorOutcome::Actions`] list.
     RunAction(Box<ActionItem>),
+    /// Format the whole file.
+    Format(FormatSettings),
 }
 
 /// A question or order about one open file.
@@ -204,6 +207,12 @@ async fn ask(clients: &[Arc<LspClient>], request: &RefactorRequest) -> RefactorO
                         continue;
                     }
                     other => other,
+                }
+            }
+            RefactorOp::Format(settings) => {
+                match format::run_one(client, &uri, &path, request, *settings).await {
+                    Some(step) => step,
+                    None => continue,
                 }
             }
             _ => continue,

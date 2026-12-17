@@ -81,6 +81,8 @@ const LSP: &[DefaultBinding] = &[
         "LSP: [G]oto [R]eferences",
     ),
     row("normal", "grn", "lsp.rename", "LSP: [R]e[n]ame"),
+    row("normal", "<leader>f", "lsp.format", "[F]ormat buffer"),
+    row("visual", "<leader>f", "lsp.format", "[F]ormat buffer"),
     row(
         "normal",
         "gra",

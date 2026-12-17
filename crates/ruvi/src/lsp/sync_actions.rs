@@ -27,6 +27,10 @@ pub(super) enum RefactorKind {
     Rename(String),
     List,
     Run(String),
+    /// Whole-file formatting; `save` is set when it runs just before a write.
+    Format {
+        save: bool,
+    },
 }
 
 /// The rename or code action in flight, and where it was asked.
@@ -130,7 +134,7 @@ impl LspSync {
         )
     }
 
-    fn ask_refactor(
+    pub(super) fn ask_refactor(
         &mut self,
         editor: &EditorState,
         byte: usize,
@@ -202,6 +206,7 @@ impl LspSync {
                     RefactorKind::Rename(name) => format!("Renamed to {name}"),
                     RefactorKind::Run(title) => title.clone(),
                     RefactorKind::List => "Applied".to_owned(),
+                    RefactorKind::Format { .. } => "Formatted".to_owned(),
                 }),
                 Err(why) => format!("Not applied: {why}"),
             }),
@@ -210,7 +215,15 @@ impl LspSync {
                 RefactorKind::Rename(_) => "Nothing to rename here".to_owned(),
                 RefactorKind::List => "No code actions here".to_owned(),
                 RefactorKind::Run(_) => "The action changed nothing".to_owned(),
+                RefactorKind::Format { save: true } => return true,
+                RefactorKind::Format { save: false } => "Already formatted".to_owned(),
             }),
+            // Saving a file no server formats is not worth a message.
+            RefactorOutcome::Unsupported
+                if pending.kind == (RefactorKind::Format { save: true }) =>
+            {
+                return true;
+            }
             RefactorOutcome::Unsupported => {
                 Some("No language server gives that for this buffer".to_owned())
             }

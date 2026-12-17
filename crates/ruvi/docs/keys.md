@@ -25,6 +25,7 @@ Quick lookup of every default key by mode. Details are in the linked topics.
 - `K` — Hover documentation float (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Go to definition / declaration / type definition / implementation, list references (`:help lsp`)
 - `grn` — Rename the symbol under the cursor (`:LspRename`, `:help lsp`)
+- `<leader>f` — Format the buffer with the language server (Normal and Visual mode, `:help lsp`)
 - `gra` — Code actions at the cursor or selection (Normal, Visual; `:help lsp`)
 - `<C-w>d` — Float with the diagnostics of the cursor line (`:help lsp`)
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)

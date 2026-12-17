@@ -585,6 +585,33 @@ create, rename or delete files: the command line says why. Commands a server
 runs itself (`workspace/executeCommand`) are supported, but edits a server
 pushes later with `workspace/applyEdit` are not.
 
+### Format
+
+`<leader>f` (Normal and Visual mode) formats the whole buffer with the
+language server and applies the edits as one undo step (`u`). A file that is
+already formatted says so on the command line; a buffer no server formats says
+that too. Only language servers format: there are no separate formatters like
+`stylua` or `rustfmt` (rust-analyzer already runs `rustfmt`).
+
+Formatting also runs on save, like conform.nvim in Rue's Neovim: just before
+`:w`, `:wq`, `:x` or `ZZ` writes the active buffer, Ruvi waits at most
+`timeout_ms` for the server. When the server is slow, fails or does not
+format the file, the file is written as it is. `:wa` and `:wqa` write the
+other buffers without formatting them.
+
+- `format.on_save` — format before writing (default `true`).
+- `format.timeout_ms` — longest wait for the server, in milliseconds
+  (default `500`).
+- `format.skip_filetypes` — filetypes not formatted on save (default
+  `["c", "cpp"]`); `<leader>f` still formats them. The list replaces the default.
+
+```toml
+[format]
+on_save = true
+timeout_ms = 500
+skip_filetypes = ["c", "cpp"]
+```
+
 ### Diagnostics
 
 Errors and warnings that servers report show up like in Rue's Neovim:

@@ -28,6 +28,7 @@ pub mod connection;
 pub mod diagnostics;
 pub mod edits;
 pub mod encoding;
+pub mod format;
 pub mod hover;
 pub mod mailbox;
 pub mod manager;
