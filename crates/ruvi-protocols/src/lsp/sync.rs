@@ -28,6 +28,7 @@ use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
 
+use super::complete::{self, CompletionReply, CompletionRequest};
 use super::connection::Incoming;
 use super::encoding::PositionEncoding;
 use super::manager::{AttachOutcome, LspManager, ServerDefinition, ServerKey, WorkspaceTrust};
@@ -87,6 +88,9 @@ pub enum SyncCommand {
     /// Hover or a "go to" question about the cursor; answered with
     /// [`SyncNotice::Nav`].
     Nav(NavRequest),
+    /// Asks for completion at the cursor; answered with
+    /// [`SyncNotice::Completion`].
+    Completion(CompletionRequest),
     /// A rename or code action about the cursor; answered with
     /// [`SyncNotice::Refactor`]. The `diagnostics` and `versions` of the
     /// request are filled in by the sync thread.
@@ -142,6 +146,8 @@ pub enum SyncNotice {
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
+    /// The answer to a [`SyncCommand::Completion`].
+    Completion(CompletionReply),
     /// The answer to a [`SyncCommand::Refactor`].
     Refactor(RefactorReply),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.
@@ -296,6 +302,9 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(Msg::Doc(SyncCommand::Nav(request))) => docs.navigate(request, notices),
+                    Some(Msg::Doc(SyncCommand::Completion(request))) => {
+                        docs.complete(request, notices);
+                    }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.refactor(request, notices);
                     }
@@ -390,7 +399,10 @@ impl Documents {
                 self.published.retain(|(file, _), _| *file != path);
             }
             // Handled by `navigate`, which needs the notice channel.
-            SyncCommand::Nav(_) | SyncCommand::Refactor(_) | SyncCommand::Reload(_) => {}
+            SyncCommand::Nav(_)
+            | SyncCommand::Completion(_)
+            | SyncCommand::Refactor(_)
+            | SyncCommand::Reload(_) => {}
         }
     }
 
@@ -409,6 +421,25 @@ impl Documents {
         tokio::spawn(async move {
             let reply = navigate::run(clients, request).await;
             notices.send(SyncNotice::Nav(reply));
+        });
+    }
+
+    /// Starts answering a completion request in the background; the reply
+    /// goes out as a [`SyncNotice::Completion`] (also when no server is
+    /// attached to the file).
+    fn complete(&self, request: CompletionRequest, notices: &Notifier) {
+        let clients = absolute(&request.path)
+            .and_then(|path| self.open.get(&path))
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|key| self.manager.client(key).cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let notices = notices.clone();
+        tokio::spawn(async move {
+            let reply = complete::run(clients, request).await;
+            notices.send(SyncNotice::Completion(reply));
         });
     }
 

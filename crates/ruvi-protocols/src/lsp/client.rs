@@ -15,14 +15,15 @@ use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
     ClientCapabilities, ClientInfo, CodeActionCapabilityResolveSupport,
     CodeActionClientCapabilities, CodeActionKindLiteralSupport, CodeActionLiteralSupport,
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DidSaveTextDocumentParams, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities,
-    InitializeParams, InitializeResult, InitializedParams, MarkupKind,
-    PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
-    ServerCapabilities, ServerInfo, TextDocumentClientCapabilities, TextDocumentContentChangeEvent,
-    TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncClientCapabilities, Uri,
-    VersionedTextDocumentIdentifier, WindowClientCapabilities, WorkspaceClientCapabilities,
-    WorkspaceEditClientCapabilities, WorkspaceFolder,
+    CompletionClientCapabilities, CompletionItemCapability, DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    GeneralClientCapabilities, GotoCapability, HoverClientCapabilities, InitializeParams,
+    InitializeResult, InitializedParams, MarkupKind, PublishDiagnosticsClientCapabilities,
+    ReferenceClientCapabilities, RenameClientCapabilities, ServerCapabilities, ServerInfo,
+    TextDocumentClientCapabilities, TextDocumentContentChangeEvent, TextDocumentIdentifier,
+    TextDocumentItem, TextDocumentSyncClientCapabilities, Uri, VersionedTextDocumentIdentifier,
+    WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
+    WorkspaceFolder,
 };
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
@@ -464,6 +465,18 @@ pub fn client_capabilities() -> ClientCapabilities {
             hover: Some(HoverClientCapabilities {
                 content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
                 ..HoverClientCapabilities::default()
+            }),
+            completion: Some(CompletionClientCapabilities {
+                dynamic_registration: Some(false),
+                completion_item: Some(CompletionItemCapability {
+                    // Tabstop navigation is not built yet: servers send plain text.
+                    snippet_support: Some(false),
+                    deprecated_support: Some(true),
+                    label_details_support: Some(true),
+                    ..CompletionItemCapability::default()
+                }),
+                context_support: Some(true),
+                ..CompletionClientCapabilities::default()
             }),
             definition: Some(goto()),
             declaration: Some(goto()),
