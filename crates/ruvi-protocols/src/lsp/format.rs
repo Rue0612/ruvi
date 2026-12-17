@@ -2,7 +2,7 @@
 //! [`RefactorOp::Format`](super::refactor::RefactorOp::Format).
 //!
 //! The edits the server answers with are returned as an
-//! [`EditPlan`](super::refactor::EditPlan), so the editor applies them like
+//! [`EditPlan`], so the editor applies them like
 //! any other refactor: against the version the server saw, all or nothing,
 //! as one undo step.
 
