@@ -277,6 +277,38 @@ impl Default for LspProgressConfig {
     }
 }
 
+/// Longest wait for a language server's formatting before saving as is,
+/// in milliseconds (like conform.nvim's `timeout_ms`).
+const DEFAULT_FORMAT_TIMEOUT_MS: u64 = 500;
+
+/// Filetypes that are not formatted on save (like Rue's conform setup).
+const DEFAULT_FORMAT_SKIP_FILETYPES: [&str; 2] = ["c", "cpp"];
+
+/// Formatting through language servers (`[format]` in `config.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatConfig {
+    /// Format a buffer before it is written (`true`).
+    pub on_save: bool,
+    /// Longest wait for the server before saving without formatting, in milliseconds (`500`).
+    pub timeout_ms: u64,
+    /// Filetypes never formatted on save (`["c", "cpp"]`); `<leader>f` still formats them.
+    pub skip_filetypes: Vec<String>,
+}
+
+impl Default for FormatConfig {
+    fn default() -> Self {
+        Self {
+            on_save: true,
+            timeout_ms: DEFAULT_FORMAT_TIMEOUT_MS,
+            skip_filetypes: DEFAULT_FORMAT_SKIP_FILETYPES
+                .iter()
+                .map(|ft| (*ft).to_owned())
+                .collect(),
+        }
+    }
+}
+
 /// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -627,6 +659,8 @@ pub struct RuviConfig {
     pub cmdline_completion: CmdlineCompletionConfig,
     /// Language server progress window (`[lsp_progress]`).
     pub lsp_progress: LspProgressConfig,
+    /// Formatting through language servers (`[format]`).
+    pub format: FormatConfig,
     /// Textobjects (`[textobjects]`).
     pub textobjects: TextobjectsConfig,
     /// Surround keys (`[surround]`).
@@ -700,6 +734,7 @@ impl Default for RuviConfig {
             statuscolumn: StatuscolumnConfig::default(),
             cmdline_completion: CmdlineCompletionConfig::default(),
             lsp_progress: LspProgressConfig::default(),
+            format: FormatConfig::default(),
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),

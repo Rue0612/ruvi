@@ -33,6 +33,10 @@ pub(crate) fn execute_actions(
             BTreeMap::new()
         };
 
+        if writes_active_buffer(&action, modal) {
+            format_before_write(editor, modal, config, services);
+        }
+
         match modal.execute_action(action, editor) {
             Ok(outcome) => {
                 if could_save && !matches!(outcome, DispatchOutcome::CQuit) {
@@ -119,6 +123,19 @@ pub(crate) fn execute_actions(
                             modal,
                             services.lsp.as_mut(),
                         );
+                        if let Some(message) = message {
+                            modal.set_status_message(Some(message));
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
+                        if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
+                    {
+                        let message = match services.lsp.as_mut() {
+                            Some(lsp) => lsp.format(editor),
+                            None => {
+                                Some("Language servers are turned off (lsp = false)".to_owned())
+                            }
+                        };
                         if let Some(message) = message {
                             modal.set_status_message(Some(message));
                         }
@@ -389,4 +406,58 @@ fn sync_tab_root(editor: &EditorState, services: &mut RuntimeServices) {
         .as_ref()
         .and_then(|ext| ext.active_tab_root(editor));
     services.plugins.set_tab_root(root);
+}
+
+/// Whether `action` is going to write the active buffer (`:w`, `:wq`, `:x`, `ZZ`).
+fn writes_active_buffer(action: &Action, modal: &ModalEngine) -> bool {
+    use ruvi_modal::ExCommand;
+    let writes = |command: &ExCommand| {
+        matches!(
+            command,
+            ExCommand::Write(_)
+                | ExCommand::ForceWrite(_)
+                | ExCommand::WriteQuit
+                | ExCommand::ForceWriteQuit
+                | ExCommand::Exit
+                | ExCommand::ForceExit
+        )
+    };
+    match action {
+        Action::Write(_) | Action::WriteQuit => true,
+        Action::RunEx(command) => writes(command),
+        Action::SubmitCommand => modal
+            .cmdline_snapshot()
+            .filter(|line| line.prompt == ':')
+            .and_then(|line| ruvi_modal::parse_ex_command(&line.text).ok())
+            .is_some_and(|command| writes(&command)),
+        _ => false,
+    }
+}
+
+/// Format on save: lets the language server format the active buffer just
+/// before it is written (`[format]`, decision: a pre-write step in the app,
+/// so plugins can hook the same point later).
+fn format_before_write(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) {
+    let Some(lsp) = services.lsp.as_mut() else {
+        return;
+    };
+    let buf = editor.active_buffer();
+    let Some(path) = buf.path() else {
+        return;
+    };
+    let filetype = buf
+        .filetype()
+        .map(str::to_owned)
+        .or_else(|| ruvi_core::statusline::guess_filetype(path));
+    if !lsp::format::formats_on_save(&config.format, filetype.as_deref()) {
+        return;
+    }
+    if let Some(message) = lsp.format_before_write(editor, &config.format) {
+        modal.set_status_message(Some(message));
+    }
 }
