@@ -169,6 +169,7 @@ impl EditorState {
                 title: "Diagnostics".to_owned(),
                 lines: crate::diagnostics::float_lines(&shown),
                 plain: false,
+                selected: None,
             },
         });
         true
@@ -189,8 +190,14 @@ impl EditorState {
                     .map(|l| (crate::diagnostics::DiagnosticSeverity::Info, l))
                     .collect(),
                 plain: true,
+                selected: None,
             },
         });
+    }
+
+    /// Shows (`Some`) or hides (`None`) the completion menu under the cursor.
+    pub fn set_completion_menu(&mut self, menu: Option<CursorFloatSnapshot>) {
+        self.completion_menu = menu;
     }
 
     /// Closes the cursor float when the cursor, buffer or text moved since it

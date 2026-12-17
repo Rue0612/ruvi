@@ -240,7 +240,10 @@ impl EditorState {
             status_msg: status_msg.map(str::to_owned),
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
             floats: self.floats.clone(),
-            cursor_float: self.cursor_float.as_ref().map(|f| f.float.clone()),
+            cursor_float: self
+                .completion_menu
+                .clone()
+                .or_else(|| self.cursor_float.as_ref().map(|f| f.float.clone())),
             mode: mode.to_owned(),
             tabs,
             windows,
