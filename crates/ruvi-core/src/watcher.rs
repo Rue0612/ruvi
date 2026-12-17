@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -55,186 +55,13 @@ pub enum WatchEvent {
     ThemeChanged(PathBuf),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PendingEntry {
-    removed: bool,
-    deadline: Instant,
-}
+mod debounce;
+mod path;
+mod policy;
 
-/// Deterministic, non-polling debounce queue for filesystem watch events.
-///
-/// Repeated events for the same `(WatchCategory, PathBuf)` coalesce and refresh
-/// the deadline to `now + debounce`. When empty, [`DebounceQueue::next_deadline`]
-/// returns `None` so event loops can sleep with `0.0%` idle CPU.
-#[derive(Clone, Debug)]
-pub struct DebounceQueue {
-    debounce: Duration,
-    pending: BTreeMap<(WatchCategory, PathBuf), PendingEntry>,
-}
-
-impl DebounceQueue {
-    /// Creates an empty [`DebounceQueue`] with the given `debounce` duration.
-    #[must_use]
-    pub fn new(debounce: Duration) -> Self {
-        Self {
-            debounce,
-            pending: BTreeMap::new(),
-        }
-    }
-
-    /// Returns the configured debounce duration.
-    #[must_use]
-    pub const fn debounce(&self) -> Duration {
-        self.debounce
-    }
-
-    /// Returns `true` when no events are waiting in the queue.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.pending.is_empty()
-    }
-
-    /// Returns the number of distinct pending `(category, path)` entries.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.pending.len()
-    }
-
-    /// Enqueues or coalesces an event for `(category, path)` at timestamp `now`.
-    pub fn push(&mut self, category: WatchCategory, path: PathBuf, removed: bool, now: Instant) {
-        let deadline = now + self.debounce;
-        self.pending
-            .insert((category, path), PendingEntry { removed, deadline });
-    }
-
-    /// Returns the earliest pending debounce deadline, or `None` when idle.
-    #[must_use]
-    pub fn next_deadline(&self) -> Option<Instant> {
-        self.pending.values().map(|entry| entry.deadline).min()
-    }
-
-    /// Drains all events whose deadline is `<= now` in deterministic order.
-    pub fn drain_ready(&mut self, now: Instant) -> Vec<WatchEvent> {
-        let ready_keys: Vec<(WatchCategory, PathBuf)> = self
-            .pending
-            .iter()
-            .filter(|(_, entry)| entry.deadline <= now)
-            .map(|(key, _)| key.clone())
-            .collect();
-
-        let mut events = Vec::with_capacity(ready_keys.len());
-        for key in ready_keys {
-            if let Some(entry) = self.pending.remove(&key) {
-                let (category, path) = key;
-                let event = match category {
-                    WatchCategory::BufferFile => {
-                        if entry.removed {
-                            WatchEvent::BufferFileRemoved(path)
-                        } else {
-                            WatchEvent::BufferFileChanged(path)
-                        }
-                    }
-                    WatchCategory::GitState => WatchEvent::GitStateChanged(path),
-                    WatchCategory::ThemeFile => WatchEvent::ThemeChanged(path),
-                };
-                events.push(event);
-            }
-        }
-        events
-    }
-}
-
-/// Normalizes a filesystem path for consistent matching between `EditorState` and `notify`.
-///
-/// Resolves relative paths against `std::env::current_dir()`, canonicalizes the longest
-/// existing ancestor, appends lexically normalized tail components (`.`, `..`), and on
-/// Windows strips `\\?\` verbatim prefixes.
-#[must_use]
-pub fn normalize_watch_path(path: &Path) -> PathBuf {
-    let abs = if path.is_relative() {
-        match std::env::current_dir() {
-            Ok(cwd) => cwd.join(path),
-            Err(_) => path.to_path_buf(),
-        }
-    } else {
-        path.to_path_buf()
-    };
-
-    let lexical = lexical_normalize(&abs);
-
-    let mut canonical_base: Option<PathBuf> = None;
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cur = lexical.as_path();
-
-    loop {
-        if let Ok(canon) = std::fs::canonicalize(cur) {
-            canonical_base = Some(canon);
-            break;
-        }
-        match cur.file_name() {
-            Some(name) => {
-                tail.push(name.to_os_string());
-                match cur.parent() {
-                    Some(parent) => cur = parent,
-                    None => break,
-                }
-            }
-            None => break,
-        }
-    }
-
-    let resolved = match canonical_base {
-        Some(mut base) => {
-            for comp in tail.into_iter().rev() {
-                base.push(comp);
-            }
-            base
-        }
-        None => lexical,
-    };
-
-    #[cfg(windows)]
-    let resolved = strip_windows_verbatim(&resolved);
-
-    resolved
-}
-
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(Component::RootDir.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_)) | None
-                ) {
-                    out.pop();
-                }
-            }
-            Component::Normal(part) => out.push(part),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
-    }
-}
-
-#[cfg(windows)]
-fn strip_windows_verbatim(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy();
-    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{unc}"))
-    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
-        PathBuf::from(stripped)
-    } else {
-        path.to_path_buf()
-    }
-}
+pub use debounce::DebounceQueue;
+pub use path::normalize_watch_path;
+pub use policy::{FileChangeDecision, evaluate_external_change};
 
 /// Ignore-safe, non-recursive filesystem watcher with reference-counted directory
 /// watches, deterministic debouncing, and self-save suppression.
@@ -517,43 +344,5 @@ impl FileWatcher {
                     .push(WatchCategory::ThemeFile, norm, removed, now);
             }
         }
-    }
-}
-
-/// Decision returned by [`evaluate_external_change`] for a buffer file modified on disk.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FileChangeDecision {
-    /// Automatically reload the clean buffer from disk (`autoread = true`).
-    Reload,
-    /// Keep current buffer contents and display a non-destructive warning.
-    WarnDirty(String),
-    /// Ignore the event because it falls within a self-save suppression window.
-    IgnoreSelfSave,
-}
-
-/// Evaluates Ruvi's `autoread` policy when an external modification is observed for `path`.
-#[must_use]
-pub fn evaluate_external_change(
-    path: &Path,
-    buffer_dirty: bool,
-    autoread: bool,
-    suppressed: bool,
-) -> FileChangeDecision {
-    if suppressed {
-        return FileChangeDecision::IgnoreSelfSave;
-    }
-    if buffer_dirty {
-        return FileChangeDecision::WarnDirty(format!(
-            "WARN: {} changed on disk (buffer has unsaved changes)",
-            path.display()
-        ));
-    }
-    if autoread {
-        FileChangeDecision::Reload
-    } else {
-        FileChangeDecision::WarnDirty(format!(
-            "WARN: {} changed on disk (autoread disabled)",
-            path.display()
-        ))
     }
 }
