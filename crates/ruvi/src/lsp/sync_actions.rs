@@ -241,7 +241,9 @@ impl LspSync {
     /// Feeds a key to the code action list. `None` when there is no list
     /// (the key is not for us); otherwise whether the screen needs a redraw.
     pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
-        let open = self.menu.as_mut()?;
+        let Some(open) = self.menu.as_mut() else {
+            return self.completion_key(editor, key);
+        };
         let still_here = open.buffer == editor.active_buffer_id()
             && open.cursor == editor.cursor()
             && open.version == editor.active_buffer().version();

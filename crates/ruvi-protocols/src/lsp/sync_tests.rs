@@ -5,6 +5,7 @@ use ruvi_core::coords::ByteIdx;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use super::*;
+use crate::lsp::PositionEncoding;
 use crate::lsp::progress::ProgressKind;
 
 fn edit(buf: &mut Buffer, edits: Vec<(usize, usize, &str)>) {

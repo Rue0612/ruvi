@@ -309,6 +309,35 @@ impl Default for FormatConfig {
     }
 }
 
+/// Rows of the completion menu shown at once.
+const DEFAULT_COMPLETION_ROWS: usize = 10;
+
+/// Characters of a word typed before the completion menu opens by itself.
+const DEFAULT_COMPLETION_MIN_CHARS: usize = 1;
+
+/// Completion menu in Insert mode (`[completion]` in `config.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CompletionConfig {
+    /// Ask the language servers for completions while typing (`true`).
+    pub enabled: bool,
+    /// Rows of the menu shown at once (`10`).
+    pub max_items: usize,
+    /// Characters of a word typed before the menu opens by itself (`1`);
+    /// `<C-space>` and `.` open it at any time.
+    pub min_chars: usize,
+}
+
+impl Default for CompletionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_items: DEFAULT_COMPLETION_ROWS,
+            min_chars: DEFAULT_COMPLETION_MIN_CHARS,
+        }
+    }
+}
+
 /// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -661,6 +690,8 @@ pub struct RuviConfig {
     pub lsp_progress: LspProgressConfig,
     /// Formatting through language servers (`[format]`).
     pub format: FormatConfig,
+    /// Completion menu in Insert mode (`[completion]`).
+    pub completion: CompletionConfig,
     /// Textobjects (`[textobjects]`).
     pub textobjects: TextobjectsConfig,
     /// Surround keys (`[surround]`).
@@ -735,6 +766,7 @@ impl Default for RuviConfig {
             cmdline_completion: CmdlineCompletionConfig::default(),
             lsp_progress: LspProgressConfig::default(),
             format: FormatConfig::default(),
+            completion: CompletionConfig::default(),
             textobjects: TextobjectsConfig::default(),
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),

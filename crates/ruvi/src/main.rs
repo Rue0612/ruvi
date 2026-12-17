@@ -564,7 +564,7 @@ fn event_loop(
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
             }
-            if lsp_tick(editor, modal, services) {
+            if lsp_tick(editor, modal, config, services) {
                 needs_redraw = true;
             }
             if externals_tick(editor, modal, services) {
@@ -729,7 +729,7 @@ fn event_loop(
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
         }
-        if lsp_tick(editor, modal, services) {
+        if lsp_tick(editor, modal, config, services) {
             needs_redraw = true;
         }
         if externals_tick(editor, modal, services) {

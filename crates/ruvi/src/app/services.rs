@@ -9,12 +9,15 @@ use crate::*;
 pub(crate) fn lsp_tick(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
+    config: &RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(lsp) = services.lsp.as_mut() else {
         return false;
     };
-    let mut redraw = lsp.sync(editor, modal.mode() == Mode::Insert);
+    let typing = modal.mode() == Mode::Insert;
+    let mut redraw = lsp.sync(editor, typing);
+    redraw |= lsp.completion_tick(editor, &config.completion, typing);
     redraw |= lsp.update_progress(editor, Instant::now());
     if let Some(message) = lsp.take_message() {
         modal.set_status_message(Some(message));

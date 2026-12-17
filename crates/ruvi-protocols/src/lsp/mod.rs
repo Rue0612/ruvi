@@ -24,6 +24,7 @@
 
 pub mod capabilities;
 pub mod client;
+mod client_capabilities;
 pub mod complete;
 pub mod completion;
 pub mod connection;
@@ -39,6 +40,7 @@ pub mod position;
 pub mod progress;
 pub mod refactor;
 pub mod sync;
+mod sync_types;
 pub mod uri;
 
 #[cfg(test)]
