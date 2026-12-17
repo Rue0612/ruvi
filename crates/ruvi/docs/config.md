@@ -56,7 +56,7 @@ Ruvi reads `config.toml` again when you save it, and the message line says
 apply at once: the display options (`number`, `wrap`, `scrolloff`, `list`, ...),
 search and `inccommand`, `timeoutlen`, `updatetime`, `which_key`, `autopairs`,
 `[textobjects]`, `[surround]`, `[statusline]`, `[statuscolumn]`, `showtabline`,
-`[windows]`, `[cmdline_completion]`, `clipboard`, `theme`, and every `[keymaps]`
+`[windows]`, `[cmdline_completion]`, `[completion]`, `[format]`, `clipboard`, `theme`, and every `[keymaps]`
 entry (a key you remove goes back to its default). A window whose `tabstop`
 came from an `.editorconfig` keeps it unless you change `tabstop`.
 
@@ -610,6 +610,38 @@ other buffers without formatting them.
 on_save = true
 timeout_ms = 500
 skip_filetypes = ["c", "cpp"]
+```
+
+### Completion
+
+While you type in Insert mode, Ruvi asks the language server for
+completions (like blink.cmp in Rue's Neovim, `super-tab` preset). The menu
+opens under the cursor after a word character, `.` or `::`, narrows to what
+you have typed (fuzzy, best match first) and closes when the word ends.
+
+- `<Tab>` or `<C-y>` accept the selected entry (the typed word is replaced;
+  auto-imports a server adds are applied too). It is one undo step.
+- `<C-n>` / `<Down>` and `<C-p>` / `<Up>` move the selection.
+- `<C-e>` hides the menu until you type again.
+- `<C-space>` opens it by hand, also on an empty word.
+- Every other key goes on typing; `<Tab>` is a normal Tab when no menu is open.
+
+The sources are the language servers only: there are no buffer words, file
+paths or snippets yet, and snippet entries are inserted as plain text. A
+server that does not offer completion shows no menu. The selected row uses
+the theme key `dialog_selected_bg`; the rest uses `float_fg`, `float_bg` and
+`float_border_fg`.
+
+- `completion.enabled` — turn the menu off with `false` (default `true`).
+- `completion.max_items` — rows shown at once (default `10`).
+- `completion.min_chars` — characters of a word before the menu opens by
+  itself (default `1`).
+
+```toml
+[completion]
+enabled = true
+max_items = 10
+min_chars = 1
 ```
 
 ### Diagnostics

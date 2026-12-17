@@ -15,6 +15,7 @@
 //! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
 //! - [`hover`]: hover contents as Markdown.
+//! - [`complete`]: the completion request sent while typing.
 //! - [`completion`]: menu entries, accepting items, snippet text.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
@@ -23,6 +24,8 @@
 
 pub mod capabilities;
 pub mod client;
+mod client_capabilities;
+pub mod complete;
 pub mod completion;
 pub mod connection;
 pub mod diagnostics;
@@ -37,8 +40,11 @@ pub mod position;
 pub mod progress;
 pub mod refactor;
 pub mod sync;
+mod sync_types;
 pub mod uri;
 
+#[cfg(test)]
+mod complete_tests;
 #[cfg(test)]
 mod tests;
 

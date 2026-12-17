@@ -32,6 +32,7 @@ use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::progress::ProgressTracker;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
+use super::sync_completion::CompletionState;
 use super::trust::{TrustAnswer, TrustPrompts};
 use crate::config::{LspProgressConfig, TrustedRoots, XdgPaths};
 use crate::servers::load_catalog;
@@ -58,6 +59,8 @@ pub struct LspSync {
     pub(super) next_refactor_id: u64,
     /// The code action list being shown.
     pub(super) menu: Option<OpenMenu>,
+    /// The completion menu and its question in flight.
+    pub(super) completion: CompletionState,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
     /// The progress window; `None` when `[lsp_progress] enabled = false`.
@@ -102,12 +105,38 @@ impl LspSync {
             pending_refactor: None,
             next_refactor_id: 0,
             menu: None,
+            completion: CompletionState::default(),
             message: None,
             progress: progress.enabled.then(|| {
                 ProgressTracker::new(Duration::from_millis(progress.linger_ms), Instant::now())
             }),
             shown_progress: None,
         })
+    }
+
+    /// A tracker over an already running sync thread (tests build the
+    /// thread with fake servers).
+    #[cfg(test)]
+    pub(super) fn for_tests(handle: SyncHandle) -> Self {
+        Self {
+            tracker: DocTracker::default(),
+            handle,
+            trusted: Arc::new(RwLock::new(TrustedRoots::default())),
+            trusted_file: PathBuf::new(),
+            paths: XdgPaths::from_dirs(PathBuf::new(), PathBuf::new(), PathBuf::new()),
+            prompts: TrustPrompts::default(),
+            shown: false,
+            pending_diagnostics: Vec::new(),
+            pending_nav: None,
+            next_nav_id: 0,
+            pending_refactor: None,
+            next_refactor_id: 0,
+            menu: None,
+            completion: CompletionState::default(),
+            message: None,
+            progress: None,
+            shown_progress: None,
+        }
     }
 
     /// Sends what changed in the buffers since the last call, collects the
@@ -128,7 +157,11 @@ impl LspSync {
                 }
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
-                SyncNotice::Reloaded => self.tracker.forget_all(),
+                SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
+                SyncNotice::Reloaded => {
+                    self.tracker.forget_all();
+                    self.completion.forget_unsupported();
+                }
                 SyncNotice::Progress(event) => {
                     if let Some(progress) = self.progress.as_mut() {
                         progress.apply(event, Instant::now());

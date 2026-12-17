@@ -122,7 +122,7 @@ const NEG: i32 = i32::MIN / 2;
 /// alignment is scored by consecutive runs, word and path-component starts,
 /// matches in the file name, and the gaps between matches. Smart case: an
 /// uppercase letter in the query makes the search case-sensitive.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Ranker {
     hay: Vec<char>,
     folded: Vec<char>,

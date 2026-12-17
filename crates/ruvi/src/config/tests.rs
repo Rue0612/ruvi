@@ -285,3 +285,16 @@ fn new_buffers_start_with_the_config_indent() {
     sync(&mut editor, &mut modal, &mut services);
     assert_eq!(editor.active_buffer().options().shiftwidth, 8);
 }
+
+#[test]
+fn completion_defaults_and_overrides() {
+    // Why: the menu is on out of the box, and each key of `[completion]`
+    // changes only itself.
+    let defaults = CompletionConfig::default();
+    assert!(defaults.enabled);
+    assert_eq!((defaults.max_items, defaults.min_chars), (10, 1));
+    let cfg: RuviConfig = toml::from_str("[completion]\nenabled = false\nmax_items = 4").unwrap();
+    assert!(!cfg.completion.enabled);
+    assert_eq!(cfg.completion.max_items, 4);
+    assert_eq!(cfg.completion.min_chars, 1);
+}

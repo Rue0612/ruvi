@@ -45,6 +45,10 @@ Movement, operators, text objects and marks: `:help motions`, `:help editing`.
 
 - `<Esc>` / `<C-[>` — Back to Normal mode
 - `<BS>` / `<CR>` — Delete before cursor / split line with auto indent
+- `<Tab>` / `<C-y>` — Accept the selected completion (menu open; `:help lsp`)
+- `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
+- `<C-e>` — Hide the completion menu until the next typed character
+- `<C-space>` — Open the completion menu
 - Auto pairs and filetype rules: `:help autopairs`
 
 ## Visual mode

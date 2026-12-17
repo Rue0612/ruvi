@@ -259,6 +259,30 @@ Integer, default `10`. Rows of the popup shown at once; it scrolls.
 Integer, default `0`. Characters typed on the line before the popup opens
 (`0` opens it as soon as `:` is typed).
 
+### `format.on_save`
+Bool, default `true`. Format the active buffer with the language server just
+before `:w`, `:wq`, `:x` and `ZZ` write it (`:help lsp`, "Format").
+
+### `format.timeout_ms`
+Integer, default `500`. Longest wait for the server when formatting before a
+write, in milliseconds; a slow server means the file is written as it is.
+
+### `format.skip_filetypes`
+Array of strings, default `["c", "cpp"]`. Filetypes not formatted on save;
+`<leader>f` still formats them. The list replaces the default.
+
+### `completion.enabled`
+Bool, default `true`. Show the completion menu while typing in Insert mode
+(`:help lsp`, "Completion"). `false` turns the menu and its keys off.
+
+### `completion.max_items`
+Integer, default `10`. Rows of the completion menu shown at once; it scrolls.
+
+### `completion.min_chars`
+Integer, default `1`. Characters of a word typed before the menu opens by
+itself (`0` counts as `1`). `.` and `::` open it at any time, and `<C-space>`
+opens it by hand.
+
 ### `plugin_host.max_restarts`
 Integer, default `3`. How many times an external plugin may crash inside
 `plugin_host.restart_window_ms` and still be restarted; one more turns it off until

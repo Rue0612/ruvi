@@ -250,6 +250,8 @@ pub struct CursorFloatSnapshot {
     pub lines: Vec<(crate::diagnostics::DiagnosticSeverity, String)>,
     /// Plain text (hover): drawn in the theme's float color, not by severity.
     pub plain: bool,
+    /// The line drawn as selected (the completion menu's choice).
+    pub selected: Option<usize>,
 }
 
 /// The cursor float and what it was opened for; it closes when any of that changes.
@@ -631,6 +633,8 @@ pub struct EditorState {
     quickfix: QuickfixList,
     diagnostics: crate::diagnostics::DiagnosticStore,
     cursor_float: Option<CursorFloatState>,
+    /// The completion menu; unlike `cursor_float` it stays while typing.
+    completion_menu: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
@@ -718,6 +722,7 @@ impl EditorState {
             quickfix: QuickfixList::new(),
             diagnostics: crate::diagnostics::DiagnosticStore::default(),
             cursor_float: None,
+            completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,
             search_highlights: BTreeMap::new(),
