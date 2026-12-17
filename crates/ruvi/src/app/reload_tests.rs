@@ -24,7 +24,7 @@ fn restart_only_options_keep_their_running_value() {
 fn live_options_pin_nothing() {
     let old = config("number = true\n");
     let mut new = config("number = false\ntabstop = 2\n");
-    assert!(pin_running(&mut new, &old).is_empty());
+    assert_eq!(pin_running(&mut new, &old), [] as [&str; 0]);
     assert!(!new.number);
 }
 
