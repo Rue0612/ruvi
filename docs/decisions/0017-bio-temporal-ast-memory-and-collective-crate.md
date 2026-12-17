@@ -1,6 +1,6 @@
 # 0017. Bio-temporal AST memory, zero-token cartography, collective versioning, and standalone `collective` crate
 
-- Status: accepted
+- Status: accepted; the "Three-layer Bio-Temporal AST Memory Engine" item is superseded by [0027](./0027-memory-engine-trust-storage-and-l0.md)
 - Decided by: Rue, 2026-12-14
 
 ## Context
