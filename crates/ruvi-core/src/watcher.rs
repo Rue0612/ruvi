@@ -40,6 +40,8 @@ pub enum WatchCategory {
     GitState,
     /// Theme TOML file (`*.toml`) inside the themes directory.
     ThemeFile,
+    /// The user's `config.toml`.
+    ConfigFile,
 }
 
 /// Debounced, normalized filesystem event emitted by [`FileWatcher`].
@@ -53,6 +55,8 @@ pub enum WatchEvent {
     GitStateChanged(PathBuf),
     /// A theme `*.toml` file changed.
     ThemeChanged(PathBuf),
+    /// The watched `config.toml` was created, modified or replaced.
+    ConfigChanged(PathBuf),
 }
 
 mod debounce;
@@ -73,6 +77,7 @@ pub struct FileWatcher {
     watched_files: BTreeMap<PathBuf, Option<PathBuf>>,
     watched_git_dirs: BTreeSet<PathBuf>,
     watched_themes_dirs: BTreeSet<PathBuf>,
+    watched_config_files: BTreeSet<PathBuf>,
     suppressed_saves: BTreeMap<PathBuf, Instant>,
 }
 
@@ -113,6 +118,7 @@ impl FileWatcher {
             watched_files: BTreeMap::new(),
             watched_git_dirs: BTreeSet::new(),
             watched_themes_dirs: BTreeSet::new(),
+            watched_config_files: BTreeSet::new(),
             suppressed_saves: BTreeMap::new(),
         })
     }
@@ -215,6 +221,24 @@ impl FileWatcher {
         Ok(())
     }
 
+    /// Watches the user's `config.toml` through its parent directory (editors save by
+    /// replacing the file, so the file itself cannot be watched), reporting only that file.
+    ///
+    /// Returns `Ok(())` as a clean no-op if the parent directory does not exist yet.
+    pub fn watch_config_file(&mut self, config_file: &Path) -> Result<(), WatcherError> {
+        let norm = normalize_watch_path(config_file);
+        let parent = norm.parent().filter(|p| p.is_dir()).map(Path::to_path_buf);
+        let Some(parent) = parent else {
+            return Ok(());
+        };
+        if self.watched_config_files.contains(&norm) {
+            return Ok(());
+        }
+        self.acquire_dir_watch(&parent)?;
+        self.watched_config_files.insert(norm);
+        Ok(())
+    }
+
     /// Suppresses external change events for `path` for `duration` (used after Ruvi's own saves).
     pub fn suppress_self_save(&mut self, path: &Path, duration: Duration) {
         self.suppress_self_save_at(path, Instant::now(), duration);
@@ -313,6 +337,11 @@ impl FileWatcher {
     }
 
     fn classify_and_push(&mut self, norm: PathBuf, removed: bool, now: Instant) {
+        if self.watched_config_files.contains(&norm) {
+            // Not a `return`: the file may also be an open buffer.
+            self.debounce
+                .push(WatchCategory::ConfigFile, norm.clone(), removed, now);
+        }
         if self.watched_files.contains_key(&norm) {
             if !removed && self.is_suppressed_norm(&norm, now) {
                 return;

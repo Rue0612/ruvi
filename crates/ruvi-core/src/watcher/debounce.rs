@@ -87,6 +87,7 @@ impl DebounceQueue {
                     }
                     WatchCategory::GitState => WatchEvent::GitStateChanged(path),
                     WatchCategory::ThemeFile => WatchEvent::ThemeChanged(path),
+                    WatchCategory::ConfigFile => WatchEvent::ConfigChanged(path),
                 };
                 events.push(event);
             }

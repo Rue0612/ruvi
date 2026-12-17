@@ -4,6 +4,9 @@
 //! only a line in the log). The editor shows [`describe`]'s text on its
 //! message line at startup, so the user sees where the file is wrong.
 
+use std::io::ErrorKind;
+
+use super::version::{Upgrade, plan};
 use super::{RuviConfig, XdgPaths};
 
 /// First line and column number (editors count from 1).
@@ -44,6 +47,48 @@ impl RuviConfig {
     }
 }
 
+/// What a `config.toml` reload while the editor runs produced.
+#[derive(Debug)]
+pub enum Reload {
+    /// The file was usable: the new config and the line to show, if any (a
+    /// section with a bad value is dropped and the rest applied, see [`recover`]).
+    Loaded(Box<RuviConfig>, Option<String>),
+    /// The file could not be read at all (invalid TOML, unreadable, a version
+    /// newer than this Ruvi): keep the running config and show this line.
+    Kept(String),
+}
+
+impl RuviConfig {
+    /// Reads `config.toml` again for a running editor. Unlike [`RuviConfig::load`], a file
+    /// that cannot be used at all yields [`Reload::Kept`] instead of the defaults, so a typo
+    /// while editing never resets the editor.
+    #[must_use]
+    pub fn load_for_reload(paths: &XdgPaths) -> Reload {
+        let path = paths.config_file();
+        match std::fs::read_to_string(&path) {
+            Ok(raw) => {
+                if let Err(err) = raw.parse::<toml::Table>() {
+                    return Reload::Kept(describe(&raw, &err, KEPT_PREVIOUS));
+                }
+                if let Upgrade::Refused(message) = plan(&raw) {
+                    return Reload::Kept(message.replace(DROPPED_ALL, KEPT_PREVIOUS));
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => {
+                return Reload::Kept(format!(
+                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
+                ));
+            }
+        }
+        let (cfg, warning) = Self::load_from_path(&path);
+        if let Some(msg) = &warning {
+            tracing::warn!(path = %path.display(), "{msg}");
+        }
+        Reload::Loaded(Box::new(cfg), warning)
+    }
+}
+
 /// Builds the config from the valid top-level sections of `raw`, whose full parse failed with
 /// `err` (Rue, 2026-12-16: one bad section must not discard the rest). Invalid TOML syntax,
 /// where no section can be told apart, gives the defaults. Returns the config and the message.
@@ -65,6 +110,9 @@ pub(super) fn recover(raw: &str, err: &toml::de::Error) -> (RuviConfig, String) 
 
 /// What the message says when no section could be kept.
 const DROPPED_ALL: &str = "using defaults";
+
+/// What the message says when a reload kept the running config.
+const KEPT_PREVIOUS: &str = "kept the previous config";
 
 /// One line for the message bar: `config.toml:LINE:COL: reason (outcome)`.
 fn describe(raw: &str, err: &toml::de::Error, outcome: &str) -> String {
@@ -132,6 +180,66 @@ mod tests {
         );
         assert!(text.starts_with("config.toml:2:"), "{text}");
         assert!(text.ends_with("(ignored `number`, rest applied)"), "{text}");
+    }
+
+    fn reload_from(raw: &str) -> Reload {
+        let current = super::super::version::CURRENT_CONFIG_VERSION;
+        reload_verbatim(&format!("config_version = {current}\n{raw}"))
+    }
+
+    fn reload_verbatim(text: &str) -> Reload {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = XdgPaths {
+            config_dir: dir.path().to_path_buf(),
+            data_dir: dir.path().join("data"),
+            state_dir: dir.path().join("state"),
+        };
+        std::fs::write(paths.config_file(), text).unwrap();
+        RuviConfig::load_for_reload(&paths)
+    }
+
+    /// A file with invalid syntax must not reset the running editor to the defaults
+    /// (the user is probably in the middle of typing): the reload keeps the config and says where.
+    #[test]
+    fn reload_keeps_the_running_config_on_a_syntax_error() {
+        let Reload::Kept(message) = reload_from("number = true\nscrolloff = [oops\n") else {
+            panic!("a syntax error must keep the running config");
+        };
+        assert!(message.starts_with("config.toml:3:"), "{message}");
+        assert!(message.ends_with("(kept the previous config)"), "{message}");
+    }
+
+    /// A config version newer than this Ruvi is not read, so the reload keeps the running one.
+    #[test]
+    fn reload_keeps_the_running_config_on_a_newer_version() {
+        let Reload::Kept(message) = reload_verbatim("config_version = 99999\n") else {
+            panic!("a newer version must keep the running config");
+        };
+        assert!(
+            message.ends_with("kept the previous config; see :help config)")
+                || message.contains("kept the previous config"),
+            "{message}"
+        );
+        assert!(!message.contains("using defaults"), "{message}");
+    }
+
+    /// A section with a bad value is dropped and the rest applied, as at startup.
+    #[test]
+    fn reload_applies_the_valid_sections() {
+        let Reload::Loaded(cfg, problem) = reload_from("scrolloff = 7\nnumber = \"yes\"\n") else {
+            panic!("a bad value only drops its own section");
+        };
+        assert_eq!(cfg.scrolloff, 7);
+        assert!(problem.unwrap().contains("ignored `number`"));
+    }
+
+    /// A valid file loads with nothing to report.
+    #[test]
+    fn reload_of_a_valid_file_reports_nothing() {
+        let Reload::Loaded(cfg, problem) = reload_from("scrolloff = 5\n") else {
+            panic!("a valid file loads");
+        };
+        assert_eq!((cfg.scrolloff, problem), (5, None));
     }
 
     /// Columns count characters, not bytes, so non-ASCII text before the error is fine.

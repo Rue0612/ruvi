@@ -241,7 +241,7 @@ pub(crate) fn persist_state_on_exit(
 pub(crate) fn process_watcher_events(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    config: &RuviConfig,
+    config: &mut RuviConfig,
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
@@ -269,6 +269,10 @@ pub(crate) fn process_watcher_events(
                     changed = true;
                 }
             }
+            WatchEvent::ConfigChanged(_) => {
+                changed |=
+                    crate::app::reload::reload_config(config, editor, modal, frontend, services);
+            }
             WatchEvent::BufferFileChanged(changed_path) => {
                 let matching_ids: Vec<BufferId> = editor
                     .buffer_ids()
@@ -282,7 +286,10 @@ pub(crate) fn process_watcher_events(
 
                 for bid in matching_ids {
                     let is_dirty = editor.buffer(bid).is_some_and(Buffer::is_dirty);
-                    let suppressed = watcher.is_suppressed(&changed_path, now);
+                    let suppressed = services
+                        .watcher
+                        .as_ref()
+                        .is_some_and(|w| w.is_suppressed(&changed_path, now));
                     match evaluate_external_change(
                         &changed_path,
                         is_dirty,

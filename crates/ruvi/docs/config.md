@@ -46,8 +46,31 @@ A top-level key or section with a bad value is ignored and uses its default;
 every other section of your file still applies. When the file is not valid
 TOML at all (an unclosed bracket, say), Ruvi cannot tell the sections apart
 and uses the built-in defaults (no plugins, no home screen), and the message
-ends with `(using defaults)`. Fix the file and restart Ruvi. The same message
-is written to `~/.local/state/ruvi/ruvi.log`.
+ends with `(using defaults)`. Fix the file and save it (`:help config-reload`).
+The same message is written to `~/.local/state/ruvi/ruvi.log`.
+
+## Reloading `config.toml`
+
+Ruvi reads `config.toml` again when you save it, and the message line says
+`config.toml reloaded`. A save that changes nothing says nothing. Most options
+apply at once: the display options (`number`, `wrap`, `scrolloff`, `list`, ...),
+search and `inccommand`, `timeoutlen`, `updatetime`, `which_key`, `autopairs`,
+`[textobjects]`, `[surround]`, `[statusline]`, `[statuscolumn]`, `showtabline`,
+`[windows]`, `[cmdline_completion]`, `clipboard`, `theme`, and every `[keymaps]`
+entry (a key you remove goes back to its default). A window whose `tabstop`
+came from an `.editorconfig` keeps it unless you change `tabstop`.
+
+These options run something once at startup, so a change to them waits for the
+next start; Ruvi keeps the running value and names them in the message, for
+example `config.toml reloaded (restart to apply: lsp, plugin)`:
+`leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`,
+`lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]`,
+`[plugin_host]` and `home`.
+
+If the new file cannot be used at all (invalid TOML, or a `config_version` newer
+than this Ruvi), Ruvi keeps the config it was running and says why, with the
+place of the error and `(kept the previous config)`. A section with a bad value
+is ignored as at startup (the rest applies). Nothing is reset while you type.
 
 ## `config_version` and migrations
 
@@ -360,7 +383,7 @@ q = false
   popup key over both. A mistake (unknown action, bad notation, unknown
   context) is skipped, shown once in the command line and written to the
   log; the other keys still apply.
-- Changes apply when Ruvi starts (`config.toml` is not reloaded while running).
+- Changes apply when you save `config.toml` (`:help config-reload`), except `leader` and `localleader`, which wait for a restart.
 - Not configurable yet: the keys of the grammar itself (`hjkl`, operators,
   text objects: disable them, or bind a key to an Ex command), keys typed
   inside the picker, the package screen and prompts, and the which-key popup.

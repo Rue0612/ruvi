@@ -209,6 +209,7 @@ pub(crate) fn init_post_frame1_services(
         }
         _ => (None, Vec::new()),
     };
+    let config_reload = app::reload::ConfigReload::new(modal.registry().clone());
     let keymap_warnings = keymaps::apply_user_keymaps(
         modal.registry_mut(),
         &config.keymaps,
@@ -295,6 +296,7 @@ pub(crate) fn init_post_frame1_services(
         }
         if let Some(ref xp) = xdg_paths {
             let _ = w.watch_themes_dir(&xp.themes_dir());
+            let _ = w.watch_config_file(&xp.config_file());
         }
     }
 
@@ -320,6 +322,7 @@ pub(crate) fn init_post_frame1_services(
         ec_applied: BTreeSet::new(),
         lsp: None,
         late_plugins,
+        config_reload,
     };
 
     sync_buffer_services(
@@ -373,6 +376,7 @@ impl RuntimeServices {
                 PathBuf::new(),
                 &mpsc::sync_channel(1).0,
             ),
+            config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
         }
     }
 }
