@@ -11,10 +11,12 @@ it into a user directory, with no `sudo` or administrator rights.
 | Linux aarch64 | `ruvi-aarch64-linux.gz` | glibc 2.35 or newer |
 | macOS Apple silicon | `ruvi-aarch64-macos.gz` | less tested than Linux |
 | macOS Intel | `ruvi-x86_64-macos.gz` | less tested than Linux |
-| Windows x86_64 | `ruvi-x86_64-windows.exe.gz` | less tested than Linux; also runs on Windows 11 on Arm |
+| Windows x86_64 | `ruvi-x86_64-windows.exe.gz` | less tested than Linux |
 
 Only Linux runs the full test suite in CI today; macOS and Windows builds
-are checked with `ruvi --version` and `ruvi --help`.
+are checked with `ruvi --version` and `ruvi --help`. Windows on Arm is not
+supported: the script refuses it rather than run the x86_64 build untested
+under emulation.
 
 ## Linux and macOS
 

@@ -41,8 +41,9 @@ $ChecksumsFile = 'SHA256SUMS'
 $DefaultInstallDir = Join-Path $env:LOCALAPPDATA 'Programs\ruvi\bin'
 $DataDir = Join-Path $env:APPDATA 'ruvi'
 $VersionPattern = '^v[0-9]'
-# Tests only: a local directory or URL holding the assets, used in place of
-# the GitHub release.
+# Tests only: a local directory holding the assets, used in place of the
+# GitHub release. Anything but an existing local directory is refused, so it
+# cannot point the script at another server.
 $BaseOverride = $env:RUVI_INSTALL_BASE_URL
 
 function Exit-Install([string]$Message) {
@@ -50,11 +51,10 @@ function Exit-Install([string]$Message) {
 }
 
 function Assert-Platform {
-    switch ($env:PROCESSOR_ARCHITECTURE) {
-        'AMD64' { return }
-        # Windows 11 on Arm runs x86_64 executables under emulation.
-        'ARM64' { Write-Host 'Installing the x86_64 build, which runs under emulation on Arm.'; return }
-        default { Exit-Install "unsupported CPU: $env:PROCESSOR_ARCHITECTURE" }
+    # Only the x86_64 build is released and tested; Windows on Arm is refused
+    # rather than run untested under emulation.
+    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+        Exit-Install "unsupported CPU: $env:PROCESSOR_ARCHITECTURE (only x86_64 Windows is supported)"
     }
 }
 
@@ -65,7 +65,10 @@ function Get-BaseUrl {
 }
 
 function Get-ReleaseFile([string]$Base, [string]$Name, [string]$OutFile) {
-    if (Test-Path -LiteralPath $Base -PathType Container) {
+    if ($BaseOverride) {
+        if (-not (Test-Path -LiteralPath $Base -PathType Container)) {
+            Exit-Install 'RUVI_INSTALL_BASE_URL must be an existing local directory'
+        }
         Copy-Item -LiteralPath (Join-Path $Base $Name) -Destination $OutFile
         return
     }

@@ -19,9 +19,11 @@ ASSET_SUFFIX=".gz"
 CHECKSUMS_FILE="SHA256SUMS"
 DEFAULT_INSTALL_DIR="${HOME}/.local/bin"
 EXE_MODE="0755"
-# Tests only: a URL (file:// allowed) holding the assets, used in place of
-# the GitHub release.
+# Tests only: a local file:// URL holding the assets, used in place of the
+# GitHub release. Anything but file:// is refused, so it cannot point the
+# script at another server.
 BASE_URL_OVERRIDE="${RUVI_INSTALL_BASE_URL:-}"
+LOCAL_URL_PREFIX="file://"
 
 version=""
 install_dir="${DEFAULT_INSTALL_DIR}"
@@ -98,7 +100,10 @@ detect_platform() {
 
 base_url() {
 	if [ -n "${BASE_URL_OVERRIDE}" ]; then
-		say "${BASE_URL_OVERRIDE}"
+		case "${BASE_URL_OVERRIDE}" in
+		"${LOCAL_URL_PREFIX}"/*) say "${BASE_URL_OVERRIDE}" ;;
+		*) fail "RUVI_INSTALL_BASE_URL must be a local ${LOCAL_URL_PREFIX} URL" ;;
+		esac
 	elif [ -z "${version}" ]; then
 		say "${REPO_URL}/releases/latest/download"
 	else
@@ -110,10 +115,12 @@ base_url() {
 download() {
 	if command -v curl >/dev/null 2>&1; then
 		if [ -n "${BASE_URL_OVERRIDE}" ]; then
-			curl -fsSL -o "$2" "$1"
+			curl -fsSL --proto '=file' -o "$2" "$1"
 		else
 			curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1"
 		fi
+	elif [ -n "${BASE_URL_OVERRIDE}" ]; then
+		fail "the local test override needs curl"
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q --https-only -O "$2" "$1"
 	else
