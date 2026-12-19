@@ -180,6 +180,12 @@ const TOPICS: &[HelpTopic] = &[
         aliases: &["command-line", "flags", "install-grammar", "grammars"],
         markdown: include_str!("../docs/cli.md"),
     },
+    HelpTopic {
+        name: "install",
+        title: "Installing Ruvi",
+        aliases: &["installing", "uninstall", "install.sh", "install.ps1"],
+        markdown: include_str!("../docs/install.md"),
+    },
 ];
 
 /// Returns all built-in embedded [`HelpTopic`] entries.

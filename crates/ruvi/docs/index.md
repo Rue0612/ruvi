@@ -21,6 +21,7 @@ Run `:help <topic>` (or `:h <topic>`) to open any topic below:
 - `plugin-api` (`ruvi-plugin.toml`, `capabilities`) — Writing external plugins: manifest, permissions and protocol
 - `agents` (`worktrees`) — Agent worktrees, from the ruvi-harness plugin
 - `cli` (`flags`, `install-grammar`) — Command-line flags
+- `install` (`uninstall`) — Installing, updating and removing Ruvi
 
 `:help <name>` also jumps straight to any option (`:help scrolloff`,
 `:help statusline.style`), theme key (`:help folded_bg`), key (`:help <C-w>s`),
