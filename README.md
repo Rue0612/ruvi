@@ -45,10 +45,19 @@ Ruvi is structured as a five-crate acyclic Rust 2024 workspace (`ruvi-core`, `ru
 
 ## Quick Start
 
-```bash
-cargo install --path crates/ruvi
-ruvi
+Linux and macOS:
+
+```sh
+curl -fsSL https://github.com/Rue0612/ruvi/releases/latest/download/install.sh | sh
 ```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
+```
+
+The scripts check the SHA-256 of the download and install into a user directory without `sudo`; see [`crates/ruvi/docs/install.md`](./crates/ruvi/docs/install.md) (`:help install`) for flags, updating, uninstalling and building from source (`cargo install --locked --path crates/ruvi`).
 
 ### Installing External Plugins
 
