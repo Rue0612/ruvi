@@ -80,6 +80,14 @@ the hint.
 
 - A free 2D map with no fixed direction. It opens showing the whole map
   (titles only).
+- **Layout:** a radial tidy tree (Reingold–Tilford, in Buchheim, Jünger
+  and Leipert's linear-time form of Walker's algorithm) rooted at the
+  summary node, so it has no fixed direction. It is computed by Ruvi with
+  no model call, is deterministic (the same flow opens the same way every
+  time) and runs again on every change, so the map never gets messy and a
+  new node moves only its neighbors. Links that are not part of the tree
+  ("used by" between symbols) are drawn as curves over it. Chosen by
+  Claude at Rue's request, 2026-12-20.
 - Three zoom levels: whole map, chosen part (the node and its neighbors
   grow; sizes follow the space), node (below).
 - Entering a node keeps what its target calls for, derived by Ruvi from the
@@ -163,7 +171,6 @@ Map keys (the map is not editable text, so short keys are fine):
 
 Asked of Rue before this record merges:
 
-- whether node positions stay the same between openings of one map;
 - the default margin width threshold.
 
 ## Rationale
