@@ -2,7 +2,8 @@
 
 - Status: accepted
 - Decided by: Rue, 2026-12-19/20 (design reviewed together in the
-  ruvi-harness walkthrough work; merging this record accepts the details)
+  ruvi-harness walkthrough work; the map layout was left to Claude at
+  Rue's request; merging this record accepts the details)
 
 ## Context
 
@@ -160,18 +161,12 @@ Map keys (the map is not editable text, so short keys are fine):
 
 ### New `config.toml` options
 
-- Margin width threshold: below it the margin hides and the comment mode
-  applies.
+- Margin width threshold: 90 columns. Below it the margin hides and the
+  comment mode applies.
 - Default comment mode: `automatic`.
 - Repeat-mode idle timeout: 2 s.
 - Code lines a map node shows at the middle zoom: 8 (`0` for none).
 - Every key above, under `[keymaps]`.
-
-### Open details
-
-Asked of Rue before this record merges:
-
-- the default margin width threshold.
 
 ## Rationale
 
