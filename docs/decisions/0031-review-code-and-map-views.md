@@ -90,6 +90,9 @@ the hint.
 - Each node shows the diff of the lines its target points to, drawn by
   Ruvi from the open review. Plugins never send code to draw. The
   explanation sits beside the node.
+- At the middle zoom a node shows at most a set number of code lines
+  (`config.toml`, default 8; `0` shows none), with "N more lines" below
+  when it is cut.
 
 ### Questions
 
@@ -151,13 +154,13 @@ Map keys (the map is not editable text, so short keys are fine):
   applies.
 - Default comment mode: `automatic`.
 - Repeat-mode idle timeout: 2 s.
+- Code lines a map node shows at the middle zoom: 8 (`0` for none).
 - Every key above, under `[keymaps]`.
 
 ### Open details
 
 Asked of Rue before this record merges:
 
-- how many lines of code a map node shows;
 - whether node positions stay the same between openings of one map;
 - the default margin width threshold.
 
