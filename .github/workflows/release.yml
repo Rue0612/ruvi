@@ -9,8 +9,12 @@
 # `dlopen`, which a static musl executable cannot do. They run on the oldest
 # supported Ubuntu runner, so the executable runs with glibc 2.35 or newer.
 #
+# The install scripts (`install/`, `:help install`) are attached to every
+# release and tested here against the assets the same run built.
+#
 # On a tag the full CI runs first, so a tag never ships an unverified commit,
-# and the release is published only when every asset built. A pull request
+# and the release is published only when every asset built and the scripts
+# passed. A pull request
 # that touches the release setup builds every asset without publishing, so
 # the matrix is tested before a tag needs it.
 
@@ -22,6 +26,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - install/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -165,6 +170,8 @@ jobs:
         run: |
           (cd dist && sha256sum -- *.gz > SHA256SUMS)
           cat dist/SHA256SUMS
+      - name: Add the install scripts
+        run: cp install/install.sh install/install.ps1 dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
@@ -172,9 +179,94 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  lint-install:
+    name: Lint install scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Both linters ship with GitHub's runner images.
+      - name: ShellCheck
+        shell: bash
+        run: shellcheck --shell=sh install/install.sh
+      # Write-Host is how an installer talks to the person running it;
+      # Write-Output would mix messages into the pipeline.
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path install/install.ps1 -Severity Warning,Error `
+            -ExcludeRule PSAvoidUsingWriteHost
+          $found | Format-Table -AutoSize | Out-String | Write-Host
+          if ($found) { exit 1 }
+
+  test-install:
+    name: Test install script on ${{ matrix.os }}
+    needs: assemble
+    if: always() && needs.assemble.result == 'success'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+      # Install, update by re-running, refuse a bad checksum, uninstall.
+      - name: install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/bin"
+          export RUVI_INSTALL_BASE_URL="file://$PWD/dist"
+          sh dist/install.sh --dir "$dir"
+          "$dir/ruvi" --version
+          sh dist/install.sh --dir "$dir"
+          cp -R dist "$RUNNER_TEMP/bad"
+          sed -i.orig 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
+          if RUVI_INSTALL_BASE_URL="file://$RUNNER_TEMP/bad" sh dist/install.sh --dir "$RUNNER_TEMP/bad-bin"; then
+            echo "::error::a bad checksum was accepted"; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/bad-bin/ruvi"
+          sh dist/install.sh --dir "$dir" --uninstall
+          test ! -e "$dir/ruvi"
+      - name: install.ps1 (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./dist/install.ps1 -Dir "$env:RUNNER_TEMP\bin51"
+        env:
+          RUVI_INSTALL_BASE_URL: ${{ github.workspace }}\dist
+      - name: install.ps1 (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUVI_INSTALL_BASE_URL: ${{ github.workspace }}\dist
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'bin'
+          ./dist/install.ps1 -Dir $dir
+          & (Join-Path $dir 'ruvi.exe') --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./dist/install.ps1 -Dir $dir
+          $bad = Join-Path $env:RUNNER_TEMP 'bad'
+          Copy-Item -Recurse dist $bad
+          $sums = Join-Path $bad 'SHA256SUMS'
+          (Get-Content $sums) -replace '^.', '0' | Set-Content $sums
+          $env:RUVI_INSTALL_BASE_URL = $bad
+          $refused = $false
+          try { ./dist/install.ps1 -Dir (Join-Path $env:RUNNER_TEMP 'bad-bin') } catch { $refused = $true }
+          if (-not $refused) { throw 'a bad checksum was accepted' }
+          if (Test-Path (Join-Path $env:RUNNER_TEMP 'bad-bin\ruvi.exe')) { throw 'installed despite a bad checksum' }
+          ./dist/install.ps1 -Dir $dir -Uninstall
+          if (Test-Path (Join-Path $dir 'ruvi.exe')) { throw 'uninstall left ruvi.exe' }
+
   publish:
     name: Publish GitHub release
-    needs: assemble
+    needs: [assemble, lint-install, test-install]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10

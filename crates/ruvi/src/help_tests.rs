@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn all_topics_are_embedded_and_non_empty() {
     let topics = all_topics();
-    assert_eq!(topics.len(), 15);
+    assert_eq!(topics.len(), 16);
     for topic in topics {
         assert_ne!(topic.name, "");
         assert_ne!(topic.title, "");
@@ -187,4 +187,15 @@ fn the_unsandboxed_opt_in_has_a_help_entry() {
     // `:help allow_unsandboxed` must find it.
     let key = ruvi_core::sandbox::ALLOW_UNSANDBOXED_KEY;
     assert!(lookup_tag(key).is_some(), "no help entry for {key}");
+}
+
+/// `:help install` and its aliases reach the install guide, which documents
+/// both scripts (decision 0030).
+#[test]
+fn install_topic_documents_both_scripts() {
+    for query in ["install", "uninstall", "install.sh", "install.ps1"] {
+        assert_eq!(lookup_help(Some(query)).unwrap().name, "install", "{query}");
+    }
+    let markdown = lookup_help(Some("install")).unwrap().markdown;
+    assert!(markdown.contains("install.sh") && markdown.contains("install.ps1"));
 }
