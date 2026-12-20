@@ -81,12 +81,14 @@ the hint.
 - A free 2D map with no fixed direction. It opens showing the whole map
   (titles only).
 - Three zoom levels: whole map, chosen part (the node and its neighbors
-  grow; sizes follow the space), node (its code, explanation, questions
-  and neighbors).
+  grow; sizes follow the space), node (below).
 - Entering a node keeps what its target calls for, derived by Ruvi from the
   target: an architecture node (summary or group, target `none`) keeps the
   nearby map and dims the rest; a code node (`review` or `buffer` target)
-  shows only its code, explanation and questions.
+  opens the code view on its whole file, with the node's lines highlighted
+  and its comment in the margin. There the user moves and edits as in any
+  buffer, goes to the next or previous node, and `-` returns to the map
+  (as in JetBrains' review mode and VS Code CodeTour).
 - Each node shows the diff of the lines its target points to, drawn by
   Ruvi from the open review. Plugins never send code to draw. The
   explanation sits beside the node.
@@ -115,7 +117,7 @@ reads as an English sentence: who, then verb, then object, like `vi"`.
 | Action | Default | Reads as |
 | --- | --- | --- |
 | Next / previous hunk | `]c` / `[c` | next / previous change |
-| Next / previous comment | `]n` / `[n` | next / previous node |
+| Next / previous comment | `]n` / `[n`, and `<S-Right>` / `<S-Left>` in the review's code view | next / previous node |
 | Accept / reject hunk | `<leader>hah` / `<leader>hrh` | harness accept hunk / reject hunk |
 | Accept / reject file | `<leader>haf` / `<leader>hrf` | harness accept file / reject file |
 | Ask on the node | `<leader>hc` | harness comment |
