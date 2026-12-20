@@ -96,6 +96,14 @@ the hint.
 A question waits until the author agent's current turn ends, and can be
 cancelled while it waits (ruvi-harness `review/explain_cancel`).
 
+### A rejection carries its reason
+
+Rejecting asks for the reason first: `<leader>hrh` and `<leader>hrf` open an
+input and reject only once it holds text. A hunk's reason covers that hunk;
+a file's covers every hunk of the file. The reason stays on the node and
+goes to the author agent with the next message the user sends it. Nothing
+runs by itself: a rejection never starts an agent turn.
+
 ### Keys
 
 Every key below lives in `config.toml` `[keymaps]` and in `:help`, and
@@ -108,6 +116,7 @@ reads as an English sentence: who, then verb, then object, like `vi"`.
 | Accept / reject hunk | `<leader>hah` / `<leader>hrh` | harness accept hunk / reject hunk |
 | Accept / reject file | `<leader>haf` / `<leader>hrf` | harness accept file / reject file |
 | Ask on the node | `<leader>hc` | harness comment |
+| Cancel a question still queued | `<leader>hd` | harness drop |
 | Explain the node | `<leader>hx` | harness explain |
 | Ask for a change | `<leader>he` | harness edit |
 | Diff view (side by side, inline, recommended) | `<leader>htv`, then `v` repeats | harness toggle view |
@@ -148,7 +157,6 @@ Map keys (the map is not editable text, so short keys are fine):
 
 Asked of Rue before this record merges:
 
-- the key that cancels a queued question;
 - how many lines of code a map node shows;
 - whether node positions stay the same between openings of one map;
 - the default margin width threshold.
