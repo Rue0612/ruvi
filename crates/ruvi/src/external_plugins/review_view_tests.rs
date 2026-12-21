@@ -3,14 +3,15 @@
 
 use std::path::PathBuf;
 
-use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
+use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
+use ruvi_core::diff::DiffRowKind;
+use ruvi_core::review::{HunkDecision, ReviewFile, ReviewLayout, ReviewSession};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
 
 use super::*;
 use crate::external_plugins::host_ui::PluginUi;
 use crate::external_plugins::review_actions::{
-    ACCEPT_FILE, ACCEPT_HUNK, FINISH, REJECT_HUNK, ReviewCommand,
+    ACCEPT_FILE, ACCEPT_HUNK, FINISH, REJECT_HUNK, ReviewCommand, TOGGLE_VIEW,
 };
 
 const BEFORE: &str = "alpha\nbeta\ngamma\ndelta\nepsilon\n";
@@ -182,4 +183,71 @@ fn closing_a_review_window_cancels_the_review() {
     let notices = ui.take_notices();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].params["decision"], "rejected");
+}
+
+/// The inline view closes the base window and draws the deleted lines
+/// above the lines that replace them; back to side by side brings the base
+/// window again, in diff mode.
+#[test]
+fn the_inline_view_draws_deleted_lines_between_the_proposal() {
+    let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let tab = editor.active_tab_id();
+    let _ = ui.review_command(TOGGLE_VIEW, &mut editor);
+    let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+    assert_eq!(bar.layout, ReviewLayout::SideBySide);
+    assert!(!bar.recommended);
+    let _ = ui.review_command(TOGGLE_VIEW, &mut editor);
+    assert_eq!(editor.tabs()[&tab].len(), 1);
+    assert!(!editor.active_window().diff_mode);
+    assert!(editor.is_draft(editor.active_buffer_id()));
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let window = &snapshot.windows[0];
+    let deleted: Vec<_> = window.virtual_lines[&BufferRow(0)]
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(deleted, ["alpha"]);
+    assert_eq!(window.virtual_lines[&BufferRow(4)][0].text, "epsilon");
+    assert_eq!(window.diff_highlights[&BufferRow(4)], DiffRowKind::Added);
+    assert!(!ui.sync_reviews(&mut editor), "still open");
+    assert_eq!(ui.reviews.store.sessions().len(), 1);
+
+    let _ = ui.review_command(TOGGLE_VIEW, &mut editor);
+    let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+    assert!(bar.recommended);
+    assert_eq!(bar.layout, ReviewLayout::SideBySide);
+    assert_eq!(editor.tabs()[&tab].len(), 2);
+    assert!(editor.active_window().diff_mode);
+    assert!(
+        editor
+            .render_snapshot("NORMAL", None, None)
+            .windows
+            .iter()
+            .all(|w| w.virtual_lines.is_empty())
+    );
+}
+
+/// A plugin that asks for the inline view gets it; an edit of the proposal
+/// moves the deleted lines with the hunks, and the hunk keys still work.
+#[test]
+fn an_inline_review_follows_edits_of_the_proposal() {
+    let mut editor = EditorState::new();
+    editor.open_text("mine\n", None);
+    let mut ui = PluginUi::default();
+    let mut proposed = session(&[("src/lib.rs", BEFORE, AFTER)]);
+    proposed.layout = ReviewLayout::Inline;
+    let id = ui.reviews.store.insert(proposed);
+    ui.reviews.open_view(&mut editor, id);
+    let _ = ui.sync_reviews(&mut editor);
+    assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), 1);
+    type_at_start(&mut editor, "new\n").unwrap();
+    assert!(ui.sync_reviews(&mut editor));
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let lines = &snapshot.windows[0].virtual_lines;
+    assert_eq!(lines[&BufferRow(0)][0].text, "alpha");
+    assert_eq!(lines[&BufferRow(5)][0].text, "epsilon");
+    move_to_line(&mut editor, 5);
+    let _ = ui.sync_reviews(&mut editor);
+    let _ = ui.review_command(REJECT_HUNK, &mut editor);
+    assert_eq!(decisions(&ui, id, 0)[1], HunkDecision::Rejected);
 }

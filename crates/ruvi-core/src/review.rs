@@ -132,6 +132,8 @@ pub struct ReviewSnapshot {
     pub active_hunk: usize,
     /// The decision on the active hunk; `None` when its file has no hunk.
     pub active_decision: Option<HunkDecision>,
+    /// Whether `layout` is the recommended view, not one the user picked.
+    pub recommended: bool,
     pub note: Option<String>,
 }
 
@@ -278,6 +280,7 @@ impl ReviewSession {
             active_file: self.active_file,
             active_hunk: self.active_hunk,
             active_decision,
+            recommended: true,
             note: self.note.clone(),
         }
     }

@@ -7,6 +7,7 @@ pub(crate) mod message;
 mod pane;
 mod substitute_preview;
 mod theme;
+mod virtual_rows;
 
 use self::bars::{
     format_usize_to_buf, render_dividers, render_modern_statusline, render_pane_statusline,
@@ -18,6 +19,7 @@ use self::message::render_messages;
 use self::pane::{display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
+use self::virtual_rows::Between;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -29,7 +31,7 @@ use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
-    RenderSnapshot, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot,
+    RenderSnapshot, TabId, TabSnapshot, VirtualLine, VisualSelectionKind, VisualSelectionSnapshot,
     WindowOptions, tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
@@ -283,8 +285,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             active: true,
             diff_highlights: win0.map(|w| &w.diff_highlights),
             diff_inline: win0.map(|w| &w.diff_inline),
-            diff_filler_before: win0.map(|w| &w.diff_filler_before),
-            diff_filler_eof: win0.map_or(0, |w| w.diff_filler_eof),
+            between: win0.map_or(Between::NONE, Between::of),
             search_highlights: win0.map(|w| &w.search_highlights),
             yank_highlights: win0.map(|w| &w.yank_highlights),
             current_search_match: win0.and_then(|w| w.current_search_match),
@@ -327,8 +328,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 active: true,
                 diff_highlights: None,
                 diff_inline: None,
-                diff_filler_before: None,
-                diff_filler_eof: 0,
+                between: Between::NONE,
                 search_highlights: None,
                 yank_highlights: None,
                 current_search_match: None,
@@ -359,8 +359,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     active: win.active,
                     diff_highlights: Some(&win.diff_highlights),
                     diff_inline: Some(&win.diff_inline),
-                    diff_filler_before: Some(&win.diff_filler_before),
-                    diff_filler_eof: win.diff_filler_eof,
+                    between: Between::of(win),
                     search_highlights: Some(&win.search_highlights),
                     yank_highlights: Some(&win.yank_highlights),
                     current_search_match: win.current_search_match,
@@ -512,8 +511,7 @@ struct PaneView<'a> {
     active: bool,
     diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,
     diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
-    diff_filler_before: Option<&'a BTreeMap<BufferRow, u16>>,
-    diff_filler_eof: u16,
+    between: Between<'a>,
     search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     yank_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     current_search_match: Option<(BufferRow, usize, usize)>,

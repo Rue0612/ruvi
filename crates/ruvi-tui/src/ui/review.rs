@@ -5,7 +5,7 @@
 //! Colors come only from [`UiTheme`] (Rule 4).
 
 use ruvi_core::layout::Rect;
-use ruvi_core::review::{HunkDecision, ReviewSnapshot};
+use ruvi_core::review::{HunkDecision, ReviewLayout, ReviewSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -19,7 +19,16 @@ const ACCEPTED_GLYPH: &str = "✓";
 const REJECTED_GLYPH: &str = "✗";
 const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
+const RECOMMENDED_SUFFIX: &str = " (recommended)";
 const ELLIPSIS: &str = "…";
+
+/// Words for the view on screen.
+const fn layout_words(layout: ReviewLayout) -> &'static str {
+    match layout {
+        ReviewLayout::SideBySide => "side by side",
+        ReviewLayout::Inline => "inline",
+    }
+}
 
 /// Words for the decision on the hunk under the cursor.
 const fn decision_word(decision: HunkDecision) -> &'static str {
@@ -89,6 +98,11 @@ pub fn render_review_bar(
         muted,
         CellModifiers::NONE,
     );
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    pen.put(layout_words(snapshot.layout), fg, CellModifiers::NONE);
+    if snapshot.recommended {
+        pen.put(RECOMMENDED_SUFFIX, muted, CellModifiers::NONE);
+    }
     if let Some(note) = &snapshot.note {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
         pen.put(NOTE_PREFIX, theme.plugin_info_fg, CellModifiers::BOLD);
@@ -173,6 +187,7 @@ mod tests {
             active_file: 0,
             active_hunk: 1,
             active_decision: Some(HunkDecision::Pending),
+            recommended: true,
             note: Some("check the error path".to_owned()),
         }
     }
@@ -197,7 +212,7 @@ mod tests {
             "Review: Turn 3",
             "src/lib.rs (1/2)",
             "hunk 2/2 pending",
-            "✓1 ✗1 ·1",
+            "✓1 ✗1 ·1 │ side by side (recommended)",
             "ℹ check the error path",
         ] {
             assert!(text.contains(part), "{part:?} in {text:?}");

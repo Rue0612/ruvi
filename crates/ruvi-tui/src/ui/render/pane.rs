@@ -2,6 +2,7 @@
 //! the gutter, folds, diff filler rows, the substitute preview and
 //! diagnostics.
 
+use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
 
 /// Finds the syntax style covering `byte` in a row's sorted, disjoint spans.
@@ -331,15 +332,31 @@ pub(super) fn render_pane(
     let mut screen_offset: u16 = 0;
     let mut filler_checked_row: Option<BufferRow> = None;
     let mut pending_fillers: u16 = 0;
-    let mut eof_fillers_remaining: u16 = pane.diff_filler_eof;
+    let mut eof_fillers_remaining: u16 = pane.between.filler_eof;
+    let mut pending_virtual: &[VirtualLine] = &[];
+    let mut eof_virtual = pane
+        .between
+        .virtual_before(BufferRow(pane.rope.len_lines()));
+    let row_cols = RowCols {
+        start: col_start,
+        text: text_start_col,
+        end: col_end,
+    };
+    let virtual_cols = (left_col, tabstop);
     let mut cursor_rendered_row: Option<u16> = None;
 
     while screen_offset < text_rows {
         let abs_row = row_start + screen_offset;
         let Some(entry) = pane.display_map.visual_row(VisualRow(vrow_idx)) else {
             if eof_fillers_remaining > 0 {
-                render_diff_filler_row(grid, abs_row, col_start, text_start_col, col_end, theme);
+                render_diff_filler_row(grid, abs_row, row_cols, theme);
                 eof_fillers_remaining -= 1;
+                screen_offset += 1;
+                continue;
+            }
+            if let Some((line, rest)) = eof_virtual.split_first() {
+                render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+                eof_virtual = rest;
                 screen_offset += 1;
                 continue;
             }
@@ -361,16 +378,19 @@ pub(super) fn render_pane(
 
         if !entry.is_continuation && filler_checked_row != Some(entry.buffer_row) {
             filler_checked_row = Some(entry.buffer_row);
-            pending_fillers = pane
-                .diff_filler_before
-                .and_then(|m| m.get(&entry.buffer_row))
-                .copied()
-                .unwrap_or(0);
+            pending_fillers = pane.between.fillers_before(entry.buffer_row);
+            pending_virtual = pane.between.virtual_before(entry.buffer_row);
         }
 
         if pending_fillers > 0 {
-            render_diff_filler_row(grid, abs_row, col_start, text_start_col, col_end, theme);
+            render_diff_filler_row(grid, abs_row, row_cols, theme);
             pending_fillers -= 1;
+            screen_offset += 1;
+            continue;
+        }
+        if let Some((line, rest)) = pending_virtual.split_first() {
+            render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+            pending_virtual = rest;
             screen_offset += 1;
             continue;
         }
@@ -1018,38 +1038,6 @@ pub(super) fn is_byte_in_inline_diff(
         }
     }
     false
-}
-
-pub(super) fn render_diff_filler_row(
-    grid: &mut CellGrid,
-    row: u16,
-    col_start: u16,
-    text_start_col: u16,
-    col_end: u16,
-    theme: &UiTheme,
-) {
-    for c in col_start..text_start_col {
-        grid.set_cell_with_char(
-            row,
-            c,
-            ' ',
-            theme.gutter_fg,
-            theme.bg,
-            None,
-            CellModifiers::NONE,
-        );
-    }
-    for c in text_start_col..col_end {
-        grid.set_cell_with_char(
-            row,
-            c,
-            '-',
-            theme.gutter_fg,
-            theme.diff_delete_bg,
-            None,
-            CellModifiers::NONE,
-        );
-    }
 }
 
 pub(super) struct TabListGlyphs {

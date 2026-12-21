@@ -1,6 +1,7 @@
 //! Layout of the active tab and the immutable [`RenderSnapshot`] the
 //! frontend draws.
 
+use super::virtual_lines::shown_virtual_lines;
 use super::*;
 
 impl EditorState {
@@ -139,7 +140,7 @@ impl EditorState {
                 let b = self.buffers.get(&w.buffer_id)?;
                 let (w_row, w_col) = cursor_row_byte_col_for(w.cursor, b);
                 let w_vis = w.display_map.buffer_to_visual(w_row, w_col, b.rope());
-                let (diff_highlights, diff_inline, diff_filler_before, diff_filler_eof) =
+                let (mut diff_highlights, diff_inline, diff_filler_before, diff_filler_eof) =
                     if let Some(dc) = diff_ref {
                         if wr.window_id == dc.left_win {
                             (
@@ -161,6 +162,13 @@ impl EditorState {
                     } else {
                         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
                     };
+
+                let virtual_lines = shown_virtual_lines(w).map_or_else(BTreeMap::new, |lines| {
+                    if diff_highlights.is_empty() {
+                        diff_highlights.clone_from(&lines.row_kinds);
+                    }
+                    lines.before.clone()
+                });
 
                 let is_active_win = wr.window_id == self.active_window;
                 let (search_highlights, current_search_match) = if is_active_win {
@@ -204,6 +212,7 @@ impl EditorState {
                     file_name: b.path().map(|p| p.display().to_string()),
                     active: is_active_win,
                     diff_highlights,
+                    virtual_lines,
                     diff_inline,
                     diff_filler_before,
                     diff_filler_eof,

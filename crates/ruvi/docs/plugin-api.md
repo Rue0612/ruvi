@@ -759,8 +759,10 @@ applied). The keys are in `:help keys` ("Plugin review") and `[keymaps]`:
 accept / reject the hunk under the cursor, `<leader>haf` / `<leader>hrf` the
 whole file, `<leader>hf` applies what you accepted and `<leader>hq` cancels
 (nothing is written; closing a window of the review does the same). Either
-way the plugin gets `review/resolved`. The inline layout is not drawn yet:
-a review asked for `"inline"` shows side by side.
+way the plugin gets `review/resolved`. `layout` picks the view a review
+opens in (side by side, or inline with the deleted lines drawn between the
+proposal's lines); it is the "recommended" position of `<leader>htv`, and a
+view the user picks holds until they return to it.
 
 ### Editor access
 

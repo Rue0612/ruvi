@@ -105,7 +105,9 @@ review, below), `gr` LSP actions.
 ## Plugin review
 
 A plugin review opens in a tab of its own: the text before the change on
-the left, read-only, and the proposed text on the right, in diff mode. Edit
+the left, read-only, and the proposed text on the right, in diff mode. In
+the inline view the proposed text is alone, with the deleted lines drawn
+above the lines that replace them (they are not part of the text). Edit
 the proposal like any buffer; it is never written to a file, and your file
 changes only when you finish with accepted changes. Every key is in
 `[keymaps]`:
@@ -115,6 +117,8 @@ changes only when you finish with accepted changes. Every key is in
 - `<leader>hah` / `<leader>hrh` — Accept / reject the change under the cursor
 - `<leader>haf` / `<leader>hrf` — Accept / reject every change of the file
   (accepting asks first when you have not opened every change)
+- `<leader>htv` — Next view: side by side, inline, then the recommended
+  one (the view the plugin asked for); the review bar shows which
 - `<leader>hf` — Finish: apply what you accepted and close the review
 - `<leader>hq` — Quit: close the review, nothing is applied (closing one of
   its windows does the same)

@@ -12,6 +12,8 @@ mod registers;
 mod scratch;
 mod snapshot;
 mod substitute_preview;
+mod viewport;
+mod virtual_lines;
 mod windows;
 
 pub use self::substitute_preview::{
@@ -23,6 +25,8 @@ use self::diff::map_diff_row;
 #[cfg(feature = "treesitter")]
 use self::folds::shift_closed_folds;
 use self::folds::{fold_text, live_closed_folds, outermost_closed_fold};
+use self::viewport::ensure_cursor_visible_in_window;
+pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -405,8 +409,10 @@ pub struct WindowRenderSnapshot {
     pub file_name: Option<String>,
     /// Whether this window is the currently focused window.
     pub active: bool,
-    /// Per-row diff classification when paired in diff mode.
+    /// Per-row diff classification when paired in diff mode or with virtual lines.
     pub diff_highlights: BTreeMap<BufferRow, DiffRowKind>,
+    /// Virtual lines drawn before each visible buffer row.
+    pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
     /// Per-row inline changed byte ranges `(start, end)` when paired in diff mode.
     pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Number of virtual filler rows inserted immediately before each buffer row.
@@ -530,6 +536,8 @@ pub struct WindowState {
     pub qf_kind: Option<QfWindowKind>,
     /// Origin window ID to jump back into from a `"qf"` window.
     pub qf_origin_window: Option<WindowId>,
+    /// Rows drawn between the buffer's lines (a review's deleted text).
+    virtual_lines: Option<Arc<WindowVirtualLines>>,
     /// Text viewport dimensions `(cols, rows)`.
     viewport: (u16, u16),
     display_map: Arc<DisplayMap>,
@@ -566,6 +574,7 @@ impl WindowState {
             diff_mode: false,
             qf_kind: None,
             qf_origin_window: None,
+            virtual_lines: None,
             viewport,
             display_map: Arc::new(DisplayMap::new()),
             closed_folds: Vec::new(),
@@ -1312,38 +1321,6 @@ fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
     win.cached_buffer_id = win.buffer_id;
     win.cached_version = buf.version();
     win.cached_params = params;
-}
-
-fn ensure_cursor_visible_in_window(win: &mut WindowState, buf: &Buffer) {
-    let (buf_row, byte_col) = cursor_row_byte_col_for(win.cursor, buf);
-    let vis = win
-        .display_map
-        .buffer_to_visual(buf_row, byte_col, buf.rope());
-
-    let total_vrows = win.display_map.visual_line_count().max(1);
-    let view_rows = usize::from(win.viewport.1).max(1);
-    let scrolloff = usize::from(win.options.scrolloff).min(view_rows.saturating_sub(1) / 2);
-
-    let mut top = win.top_visual_row.0.min(total_vrows.saturating_sub(1));
-    if vis.row.0 < top + scrolloff {
-        top = vis.row.0.saturating_sub(scrolloff);
-    } else if vis.row.0 >= top + view_rows - scrolloff {
-        top = (vis.row.0 + scrolloff + 1).saturating_sub(view_rows);
-    }
-    win.top_visual_row = VisualRow(top.min(total_vrows.saturating_sub(1)));
-
-    if win.options.wrap {
-        win.left_col = DisplayCol(0);
-    } else {
-        let view_cols = usize::from(win.viewport.0).max(1);
-        let mut left = win.left_col.0;
-        if vis.col.0 < left {
-            left = vis.col.0;
-        } else if vis.col.0 >= left + view_cols {
-            left = vis.col.0 + 1 - view_cols;
-        }
-        win.left_col = DisplayCol(left);
-    }
 }
 
 #[cfg(test)]
