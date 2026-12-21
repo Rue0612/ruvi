@@ -310,7 +310,7 @@ fn draw_map_edge_line(
         let (tx, ty) = (to.x + to.width / 2, to.y.saturating_sub(1));
         if fx == tx {
             for y in fy..ty {
-                put_map_str(grid, vp, fx, y, "│", style);
+                put_map_pipe(grid, vp, fx, y, PIPE_UP | PIPE_DOWN, style);
             }
         } else {
             draw_map_edge_bend(grid, vp, (fx, fy), (tx, ty), style);
@@ -324,7 +324,7 @@ fn draw_map_edge_line(
             (to.x + to.width, from.x, "◀")
         };
         for x in start..end.saturating_sub(1) {
-            put_map_str(grid, vp, x, y, "─", style);
+            put_map_pipe(grid, vp, x, y, PIPE_LEFT | PIPE_RIGHT, style);
         }
         if end > start {
             put_map_str(grid, vp, end - 1, y, arrow, style);
@@ -332,10 +332,33 @@ fn draw_map_edge_line(
     }
 }
 
-/// Draws an edge that leaves its source at column `fx` (row `fy`, under the
-/// box) and enters its target at column `tx` (arrow row `ty`): down from the
-/// source, across on the row just above the arrow, then down into it, with
-/// a corner at each turn so the line reads as one piece.
+const PIPE_UP: u8 = 0b0001;
+const PIPE_DOWN: u8 = 0b0010;
+const PIPE_LEFT: u8 = 0b0100;
+const PIPE_RIGHT: u8 = 0b1000;
+
+/// Box-drawing pipe glyphs indexed by `PIPE_UP | PIPE_DOWN | PIPE_LEFT | PIPE_RIGHT`.
+const PIPE_GLYPHS: [Option<&str>; 16] = [
+    None,
+    None,
+    None,
+    Some("│"),
+    None,
+    Some("┘"),
+    Some("┐"),
+    Some("┤"),
+    None,
+    Some("└"),
+    Some("┌"),
+    Some("├"),
+    Some("─"),
+    Some("┴"),
+    Some("┬"),
+    Some("┼"),
+];
+
+/// Routes a bent edge down from `(fx, fy)`, across on `turn`, and down into
+/// `(tx, ty)`, merging pipe arms with existing glyphs at shared cells.
 fn draw_map_edge_bend(
     grid: &mut CellGrid,
     vp: MapViewport,
@@ -345,34 +368,49 @@ fn draw_map_edge_bend(
 ) {
     let turn = ty.saturating_sub(1).max(fy);
     for y in fy..turn {
-        put_map_str(grid, vp, fx, y, "│", style);
+        put_map_pipe(grid, vp, fx, y, PIPE_UP | PIPE_DOWN, style);
     }
     let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
     for x in (lo + 1)..hi {
-        put_map_str(grid, vp, x, turn, "─", style);
+        put_map_pipe(grid, vp, x, turn, PIPE_LEFT | PIPE_RIGHT, style);
     }
     let (leave, enter) = if fx < tx {
-        ("└", "┐")
+        (PIPE_UP | PIPE_RIGHT, PIPE_DOWN | PIPE_LEFT)
     } else {
-        ("┘", "┌")
+        (PIPE_UP | PIPE_LEFT, PIPE_DOWN | PIPE_RIGHT)
     };
-    put_map_str(grid, vp, fx, turn, leave, style);
-    // Two edges that come into one target from both sides meet in a tee.
-    let enter = if map_cell_is(grid, vp, tx, turn, &["┐", "┌", "┬"]) {
-        "┬"
-    } else {
-        enter
-    };
-    put_map_str(grid, vp, tx, turn, enter, style);
+    put_map_pipe(grid, vp, fx, turn, leave, style);
+    put_map_pipe(grid, vp, tx, turn, enter, style);
 }
 
-/// Whether the map cell at `(cx, cy)` is on screen and shows one of `glyphs`.
-fn map_cell_is(grid: &CellGrid, vp: MapViewport, cx: usize, cy: usize, glyphs: &[&str]) -> bool {
+/// Merges `arms` with any existing pipe glyph at `(cx, cy)` so corners, tees
+/// (`├`, `┤`, `┬`, `┴`) and crossings (`┼`) stay connected in any draw order.
+fn put_map_pipe(
+    grid: &mut CellGrid,
+    vp: MapViewport,
+    cx: usize,
+    cy: usize,
+    arms: u8,
+    style: CellStyle,
+) {
     let Some((row, col)) = map_cell_pos(vp, cx, cy) else {
-        return false;
+        return;
     };
-    grid.get(row, col)
-        .is_some_and(|cell| glyphs.contains(&grid.resolve_grapheme(&cell.grapheme)))
+    let existing = grid
+        .get(row, col)
+        .map_or(0, |cell| pipe_arms(grid.resolve_grapheme(&cell.grapheme)));
+    let mask = usize::from(existing | arms);
+    if let Some(glyph) = PIPE_GLYPHS.get(mask).copied().flatten() {
+        grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
+    }
+}
+
+fn pipe_arms(glyph: &str) -> u8 {
+    PIPE_GLYPHS
+        .iter()
+        .position(|&g| g == Some(glyph))
+        .and_then(|idx| u8::try_from(idx).ok())
+        .unwrap_or(0)
 }
 
 fn draw_map_edge_label(

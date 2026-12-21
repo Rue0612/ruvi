@@ -164,8 +164,46 @@ fn map_mode_renders_boxes_edges_theme_colors_and_hit_tests() {
     );
 }
 
-/// Every edge arrow hangs from a corner or a vertical line, so a bent edge
-/// reads as one connected line and not as a loose dash above the arrow.
+fn glyphs_above_down_arrows(grid: &CellGrid) -> Vec<char> {
+    let rows: Vec<Vec<char>> = (0..grid.height())
+        .map(|r| grid.row_text(r).chars().collect())
+        .collect();
+    let mut parents = Vec::new();
+    for (row, cells) in rows.iter().enumerate().skip(1) {
+        for (col, &cell) in cells.iter().enumerate() {
+            if cell == '↓' {
+                parents.push(rows[row - 1][col]);
+            }
+        }
+    }
+    parents
+}
+
+fn plain_node(id: &str, title: &str, kind: FlowNodeKind) -> FlowNodeState {
+    FlowNodeState {
+        id: id.into(),
+        title: title.into(),
+        body: String::new(),
+        kind,
+        target: FlowTarget::None,
+        actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
+    }
+}
+
+fn plain_edge(from: &str, to: &str, label: Option<&str>) -> FlowEdgeState {
+    FlowEdgeState {
+        from: from.into(),
+        to: to.into(),
+        label: label.map(str::to_owned),
+        tags: Vec::new(),
+        style: FlowStyle::Default,
+    }
+}
+
+/// Every edge arrow hangs from a downward-connecting pipe glyph so forks,
+/// corners and tees read as one connected line instead of a detached arrow.
 #[test]
 fn map_edges_bend_with_corners_into_their_arrows() {
     let mut store = sample_store();
@@ -173,25 +211,89 @@ fn map_edges_bend_with_corners_into_their_arrows() {
     let snap = store.active_snapshot().unwrap();
     let mut grid = CellGrid::new(90, 26);
     render_flow(&snap, &mut grid, &UiTheme::default());
-    let rows: Vec<Vec<char>> = (0..grid.height())
-        .map(|r| grid.row_text(r).chars().collect())
-        .collect();
-    let mut arrows = 0;
-    for (row, cells) in rows.iter().enumerate().skip(1) {
-        for (col, &cell) in cells.iter().enumerate() {
-            if cell != '↓' {
-                continue;
-            }
-            arrows += 1;
-            let above = rows[row - 1][col];
-            assert!(
-                ['┐', '┌', '┬', '│'].contains(&above),
-                "arrow at {row}:{col} hangs from {above:?}\n{}",
-                grid_text(&grid)
-            );
-        }
+    let parents = glyphs_above_down_arrows(&grid);
+    for &above in &parents {
+        assert!(
+            ['┐', '┌', '┬', '│', '├', '┤', '┼'].contains(&above),
+            "arrow hangs from disconnected glyph {above:?}\n{}",
+            grid_text(&grid)
+        );
     }
-    assert_eq!(arrows, 2, "{}", grid_text(&grid));
+    assert_eq!(parents, ['├', '┐'], "{}", grid_text(&grid));
+}
+
+/// Verifies that drawing a bent fan-out edge before a straight-down edge from
+/// the same source still merges into `├` above `risk` and `┐` above `ok`,
+/// preventing draw-order overwrites from severing a branch.
+#[test]
+fn map_edges_merge_fork_independently_of_edge_draw_order() {
+    let mut store = FlowStore::new();
+    store
+        .open(
+            "codeguide",
+            FlowOpenSpec {
+                title: Some("Auth Flow".into()),
+                nodes: vec![
+                    plain_node("entry", "Verify Auth", FlowNodeKind::Explain),
+                    plain_node("risk", "Bypass Bug", FlowNodeKind::Risk),
+                    plain_node("ok", "Allow User", FlowNodeKind::Question),
+                ],
+                edges: vec![
+                    plain_edge("entry", "ok", Some("valid")),
+                    plain_edge("entry", "risk", Some("invalid")),
+                ],
+                active: Some("entry".into()),
+                mode: FlowViewMode::Map,
+                ..FlowOpenSpec::default()
+            },
+        )
+        .unwrap();
+    let snap = store.active_snapshot().unwrap();
+    let mut grid = CellGrid::new(90, 26);
+    render_flow(&snap, &mut grid, &UiTheme::default());
+    assert_eq!(
+        glyphs_above_down_arrows(&grid),
+        ['├', '┐'],
+        "{}",
+        grid_text(&grid)
+    );
+}
+
+/// Verifies that two bent edges converging from left and right into a single
+/// target merge into `┬` above the target's `↓` arrow instead of overwriting
+/// each other's corner.
+#[test]
+fn map_edges_converging_from_both_sides_merge_into_tee() {
+    let mut store = FlowStore::new();
+    store
+        .open(
+            "codeguide",
+            FlowOpenSpec {
+                title: Some("Join Flow".into()),
+                nodes: vec![
+                    plain_node("left", "Left", FlowNodeKind::Explain),
+                    plain_node("right", "Right", FlowNodeKind::Explain),
+                    plain_node("target", "Merge Auth Decisions", FlowNodeKind::Explain),
+                ],
+                edges: vec![
+                    plain_edge("left", "target", None),
+                    plain_edge("right", "target", None),
+                ],
+                active: Some("target".into()),
+                mode: FlowViewMode::Map,
+                ..FlowOpenSpec::default()
+            },
+        )
+        .unwrap();
+    let snap = store.active_snapshot().unwrap();
+    let mut grid = CellGrid::new(90, 26);
+    render_flow(&snap, &mut grid, &UiTheme::default());
+    assert_eq!(
+        glyphs_above_down_arrows(&grid),
+        ['┬'],
+        "{}",
+        grid_text(&grid)
+    );
 }
 
 #[test]
