@@ -1,6 +1,8 @@
 //! The editor windows of a plugin review (decision 0031): a tab with the
 //! text before the change on the left, read-only, and the proposed text on
-//! the right, in diff mode. The proposed text sits in a draft buffer: the
+//! the right, in diff mode; or, in the inline view, the proposed text alone
+//! with the deleted lines drawn between its lines. The proposed text sits
+//! in a draft buffer: the
 //! user edits it like any buffer, nothing writes it to a file, and the
 //! user's own file changes only when the review finishes with accepted
 //! hunks.
@@ -10,7 +12,7 @@ use std::collections::BTreeSet;
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::layout::SplitAxis;
-use ruvi_core::review::{DiffSide, ReviewSession, ReviewSnapshot};
+use ruvi_core::review::{DiffSide, ReviewLayout, ReviewSession, ReviewSnapshot};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 
@@ -34,10 +36,16 @@ pub(crate) struct ReviewView {
     tab: TabId,
     /// The tab that was active when the review opened, to return to.
     came_from: TabId,
-    base_win: WindowId,
+    /// The window of the base text; `None` in the inline view.
+    base_win: Option<WindowId>,
     draft_win: WindowId,
     files: Vec<FileBuffers>,
     shown: usize,
+    /// The view the user picked; `None` follows the recommended one.
+    chosen: Option<ReviewLayout>,
+    /// File and draft version the inline view's virtual lines were drawn
+    /// for.
+    drawn: Option<(usize, BufferVersion)>,
     /// Hunks the cursor has been on, as `(file, first base line, base line
     /// count)`: the base text never changes, so edits to the proposal that
     /// renumber the hunks cannot mark an unseen hunk as seen.
@@ -92,18 +100,17 @@ impl ReviewView {
         let mut view = Self {
             tab,
             came_from,
-            base_win,
+            base_win: Some(base_win),
             draft_win,
             files,
             shown: usize::MAX,
+            chosen: None,
+            drawn: None,
             opened: BTreeSet::new(),
         };
-        view.show(
-            editor,
-            session.active_file,
-            Some(session.active_hunk),
-            session,
-        );
+        let (file, hunk) = (session.active_file, session.active_hunk);
+        view.show(editor, file, Some(hunk), session);
+        view.apply_layout(editor, session);
         view
     }
 
@@ -126,16 +133,18 @@ impl ReviewView {
         };
         let _ = editor.switch_tab(self.tab);
         if self.shown != file {
-            for (win, buffer) in [
-                (self.base_win, buffers.base),
-                (self.draft_win, buffers.draft),
-            ] {
+            let base = self.base_win.map(|w| (w, buffers.base));
+            for (win, buffer) in base.into_iter().chain([(self.draft_win, buffers.draft)]) {
                 if editor.focus_window(win) {
                     let _ = editor.switch_buffer(buffer);
                 }
             }
-            editor.enable_diff_pair(self.base_win, self.draft_win);
+            if let Some(base_win) = self.base_win {
+                editor.enable_diff_pair(base_win, self.draft_win);
+            }
             self.shown = file;
+            self.drawn = None;
+            self.draw_virtual_lines(editor, session);
         }
         let _ = editor.focus_window(self.draft_win);
         let row = hunk.and_then(|h| session.files.get(file)?.hunk_row(DiffSide::Proposed, h));
@@ -151,7 +160,11 @@ impl ReviewView {
     /// Copies the user's edits of the proposals into `session`, and makes
     /// the hunk under the cursor the active one when the review tab is on
     /// screen.
-    pub(crate) fn sync(&mut self, editor: &EditorState, session: &mut ReviewSession) -> ViewSync {
+    pub(crate) fn sync(
+        &mut self,
+        editor: &mut EditorState,
+        session: &mut ReviewSession,
+    ) -> ViewSync {
         let mut changed = false;
         for (index, buffers) in self.files.iter_mut().enumerate() {
             let (Some(_), Some(draft)) =
@@ -169,9 +182,10 @@ impl ReviewView {
         }
         let windows = editor.tabs().get(&self.tab);
         let has = |w: WindowId| windows.is_some_and(|ws| ws.contains(&w));
-        if !has(self.base_win) || !has(self.draft_win) {
+        if !self.base_win.is_none_or(has) || !has(self.draft_win) {
             return ViewSync::Broken;
         }
+        self.draw_virtual_lines(editor, session);
         if let Some((file, hunk)) = self.hunk_under_cursor(editor, session)
             && (file, hunk) != (session.active_file, session.active_hunk)
         {
@@ -198,7 +212,7 @@ impl ReviewView {
         }
         let window = editor.active_window();
         let buffers = self.files.get(self.shown)?;
-        let side = if window.id == self.base_win && window.buffer_id == buffers.base {
+        let side = if Some(window.id) == self.base_win && window.buffer_id == buffers.base {
             DiffSide::Base
         } else if window.id == self.draft_win && window.buffer_id == buffers.draft {
             DiffSide::Proposed
@@ -265,6 +279,7 @@ impl PluginReviews {
     ) {
         if let (Some(view), Some(session)) = (self.views.get_mut(&id), self.store.get_mut(id)) {
             view.show(editor, file, hunk, session);
+            view.apply_layout(editor, session);
         }
     }
 
@@ -278,7 +293,7 @@ impl PluginReviews {
     /// Copies the user's edits and cursor into every open review. Returns
     /// whether a review changed and the reviews whose tab the user broke
     /// (closed a window of it or deleted one of its buffers).
-    pub(crate) fn sync(&mut self, editor: &EditorState) -> (bool, Vec<u64>) {
+    pub(crate) fn sync(&mut self, editor: &mut EditorState) -> (bool, Vec<u64>) {
         let (mut changed, mut broken) = (false, Vec::new());
         for (id, view) in &mut self.views {
             let Some(session) = self.store.get_mut(*id) else {
@@ -310,16 +325,32 @@ impl PluginReviews {
         Some((session, self.views.get(&id)?))
     }
 
-    /// The bar of the review in tab `tab`.
+    /// The bar of the review in tab `tab`, with the view on screen.
     pub(crate) fn snapshot_in_tab(&self, tab: TabId) -> Option<ReviewSnapshot> {
         let id = self.in_tab(tab)?;
-        self.store
-            .sessions()
-            .iter()
-            .find(|s| s.id == id)
-            .map(ReviewSession::snapshot)
+        let session = self.store.sessions().iter().find(|s| s.id == id)?;
+        let view = self.views.get(&id)?;
+        let mut snapshot = session.snapshot();
+        snapshot.layout = view.layout(session);
+        snapshot.recommended = view.follows_recommendation();
+        Some(snapshot)
+    }
+
+    /// Moves the review in the active tab to its next view (side by side,
+    /// inline, recommended). Returns whether there is a review here.
+    pub(crate) fn toggle_view(&mut self, editor: &mut EditorState) -> bool {
+        let Some(id) = self.in_tab(editor.active_tab_id()) else {
+            return false;
+        };
+        if let (Some(view), Some(session)) = (self.views.get_mut(&id), self.store.get_mut(id)) {
+            view.toggle_layout(editor, session);
+        }
+        true
     }
 }
+
+#[path = "review_layout.rs"]
+mod layout;
 
 #[cfg(test)]
 #[path = "review_view_tests.rs"]

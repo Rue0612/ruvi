@@ -243,11 +243,27 @@ fn confirm_review_and_flow_round_trip() {
             version: Some(3),
             accepted_hunks: 1,
             rejected_hunks: 1,
+            rejection_reasons: vec![RejectionReason {
+                base_line: 4,
+                base_lines: 2,
+                reason: "keeps the old error".into(),
+            }],
         }],
     };
-    let resolved_back: ReviewResolvedParams =
-        serde_json::from_value(serde_json::to_value(&resolved).unwrap()).unwrap();
+    let wire = serde_json::to_value(&resolved).unwrap();
+    assert_eq!(
+        wire["applied"][0]["rejectionReasons"],
+        json!([{ "baseLine": 4, "baseLines": 2, "reason": "keeps the old error" }])
+    );
+    let resolved_back: ReviewResolvedParams = serde_json::from_value(wire).unwrap();
     assert_eq!(resolved_back, resolved);
+    // A plugin built before the field reads a resolved review without it.
+    let old: ReviewResolvedParams = serde_json::from_value(json!({
+        "review": 7, "decision": "rejected",
+        "applied": [{ "acceptedHunks": 0, "rejectedHunks": 1 }]
+    }))
+    .unwrap();
+    assert_eq!(old.applied[0].rejection_reasons, []);
 
     let flow: UiFlowOpenParams = serde_json::from_value(json!({
         "title": "Walkthrough",

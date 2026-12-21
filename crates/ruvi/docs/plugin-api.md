@@ -519,8 +519,13 @@ Ex command, so bind it with `":Name"`.
   `\n` (see "Chat screens").
 - `ui/input/closed` (notification) `{ "input": 1 }`. Sent when a docked
   input goes away without the plugin closing it: its tab closed.
-- `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks" }] }`.
-  Sent when the user finishes or cancels a review.
+- `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`.
+  Sent when the user finishes or cancels a review. `rejectionReasons` holds
+  why the user rejected hunks: `baseLine` is the hunk's first line (1-based)
+  in the file before the change, `baseLines` how many lines it replaces
+  (`0` when it only adds lines), `reason` the user's words (no control
+  characters, at most 1000 characters). It is the user's message to the
+  agent that proposed the change; it never starts a turn by itself.
 
 ### Plugin → Ruvi
 
@@ -759,8 +764,10 @@ applied). The keys are in `:help keys` ("Plugin review") and `[keymaps]`:
 accept / reject the hunk under the cursor, `<leader>haf` / `<leader>hrf` the
 whole file, `<leader>hf` applies what you accepted and `<leader>hq` cancels
 (nothing is written; closing a window of the review does the same). Either
-way the plugin gets `review/resolved`. The inline layout is not drawn yet:
-a review asked for `"inline"` shows side by side.
+way the plugin gets `review/resolved`. `layout` picks the view a review
+opens in (side by side, or inline with the deleted lines drawn between the
+proposal's lines); it is the "recommended" position of `<leader>htv`, and a
+view the user picks holds until they return to it.
 
 ### Editor access
 

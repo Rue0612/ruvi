@@ -31,6 +31,7 @@ pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
 mod review_actions;
+mod review_reasons;
 pub(crate) mod review_view;
 pub mod stream;
 pub(crate) mod tabs;
@@ -57,6 +58,7 @@ use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, KEYS as REVIEW_KEYS, ReviewCommand, is_review_command,
 };
+pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 

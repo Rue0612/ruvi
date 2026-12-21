@@ -3,14 +3,16 @@
 
 use std::path::PathBuf;
 
-use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
+use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
+use ruvi_core::diff::DiffRowKind;
+use ruvi_core::review::{HunkDecision, ReviewFile, ReviewLayout, ReviewSession};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
 
 use super::*;
 use crate::external_plugins::host_ui::PluginUi;
 use crate::external_plugins::review_actions::{
-    ACCEPT_FILE, ACCEPT_HUNK, FINISH, REJECT_HUNK, ReviewCommand,
+    ACCEPT_FILE, ACCEPT_HUNK, FINISH, REJECT_FILE_BECAUSE, REJECT_HUNK, REJECT_HUNK_BECAUSE,
+    ReviewCommand, TOGGLE_VIEW,
 };
 
 const BEFORE: &str = "alpha\nbeta\ngamma\ndelta\nepsilon\n";
@@ -93,7 +95,7 @@ fn a_review_opens_in_a_tab_with_a_read_only_base_and_a_draft() {
 #[test]
 fn the_user_edits_the_proposal_and_the_review_follows() {
     let (mut ui, mut editor, id) = open(&[("src/lib.rs", BEFORE, AFTER)]);
-    let done = ui.review_command(ACCEPT_HUNK, &mut editor);
+    let done = ui.review_command(ACCEPT_HUNK, "", &mut editor);
     assert_eq!(done, ReviewCommand::Done(None));
     type_at_start(&mut editor, "// ").unwrap();
     assert!(!editor.active_buffer().is_dirty());
@@ -115,15 +117,48 @@ fn hunk_keys_act_on_the_hunk_under_the_cursor() {
     let (mut ui, mut editor, id) = open(&[("src/lib.rs", BEFORE, AFTER)]);
     move_to_line(&mut editor, 2);
     let _ = ui.sync_reviews(&mut editor);
-    let off = ui.review_command(REJECT_HUNK, &mut editor);
+    let off = ui.review_command(REJECT_HUNK, "", &mut editor);
     assert!(matches!(off, ReviewCommand::Done(Some(_))), "{off:?}");
     move_to_line(&mut editor, 4);
     let _ = ui.sync_reviews(&mut editor);
-    let _ = ui.review_command(REJECT_HUNK, &mut editor);
+    let _ = ui.review_command(REJECT_HUNK_BECAUSE, "too wide", &mut editor);
     assert_eq!(
         decisions(&ui, id, 0),
         [HunkDecision::Pending, HunkDecision::Rejected]
     );
+}
+
+/// A reject key asks for the reason first; a rejection without one changes
+/// nothing; the reason shows in the bar, an accept drops it, and finishing
+/// sends each reason to the plugin with the hunk's base lines.
+#[test]
+fn a_rejection_needs_a_reason_and_the_plugin_gets_it() {
+    let (mut ui, mut editor, id) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let asked = ui.review_command(REJECT_HUNK, "", &mut editor);
+    assert!(
+        matches!(asked, ReviewCommand::AskReason { .. }),
+        "{asked:?}"
+    );
+    let empty = ui.review_command(REJECT_HUNK_BECAUSE, " \u{1b} ", &mut editor);
+    assert!(matches!(empty, ReviewCommand::Done(Some(_))), "{empty:?}");
+    assert_eq!(decisions(&ui, id, 0), [HunkDecision::Pending; 2]);
+
+    let _ = ui.review_command(REJECT_HUNK_BECAUSE, "keep the old name\u{7}", &mut editor);
+    let tab = editor.active_tab_id();
+    let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+    assert_eq!(bar.active_reason.as_deref(), Some("keep the old name"));
+    let _ = ui.review_command(ACCEPT_HUNK, "", &mut editor);
+    assert_eq!(ui.reviews.snapshot_in_tab(tab).unwrap().active_reason, None);
+
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "wrong file", &mut editor);
+    assert_eq!(decisions(&ui, id, 0), [HunkDecision::Rejected; 2]);
+    let _ = ui.review_command(FINISH, "", &mut editor);
+    let notices = ui.take_notices();
+    let reasons = &notices[0].params["applied"][0]["rejectionReasons"];
+    assert_eq!(reasons[0]["baseLine"], 1);
+    assert_eq!(reasons[0]["baseLines"], 1);
+    assert_eq!(reasons[1]["baseLine"], 5);
+    assert_eq!(reasons[1]["reason"], "wrong file");
 }
 
 /// Accepting a whole file asks first while a change of it was never under
@@ -131,7 +166,7 @@ fn hunk_keys_act_on_the_hunk_under_the_cursor() {
 #[test]
 fn accepting_a_file_with_unopened_changes_asks_first() {
     let (mut ui, mut editor, id) = open(&[("src/lib.rs", BEFORE, AFTER)]);
-    let asked = ui.review_command(ACCEPT_FILE, &mut editor);
+    let asked = ui.review_command(ACCEPT_FILE, "", &mut editor);
     assert!(
         matches!(asked, ReviewCommand::ConfirmAcceptFile { unopened: 1, .. }),
         "{asked:?}"
@@ -139,7 +174,7 @@ fn accepting_a_file_with_unopened_changes_asks_first() {
     assert_eq!(decisions(&ui, id, 0), [HunkDecision::Pending; 2]);
     move_to_line(&mut editor, 4);
     let _ = ui.sync_reviews(&mut editor);
-    let done = ui.review_command(ACCEPT_FILE, &mut editor);
+    let done = ui.review_command(ACCEPT_FILE, "", &mut editor);
     assert_eq!(done, ReviewCommand::Done(None));
     assert_eq!(decisions(&ui, id, 0), [HunkDecision::Accepted; 2]);
 }
@@ -164,7 +199,7 @@ fn finishing_closes_the_tab_and_its_buffers() {
     let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
     let tabs = editor.tabs().len();
     let draft = editor.active_buffer_id();
-    let _ = ui.review_command(FINISH, &mut editor);
+    let _ = ui.review_command(FINISH, "", &mut editor);
     assert_eq!(editor.tabs().len(), tabs - 1);
     assert!(editor.buffer(draft).is_none());
     assert_eq!(editor.active_buffer().rope().to_string(), "mine\n");
@@ -182,4 +217,71 @@ fn closing_a_review_window_cancels_the_review() {
     let notices = ui.take_notices();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].params["decision"], "rejected");
+}
+
+/// The inline view closes the base window and draws the deleted lines
+/// above the lines that replace them; back to side by side brings the base
+/// window again, in diff mode.
+#[test]
+fn the_inline_view_draws_deleted_lines_between_the_proposal() {
+    let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let tab = editor.active_tab_id();
+    let _ = ui.review_command(TOGGLE_VIEW, "", &mut editor);
+    let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+    assert_eq!(bar.layout, ReviewLayout::SideBySide);
+    assert!(!bar.recommended);
+    let _ = ui.review_command(TOGGLE_VIEW, "", &mut editor);
+    assert_eq!(editor.tabs()[&tab].len(), 1);
+    assert!(!editor.active_window().diff_mode);
+    assert!(editor.is_draft(editor.active_buffer_id()));
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let window = &snapshot.windows[0];
+    let deleted: Vec<_> = window.virtual_lines[&BufferRow(0)]
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(deleted, ["alpha"]);
+    assert_eq!(window.virtual_lines[&BufferRow(4)][0].text, "epsilon");
+    assert_eq!(window.diff_highlights[&BufferRow(4)], DiffRowKind::Added);
+    assert!(!ui.sync_reviews(&mut editor), "still open");
+    assert_eq!(ui.reviews.store.sessions().len(), 1);
+
+    let _ = ui.review_command(TOGGLE_VIEW, "", &mut editor);
+    let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+    assert!(bar.recommended);
+    assert_eq!(bar.layout, ReviewLayout::SideBySide);
+    assert_eq!(editor.tabs()[&tab].len(), 2);
+    assert!(editor.active_window().diff_mode);
+    assert!(
+        editor
+            .render_snapshot("NORMAL", None, None)
+            .windows
+            .iter()
+            .all(|w| w.virtual_lines.is_empty())
+    );
+}
+
+/// A plugin that asks for the inline view gets it; an edit of the proposal
+/// moves the deleted lines with the hunks, and the hunk keys still work.
+#[test]
+fn an_inline_review_follows_edits_of_the_proposal() {
+    let mut editor = EditorState::new();
+    editor.open_text("mine\n", None);
+    let mut ui = PluginUi::default();
+    let mut proposed = session(&[("src/lib.rs", BEFORE, AFTER)]);
+    proposed.layout = ReviewLayout::Inline;
+    let id = ui.reviews.store.insert(proposed);
+    ui.reviews.open_view(&mut editor, id);
+    let _ = ui.sync_reviews(&mut editor);
+    assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), 1);
+    type_at_start(&mut editor, "new\n").unwrap();
+    assert!(ui.sync_reviews(&mut editor));
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let lines = &snapshot.windows[0].virtual_lines;
+    assert_eq!(lines[&BufferRow(0)][0].text, "alpha");
+    assert_eq!(lines[&BufferRow(5)][0].text, "epsilon");
+    move_to_line(&mut editor, 5);
+    let _ = ui.sync_reviews(&mut editor);
+    let _ = ui.review_command(REJECT_HUNK_BECAUSE, "no", &mut editor);
+    assert_eq!(decisions(&ui, id, 0)[1], HunkDecision::Rejected);
 }

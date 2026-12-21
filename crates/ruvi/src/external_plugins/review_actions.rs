@@ -20,6 +20,14 @@ pub(crate) const REJECT_FILE: &str = "review.reject_file";
 pub(crate) const FINISH: &str = "review.finish";
 /// Closes the review; nothing is applied.
 pub(crate) const QUIT: &str = "review.quit";
+/// Moves to the next view: side by side, inline, recommended.
+pub(crate) const TOGGLE_VIEW: &str = "review.toggle_view";
+/// Rejects the hunk under the cursor with the reason that follows
+/// (`:ReviewRejectHunk {reason}`).
+pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
+/// Rejects the file on screen with the reason that follows
+/// (`:ReviewRejectFile {reason}`).
+pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -39,6 +47,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<leader>hrf", REJECT_FILE, "[H]arness [R]eject [F]ile"),
     key("<leader>hf", FINISH, "[H]arness [F]inish review"),
     key("<leader>hq", QUIT, "[H]arness [Q]uit review"),
+    key("<leader>htv", TOGGLE_VIEW, "[H]arness [T]oggle [V]iew"),
 ];
 
 /// Which-key groups of the review keys.
@@ -46,17 +55,18 @@ pub(crate) const GROUPS: &[(&str, &str)] = &[
     ("<leader>h", "[H]arness"),
     ("<leader>ha", "[H]arness [A]ccept"),
     ("<leader>hr", "[H]arness [R]eject"),
+    ("<leader>ht", "[H]arness [T]oggle"),
 ];
 
 /// Told when a review key is pressed outside a review tab.
-const NO_REVIEW: &str = "No review in this tab";
+pub(super) const NO_REVIEW: &str = "No review in this tab";
 /// Told when a hunk key is pressed off every changed line.
-const NO_HUNK: &str = "No change under the cursor (]c goes to the next one)";
+pub(super) const NO_HUNK: &str = "No change under the cursor (]c goes to the next one)";
 
 /// Whether `id` is one of the review commands.
 #[must_use]
 pub(crate) fn is_review_command(id: &str) -> bool {
-    KEYS.iter().any(|k| k.action == id)
+    KEYS.iter().any(|k| k.action == id) || [REJECT_HUNK_BECAUSE, REJECT_FILE_BECAUSE].contains(&id)
 }
 
 /// What a review command needs from the host after it ran.
@@ -64,6 +74,9 @@ pub(crate) fn is_review_command(id: &str) -> bool {
 pub(crate) enum ReviewCommand {
     /// Done; show the message when there is one.
     Done(Option<String>),
+    /// A rejection waits for its reason: open the command line with
+    /// `prefill` (`ReviewRejectHunk `) for the user to type it.
+    AskReason { prefill: &'static str },
     /// Accepting the whole file waits for the user to confirm it, because
     /// `unopened` of its hunks were never under the cursor.
     ConfirmAcceptFile {
@@ -75,8 +88,14 @@ pub(crate) enum ReviewCommand {
 }
 
 impl PluginUi {
-    /// Runs review command `id` on the review in the active tab.
-    pub(crate) fn review_command(&mut self, id: &str, editor: &mut EditorState) -> ReviewCommand {
+    /// Runs review command `id` on the review in the active tab; `args` is
+    /// what followed the command's name on the command line (a reason).
+    pub(crate) fn review_command(
+        &mut self,
+        id: &str,
+        args: &str,
+        editor: &mut EditorState,
+    ) -> ReviewCommand {
         let Some(review) = self.reviews.in_tab(editor.active_tab_id()) else {
             return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
         };
@@ -86,9 +105,15 @@ impl PluginUi {
                 self.cancel_review(editor);
                 return ReviewCommand::Done(None);
             }
-            ACCEPT_HUNK | REJECT_HUNK => {
-                let accept = id == ACCEPT_HUNK;
-                return ReviewCommand::Done(self.decide_hunk(editor, review, accept));
+            TOGGLE_VIEW => {
+                let _ = self.reviews.toggle_view(editor);
+                return ReviewCommand::Done(None);
+            }
+            ACCEPT_HUNK => return ReviewCommand::Done(self.accept_hunk_here(editor, review)),
+            REJECT_HUNK | REJECT_FILE => return self.ask_reason(id, editor),
+            REJECT_HUNK_BECAUSE | REJECT_FILE_BECAUSE => {
+                let file = id == REJECT_FILE_BECAUSE;
+                return ReviewCommand::Done(self.reject_because(editor, review, file, args));
             }
             _ => {}
         }
@@ -110,12 +135,7 @@ impl PluginUi {
                 unopened,
             };
         }
-        let decision = if id == ACCEPT_FILE {
-            HunkDecision::Accepted
-        } else {
-            HunkDecision::Rejected
-        };
-        self.decide_file(review, file, decision);
+        self.decide_file(review, file, HunkDecision::Accepted);
         ReviewCommand::Done(None)
     }
 
@@ -151,7 +171,7 @@ impl PluginUi {
         true
     }
 
-    fn decide_hunk(&mut self, editor: &EditorState, review: u64, accept: bool) -> Option<String> {
+    fn accept_hunk_here(&mut self, editor: &EditorState, review: u64) -> Option<String> {
         let under_cursor = self
             .reviews
             .here(editor)
@@ -162,11 +182,7 @@ impl PluginUi {
         if let Some(session) = self.reviews.store.get_mut(review)
             && session.select(file, hunk)
         {
-            if accept {
-                session.accept_hunk();
-            } else {
-                session.reject_hunk();
-            }
+            session.accept_hunk();
         }
         None
     }
@@ -179,6 +195,7 @@ impl PluginUi {
             .and_then(|s| s.files.get_mut(file))
         {
             f.hunks.iter_mut().for_each(|h| h.decision = decision);
+            f.reasons.clear();
         }
     }
 }

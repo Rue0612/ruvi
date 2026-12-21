@@ -10,6 +10,7 @@ Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` canc
 - `:qa` / `:qa!` / `:wqa` — Quit all / force quit all / write all and quit
 - `:wa` (`:wall`) — Write every modified buffer that has a file
 - `:LspRename {name}` — Rename the symbol under the cursor through the language server (`:help lsp`)
+- `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — In a plugin review, reject the change under the cursor / every change of the file, with the reason the plugin passes on to its agent (`:help keys`, "Plugin review")
 - `:cq` / `:cquit` — Abort immediately with exit code `1` without saving or prompting
 - `:e [file]` / `:e! [file]` — Open file or force-reload active buffer from disk
 

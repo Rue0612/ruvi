@@ -314,3 +314,38 @@ fn review_store_manages_multiple_sessions_and_plugin_cleanup() {
     assert_eq!(store.sessions(), []);
     assert_eq!(store.active(), None);
 }
+
+/// A reason is cleaned (control characters, blank ends, length); a blank
+/// one is no reason. It stays with its hunk while the hunk keeps its base
+/// lines, and goes when an edit changes them or the hunk is accepted.
+#[test]
+fn rejection_reasons_are_cleaned_and_follow_their_hunk() {
+    assert_eq!(clean_reason("  no\u{1b}way \n"), Some("no way".to_owned()));
+    assert_eq!(clean_reason(" \t "), None);
+    let long = "x".repeat(MAX_REASON_CHARS + 5);
+    assert_eq!(
+        clean_reason(&long).unwrap().chars().count(),
+        MAX_REASON_CHARS
+    );
+
+    let mut session = mk_session(
+        "agent",
+        "R",
+        ReviewLayout::SideBySide,
+        vec![two_hunk_file()],
+    );
+    assert!(session.reject_hunk_because("old name".to_owned()));
+    assert_eq!(session.reason_of(0, 0), Some("old name"));
+    assert_eq!(
+        session.snapshot().active_reason.as_deref(),
+        Some("old name")
+    );
+    session.files[0].set_after_text("ALPHA!\nbeta\ngamma\ndelta\nEPSILON\nextra\n");
+    assert_eq!(session.reason_of(0, 0), Some("old name"));
+    session.files[0].set_after_text("ALPHA!\nBETA\ngamma\ndelta\nEPSILON\nextra\n");
+    assert_eq!(session.reason_of(0, 0), None);
+    session.reject_file_because("wrong file");
+    assert_eq!(session.reason_of(0, 1), Some("wrong file"));
+    session.accept_hunk();
+    assert_eq!(session.reason_of(0, 0), None);
+}
