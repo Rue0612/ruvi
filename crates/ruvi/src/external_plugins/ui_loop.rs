@@ -12,7 +12,6 @@ use ruvi_protocols::plugin_host::{HostCall, PluginState};
 
 use super::Externals;
 use super::host_ui::{CallScope, PluginUi};
-use super::review_keys::ReviewKeyOutcome;
 
 /// The roots a plugin may reach (see [`CallScope`]). A plugin Ruvi does not
 /// know gets the project root as its data directory too.
@@ -73,30 +72,29 @@ impl Externals {
             .collect()
     }
 
-    /// Feeds a key to the review or flow on screen. The review takes every
-    /// key; the flow takes its own keys (`:help plugin-flow`), only when
-    /// `normal` (Normal mode with no keys pending), and lets the others
-    /// through.
+    /// Feeds a key to the flow on screen. The flow takes its own keys
+    /// (`:help plugin-flow`), only when `normal` (Normal mode with no keys
+    /// pending), and lets the others through. Returns whether it took the
+    /// key. A review takes no key: its actions are keys of `[keymaps]`.
     pub(crate) fn plugin_ui_key(
         &mut self,
         key: KeyPress,
         editor: &mut EditorState,
         normal: bool,
-    ) -> ReviewKeyOutcome {
-        let outcome = self.ui.handle_review_key(key, editor);
-        if outcome != ReviewKeyOutcome::NotHandled || !normal || !self.ui.flows.has_open() {
-            return outcome;
+    ) -> bool {
+        if !normal || !self.ui.flows.has_open() {
+            return false;
         }
         let owner = self.ui.flows.active_snapshot().map(|s| s.plugin);
         let flow = self.ui.flows.handle_key(key);
         if !flow.consumed {
-            return ReviewKeyOutcome::NotHandled;
+            return false;
         }
         if let (Some(jump), Some(owner)) = (flow.jump, owner) {
             let scope = scope_for(&self.project_root, &self.data_dirs, &owner);
             self.ui.jump(editor, Some(jump), scope);
         }
-        ReviewKeyOutcome::Handled
+        true
     }
 
     /// A left click at `(col, row)` on a `cols` x `rows` screen. In map mode
@@ -135,6 +133,7 @@ impl Externals {
     pub fn flush_plugin_ui(&mut self, editor: &mut EditorState) -> UiFlush {
         let running = self.running();
         let mut redraw = self.ui.retain_running(editor, &running);
+        redraw |= self.ui.sync_reviews(editor);
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);

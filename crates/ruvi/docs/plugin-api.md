@@ -750,15 +750,17 @@ example a tour of a change or the steps of a plan:
 
 **Reviews.** `review/propose` shows edits to files as a diff you accept or
 reject hunk by hunk; nothing changes on disk until you finish. Paths must be
-in the project, the plugin's data directory or a tab the plugin opened. While a review is open it has the
-keyboard and the mouse:
-
-- `]c` / `[c` next / previous hunk, `<Tab>` / `<S-Tab>` next / previous file.
-- `a` / `r` accept / reject the hunk, `A` / `R` the whole file.
-- `v` switch between side by side and inline.
-- `<CR>` applies what you accepted and ends the review; `q` or `<Esc>`
-  cancels it (nothing is written). Either way the plugin gets
-  `review/resolved`.
+in the project, the plugin's data directory or a tab the plugin opened.
+Each review opens in a tab of its own: the text before the change on the
+left, read-only, and the proposal on the right, which you can edit before
+you accept it (it is never written to a file; your edits are what gets
+applied). The keys are in `:help keys` ("Plugin review") and `[keymaps]`:
+`]c` / `[c` move between hunks and files, `<leader>hah` / `<leader>hrh`
+accept / reject the hunk under the cursor, `<leader>haf` / `<leader>hrf` the
+whole file, `<leader>hf` applies what you accepted and `<leader>hq` cancels
+(nothing is written; closing a window of the review does the same). Either
+way the plugin gets `review/resolved`. The inline layout is not drawn yet:
+a review asked for `"inline"` shows side by side.
 
 ### Editor access
 

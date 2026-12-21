@@ -30,6 +30,9 @@ pub(crate) enum DialogOwner {
     LspTrust(LspTrustPrompt),
     /// External plugin `ui/confirm` prompt (`ConfirmQueue`).
     PluginConfirm(ActivePluginConfirm),
+    /// "Accept file" in a plugin review, before accepting changes the user
+    /// never opened (decision 0031).
+    ReviewAcceptFile(super::review::AcceptFileTarget),
 }
 
 /// How the user answered a dialog.
@@ -120,6 +123,27 @@ impl DialogState {
         self.owner = Some(DialogOwner::PluginConfirm(active));
         editor.set_dialog(Some(dialog));
         true
+    }
+
+    /// Opens the "accept file" question of a review if no dialog is open.
+    pub(crate) fn open_review_accept_file(
+        &mut self,
+        editor: &mut EditorState,
+        target: super::review::AcceptFileTarget,
+        dialog: DialogSnapshot,
+    ) -> bool {
+        if self.is_open() || editor.dialog().is_some() {
+            return false;
+        }
+        self.owner = Some(DialogOwner::ReviewAcceptFile(target));
+        editor.set_dialog(Some(dialog));
+        true
+    }
+
+    /// Whether the open dialog is a review's "accept file" question.
+    #[must_use]
+    pub(crate) const fn is_review_accept_file(&self) -> bool {
+        matches!(self.owner, Some(DialogOwner::ReviewAcceptFile(_)))
     }
 
     /// Presents the next queued plugin confirm dialog if no dialog is open.
@@ -247,6 +271,8 @@ pub(crate) fn feed_with_state<R>(
                 let reply = apply_confirm_resolution(confirms, active.token, resolution);
                 (true, reply)
             }
+            // Answered in `feed`, which owns the review.
+            DialogOwner::ReviewAcceptFile(_) => (true, None),
         },
     }
 }
@@ -302,6 +328,18 @@ pub(crate) fn feed(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
+    if services.dialog.is_review_accept_file() {
+        return match services.dialog.feed_input(input, editor) {
+            None => false,
+            Some(DialogAction::StillOpen { changed }) => changed,
+            Some(DialogAction::Resolved { owner, resolution }) => {
+                if let DialogOwner::ReviewAcceptFile(target) = owner {
+                    super::review::answer_accept_file(target, resolution, services);
+                }
+                true
+            }
+        };
+    }
     let mut no_confirms = ConfirmQueue::new();
     let confirms = services
         .externals

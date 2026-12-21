@@ -153,44 +153,16 @@ fn live_layout_toggle_preserves_decisions_cursor_and_note() {
     assert_eq!((session.active_file, session.active_hunk), before_active);
     assert_eq!(session.note, before_note);
 
-    let inline_snap = session.snapshot();
-    assert_eq!(inline_snap.layout, ReviewLayout::Inline);
-    assert!(
-        inline_snap
-            .rows
-            .iter()
-            .all(|r| r.kind != DiffRowKind::Modified)
-    );
-    assert_eq!(inline_snap.hunk_spans.len(), 2);
-    assert_eq!(
-        inline_snap.rows[inline_snap.hunk_spans[0].0]
-            .hunk
-            .unwrap()
-            .decision,
-        HunkDecision::Accepted
-    );
-    assert_eq!(
-        inline_snap.rows[inline_snap.hunk_spans[1].0]
-            .hunk
-            .unwrap()
-            .decision,
-        HunkDecision::Rejected
-    );
+    let snap = session.snapshot();
+    assert_eq!(snap.layout, ReviewLayout::Inline);
+    assert_eq!(snap.active_decision, Some(HunkDecision::Rejected));
 
     assert_eq!(session.toggle_layout(), ReviewLayout::SideBySide);
     assert_eq!(session.files[0].hunks, before_hunks);
     assert_eq!((session.active_file, session.active_hunk), before_active);
     assert_eq!(session.note, before_note);
 
-    let sbs_snap = session.snapshot();
-    assert_eq!(sbs_snap.layout, ReviewLayout::SideBySide);
-    assert!(
-        sbs_snap
-            .rows
-            .iter()
-            .any(|r| r.kind == DiffRowKind::Modified)
-    );
-    assert_eq!(sbs_snap.hunk_spans.len(), 2);
+    assert_eq!(session.snapshot().layout, ReviewLayout::SideBySide);
 }
 
 #[test]
@@ -241,19 +213,49 @@ fn focus_updates_file_hunk_layout_and_note_atomically() {
     ));
 }
 
+/// Editing the proposal keeps the decision of every hunk that still covers
+/// the same base lines; a hunk the edit created is pending, and the final
+/// text carries the edit.
 #[test]
-fn snapshot_hunk_spans_and_click_row_mapping() {
-    let session = mk_session(
-        "agent",
-        "Click",
-        ReviewLayout::Inline,
-        vec![two_hunk_file()],
+fn edited_proposal_keeps_decisions_of_unchanged_hunks() {
+    let mut file = two_hunk_file();
+    file.hunks[0].decision = HunkDecision::Accepted;
+    file.hunks[1].decision = HunkDecision::Rejected;
+    file.set_after_text("Alpha!\nbeta\nGAMMA\ndelta\nEPSILON\nextra\n");
+    let decisions: Vec<_> = file.hunks.iter().map(|h| h.decision).collect();
+    assert_eq!(
+        decisions,
+        [
+            HunkDecision::Accepted,
+            HunkDecision::Pending,
+            HunkDecision::Rejected
+        ]
     );
-    let snap = session.snapshot();
-    assert_eq!(snap.hunk_spans.len(), 2);
-    let second_start = snap.hunk_spans[1].0;
-    assert_eq!(snap.hunk_at_row(second_start), Some(1));
-    assert_eq!(snap.hunk_at_row(999), None);
+    assert_eq!(
+        file.reconstruct_final_text(),
+        "Alpha!\nbeta\ngamma\ndelta\nepsilon\n"
+    );
+    assert_eq!(
+        file.after_text(),
+        "Alpha!\nbeta\nGAMMA\ndelta\nEPSILON\nextra\n"
+    );
+    assert_eq!(file.before_text(), "alpha\nbeta\ngamma\ndelta\nepsilon\n");
+}
+
+/// Rows map to hunks on both sides; a pure insertion belongs to the base
+/// row it sits before, and rows outside every hunk to none.
+#[test]
+fn rows_of_either_side_map_to_their_hunk() {
+    let file = two_hunk_file();
+    assert_eq!(file.hunk_at_row(DiffSide::Base, 0), Some(0));
+    assert_eq!(file.hunk_at_row(DiffSide::Proposed, 0), Some(0));
+    assert_eq!(file.hunk_at_row(DiffSide::Base, 2), None);
+    assert_eq!(file.hunk_at_row(DiffSide::Proposed, 5), Some(1));
+    assert_eq!(file.hunk_row(DiffSide::Proposed, 1), Some(4));
+    assert_eq!(file.hunk_row(DiffSide::Base, 9), None);
+    let added = ReviewFile::from_texts(PathBuf::from("a"), None, None, "a\nb\n", "a\nx\nb\n");
+    assert_eq!(added.hunk_at_row(DiffSide::Base, 1), Some(0));
+    assert_eq!(added.hunk_at_row(DiffSide::Proposed, 1), Some(0));
 }
 
 #[test]

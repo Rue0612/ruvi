@@ -14,7 +14,7 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewProposeParams, TabOpenParams,
+    EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams,
     UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams,
     UiInputRefParams, ViewRef, methods,
 };
@@ -28,7 +28,6 @@ use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::review::{PluginReviews, ResolvedReview};
-use super::review_keys::ReviewKeys;
 use super::{open, tabs};
 
 /// Whether [`PluginUi::serve`] answers `method`.
@@ -77,8 +76,6 @@ pub struct PluginUi {
     pub(crate) reviews: PluginReviews,
     /// Roots of the tabs plugins opened (`tab/open`).
     pub(crate) tabs: TabContextMap,
-    /// Key state of the review screen (`]c` / `[c`).
-    pub(crate) review_keys: ReviewKeys,
     /// The home screen a plugin draws when Ruvi starts without a file.
     pub(crate) home: HomeScreen,
     /// Docked tab inputs and transcript buffers (decision 0022).
@@ -147,7 +144,7 @@ impl PluginUi {
                 })
                 .map(|result| to_value(&result)),
             methods::REVIEW_FOCUS => take_params::<ReviewFocusParams>(params)
-                .and_then(|p| self.reviews.focus(&plugin, &p))
+                .and_then(|p| self.reviews.focus(&plugin, &p, editor))
                 .map(|()| Value::Null),
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
@@ -237,7 +234,7 @@ impl PluginUi {
                         layout,
                         note: None,
                     };
-                    let _ = self.reviews.focus(&plugin, &params);
+                    let _ = self.reviews.focus(&plugin, &params, editor);
                 }
             }
             // Plugin views keep their own scroll position for now.
@@ -250,7 +247,8 @@ impl PluginUi {
     /// anchored to, that node becomes the active one. Returns `true` when the
     /// overlay changed.
     pub(super) fn follow_cursor(&mut self, editor: &EditorState) -> bool {
-        if !self.flows.has_open() || self.reviews.store().active().is_some() {
+        let in_review = self.reviews.in_tab(editor.active_tab_id()).is_some();
+        if !self.flows.has_open() || in_review {
             self.anchor_probe = None;
             return false;
         }
@@ -269,21 +267,47 @@ impl PluginUi {
         active(&self.flows) != before
     }
 
-    /// Finishes the review on screen: applies the accepted hunks and queues
-    /// `review/resolved`. Returns the message to show when it cannot apply.
+    /// Finishes the review in the active tab: applies the accepted hunks
+    /// and queues `review/resolved`. Returns the message to show when it
+    /// cannot apply.
     pub(crate) fn finish_review(&mut self, editor: &mut EditorState) -> Option<String> {
-        match self.reviews.finish_active(editor) {
+        let id = self.reviews.in_tab(editor.active_tab_id())?;
+        match self.reviews.finish(id, editor) {
             Ok(resolved) => {
-                self.resolved.extend(resolved);
+                self.resolved.push(resolved);
                 None
             }
             Err(err) => Some(format!("Review not applied: {}", err.message)),
         }
     }
 
-    /// Cancels the review on screen: nothing is applied.
-    pub(crate) fn cancel_review(&mut self) {
-        self.resolved.extend(self.reviews.cancel_active());
+    /// Cancels the review in the active tab: nothing is applied.
+    pub(crate) fn cancel_review(&mut self, editor: &mut EditorState) {
+        if let Some(id) = self.reviews.in_tab(editor.active_tab_id()) {
+            self.resolved.extend(self.reviews.cancel(id, editor));
+        }
+    }
+
+    /// Copies the user's edits and cursor into the open reviews, makes the
+    /// flow node of the hunk under the cursor active, and cancels a review
+    /// whose tab the user broke (nothing is applied). Returns whether the
+    /// screen changed.
+    pub(super) fn sync_reviews(&mut self, editor: &mut EditorState) -> bool {
+        let (changed, broken) = self.reviews.sync(editor);
+        for id in &broken {
+            self.resolved.extend(self.reviews.cancel(*id, editor));
+        }
+        if changed && let Some((session, _)) = self.reviews.here(editor) {
+            let review = ReviewId(session.id);
+            let hunk = session.active_hunk;
+            if let Some(file) = session.files.get(session.active_file) {
+                let path = file.path.clone();
+                let _ = self
+                    .flows
+                    .activate_at_review_hunk(review, &path, Some(hunk));
+            }
+        }
+        changed || !broken.is_empty()
     }
 
     /// Every plugin that owns a dialog, flow, review, tab or the home.
@@ -326,7 +350,7 @@ impl PluginUi {
         for plugin in &gone {
             self.confirms.drop_plugin(plugin).cancel_all();
             self.flows.drop_plugin(plugin);
-            self.reviews.drop_plugin(plugin);
+            self.reviews.drop_plugin(plugin, editor);
             tabs::drop_plugin_tabs(&mut self.tabs, plugin);
             self.home.drop_plugin(plugin);
         }
@@ -369,10 +393,11 @@ impl PluginUi {
         flows.chain(reviews).chain(home).chain(docked).collect()
     }
 
-    /// Whether a flow or a review is on screen.
+    /// Whether a flow is on screen. A review is in editor windows of its
+    /// own tab, not over them.
     #[must_use]
     pub fn has_overlay(&self) -> bool {
-        self.flows.has_open() || self.reviews.store().active().is_some()
+        self.flows.has_open()
     }
 }
 

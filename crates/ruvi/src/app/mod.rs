@@ -14,4 +14,5 @@ pub(crate) mod plugin_ui;
 pub(crate) mod read_only_view;
 pub(crate) mod reload;
 pub(crate) mod render;
+pub(crate) mod review;
 pub(crate) mod services;

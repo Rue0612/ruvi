@@ -14,6 +14,7 @@ use ruvi_core::plugin_api::Capability;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, ModalEngine};
 use ruvi_protocols::plugin::PERMISSION_DENIED;
 
+use super::review_actions::{self, ReviewCommand};
 use super::*;
 use crate::app::dialog::{DialogState, feed_with_state};
 
@@ -176,8 +177,8 @@ impl Rig {
 
     fn key(&mut self, ch: char) {
         let key = KeyPress::new(KeyCode::Char(ch), KeyModifiers::default());
-        let outcome = self.externals.plugin_ui_key(key, &mut self.editor, true);
-        assert_ne!(outcome, ReviewKeyOutcome::NotHandled, "{ch}");
+        let taken = self.externals.plugin_ui_key(key, &mut self.editor, true);
+        assert!(taken, "{ch}");
     }
 }
 
@@ -233,11 +234,17 @@ fn an_accepted_review_is_applied_and_resolved() {
     let request = r#"{"jsonrpc":"2.0","id":7,"method":"review/propose","params":{"title":"Fix","changes":[{"path":"{root}/{file}","edits":[{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}]}]}}"#;
     let mut rig = Rig::start(request, true);
     let file = rig.root.join(SOURCE_FILE);
-    rig.until(|rig| rig.externals.plugin_ui().has_overlay());
-    rig.key('A');
-    let enter = KeyPress::new(KeyCode::Enter, KeyModifiers::default());
-    let outcome = rig.externals.plugin_ui_key(enter, &mut rig.editor, true);
-    assert_eq!(outcome, ReviewKeyOutcome::Handled);
+    rig.until(|rig| {
+        let tab = rig.editor.active_tab_id();
+        rig.externals.plugin_ui().reviews.in_tab(tab).is_some()
+    });
+    for command in [review_actions::ACCEPT_FILE, review_actions::FINISH] {
+        let done = rig
+            .externals
+            .plugin_ui_mut()
+            .review_command(command, &mut rig.editor);
+        assert_eq!(done, ReviewCommand::Done(None), "{command}");
+    }
     let (message, _rig) = rig.answer();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "ONE\ntwo\n");
     assert!(message.contains("review/resolved"), "{message}");

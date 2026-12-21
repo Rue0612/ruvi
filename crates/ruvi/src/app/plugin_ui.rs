@@ -4,10 +4,10 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::docked_input::render_docked_input;
-use ruvi_tui::ui::review::render_review;
+use ruvi_tui::ui::review::render_review_bar;
 use ruvi_tui::ui::{CursorShape, MouseButton, MouseEvent, MouseKind, render_dialog};
 
-use crate::external_plugins::{Externals, PluginUi, ReviewKeyOutcome};
+use crate::external_plugins::{Externals, PluginUi};
 use crate::*;
 
 /// Feeds a key to the package question, the review or the flow on screen.
@@ -27,18 +27,10 @@ pub(crate) fn key(
         return Some(true);
     }
     let normal = modal.mode() == Mode::Normal && modal.pending_keys().is_empty();
-    let ui = externals.plugin_ui_mut();
-    if ui.reviews.store().active().is_none() && ui.docked.key(kp, editor, normal) {
+    if externals.plugin_ui_mut().docked.key(kp, editor, normal) {
         return Some(true);
     }
-    match externals.plugin_ui_key(kp, editor, normal) {
-        ReviewKeyOutcome::NotHandled => None,
-        ReviewKeyOutcome::Handled => Some(true),
-        ReviewKeyOutcome::Message(message) => {
-            modal.set_status_message(Some(message));
-            Some(true)
-        }
-    }
+    externals.plugin_ui_key(kp, editor, normal).then_some(true)
 }
 
 /// Whether the editor takes a paste: not when the docked input of the
@@ -55,9 +47,8 @@ pub(crate) fn editor_takes_paste(
     !docked && !services.plugins.has_focus()
 }
 
-/// Feeds a mouse event to the review or the flow on screen. The review takes
-/// every event; a flow in map mode takes left clicks. Returns whether the
-/// event was taken.
+/// Feeds a mouse event to the flow on screen: a flow in map mode takes left
+/// clicks. Returns whether the event was taken.
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
@@ -67,9 +58,6 @@ pub(crate) fn mouse(
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
-    if externals.plugin_ui().reviews.store().active().is_some() {
-        return true;
-    }
     mouse.kind == MouseKind::Down(MouseButton::Left)
         && externals.plugin_ui_click(editor, screen, (mouse.column, mouse.row))
 }
@@ -126,8 +114,8 @@ pub(crate) fn home_plugin<'a>(
     (asked && !config.home.is_empty()).then_some(config.home.as_str())
 }
 
-/// Draws the home screen, then the plugin views, the review and the flow
-/// over the editor. The dialog goes on top again, so a question is never
+/// Draws the home screen, the review bar, then the plugin views and the
+/// flow over the editor. The dialog goes on top again, so a question is never
 /// hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
@@ -144,9 +132,6 @@ pub(crate) fn render(
     let Some(ui) = ui else {
         return;
     };
-    if let Some(snapshot) = ui.reviews.active_snapshot() {
-        let _ = render_review(&snapshot, grid, theme);
-    }
     ui.flows.render(grid, theme);
     if ui.has_overlay()
         && let Some(dialog) = editor.dialog()
@@ -155,19 +140,24 @@ pub(crate) fn render(
     }
 }
 
-/// Draws the docked input of the active tab in the rows its layout keeps
-/// free below the windows, with the cursor in it when it has the focus.
+/// Draws the review bar or the docked input of the active tab in the rows
+/// its layout keeps free below the windows, with the cursor in the input
+/// when it has the focus.
 fn render_docked(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
     let tab = editor.active_tab_id();
-    let Some(input) = ui.docked.inputs.get(&tab) else {
-        return;
-    };
     let content = editor.last_layout_area();
     let area = Rect {
         row: content.row + content.height,
         col: content.col,
         width: content.width,
         height: editor.tab_dock_rows(tab),
+    };
+    if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
+        render_review_bar(&snapshot, area, grid, theme);
+        return;
+    }
+    let Some(input) = ui.docked.inputs.get(&tab) else {
+        return;
     };
     if let Some(cursor) = render_docked_input(&input.view(), area, grid, theme) {
         grid.set_cursor(Some(cursor), CursorShape::Bar);

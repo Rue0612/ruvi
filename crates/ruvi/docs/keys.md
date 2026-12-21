@@ -99,4 +99,22 @@ Keys while the tree is focused are listed in `:help file_tree`.
 
 After `<leader>` Ruvi shows the available keys (`:help which-key`). Groups:
 `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode,
-`<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Git hunk, `gr` LSP actions.
+`<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Harness (plugin
+review, below), `gr` LSP actions.
+
+## Plugin review
+
+A plugin review opens in a tab of its own: the text before the change on
+the left, read-only, and the proposed text on the right, in diff mode. Edit
+the proposal like any buffer; it is never written to a file, and your file
+changes only when you finish with accepted changes. Every key is in
+`[keymaps]`:
+
+- `]c` / `[c` — Next / previous change; past the last change of a file,
+  the next file
+- `<leader>hah` / `<leader>hrh` — Accept / reject the change under the cursor
+- `<leader>haf` / `<leader>hrf` — Accept / reject every change of the file
+  (accepting asks first when you have not opened every change)
+- `<leader>hf` — Finish: apply what you accepted and close the review
+- `<leader>hq` — Quit: close the review, nothing is applied (closing one of
+  its windows does the same)

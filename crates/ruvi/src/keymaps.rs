@@ -1,5 +1,6 @@
-//! Default keys of the features (file tree, picker, LSP, terminal), the
-//! `[keymaps]` section of `config.toml`, and the `:help keymaps` listing.
+//! Default keys of the features (file tree, picker, LSP, terminal, plugin
+//! review), the `[keymaps]` section of `config.toml`, and the
+//! `:help keymaps` listing.
 //!
 //! The editing core's own defaults are in `ruvi_modal::keymap_spec`. Both
 //! tables go through the same code path as the user's keys, so a user key
@@ -11,11 +12,13 @@ use std::fmt::Write as _;
 use ruvi_core::editor::FloatId;
 use ruvi_modal::keymap_spec::{
     BUILTIN_DEFAULTS, BindEnv, Binding, DefaultBinding, bind, name_of_action, register_defaults,
+    register_groups,
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
+use crate::external_plugins::{REVIEW_GROUPS, REVIEW_KEYS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
@@ -106,7 +109,7 @@ pub struct Features {
     pub terminal: bool,
 }
 
-fn all_tables() -> [&'static [DefaultBinding]; 6] {
+fn all_tables() -> [&'static [DefaultBinding]; 7] {
     [
         BUILTIN_DEFAULTS,
         KEYS_GLOBAL,
@@ -114,6 +117,7 @@ fn all_tables() -> [&'static [DefaultBinding]; 6] {
         TERMINAL,
         PICKER,
         LSP,
+        REVIEW_KEYS,
     ]
 }
 
@@ -137,6 +141,8 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
     };
     register_defaults(registry, PICKER, &env);
     register_defaults(registry, LSP, &env);
+    register_defaults(registry, REVIEW_KEYS, &env);
+    register_groups(registry, REVIEW_GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
         register_defaults(registry, KEYS_POPUP, &env);

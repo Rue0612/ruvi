@@ -4,8 +4,27 @@
 //! A scratch buffer has no file, is never saved and never dirty, is left out
 //! of buffer lists (`:ls`, `:bnext`) and refuses every change and undo from
 //! the user; only its owner writes it, through [`EditorState::commit_scratch`].
+//!
+//! A draft buffer is the same, except that the user edits it like any other
+//! buffer: it holds text that is not the user's yet (a plugin's proposed
+//! change under review, decision 0031), so nothing writes it to a file.
+
+use std::collections::BTreeSet;
 
 use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError};
+
+/// The buffers no file backs.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Unsaved {
+    /// Scratch buffers: only their owner changes them.
+    pub(super) scratch: BTreeSet<BufferId>,
+    /// Draft buffers: the user changes them, nothing writes them.
+    pub(super) drafts: BTreeSet<BufferId>,
+}
+
+/// Why a draft buffer cannot be written.
+pub(super) const DRAFT_WRITE_ERROR: &str =
+    "E382: Cannot write, this is a draft under review (accept it to keep it)";
 
 impl EditorState {
     /// Makes buffer `id` a scratch buffer: its path is dropped and the user
@@ -16,22 +35,52 @@ impl EditorState {
         };
         buf.set_path(None);
         buf.mark_saved();
-        self.scratch.insert(id);
+        self.unsaved.scratch.insert(id);
         true
     }
 
     /// Whether buffer `id` is a scratch buffer.
     #[must_use]
     pub fn is_scratch(&self, id: BufferId) -> bool {
-        self.scratch.contains(&id)
+        self.unsaved.scratch.contains(&id)
     }
 
-    /// Open buffers the user sees in lists: every buffer but scratch ones.
+    /// Makes buffer `id` a draft buffer: its path is dropped, it is never
+    /// written and never dirty, and the user can still change it. Returns
+    /// `false` when there is no such buffer.
+    pub fn set_draft(&mut self, id: BufferId) -> bool {
+        let Some(buf) = self.buffers.get_mut(&id) else {
+            return false;
+        };
+        buf.set_path(None);
+        buf.mark_saved();
+        self.unsaved.drafts.insert(id);
+        true
+    }
+
+    /// Whether buffer `id` is a draft buffer.
+    #[must_use]
+    pub fn is_draft(&self, id: BufferId) -> bool {
+        self.unsaved.drafts.contains(&id)
+    }
+
+    /// A draft stays clean after every change, so no "save changes?" prompt
+    /// and no `:wall` ever tries to write it.
+    pub(super) fn keep_draft_clean(&mut self, id: BufferId) {
+        if self.unsaved.drafts.contains(&id)
+            && let Some(buf) = self.buffers.get_mut(&id)
+        {
+            buf.mark_saved();
+        }
+    }
+
+    /// Open buffers the user sees in lists: every buffer but scratch and
+    /// draft ones.
     pub fn listed_buffer_ids(&self) -> impl Iterator<Item = BufferId> + '_ {
         self.buffers
             .keys()
             .copied()
-            .filter(|id| !self.scratch.contains(id))
+            .filter(|id| !self.unsaved.scratch.contains(id) && !self.unsaved.drafts.contains(id))
     }
 
     /// The owner's change to a scratch buffer (or any buffer): applied like
@@ -45,7 +94,7 @@ impl EditorState {
         tx: Transaction,
     ) -> Result<Vec<InputEdit>, TxError> {
         let edits = self.commit_buffer_unchecked(id, tx)?;
-        if self.scratch.contains(&id)
+        if self.unsaved.scratch.contains(&id)
             && let Some(buf) = self.buffers.get_mut(&id)
         {
             buf.mark_saved();
