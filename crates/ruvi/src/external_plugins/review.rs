@@ -1,6 +1,8 @@
 //! External plugin host wiring for `review/propose`, `review/focus`, and
-//! `review/resolved`.
+//! `review/resolved`. Each open review lives in a tab of its own
+//! ([`super::review_view`]).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -10,7 +12,7 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io;
 use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
-    ReviewSnapshot, ReviewStore,
+    ReviewStore,
 };
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -21,6 +23,7 @@ use ruvi_protocols::plugin::{
 };
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at, commit};
+use super::review_view::ReviewView;
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -35,17 +38,20 @@ pub(crate) struct ResolvedReview {
 /// Host-side registry of active plugin review sessions.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PluginReviews {
-    store: ReviewStore,
+    pub(super) store: ReviewStore,
+    /// The tab of each open review, by review id.
+    pub(super) views: BTreeMap<u64, ReviewView>,
 }
 
 impl PluginReviews {
     /// Serves `review/propose`: validates edits and path boundaries, computes
-    /// proposed texts strictly in memory, and opens a new [`ReviewSession`].
+    /// proposed texts strictly in memory, and opens a new [`ReviewSession`]
+    /// in a tab of its own.
     pub(crate) fn propose(
         &mut self,
         plugin: &str,
         params: &ReviewProposeParams,
-        editor: &EditorState,
+        editor: &mut EditorState,
         allowed_roots: &[PathBuf],
     ) -> Result<ReviewProposeResult, ResponseError> {
         if params.changes.is_empty() {
@@ -55,7 +61,7 @@ impl PluginReviews {
             .changes
             .iter()
             .enumerate()
-            .map(|(i, c)| prepare_review_file(i, c, editor, allowed_roots))
+            .map(|(i, c)| prepare_review_file(i, c, &*editor, allowed_roots))
             .collect::<Result<Vec<_>, _>>()?;
         let title = params
             .title
@@ -70,15 +76,18 @@ impl PluginReviews {
             files,
             ..ReviewSession::default()
         });
+        self.open_view(editor, id);
         Ok(ReviewProposeResult {
             review: ReviewId(id),
         })
     }
-    /// Serves `review/focus`: focuses a review owned by `plugin`.
+    /// Serves `review/focus`: focuses a review owned by `plugin` and shows
+    /// its tab.
     pub(crate) fn focus(
         &mut self,
         plugin: &str,
         params: &ReviewFocusParams,
+        editor: &mut EditorState,
     ) -> Result<(), ResponseError> {
         let id = params.review.0;
         let session = self
@@ -94,7 +103,9 @@ impl PluginReviews {
         session
             .focus(params.file.as_deref(), params.hunk, layout, note)
             .map_err(|e| invalid(e.to_string()))?;
+        let (file, hunk) = (session.active_file, session.active_hunk);
         self.store.set_active(id);
+        self.show(editor, id, file, Some(hunk));
         Ok(())
     }
     /// Finishes session `id`: checks `STALE_VERSION`, applies accepted hunks as
@@ -105,6 +116,7 @@ impl PluginReviews {
         id: u64,
         editor: &mut EditorState,
     ) -> Result<ResolvedReview, ResponseError> {
+        let _ = self.sync(editor);
         let plans = plan_apply(
             self.store
                 .get_mut(id)
@@ -112,6 +124,7 @@ impl PluginReviews {
             editor,
         )?;
         let session = self.store.remove(id).expect("session just validated");
+        self.close_view(editor, id);
         let decision = match session.summary_decision() {
             CoreDecision::Accepted => ReviewDecision::Accepted,
             CoreDecision::Partial => ReviewDecision::Partial,
@@ -130,19 +143,10 @@ impl PluginReviews {
             },
         })
     }
-    pub(crate) fn finish_active(
-        &mut self,
-        editor: &mut EditorState,
-    ) -> Result<Option<ResolvedReview>, ResponseError> {
-        self.store
-            .active()
-            .map(|s| s.id)
-            .map(|id| self.finish(id, editor))
-            .transpose()
-    }
     /// Cancels session `id` with zero buffer mutation and returns `Rejected`.
-    pub(crate) fn cancel(&mut self, id: u64) -> Option<ResolvedReview> {
+    pub(crate) fn cancel(&mut self, id: u64, editor: &mut EditorState) -> Option<ResolvedReview> {
         let session = self.store.remove(id)?;
+        self.close_view(editor, id);
         let applied = session
             .files
             .iter()
@@ -163,12 +167,13 @@ impl PluginReviews {
             },
         })
     }
-    pub(crate) fn cancel_active(&mut self) -> Option<ResolvedReview> {
-        self.cancel(self.store.active()?.id)
-    }
     /// Drops every review owned by `plugin` (on plugin stop or crash).
-    pub(crate) fn drop_plugin(&mut self, plugin: &str) -> usize {
-        self.store.remove_plugin(plugin).len()
+    pub(crate) fn drop_plugin(&mut self, plugin: &str, editor: &mut EditorState) -> usize {
+        let gone = self.store.remove_plugin(plugin);
+        for session in &gone {
+            self.close_view(editor, session.id);
+        }
+        gone.len()
     }
     #[cfg(test)]
     /// Drops reviews whose owning plugin no longer satisfies `keep`.
@@ -186,13 +191,14 @@ impl PluginReviews {
         !gone.is_empty()
     }
     #[must_use]
-    pub(crate) fn active_snapshot(&self) -> Option<ReviewSnapshot> {
-        self.store.active().map(ReviewSession::snapshot)
-    }
-    #[must_use]
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }
+    #[cfg(test)]
+    pub(crate) fn active_snapshot(&self) -> Option<ruvi_core::review::ReviewSnapshot> {
+        self.store.active().map(ReviewSession::snapshot)
+    }
+    #[cfg(test)]
     pub(crate) fn store_mut(&mut self) -> &mut ReviewStore {
         &mut self.store
     }

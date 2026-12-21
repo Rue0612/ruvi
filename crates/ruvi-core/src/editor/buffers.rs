@@ -1,6 +1,7 @@
 //! Opening, switching, saving and closing buffers, committing edits to them,
 //! and undo/redo.
 
+use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
 
 impl EditorState {
@@ -136,7 +137,8 @@ impl EditorState {
         }
 
         self.buffers.remove(&id);
-        self.scratch.remove(&id);
+        self.unsaved.scratch.remove(&id);
+        self.unsaved.drafts.remove(&id);
         self.refresh_diff_cache();
         Ok(())
     }
@@ -176,10 +178,13 @@ impl EditorState {
     /// Saves the active buffer atomically to `path` (or its bound path if `None`).
     pub fn save_active(&mut self, path: Option<&Path>, force: bool) -> Result<PathBuf, IoError> {
         let bid = self.active_buffer_id();
-        if self.scratch.contains(&bid) {
+        if self.unsaved.scratch.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(
                 "E382: Cannot write, this is a scratch buffer",
             )));
+        }
+        if self.unsaved.drafts.contains(&bid) {
+            return Err(IoError::Io(std::io::Error::other(DRAFT_WRITE_ERROR)));
         }
         let buf = self
             .buffers
@@ -201,7 +206,7 @@ impl EditorState {
         buffer_id: BufferId,
         tx: Transaction,
     ) -> Result<Vec<InputEdit>, TxError> {
-        if self.scratch.contains(&buffer_id) {
+        if self.unsaved.scratch.contains(&buffer_id) {
             return Err(TxError::NotModifiable);
         }
         self.commit_buffer_unchecked(buffer_id, tx)
@@ -247,6 +252,7 @@ impl EditorState {
             self.sync_scrollbind_from_active(old_top);
         }
         self.refresh_diff_cache();
+        self.keep_draft_clean(buffer_id);
         Ok(edits)
     }
 
@@ -269,7 +275,7 @@ impl EditorState {
     pub fn undo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
-        if self.scratch.contains(&bid) {
+        if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
         let outcome = {
@@ -290,6 +296,7 @@ impl EditorState {
             self.sync_scrollbind_from_active(old_top);
             self.refresh_diff_cache();
         }
+        self.keep_draft_clean(bid);
         Ok(outcome)
     }
 
@@ -297,7 +304,7 @@ impl EditorState {
     pub fn redo_active(&mut self) -> Result<Option<UndoOutcome>, TxError> {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let bid = self.active_buffer_id();
-        if self.scratch.contains(&bid) {
+        if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
         let outcome = {
@@ -318,6 +325,7 @@ impl EditorState {
             self.sync_scrollbind_from_active(old_top);
             self.refresh_diff_cache();
         }
+        self.keep_draft_clean(bid);
         Ok(outcome)
     }
 

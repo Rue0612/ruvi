@@ -30,7 +30,8 @@ mod load;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
-mod review_keys;
+mod review_actions;
+pub(crate) mod review_view;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
@@ -53,7 +54,9 @@ use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 use self::packages::PackageBridge;
-pub(crate) use self::review_keys::ReviewKeyOutcome;
+pub(crate) use self::review_actions::{
+    GROUPS as REVIEW_GROUPS, KEYS as REVIEW_KEYS, ReviewCommand, is_review_command,
+};
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 

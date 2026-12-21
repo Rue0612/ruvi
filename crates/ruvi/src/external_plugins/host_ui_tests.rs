@@ -103,7 +103,7 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
         }],
     };
     ui.reviews
-        .propose("gone", &review, &editor, &[dir.path().to_path_buf()])
+        .propose("gone", &review, &mut editor, &[dir.path().to_path_buf()])
         .unwrap();
     assert!(ui.has_overlay());
     assert_eq!(

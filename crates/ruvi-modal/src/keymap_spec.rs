@@ -126,7 +126,6 @@ pub const BUILTIN_GROUPS: &[(&str, &str)] = &[
     ("<leader>o", "[O]pencode"),
     ("<leader>a", "[A]ntigravity"),
     ("<leader>u", "[U]I toggle"),
-    ("<leader>h", "Git [H]unk"),
     ("gr", "LSP Actions"),
 ];
 

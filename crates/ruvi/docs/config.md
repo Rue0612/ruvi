@@ -372,7 +372,9 @@ q = false
   `lsp.implementation`, `lsp.type_definition`, `lsp.references`, and the
   `file_tree.*` commands: `close`, `down`, `up`, `top`, `bottom`, `activate`,
   `collapse_or_parent`, `create`, `rename`, `delete`, `copy`, `cut`, `paste`,
-  `yank_path`, `toggle_hidden`, `filter`, `refresh`); or `":command"` to run
+  `yank_path`, `toggle_hidden`, `filter`, `refresh`, and the plugin review's
+  `review.accept_hunk`, `review.reject_hunk`, `review.accept_file`,
+  `review.reject_file`, `review.finish`, `review.quit`); or `":command"` to run
   an Ex command (`":write"`, `":set wrap!"`); or the id of an external
   plugin's command, `plugin.<name>.<Command>` (`:help plugin-api`). A plugin's
   default keys are bound before yours, so you can move or disable them too.

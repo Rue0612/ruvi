@@ -1,0 +1,184 @@
+//! What the review keys do (decision 0031). They are commands bound in
+//! `[keymaps]` like any other (`<leader>hah` accept hunk, ...), and act on
+//! the review in the active tab.
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::review::HunkDecision;
+use ruvi_modal::keymap_spec::DefaultBinding;
+
+use super::host_ui::PluginUi;
+
+/// Accepts the hunk under the cursor.
+pub(crate) const ACCEPT_HUNK: &str = "review.accept_hunk";
+/// Rejects the hunk under the cursor.
+pub(crate) const REJECT_HUNK: &str = "review.reject_hunk";
+/// Accepts every hunk of the file on screen.
+pub(crate) const ACCEPT_FILE: &str = "review.accept_file";
+/// Rejects every hunk of the file on screen.
+pub(crate) const REJECT_FILE: &str = "review.reject_file";
+/// Applies what was accepted and closes the review.
+pub(crate) const FINISH: &str = "review.finish";
+/// Closes the review; nothing is applied.
+pub(crate) const QUIT: &str = "review.quit";
+
+const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
+    DefaultBinding {
+        context: "normal",
+        keys,
+        action,
+        desc,
+    }
+}
+
+/// Default keys of the review: `<leader>h` is the "harness" group, and
+/// each key reads as a sentence (`<leader>hah`, harness accept hunk).
+pub(crate) const KEYS: &[DefaultBinding] = &[
+    key("<leader>hah", ACCEPT_HUNK, "[H]arness [A]ccept [H]unk"),
+    key("<leader>hrh", REJECT_HUNK, "[H]arness [R]eject [H]unk"),
+    key("<leader>haf", ACCEPT_FILE, "[H]arness [A]ccept [F]ile"),
+    key("<leader>hrf", REJECT_FILE, "[H]arness [R]eject [F]ile"),
+    key("<leader>hf", FINISH, "[H]arness [F]inish review"),
+    key("<leader>hq", QUIT, "[H]arness [Q]uit review"),
+];
+
+/// Which-key groups of the review keys.
+pub(crate) const GROUPS: &[(&str, &str)] = &[
+    ("<leader>h", "[H]arness"),
+    ("<leader>ha", "[H]arness [A]ccept"),
+    ("<leader>hr", "[H]arness [R]eject"),
+];
+
+/// Told when a review key is pressed outside a review tab.
+const NO_REVIEW: &str = "No review in this tab";
+/// Told when a hunk key is pressed off every changed line.
+const NO_HUNK: &str = "No change under the cursor (]c goes to the next one)";
+
+/// Whether `id` is one of the review commands.
+#[must_use]
+pub(crate) fn is_review_command(id: &str) -> bool {
+    KEYS.iter().any(|k| k.action == id)
+}
+
+/// What a review command needs from the host after it ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ReviewCommand {
+    /// Done; show the message when there is one.
+    Done(Option<String>),
+    /// Accepting the whole file waits for the user to confirm it, because
+    /// `unopened` of its hunks were never under the cursor.
+    ConfirmAcceptFile {
+        review: u64,
+        file: usize,
+        path: String,
+        unopened: usize,
+    },
+}
+
+impl PluginUi {
+    /// Runs review command `id` on the review in the active tab.
+    pub(crate) fn review_command(&mut self, id: &str, editor: &mut EditorState) -> ReviewCommand {
+        let Some(review) = self.reviews.in_tab(editor.active_tab_id()) else {
+            return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
+        };
+        match id {
+            FINISH => return ReviewCommand::Done(self.finish_review(editor)),
+            QUIT => {
+                self.cancel_review(editor);
+                return ReviewCommand::Done(None);
+            }
+            ACCEPT_HUNK | REJECT_HUNK => {
+                let accept = id == ACCEPT_HUNK;
+                return ReviewCommand::Done(self.decide_hunk(editor, review, accept));
+            }
+            _ => {}
+        }
+        let Some((session, view)) = self.reviews.here(editor) else {
+            return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
+        };
+        let file = view.shown();
+        let unopened = view.unopened_hunks(file, session);
+        if id == ACCEPT_FILE && unopened > 0 {
+            let path = session
+                .files
+                .get(file)
+                .map(|f| f.path.display().to_string())
+                .unwrap_or_default();
+            return ReviewCommand::ConfirmAcceptFile {
+                review,
+                file,
+                path,
+                unopened,
+            };
+        }
+        let decision = if id == ACCEPT_FILE {
+            HunkDecision::Accepted
+        } else {
+            HunkDecision::Rejected
+        };
+        self.decide_file(review, file, decision);
+        ReviewCommand::Done(None)
+    }
+
+    /// Accepts every hunk of file `file` of review `review`, after the user
+    /// confirmed it.
+    pub(crate) fn accept_review_file(&mut self, review: u64, file: usize) {
+        self.decide_file(review, file, HunkDecision::Accepted);
+    }
+
+    /// `]c` / `[c` at the last / first change of a file in a review tab go
+    /// on to the first change of the next file with changes, or the last
+    /// change of the previous one. Returns whether it moved.
+    pub(crate) fn review_step_file(&mut self, editor: &mut EditorState, forward: bool) -> bool {
+        let Some((session, view)) = self.reviews.here(editor) else {
+            return false;
+        };
+        let (review, shown) = (session.id, view.shown());
+        let has_hunks = |i: &usize| session.files.get(*i).is_some_and(|f| !f.hunks.is_empty());
+        let target = if forward {
+            (shown + 1..session.files.len()).find(has_hunks)
+        } else {
+            (0..shown).rev().find(has_hunks)
+        };
+        let Some(file) = target else {
+            return false;
+        };
+        let hunk = if forward {
+            0
+        } else {
+            session.files[file].hunks.len() - 1
+        };
+        self.reviews.show(editor, review, file, Some(hunk));
+        true
+    }
+
+    fn decide_hunk(&mut self, editor: &EditorState, review: u64, accept: bool) -> Option<String> {
+        let under_cursor = self
+            .reviews
+            .here(editor)
+            .and_then(|(session, view)| view.hunk_under_cursor(editor, session));
+        let Some((file, hunk)) = under_cursor else {
+            return Some(NO_HUNK.to_owned());
+        };
+        if let Some(session) = self.reviews.store.get_mut(review)
+            && session.select(file, hunk)
+        {
+            if accept {
+                session.accept_hunk();
+            } else {
+                session.reject_hunk();
+            }
+        }
+        None
+    }
+
+    fn decide_file(&mut self, review: u64, file: usize, decision: HunkDecision) {
+        if let Some(f) = self
+            .reviews
+            .store
+            .get_mut(review)
+            .and_then(|s| s.files.get_mut(file))
+        {
+            f.hunks.iter_mut().for_each(|h| h.decision = decision);
+        }
+    }
+}

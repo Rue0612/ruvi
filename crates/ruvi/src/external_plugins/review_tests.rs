@@ -40,7 +40,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         changes: vec![],
     };
     let err = reviews
-        .propose("agent", &empty, &editor, std::slice::from_ref(&root))
+        .propose("agent", &empty, &mut editor, std::slice::from_ref(&root))
         .unwrap_err();
     assert_eq!(err.code, error_codes::INVALID_PARAMS);
 
@@ -57,7 +57,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         }],
     };
     let err = reviews
-        .propose("agent", &escape, &editor, std::slice::from_ref(&root))
+        .propose("agent", &escape, &mut editor, std::slice::from_ref(&root))
         .unwrap_err();
     assert_eq!(err.code, PERMISSION_DENIED);
 
@@ -74,7 +74,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         }],
     };
     let err = reviews
-        .propose("agent", &stale, &editor, std::slice::from_ref(&root))
+        .propose("agent", &stale, &mut editor, std::slice::from_ref(&root))
         .unwrap_err();
     assert_eq!(err.code, STALE_VERSION);
 
@@ -91,14 +91,15 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         }],
     };
     let res = reviews
-        .propose("agent", &valid, &editor, std::slice::from_ref(&root))
+        .propose("agent", &valid, &mut editor, std::slice::from_ref(&root))
         .unwrap();
     assert_eq!(res.review, ReviewId(1));
     assert_eq!(
         editor.buffer(bid).unwrap().rope().to_string(),
         "one\ntwo\nthree\n"
     );
-    assert_eq!(reviews.active_snapshot().unwrap().hunk_spans.len(), 2);
+    let snap = reviews.active_snapshot().unwrap();
+    assert_eq!(snap.files[0].counts, (0, 0, 2));
 }
 
 #[test]
@@ -125,7 +126,7 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
         }],
     };
     let res = reviews
-        .propose("agent", &params, &editor, std::slice::from_ref(&root))
+        .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
         .unwrap();
 
     // Accept both hunks in the active session and finish.
@@ -172,7 +173,7 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
         }],
     };
     let res = reviews
-        .propose("agent", &params, &editor, std::slice::from_ref(&root))
+        .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
         .unwrap();
     reviews.store_mut().active_mut().unwrap().accept_hunk();
 
@@ -207,7 +208,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
     fs::write(root.join("a.rs"), "a1\na2\na3\n").unwrap();
     fs::write(root.join("b.rs"), "b1\nb2\n").unwrap();
 
-    let editor = EditorState::new();
+    let mut editor = EditorState::new();
     let mut reviews = PluginReviews::default();
     let params = ReviewProposeParams {
         title: Some("Focus".into()),
@@ -229,7 +230,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
         ],
     };
     let res = reviews
-        .propose("agent", &params, &editor, std::slice::from_ref(&root))
+        .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
         .unwrap();
 
     // Another plugin cannot focus this review.
@@ -243,6 +244,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 layout: None,
                 note: None,
             },
+            &mut editor,
         )
         .unwrap_err();
     assert_eq!(err.code, error_codes::INVALID_PARAMS);
@@ -258,6 +260,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 layout: Some(ReviewLayout::Inline),
                 note: Some("Check bounds".into()),
             },
+            &mut editor,
         )
         .unwrap();
     let snap = reviews.active_snapshot().unwrap();
@@ -277,6 +280,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 layout: None,
                 note: Some(String::new()),
             },
+            &mut editor,
         )
         .unwrap();
     let snap = reviews.active_snapshot().unwrap();
@@ -313,11 +317,11 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     edits: vec![edit(0, 0, 0, 4, "CHANGED")],
                 }],
             },
-            &editor,
+            &mut editor,
             std::slice::from_ref(&root),
         )
         .unwrap();
-    let cancelled = reviews.cancel_active().unwrap();
+    let cancelled = reviews.cancel(r1.review.0, &mut editor).unwrap();
     assert_eq!(cancelled.params.review, r1.review);
     assert_eq!(cancelled.params.decision, ReviewDecision::Rejected);
     assert_eq!(cancelled.params.applied[0].accepted_hunks, 0);
@@ -339,12 +343,12 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     edits: vec![edit(0, 0, 0, 3, "NEW")],
                 }],
             },
-            &editor,
+            &mut editor,
             std::slice::from_ref(&root),
         )
         .unwrap();
     reviews.store_mut().active_mut().unwrap().accept_file();
-    let resolved = reviews.finish_active(&mut editor).unwrap().unwrap();
+    let resolved = reviews.finish(r2.review.0, &mut editor).unwrap();
     assert_eq!(resolved.params.review, r2.review);
     assert_eq!(resolved.params.decision, ReviewDecision::Accepted);
     assert_eq!(fs::read_to_string(&disk_path).unwrap(), "NEW\n");
@@ -364,7 +368,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     edits: vec![edit(0, 0, 0, 3, "X")],
                 }],
             },
-            &editor,
+            &mut editor,
             std::slice::from_ref(&root),
         )
         .unwrap();
@@ -382,11 +386,11 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     edits: vec![edit(0, 0, 0, 3, "Y")],
                 }],
             },
-            &editor,
+            &mut editor,
             std::slice::from_ref(&root),
         )
         .unwrap();
-    assert_eq!(reviews.drop_plugin("crasher"), 1);
+    assert_eq!(reviews.drop_plugin("crasher", &mut editor), 1);
     assert_eq!(reviews.store().sessions().len(), 1);
     assert_eq!(reviews.store().sessions()[0].plugin, "keeper");
     assert!(!reviews.retain_plugins(|p| p == "keeper"));

@@ -36,8 +36,18 @@ pub(crate) fn execute_actions(
         if writes_active_buffer(&action, modal) {
             format_before_write(editor, modal, config, services);
         }
+        let diff_jump = match action {
+            Action::JumpDiffHunk { forward, .. } => {
+                Some((forward, (editor.active_window().id, editor.cursor())))
+            }
+            _ => None,
+        };
 
-        match modal.execute_action(action, editor) {
+        let executed = modal.execute_action(action, editor);
+        if let Some((forward, before)) = diff_jump {
+            super::review::after_diff_jump(before, forward, editor, services);
+        }
+        match executed {
             Ok(outcome) => {
                 if could_save && !matches!(outcome, DispatchOutcome::CQuit) {
                     let msg_is_written = modal
@@ -154,6 +164,11 @@ pub(crate) fn execute_actions(
                                 modal.set_status_message(Some(message));
                             }
                         }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
+                        if external_plugins::is_review_command(cmd_id.as_str()) =>
+                    {
+                        super::review::run_command(cmd_id.as_str(), editor, modal, services);
                     }
                     DispatchOutcome::Custom(cmd_id)
                         if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>

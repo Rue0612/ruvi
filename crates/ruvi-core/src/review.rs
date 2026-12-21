@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::diff::{DiffHunk, DiffRowKind, align_diff_rows, compute_hunks};
+use crate::diff::{DiffHunk, compute_hunks};
 use crate::editor::BufferId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -122,20 +122,6 @@ pub struct ReviewFileSummary {
     pub counts: (usize, usize, usize),
     pub active: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RowHunkInfo {
-    pub index: usize,
-    pub decision: HunkDecision,
-    pub is_header: bool,
-    pub is_active: bool,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReviewRow {
-    pub left: Option<(usize, String)>,
-    pub right: Option<(usize, String)>,
-    pub kind: DiffRowKind,
-    pub hunk: Option<RowHunkInfo>,
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSnapshot {
     pub id: u64,
@@ -144,17 +130,9 @@ pub struct ReviewSnapshot {
     pub files: Vec<ReviewFileSummary>,
     pub active_file: usize,
     pub active_hunk: usize,
-    pub scroll_row: usize,
+    /// The decision on the active hunk; `None` when its file has no hunk.
+    pub active_decision: Option<HunkDecision>,
     pub note: Option<String>,
-    pub rows: Vec<ReviewRow>,
-    /// Visual row ranges `(start_row, end_row)` indexed by 0-based hunk index.
-    pub hunk_spans: Vec<(usize, usize)>,
-}
-impl ReviewSnapshot {
-    #[must_use]
-    pub fn hunk_at_row(&self, row: usize) -> Option<usize> {
-        self.rows.get(row).and_then(|r| r.hunk.map(|h| h.index))
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -167,7 +145,6 @@ pub struct ReviewSession {
     pub files: Vec<ReviewFile>,
     pub active_file: usize,
     pub active_hunk: usize,
-    pub scroll_row: usize,
     pub note: Option<String>,
 }
 
@@ -279,16 +256,11 @@ impl ReviewSession {
     }
     #[must_use]
     pub fn snapshot(&self) -> ReviewSnapshot {
-        let f = self.files.get(self.active_file);
-        let rows = f.map_or_else(Vec::new, |x| self.rows_for(x, self.active_hunk));
-        let mut hunk_spans = vec![(0, 0); f.map_or(0, |x| x.hunks.len())];
-        for (idx, row) in rows.iter().enumerate() {
-            if let Some(h) = row.hunk {
-                let s = &mut hunk_spans[h.index];
-                (s.0, s.1) = (if s.1 == 0 { idx } else { s.0 }, idx + 1);
-            }
-        }
-        let scroll_row = self.scroll_row.min(rows.len().saturating_sub(1));
+        let active_decision = self
+            .files
+            .get(self.active_file)
+            .and_then(|f| f.hunks.get(self.active_hunk))
+            .map(|h| h.decision);
         ReviewSnapshot {
             id: self.id,
             title: self.title.clone(),
@@ -305,28 +277,21 @@ impl ReviewSession {
                 .collect(),
             active_file: self.active_file,
             active_hunk: self.active_hunk,
-            scroll_row,
+            active_decision,
             note: self.note.clone(),
-            rows,
-            hunk_spans,
         }
     }
-    fn rows_for(&self, f: &ReviewFile, hunk: usize) -> Vec<ReviewRow> {
-        match self.layout {
-            ReviewLayout::SideBySide => build_side_by_side(f, hunk),
-            ReviewLayout::Inline => build_inline(f, hunk),
+    /// Makes hunk `hunk` of file `file` the active one. Returns `false`
+    /// when there is no such file.
+    pub fn select(&mut self, file: usize, hunk: usize) -> bool {
+        if file >= self.files.len() {
+            return false;
         }
+        (self.active_file, self.active_hunk) = (file, hunk);
+        true
     }
     fn jump(&mut self, file: usize, hunk: usize) -> bool {
-        (self.active_file, self.active_hunk, self.scroll_row) = (file, hunk, 0);
-        if let Some(f) = self.files.get(file) {
-            let rows = self.rows_for(f, hunk);
-            self.scroll_row = rows
-                .iter()
-                .position(|r| r.hunk.is_some_and(|h| h.index == hunk))
-                .unwrap_or(0);
-        }
-        true
+        self.select(file, hunk)
     }
     fn set_hunk(&mut self, d: HunkDecision) -> bool {
         self.files
@@ -402,96 +367,9 @@ impl ReviewStore {
     }
 }
 
-fn build_side_by_side(file: &ReviewFile, active: usize) -> Vec<ReviewRow> {
-    let (b, a) = (&file.before_lines, &file.after_lines);
-    let diffs: Vec<DiffHunk> = file.hunks.iter().map(|h| h.diff).collect();
-    let (mut rows, mut cur) = (Vec::<ReviewRow>::new(), 0usize);
-    for row in align_diff_rows(b.len(), a.len(), &diffs) {
-        let (l, r) = (row.left_row.map(|x| x.0), row.right_row.map(|x| x.0));
-        let in_h = |d: DiffHunk| {
-            l.is_some_and(|x| x < d.old_start + d.old_count)
-                || r.is_some_and(|x| x < d.new_start + d.new_count)
-        };
-        let mut hunk = None;
-        if row.kind != DiffRowKind::Equal {
-            while cur < file.hunks.len() && !in_h(file.hunks[cur].diff) {
-                cur += 1;
-            }
-            if let Some(h) = file.hunks.get(cur) {
-                let last = rows.last().and_then(|x| x.hunk);
-                hunk = Some(RowHunkInfo {
-                    index: cur,
-                    decision: h.decision,
-                    is_header: last.is_none_or(|x| x.index != cur),
-                    is_active: cur == active,
-                });
-            }
-        }
-        let (left, right) = (
-            l.map(|x| (x + 1, b[x].clone())),
-            r.map(|x| (x + 1, a[x].clone())),
-        );
-        rows.push(ReviewRow {
-            left,
-            right,
-            kind: row.kind,
-            hunk,
-        });
-    }
-    rows
-}
-
-fn build_inline(file: &ReviewFile, active: usize) -> Vec<ReviewRow> {
-    use DiffRowKind::{Added, Deleted, Equal};
-    let (before, after) = (&file.before_lines, &file.after_lines);
-    let (mut rows, mut oi, mut ni) = (Vec::new(), 0, 0);
-    let mut push = |left, right, kind, hunk| {
-        rows.push(ReviewRow {
-            left,
-            right,
-            kind,
-            hunk,
-        });
-    };
-    for idx in 0..=file.hunks.len() {
-        let fallback = (before.len(), after.len());
-        let (ol, nl) = file
-            .hunks
-            .get(idx)
-            .map_or(fallback, |h| (h.diff.old_start, h.diff.new_start));
-        while oi < ol && ni < nl {
-            let l = Some((oi + 1, before[oi].clone()));
-            push(l, Some((ni + 1, String::new())), Equal, None);
-            (oi, ni) = (oi + 1, ni + 1);
-        }
-        let Some(hunk) = file.hunks.get(idx) else {
-            break;
-        };
-        let (diff, decision, is_active) = (hunk.diff, hunk.decision, idx == active);
-        let mk = |is_header| {
-            Some(RowHunkInfo {
-                index: idx,
-                decision,
-                is_header,
-                is_active,
-            })
-        };
-        let (old_end, new_end) = (
-            diff.old_start + diff.old_count,
-            diff.new_start + diff.new_count,
-        );
-        for (off, line) in before[diff.old_start..old_end].iter().enumerate() {
-            let left = Some((diff.old_start + off + 1, line.clone()));
-            push(left, None, Deleted, mk(off == 0));
-        }
-        for (off, line) in after[diff.new_start..new_end].iter().enumerate() {
-            let right = Some((diff.new_start + off + 1, line.clone()));
-            push(None, right, Added, mk(diff.old_count == 0 && off == 0));
-        }
-        (oi, ni) = (old_end, new_end);
-    }
-    rows
-}
+#[path = "review_edit.rs"]
+mod edit;
+pub use edit::DiffSide;
 
 #[cfg(test)]
 #[path = "review_tests.rs"]

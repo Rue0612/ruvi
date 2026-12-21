@@ -33,6 +33,35 @@ fn only_the_owner_changes_a_scratch_buffer_and_it_stays_clean() {
     assert!(!editor.listed_buffer_ids().any(|b| b == id));
 }
 
+/// The user edits and undoes a draft like any buffer, but it never becomes
+/// dirty, cannot be written anywhere (`:w`, `:w other`) and stays out of
+/// buffer lists; deleting it forgets it.
+#[test]
+fn a_draft_is_edited_but_never_written() {
+    let mut editor = EditorState::new();
+    let id = editor.open_text("", Some(PathBuf::from("/tmp/x")));
+    assert!(editor.set_draft(id));
+    assert!(editor.is_draft(id));
+    assert!(editor.active_buffer().path().is_none());
+
+    let tx = insert(&editor, "edit");
+    editor.commit_active(tx).unwrap();
+    assert_eq!(editor.active_buffer().rope().to_string(), "edit");
+    assert!(!editor.active_buffer().is_dirty());
+    editor.undo_active().unwrap();
+    assert_eq!(editor.active_buffer().rope().to_string(), "");
+    assert!(!editor.active_buffer().is_dirty());
+    editor.redo_active().unwrap();
+    assert!(!editor.active_buffer().is_dirty());
+    assert!(editor.save_active(None, true).is_err());
+    let elsewhere = std::env::temp_dir().join("ruvi-draft-never-written");
+    assert!(editor.save_active(Some(&elsewhere), true).is_err());
+    assert!(!elsewhere.exists());
+    assert!(!editor.listed_buffer_ids().any(|b| b == id));
+    editor.delete_buffer(id, true).unwrap();
+    assert!(!editor.is_draft(id));
+}
+
 /// `:bnext` skips scratch buffers; deleting one forgets it.
 #[test]
 fn buffer_cycling_skips_scratch_and_delete_forgets_it() {
