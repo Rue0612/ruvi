@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::super::EditorState;
+use super::super::{EditorState, TabId, WindowId};
 use crate::coords::ByteIdx;
 use crate::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
 
@@ -93,4 +93,39 @@ fn dock_rows_shrink_only_their_tab() {
     assert_eq!(back.height + 3, other.height);
     assert!(editor.set_tab_dock_rows(first, 0));
     assert_eq!(editor.tab_dock_rows(first), 0);
+}
+
+/// A tab's label names it on the tabline in place of its buffer's name
+/// (`[No Name]` for a transcript or draft), until it is taken off; a tab
+/// that does not exist is refused.
+#[test]
+fn tab_label_replaces_the_buffer_name_on_the_tabline() {
+    let mut editor = EditorState::new();
+    let tab = editor.new_tab();
+    let label_of = |editor: &EditorState| {
+        let tabs = editor.tab_snapshots();
+        tabs.iter().find(|t| t.id == tab).unwrap().label.clone()
+    };
+    assert_eq!(label_of(&editor), "[No Name]");
+    assert!(editor.set_tab_label(tab, Some("Chat demo-1".to_owned())));
+    assert_eq!(label_of(&editor), "Chat demo-1");
+    assert!(editor.set_tab_label(tab, None));
+    assert_eq!(label_of(&editor), "[No Name]");
+    assert!(!editor.set_tab_label(TabId(u64::MAX), None));
+}
+
+/// A transcript window shows no line numbers, sign column or fold column;
+/// other windows keep theirs, and an unknown window is refused.
+#[test]
+fn hide_window_gutter_only_touches_that_window() {
+    let mut editor = EditorState::new();
+    let first = editor.active_window().id;
+    let _ = editor.new_tab();
+    let transcript = editor.active_window().id;
+    assert!(editor.hide_window_gutter(transcript));
+    let options = &editor.window(transcript).unwrap().options;
+    assert!(!options.number && !options.relativenumber);
+    assert!(!options.signcolumn && !options.foldcolumn);
+    assert!(editor.window(first).unwrap().options.number);
+    assert!(!editor.hide_window_gutter(WindowId(u64::MAX)));
 }

@@ -99,6 +99,17 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
         fs::canonicalize(&sub_a).unwrap()
     );
     assert_eq!(tabs.title(bg_tab), Some("Crate A"));
+    // The title names the tab on the tabline, not its empty buffer.
+    let label = |editor: &EditorState, tab: TabId| {
+        let snapshots = editor.tab_snapshots();
+        snapshots
+            .iter()
+            .find(|t| t.id == tab)
+            .unwrap()
+            .label
+            .clone()
+    };
+    assert_eq!(label(&editor, bg_tab), "Crate A");
     assert_eq!(
         tabs.get(bg_tab).and_then(|c| c.owner_plugin.as_deref()),
         Some("explorer")
@@ -125,6 +136,7 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
         fs::canonicalize(&sub_b).unwrap()
     );
     assert_eq!(tabs.title(fg_tab), None);
+    assert_eq!(label(&editor, fg_tab), "[No Name]");
 }
 
 #[test]
