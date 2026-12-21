@@ -58,6 +58,7 @@ impl ReviewView {
     pub(crate) fn open(editor: &mut EditorState, session: &ReviewSession) -> Self {
         let came_from = editor.active_tab_id();
         let tab = editor.new_tab();
+        let _ = editor.set_tab_label(tab, Some(session.title.clone()));
         let placeholder = editor.active_buffer_id();
         let files: Vec<FileBuffers> = session
             .files

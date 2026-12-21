@@ -1,5 +1,6 @@
 //! Scratch buffers another part of Ruvi owns (a plugin transcript, decision
-//! 0022) and rows docked at the bottom of a tab.
+//! 0022), rows docked at the bottom of a tab, the label a tab's owner
+//! names it by and the bare gutter of a transcript window.
 //!
 //! A scratch buffer has no file, is never saved and never dirty, is left out
 //! of buffer lists (`:ls`, `:bnext`) and refuses every change and undo from
@@ -11,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError};
+use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
 
 /// The buffers no file backs.
 #[derive(Clone, Debug, Default)]
@@ -119,6 +120,35 @@ impl EditorState {
             self.dock_rows.insert(tab, rows);
         }
         before != rows
+    }
+
+    /// Names tab `tab` on the tabline with `label` in place of its active
+    /// buffer's name (`None` goes back to the buffer's name). Returns
+    /// whether the tab exists.
+    pub fn set_tab_label(&mut self, tab: TabId, label: Option<String>) -> bool {
+        let Some(page) = self.tab_pages.get_mut(&tab) else {
+            return false;
+        };
+        page.label = label;
+        true
+    }
+
+    /// Hides the line numbers, sign column and fold column of `window`, for
+    /// a window that shows a transcript rather than code. Returns whether
+    /// the window exists.
+    pub fn hide_window_gutter(&mut self, window: WindowId) -> bool {
+        let Some(win) = self.windows.get_mut(&window) else {
+            return false;
+        };
+        let options = &mut win.options;
+        options.number = false;
+        options.relativenumber = false;
+        options.signcolumn = false;
+        options.foldcolumn = false;
+        if let Some(buf) = self.buffers.get(&win.buffer_id) {
+            super::rebuild_window_display_map(win, buf);
+        }
+        true
     }
 }
 

@@ -164,6 +164,36 @@ fn map_mode_renders_boxes_edges_theme_colors_and_hit_tests() {
     );
 }
 
+/// Every edge arrow hangs from a corner or a vertical line, so a bent edge
+/// reads as one connected line and not as a loose dash above the arrow.
+#[test]
+fn map_edges_bend_with_corners_into_their_arrows() {
+    let mut store = sample_store();
+    store.active_mut().unwrap().toggle_mode();
+    let snap = store.active_snapshot().unwrap();
+    let mut grid = CellGrid::new(90, 26);
+    render_flow(&snap, &mut grid, &UiTheme::default());
+    let rows: Vec<Vec<char>> = (0..grid.height())
+        .map(|r| grid.row_text(r).chars().collect())
+        .collect();
+    let mut arrows = 0;
+    for (row, cells) in rows.iter().enumerate().skip(1) {
+        for (col, &cell) in cells.iter().enumerate() {
+            if cell != '↓' {
+                continue;
+            }
+            arrows += 1;
+            let above = rows[row - 1][col];
+            assert!(
+                ['┐', '┌', '┬', '│'].contains(&above),
+                "arrow at {row}:{col} hangs from {above:?}\n{}",
+                grid_text(&grid)
+            );
+        }
+    }
+    assert_eq!(arrows, 2, "{}", grid_text(&grid));
+}
+
 #[test]
 fn tiny_terminal_never_panics() {
     let store = sample_store();

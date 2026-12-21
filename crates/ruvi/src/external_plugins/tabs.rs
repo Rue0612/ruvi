@@ -70,6 +70,7 @@ pub(crate) fn open(
 
     let previous_tab = editor.active_tab_id();
     let tab_id = editor.new_tab();
+    let _ = editor.set_tab_label(tab_id, title.clone());
     if !params.focus {
         let _ = editor.switch_tab(previous_tab);
     }

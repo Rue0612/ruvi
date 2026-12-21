@@ -313,13 +313,7 @@ fn draw_map_edge_line(
                 put_map_str(grid, vp, fx, y, "│", style);
             }
         } else {
-            let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
-            for x in lo..=hi {
-                put_map_str(grid, vp, x, fy, "─", style);
-            }
-            for y in (fy + 1)..ty {
-                put_map_str(grid, vp, tx, y, "│", style);
-            }
+            draw_map_edge_bend(grid, vp, (fx, fy), (tx, ty), style);
         }
         put_map_str(grid, vp, tx, ty, "↓", style);
     } else {
@@ -336,6 +330,49 @@ fn draw_map_edge_line(
             put_map_str(grid, vp, end - 1, y, arrow, style);
         }
     }
+}
+
+/// Draws an edge that leaves its source at column `fx` (row `fy`, under the
+/// box) and enters its target at column `tx` (arrow row `ty`): down from the
+/// source, across on the row just above the arrow, then down into it, with
+/// a corner at each turn so the line reads as one piece.
+fn draw_map_edge_bend(
+    grid: &mut CellGrid,
+    vp: MapViewport,
+    (fx, fy): (usize, usize),
+    (tx, ty): (usize, usize),
+    style: CellStyle,
+) {
+    let turn = ty.saturating_sub(1).max(fy);
+    for y in fy..turn {
+        put_map_str(grid, vp, fx, y, "│", style);
+    }
+    let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
+    for x in (lo + 1)..hi {
+        put_map_str(grid, vp, x, turn, "─", style);
+    }
+    let (leave, enter) = if fx < tx {
+        ("└", "┐")
+    } else {
+        ("┘", "┌")
+    };
+    put_map_str(grid, vp, fx, turn, leave, style);
+    // Two edges that come into one target from both sides meet in a tee.
+    let enter = if map_cell_is(grid, vp, tx, turn, &["┐", "┌", "┬"]) {
+        "┬"
+    } else {
+        enter
+    };
+    put_map_str(grid, vp, tx, turn, enter, style);
+}
+
+/// Whether the map cell at `(cx, cy)` is on screen and shows one of `glyphs`.
+fn map_cell_is(grid: &CellGrid, vp: MapViewport, cx: usize, cy: usize, glyphs: &[&str]) -> bool {
+    let Some((row, col)) = map_cell_pos(vp, cx, cy) else {
+        return false;
+    };
+    grid.get(row, col)
+        .is_some_and(|cell| glyphs.contains(&grid.resolve_grapheme(&cell.grapheme)))
 }
 
 fn draw_map_edge_label(
@@ -379,16 +416,24 @@ fn put_map_str(
     glyph: &str,
     style: CellStyle,
 ) {
+    if let Some((row, col)) = map_cell_pos(vp, cx, cy) {
+        grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
+    }
+}
+
+/// The screen `(row, col)` of map cell `(cx, cy)`, or `None` when it is
+/// scrolled out of the viewport.
+fn map_cell_pos(vp: MapViewport, cx: usize, cy: usize) -> Option<(u16, u16)> {
     if cx < vp.scroll_x || cy < vp.scroll_y {
-        return;
+        return None;
     }
     let (rx, ry) = (cx - vp.scroll_x, cy - vp.scroll_y);
     if rx >= vp.inner_w || ry >= vp.inner_h {
-        return;
+        return None;
     }
     let col = vp.inner_left + u16::try_from(rx).unwrap_or(0);
     let row = vp.inner_top + u16::try_from(ry).unwrap_or(0);
-    grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
+    Some((row, col))
 }
 
 fn put_map_text(

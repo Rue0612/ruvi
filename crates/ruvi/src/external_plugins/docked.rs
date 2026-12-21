@@ -91,6 +91,8 @@ impl Docked {
         let window = *editor.tabs().get(&tab)?.first()?;
         let buffer = editor.window(window)?.buffer_id;
         editor.set_scratch(buffer);
+        // A transcript is a conversation, not code: no line numbers.
+        let _ = editor.hide_window_gutter(window);
         let plugin = Some(plugin.to_owned());
         self.transcripts.insert(tab, Transcript { plugin, buffer });
         Some(BufferRef(buffer.0))
