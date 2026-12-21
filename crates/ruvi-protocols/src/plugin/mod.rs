@@ -62,8 +62,8 @@ pub use self::packages::{
     PackagesRunResult,
 };
 pub use self::review::{
-    ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams, ReviewId, ReviewLayout,
-    ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
+    RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
+    ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
 };
 pub use self::ui::{
     ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,

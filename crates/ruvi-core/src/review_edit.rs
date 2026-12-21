@@ -3,8 +3,24 @@
 
 use std::collections::BTreeMap;
 
-use super::{HunkDecision, ReviewFile, ReviewHunk};
+use super::{HunkDecision, ReviewFile, ReviewHunk, ReviewSession};
 use crate::diff::compute_hunks;
+
+/// Most characters a rejection reason keeps; the rest is cut.
+pub const MAX_REASON_CHARS: usize = 1000;
+
+/// A rejection reason as typed, made safe to keep and to send: control
+/// characters dropped, blank ends trimmed, cut at [`MAX_REASON_CHARS`].
+/// `None` when nothing is left, because a rejection needs a reason.
+#[must_use]
+pub fn clean_reason(typed: &str) -> Option<String> {
+    let cleaned: String = typed
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let reason: String = cleaned.trim().chars().take(MAX_REASON_CHARS).collect();
+    (!reason.is_empty()).then_some(reason)
+}
 
 /// One side of a review diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,7 +45,7 @@ impl ReviewFile {
         let before = self.before_text();
         self.after_lines = after.lines().map(str::to_owned).collect();
         self.trailing_nl.1 = after.ends_with('\n');
-        self.hunks = compute_hunks(&before, after)
+        let hunks: Vec<ReviewHunk> = compute_hunks(&before, after)
             .into_iter()
             .map(|diff| ReviewHunk {
                 diff,
@@ -39,6 +55,13 @@ impl ReviewFile {
                     .unwrap_or_default(),
             })
             .collect();
+        let kept = |range: &(usize, usize)| {
+            hunks
+                .iter()
+                .any(|h| (h.diff.old_start, h.diff.old_count) == *range)
+        };
+        self.reasons.retain(|range, _| kept(range));
+        self.hunks = hunks;
     }
 
     /// The text before the change, as it was proposed.
@@ -82,6 +105,45 @@ impl ReviewFile {
             DiffSide::Base => h.diff.old_start,
             DiffSide::Proposed => h.diff.new_start,
         })
+    }
+}
+
+impl ReviewSession {
+    /// Rejects the active hunk because of `reason` (already cleaned with
+    /// [`clean_reason`]). Returns `false` when there is no active hunk.
+    pub fn reject_hunk_because(&mut self, reason: String) -> bool {
+        if !self.reject_hunk() {
+            return false;
+        }
+        let file = &mut self.files[self.active_file];
+        let d = file.hunks[self.active_hunk].diff;
+        file.reasons.insert((d.old_start, d.old_count), reason);
+        true
+    }
+
+    /// Rejects every hunk of the active file because of `reason`.
+    pub fn reject_file_because(&mut self, reason: &str) {
+        self.reject_file();
+        if let Some(file) = self.files.get_mut(self.active_file) {
+            let ranges: Vec<_> = file
+                .hunks
+                .iter()
+                .map(|h| (h.diff.old_start, h.diff.old_count))
+                .collect();
+            for range in ranges {
+                file.reasons.insert(range, reason.to_owned());
+            }
+        }
+    }
+
+    /// Why hunk `hunk` of file `file` was rejected, when it was.
+    #[must_use]
+    pub fn reason_of(&self, file: usize, hunk: usize) -> Option<&str> {
+        let f = self.files.get(file)?;
+        let h = f.hunks.get(hunk)?;
+        f.reasons
+            .get(&(h.diff.old_start, h.diff.old_count))
+            .map(String::as_str)
     }
 }
 

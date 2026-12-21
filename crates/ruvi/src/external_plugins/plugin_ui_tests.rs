@@ -242,7 +242,7 @@ fn an_accepted_review_is_applied_and_resolved() {
         let done = rig
             .externals
             .plugin_ui_mut()
-            .review_command(command, &mut rig.editor);
+            .review_command(command, "", &mut rig.editor);
         assert_eq!(done, ReviewCommand::Done(None), "{command}");
     }
     let (message, _rig) = rig.answer();

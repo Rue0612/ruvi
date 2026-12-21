@@ -1,5 +1,6 @@
 //! Frontend-agnostic multi-file code review engine.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -46,6 +47,9 @@ pub struct ReviewFile {
     pub before_lines: Vec<String>,
     pub after_lines: Vec<String>,
     pub hunks: Vec<ReviewHunk>,
+    /// Why the user rejected hunks, by the hunk's base lines
+    /// `(first, count)` (decision 0031).
+    pub reasons: BTreeMap<(usize, usize), String>,
     trailing_nl: (bool, bool),
 }
 
@@ -69,6 +73,7 @@ impl ReviewFile {
                 .into_iter()
                 .map(|diff| ReviewHunk { diff, decision })
                 .collect(),
+            reasons: BTreeMap::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
         }
     }
@@ -134,6 +139,8 @@ pub struct ReviewSnapshot {
     pub active_decision: Option<HunkDecision>,
     /// Whether `layout` is the recommended view, not one the user picked.
     pub recommended: bool,
+    /// Why the user rejected the active hunk, when they did.
+    pub active_reason: Option<String>,
     pub note: Option<String>,
 }
 
@@ -263,6 +270,7 @@ impl ReviewSession {
             .get(self.active_file)
             .and_then(|f| f.hunks.get(self.active_hunk))
             .map(|h| h.decision);
+        let active_reason = self.reason_of(self.active_file, self.active_hunk);
         ReviewSnapshot {
             id: self.id,
             title: self.title.clone(),
@@ -281,6 +289,7 @@ impl ReviewSession {
             active_hunk: self.active_hunk,
             active_decision,
             recommended: true,
+            active_reason: active_reason.map(str::to_owned),
             note: self.note.clone(),
         }
     }
@@ -297,17 +306,20 @@ impl ReviewSession {
         self.select(file, hunk)
     }
     fn set_hunk(&mut self, d: HunkDecision) -> bool {
-        self.files
-            .get_mut(self.active_file)
-            .and_then(|f| f.hunks.get_mut(self.active_hunk))
-            .is_some_and(|h| {
-                h.decision = d;
-                true
-            })
+        let Some(file) = self.files.get_mut(self.active_file) else {
+            return false;
+        };
+        let Some(h) = file.hunks.get_mut(self.active_hunk) else {
+            return false;
+        };
+        h.decision = d;
+        file.reasons.remove(&(h.diff.old_start, h.diff.old_count));
+        true
     }
     fn set_file(&mut self, d: HunkDecision) {
         if let Some(f) = self.files.get_mut(self.active_file) {
             f.hunks.iter_mut().for_each(|h| h.decision = d);
+            f.reasons.clear();
         }
     }
 }
@@ -372,7 +384,7 @@ impl ReviewStore {
 
 #[path = "review_edit.rs"]
 mod edit;
-pub use edit::DiffSide;
+pub use edit::{DiffSide, MAX_REASON_CHARS, clean_reason};
 
 #[cfg(test)]
 #[path = "review_tests.rs"]

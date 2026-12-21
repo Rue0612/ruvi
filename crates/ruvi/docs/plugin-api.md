@@ -519,8 +519,13 @@ Ex command, so bind it with `":Name"`.
   `\n` (see "Chat screens").
 - `ui/input/closed` (notification) `{ "input": 1 }`. Sent when a docked
   input goes away without the plugin closing it: its tab closed.
-- `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks" }] }`.
-  Sent when the user finishes or cancels a review.
+- `review/resolved` (notification) `{ "review": 1, "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`.
+  Sent when the user finishes or cancels a review. `rejectionReasons` holds
+  why the user rejected hunks: `baseLine` is the hunk's first line (1-based)
+  in the file before the change, `baseLines` how many lines it replaces
+  (`0` when it only adds lines), `reason` the user's words (no control
+  characters, at most 1000 characters). It is the user's message to the
+  agent that proposed the change; it never starts a turn by itself.
 
 ### Plugin → Ruvi
 

@@ -20,6 +20,7 @@ const REJECTED_GLYPH: &str = "✗";
 const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
 const RECOMMENDED_SUFFIX: &str = " (recommended)";
+const REASON_PREFIX: &str = ": ";
 const ELLIPSIS: &str = "…";
 
 /// Words for the view on screen.
@@ -75,6 +76,10 @@ pub fn render_review_bar(
             pen.put(&hunk, fg, CellModifiers::NONE);
             let decision_color = decision_fg(decision, theme);
             pen.put(decision_word(decision), decision_color, CellModifiers::BOLD);
+            if let Some(reason) = &snapshot.active_reason {
+                pen.put(REASON_PREFIX, muted, CellModifiers::NONE);
+                pen.put(&sanitize_text(reason), fg, CellModifiers::NONE);
+            }
         }
     }
     let (accepted, rejected, pending) = snapshot.files.iter().fold((0, 0, 0), |acc, f| {
@@ -188,6 +193,7 @@ mod tests {
             active_hunk: 1,
             active_decision: Some(HunkDecision::Pending),
             recommended: true,
+            active_reason: None,
             note: Some("check the error path".to_owned()),
         }
     }
@@ -226,5 +232,49 @@ mod tests {
         let text = grid.row_text(0);
         assert!(text.trim_end().ends_with(ELLIPSIS), "{text:?}");
         assert!(!text.contains('\u{1b}'), "{text:?}");
+    }
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use std::path::PathBuf;
+
+    use ruvi_core::review::{ReviewFileSummary, ReviewLayout};
+
+    use super::*;
+
+    #[test]
+    fn a_rejected_hunk_shows_its_reason_in_the_bar() {
+        let snapshot = ReviewSnapshot {
+            id: 1,
+            title: "Turn".to_owned(),
+            layout: ReviewLayout::Inline,
+            files: vec![ReviewFileSummary {
+                path: PathBuf::from("a.rs"),
+                counts: (0, 1, 0),
+                active: true,
+            }],
+            active_file: 0,
+            active_hunk: 0,
+            active_decision: Some(HunkDecision::Rejected),
+            recommended: false,
+            active_reason: Some("breaks the parser".to_owned()),
+            note: None,
+        };
+        let mut grid = CellGrid::new(100, 1);
+        let area = Rect {
+            row: 0,
+            col: 0,
+            width: 100,
+            height: 1,
+        };
+        render_review_bar(&snapshot, area, &mut grid, &UiTheme::default());
+        let text = grid.row_text(0);
+        assert!(
+            text.contains("hunk 1/1 rejected: breaks the parser"),
+            "{text:?}"
+        );
+        assert!(text.contains("inline"), "{text:?}");
+        assert!(!text.contains("(recommended)"), "{text:?}");
     }
 }

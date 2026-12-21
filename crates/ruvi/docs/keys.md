@@ -114,9 +114,13 @@ changes only when you finish with accepted changes. Every key is in
 
 - `]c` / `[c` — Next / previous change; past the last change of a file,
   the next file
-- `<leader>hah` / `<leader>hrh` — Accept / reject the change under the cursor
+- `<leader>hah` — Accept the change under the cursor
+- `<leader>hrh` — Reject the change under the cursor: the command line opens
+  on `:ReviewRejectHunk ` for the reason, which goes to the agent with your
+  next message (a blank reason rejects nothing)
 - `<leader>haf` / `<leader>hrf` — Accept / reject every change of the file
-  (accepting asks first when you have not opened every change)
+  (accepting asks first when you have not opened every change; rejecting
+  asks for the reason on `:ReviewRejectFile `)
 - `<leader>htv` — Next view: side by side, inline, then the recommended
   one (the view the plugin asked for); the review bar shows which
 - `<leader>hf` — Finish: apply what you accepted and close the review

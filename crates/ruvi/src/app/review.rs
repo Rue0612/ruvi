@@ -32,10 +32,17 @@ pub(crate) fn run_command(
     let Some(externals) = services.externals.as_mut() else {
         return;
     };
-    match externals.plugin_ui_mut().review_command(cmd, editor) {
+    let args = modal.take_custom_args();
+    match externals.plugin_ui_mut().review_command(cmd, &args, editor) {
         ReviewCommand::Done(message) => {
             if message.is_some() {
                 modal.set_status_message(message);
+            }
+        }
+        ReviewCommand::AskReason { prefill } => {
+            let typed = prefill.chars().map(Action::CommandInput);
+            for action in std::iter::once(Action::EnterCommand).chain(typed) {
+                let _ = modal.execute_action(action, editor);
             }
         }
         ReviewCommand::ConfirmAcceptFile {
