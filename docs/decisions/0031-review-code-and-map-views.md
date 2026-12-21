@@ -118,6 +118,27 @@ a file's covers every hunk of the file. The reason stays on the node and
 goes to the author agent with the next message the user sends it. Nothing
 runs by itself: a rejection never starts an agent turn.
 
+**How the reason reaches the plugin** (Rue, 2026-12-21: "No fim da
+revisão"): in `review/resolved`. Each file of `applied` gains an optional
+`rejectionReasons` list, one entry per rejected hunk that has a reason:
+`{ "baseLine": 4, "baseLines": 2, "reason": "..." }`, where `baseLine` is
+the hunk's first line (1-based) in the file before the change and
+`baseLines` how many lines of it the hunk replaces (`0` when it only adds
+lines). Old plugins ignore the field; a cancelled review sends none. The
+plugin keeps the reasons and puts them in front of the user's next
+message to the agent. Rejected: a `ui/flow/action` on the hunk's map node,
+which works only when the hunk has a node.
+
+- The input is the command line: the reject keys open it on
+  `:ReviewRejectHunk ` or `:ReviewRejectFile `, the same way `grn` opens
+  `:LspRename`. Both commands can be typed directly too.
+- The reason is the user's text going to the agent of that review only. It
+  is cleaned before it is kept: control characters dropped, blank ends
+  trimmed, cut at 1000 characters. A blank reason rejects nothing.
+- A reason belongs to the hunk's base lines, so it survives edits of the
+  proposal that keep the hunk and goes away with an accept or with an edit
+  that changes the hunk.
+
 ### Keys
 
 Every key below lives in `config.toml` `[keymaps]` and in `:help`, and

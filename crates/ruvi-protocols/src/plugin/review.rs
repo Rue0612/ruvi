@@ -112,6 +112,26 @@ pub struct ReviewAppliedFile {
     pub accepted_hunks: usize,
     /// Number of hunks rejected in this file.
     pub rejected_hunks: usize,
+    /// Why the user rejected hunks of this file, one entry per rejected
+    /// hunk that has a reason (decision 0031). Empty when the review was
+    /// cancelled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejection_reasons: Vec<RejectionReason>,
+}
+
+/// Why the user rejected one hunk, as reported in `review/resolved`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RejectionReason {
+    /// First line (1-based) of the hunk in the file before the change; for
+    /// a hunk that only adds lines, the line they would come before.
+    pub base_line: usize,
+    /// Lines of the file before the change that the hunk replaces (`0`
+    /// when it only adds lines).
+    pub base_lines: usize,
+    /// The user's words, with control characters dropped, at most 1000
+    /// characters.
+    pub reason: String,
 }
 
 /// `review/resolved` notification (Ruvi → Plugin): sent once the user finishes
