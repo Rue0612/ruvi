@@ -20,6 +20,8 @@ pub(crate) const REJECT_FILE: &str = "review.reject_file";
 pub(crate) const FINISH: &str = "review.finish";
 /// Closes the review; nothing is applied.
 pub(crate) const QUIT: &str = "review.quit";
+/// Moves to the next view: side by side, inline, recommended.
+pub(crate) const TOGGLE_VIEW: &str = "review.toggle_view";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -39,6 +41,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<leader>hrf", REJECT_FILE, "[H]arness [R]eject [F]ile"),
     key("<leader>hf", FINISH, "[H]arness [F]inish review"),
     key("<leader>hq", QUIT, "[H]arness [Q]uit review"),
+    key("<leader>htv", TOGGLE_VIEW, "[H]arness [T]oggle [V]iew"),
 ];
 
 /// Which-key groups of the review keys.
@@ -46,6 +49,7 @@ pub(crate) const GROUPS: &[(&str, &str)] = &[
     ("<leader>h", "[H]arness"),
     ("<leader>ha", "[H]arness [A]ccept"),
     ("<leader>hr", "[H]arness [R]eject"),
+    ("<leader>ht", "[H]arness [T]oggle"),
 ];
 
 /// Told when a review key is pressed outside a review tab.
@@ -84,6 +88,10 @@ impl PluginUi {
             FINISH => return ReviewCommand::Done(self.finish_review(editor)),
             QUIT => {
                 self.cancel_review(editor);
+                return ReviewCommand::Done(None);
+            }
+            TOGGLE_VIEW => {
+                let _ = self.reviews.toggle_view(editor);
                 return ReviewCommand::Done(None);
             }
             ACCEPT_HUNK | REJECT_HUNK => {

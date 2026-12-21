@@ -1,0 +1,223 @@
+//! Rows a pane draws between its buffer's lines: diff filler rows and
+//! virtual lines (a review's deleted text in its inline view, decision
+//! 0031).
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use ruvi_core::coords::BufferRow;
+use ruvi_core::editor::{VirtualLine, WindowRenderSnapshot};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+use super::UiTheme;
+use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::sanitize::sanitize_grapheme;
+
+/// Character of a diff filler row.
+const FILLER_CHAR: char = '-';
+/// A tab in a virtual line's text.
+const TAB: &str = "\t";
+/// Sign of a deleted virtual line in the gutter.
+const DELETED_SIGN: char = '-';
+
+/// The rows a pane draws between buffer lines.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Between<'a> {
+    /// Diff filler rows before each buffer row.
+    pub(super) filler_before: Option<&'a BTreeMap<BufferRow, u16>>,
+    /// Diff filler rows after the last buffer row.
+    pub(super) filler_eof: u16,
+    /// Virtual lines before each buffer row (a row past the end holds those
+    /// after the last line).
+    pub(super) virtual_lines: Option<&'a BTreeMap<BufferRow, Vec<VirtualLine>>>,
+}
+
+impl<'a> Between<'a> {
+    /// Nothing between the lines.
+    pub(super) const NONE: Self = Self {
+        filler_before: None,
+        filler_eof: 0,
+        virtual_lines: None,
+    };
+
+    /// The rows between the lines of window `win`.
+    pub(super) fn of(win: &'a WindowRenderSnapshot) -> Self {
+        Self {
+            filler_before: Some(&win.diff_filler_before),
+            filler_eof: win.diff_filler_eof,
+            virtual_lines: Some(&win.virtual_lines),
+        }
+    }
+
+    /// Diff filler rows before buffer row `row`.
+    pub(super) fn fillers_before(&self, row: BufferRow) -> u16 {
+        self.filler_before
+            .and_then(|m| m.get(&row))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Virtual lines before buffer row `row`.
+    pub(super) fn virtual_before(&self, row: BufferRow) -> &'a [VirtualLine] {
+        self.virtual_lines
+            .and_then(|m| m.get(&row))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Columns of one pane row: where it starts, where its text starts and
+/// where it ends.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RowCols {
+    pub(super) start: u16,
+    pub(super) text: u16,
+    pub(super) end: u16,
+}
+
+pub(super) fn render_diff_filler_row(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    theme: &UiTheme,
+) {
+    for c in cols.start..cols.text {
+        grid.set_cell_with_char(
+            row,
+            c,
+            ' ',
+            theme.gutter_fg,
+            theme.bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    for c in cols.text..cols.end {
+        grid.set_cell_with_char(
+            row,
+            c,
+            FILLER_CHAR,
+            theme.gutter_fg,
+            theme.diff_delete_bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+}
+
+/// Draws virtual line `line` in `row`, its text shifted left by `left_col`
+/// display columns (when the window scrolls sideways), tabs as `tabstop`
+/// spaces and control characters made visible.
+pub(super) fn render_virtual_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    line: &VirtualLine,
+    (left_col, tabstop): (usize, usize),
+    theme: &UiTheme,
+) {
+    let (fg, bg) = (theme.fg, theme.diff_delete_bg);
+    for c in cols.start..cols.text {
+        grid.set_cell_with_char(
+            row,
+            c,
+            ' ',
+            theme.gutter_fg,
+            theme.bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    if cols.start < cols.text {
+        let sign_col = cols.text - 1;
+        grid.set_cell_with_char(
+            row,
+            sign_col,
+            DELETED_SIGN,
+            theme.gutter_fg,
+            theme.bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    for c in cols.text..cols.end {
+        grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+    let tabstop = tabstop.max(1);
+    let mut display_col = 0usize;
+    for raw in line.text.graphemes(true) {
+        let grapheme = if raw == TAB {
+            Cow::Borrowed(raw)
+        } else {
+            sanitize_grapheme(raw)
+        };
+        let width = if raw == TAB {
+            tabstop - display_col % tabstop
+        } else {
+            grapheme.width()
+        };
+        if width == 0 {
+            continue;
+        }
+        let start = display_col;
+        display_col += width;
+        if start < left_col {
+            continue;
+        }
+        let Ok(offset) = u16::try_from(start - left_col) else {
+            return;
+        };
+        let col = cols.text.saturating_add(offset);
+        let Ok(w) = u16::try_from(width) else {
+            return;
+        };
+        if col.saturating_add(w) > cols.end {
+            return;
+        }
+        let symbol = if raw == TAB { " " } else { &grapheme };
+        grid.set_cell(row, col, symbol, fg, bg, None, CellModifiers::NONE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ruvi_core::editor::VirtualLineKind;
+
+    use super::*;
+
+    const COLS: RowCols = RowCols {
+        start: 0,
+        text: 3,
+        end: 12,
+    };
+    const TABSTOP: usize = 4;
+
+    fn draw(text: &str, left_col: usize) -> String {
+        let mut grid = CellGrid::new(COLS.end, 1);
+        let line = VirtualLine {
+            text: text.to_owned(),
+            kind: VirtualLineKind::Deleted,
+        };
+        render_virtual_line(
+            &mut grid,
+            0,
+            COLS,
+            &line,
+            (left_col, TABSTOP),
+            &UiTheme::default(),
+        );
+        grid.row_text(0)
+    }
+
+    #[test]
+    fn a_virtual_line_has_a_sign_expands_tabs_and_is_cut_at_the_edge() {
+        assert_eq!(draw("a\tb", 0), "  -a   b");
+        assert_eq!(draw("0123456789abc", 0), "  -012345678");
+        assert_eq!(draw("0123456789", 4), "  -456789");
+    }
+
+    #[test]
+    fn control_characters_in_a_virtual_line_are_not_drawn() {
+        assert_eq!(draw("a\u{1b}[31mb", 0), "  -a[31mb");
+    }
+}
