@@ -175,7 +175,8 @@ fn clicks_select_boxes_and_filters() {
     });
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(100, 22);
-    ui.maps.render(&ui.flows, &editor, &mut grid, &theme);
+    ui.maps
+        .render(&ui.flows, &ui.reviews, &editor, &mut grid, &theme);
     let find = |grid: &CellGrid, text: &str| {
         (0..grid.height()).find_map(|r| {
             let line = grid.row_text(r);

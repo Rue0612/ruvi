@@ -2,9 +2,13 @@
 //! are commands bound in the `map` context of `[keymaps]`, active only in a
 //! map tab, plus `<leader>htm`, which switches between a flow's map and its
 //! code.
+//!
+//! While a code node's code shows in place of the map, the same keys keep
+//! moving between nodes; the pan keys scroll the code, `zz` frames the
+//! node's change again, and `zo` / `gg` bring the map back.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::flow::map::{MapDirection, MapZoom};
+use ruvi_core::flow::map::{MapDirection, MapZoom, PAN_ROWS};
 use ruvi_core::flow::{FlowTarget, FlowViewMode};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
@@ -115,6 +119,10 @@ impl PluginUi {
         if id == ENTER {
             return self.enter_map_node(editor);
         }
+        let coding = self.maps.code_in(editor.active_tab_id()).is_some();
+        if coding && self.code_command(id, editor) {
+            return None;
+        }
         let view_size = canvas_size(map_area(editor));
         let map_sizes = sizes(editor);
         let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)
@@ -161,18 +169,56 @@ impl PluginUi {
         }
         let map = view.layout(session, map_sizes);
         view.keep_visible(&map, view_size);
+        let moved = matches!(
+            id,
+            SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT | NEXT_NODE | PREV_NODE
+        );
+        if coding && moved {
+            self.maps
+                .follow_selection(&self.flows, &self.reviews, editor);
+        }
         None
     }
 
-    /// `<CR>` on the map: a node that points into a review shows it in the
-    /// review's tab; a group collapsed into one box opens.
+    /// Map command `id` while code shows in place of the map, for the keys
+    /// that act on the code there. Returns whether it was handled.
+    fn code_command(&mut self, id: &str, editor: &mut EditorState) -> bool {
+        let rows = isize::try_from(PAN_ROWS).unwrap_or(isize::MAX);
+        match id {
+            PAN_UP => {
+                let _ = editor.scroll_active_vertical(-rows);
+            }
+            PAN_DOWN => {
+                let _ = editor.scroll_active_vertical(rows);
+            }
+            FRAME => self.maps.frame_code(&self.reviews, editor),
+            ZOOM_OUT => {
+                let _ = self.maps.hide_code(editor);
+            }
+            WHOLE => {
+                let _ = self.maps.hide_code(editor);
+                return false;
+            }
+            PAN_LEFT | PAN_RIGHT | ZOOM_IN => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// `<CR>` on the map: a code node shows its code in place of the map;
+    /// another node that points into a review shows it in the review's
+    /// tab; a group collapsed into one box opens.
     fn enter_map_node(&mut self, editor: &mut EditorState) -> Option<String> {
-        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
+        let (view, _, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         if view.on_collapsed_group(&map) {
             view.zoom = MapZoom::Titles;
             return None;
         }
         let selected = map.selected()?.id.clone();
+        if self.maps.show_code(&self.flows, &self.reviews, editor) {
+            return None;
+        }
+        let (_, session, _) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         let node = session.nodes.iter().find(|n| n.id == selected)?;
         let FlowTarget::Review {
             review, file, hunk, ..
@@ -195,10 +241,14 @@ impl PluginUi {
             .map(|err| err.message)
     }
 
-    /// `<leader>htm`: from a map tab, to the tab of its flow's review (or
-    /// back where the map came from); from a review tab, to the map of the
-    /// flow that points into that review.
+    /// `<leader>htm`: while code shows in a map tab, between browsing it
+    /// from the map and editing it; from a map tab, to the tab of its
+    /// flow's review (or back where the map came from); from a review tab,
+    /// to the map of the flow that points into that review.
     fn toggle_map(&mut self, editor: &mut EditorState) -> Option<String> {
+        if self.maps.toggle_editing(&self.flows, &self.reviews, editor) {
+            return None;
+        }
         let here = editor.active_tab_id();
         if let Some(flow) = self.maps.flow_in(here) {
             let review = self

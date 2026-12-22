@@ -28,6 +28,7 @@ mod host_ui;
 mod keybind;
 mod load;
 mod map_actions;
+mod map_code;
 mod map_tab;
 pub(crate) mod open;
 pub mod packages;

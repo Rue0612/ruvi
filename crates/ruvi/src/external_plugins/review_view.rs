@@ -323,6 +323,12 @@ impl PluginReviews {
         self.views.get(&id).map(ReviewView::tab)
     }
 
+    /// The draft buffer of file `file` of review `id`: the proposal the
+    /// user edits.
+    pub(crate) fn draft_of(&self, id: u64, file: usize) -> Option<BufferId> {
+        self.views.get(&id)?.files.get(file).map(|f| f.draft)
+    }
+
     /// The review in the active tab, with its view.
     pub(crate) fn here(&self, editor: &EditorState) -> Option<(&ReviewSession, &ReviewView)> {
         let id = self.in_tab(editor.active_tab_id())?;
@@ -356,6 +362,8 @@ impl PluginReviews {
 
 #[path = "review_layout.rs"]
 mod layout;
+
+pub(crate) use self::layout::inline_lines;
 
 #[cfg(test)]
 #[path = "review_view_tests.rs"]

@@ -750,7 +750,7 @@ fn event_loop(
 
 fn build_scope_context(editor: &EditorState) -> ScopeContext {
     let mut ctx = ScopeContext::new(editor.active_buffer_id());
-    if let Some(ft) = editor.active_buffer().filetype() {
+    if let Some(ft) = editor.active_key_filetype() {
         ctx = ctx.with_filetype(ft);
     }
     ctx

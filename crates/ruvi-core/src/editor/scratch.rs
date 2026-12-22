@@ -12,6 +12,8 @@
 
 use std::collections::BTreeSet;
 
+use compact_str::CompactString;
+
 use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
 
 /// The buffers no file backs.
@@ -149,6 +151,32 @@ impl EditorState {
             super::rebuild_window_display_map(win, buf);
         }
         true
+    }
+
+    /// Makes window `win` use the keys of filetype `filetype` (`None`: its
+    /// buffer's own), whatever buffer it shows: the map tab keeps its keys
+    /// while it shows a node's code (decision 0031). Returns `false` when
+    /// there is no such window.
+    pub fn set_window_key_filetype(
+        &mut self,
+        win: WindowId,
+        filetype: Option<CompactString>,
+    ) -> bool {
+        let Some(window) = self.windows.get_mut(&win) else {
+            return false;
+        };
+        window.key_filetype = filetype;
+        true
+    }
+
+    /// The filetype whose keys the active window uses: the one set with
+    /// [`Self::set_window_key_filetype`], else its buffer's.
+    #[must_use]
+    pub fn active_key_filetype(&self) -> Option<&str> {
+        self.active_window()
+            .key_filetype
+            .as_deref()
+            .or_else(|| self.active_buffer().filetype())
     }
 }
 
