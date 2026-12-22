@@ -244,81 +244,6 @@ pub struct CodeAnchor {
     pub active: bool,
 }
 
-/// One positioned node box in the bird's-eye flowchart layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FlowMapNodeBox {
-    /// Node id.
-    pub id: String,
-    /// Node title.
-    pub title: String,
-    /// Semantic kind.
-    pub kind: FlowNodeKind,
-    /// Left column in map-canvas coordinates.
-    pub x: usize,
-    /// Top row in map-canvas coordinates.
-    pub y: usize,
-    /// Box width in cells (including borders).
-    pub width: usize,
-    /// Box height in rows (including borders).
-    pub height: usize,
-    /// Whether this node is currently selected/active.
-    pub selected: bool,
-    /// Optional visual zone/subgraph group label.
-    pub group: Option<String>,
-    /// Whether this node is dimmed by the active layer filter or outside the
-    /// active node's direct focus neighborhood.
-    pub dimmed: bool,
-}
-
-/// One directed connector in the bird's-eye flowchart layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FlowMapEdgeLine {
-    /// Source node id.
-    pub from: String,
-    /// Destination node id.
-    pub to: String,
-    /// Optional edge label.
-    pub label: Option<String>,
-    /// Index of source box in [`FlowMapLayout::boxes`].
-    pub from_box: usize,
-    /// Index of destination box in [`FlowMapLayout::boxes`].
-    pub to_box: usize,
-    /// Topological layer of the source box.
-    pub from_layer: usize,
-    /// Topological layer of the destination box.
-    pub to_layer: usize,
-    /// Theme style role for this edge.
-    pub style: FlowStyle,
-    /// Whether this edge is highlighted (matches active filter or touches active node).
-    pub highlighted: bool,
-    /// Whether this edge is dimmed relative to the highlighted path.
-    pub dimmed: bool,
-}
-
-/// Deterministic layered flowchart layout for `Map` mode.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FlowMapLayout {
-    /// Total canvas width in display cells.
-    pub width: usize,
-    /// Total canvas height in display rows.
-    pub height: usize,
-    /// Positioned node boxes.
-    pub boxes: Vec<FlowMapNodeBox>,
-    /// Directed connector edges.
-    pub edges: Vec<FlowMapEdgeLine>,
-}
-
-impl FlowMapLayout {
-    /// Returns the node id whose box covers map-canvas coordinate `(col, row)`.
-    #[must_use]
-    pub fn hit_test(&self, col: usize, row: usize) -> Option<&str> {
-        self.boxes
-            .iter()
-            .find(|b| col >= b.x && col < b.x + b.width && row >= b.y && row < b.y + b.height)
-            .map(|b| b.id.as_str())
-    }
-}
-
 /// One outgoing branch selectable from the active node in `Step` mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowBranch {
@@ -357,8 +282,6 @@ pub struct FlowSnapshot {
     pub filters: Vec<FlowFilterState>,
     /// Currently selected layer filter id (`None` = show all).
     pub active_filter: Option<String>,
-    /// Bird's-eye flowchart layout for `Map` mode.
-    pub map: FlowMapLayout,
 }
 
 impl FlowSnapshot {

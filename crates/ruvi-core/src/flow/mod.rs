@@ -4,9 +4,8 @@
 //! anchors ("code as button"), and inline real-time replies without coupling to
 //! any terminal or protocol crate.
 
-mod layout;
+pub mod map;
 mod session;
-mod tidy;
 mod types;
 mod validate;
 
@@ -16,12 +15,12 @@ use std::path::Path;
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
-    FlowError, FlowFilterState, FlowFilterUpdate, FlowInputState, FlowMapEdgeLine, FlowMapLayout,
-    FlowMapNodeBox, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot,
-    FlowStyle, FlowTarget, FlowUpdateSpec, FlowViewMode, MAX_ACTION_LABEL_CHARS,
-    MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES,
-    MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
-    MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    FlowError, FlowFilterState, FlowFilterUpdate, FlowInputState, FlowNodeKind, FlowNodeState,
+    FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget, FlowUpdateSpec,
+    FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
+    MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS,
+    MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
+    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
 
