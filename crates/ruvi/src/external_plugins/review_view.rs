@@ -318,6 +318,11 @@ impl PluginReviews {
             .map(|(id, _)| *id)
     }
 
+    /// The tab of review `id`.
+    pub(crate) fn tab_of(&self, id: u64) -> Option<TabId> {
+        self.views.get(&id).map(ReviewView::tab)
+    }
+
     /// The review in the active tab, with its view.
     pub(crate) fn here(&self, editor: &EditorState) -> Option<(&ReviewSession, &ReviewView)> {
         let id = self.in_tab(editor.active_tab_id())?;

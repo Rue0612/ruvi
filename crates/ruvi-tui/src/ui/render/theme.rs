@@ -135,6 +135,36 @@ impl SyntaxPalette {
     }
 }
 
+/// The colors of the map tab (decision 0031), `map_*` in theme files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapTheme {
+    /// The background of a box (`map_node_bg`).
+    pub node_bg: Color,
+    /// The background of the selected box (`map_selected_bg`).
+    pub selected_bg: Color,
+    /// The selected box's line and title, and the tab's title
+    /// (`map_selected_fg`).
+    pub selected_fg: Color,
+    /// The line of a group box and its node count (`map_group_fg`).
+    pub group_fg: Color,
+    /// The links between boxes (`map_link_fg`).
+    pub link_fg: Color,
+}
+
+impl MapTheme {
+    /// The map colors of the built-in Catppuccin Mocha theme.
+    #[must_use]
+    pub const fn catppuccin_mocha() -> Self {
+        Self {
+            node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
+            selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
+            selected_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
+            link_fg: Color::Rgb(88, 91, 112),       // Surface2 #585B70
+        }
+    }
+}
+
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiTheme {
@@ -266,6 +296,8 @@ pub struct UiTheme {
     pub plugin_brand_fg: Color,
     /// Plugin views: the darker brand color (the `brand-dark` style).
     pub plugin_brand_dark_fg: Color,
+    /// The map tab's colors (`map_*`, decision 0031).
+    pub map: MapTheme,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -401,19 +433,20 @@ impl UiTheme {
             plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
             plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
+            map: MapTheme::catppuccin_mocha(),
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
-            todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            todo_fix_fg: Color::Rgb(243, 139, 168),  // Red #F38BA8
             todo_todo_fg: Color::Rgb(137, 220, 235), // Sky #89DCEB
             todo_hack_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             todo_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             todo_perf_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
             todo_note_fg: Color::Rgb(148, 226, 213), // Teal #94E2D5
             todo_test_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
-            todo_keyword_fg: Color::Rgb(0, 0, 0), // Black #000000 (todo-comments' dark contrast)
+            todo_keyword_fg: Color::Rgb(0, 0, 0),    // Black #000000 (todo-comments' dark contrast)
             foldcolumn_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
-            folded_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            folded_bg: Color::Reset,              // Transparent terminal bg
+            folded_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
+            folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
@@ -423,7 +456,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
             dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
-            more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
+            more_msg_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8

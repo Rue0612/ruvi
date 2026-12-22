@@ -660,6 +660,8 @@ pub struct RuviConfig {
     pub cursorline: bool,
     /// Minimum screen lines kept above/below cursor (`10`).
     pub scrolloff: u16,
+    /// The widest a paragraph gets, in cells (`80`).
+    pub textwidth: u16,
     /// Prompt before discarding dirty buffers (`true`).
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
@@ -752,6 +754,7 @@ impl Default for RuviConfig {
             inccommand: "split".to_owned(),
             cursorline: true,
             scrolloff: 10,
+            textwidth: 80,
             confirm: true,
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),
@@ -860,6 +863,7 @@ impl RuviConfig {
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
             todo_comments: self.todo_comments.enabled,
             scrolloff: self.scrolloff,
+            textwidth: self.textwidth,
         }
     }
 

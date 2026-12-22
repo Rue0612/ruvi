@@ -1,9 +1,11 @@
-//! Render snapshot tests for the theme-only `ui/flow` TUI overlay.
+//! Render tests for the theme-only `ui/flow` step card and map tab.
 
+use ruvi_core::flow::map::{MapLayout, MapPlacement, MapSizes, MapView};
 use ruvi_core::flow::{
     FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
     FlowStore, FlowStyle, FlowTarget, FlowViewMode,
 };
+use ruvi_core::layout::Rect;
 
 use super::*;
 
@@ -107,195 +109,81 @@ fn step_mode_renders_card_with_branches_actions_and_inline_input() {
     assert!(text.contains("[q] Close"), "{text}");
 }
 
+/// Sizes for map layouts in these tests.
+const SIZES: MapSizes = MapSizes { textwidth: 40 };
+
+fn draw_map(store: &FlowStore, (w, h): (u16, u16)) -> (CellGrid, MapLayout, MapPlacement, Rect) {
+    let session = store.active().unwrap();
+    let view = MapView::default();
+    let map = view.layout(session, SIZES);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width: w,
+        height: h,
+    };
+    let canvas = map_canvas(area);
+    let placement = view.placement(
+        &map,
+        (usize::from(canvas.width), usize::from(canvas.height)),
+    );
+    let mut grid = CellGrid::new(w, h);
+    render_map_tab(
+        &session.snapshot(),
+        &map,
+        placement,
+        area,
+        &mut grid,
+        &UiTheme::default(),
+    );
+    (grid, map, placement, area)
+}
+
+fn find(grid: &CellGrid, text: &str) -> Option<(u16, u16)> {
+    (0..grid.height()).find_map(|r| {
+        let line = grid.row_text(r);
+        line.find(text)
+            .map(|c| (u16::try_from(line[..c].chars().count()).unwrap(), r))
+    })
+}
+
+/// The map tab shows the flow's title on top, then the boxes left to
+/// right with the solid line on their left edge in the node's tone, the
+/// selected box on its own background, and the links forking into arrows.
 #[test]
-fn map_mode_renders_boxes_edges_theme_colors_and_hit_tests() {
-    let mut store = sample_store();
-    store.active_mut().unwrap().toggle_mode();
-    let snap = store.active_snapshot().unwrap();
+fn the_map_tab_draws_boxes_and_links_in_theme_colors() {
+    let store = sample_store();
     let theme = UiTheme::default();
-    let mut grid = CellGrid::new(90, 26);
-    render_flow(&snap, &mut grid, &theme);
+    let (grid, map, placement, area) = draw_map(&store, (90, 20));
     let text = grid_text(&grid);
-    assert!(text.contains("Plugin codeguide: Auth Flow [Map]"), "{text}");
-    assert!(text.contains('┌') && text.contains('┘'), "{text}");
-    assert!(text.contains('↓'), "{text}");
-    assert!(text.contains("Verify Auth"), "{text}");
-    assert!(text.contains("Bypass Bug"), "{text}");
-    assert!(text.contains("Allow User"), "{text}");
-    assert!(text.contains("invalid"), "{text}");
-    assert!(text.contains("valid"), "{text}");
-
-    // Verify risk box uses theme.plugin_error_fg and hit-test finds "risk".
-    let risk_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("Bypass Bug"))
-        .unwrap();
-    let risk_col = u16::try_from(
-        grid.row_text(risk_row)
-            .chars()
-            .position(|c| c == 'B')
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        hit_test_flow_map(&snap, 90, 26, risk_col, risk_row),
-        Some("risk")
+    assert!(
+        grid.row_text(0).starts_with("Plugin codeguide: Auth Flow"),
+        "{text}"
     );
-    let border_cell = grid.get(risk_row, risk_col - 2).unwrap();
-    assert_eq!(border_cell.fg, theme.plugin_error_fg);
-
-    // Active box ("entry") uses dialog_selected_bg and plugin_accent_fg border.
-    let entry_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("Verify Auth"))
-        .unwrap();
-    let entry_col = u16::try_from(
-        grid.row_text(entry_row)
-            .chars()
-            .position(|c| c == 'V')
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        grid.get(entry_row, entry_col).unwrap().bg,
-        theme.dialog_selected_bg
-    );
-    assert_eq!(
-        grid.get(entry_row, entry_col - 2).unwrap().fg,
-        theme.plugin_accent_fg
-    );
-}
-
-fn glyphs_above_down_arrows(grid: &CellGrid) -> Vec<char> {
-    let rows: Vec<Vec<char>> = (0..grid.height())
-        .map(|r| grid.row_text(r).chars().collect())
-        .collect();
-    let mut parents = Vec::new();
-    for (row, cells) in rows.iter().enumerate().skip(1) {
-        for (col, &cell) in cells.iter().enumerate() {
-            if cell == '↓' {
-                parents.push(rows[row - 1][col]);
-            }
-        }
+    for title in ["Verify Auth", "Bypass Bug", "Allow User"] {
+        assert!(text.contains(title), "{text}");
     }
-    parents
-}
-
-fn plain_node(id: &str, title: &str, kind: FlowNodeKind) -> FlowNodeState {
-    FlowNodeState {
-        id: id.into(),
-        title: title.into(),
-        body: String::new(),
-        kind,
-        target: FlowTarget::None,
-        actions: Vec::new(),
-        group: None,
-        tags: Vec::new(),
-    }
-}
-
-fn plain_edge(from: &str, to: &str, label: Option<&str>) -> FlowEdgeState {
-    FlowEdgeState {
-        from: from.into(),
-        to: to.into(),
-        label: label.map(str::to_owned),
-        tags: Vec::new(),
-        style: FlowStyle::Default,
-    }
-}
-
-/// Every edge arrow hangs from a downward-connecting pipe glyph so forks,
-/// corners and tees read as one connected line instead of a detached arrow.
-#[test]
-fn map_edges_bend_with_corners_into_their_arrows() {
-    let mut store = sample_store();
-    store.active_mut().unwrap().toggle_mode();
-    let snap = store.active_snapshot().unwrap();
-    let mut grid = CellGrid::new(90, 26);
-    render_flow(&snap, &mut grid, &UiTheme::default());
-    let parents = glyphs_above_down_arrows(&grid);
-    for &above in &parents {
-        assert!(
-            ['┐', '┌', '┬', '│', '├', '┤', '┼'].contains(&above),
-            "arrow hangs from disconnected glyph {above:?}\n{}",
-            grid_text(&grid)
-        );
-    }
-    assert_eq!(parents, ['├', '┐'], "{}", grid_text(&grid));
-}
-
-/// Verifies that drawing a bent fan-out edge before a straight-down edge from
-/// the same source still merges into `├` above `risk` and `┐` above `ok`,
-/// preventing draw-order overwrites from severing a branch.
-#[test]
-fn map_edges_merge_fork_independently_of_edge_draw_order() {
-    let mut store = FlowStore::new();
-    store
-        .open(
-            "codeguide",
-            FlowOpenSpec {
-                title: Some("Auth Flow".into()),
-                nodes: vec![
-                    plain_node("entry", "Verify Auth", FlowNodeKind::Explain),
-                    plain_node("risk", "Bypass Bug", FlowNodeKind::Risk),
-                    plain_node("ok", "Allow User", FlowNodeKind::Question),
-                ],
-                edges: vec![
-                    plain_edge("entry", "ok", Some("valid")),
-                    plain_edge("entry", "risk", Some("invalid")),
-                ],
-                active: Some("entry".into()),
-                mode: FlowViewMode::Map,
-                ..FlowOpenSpec::default()
-            },
-        )
-        .unwrap();
-    let snap = store.active_snapshot().unwrap();
-    let mut grid = CellGrid::new(90, 26);
-    render_flow(&snap, &mut grid, &UiTheme::default());
+    assert!(text.contains('┃') && text.contains('▸'), "{text}");
+    assert!(text.contains('┌') && text.contains('┴'), "a fork: {text}");
+    let (col, row) = find(&grid, "Bypass Bug").unwrap();
+    let line = grid.get(row, col - 2).unwrap();
+    assert_eq!(grid.resolve_grapheme(&line.grapheme), "┃");
+    assert_eq!(line.fg, theme.plugin_error_fg, "a risk node's line");
+    let (col, row) = find(&grid, "Verify Auth").unwrap();
+    assert_eq!(grid.get(row, col).unwrap().bg, theme.map.selected_bg);
     assert_eq!(
-        glyphs_above_down_arrows(&grid),
-        ['├', '┐'],
-        "{}",
-        grid_text(&grid)
+        hit_test_map_tab(
+            &store.active_snapshot().unwrap(),
+            &map,
+            placement,
+            area,
+            (col, row)
+        ),
+        Some(FlowMapHit::Node("entry"))
     );
 }
 
-/// Verifies that two bent edges converging from left and right into a single
-/// target merge into `┬` above the target's `↓` arrow instead of overwriting
-/// each other's corner.
-#[test]
-fn map_edges_converging_from_both_sides_merge_into_tee() {
-    let mut store = FlowStore::new();
-    store
-        .open(
-            "codeguide",
-            FlowOpenSpec {
-                title: Some("Join Flow".into()),
-                nodes: vec![
-                    plain_node("left", "Left", FlowNodeKind::Explain),
-                    plain_node("right", "Right", FlowNodeKind::Explain),
-                    plain_node("target", "Merge Auth Decisions", FlowNodeKind::Explain),
-                ],
-                edges: vec![
-                    plain_edge("left", "target", None),
-                    plain_edge("right", "target", None),
-                ],
-                active: Some("target".into()),
-                mode: FlowViewMode::Map,
-                ..FlowOpenSpec::default()
-            },
-        )
-        .unwrap();
-    let snap = store.active_snapshot().unwrap();
-    let mut grid = CellGrid::new(90, 26);
-    render_flow(&snap, &mut grid, &UiTheme::default());
-    assert_eq!(
-        glyphs_above_down_arrows(&grid),
-        ['┬'],
-        "{}",
-        grid_text(&grid)
-    );
-}
-
+/// Tiny screens draw what fits and never panic.
 #[test]
 fn tiny_terminal_never_panics() {
     let store = sample_store();
@@ -304,102 +192,33 @@ fn tiny_terminal_never_panics() {
     for (w, h) in [(0, 0), (5, 3), (19, 5)] {
         let mut grid = CellGrid::new(w, h);
         render_flow(&snap, &mut grid, &theme);
-        assert_eq!(hit_test_flow_map(&snap, w, h, 0, 0), None);
+        let (grid, map, placement, area) = draw_map(&store, (w, h));
+        let _ = grid;
+        assert_eq!(hit_test_map_tab(&snap, &map, placement, area, (0, h)), None);
     }
 }
 
+/// The layer filter pills sit after the title and switch the filter when
+/// clicked; boxes the filter leaves out are dimmed.
 #[test]
-fn map_mode_renders_filter_bar_groups_dimmed_nodes_legend_and_hits_pills() {
-    let mut store = FlowStore::new();
-    let mk = |id: &str, title: &str, group: &str, tags: &[&str]| FlowNodeState {
-        id: id.into(),
-        title: title.into(),
-        body: String::new(),
-        kind: FlowNodeKind::Explain,
-        target: FlowTarget::None,
-        actions: Vec::new(),
-        group: Some(group.into()),
-        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
-    };
-    store
-        .open(
-            "harness",
-            FlowOpenSpec {
-                title: Some("Sandbox".into()),
-                nodes: vec![
-                    mk("agent", "Agent", "Zone A", &["tier-0"]),
-                    mk("policy", "Policy", "Zone B", &["tier-0", "tier-1"]),
-                    mk("cmd", "Console", "Zone C", &["tier-1"]),
-                ],
-                edges: vec![
-                    FlowEdgeState {
-                        from: "agent".into(),
-                        to: "policy".into(),
-                        label: Some("rpc".into()),
-                        tags: vec!["tier-0".into()],
-                        style: FlowStyle::Ok,
-                    },
-                    FlowEdgeState {
-                        from: "policy".into(),
-                        to: "cmd".into(),
-                        label: Some("exec".into()),
-                        tags: vec!["tier-1".into()],
-                        style: FlowStyle::Info,
-                    },
-                ],
-                active: Some("agent".into()),
-                mode: FlowViewMode::Map,
-                filters: vec![
-                    FlowFilterState {
-                        id: "tier-0".into(),
-                        label: "Tier 0".into(),
-                        style: FlowStyle::Ok,
-                    },
-                    FlowFilterState {
-                        id: "tier-1".into(),
-                        label: "Tier 1".into(),
-                        style: FlowStyle::Info,
-                    },
-                ],
-                active_filter: Some("tier-0".into()),
-            },
-        )
-        .unwrap();
-
+fn the_filter_pills_sit_after_the_title() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    session.filters = vec![FlowFilterState {
+        id: "t0".into(),
+        label: "Tier 0".into(),
+        style: FlowStyle::Ok,
+    }];
+    session.nodes[1].tags = vec!["t0".into()];
+    session.active_filter = Some("t0".into());
+    let (grid, map, placement, area) = draw_map(&store, (90, 20));
+    let (col, row) = find(&grid, "[All]").expect("pills drawn");
+    assert_eq!(row, 0);
     let snap = store.active_snapshot().unwrap();
-    let theme = UiTheme::default();
-    let mut grid = CellGrid::new(96, 26);
-    render_flow(&snap, &mut grid, &theme);
-    let text = grid_text(&grid);
-    assert!(text.contains("[All]"), "{text}");
-    assert!(text.contains("[Tier 0]"), "{text}");
-    assert!(text.contains("[Tier 1]"), "{text}");
-    assert!(text.contains("Zone A"), "{text}");
-    assert!(text.contains("[Tab] Layer"), "{text}");
-
-    // Non-matching node ("Console") is dimmed using theme.plugin_muted_fg.
-    let cmd_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("Console"))
-        .unwrap();
-    let cmd_col = u16::try_from(
-        grid.row_text(cmd_row)
-            .chars()
-            .position(|c| c == 'C')
-            .unwrap(),
-    )
-    .unwrap();
     assert_eq!(
-        grid.get(cmd_row, cmd_col).unwrap().fg,
-        theme.plugin_muted_fg
+        hit_test_map_tab(&snap, &map, placement, area, (col + 1, row)),
+        Some(FlowMapHit::Filter(None))
     );
-
-    // Clicking the [Tier 1] pill returns FlowMapHit::Filter(Some("tier-1")).
-    let filter_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("[Tier 1]"))
-        .unwrap();
-    let pill_col = u16::try_from(grid.row_text(filter_row).find("[Tier 1]").unwrap() + 1).unwrap();
-    assert_eq!(
-        hit_test_flow_map_target(&snap, 96, 26, pill_col, filter_row),
-        Some(FlowMapHit::Filter(Some("tier-1")))
-    );
+    assert!(map.find("ok").unwrap().dimmed);
+    assert!(!map.find("risk").unwrap().dimmed);
 }

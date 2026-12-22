@@ -169,6 +169,17 @@ impl FlowStore {
         self.sessions.iter().find(|s| s.id == flow_id)
     }
 
+    /// Looks up a flow session by id, to change it.
+    pub fn get_mut(&mut self, flow_id: u64) -> Option<&mut FlowSession> {
+        self.sessions.iter_mut().find(|s| s.id == flow_id)
+    }
+
+    /// Every open flow, the active one last.
+    #[must_use]
+    pub fn sessions(&self) -> &[FlowSession] {
+        &self.sessions
+    }
+
     /// Builds a render snapshot of the active flow, if any.
     #[must_use]
     pub fn active_snapshot(&self) -> Option<FlowSnapshot> {

@@ -14,12 +14,19 @@
 //! | `visual` | in every Visual mode (`v`, `V`, `<C-v>`) |
 //! | `filetype.<ft>.<mode>` | in `<mode>` (as above) in buffers of that filetype |
 //! | a popup name (`file_tree`) | while that popup has focus |
+//! | `map` | in the map tab of a flow (Normal mode in a buffer of filetype [`MAP_FILETYPE`]) |
 
 use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
 
 use crate::actions::{Action, Direction, ExCommand, Mode, VisualKind};
 use crate::scopes::{KeyScope, KeySequence, KeymapRegistry};
+
+/// The context of the keys of a flow's map tab (decision 0031).
+pub const MAP_CONTEXT: &str = "map";
+/// The filetype of the empty buffer a map tab's window shows, so the keys
+/// of [`MAP_CONTEXT`] are active there and nowhere else.
+pub const MAP_FILETYPE: &str = "ruvi-map";
 
 /// One row of a default key table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,6 +276,12 @@ fn mode_by_name(name: &str) -> Option<Vec<Mode>> {
 pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>, String> {
     if let Some(modes) = mode_by_name(context) {
         return Ok(modes.into_iter().map(KeyScope::Global).collect());
+    }
+    if context == MAP_CONTEXT {
+        return Ok(vec![KeyScope::ModeFiletype {
+            mode: Mode::Normal,
+            filetype: CompactString::from(MAP_FILETYPE),
+        }]);
     }
     if let Some(rest) = context.strip_prefix("filetype.") {
         let (ft, mode) = rest.rsplit_once('.').ok_or_else(|| {

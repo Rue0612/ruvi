@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{
-    FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowId, FlowNode, FlowNodeKind, FlowStyle,
-    FlowTarget, FlowViewMode, ReviewId, ReviewLayout, UiFlowActionParams, UiFlowCloseParams,
+    FlowAction, FlowEdge, FlowFilterUpdate, FlowId, FlowNode, FlowNodeKind, FlowStyle, FlowTarget,
+    FlowViewMode, ReviewId, ReviewLayout, UiFlowActionParams, UiFlowCloseParams,
     UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, ViewId,
 };
 use ruvi_tui::ui::{CellGrid, UiTheme};
@@ -299,7 +299,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
 }
 
 #[test]
-fn code_as_button_anchors_and_map_click_jump_to_targets() {
+fn code_as_button_anchors_jump_to_targets() {
     let mut flows = PluginFlows::new();
     flows.handle_open("guide", open_params()).unwrap();
 
@@ -333,27 +333,6 @@ fn code_as_button_anchors_and_map_click_jump_to_targets() {
         })
     );
     assert_eq!(flows.active_snapshot().unwrap().active_node.id, "entry");
-
-    // Switch to Map mode, render, find "Review Patch A" box, and click it!
-    flows.handle_key(KeyPress::char('m'));
-    let theme = UiTheme::default();
-    let mut grid = CellGrid::new(100, 30);
-    flows.render(&mut grid, &theme);
-    let row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("Review Patch A"))
-        .expect("Review Patch A rendered in map");
-    let col = u16::try_from(grid.row_text(row).chars().position(|c| c == 'R').unwrap()).unwrap();
-    let jump = flows.handle_map_click(100, 30, col, row);
-    assert_eq!(
-        jump,
-        Some(FlowJumpTarget::Review {
-            review: ReviewId(3),
-            file: Some(PathBuf::from("src/auth.rs")),
-            hunk: Some(0),
-            layout: Some(ReviewLayout::SideBySide),
-        })
-    );
-    assert_eq!(flows.active_snapshot().unwrap().active_node.id, "rev_a");
 }
 
 #[test]
@@ -382,57 +361,4 @@ fn anti_spoofing_prefix_and_plugin_crash_cleanup() {
     assert_eq!(flows.active_snapshot().unwrap().plugin, "plugin_a");
     assert!(flows.drop_plugin("plugin_a"));
     assert!(!flows.has_open());
-}
-
-#[test]
-fn map_layer_filters_cycle_with_tab_and_switch_on_pill_click() {
-    let mut params = open_params();
-    params.mode = FlowViewMode::Map;
-    params.filters = vec![
-        FlowFilter {
-            id: "tier-0".into(),
-            label: "Tier 0".into(),
-            style: FlowStyle::Ok,
-        },
-        FlowFilter {
-            id: "tier-2".into(),
-            label: "Tier 2".into(),
-            style: FlowStyle::Risk,
-        },
-    ];
-    params.edges[0].tags = vec!["tier-2".into()];
-    params.edges[0].style = FlowStyle::Risk;
-
-    let mut flows = PluginFlows::new();
-    flows.handle_open("harness", params).unwrap();
-    assert_eq!(flows.active_snapshot().unwrap().active_filter, None);
-
-    let tab = KeyPress::new(KeyCode::Tab, KeyModifiers::default());
-    let back_tab = KeyPress::new(KeyCode::BackTab, KeyModifiers::default());
-    assert!(flows.handle_key(tab).consumed);
-    assert_eq!(
-        flows.active_snapshot().unwrap().active_filter.as_deref(),
-        Some("tier-0")
-    );
-    assert!(flows.handle_key(tab).consumed);
-    assert_eq!(
-        flows.active_snapshot().unwrap().active_filter.as_deref(),
-        Some("tier-2")
-    );
-    assert!(flows.handle_key(back_tab).consumed);
-    assert_eq!(
-        flows.active_snapshot().unwrap().active_filter.as_deref(),
-        Some("tier-0")
-    );
-
-    // Click [All] pill in the rendered filter bar to reset active_filter to None.
-    let theme = UiTheme::default();
-    let mut grid = CellGrid::new(100, 30);
-    flows.render(&mut grid, &theme);
-    let row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("[All]"))
-        .expect("[All] pill rendered");
-    let col = u16::try_from(grid.row_text(row).find("[All]").unwrap() + 1).unwrap();
-    assert_eq!(flows.handle_map_click(100, 30, col, row), None);
-    assert_eq!(flows.active_snapshot().unwrap().active_filter, None);
 }

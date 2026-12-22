@@ -734,21 +734,22 @@ example a tour of a change or the steps of a plan:
 - `target` is where the card points: `buffer` (a file and line; Ruvi opens
   it, with the same rules as `editor/open`), `review` (a file or hunk of an
   open review), `view` or `none`.
-- `mode` is `step` (one card at a time) or `map` (the whole graph).
-- **Layered maps (optional):** nodes may carry `group` (a zone label drawn on
-  the node box) and `tags`, edges may carry `tags` and `style` (`default`,
-  `accent`, `ok`, `info`, `warn`, `risk` — mapped to theme colors), and
-  `ui/flow/open` / `ui/flow/update` accept `filters: [{ id, label, style? }]`
-  and `activeFilter` (`null` shows all). In `map` mode Ruvi draws clickable
-  filter pills at the top, dims nodes and edges outside the selected layer (or
-  outside the active node's direct neighborhood when `All` is active), and
-  shows a color-coded legend on the footer row.
-- Keys, only in Normal mode with no pending keys: `j`/`n`/`l`/`<Down>`/`<Right>`
-  next card, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` follow that
-  branch, `m` switch between step and map, `<Tab>`/`<S-Tab>` cycle layer
-  filters in `map` mode, an action's `key` runs it, and `q`/`<Esc>` close the
-  flow. In map mode a click on a filter pill switches the active layer and a
-  click on a card makes it active.
+- `mode` is `step` (one card at a time) or `map` (the whole graph). Every
+  flow gets a map tab of its own, right after its review's tab (`:help
+  map-tab`); `map` moves there, `step` stays where you are. The mode then
+  follows the tab you are in.
+- **Layered maps (optional):** nodes may carry `group` and `tags`, edges may
+  carry `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`,
+  `risk` — mapped to theme colors), and `ui/flow/open` / `ui/flow/update`
+  accept `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows
+  all). The map draws one box for each `group` label between the first node
+  and the group's nodes, the filter pills after its title, and dims the
+  boxes outside the selected layer.
+- Keys of the step card, only in Normal mode with no pending keys:
+  `j`/`n`/`l`/`<Down>`/`<Right>` next card, `k`/`p`/`h`/`<Up>`/`<Left>`
+  previous, `1`-`9` follow that branch, `m` go to the map tab, an action's
+  `key` runs it, and `q`/`<Esc>` close the flow. The map tab has keys of its
+  own (`:help map-tab`).
 - Moving the cursor onto a line a card points to makes that card active.
 - An action with `input: true` first opens a one-line prompt (`<CR>` sends,
   `<Esc>` cancels).

@@ -27,6 +27,8 @@ pub(crate) mod home;
 mod host_ui;
 mod keybind;
 mod load;
+mod map_actions;
+mod map_tab;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
@@ -54,6 +56,9 @@ use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
+pub(crate) use self::map_actions::{
+    KEYS as MAP_KEYS, TOGGLE_KEYS as MAP_TOGGLE_KEYS, is_map_command,
+};
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, KEYS as REVIEW_KEYS, ReviewCommand, is_review_command,
