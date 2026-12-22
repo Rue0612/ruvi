@@ -133,8 +133,8 @@ Where it differs from the Map view section above, this section wins.
   left line, padding, title line with the node's name and theme colors)
   above the highlighted lines, its left edge on the first column of those
   lines, so the eye reads the card and the code from the same column. It is
-  as wide as its text, up to the project's maximum paragraph width, and
-  wraps beyond it. Rejected: the card centered over the lines.
+  as wide as its text, up to the `textwidth` option (below), and wraps
+  beyond it. Rejected: the card centered over the lines.
 - **Architecture nodes** are the only ones that show the map and the
   explanation or code side by side, because they need several nodes drawn
   at once.
@@ -148,9 +148,17 @@ Where it differs from the Map view section above, this section wins.
 - **New `config.toml` options:** `default_minimap` (`"current_level"` or
   `"whole_map"`, default `"current_level"`), which minimap full-screen code
   starts with, and `max_minimaps` (default 1), how many minimaps can show at
-  once. A key switches between the two minimaps while running. Rejected
+  once. `<leader>hto` ("harness toggle overview") switches between the two
+  minimaps while running, and `o` repeats it like the other toggles.
+  Rejected: `<leader>htM`, too close to `<leader>htm`. Rejected
   names: `minimap = "level" | "whole"`, `minimap_start`, `minimap_scope`
   and a `[minimap]` table.
+- **New `textwidth` option** (Neovim's name), default 80: the maximum
+  width of a paragraph, which caps the explanation card. Ruvi had no such
+  option; other features may use it later. Rejected: an option for the
+  card only.
+- **`:help`:** these options and keys go into `:help` with the code that
+  implements them, because `:help` describes what works today.
 
 Why: putting the explanation next to the code it explains avoids split
 attention (Mayer's contiguity principle), the whole map first works as an
@@ -212,6 +220,7 @@ reads as an English sentence: who, then verb, then object, like `vi"`.
 | Ask for a change | `<leader>he` | harness edit |
 | Diff view (side by side, inline, recommended) | `<leader>htv`, then `v` repeats | harness toggle view |
 | Map or code (map, code, recommended) | `<leader>htm`, then `m` repeats | harness toggle map |
+| Minimap of the current level or of the whole map (2026-12-22 amendment) | `<leader>hto`, then `o` repeats | harness toggle overview |
 | Comment mode | `<leader>htc`, then `c` repeats | harness toggle comment |
 | Apply what was accepted | `<leader>hf` | harness finish |
 | Cancel the review | `<leader>hq` | harness quit |
@@ -244,7 +253,8 @@ Map keys (the map is not editable text, so short keys are fine):
 - Default comment mode: `automatic`.
 - Repeat-mode idle timeout: 2 s.
 - Code lines a map node shows at the middle zoom: 8 (`0` for none).
-- `default_minimap` and `max_minimaps` (2026-12-22 amendment).
+- `default_minimap`, `max_minimaps` and `textwidth` (2026-12-22
+  amendment).
 - Every key above, under `[keymaps]`.
 
 ## Rationale
