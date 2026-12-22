@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// Drawn in the first cell of the current tab, before its label, so the tab
+/// on top stands out like a raised page.
+const TABLINE_INDICATOR: &str = "▎";
+
 pub(super) fn render_dividers(
     dividers: &[ruvi_core::layout::Divider],
     grid: &mut CellGrid,
@@ -72,19 +76,31 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
 
     let (spans, close) = layout_tabline(tabs, width);
     for span in &spans {
-        let (fg, bg) = if span.active {
-            (theme.tabline_active_fg, theme.tabline_active_bg)
+        // The current tab's label is bold, as Neovim's `TabLineSel`, after
+        // the indicator mark; every other tab starts with a gap in the fill
+        // color, so neighbouring tabs read as separate tabs.
+        let (fg, bg, label_mods) = if span.active {
+            (
+                theme.tabline_active_fg,
+                theme.tabline_active_bg,
+                CellModifiers::BOLD,
+            )
         } else {
-            (theme.tabline_fg, theme.tabline_bg)
+            (theme.tabline_fg, theme.tabline_bg, CellModifiers::NONE)
+        };
+        let (lead, lead_fg, lead_bg) = if span.active {
+            (TABLINE_INDICATOR, theme.tabline_indicator_fg, bg)
+        } else {
+            (" ", fg, theme.tabline_fill_bg)
         };
         let mut col = write_span(
             grid,
             0,
             span.start,
             span.end,
-            " ",
-            fg,
-            bg,
+            lead,
+            lead_fg,
+            lead_bg,
             CellModifiers::NONE,
         );
         if let Some(count) = &span.count {
@@ -105,16 +121,7 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
         if span.count.is_some() || span.modified {
             col = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
         }
-        col = write_span(
-            grid,
-            0,
-            col,
-            span.end,
-            &span.label,
-            fg,
-            bg,
-            CellModifiers::NONE,
-        );
+        col = write_span(grid, 0, col, span.end, &span.label, fg, bg, label_mods);
         let _ = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
     }
     if close {

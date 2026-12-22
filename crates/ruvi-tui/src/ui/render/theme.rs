@@ -212,10 +212,13 @@ pub struct UiTheme {
     pub tabline_active_fg: Color,
     /// Active tabline tab background color.
     pub tabline_active_bg: Color,
-    /// Tabline background after the last tab (`Color::Reset` keeps transparency).
+    /// Tabline background between and after the tabs (`Color::Reset` keeps
+    /// transparency).
     pub tabline_fill_bg: Color,
     /// Tabline window-count color (Neovim's `Title`).
     pub tabline_count_fg: Color,
+    /// Color of the mark (`▎`) before the current tab's label.
+    pub tabline_indicator_fg: Color,
     /// Inactive split pane statusline foreground color.
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
@@ -370,12 +373,13 @@ impl UiTheme {
             undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),       // Crust #11111B
+            tabline_fg: Color::Rgb(127, 132, 156),    // Overlay1 #7F849C
+            tabline_bg: Color::Rgb(24, 24, 37),       // Mantle #181825
             tabline_active_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            tabline_active_bg: Color::Reset,          // Normal: transparent
-            tabline_fill_bg: Color::Reset,            // Transparent terminal bg
+            tabline_active_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A
+            tabline_fill_bg: Color::Rgb(17, 17, 27),  // Crust #11111B
             tabline_count_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
+            tabline_indicator_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),

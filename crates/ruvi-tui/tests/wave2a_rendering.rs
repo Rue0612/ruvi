@@ -16,8 +16,8 @@ use ruvi_core::layout::{NavDirection, SplitAxis};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_tui::tui::FrameSerializer;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, UiTheme, gutter_width, is_unsafe_control,
-    render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    CellGrid, CellModifiers, UiTheme, gutter_width, is_unsafe_control, render_snapshot_to_grid,
+    tabline_close_hit, tabline_hit_test,
 };
 
 const MALICIOUS_PAYLOAD: &str = concat!(
@@ -214,13 +214,13 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let tabline = grid.row_text(0);
     assert_eq!(
         tabline,
-        " alpha.rs  + 日本語.rs  gamma.rs                 X"
+        " alpha.rs ▎+ 日本語.rs  gamma.rs                 X"
     );
 
-    // Inactive tabs use TabLine colors, the fill after the tabs stays transparent.
+    // Inactive tabs use TabLine colors, the fill after the tabs its own color.
     assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline_bg);
     assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline_fg);
-    assert_eq!(grid.get(0, 40).unwrap().bg, Color::Reset);
+    assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline_fill_bg);
     assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline_fg);
 
     // Tab 1: " alpha.rs " -> cols 0..10

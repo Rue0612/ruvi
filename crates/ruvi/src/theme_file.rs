@@ -97,6 +97,8 @@ pub struct ThemeFile {
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.
     pub tabline_count_fg: Option<String>,
+    /// Mark before the current tab's label.
+    pub tabline_indicator_fg: Option<String>,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Option<String>,
     /// Statusline mode color in Visual modes.

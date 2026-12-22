@@ -92,7 +92,7 @@ fg = "#E0E0E0"
     assert_eq!(m1.visual_bg, defaults.visual_bg);
     assert_eq!(m1.divider_fg, defaults.divider_fg);
     assert_eq!(m1.tabline_bg, defaults.tabline_bg);
-    assert_eq!(m1.tabline_fill_bg, Color::Reset);
+    assert_eq!(m1.tabline_fill_bg, defaults.tabline_fill_bg);
     assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
 
     // Extended Wave 2A fields override and inherit properly.

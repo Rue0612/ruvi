@@ -64,8 +64,9 @@ rust = "#fab387"
 - `diagnostic_warn_bg` — Warning virtual text background.
 - `diagnostic_info_bg` — Info virtual text background.
 - `diagnostic_hint_bg` — Hint virtual text background.
-- `tabline_fill_bg` — Tabline background after the last tab
+- `tabline_fill_bg` — Tabline background between the tabs and after the last tab
 - `tabline_count_fg` — Tabline window-count color
+- `tabline_indicator_fg` — Color of the `▎` mark before the current tab's label
 - `statusline_insert_bg` — Statusline mode color in Insert mode
 - `statusline_visual_bg` — Statusline mode color in Visual modes
 - `statusline_replace_bg` — Statusline mode color in Replace mode
