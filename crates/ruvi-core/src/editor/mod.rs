@@ -174,6 +174,9 @@ pub struct WindowOptions {
     pub todo_comments: bool,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
+    /// The widest a paragraph gets, in cells (`80`): caps the explanation
+    /// boxes of the map tab (decision 0031).
+    pub textwidth: u16,
 }
 
 impl Default for WindowOptions {
@@ -195,6 +198,7 @@ impl Default for WindowOptions {
             indent_scope: false,
             todo_comments: false,
             scrolloff: 10,
+            textwidth: 80,
         }
     }
 }

@@ -1,0 +1,245 @@
+//! What the map tab's keys do (decision 0031, 2026-12-22 amendment). They
+//! are commands bound in the `map` context of `[keymaps]`, active only in a
+//! map tab, plus `<leader>htm`, which switches between a flow's map and its
+//! code.
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::flow::map::{MapDirection, MapZoom};
+use ruvi_core::flow::{FlowTarget, FlowViewMode};
+use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT};
+use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
+
+use super::host_ui::PluginUi;
+use super::map_tab::{canvas_size, layout_here, map_area, sizes};
+
+/// Selects the nearest box to the left (toward the root).
+pub(crate) const SELECT_LEFT: &str = "map.select_left";
+/// Selects the nearest box below.
+pub(crate) const SELECT_DOWN: &str = "map.select_down";
+/// Selects the nearest box above.
+pub(crate) const SELECT_UP: &str = "map.select_up";
+/// Selects the nearest box to the right (away from the root).
+pub(crate) const SELECT_RIGHT: &str = "map.select_right";
+/// Moves the view left.
+pub(crate) const PAN_LEFT: &str = "map.pan_left";
+/// Moves the view down.
+pub(crate) const PAN_DOWN: &str = "map.pan_down";
+/// Moves the view up.
+pub(crate) const PAN_UP: &str = "map.pan_up";
+/// Moves the view right.
+pub(crate) const PAN_RIGHT: &str = "map.pan_right";
+/// Zooms one level closer.
+pub(crate) const ZOOM_IN: &str = "map.zoom_in";
+/// Zooms one level further out.
+pub(crate) const ZOOM_OUT: &str = "map.zoom_out";
+/// Shows the whole map.
+pub(crate) const WHOLE: &str = "map.whole";
+/// Frames the selected node.
+pub(crate) const FRAME: &str = "map.frame";
+/// Selects the next node in the lesson order.
+pub(crate) const NEXT_NODE: &str = "map.next_node";
+/// Selects the previous node in the lesson order.
+pub(crate) const PREV_NODE: &str = "map.prev_node";
+/// Enters the selected box.
+pub(crate) const ENTER: &str = "map.enter";
+/// Shows the next layer filter.
+pub(crate) const NEXT_FILTER: &str = "map.next_filter";
+/// Shows the previous layer filter.
+pub(crate) const PREV_FILTER: &str = "map.prev_filter";
+/// Switches between a flow's map tab and its code (the review's tab).
+pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
+
+const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
+    DefaultBinding {
+        context: MAP_CONTEXT,
+        keys,
+        action,
+        desc,
+    }
+}
+
+/// Default keys of the map tab. The map is not editable text, so short
+/// keys are fine there (decision 0031).
+pub(crate) const KEYS: &[DefaultBinding] = &[
+    key("h", SELECT_LEFT, "Select the node to the left"),
+    key("<Left>", SELECT_LEFT, "Select the node to the left"),
+    key("j", SELECT_DOWN, "Select the node below"),
+    key("<Down>", SELECT_DOWN, "Select the node below"),
+    key("k", SELECT_UP, "Select the node above"),
+    key("<Up>", SELECT_UP, "Select the node above"),
+    key("l", SELECT_RIGHT, "Select the node to the right"),
+    key("<Right>", SELECT_RIGHT, "Select the node to the right"),
+    key("zh", PAN_LEFT, "Move the view left"),
+    key("<S-Left>", PAN_LEFT, "Move the view left"),
+    key("zj", PAN_DOWN, "Move the view down"),
+    key("<S-Down>", PAN_DOWN, "Move the view down"),
+    key("zk", PAN_UP, "Move the view up"),
+    key("<S-Up>", PAN_UP, "Move the view up"),
+    key("zl", PAN_RIGHT, "Move the view right"),
+    key("<S-Right>", PAN_RIGHT, "Move the view right"),
+    key("zi", ZOOM_IN, "Zoom in"),
+    key("zo", ZOOM_OUT, "Zoom out"),
+    key("gg", WHOLE, "Show the whole map"),
+    key("zz", FRAME, "Frame the selected node"),
+    key("]n", NEXT_NODE, "Next node in the lesson order"),
+    key("[n", PREV_NODE, "Previous node in the lesson order"),
+    key("<CR>", ENTER, "Enter the selected node"),
+    key("<Tab>", NEXT_FILTER, "Next layer filter"),
+    key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
+];
+
+/// The key that switches between the map and the code, in every tab.
+pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[DefaultBinding {
+    context: "normal",
+    keys: "<leader>htm",
+    action: TOGGLE_MAP,
+    desc: "[H]arness [T]oggle [M]ap",
+}];
+
+/// Whether `id` is one of the map commands.
+#[must_use]
+pub(crate) fn is_map_command(id: &str) -> bool {
+    id == TOGGLE_MAP || KEYS.iter().any(|k| k.action == id)
+}
+
+/// Told when a map key runs outside a map tab.
+const NO_MAP: &str = "No map in this tab";
+
+impl PluginUi {
+    /// Runs map command `id` on the map in the active tab. Returns the
+    /// message to show, if any.
+    pub(crate) fn map_command(&mut self, id: &str, editor: &mut EditorState) -> Option<String> {
+        if id == TOGGLE_MAP {
+            return self.toggle_map(editor);
+        }
+        if id == ENTER {
+            return self.enter_map_node(editor);
+        }
+        let view_size = canvas_size(map_area(editor));
+        let map_sizes = sizes(editor);
+        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)
+            .ok_or(NO_MAP)
+            .ok()?;
+        let direction = |id: &str| match id {
+            SELECT_LEFT | PAN_LEFT => MapDirection::Left,
+            SELECT_DOWN | PAN_DOWN => MapDirection::Down,
+            SELECT_UP | PAN_UP => MapDirection::Up,
+            _ => MapDirection::Right,
+        };
+        match id {
+            SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT => {
+                let _ = view.select_toward(session, map_sizes, direction(id));
+            }
+            PAN_LEFT | PAN_DOWN | PAN_UP | PAN_RIGHT => {
+                view.pan(&map, direction(id), view_size);
+                return None;
+            }
+            ZOOM_IN => {
+                let _ = view.zoom_in();
+            }
+            ZOOM_OUT => {
+                let _ = view.zoom_out(session);
+            }
+            WHOLE => {
+                view.whole(session, map_sizes, view_size);
+                return None;
+            }
+            FRAME => {
+                view.frame(session, map_sizes, view_size);
+                return None;
+            }
+            NEXT_NODE | PREV_NODE => {
+                let _ = view.select_in_lesson(session, id == NEXT_NODE);
+            }
+            NEXT_FILTER => {
+                let _ = session.cycle_filter_next();
+            }
+            PREV_FILTER => {
+                let _ = session.cycle_filter_prev();
+            }
+            _ => return None,
+        }
+        let map = view.layout(session, map_sizes);
+        view.keep_visible(&map, view_size);
+        None
+    }
+
+    /// `<CR>` on the map: a node that points into a review shows it in the
+    /// review's tab; a group collapsed into one box opens.
+    fn enter_map_node(&mut self, editor: &mut EditorState) -> Option<String> {
+        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
+        if view.on_collapsed_group(&map) {
+            view.zoom = MapZoom::Titles;
+            return None;
+        }
+        let selected = map.selected()?.id.clone();
+        let node = session.nodes.iter().find(|n| n.id == selected)?;
+        let FlowTarget::Review {
+            review, file, hunk, ..
+        } = &node.target
+        else {
+            return None;
+        };
+        let params = ReviewFocusParams {
+            review: ReviewId(*review),
+            file: file.as_ref().map(|f| f.to_string_lossy().into_owned()),
+            hunk: *hunk,
+            layout: None,
+            note: None,
+        };
+        let plugin = session.plugin.clone();
+        session.mode = FlowViewMode::Step;
+        self.reviews
+            .focus(&plugin, &params, editor)
+            .err()
+            .map(|err| err.message)
+    }
+
+    /// `<leader>htm`: from a map tab, to the tab of its flow's review (or
+    /// back where the map came from); from a review tab, to the map of the
+    /// flow that points into that review.
+    fn toggle_map(&mut self, editor: &mut EditorState) -> Option<String> {
+        let here = editor.active_tab_id();
+        if let Some(flow) = self.maps.flow_in(here) {
+            let review = self
+                .flows
+                .sessions()
+                .iter()
+                .find(|s| s.id == flow)
+                .and_then(|s| {
+                    s.nodes.iter().find_map(|n| match n.target {
+                        FlowTarget::Review { review, .. } => Some(review),
+                        _ => None,
+                    })
+                });
+            let target = review.and_then(|r| self.reviews.tab_of(r));
+            if let Some(tab) = target {
+                let _ = editor.switch_tab(tab);
+            } else {
+                let _ = editor.prev_tab();
+            }
+            return None;
+        }
+        let review = self.reviews.in_tab(here);
+        let flow = self
+            .flows
+            .sessions()
+            .iter()
+            .rev()
+            .find(|s| {
+                review.is_none_or(|r| {
+                    s.nodes.iter().any(
+                        |n| matches!(n.target, FlowTarget::Review { review, .. } if review == r),
+                    )
+                })
+            })
+            .map(|s| s.id);
+        match flow.and_then(|f| self.maps.tab_of(f)) {
+            Some(tab) => {
+                let _ = editor.switch_tab(tab);
+                None
+            }
+            None => Some(NO_MAP.to_owned()),
+        }
+    }
+}

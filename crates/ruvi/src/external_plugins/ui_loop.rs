@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::flow::FlowViewMode;
 use ruvi_modal::KeyPress;
 use ruvi_protocols::plugin_host::{HostCall, PluginState};
 
@@ -82,7 +81,7 @@ impl Externals {
         editor: &mut EditorState,
         normal: bool,
     ) -> bool {
-        if !normal || !self.ui.flows.has_open() {
+        if !normal || !self.ui.flows.has_open() || self.ui.in_map_tab(editor) {
             return false;
         }
         let owner = self.ui.flows.active_snapshot().map(|s| s.plugin);
@@ -97,25 +96,12 @@ impl Externals {
         true
     }
 
-    /// A left click at `(col, row)` on a `cols` x `rows` screen. In map mode
-    /// the flow takes it and selects the box under it. Returns whether the
-    /// click was taken.
-    pub fn plugin_ui_click(
-        &mut self,
-        editor: &mut EditorState,
-        (cols, rows): (u16, u16),
-        (col, row): (u16, u16),
-    ) -> bool {
-        let Some(snapshot) = self.ui.flows.active_snapshot() else {
-            return false;
-        };
-        if snapshot.mode != FlowViewMode::Map {
-            return false;
-        }
-        let jump = self.ui.flows.handle_map_click(cols, rows, col, row);
-        let scope = scope_for(&self.project_root, &self.data_dirs, &snapshot.plugin);
-        self.ui.jump(editor, jump, scope);
-        true
+    /// A left click at `(col, row)`. In a map tab the map takes it and
+    /// selects the box or filter under it. Returns whether the click was
+    /// taken.
+    pub fn plugin_ui_click(&mut self, editor: &mut EditorState, (col, row): (u16, u16)) -> bool {
+        let ui = &mut self.ui;
+        ui.maps.click(&mut ui.flows, editor, (col, row))
     }
 
     /// Removes the home screen for good once the user started working:
@@ -134,6 +120,7 @@ impl Externals {
         let running = self.running();
         let mut redraw = self.ui.retain_running(editor, &running);
         redraw |= self.ui.sync_reviews(editor);
+        redraw |= self.ui.sync_maps(editor);
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);

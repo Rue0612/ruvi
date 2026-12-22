@@ -183,6 +183,16 @@ pub struct ThemeFile {
     pub plugin_brand_fg: Option<String>,
     /// Plugin views: the darker brand color (`brand-dark` style).
     pub plugin_brand_dark_fg: Option<String>,
+    /// Map tab: the background of a box.
+    pub map_node_bg: Option<String>,
+    /// Map tab: the background of the selected box.
+    pub map_selected_bg: Option<String>,
+    /// Map tab: the selected box's line and title, and the tab's title.
+    pub map_selected_fg: Option<String>,
+    /// Map tab: the line of a group box and its node count.
+    pub map_group_fg: Option<String>,
+    /// Map tab: the links between boxes.
+    pub map_link_fg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -211,7 +221,8 @@ pub struct ThemeFile {
 }
 
 impl ThemeFile {
-    /// The text colors of plugin views (`plugin_*_fg`, `:help plugin-api`).
+    /// The text colors of plugin views (`plugin_*_fg`, `:help plugin-api`)
+    /// and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
         let set = |target: &mut Color, raw: &Option<String>, field| {
             apply_color(target, raw.as_deref(), field)
@@ -257,6 +268,27 @@ impl ThemeFile {
             &self.plugin_brand_dark_fg,
             "plugin_brand_dark_fg",
         )?;
+        self.apply_map_colors(theme)
+    }
+
+    /// The colors of the map tab (`map_*`, decision 0031).
+    pub(super) fn apply_map_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
+        let set = |target: &mut Color, raw: &Option<String>, field| {
+            apply_color(target, raw.as_deref(), field)
+        };
+        set(&mut theme.map.node_bg, &self.map_node_bg, "map_node_bg")?;
+        set(
+            &mut theme.map.selected_bg,
+            &self.map_selected_bg,
+            "map_selected_bg",
+        )?;
+        set(
+            &mut theme.map.selected_fg,
+            &self.map_selected_fg,
+            "map_selected_fg",
+        )?;
+        set(&mut theme.map.group_fg, &self.map_group_fg, "map_group_fg")?;
+        set(&mut theme.map.link_fg, &self.map_link_fg, "map_link_fg")?;
         Ok(())
     }
 }

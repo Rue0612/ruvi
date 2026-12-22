@@ -2,7 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
+use super::map::{MapSizes, MapView};
 use super::*;
+
+/// Sizes for map layouts in these tests.
+const SIZES: MapSizes = MapSizes { textwidth: 80 };
 
 fn node(id: &str, title: &str, body: &str) -> FlowNodeState {
     FlowNodeState {
@@ -110,32 +114,31 @@ fn branching_flow_navigation_map_layout_and_hit_test() {
         .unwrap();
 
     let session = store.active_mut().unwrap();
-    assert_eq!(session.toggle_mode(), FlowViewMode::Map);
-    let layout = session.map_layout();
+    let layout = MapView::default().layout(session, SIZES);
     assert_eq!(layout.boxes.len(), 4);
-    assert_eq!(layout.edges.len(), 4);
+    // Three tree links (entry to err and ok, err to done) and `ok -> done`
+    // drawn over the tree.
+    assert_eq!(layout.links.iter().filter(|l| l.tree).count(), 3);
+    assert_eq!(layout.links.iter().filter(|l| !l.tree).count(), 1);
 
-    // Layer 0: entry; Layer 1: err & ok side-by-side; Layer 2: done.
-    let by_id = |id: &str| layout.boxes.iter().find(|b| b.id == id).unwrap();
-    assert_eq!(by_id("entry").y, 0);
-    assert_eq!(by_id("err").y, by_id("ok").y);
-    assert!(by_id("err").y > by_id("entry").y);
-    assert!(by_id("ok").x > by_id("err").x);
-    assert!(by_id("done").y > by_id("ok").y);
+    // Left to right: entry, then err above ok in one column, then done.
+    let by_id = |id: &str| layout.find(id).unwrap();
+    assert_eq!(by_id("entry").x, 0);
+    assert_eq!(by_id("err").x, by_id("ok").x);
+    assert!(by_id("err").x > by_id("entry").x);
+    assert!(by_id("err").y < by_id("ok").y);
+    assert!(by_id("done").x > by_id("ok").x);
     assert!(by_id("entry").selected);
     assert!(!by_id("err").selected);
 
-    // Hit-test lands inside each rendered box and returns None in gaps.
+    // Hit-test lands inside each box and returns None in gaps.
     let ok_box = by_id("ok");
-    assert_eq!(session.hit_test_map(ok_box.x, ok_box.y), Some("ok"));
+    assert_eq!(layout.hit_test(ok_box.x, ok_box.y), Some("ok"));
     assert_eq!(
-        session.hit_test_map(ok_box.x + ok_box.width - 1, ok_box.y + ok_box.height - 1),
+        layout.hit_test(ok_box.x + ok_box.width - 1, ok_box.y + ok_box.height - 1),
         Some("ok")
     );
-    assert_eq!(
-        session.hit_test_map(ok_box.x.saturating_sub(1), ok_box.y),
-        None
-    );
+    assert_eq!(layout.hit_test(ok_box.x.saturating_sub(1), ok_box.y), None);
 
     // Branch selection follows outgoing edge index.
     assert!(session.follow_branch(1));
@@ -161,9 +164,11 @@ fn cyclic_graph_layouts_deterministically_without_hanging() {
             },
         )
         .unwrap();
-    let layout = store.active().unwrap().map_layout();
+    let layout = MapView::default().layout(store.active().unwrap(), SIZES);
     assert_eq!(layout.boxes.len(), 2);
-    assert_eq!(layout.edges.len(), 2);
+    // `a -> b` is the tree link; `b -> a` would close a loop, so it is the
+    // same pair drawn once.
+    assert_eq!(layout.links.len(), 1);
     assert!(layout.width > 0 && layout.height > 0);
 }
 
