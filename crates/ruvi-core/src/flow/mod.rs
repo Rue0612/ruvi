@@ -6,6 +6,7 @@
 
 mod layout;
 mod session;
+mod tidy;
 mod types;
 mod validate;
 
