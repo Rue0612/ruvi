@@ -128,6 +128,11 @@ Integer, default `10`. Lines kept visible above and below the cursor. The
 file picker and the file tree keep the same margin around the selected entry.
 `:set scrolloff=<N>` changes it until Ruvi exits; config.toml stays the source.
 
+### `textwidth`
+Integer, default `80`. The widest a paragraph gets, in cells. The map tab
+wraps a node's explanation at this width when the node grows (`:help
+map-tab`).
+
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
 hides it.

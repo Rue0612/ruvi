@@ -126,3 +126,29 @@ changes only when you finish with accepted changes. Every key is in
 - `<leader>hf` — Finish: apply what you accepted and close the review
 - `<leader>hq` — Quit: close the review, nothing is applied (closing one of
   its windows does the same)
+- `<leader>htm` — Switch between a flow's map tab and its code (the
+  review's tab)
+
+## Map tab (`map-tab`)
+
+A plugin's walkthrough (a `ui/flow`) has a tab of its own next to the
+review's: the map, a tree drawn left to right from its first node, with one
+box for each group of nodes. Each box has a solid line on its left edge in
+the color of the node's kind. The keys are in `[keymaps.map]` and work only
+in the map tab:
+
+- `h` `j` `k` `l`, arrows — Select the nearest node in that direction
+- `]n` / `[n` — Next / previous node in the order the plugin recommends
+- `zh` `zj` `zk` `zl`, `Shift` + arrows — Move the view
+- `zi` / `zo` — Zoom in / out: furthest out each group is one box with the
+  number of nodes it holds, closest in the selected node and its neighbors
+  grow until their explanation fits (wrapped at `textwidth`)
+- `gg` — The whole map, titles only (groups collapse when it does not fit)
+- `zz` — Frame the selected node: grown, with its neighbors, centered
+- `<CR>` — Enter the node: a node that points into a review shows it in the
+  review's tab; a collapsed group opens
+- `<Tab>` / `<S-Tab>` — Next / previous layer filter (the pills after the
+  title)
+
+A click selects a box or a filter. Closing the map tab closes the
+walkthrough.

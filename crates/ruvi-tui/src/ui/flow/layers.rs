@@ -7,7 +7,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
-use super::{Span, plain, put_spans, styled};
+use super::{put_spans, styled};
 
 /// Label of the implicit "show everything" pill in the map filter bar.
 pub(super) const ALL_FILTER_LABEL: &str = "All";
@@ -123,68 +123,4 @@ pub(super) fn hit_test_filter_bar(
         .into_iter()
         .find(|p| rel_x >= p.start && rel_x < p.end)
         .map(|p| FlowMapHit::Filter(p.id))
-}
-
-/// Minimum inner width needed to show all filter pills on one row.
-pub(super) fn filter_bar_width(snapshot: &FlowSnapshot) -> usize {
-    if snapshot.filters.is_empty() {
-        return 0;
-    }
-    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL) + PILL_FRAME_WIDTH;
-    snapshot.filters.iter().fold(all_w, |acc, f| {
-        acc + PILL_GAP + UnicodeWidthStr::width(f.label.as_str()) + PILL_FRAME_WIDTH
-    })
-}
-
-/// Minimum inner width needed to show the map footer and legend without truncation.
-pub(super) fn map_footer_width(snapshot: &FlowSnapshot) -> usize {
-    let base = "[m] Step  [n/p] Move  [Click] Jump  [q] Close".len();
-    if snapshot.filters.is_empty() {
-        return base;
-    }
-    let layer_hint = "[Tab] Layer  ".len();
-    let sep = "  │ ".len();
-    let legend: usize = snapshot
-        .filters
-        .iter()
-        .map(|f| UnicodeWidthStr::width(f.label.as_str()) + 3)
-        .sum();
-    base + layer_hint + sep + legend
-}
-
-/// Builds footer key hints plus a compact theme-colored legend when layer
-/// filters are present.
-pub(super) fn build_map_footer(snapshot: &FlowSnapshot, theme: &UiTheme) -> Vec<Span> {
-    let mut spans: Vec<Span> = [
-        ("[m]", " Step  "),
-        ("[n/p]", " Move  "),
-        ("[Click]", " Jump  "),
-    ]
-    .into_iter()
-    .flat_map(|(k, d)| {
-        [
-            styled(k, theme.plugin_key_fg, CellModifiers::BOLD),
-            plain(d, theme.plugin_muted_fg),
-        ]
-    })
-    .collect();
-    if !snapshot.filters.is_empty() {
-        spans.push(styled("[Tab]", theme.plugin_key_fg, CellModifiers::BOLD));
-        spans.push(plain(" Layer  ", theme.plugin_muted_fg));
-    }
-    spans.push(styled("[q]", theme.plugin_key_fg, CellModifiers::BOLD));
-    spans.push(plain(" Close", theme.plugin_muted_fg));
-
-    if !snapshot.filters.is_empty() {
-        spans.push(plain("  │ ", theme.plugin_muted_fg));
-        for filter in &snapshot.filters {
-            spans.push(styled(
-                "━ ",
-                style_color(filter.style, theme),
-                CellModifiers::BOLD,
-            ));
-            spans.push(plain(format!("{} ", filter.label), theme.plugin_muted_fg));
-        }
-    }
-    spans
 }

@@ -166,6 +166,16 @@ pub(crate) fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)
+                        if external_plugins::is_map_command(cmd_id.as_str()) =>
+                    {
+                        let message = services.externals.as_mut().and_then(|ext| {
+                            ext.plugin_ui_mut().map_command(cmd_id.as_str(), editor)
+                        });
+                        if message.is_some() {
+                            modal.set_status_message(message);
+                        }
+                    }
+                    DispatchOutcome::Custom(cmd_id)
                         if external_plugins::is_review_command(cmd_id.as_str()) =>
                     {
                         super::review::run_command(cmd_id.as_str(), editor, modal, services);

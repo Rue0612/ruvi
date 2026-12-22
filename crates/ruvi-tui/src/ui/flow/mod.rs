@@ -1,13 +1,13 @@
 //! Theme-only TUI renderer for [`ruvi_core::flow::FlowSnapshot`] (AGENTS.md rule 4).
 //!
-//! Renders both `Step` mode (compact floating card with kind badge, wrapped body,
-//! branches, action bar, and inline reply prompt) and `Map` mode (bird's-eye
-//! box-drawing flowchart with mouse hit-testing) using exclusively [`UiTheme`] keys.
+//! Renders the step card (compact floating card with kind badge, wrapped body,
+//! branches, action bar, and inline reply prompt) and the map tab (decision
+//! 0031) using exclusively [`UiTheme`] keys.
 
 mod layers;
 mod map;
 
-use ruvi_core::flow::{FlowNodeKind, FlowSnapshot, FlowViewMode};
+use ruvi_core::flow::{FlowNodeKind, FlowSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -16,7 +16,7 @@ use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
 pub use self::layers::FlowMapHit;
-pub use self::map::{hit_test_flow_map, hit_test_flow_map_target};
+pub use self::map::{MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;
@@ -58,12 +58,10 @@ pub(super) fn plain(text: impl Into<String>, fg: Color) -> Span {
     (text.into(), fg, CellModifiers::NONE)
 }
 
-/// Renders an active [`FlowSnapshot`] (`Step` card or `Map` flowchart) onto `grid`.
+/// Renders the step card of an active [`FlowSnapshot`] onto `grid`. The
+/// map has a tab of its own ([`render_map_tab`]).
 pub fn render_flow(snapshot: &FlowSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
-    match snapshot.mode {
-        FlowViewMode::Step => render_step_card(snapshot, grid, theme),
-        FlowViewMode::Map => map::render_map_overlay(snapshot, grid, theme),
-    }
+    render_step_card(snapshot, grid, theme);
 }
 
 fn render_step_card(snapshot: &FlowSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
@@ -241,26 +239,6 @@ fn wrap_text(text: &str, max: usize) -> Vec<String> {
         lines.push(line);
     }
     lines
-}
-
-pub(super) fn truncate_display(text: &str, max: usize) -> String {
-    if UnicodeWidthStr::width(text) <= max {
-        return text.to_owned();
-    }
-    let limit = max.saturating_sub(UnicodeWidthStr::width(ELLIPSIS));
-    let (mut out, mut used) = (String::new(), 0usize);
-    for g in sanitize_text(text).graphemes(true) {
-        let gw = UnicodeWidthStr::width(g);
-        if used + gw > limit {
-            break;
-        }
-        out.push_str(g);
-        used += gw;
-    }
-    if max > 0 {
-        out.push_str(ELLIPSIS);
-    }
-    out
 }
 
 #[cfg(test)]

@@ -18,7 +18,9 @@ use self::cursor_float::render_cursor_float;
 use self::message::render_messages;
 use self::pane::{display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
-pub use self::theme::{FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, UiTheme};
+pub use self::theme::{
+    FileIconKind, FileIconPalette, MapTheme, SyntaxPalette, SyntaxStyle, UiTheme,
+};
 use self::virtual_rows::Between;
 
 use std::borrow::Cow;

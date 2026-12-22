@@ -47,19 +47,17 @@ pub(crate) fn editor_takes_paste(
     !docked && !services.plugins.has_focus()
 }
 
-/// Feeds a mouse event to the flow on screen: a flow in map mode takes left
-/// clicks. Returns whether the event was taken.
+/// Feeds a mouse event to the map tab on screen: it takes left clicks. Returns whether the event was taken.
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
-    screen: (u16, u16),
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
     mouse.kind == MouseKind::Down(MouseButton::Left)
-        && externals.plugin_ui_click(editor, screen, (mouse.column, mouse.row))
+        && externals.plugin_ui_click(editor, (mouse.column, mouse.row))
 }
 
 /// After the plugins' calls were served: closes the dialog of a plugin that
@@ -132,7 +130,11 @@ pub(crate) fn render(
     let Some(ui) = ui else {
         return;
     };
-    ui.flows.render(grid, theme);
+    if ui.in_map_tab(editor) {
+        ui.maps.render(&ui.flows, editor, grid, theme);
+    } else {
+        ui.flows.render(grid, theme);
+    }
     if ui.has_overlay()
         && let Some(dialog) = editor.dialog()
     {
