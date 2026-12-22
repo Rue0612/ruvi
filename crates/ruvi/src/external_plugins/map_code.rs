@@ -40,6 +40,8 @@ pub(crate) struct MapCode {
     copy: BufferId,
     /// The proposal's version the copy and the marks were made from.
     drawn: BufferVersion,
+    /// The window's text columns the note was wrapped for.
+    cols: u16,
     /// Whether the window shows the proposal itself, to edit it.
     pub(crate) editing: bool,
 }
@@ -73,23 +75,14 @@ fn review_file(
 }
 
 /// The note above the first change of `file`: `node`'s title and its
-/// explanation wrapped at `textwidth`, at the first column of that change.
+/// explanation at the first column of that change, wrapped at `textwidth`,
+/// or narrower when the window's `cols` text columns leave less room.
 fn note_lines(
     node: &FlowNodeState,
     file: &ReviewFile,
-    textwidth: usize,
+    (textwidth, cols): (usize, usize),
     tabstop: usize,
 ) -> Vec<VirtualLine> {
-    let text_cells = textwidth.saturating_sub(NOTE_FRAME_CELLS).max(1);
-    let body = wrap_text(&node.body, text_cells);
-    let widest = body
-        .iter()
-        .map(|l| text_width(l))
-        .chain([text_width(&node.title)])
-        .max()
-        .unwrap_or(0)
-        .min(text_cells);
-    let width = u16::try_from(widest + NOTE_FRAME_CELLS).unwrap_or(u16::MAX);
     let indent = file
         .hunks
         .first()
@@ -101,6 +94,17 @@ fn note_lines(
                 .or_else(|| file.before_lines.get(d.old_start))
         })
         .map_or(0, |line| indent_cells(line, tabstop));
+    let room = textwidth.min(cols.saturating_sub(indent));
+    let text_cells = room.saturating_sub(NOTE_FRAME_CELLS).max(1);
+    let body = wrap_text(&node.body, text_cells);
+    let widest = body
+        .iter()
+        .map(|l| text_width(l))
+        .chain([text_width(&node.title)])
+        .max()
+        .unwrap_or(0)
+        .min(text_cells);
+    let width = u16::try_from(widest + NOTE_FRAME_CELLS).unwrap_or(u16::MAX);
     let indent = u16::try_from(indent).unwrap_or(0);
     std::iter::once((node.title.clone(), true))
         .chain(body.into_iter().map(|l| (l, false)))
@@ -129,26 +133,30 @@ fn indent_cells(line: &str, tabstop: usize) -> usize {
         })
 }
 
-/// Marks the code of `code` in window `win` showing buffer `buffer`: the
-/// inline diff of the file and the note of `node` above its first change.
+/// Marks the code in window `win` (the active one) showing buffer
+/// `buffer`: the inline diff of the file and the note of `node` above its
+/// first change. Returns the window's text columns the note fits in.
 fn draw_marks(
     editor: &mut EditorState,
     win: WindowId,
     buffer: BufferId,
     node: &FlowNodeState,
     file: &ReviewFile,
-) {
-    let options = &editor.active_window().options;
-    let (textwidth, tabstop) = (usize::from(options.textwidth), usize::from(options.tabstop));
+) -> u16 {
+    let window = editor.active_window();
+    let cols = window.viewport().0;
+    let textwidth = usize::from(window.options.textwidth);
+    let tabstop = usize::from(window.options.tabstop);
     let mut lines = inline_lines(file);
     if let Some(hunk) = file.hunks.first() {
         let row = BufferRow(hunk.diff.new_start);
-        let mut before = note_lines(node, file, textwidth, tabstop);
+        let mut before = note_lines(node, file, (textwidth, usize::from(cols)), tabstop);
         before.extend(lines.before.remove(&row).unwrap_or_default());
         lines.before.insert(row, before);
     }
     lines.buffer = buffer;
     let _ = editor.set_window_virtual_lines(win, Some(lines));
+    cols
 }
 
 /// Opens a read-only copy of the proposal of `file` in the active window.
@@ -223,7 +231,7 @@ pub(crate) fn show(
     }
     let (copy, drawn) = open_copy(editor, draft, review_file);
     let _ = editor.set_window_key_filetype(win, Some(CompactString::new(MAP_FILETYPE)));
-    draw_marks(editor, win, copy, node, review_file);
+    let cols = draw_marks(editor, win, copy, node, review_file);
     frame_first_change(editor, review_file);
     Some(MapCode {
         node: node_id.to_owned(),
@@ -231,6 +239,7 @@ pub(crate) fn show(
         file,
         copy,
         drawn,
+        cols,
         editing: false,
     })
 }
@@ -278,18 +287,19 @@ pub(crate) fn toggle_editing(
         (code.copy, code.drawn) = open_copy(editor, draft, file);
         let _ = editor.delete_buffer(old, true);
         let _ = editor.set_window_key_filetype(win, Some(CompactString::new(MAP_FILETYPE)));
-        draw_marks(editor, win, code.copy, node, file);
+        code.cols = draw_marks(editor, win, code.copy, node, file);
     } else {
         let _ = editor.switch_buffer(draft);
         let _ = editor.set_window_key_filetype(win, None);
-        draw_marks(editor, win, draft, node, file);
+        code.cols = draw_marks(editor, win, draft, node, file);
     }
     code.editing = !code.editing;
     put_cursor_on_row(editor, row);
 }
 
 /// Brings the copy and the marks up to date when the proposal changed (an
-/// edit here or in the review's tab). Returns whether anything changed.
+/// edit here or in the review's tab) or the window changed width. Returns
+/// whether anything changed.
 pub(crate) fn refresh(
     editor: &mut EditorState,
     win: WindowId,
@@ -300,30 +310,34 @@ pub(crate) fn refresh(
     let Some(draft) = reviews.draft_of(code.review, code.file) else {
         return false;
     };
-    let version = editor.buffer(draft).map(ruvi_core::buffer::Buffer::version);
-    if version.is_none_or(|v| v == code.drawn) {
-        return false;
-    }
-    let (Some(node), Some((_, file))) = (
+    let (Some(node), Some((_, file)), Some(version)) = (
         session.nodes.iter().find(|n| n.id == code.node),
         review_file(reviews, code.review, code.file),
+        editor.buffer(draft).map(ruvi_core::buffer::Buffer::version),
     ) else {
         return false;
     };
     let back = editor.active_window().id;
-    if code.editing {
-        draw_marks(editor, win, draft, node, file);
-        code.drawn = version.unwrap_or_default();
-    } else if editor.focus_window(win) {
+    if !editor.focus_window(win) {
+        return false;
+    }
+    let cols = editor.active_window().viewport().0;
+    let edited = version != code.drawn;
+    if edited && !code.editing {
         let row = editor.cursor_row_byte_col().0.0;
         let old = code.copy;
         (code.copy, code.drawn) = open_copy(editor, draft, file);
         let _ = editor.delete_buffer(old, true);
-        draw_marks(editor, win, code.copy, node, file);
         put_cursor_on_row(editor, row);
     }
+    let changed = edited || cols != code.cols;
+    if changed {
+        let shown = if code.editing { draft } else { code.copy };
+        code.cols = draw_marks(editor, win, shown, node, file);
+        code.drawn = version;
+    }
     let _ = editor.focus_window(back);
-    true
+    changed
 }
 
 /// What the bar under the code says: the file and the node.

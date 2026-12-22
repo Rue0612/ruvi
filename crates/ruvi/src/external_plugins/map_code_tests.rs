@@ -181,3 +181,27 @@ fn type_at_start(editor: &mut EditorState, text: &str) {
     let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
     editor.commit_active(tx).unwrap();
 }
+
+/// In a window narrower than `textwidth`, the note wraps to fit the room
+/// right of the code's first column.
+#[test]
+fn the_note_fits_a_narrow_window() {
+    const NARROW: u16 = 24;
+    const ROWS: u16 = 20;
+    let (mut ui, mut editor, _) = walkthrough();
+    let _ = ui.map_command(ENTER, &mut editor);
+    crate::sync_viewport(&mut editor, NARROW, ROWS);
+    assert!(ui.sync_maps(&mut editor));
+    let cols = editor.active_window().viewport().0;
+    let win = editor.active_window().id;
+    let lines = editor.window_virtual_lines(win).unwrap();
+    let notes: Vec<_> = lines.before[&BufferRow(CHANGED_ROW)]
+        .iter()
+        .filter_map(|l| match l.kind {
+            VirtualLineKind::Note { indent, width, .. } => Some(indent + width),
+            VirtualLineKind::Deleted => None,
+        })
+        .collect();
+    assert!(notes.len() > 2, "the explanation wraps: {notes:?}");
+    assert!(notes.iter().all(|&end| end <= cols), "{notes:?} in {cols}");
+}
