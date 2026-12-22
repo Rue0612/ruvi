@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::{VirtualLine, WindowRenderSnapshot};
+use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -116,6 +116,20 @@ pub(super) fn render_virtual_line(
     (left_col, tabstop): (usize, usize),
     theme: &UiTheme,
 ) {
+    if let VirtualLineKind::Note {
+        indent,
+        width,
+        title,
+    } = line.kind
+    {
+        let note = Note {
+            indent,
+            width,
+            title,
+        };
+        render_note_line(grid, row, cols, &line.text, note, left_col, theme);
+        return;
+    }
     let (fg, bg) = (theme.fg, theme.diff_delete_bg);
     for c in cols.start..cols.text {
         grid.set_cell_with_char(
@@ -179,10 +193,76 @@ pub(super) fn render_virtual_line(
     }
 }
 
+/// The solid line on the left edge of a note, as on a map box.
+const NOTE_LINE: &str = "┃";
+/// Columns from a note's left line to its text.
+const NOTE_TEXT_INSET: u16 = 2;
+
+/// Where a note line sits and which line it is.
+#[derive(Clone, Copy)]
+struct Note {
+    indent: u16,
+    width: u16,
+    title: bool,
+}
+
+/// Draws one line of a note: the gutter blank, then, `indent` columns into
+/// the text (less what the window scrolled sideways), a box styled like
+/// the selected box of the map, with `text` in it.
+fn render_note_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    text: &str,
+    note: Note,
+    left_col: usize,
+    theme: &UiTheme,
+) {
+    for c in cols.start..cols.end {
+        grid.set_cell_with_char(row, c, ' ', theme.fg, theme.bg, None, CellModifiers::NONE);
+    }
+    let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
+    let left = cols.text.saturating_add(note.indent.saturating_sub(skip));
+    let right = left.saturating_add(note.width).min(cols.end);
+    let bg = theme.map.selected_bg;
+    for c in left..right {
+        grid.set_cell_with_char(row, c, ' ', theme.fg, bg, None, CellModifiers::NONE);
+    }
+    if left < right {
+        grid.set_cell(
+            row,
+            left,
+            NOTE_LINE,
+            theme.map.selected_fg,
+            bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    let (fg, mods) = if note.title {
+        (theme.map.selected_fg, CellModifiers::BOLD)
+    } else {
+        (theme.fg, CellModifiers::NONE)
+    };
+    let mut col = left.saturating_add(NOTE_TEXT_INSET);
+    for raw in text.graphemes(true) {
+        let grapheme = sanitize_grapheme(raw);
+        let Ok(w) = u16::try_from(grapheme.width()) else {
+            return;
+        };
+        if w == 0 {
+            continue;
+        }
+        if col.saturating_add(w) > right {
+            return;
+        }
+        grid.set_cell(row, col, &grapheme, fg, bg, None, mods);
+        col += w;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use ruvi_core::editor::VirtualLineKind;
-
     use super::*;
 
     const COLS: RowCols = RowCols {
@@ -214,6 +294,26 @@ mod tests {
         assert_eq!(draw("a\tb", 0), "  -a   b");
         assert_eq!(draw("0123456789abc", 0), "  -012345678");
         assert_eq!(draw("0123456789", 4), "  -456789");
+    }
+
+    /// A note is a box like a map node: blank gutter, its left line at the
+    /// column of the code it explains, its text after the line.
+    #[test]
+    fn a_note_line_sits_at_the_code_column() {
+        let mut grid = CellGrid::new(COLS.end, 1);
+        let line = VirtualLine {
+            text: "why".to_owned(),
+            kind: VirtualLineKind::Note {
+                indent: 2,
+                width: 6,
+                title: true,
+            },
+        };
+        let theme = UiTheme::default();
+        render_virtual_line(&mut grid, 0, COLS, &line, (0, TABSTOP), &theme);
+        assert_eq!(grid.row_text(0), "     ┃ why");
+        assert_eq!(grid.get(0, 5).unwrap().bg, theme.map.selected_bg);
+        assert_eq!(grid.get(0, 4).unwrap().bg, theme.bg);
     }
 
     #[test]

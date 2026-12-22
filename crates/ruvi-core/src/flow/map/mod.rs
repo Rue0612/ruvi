@@ -13,8 +13,9 @@ mod place;
 mod tidy;
 mod wrap;
 
-pub use self::nav::{MapDirection, MapPlacement};
+pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
 pub use self::place::hidden_label;
+pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::types::{FlowNodeKind, FlowStyle};
 

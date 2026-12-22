@@ -131,7 +131,7 @@ pub(crate) fn render(
         return;
     };
     if ui.in_map_tab(editor) {
-        ui.maps.render(&ui.flows, editor, grid, theme);
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
     } else {
         ui.flows.render(grid, theme);
     }

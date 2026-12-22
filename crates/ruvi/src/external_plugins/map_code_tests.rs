@@ -1,0 +1,183 @@
+//! Tests of a code node's code in the map tab (decision 0031, 2026-12-22
+//! amendment): `<CR>` shows it with the note above the first change, the
+//! map keys keep moving between nodes, `<leader>htm` swaps between
+//! browsing and editing, and an edit to the proposal shows at once.
+
+use std::path::PathBuf;
+
+use ruvi_core::coords::{BufferRow, ByteIdx};
+use ruvi_core::editor::{EditorState, VirtualLineKind};
+use ruvi_core::review::{ReviewFile, ReviewSession};
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+use ruvi_modal::keymap_spec::MAP_FILETYPE;
+use ruvi_protocols::plugin::UiFlowOpenParams;
+use serde_json::json;
+
+use super::super::host_ui::PluginUi;
+use super::super::map_actions::{ENTER, PREV_NODE, TOGGLE_MAP, ZOOM_OUT};
+use super::CODE_BAR_ROWS;
+
+const BEFORE: &str = "fn main() {\n    let a = 1;\n    println!(\"{a}\");\n}\n";
+const AFTER: &str = "fn main() {\n    let a = 2;\n    println!(\"{a}\");\n}\n";
+/// The row of the change in `AFTER`, and its indent in cells.
+const CHANGED_ROW: usize = 1;
+const CHANGED_INDENT: u16 = 4;
+
+/// A review of one file in its tab, and a walkthrough in map mode whose
+/// node `code` points at that file, with `code` selected.
+fn walkthrough() -> (PluginUi, EditorState, u64) {
+    let mut editor = EditorState::new();
+    editor.open_text("mine\n", None);
+    let mut ui = PluginUi::default();
+    let review = ui.reviews.store.insert(ReviewSession {
+        plugin: "agent".to_owned(),
+        title: "Turn".to_owned(),
+        files: vec![ReviewFile::from_texts(
+            PathBuf::from("src/main.rs"),
+            None,
+            None,
+            BEFORE,
+            AFTER,
+        )],
+        ..ReviewSession::default()
+    });
+    ui.reviews.open_view(&mut editor, review);
+    let _ = ui.sync_reviews(&mut editor);
+    let params: UiFlowOpenParams = serde_json::from_value(json!({
+        "title": "Walkthrough",
+        "mode": "map",
+        "nodes": [
+            { "id": "summary", "title": "Walkthrough", "body": "One change." },
+            { "id": "code", "title": "Bump a", "body": "Starts from two now.",
+              "target": { "kind": "review", "review": review, "file": "src/main.rs" } },
+        ],
+    }))
+    .unwrap();
+    let flow = ui.flows.handle_open("agent", params).unwrap().0.flow.0;
+    let _ = ui.sync_maps(&mut editor);
+    let tab = editor.active_tab_id();
+    let (_, view) = ui.maps.view_mut(tab).unwrap();
+    let session = ui.flows.session_mut(flow).unwrap();
+    assert!(view.select(session, "code"));
+    (ui, editor, review)
+}
+
+fn showing(editor: &EditorState) -> String {
+    editor.active_buffer().rope().to_string()
+}
+
+/// `<CR>` on a code node shows the proposal of its file in place of the
+/// map, read-only, with the map's keys, the cursor on the change, the bar
+/// under it and the note above the change at the change's first column.
+#[test]
+fn enter_shows_the_code_with_its_note() {
+    let (mut ui, mut editor, _) = walkthrough();
+    let tab = editor.active_tab_id();
+    assert_eq!(ui.map_command(ENTER, &mut editor), None);
+    assert_eq!(editor.active_tab_id(), tab);
+    assert!(ui.maps.code_in(tab).is_some());
+    assert_eq!(showing(&editor), AFTER);
+    assert!(editor.active_buffer().readonly());
+    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
+    assert_eq!(editor.tab_dock_rows(tab), CODE_BAR_ROWS);
+    let win = editor.active_window().id;
+    let lines = editor.window_virtual_lines(win).unwrap();
+    let before = &lines.before[&BufferRow(CHANGED_ROW)];
+    let notes: Vec<_> = before
+        .iter()
+        .filter_map(|l| match l.kind {
+            VirtualLineKind::Note { indent, title, .. } => Some((l.text.as_str(), indent, title)),
+            VirtualLineKind::Deleted => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            ("Bump a", CHANGED_INDENT, true),
+            ("Starts from two now.", CHANGED_INDENT, false)
+        ]
+    );
+    assert!(
+        before
+            .iter()
+            .any(|l| l.kind == VirtualLineKind::Deleted && l.text.contains("let a = 1;"))
+    );
+}
+
+/// While the code shows, moving to a node without code brings the map
+/// back; `zo` does too.
+#[test]
+fn moving_off_the_code_node_or_zooming_out_shows_the_map() {
+    let (mut ui, mut editor, _) = walkthrough();
+    let tab = editor.active_tab_id();
+    let _ = ui.map_command(ENTER, &mut editor);
+    let _ = ui.map_command(PREV_NODE, &mut editor);
+    assert!(ui.maps.code_in(tab).is_none());
+    assert_eq!(editor.tab_dock_rows(tab), 0);
+    assert_eq!(showing(&editor), "");
+    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+
+    let flow = ui.maps.flow_in(tab).unwrap();
+    let (_, view) = ui.maps.view_mut(tab).unwrap();
+    assert!(view.select(ui.flows.session_mut(flow).unwrap(), "code"));
+    let _ = ui.map_command(ENTER, &mut editor);
+    assert!(ui.maps.code_in(tab).is_some());
+    let _ = ui.map_command(ZOOM_OUT, &mut editor);
+    assert!(ui.maps.code_in(tab).is_none());
+    let buffers = editor.buffer_ids().count();
+    let _ = ui.map_command(ENTER, &mut editor);
+    let _ = ui.map_command(ZOOM_OUT, &mut editor);
+    assert_eq!(editor.buffer_ids().count(), buffers, "the copy is dropped");
+}
+
+/// `<leader>htm` swaps the read-only copy for the proposal itself, with
+/// Vim's keys, and back, keeping the row.
+#[test]
+fn toggle_map_swaps_browsing_and_editing() {
+    let (mut ui, mut editor, review) = walkthrough();
+    let tab = editor.active_tab_id();
+    let _ = ui.map_command(ENTER, &mut editor);
+    let draft = ui.reviews.draft_of(review, 0).unwrap();
+    assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
+    assert_eq!(editor.active_tab_id(), tab);
+    assert_eq!(editor.active_buffer_id(), draft);
+    assert!(ui.maps.code_in(tab).unwrap().editing);
+    assert_ne!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
+    assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
+    assert_ne!(editor.active_buffer_id(), draft);
+    assert!(!ui.maps.code_in(tab).unwrap().editing);
+    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
+}
+
+/// An edit to the proposal while editing it, or in the review's tab,
+/// shows in the browsed copy.
+#[test]
+fn an_edit_to_the_proposal_shows_in_the_copy() {
+    let (mut ui, mut editor, review) = walkthrough();
+    let tab = editor.active_tab_id();
+    let _ = ui.map_command(ENTER, &mut editor);
+    let _ = ui.map_command(TOGGLE_MAP, &mut editor);
+    type_at_start(&mut editor, "// top\n");
+    let _ = ui.map_command(TOGGLE_MAP, &mut editor);
+    assert!(showing(&editor).starts_with("// top\nfn main"));
+
+    let review_tab = ui.reviews.tab_of(review).unwrap();
+    let _ = editor.switch_tab(review_tab);
+    let draft = ui.reviews.draft_of(review, 0).unwrap();
+    assert_eq!(editor.active_buffer_id(), draft);
+    type_at_start(&mut editor, "x");
+    let _ = editor.switch_tab(tab);
+    assert!(ui.sync_maps(&mut editor));
+    assert!(showing(&editor).starts_with("x// top\n"));
+    assert!(!ui.sync_maps(&mut editor), "nothing new to draw");
+}
+
+fn type_at_start(editor: &mut EditorState, text: &str) {
+    let rope = editor.active_buffer().rope();
+    let changes = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), text), rope).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    editor.commit_active(tx).unwrap();
+}

@@ -1,6 +1,7 @@
 //! Virtual lines: rows a window draws between its buffer's lines that are
 //! not text of the buffer, such as the deleted lines of a review's inline
-//! view (decision 0031). They take no part in editing or motions.
+//! view and the explanation of a map node over its code (decision 0031).
+//! They take no part in editing or motions.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,6 +14,17 @@ use crate::diff::DiffRowKind;
 pub enum VirtualLineKind {
     /// A line the change deletes.
     Deleted,
+    /// A line of a note drawn like a box of the map: the explanation of a
+    /// map node above its code.
+    Note {
+        /// Display columns from the start of the text to the note's left
+        /// line: the first column of the code it explains.
+        indent: u16,
+        /// Width of the note in cells, its left line included.
+        width: u16,
+        /// Whether this is the note's first line, its title.
+        title: bool,
+    },
 }
 
 /// One virtual line.
@@ -50,6 +62,12 @@ impl EditorState {
         };
         window.virtual_lines = lines.map(Arc::new);
         true
+    }
+
+    /// The virtual lines set on window `win`, whichever buffer it shows.
+    #[must_use]
+    pub fn window_virtual_lines(&self, win: WindowId) -> Option<&WindowVirtualLines> {
+        self.windows.get(&win)?.virtual_lines.as_deref()
     }
 }
 
