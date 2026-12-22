@@ -441,30 +441,30 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     let right_gutter = gutter_width(3, &snap.windows[1].options);
 
     // Left pane row 1 ("deleted line") gets diff_delete_bg
-    assert_eq!(grid.get(1, left_gutter).unwrap().bg, theme.diff_delete_bg);
+    assert_eq!(grid.get(1, left_gutter).unwrap().bg, theme.diff.delete_bg);
 
-    // Right pane row 1 is a virtual filler row ('-' with diff_delete_bg)
+    // Right pane row 1 is a virtual filler row (blank, diff_filler_bg)
     assert_eq!(
         grid.resolve_grapheme(&grid.get(1, right_pane_col + right_gutter).unwrap().grapheme),
-        "-"
+        " "
     );
     assert_eq!(
         grid.get(1, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff_delete_bg
+        theme.diff.filler_bg
     );
 
     // Right pane row 3 is buffer row 2 ("café+"): "caf" gets diff_change_bg, "é+" gets diff_text_bg
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff_change_bg
+        theme.diff.change_bg
     );
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter + 3).unwrap().bg,
-        theme.diff_text_bg
+        theme.diff.text_bg
     );
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter + 4).unwrap().bg,
-        theme.diff_text_bg
+        theme.diff.text_bg
     );
 
     // Cursor in right pane ("end" at buffer row 1) MUST be on screen row 2 (after the 1 filler row), not row 1!
