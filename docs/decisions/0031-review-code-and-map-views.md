@@ -4,6 +4,7 @@
 - Decided by: Rue, 2026-12-19/20 (design reviewed together in the
   ruvi-harness walkthrough work; the map layout was left to Claude at
   Rue's request; merging this record accepts the details)
+- Amended: Rue, 2026-12-22 (the map in its own tab, below)
 
 ## Context
 
@@ -105,6 +106,69 @@ the hint.
   (`config.toml`, default 8; `0` shows none), with "N more lines" below
   when it is cut.
 
+### Amendment 2026-12-22: the map in its own tab
+
+Rue reviewed mockups on 2026-12-21 and 2026-12-22 and chose the following.
+Where it differs from the Map view section above, this section wins.
+
+- **Its own tab:** the map is a tab next to the chat and review tabs, not a
+  popup. `<leader>htm` is the only key that switches between the map and
+  the code.
+- **Layout:** a left-to-right tidy tree (same algorithm as above) instead of
+  a radial one. When a node grows, its neighbors move only as far as needed
+  and keep their order and direction, so positions stay where the user
+  remembers them.
+- **Zoom:** the whole map (`gg`) shows titles only, with the links drawn.
+  Further out, each group collapses into one node that shows how many nodes
+  it holds. `zz` frames the selected node the way it is meant to be shown,
+  for example one part of the architecture or two linked nodes.
+- **Nodes:** each node is a box with a solid box-drawing line on its left
+  edge, in theme colors. Explanation nodes grow on the map until their
+  explanation fits inside them.
+- **Code nodes:** selecting one shows its whole file full screen with the
+  node's lines highlighted. The arrows and `h` `j` `k` `l` keep moving
+  between map nodes while the code shows; `<leader>htm` switches into the
+  code, where Vim keys scroll and edit the draft, and switches back.
+- **Explanation in the code:** a card drawn exactly like a map node (same
+  left line, padding, title line with the node's name and theme colors)
+  above the highlighted lines, its left edge on the first column of those
+  lines, so the eye reads the card and the code from the same column. It is
+  as wide as its text, up to the `textwidth` option (below), and wraps
+  beyond it. Rejected: the card centered over the lines.
+- **Architecture nodes** are the only ones that show the map and the
+  explanation or code side by side, because they need several nodes drawn
+  at once.
+- **Nested maps:** entering a group opens its own map with a breadcrumb
+  trail on top (as in the C4 model). Full-screen code shows a minimap in a
+  corner, with the current node marked and its place in the lesson order.
+  It shows either the current level of the map or the whole map; the
+  whole-map minimap is dense (titles only) and draws the links.
+- **Order:** the arrows move by position on the map; `]n` / `[n` follow the
+  order the agent recommends, like a lesson plan.
+- **New `config.toml` options:** `default_minimap` (`"current_level"` or
+  `"whole_map"`, default `"current_level"`), which minimap full-screen code
+  starts with, and `max_minimaps` (default 1), how many minimaps can show at
+  once. `<leader>hto` ("harness toggle overview") switches between the two
+  minimaps while running, and `o` repeats it like the other toggles.
+  Rejected: `<leader>htM`, too close to `<leader>htm`. Rejected
+  names: `minimap = "level" | "whole"`, `minimap_start`, `minimap_scope`
+  and a `[minimap]` table.
+- **New `textwidth` option** (Neovim's name), default 80: the maximum
+  width of a paragraph, which caps the explanation card. Ruvi had no such
+  option; other features may use it later. Rejected: an option for the
+  card only.
+- **`:help`:** these options and keys go into `:help` with the code that
+  implements them, because `:help` describes what works today.
+
+Why: putting the explanation next to the code it explains avoids split
+attention (Mayer's contiguity principle), the whole map first works as an
+advance organizer (Ausubel), an overview with detail keeps users oriented
+in zoomable views (Cockburn and others), and programmers find code by its
+position (Kuhn's software cartography), so the layout must not reshuffle.
+Rejected: the map as a popup, code always on the right of the map, a radial
+layout, and a second key to return from the code to the map (`-` is a Vim
+motion inside code).
+
 ### Questions
 
 A question waits until the author agent's current turn ends, and can be
@@ -156,6 +220,7 @@ reads as an English sentence: who, then verb, then object, like `vi"`.
 | Ask for a change | `<leader>he` | harness edit |
 | Diff view (side by side, inline, recommended) | `<leader>htv`, then `v` repeats | harness toggle view |
 | Map or code (map, code, recommended) | `<leader>htm`, then `m` repeats | harness toggle map |
+| Minimap of the current level or of the whole map (2026-12-22 amendment) | `<leader>hto`, then `o` repeats | harness toggle overview |
 | Comment mode | `<leader>htc`, then `c` repeats | harness toggle comment |
 | Apply what was accepted | `<leader>hf` | harness finish |
 | Cancel the review | `<leader>hq` | harness quit |
@@ -179,6 +244,7 @@ Map keys (the map is not editable text, so short keys are fine):
 | Zoom in / out | `zi` / `zo` |
 | Enter a node / up one level | `<CR>` / `-` |
 | Whole map | `gg` |
+| Frame the selected node (2026-12-22 amendment) | `zz` |
 
 ### New `config.toml` options
 
@@ -187,6 +253,8 @@ Map keys (the map is not editable text, so short keys are fine):
 - Default comment mode: `automatic`.
 - Repeat-mode idle timeout: 2 s.
 - Code lines a map node shows at the middle zoom: 8 (`0` for none).
+- `default_minimap`, `max_minimaps` and `textwidth` (2026-12-22
+  amendment).
 - Every key above, under `[keymaps]`.
 
 ## Rationale
@@ -211,6 +279,7 @@ user looks at a change, never what they see.
 - **`?` or Portuguese mnemonics for the keys:** keys read as English
   sentences across Ruvi.
 - **A map with a fixed direction:** a free map uses the space better and
-  keeps related nodes close.
+  keeps related nodes close. Reversed by the 2026-12-22 amendment, which
+  uses a left-to-right tree.
 - **Plugins sending code for map nodes:** puts repository text in plugin
   messages; Ruvi already has it from the review.
