@@ -49,6 +49,7 @@ Movement, operators, text objects and marks: `:help motions`, `:help editing`.
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the completion menu until the next typed character
 - `<C-space>` — Open the completion menu
+- `<C-k>` — Signature help float for the call being typed (`:help lsp`)
 - Auto pairs and filetype rules: `:help autopairs`
 
 ## Visual mode

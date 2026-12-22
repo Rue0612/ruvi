@@ -369,7 +369,7 @@ q = false
 - **Keys** use Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions** are one of: a built-in action name (table below); a feature
   command id (`picker.files`, `picker.grep`, `file_tree.toggle`,
-  `external_term.open`, `lsp.hover`, `lsp.definition`, `lsp.declaration`,
+  `external_term.open`, `lsp.hover`, `lsp.signature_help`, `lsp.definition`, `lsp.declaration`,
   `lsp.implementation`, `lsp.type_definition`, `lsp.references`, and the
   `file_tree.*` commands: `close`, `down`, `up`, `top`, `bottom`, `activate`,
   `collapse_or_parent`, `create`, `rename`, `delete`, `copy`, `cut`, `paste`,
@@ -563,6 +563,10 @@ as in Rue's Neovim):
   at 76 columns, at most 30 lines). It uses the theme keys `float_fg`,
   `float_bg` and `float_border_fg`, and closes when the cursor moves, the
   text changes or you leave Normal mode.
+- `<C-k>` in Insert mode opens the same float with the signature of the
+  call being typed: the signature, the active parameter (marked `▸`) with its
+  documentation, then the signature's documentation. Like `K`, it closes when
+  the cursor moves or the text changes, so press it again after typing.
 - `grd` (also `gd`) goes to the definition, `grD` to the declaration,
   `grt` to the type definition and `gri` to an implementation.
 - `grr` lists the references.

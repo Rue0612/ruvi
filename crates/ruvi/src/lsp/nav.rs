@@ -18,8 +18,9 @@ const HOVER_WIDTH: usize = 76;
 const HOVER_LINES: usize = 30;
 
 /// The key commands this module answers (their keys are in [`crate::keymaps`]).
-const COMMANDS: [(&str, NavKind); 6] = [
+const COMMANDS: [(&str, NavKind); 7] = [
     ("lsp.hover", NavKind::Hover),
+    ("lsp.signature_help", NavKind::SignatureHelp),
     ("lsp.definition", NavKind::Definition),
     ("lsp.declaration", NavKind::Declaration),
     ("lsp.implementation", NavKind::Implementation),
@@ -94,7 +95,12 @@ fn wrap(line: &str, out: &mut Vec<String>) {
 pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Option<String> {
     match outcome {
         NavOutcome::Hover(markdown) => {
-            editor.open_text_float("Hover", hover_lines(&markdown));
+            let title = if kind == NavKind::SignatureHelp {
+                "Signature"
+            } else {
+                "Hover"
+            };
+            editor.open_text_float(title, hover_lines(&markdown));
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
@@ -170,6 +176,7 @@ mod tests {
             ("gri", NavKind::Implementation),
             ("grt", NavKind::TypeDefinition),
             ("grr", NavKind::References),
+            ("i<C-k>", NavKind::SignatureHelp),
         ] {
             let mut engine = ModalEngine::new();
             crate::keymaps::register_feature_defaults(
