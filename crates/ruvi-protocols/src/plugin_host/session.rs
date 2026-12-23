@@ -48,6 +48,9 @@ pub struct Launch {
     /// [`ruvi_core::plugin_env::BASE_VARS`] (`[plugin.<name>] env`). Everything
     /// else in Ruvi's environment is withheld (`:help plugin-env`).
     pub env: Vec<String>,
+    /// The user lets the plugin run without any sandbox
+    /// (`allow_unsandboxed`, `:help plugin-sandbox`).
+    pub allow_unsandboxed: bool,
     /// What to tell the user (once) when `sandbox` is `None` because the
     /// system has no plugin sandbox (`:help plugin-sandbox`).
     pub unsandboxed_warning: Option<String>,
@@ -67,6 +70,7 @@ impl Default for Launch {
             granted: Vec::new(),
             sandbox: None,
             env: Vec::new(),
+            allow_unsandboxed: false,
             unsandboxed_warning: None,
             config: Value::Object(Map::new()),
         }
@@ -199,7 +203,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         // The plugin still starts; only `git worktree add` will fail.
         tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
     }
-    let policy = PluginSandbox {
+    let mut policy = PluginSandbox {
         source: &launch.cwd,
         data_dir: &launch.data_dir,
         root: launch.root.as_deref(),
@@ -209,6 +213,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         home: home.as_deref(),
     }
     .policy();
+    policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
     std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),
@@ -414,6 +419,8 @@ impl Session {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
+    use ruvi_core::sandbox::REQUIRE_LANDLOCK_FLAG;
+
     use super::*;
 
     #[test]
@@ -430,5 +437,30 @@ mod tests {
         ensure_data_dir(&loose).expect("tighten existing data dir");
         let mode = std::fs::metadata(&loose).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, DATA_DIR_MODE);
+    }
+
+    /// Landlock alone must be there unless the user said otherwise; inside
+    /// bubblewrap the plugin is isolated without it.
+    #[test]
+    fn landlock_is_required_without_bubblewrap_or_the_opt_in() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let requires = |bubblewrap: bool, allow_unsandboxed: bool| {
+            let launch = Launch {
+                cwd: tmp.path().to_path_buf(),
+                data_dir: tmp.path().join("data"),
+                sandbox: Some(SandboxLauncher {
+                    trampoline: PathBuf::from("/opt/ruvi"),
+                    bubblewrap: bubblewrap.then(|| PathBuf::from("/usr/bin/bwrap")),
+                }),
+                allow_unsandboxed,
+                ..Launch::default()
+            };
+            let spawn = spawn_command(&launch, "/bin/sh", &[]).expect("a command");
+            let mut args = spawn.command.as_std().get_args();
+            args.any(|arg| arg == REQUIRE_LANDLOCK_FLAG)
+        };
+        assert!(requires(false, false));
+        assert!(!requires(false, true));
+        assert!(!requires(true, false));
     }
 }
