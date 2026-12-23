@@ -114,7 +114,7 @@ pub struct Externals {
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
-    project_root: PathBuf,
+    project_root: Option<PathBuf>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
@@ -124,8 +124,7 @@ pub struct Externals {
 /// How plugins are started in their sandbox: through this very binary
 /// (`ruvi --sandbox-exec`) on Linux, where the Landlock sandbox exists, and
 /// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now: there
-/// plugins run unsandboxed with a warning, and on Windows only with
-/// `allow_unsandboxed` (`:help plugin-sandbox`).
+/// plugins run only with `allow_unsandboxed` (`:help plugin-sandbox`).
 ///
 /// # Errors
 ///

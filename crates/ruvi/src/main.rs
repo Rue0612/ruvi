@@ -277,11 +277,11 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
-            let (cfg, config_error) = RuviConfig::load_reporting(&paths);
-            let theme =
+            let (cfg, problem) = RuviConfig::load_reporting(&paths);
+            let (theme, warning) =
                 load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
             let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust, config_error)
+            (Some(paths), cfg, theme, trust, problem.or(warning))
         } else {
             let cfg = RuviConfig::default();
             let theme = builtin_catppuccin_mocha(cfg.transparent_background);

@@ -285,6 +285,7 @@ fn render_note_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::PluginRole;
 
     const COLS: RowCols = RowCols {
         start: 0,
@@ -336,7 +337,7 @@ mod tests {
         assert_eq!(grid.row_text(0), "     ┃ why");
         assert_eq!(
             grid.get(0, 5).unwrap().fg,
-            theme.plugin_error_fg,
+            theme.plugin_fg(PluginRole::Error),
             "kind's color"
         );
         assert_eq!(grid.get(0, 5).unwrap().bg, theme.map.selected_bg);

@@ -10,10 +10,10 @@
 //! next to the grammar packages, each with a `server.toml` manifest naming
 //! its executable.
 //!
-//! Like grammar fetching, everything runs through [`std::process::Command`]
-//! without a shell, using tools a developer machine already has: `curl` to
-//! download (HTTPS only), `gzip` / `tar` / `unzip` to unpack, `cargo` for
-//! crates. Checksums are verified before anything is unpacked.
+//! Everything runs through [`std::process::Command`] without a shell, using
+//! tools a developer machine already has: `curl` to download (HTTPS only),
+//! `gzip` / `tar` / `unzip` to unpack, `cargo` for crates. Checksums are
+//! verified before anything is unpacked.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use super::PackageError;
 pub use super::download::sha256_file;
-use super::download::{fetch, make_executable, run, run_in, verify_sha256};
+use super::download::{fetch, make_executable, run_in, run_to_file, verify_sha256};
+use super::limits::{self, PACKAGE_LIMITS};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -588,43 +589,20 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
     if let Some(parent) = bin.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let extract = |program: &str, options: &[&str], into: &str| {
+        let mut args: Vec<&OsStr> = options.iter().map(OsStr::new).collect();
+        args.extend([file.as_os_str(), OsStr::new(into), pkg.as_os_str()]);
+        limits::unpack(program, &args, pkg, &PACKAGE_LIMITS)
+    };
     match download.archive {
         Archive::Binary => std::fs::copy(file, &bin)
             .map(|_| ())
             .map_err(|e| e.to_string()),
-        Archive::Gz => run("gzip", &[OsStr::new("-dc"), file.as_os_str()], Some(&bin)),
-        Archive::TarGz => run(
-            "tar",
-            &[
-                OsStr::new("-xzf"),
-                file.as_os_str(),
-                OsStr::new("-C"),
-                pkg.as_os_str(),
-            ],
-            None,
-        ),
+        Archive::Gz => run_to_file("gzip", &[OsStr::new("-dc"), file.as_os_str()], &bin),
+        Archive::TarGz => extract("tar", &["-xzf"], "-C"),
         // Windows 10+ ships bsdtar, which reads zip archives.
-        Archive::Zip if cfg!(windows) => run(
-            "tar",
-            &[
-                OsStr::new("-xf"),
-                file.as_os_str(),
-                OsStr::new("-C"),
-                pkg.as_os_str(),
-            ],
-            None,
-        ),
-        Archive::Zip => run(
-            "unzip",
-            &[
-                OsStr::new("-q"),
-                OsStr::new("-o"),
-                file.as_os_str(),
-                OsStr::new("-d"),
-                pkg.as_os_str(),
-            ],
-            None,
-        ),
+        Archive::Zip if cfg!(windows) => extract("tar", &["-xf"], "-C"),
+        Archive::Zip => extract("unzip", &["-q", "-o"], "-d"),
     }
 }
 
@@ -645,7 +623,7 @@ fn cargo_install(cargo: &CargoSource, pkg: &Path) -> Result<(), String> {
     }
     args.push(OsStr::new("--"));
     args.push(OsStr::new(&cargo.name));
-    run_in(pkg, "cargo", &args, None)
+    run_in(pkg, "cargo", &args)
 }
 
 #[cfg(test)]

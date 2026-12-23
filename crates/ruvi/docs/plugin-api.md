@@ -15,11 +15,9 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > (`packages/*`, see "Packages" below) and questions, flows and reviews
 > (`ui/confirm`, `ui/flow/*`, `review/*`, see "Questions, flows and
 > reviews" below) work too.
-> On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
-> the sandbox arrives later, so allow only plugins you trust; Ruvi tells you
-> once per plugin that it runs without one. On Windows, run Ruvi in WSL to
-> get the Linux sandbox; natively a plugin starts only with
-> `allow_unsandboxed = true` (see "Without a sandbox" below).
+> On Linux every plugin runs in a sandbox (see "Sandbox" below). Elsewhere a
+> plugin starts only with `allow_unsandboxed = true` (see "Without a sandbox"
+> below); on Windows, Ruvi in WSL has the Linux sandbox.
 
 ## Install and allow a plugin
 
@@ -250,8 +248,12 @@ setuid programs do not work), it sees only its own `/proc` entry (not the
 environment of your other programs), and it cannot write core dumps. With
 bubblewrap it also has its own process, IPC and network namespaces: files
 and sockets outside its rules do not exist for it, it cannot see your
-other processes, and it dies with Ruvi.
+other processes, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it
+from creating user namespaces, so a program that brings its own sandbox
+(another `bwrap`, Chromium) does not start inside a plugin.
 
+- Your home directory (or one above it) is never the project, even with a
+  `.git` in it: opened there, Ruvi gives plugins no project at all.
 - A script plugin (`bin/main.py` starting with `#!/usr/bin/env python3`) may
   run its interpreter without `exec`. A shell script plugin that calls other
   programs (`sed`, `git`) needs `exec`.
@@ -296,37 +298,36 @@ other processes, and it dies with Ruvi.
   it. Without it, Landlock refuses to create a socket anywhere.
 - The kernel decides how much it can enforce. Without Landlock at all (it is
   off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
-  the plugin runs **without** a sandbox, or with bubblewrap's isolation
-  only, and Ruvi tells you so the first time it starts.
+  the plugin runs with bubblewrap's isolation only, and Ruvi tells you so the
+  first time it starts. Without bubblewrap either, it does not start (see
+  "Without a sandbox" below).
 - If the sandbox cannot be set up (bad rules, the `ruvi` binary not found,
   bubblewrap failing) the plugin does not start; it never falls back to
   running unsandboxed.
 - A plugin gets only a few environment variables, never your API keys
   (see "Environment" below).
 
-### Without a sandbox (macOS, Windows): `allow_unsandboxed`
+### Without a sandbox: `allow_unsandboxed`
 
 Only Linux has the plugin sandbox today. Elsewhere a plugin runs as a normal
-program: it can read and change everything you can, and reach the network.
+program: it can read and change everything you can, and reach the network. So
+a plugin does **not start** there unless its `[plugin.<name>]` table allows it,
+and Ruvi says so at startup:
 
-- **macOS**: the plugin starts, and Ruvi tells you the first time each
-  plugin starts that it runs without a sandbox. A macOS sandbox may come
-  later (decision 0006).
-- **Windows**: run Ruvi under WSL, where it is Linux and every plugin runs
-  in the sandbox. Natively, a plugin does **not start** unless its
-  `[plugin.<name>]` table allows it, and Ruvi says so at startup:
+```toml
+[plugin.store]
+url     = "https://github.com/someone/ruvi-store"
+version = "0.1"
+allow_unsandboxed = true   # default false; only read where there is no sandbox
+```
 
-  ```toml
-  [plugin.store]
-  url     = "https://github.com/someone/ruvi-store"
-  version = "0.1"
-  allow_unsandboxed = true   # default false; only read on systems without the sandbox
-  ```
+With it, the plugin starts and Ruvi still tells you once that it runs without
+a sandbox. This holds for:
 
-  With it, the plugin starts and Ruvi still tells you once that it runs
-  without a sandbox.
-- `allow_unsandboxed` changes nothing on Linux, where the sandbox always
-  applies, or on macOS.
+- **macOS**, until it gets a sandbox (decision 0006).
+- **Windows**. Under WSL, Ruvi is on Linux and has the sandbox.
+- **Linux** whose kernel has no Landlock, unless bubblewrap is installed. On
+  any other Linux the sandbox always applies and the key changes nothing.
 
 ## Environment
 

@@ -482,7 +482,7 @@ runs your system package manager (that needs `sudo` and is not pinned).
   plugins; see `:help packages`. `allow = [...]` grants a plugin capabilities (default none); see
   `:help plugin-api`. `env = [...]` names environment variables passed to it (default none; a
   plugin never inherits the rest of Ruvi's environment, `:help plugin-env`). `allow_unsandboxed = true`
-  lets it run on native Windows, where Ruvi has no plugin sandbox (default `false`, `:help allow_unsandboxed`). The `[plugin_host]` table sets how plugins run: restarts,
+  lets it run where Ruvi has no plugin sandbox, such as macOS and native Windows (default `false`, `:help allow_unsandboxed`). The `[plugin_host]` table sets how plugins run: restarts,
   timeouts, message size and window sizes (`:help plugin_host.max_restarts`).
 - A server Ruvi cannot install (no release and no crate, like `jsonls`) is
   not an error: Ruvi shows a warning with the command for your package
@@ -507,7 +507,10 @@ server and the root and lists two answers: `Trust` saves the root to
 `trusted_roots.toml` and starts the servers for the files already open
 there; `Not now` keeps them off until you restart Ruvi. A server can run
 code from the folder (build scripts, macros), so only trust projects you
-know.
+know. Trust covers the rest of the same git repository inside the root.
+Another repository in it (a clone, a submodule) is asked about on its own, and
+so is every folder inside a root that is not in a git repository. Your home
+directory (or one above it) covers only itself.
 
 Every choice dialog in Ruvi reads the same keys, like the code action menu
 and `vim.ui.select` in a picker:

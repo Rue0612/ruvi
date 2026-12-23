@@ -12,16 +12,18 @@ use ruvi_protocols::plugin_host::{HostCall, PluginState};
 use super::Externals;
 use super::host_ui::{CallScope, PluginUi};
 
-/// The roots a plugin may reach (see [`CallScope`]). A plugin Ruvi does not
-/// know gets the project root as its data directory too.
+/// The roots a plugin may reach (see [`CallScope`]). Without a project that
+/// is only its data directory; an empty path is no root at all.
 fn scope_for<'a>(
-    project_root: &'a Path,
+    project_root: Option<&'a Path>,
     data_dirs: &'a BTreeMap<String, PathBuf>,
     plugin: &str,
 ) -> CallScope<'a> {
+    let data_dir = data_dirs.get(plugin).map(PathBuf::as_path);
+    let either = |first: Option<&'a Path>, second| first.or(second).unwrap_or(Path::new(""));
     CallScope {
-        project_root,
-        data_dir: data_dirs.get(plugin).map_or(project_root, PathBuf::as_path),
+        project_root: either(project_root, data_dir),
+        data_dir: either(data_dir, project_root),
     }
 }
 
@@ -35,7 +37,7 @@ pub struct UiFlush {
 impl Externals {
     /// Serves one of the calls [`super::host_ui::handles`] accepts.
     pub(super) fn serve_plugin_ui(&mut self, call: HostCall, editor: &mut EditorState) {
-        let scope = scope_for(&self.project_root, &self.data_dirs, &call.plugin);
+        let scope = scope_for(self.project_root.as_deref(), &self.data_dirs, &call.plugin);
         self.ui.serve(call, editor, scope);
     }
 
@@ -90,7 +92,7 @@ impl Externals {
             return false;
         }
         if let (Some(jump), Some(owner)) = (flow.jump, owner) {
-            let scope = scope_for(&self.project_root, &self.data_dirs, &owner);
+            let scope = scope_for(self.project_root.as_deref(), &self.data_dirs, &owner);
             self.ui.jump(editor, Some(jump), scope);
         }
         true
@@ -129,5 +131,22 @@ impl Externals {
         redraw |= self.ui.follow_cursor(editor);
         redraw |= self.ui.take_dirty();
         UiFlush { redraw }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a project a plugin reaches its data directory only, not the
+    /// directory Ruvi was started in.
+    #[test]
+    fn a_plugin_without_a_project_reaches_only_its_data() {
+        let data_dirs = BTreeMap::from([("demo".to_owned(), PathBuf::from("/data/demo"))]);
+        let scope = scope_for(None, &data_dirs, "demo");
+        assert_eq!(scope.project_root, Path::new("/data/demo"));
+        assert_eq!(scope.data_dir, Path::new("/data/demo"));
+        let scope = scope_for(Some(Path::new("/work")), &data_dirs, "demo");
+        assert_eq!(scope.project_root, Path::new("/work"));
     }
 }
