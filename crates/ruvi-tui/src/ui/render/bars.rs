@@ -67,8 +67,8 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
             0,
             c,
             ' ',
-            theme.tabline_active_fg,
-            theme.tabline_fill_bg,
+            theme.tabline.active_fg,
+            theme.tabline.fill_bg,
             None,
             CellModifiers::NONE,
         );
@@ -76,31 +76,31 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
 
     let (spans, close) = layout_tabline(tabs, width);
     for span in &spans {
-        // The current tab's label is bold, as Neovim's `TabLineSel`, after
-        // the indicator mark; every other tab starts with a gap in the fill
-        // color, so neighbouring tabs read as separate tabs.
+        // Every tab starts with a `▎` mark, so neighbouring tabs read as
+        // separate tabs: the current tab's mark has its own color and its
+        // label is bold, as Neovim's `TabLineSel`; the other marks are gray.
         let (fg, bg, label_mods) = if span.active {
             (
-                theme.tabline_active_fg,
-                theme.tabline_active_bg,
+                theme.tabline.active_fg,
+                theme.tabline.active_bg,
                 CellModifiers::BOLD,
             )
         } else {
-            (theme.tabline_fg, theme.tabline_bg, CellModifiers::NONE)
+            (theme.tabline.fg, theme.tabline.bg, CellModifiers::NONE)
         };
-        let (lead, lead_fg, lead_bg) = if span.active {
-            (TABLINE_INDICATOR, theme.tabline_indicator_fg, bg)
+        let lead_fg = if span.active {
+            theme.tabline.indicator_fg
         } else {
-            (" ", fg, theme.tabline_fill_bg)
+            theme.tabline.inactive_indicator_fg
         };
         let mut col = write_span(
             grid,
             0,
             span.start,
             span.end,
-            lead,
+            TABLINE_INDICATOR,
             lead_fg,
-            lead_bg,
+            bg,
             CellModifiers::NONE,
         );
         if let Some(count) = &span.count {
@@ -110,7 +110,7 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
                 col,
                 span.end,
                 count,
-                theme.tabline_count_fg,
+                theme.tabline.count_fg,
                 bg,
                 CellModifiers::BOLD,
             );
@@ -129,8 +129,8 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
             0,
             width - 1,
             'X',
-            theme.tabline_fg,
-            theme.tabline_bg,
+            theme.tabline.fg,
+            theme.tabline.bg,
             None,
             CellModifiers::NONE,
         );
