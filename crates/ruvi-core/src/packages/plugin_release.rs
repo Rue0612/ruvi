@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::super::PackageError;
-use super::super::download::{fetch, make_executable, run, verify_sha256};
+use super::super::download::{fetch, make_executable, run_to_file, verify_sha256};
 use super::super::lock::LockedPlugin;
 use super::super::plugin_manifest::{
     CHECKSUMS_ASSET, MANIFEST_NAME, PluginManifestFile, Release, valid_file_name,
@@ -257,7 +257,7 @@ fn place(file: &Path, asset: &str, dest: &Path) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     if asset.ends_with(GZIP_SUFFIX) {
-        run("gzip", &[OsStr::new("-dc"), file.as_os_str()], Some(dest))?;
+        run_to_file("gzip", &[OsStr::new("-dc"), file.as_os_str()], dest)?;
     } else {
         std::fs::copy(file, dest).map_err(|e| e.to_string())?;
     }
