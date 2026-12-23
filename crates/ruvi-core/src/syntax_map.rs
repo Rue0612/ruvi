@@ -1,7 +1,8 @@
 //! Per-buffer syntax trees kept in sync with buffer edits, for the editor.
 //!
 //! [`SyntaxMap::sync`] runs once per frame: it attaches a grammar to newly
-//! visible buffers (by file path), feeds pending edits to their trees, and
+//! visible buffers (by file path, or by filetype for a buffer with no file
+//! such as a review's draft), feeds pending edits to their trees, and
 //! parses within a time budget. Large files finish over several frames.
 
 use std::cell::OnceCell;
@@ -21,6 +22,8 @@ use crate::treesitter::{FoldRange, GrammarRegistry, Syntax, SyntaxError};
 struct Entry {
     /// Path the grammar was detected from (re-detected when it changes).
     path: Option<PathBuf>,
+    /// Filetype the grammar was picked by when there is no path.
+    filetype: Option<String>,
     /// `None` when no grammar applies to this buffer.
     syntax: Option<Syntax>,
     /// Capture index → highlight group for this grammar's query.
@@ -78,11 +81,14 @@ impl SyntaxMap {
                 continue;
             };
             let path = buf.path().cloned();
-            let stale = self.entries.get(&id).is_none_or(|e| e.path != path);
+            let filetype = buf.filetype().map(str::to_owned);
+            let stale =
+                (self.entries.get(&id)).is_none_or(|e| e.path != path || e.filetype != filetype);
             if stale {
                 // A fresh tree parses the whole text; earlier edits are irrelevant.
                 record(&mut self.drained, id, buf.take_syntax_edits());
-                self.entries.insert(id, new_entry(&registry, path));
+                self.entries
+                    .insert(id, new_entry(&registry, path, filetype));
             }
             let Some(entry) = self.entries.get_mut(&id) else {
                 continue;
@@ -265,10 +271,17 @@ fn record(drained: &mut Vec<(BufferId, SyntaxEdits)>, id: BufferId, edits: Synta
     }
 }
 
-fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>) -> Entry {
+fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option<String>) -> Entry {
+    // A buffer with a file goes by the file's name; one with no file by its
+    // filetype, when a grammar has that name.
+    let by_filetype = || {
+        let name = filetype.clone().filter(|_| path.is_none())?;
+        registry.available().contains(&name).then_some(name)
+    };
     let syntax = path
         .as_deref()
         .and_then(|p| registry.detect(p))
+        .or_else(by_filetype)
         .and_then(|name| match registry.load(&name) {
             Ok(config) => Some(config),
             Err(err) => {
@@ -287,6 +300,7 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>) -> Entry {
     });
     Entry {
         path,
+        filetype,
         syntax,
         groups,
         folds: OnceCell::new(),

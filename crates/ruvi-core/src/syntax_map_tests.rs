@@ -290,3 +290,24 @@ fn large_files_parse_across_several_syncs() {
     assert!(!editor.syntax_pending());
     assert!(groups_on_row(&editor, 1).contains(&("0".into(), HighlightGroup::Number)));
 }
+
+/// A buffer with no file, such as a review's draft, is highlighted by its
+/// filetype when a grammar has that name, and not otherwise.
+#[test]
+fn a_buffer_with_no_file_goes_by_its_filetype() {
+    let (_tmp, registry) = registry();
+    let mut editor = EditorState::new();
+    let id = editor.open_text("{\"a\": 1}\n", None);
+    editor.set_grammar_registry(registry);
+    assert!(!editor.sync_syntax(BUDGET));
+    assert_eq!(editor.buffer_language(id), None);
+
+    editor.buffer_mut(id).unwrap().set_filetype(Some("json".into()));
+    assert!(!editor.sync_syntax(BUDGET));
+    assert_eq!(editor.buffer_language(id), Some("json"));
+    assert!(groups_on_row(&editor, 0).contains(&("1".into(), HighlightGroup::Number)));
+
+    editor.buffer_mut(id).unwrap().set_filetype(Some("text".into()));
+    assert!(!editor.sync_syntax(BUDGET));
+    assert_eq!(editor.buffer_language(id), None);
+}
