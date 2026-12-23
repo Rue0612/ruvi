@@ -343,6 +343,23 @@ fn script_interpreter_is_runnable() {
     );
 }
 
+/// A `#!` line opens single programs, never a directory of them.
+#[cfg(unix)]
+#[test]
+fn script_interpreter_is_never_a_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("main.sh");
+    for line in [
+        "#!/usr/bin/env -S -C /usr sh",
+        "#!/usr/bin/env /usr",
+        "#!/usr",
+    ] {
+        std::fs::write(&script, line).expect("write");
+        let found = script_interpreters(&script, Some(&OsString::from("/usr/bin")));
+        assert!(found.iter().all(|p| p.is_file()), "{line}: {found:?}");
+    }
+}
+
 /// Programs resolve like the OS resolves them.
 #[cfg(unix)]
 #[test]
