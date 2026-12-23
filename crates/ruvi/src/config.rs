@@ -18,7 +18,7 @@ use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::placement::WindowPlacement;
-use ruvi_core::project::holds_home;
+use ruvi_core::project::{holds_home, repository_root};
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -996,9 +996,11 @@ impl TrustedRoots {
         self.roots.insert(normalize_trust_path(root));
     }
 
-    /// Returns `true` if `candidate` equals or lies beneath a trusted root.
-    /// The home directory (or one above it) covers only itself: trusting it
-    /// for a loose file must not trust every project in it.
+    /// Returns `true` if `candidate` is a trusted root, or lies beneath one
+    /// in the same git repository. Another repository inside it, or a folder
+    /// beneath a root outside git, came from somewhere else and needs its own
+    /// answer. The home directory (or one above it) covers only itself, even
+    /// with a `.git` of dotfiles.
     #[must_use]
     pub fn is_trusted(&self, candidate: &Path) -> bool {
         self.is_trusted_with_home(candidate, etcetera::home_dir().ok().as_deref())
@@ -1006,10 +1008,16 @@ impl TrustedRoots {
 
     fn is_trusted_with_home(&self, candidate: &Path, home: Option<&Path>) -> bool {
         let target = normalize_trust_path(candidate);
-        let only_itself = |root: &Path| home.is_some_and(|home| holds_home(root, home));
+        let repository = repository_root(&target);
+        let covers = |root: &Path| {
+            repository.is_some()
+                && target.starts_with(root)
+                && repository_root(root) == repository
+                && !home.is_some_and(|home| holds_home(root, home))
+        };
         self.roots
             .iter()
-            .any(|root| target == *root || (target.starts_with(root) && !only_itself(root)))
+            .any(|root| target == *root || covers(root))
     }
 }
 
