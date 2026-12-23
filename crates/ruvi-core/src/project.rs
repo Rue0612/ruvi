@@ -103,6 +103,13 @@ pub fn holds_home(dir: &Path, home: &Path) -> bool {
     real(home).starts_with(real(dir))
 }
 
+/// The git repository `dir` belongs to: its nearest folder with a `.git` of
+/// any kind (a directory, or the file of a worktree or submodule).
+#[must_use]
+pub fn repository_root(dir: &Path) -> Option<PathBuf> {
+    find_nearest_ancestor(dir, |dir| dir.join(".git").symlink_metadata().is_ok())
+}
+
 fn resolve_start_dir(start: &Path) -> PathBuf {
     let candidate = if start.is_dir() {
         start.to_path_buf()
