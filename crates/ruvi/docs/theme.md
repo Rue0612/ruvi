@@ -68,6 +68,8 @@ rust = "#fab387"
 - `tabline_count_fg` — Tabline window-count color
 - `tabline_indicator_fg` — Color of the `▎` mark before the current tab's label
 - `tabline_inactive_indicator_fg` — Color of the `▎` mark before every other tab's label
+- `tabline_hover_bg` — Background of a tab under the mouse (not the current tab)
+- `tabline_close_fg` — Color of a tab's close icon (`tab_close_button` in `config.toml`)
 - `statusline_insert_bg` — Statusline mode color in Insert mode
 - `statusline_visual_bg` — Statusline mode color in Visual modes
 - `statusline_replace_bg` — Statusline mode color in Replace mode
