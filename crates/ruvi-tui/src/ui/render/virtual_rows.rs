@@ -7,10 +7,12 @@ use std::collections::BTreeMap;
 
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
+use ruvi_core::flow::FlowNodeKind;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::UiTheme;
+use crate::ui::flow::kind_color;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::sanitize::sanitize_grapheme;
 
@@ -197,11 +199,13 @@ pub(super) fn render_virtual_line(
             indent,
             width,
             title,
+            kind,
         } => {
             let note = Note {
                 indent,
                 width,
                 title,
+                kind,
             };
             render_note_line(grid, row, cols, &line.text, note, left_col, theme);
         }
@@ -219,6 +223,7 @@ struct Note {
     indent: u16,
     width: u16,
     title: bool,
+    kind: FlowNodeKind,
 }
 
 /// Draws one line of a note: the gutter blank, then, `indent` columns into
@@ -248,7 +253,7 @@ fn render_note_line(
             row,
             left,
             NOTE_LINE,
-            theme.map.selected_fg,
+            kind_color(note.kind, theme),
             bg,
             None,
             CellModifiers::NONE,
@@ -322,11 +327,17 @@ mod tests {
                 indent: 2,
                 width: 6,
                 title: true,
+                kind: FlowNodeKind::Risk,
             },
         };
         let theme = UiTheme::default();
         render_virtual_line(&mut grid, 0, COLS, &line, (0, TABSTOP), &theme);
         assert_eq!(grid.row_text(0), "     ┃ why");
+        assert_eq!(
+            grid.get(0, 5).unwrap().fg,
+            theme.plugin_error_fg,
+            "kind's color"
+        );
         assert_eq!(grid.get(0, 5).unwrap().bg, theme.map.selected_bg);
         assert_eq!(grid.get(0, 4).unwrap().bg, theme.bg);
     }

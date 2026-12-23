@@ -114,6 +114,7 @@ fn note_lines(
                 indent,
                 width,
                 title,
+                kind: node.kind,
             },
         })
         .collect()

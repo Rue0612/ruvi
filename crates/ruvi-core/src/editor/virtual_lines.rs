@@ -24,6 +24,8 @@ pub enum VirtualLineKind {
         width: u16,
         /// Whether this is the note's first line, its title.
         title: bool,
+        /// The node's kind, whose color the note's left line has.
+        kind: crate::flow::FlowNodeKind,
     },
 }
 
