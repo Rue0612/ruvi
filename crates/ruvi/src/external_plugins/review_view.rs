@@ -77,6 +77,8 @@ impl ReviewView {
                 let _ = editor.set_scratch(base);
                 let draft = editor.open_text(&file.after_text(), None);
                 let _ = editor.set_draft(draft);
+                let name = CompactString::from(file.path.display().to_string());
+                let _ = editor.set_unsaved_name(draft, Some(name));
                 for id in [base, draft] {
                     if let Some(buf) = editor.buffer_mut(id) {
                         buf.set_filetype(filetype.clone());

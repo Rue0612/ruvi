@@ -171,6 +171,8 @@ fn open_copy(
         .unwrap_or_default();
     let copy = editor.open_text(&text, None);
     let _ = editor.set_scratch(copy);
+    let name = CompactString::from(file.path.display().to_string());
+    let _ = editor.set_unsaved_name(copy, Some(name));
     if let Some(buf) = editor.buffer_mut(copy) {
         buf.set_readonly(true);
         buf.set_filetype(guess_filetype(&file.path).map(CompactString::from));

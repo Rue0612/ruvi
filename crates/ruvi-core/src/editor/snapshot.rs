@@ -78,11 +78,15 @@ impl EditorState {
                         .is_some_and(Buffer::is_dirty)
                 });
                 let label = tp.label.clone().unwrap_or_else(|| {
-                    self.windows
-                        .get(&tp.active_window)
-                        .and_then(|w| self.buffers.get(&w.buffer_id))
-                        .and_then(|b| b.path())
-                        .map_or_else(|| "[No Name]".to_owned(), |p| self.tab_path_label(p))
+                    let shown = self.windows.get(&tp.active_window).map(|w| w.buffer_id);
+                    let buffer = shown.and_then(|id| self.buffers.get(&id));
+                    match buffer.and_then(|b| b.path()) {
+                        Some(p) => self.tab_path_label(p),
+                        None => shown
+                            .and_then(|id| self.unsaved_name(id))
+                            .unwrap_or("[No Name]")
+                            .to_owned(),
+                    }
                 });
                 TabSnapshot {
                     id: *tid,
@@ -209,7 +213,7 @@ impl EditorState {
                     options: w.options.clone(),
                     dirty: b.is_dirty(),
                     readonly: b.readonly(),
-                    file_name: b.path().map(|p| p.display().to_string()),
+                    file_name: self.shown_file_name(w.buffer_id),
                     active: is_active_win,
                     diff_highlights,
                     virtual_lines,
@@ -244,7 +248,7 @@ impl EditorState {
             options: win.options.clone(),
             dirty: buf.is_dirty(),
             readonly: buf.readonly(),
-            file_name: buf.path().map(|p| p.display().to_string()),
+            file_name: self.shown_file_name(win.buffer_id),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),

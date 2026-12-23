@@ -105,10 +105,10 @@ pub(super) fn render_diff_filler_row(
     }
 }
 
-/// Draws virtual line `line` in `row`, its text shifted left by `left_col`
+/// Draws deleted line `line` in `row`, its text shifted left by `left_col`
 /// display columns (when the window scrolls sideways), tabs as `tabstop`
 /// spaces and control characters made visible.
-pub(super) fn render_virtual_line(
+fn render_deleted_line(
     grid: &mut CellGrid,
     row: u16,
     cols: RowCols,
@@ -116,20 +116,6 @@ pub(super) fn render_virtual_line(
     (left_col, tabstop): (usize, usize),
     theme: &UiTheme,
 ) {
-    if let VirtualLineKind::Note {
-        indent,
-        width,
-        title,
-    } = line.kind
-    {
-        let note = Note {
-            indent,
-            width,
-            title,
-        };
-        render_note_line(grid, row, cols, &line.text, note, left_col, theme);
-        return;
-    }
     let (fg, bg) = (theme.fg, theme.diff_delete_bg);
     for c in cols.start..cols.text {
         grid.set_cell_with_char(
@@ -190,6 +176,35 @@ pub(super) fn render_virtual_line(
         }
         let symbol = if raw == TAB { " " } else { &grapheme };
         grid.set_cell(row, col, symbol, fg, bg, None, CellModifiers::NONE);
+    }
+}
+
+/// Draws virtual line `line` in `row`: a deleted line, or a line of a
+/// note. `left_col` display columns are scrolled off to the left.
+pub(super) fn render_virtual_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    line: &VirtualLine,
+    (left_col, tabstop): (usize, usize),
+    theme: &UiTheme,
+) {
+    match line.kind {
+        VirtualLineKind::Deleted => {
+            render_deleted_line(grid, row, cols, line, (left_col, tabstop), theme);
+        }
+        VirtualLineKind::Note {
+            indent,
+            width,
+            title,
+        } => {
+            let note = Note {
+                indent,
+                width,
+                title,
+            };
+            render_note_line(grid, row, cols, &line.text, note, left_col, theme);
+        }
     }
 }
 
