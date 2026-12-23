@@ -105,3 +105,26 @@ fn steps_move_only_in_a_chat_tab() {
     let _ = editor.switch_tab(first);
     assert!(!chats.step(&editor, ChatStep::Down));
 }
+
+#[test]
+fn yy_copies_the_selected_message_line_wise() {
+    use ruvi_core::registers::{RegisterKind, RegisterName};
+
+    let mut ui = super::super::host_ui::PluginUi::default();
+    let (mut editor, tab) = editor_with_chat(&mut ui.chats);
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::Agent, "first\nsecond\nthird"),
+        block(2, wire::ChatBlockKind::Agent, "last"),
+    ];
+    ui.chats
+        .append("harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+    assert!(ui.chats.step(&editor, ChatStep::First));
+    let told = ui.chat_command(super::super::chat_actions::COPY_MESSAGE, &mut editor);
+    assert_eq!(told.as_deref(), Some("3 lines yanked"));
+    let entry = editor
+        .read_register_with(RegisterName::Unnamed, None, None, None)
+        .unwrap();
+    assert_eq!(entry.text, "first\nsecond\nthird\n");
+    assert_eq!(entry.kind, RegisterKind::Linewise);
+}

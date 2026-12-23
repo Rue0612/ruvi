@@ -220,6 +220,19 @@ impl ChatTabs {
         true
     }
 
+    /// The text of the selected block in the chat of the active tab.
+    pub(crate) fn selected_text(&mut self, editor: &EditorState) -> Option<String> {
+        let area = chat_area(editor);
+        let chat = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.tab == editor.active_tab_id())?;
+        let layout = ChatLayout::new(chat.log.blocks(), area.width);
+        chat.view.settle(&layout, area.height);
+        let index = chat.view.selected(&layout)?;
+        chat.log.blocks().get(index).map(|b| b.text.clone())
+    }
+
     /// Draws the chat of the active tab over its window, and hides the
     /// editor's cursor there unless `input_focused` (the tab's docked input
     /// has the keys and its own cursor).
