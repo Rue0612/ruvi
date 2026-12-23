@@ -242,15 +242,18 @@ What a plugin may touch:
 | UDP (DNS, anything else) | blocked with bubblewrap | `network` |
 | Unix sockets outside its directories (D-Bus session bus, ssh agent, Wayland, X11) | blocked with bubblewrap | — |
 | Signals to processes outside the sandbox | blocked | — |
+| Kernel features plugins do not need: `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, new user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | — |
 
 Also: the plugin can never gain privileges (`no_new_privs`, so `sudo` and
 setuid programs do not work), it sees only its own `/proc` entry (not the
 environment of your other programs), and it cannot write core dumps. With
 bubblewrap it also has its own process, IPC and network namespaces: files
 and sockets outside its rules do not exist for it, it cannot see your
-other processes, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it
-from creating user namespaces, so a program that brings its own sandbox
-(another `bwrap`, Chromium) does not start inside a plugin.
+other processes, and it dies with Ruvi.
+
+Programs that need one of the blocked kernel features do not work inside a
+plugin: `perf`, 32-bit programs, and those that bring their own sandbox
+(another `bwrap`, Chromium).
 
 - Your home directory (or one above it) is never the project, even with a
   `.git` in it: opened there, Ruvi gives plugins no project at all.
