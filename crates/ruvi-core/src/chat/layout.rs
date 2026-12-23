@@ -83,8 +83,13 @@ impl ChatLayout {
                 layout.push(index, ChatRowKind::Pad);
             }
             let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
+            // Blank lines around the text are the plugin's spacing; the
+            // layout spaces blocks itself.
+            let shown = block.text.trim_matches('\n');
+            let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
             let mut first = true;
-            for (start, end) in wrap(&block.text, cells) {
+            for (start, end) in wrap(shown, cells) {
+                let (start, end) = (start + skipped, end + skipped);
                 layout.push(index, ChatRowKind::Text { first, start, end });
                 first = false;
             }

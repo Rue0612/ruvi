@@ -135,3 +135,14 @@ fn scroll_keeps_the_cursor_on_screen() {
     assert!(view.cursor >= view.top && view.cursor < view.top + 3);
     assert!(layout.block_at(view.cursor).is_some());
 }
+
+#[test]
+fn blank_lines_around_a_block_are_not_drawn() {
+    let chat = log(&[(ChatBlockKind::Agent, "\n\nReading\n")]);
+    let layout = ChatLayout::new(chat.blocks(), 20);
+    assert_eq!(layout.rows.len(), 1);
+    let ChatRowKind::Text { start, end, .. } = layout.rows[0].kind else {
+        panic!("a text row");
+    };
+    assert_eq!(&chat.blocks()[0].text[start..end], "Reading");
+}
