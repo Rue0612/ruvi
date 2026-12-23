@@ -23,7 +23,14 @@ const GROWN_ROW_GAP: usize = 1;
 /// Lays the map of `session` out as `view` shows it.
 #[must_use]
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
-    let tree = build(&session.nodes, &session.edges, view.zoom == MapZoom::Groups);
+    // A group no node carries any more (the plugin changed the flow) shows
+    // the whole map again.
+    let level = view
+        .level
+        .as_deref()
+        .filter(|l| session.nodes.iter().any(|n| n.group.as_deref() == Some(*l)));
+    let collapse = view.zoom == MapZoom::Groups && level.is_none();
+    let tree = build(&session.nodes, &session.edges, collapse, level);
     if tree.items.is_empty() {
         return MapLayout::default();
     }
@@ -60,6 +67,7 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         height: boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0),
         boxes,
         links,
+        level: level.map(str::to_owned),
     }
 }
 

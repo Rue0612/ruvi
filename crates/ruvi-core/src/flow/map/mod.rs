@@ -141,6 +141,9 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
+    /// The group whose own map this is, for the breadcrumb trail; `None`
+    /// on the whole flow's map.
+    pub level: Option<String>,
 }
 
 impl MapLayout {
@@ -185,6 +188,8 @@ pub struct MapView {
     /// Top-left map cell of the view, when the map is wider or taller
     /// than the view.
     pub scroll: (usize, usize),
+    /// The group entered (its label): the map shows that group's own map.
+    pub level: Option<String>,
 }
 
 #[cfg(test)]

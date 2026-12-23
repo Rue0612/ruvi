@@ -166,13 +166,18 @@ impl MapView {
         else {
             return false;
         };
-        if self.zoom == MapZoom::Groups
-            && session
-                .nodes
-                .iter()
-                .any(|n| n.id == id && n.group.is_some())
-        {
+        let group = session
+            .nodes
+            .iter()
+            .find(|n| n.id == id)
+            .and_then(|n| n.group.clone());
+        if self.zoom == MapZoom::Groups && group.is_some() {
             self.zoom = MapZoom::Titles;
+        }
+        // The lesson goes on past a group's own map: leaving its nodes
+        // goes back to the whole map.
+        if self.level.is_some() && self.level != group {
+            self.level = None;
         }
         self.select(session, &id)
     }
@@ -279,6 +284,43 @@ impl MapView {
         );
         let clamped = self.placement(map, (cols, rows));
         self.scroll = (clamped.scroll_x, clamped.scroll_y);
+    }
+
+    /// Opens the own map of the selected group box, with its first node
+    /// selected. Returns whether a group was entered.
+    pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
+        let Some(label) = map
+            .selected()
+            .filter(|b| matches!(b.kind, MapBoxKind::Group { .. }))
+            .and_then(|b| b.id.strip_prefix(super::GROUP_ID_PREFIX))
+            .filter(|label| map.level.as_deref() != Some(*label))
+            .map(str::to_owned)
+        else {
+            return false;
+        };
+        let first = session
+            .nodes
+            .iter()
+            .find(|n| n.group.as_deref() == Some(label.as_str()))
+            .map(|n| n.id.clone());
+        self.level = Some(label);
+        self.zoom = MapZoom::Titles;
+        self.scroll = (0, 0);
+        if let Some(first) = first {
+            let _ = self.select(session, &first);
+        }
+        true
+    }
+
+    /// Goes back from a group's own map to the whole map, with the group
+    /// selected. Returns whether there was a level to leave.
+    pub fn leave_group(&mut self) -> bool {
+        let Some(label) = self.level.take() else {
+            return false;
+        };
+        self.selected = Some(format!("{}{label}", super::GROUP_ID_PREFIX));
+        self.scroll = (0, 0);
+        true
     }
 
     /// Whether the selected box is a group whose nodes are hidden in it.

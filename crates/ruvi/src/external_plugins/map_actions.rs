@@ -8,7 +8,7 @@
 //! node's change again, and `zo` / `gg` bring the map back.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::flow::map::{MapDirection, MapZoom, PAN_ROWS};
+use ruvi_core::flow::map::{MapDirection, PAN_ROWS};
 use ruvi_core::flow::{FlowTarget, FlowViewMode};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
@@ -46,6 +46,8 @@ pub(crate) const NEXT_NODE: &str = "map.next_node";
 pub(crate) const PREV_NODE: &str = "map.prev_node";
 /// Enters the selected box.
 pub(crate) const ENTER: &str = "map.enter";
+/// Goes up from a group's own map to the whole map.
+pub(crate) const UP: &str = "map.up";
 /// Shows the next layer filter.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
 /// Shows the previous layer filter.
@@ -88,6 +90,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("]n", NEXT_NODE, "Next node in the lesson order"),
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
+    key("-", UP, "Go up one level"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
@@ -173,6 +176,9 @@ impl PluginUi {
             NEXT_NODE | PREV_NODE => {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
+            UP => {
+                let _ = view.leave_group();
+            }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();
             }
@@ -213,19 +219,18 @@ impl PluginUi {
                 let _ = self.maps.hide_code(editor);
                 return false;
             }
-            PAN_LEFT | PAN_RIGHT | ZOOM_IN => {}
+            PAN_LEFT | PAN_RIGHT | ZOOM_IN | UP => {}
             _ => return false,
         }
         true
     }
 
-    /// `<CR>` on the map: a code node shows its code in place of the map;
-    /// another node that points into a review shows it in the review's
-    /// tab; a group collapsed into one box opens.
+    /// `<CR>` on the map: a group opens its own map; a code node shows its
+    /// code in place of the map; another node that points into a review
+    /// shows it in the review's tab.
     fn enter_map_node(&mut self, editor: &mut EditorState) -> Option<String> {
-        let (view, _, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
-        if view.on_collapsed_group(&map) {
-            view.zoom = MapZoom::Titles;
+        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
+        if view.enter_group(session, &map) {
             return None;
         }
         let selected = map.selected()?.id.clone();

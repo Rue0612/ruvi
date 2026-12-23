@@ -146,9 +146,11 @@ in the map tab:
   grow until their explanation fits (wrapped at `textwidth`)
 - `gg` — The whole map, titles only (groups collapse when it does not fit)
 - `zz` — Frame the selected node: grown, with its neighbors, centered
-- `<CR>` — Enter the node: a code node shows its code (below); another node
-  that points into a review shows it in the review's tab; a collapsed group
-  opens
+- `<CR>` — Enter the node: a group opens its own map (its nodes only, with
+  the trail `Title › Group` on top); a code node shows its code (below);
+  another node that points into a review shows it in the review's tab
+- `-` — Go up from a group's own map to the whole map (`]n` / `[n` also
+  leave the group after its last node)
 - `<Tab>` / `<S-Tab>` — Next / previous layer filter (the pills after the
   title)
 - `m` — Same as `<leader>htm`

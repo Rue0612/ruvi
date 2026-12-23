@@ -195,3 +195,70 @@ fn the_view_centers_or_scrolls() {
     let answer = map.find("answer").unwrap();
     assert!(placed.to_view((answer.x, answer.y), (10, 3)).is_some());
 }
+
+/// `<CR>` on a group box opens the group's own map: the group as the root,
+/// only its nodes under it, linked by their edges, and the first one
+/// selected; going up comes back with the group selected.
+#[test]
+fn entering_a_group_shows_its_own_map_and_up_comes_back() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    let core = format!("{GROUP_ID_PREFIX}Core");
+    assert!(view.select(&mut session, &core));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+    let inside = view.layout(&session, SIZES);
+    let ids: Vec<&str> = inside.boxes.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, [core.as_str(), "count_words", "is_blank"]);
+    assert_eq!(inside.level.as_deref(), Some("Core"));
+    assert_eq!(inside.selected().unwrap().id, "count_words");
+    let parent_of = |id: &str| {
+        let to = inside.boxes.iter().position(|b| b.id == id).unwrap();
+        let link = inside.links.iter().find(|l| l.tree && l.to == to).unwrap();
+        inside.boxes[link.from].id.clone()
+    };
+    assert_eq!(
+        parent_of("is_blank"),
+        "count_words",
+        "edges inside the group"
+    );
+    assert!(!view.enter_group(&mut session, &inside), "already inside");
+
+    assert!(view.leave_group());
+    let back = view.layout(&session, SIZES);
+    assert_eq!(back.level, None);
+    assert_eq!(back.selected().unwrap().id, core);
+    assert!(!view.leave_group());
+}
+
+/// The lesson order goes on past a group's own map: the node after the
+/// group's last one is on the whole map.
+#[test]
+fn the_lesson_order_leaves_a_group_after_its_last_node() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, &format!("{GROUP_ID_PREFIX}Core")));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+    assert!(view.select_in_lesson(&mut session, true));
+    assert_eq!(view.level.as_deref(), Some("Core"));
+    assert!(view.select_in_lesson(&mut session, true));
+    assert_eq!(view.level, None);
+    assert_eq!(
+        view.layout(&session, SIZES).selected().unwrap().id,
+        "answer"
+    );
+}
+
+/// A group the plugin no longer sends shows the whole map again.
+#[test]
+fn a_group_that_is_gone_shows_the_whole_map() {
+    let mut session = walkthrough();
+    let view = MapView {
+        level: Some("Gone".to_owned()),
+        ..MapView::default()
+    };
+    assert_eq!(view.layout(&session, SIZES).level, None);
+    session.nodes.truncate(1);
+    assert_eq!(view.layout(&session, SIZES).boxes.len(), 1);
+}

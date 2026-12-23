@@ -26,6 +26,8 @@ const LINK_ARROW: &str = "▸";
 const LINK_ELBOW_OFFSET: usize = 3;
 /// Columns between the title and the first filter pill.
 const TITLE_PILLS_GAP: usize = 2;
+/// Between the steps of the breadcrumb trail on a group's own map.
+const TRAIL_SEPARATOR: &str = " › ";
 /// Columns from a box's left line to its text.
 const TEXT_INSET: usize = 2;
 
@@ -76,7 +78,7 @@ pub fn render_map_tab(
             grid.set_cell(row, col, " ", blank.0, blank.1, None, blank.2);
         }
     }
-    let title = snapshot.display_title();
+    let title = heading_text(snapshot, map);
     let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
     let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
     if let Ok(offset) = u16::try_from(title_w + TITLE_PILLS_GAP)
@@ -97,6 +99,17 @@ pub fn render_map_tab(
     }
 }
 
+/// The tab's heading: the flow's title, then, on a group's own map, the
+/// breadcrumb trail down to that group.
+fn heading_text(snapshot: &FlowSnapshot, map: &MapLayout) -> String {
+    let mut text = snapshot.display_title();
+    if let Some(level) = &map.level {
+        text.push_str(TRAIL_SEPARATOR);
+        text.push_str(level);
+    }
+    text
+}
+
 /// What a click at screen `(col, row)` in the map tab hits.
 #[must_use]
 pub fn hit_test_map_tab<'a>(
@@ -111,7 +124,7 @@ pub fn hit_test_map_tab<'a>(
         return None;
     }
     if row == area.row {
-        let title_w = UnicodeWidthStr::width(snapshot.display_title().as_str());
+        let title_w = UnicodeWidthStr::width(heading_text(snapshot, map).as_str());
         let start = title_w + TITLE_PILLS_GAP;
         let width = usize::from(area.width).saturating_sub(start);
         return hit_test_filter_bar(snapshot, rel_col.checked_sub(start)?, width);
