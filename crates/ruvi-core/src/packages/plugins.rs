@@ -71,10 +71,10 @@ pub struct PluginSpec {
     /// (`:help plugin-env`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
-    /// Lets the plugin run on a system where Ruvi has no plugin sandbox.
-    /// Needed on native Windows, where a plugin does not start without it;
-    /// elsewhere it changes nothing. `false` by default (decision 0006,
-    /// `:help plugin-sandbox`).
+    /// Lets the plugin run where Ruvi cannot sandbox it: macOS, native
+    /// Windows, and Linux with neither Landlock nor bubblewrap. It does not
+    /// start there without this. `false` by default (decision 0006, `:help
+    /// plugin-sandbox`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_unsandboxed: bool,
     /// Plugin-specific configuration passed to the plugin on `initialize`

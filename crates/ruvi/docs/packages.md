@@ -99,16 +99,15 @@ version = "1.2"
   (for a plugin's developer, who builds it there; `:help plugin-release`).
   Ruvi runs an installed plugin when it is first used (`:help plugin-api`),
   on Linux inside the plugin sandbox (`:help plugin-sandbox`). Without a
-  sandbox (macOS, Windows) Ruvi tells you once per plugin.
+  sandbox it needs `allow_unsandboxed` (below).
 - `allow = ["ui", ...]` grants the plugin capabilities (default: none). See
   `:help plugin-api` for the list and for writing a plugin.
 - `env = ["ANTHROPIC_API_KEY", ...]` passes those environment variables to
   the plugin (default: none). Otherwise a plugin sees only a few basic ones
   like `PATH` and `HOME`, never your API keys (`:help plugin-env`).
-- `allow_unsandboxed = true` lets the plugin run on native Windows, where
-  Ruvi has no plugin sandbox (default `false`: the plugin does not start
-  there). It changes nothing on Linux or macOS (`:help plugin-sandbox`,
-  "Without a sandbox").
+- `allow_unsandboxed = true` lets the plugin run where Ruvi has no sandbox for
+  it, such as macOS and native Windows (default `false`: the plugin does not
+  start there; `:help plugin-sandbox`, "Without a sandbox").
 - The previous version is kept for `--rollback-plugin`. A plugin that is
   installed but no longer in `config.toml` is left alone until you run
   `ruvi --remove-plugin <name>`.
