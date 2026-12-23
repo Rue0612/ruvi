@@ -1,6 +1,6 @@
 //! Downloads shared by packages that ship prebuilt files (language servers
 //! and external plugins): fetching over HTTPS, checking SHA-256 checksums
-//! and running the small unpacking tools, always without a shell.
+//! and running `gzip` and `cargo`, always without a shell.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -11,21 +11,17 @@ use sha2::{Digest, Sha256};
 
 /// Largest file a download or a `.gz` may produce. The largest package today
 /// is about 120 MB.
-const MAX_FILE_BYTES: u64 = 512 * BYTES_PER_MIB;
-const BYTES_PER_MIB: u64 = 1024 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 512 * BYTES_PER_MIB;
+pub(super) const BYTES_PER_MIB: u64 = 1024 * 1024;
 /// Seconds curl waits for a connection.
 const CONNECT_TIMEOUT_SECS: &str = "30";
-/// curl gives up below this speed for [`STALL_SECS`].
-const STALL_BYTES_PER_SEC: &str = "1024";
-const STALL_SECS: &str = "60";
+/// curl and git give up below this speed for [`STALL_SECS`].
+pub(super) const STALL_BYTES_PER_SEC: &str = "1024";
+pub(super) const STALL_SECS: &str = "60";
 /// Seconds one download may take in total.
 const MAX_DOWNLOAD_SECS: &str = "3600";
 
-pub(super) fn run(program: &str, args: &[&OsStr]) -> Result<(), String> {
-    run_in(Path::new("."), program, args)
-}
-
-/// [`run`] in `dir`, for tools that obey files of the folder they start in
+/// Runs `program` in `dir`, for tools that obey files of the folder they start in
 /// (rustup's `cargo` reads `rust-toolchain.toml`): the open folder is not
 /// trusted.
 pub(super) fn run_in(dir: &Path, program: &str, args: &[&OsStr]) -> Result<(), String> {
@@ -76,7 +72,7 @@ fn run_capped(program: &str, args: &[&OsStr], dest: &Path, max: u64) -> Result<(
     check(program, &output)
 }
 
-fn start_error(program: &str, e: &std::io::Error) -> String {
+pub(super) fn start_error(program: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
         format!("`{program}` is not installed (it is needed to install packages)")
     } else {
@@ -84,7 +80,7 @@ fn start_error(program: &str, e: &std::io::Error) -> String {
     }
 }
 
-fn check(program: &str, output: &Output) -> Result<(), String> {
+pub(super) fn check(program: &str, output: &Output) -> Result<(), String> {
     if output.status.success() {
         Ok(())
     } else {
