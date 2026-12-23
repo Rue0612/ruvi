@@ -15,18 +15,18 @@ use std::path::Path;
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
-    FlowError, FlowFilterState, FlowFilterUpdate, FlowInputState, FlowNodeKind, FlowNodeState,
-    FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget, FlowUpdateSpec,
-    FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
-    MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS,
-    MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
-    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowNodeKind,
+    FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
+    FlowUpdateSpec, FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS,
+    MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES,
+    MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
+    MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
 
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
-    validate_edges, validate_filters, validate_nodes,
+    validate_edges, validate_filters, validate_groups, validate_nodes,
 };
 
 /// Store managing zero or more open plugin [`FlowSession`]s (topmost is active).
@@ -64,6 +64,7 @@ impl FlowStore {
         let edges = validate_edges(spec.edges, &nodes)?;
         let filters = validate_filters(spec.filters)?;
         let active_filter = validate_active_filter(spec.active_filter, &filters)?;
+        let groups = validate_groups(spec.groups)?;
         let active_node = match spec.active {
             Some(id) => {
                 let id = sanitize_single_line(&id);
@@ -87,6 +88,7 @@ impl FlowStore {
             input: None,
             filters,
             active_filter,
+            groups,
         });
         Ok(id)
     }

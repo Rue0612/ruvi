@@ -134,6 +134,17 @@ wraps a node's explanation at this width when the node grows (`:help
 map-tab`), and the note over a code node's code is at most this wide, its
 left line included (`:help map-code`).
 
+### `default_minimap`
+String, default `"current_level"`. The minimap that full-screen code in the
+map tab starts with: `"current_level"` shows the map of the level you are in,
+`"whole_map"` the whole flow's map. `<leader>hto` switches while Ruvi runs
+(`:help map-minimap`).
+
+### `max_minimaps`
+Integer, default `1`. How many minimaps show at once over full-screen code in
+the map tab. `0` shows none; `2` shows both, inside a group's map. Values above
+`2` show both.
+
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
 hides it.

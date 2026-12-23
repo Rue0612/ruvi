@@ -34,6 +34,8 @@ pub const MAX_TAG_CHARS: usize = 32;
 pub const MAX_GROUP_CHARS: usize = 48;
 /// Maximum character length of a layer filter pill label.
 pub const MAX_FILTER_LABEL_CHARS: usize = 24;
+/// Maximum character length of what a group box counts (`Red→Green`).
+pub const MAX_COUNT_LABEL_CHARS: usize = 24;
 /// Anti-spoofing prefix prepended to every plugin flow title.
 pub const FLOW_TITLE_PREFIX: &str = "Plugin ";
 
@@ -309,6 +311,8 @@ pub struct FlowOpenSpec {
     pub filters: Vec<FlowFilterState>,
     /// Optional initially selected filter id.
     pub active_filter: Option<String>,
+    /// What group boxes count.
+    pub groups: Vec<FlowGroupState>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -334,6 +338,18 @@ pub struct FlowUpdateSpec {
     pub filters: Option<Vec<FlowFilterState>>,
     /// Update active filter (`Keep`, `Clear`, or `Set(id)`).
     pub active_filter: FlowFilterUpdate,
+    /// Replace what group boxes count when `Some`.
+    pub groups: Option<Vec<FlowGroupState>>,
+}
+
+/// What the box of the group `label` counts: its nodes that are not
+/// [`FlowNodeKind::Risk`], named `count_label`, out of all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowGroupState {
+    /// The group's label, as nodes carry it.
+    pub label: String,
+    /// What the counted nodes are (`Red→Green`).
+    pub count_label: String,
 }
 
 /// Validation and ownership errors for flow store operations.

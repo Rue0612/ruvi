@@ -210,3 +210,49 @@ fn the_step_card_shows_only_in_its_reviews_tab() {
     let _ = editor.switch_tab(ui.maps.tab_of(flow).unwrap());
     assert!(!ui.step_card_here(&editor));
 }
+
+/// `<CR>` on a group box opens the group's own map, with the breadcrumb on
+/// top, and `-` goes back up.
+#[test]
+fn enter_opens_a_group_and_up_comes_back() {
+    use ruvi_core::flow::map::GROUP_ID_PREFIX;
+    use ruvi_core::layout::Rect;
+    use ruvi_tui::ui::{CellGrid, UiTheme};
+
+    use super::super::map_actions::{ENTER, UP};
+
+    let (mut ui, mut editor, review) = with_review();
+    let flow = open_walkthrough(&mut ui, review, "map");
+    let _ = ui.sync_maps(&mut editor);
+    let tab = editor.active_tab_id();
+    let (_, view) = ui.maps.view_mut(tab).unwrap();
+    let group = format!("{GROUP_ID_PREFIX}Core");
+    assert!(view.select(ui.flows.session_mut(flow).unwrap(), &group));
+    assert_eq!(ui.map_command(ENTER, &mut editor), None);
+    let level = |ui: &mut PluginUi| ui.maps.view_mut(tab).unwrap().1.level.clone();
+    assert_eq!(level(&mut ui).as_deref(), Some("Core"));
+    assert!(ui.maps.code_in(tab).is_none());
+
+    editor.set_last_layout_area(Rect {
+        row: 1,
+        col: 0,
+        width: 100,
+        height: 20,
+    });
+    let mut grid = CellGrid::new(100, 22);
+    ui.maps.render(
+        &ui.flows,
+        &ui.reviews,
+        &editor,
+        &mut grid,
+        &UiTheme::default(),
+    );
+    assert!(
+        grid.row_text(1).contains("Walkthrough › Core"),
+        "{}",
+        grid.row_text(1)
+    );
+
+    assert_eq!(ui.map_command(UP, &mut editor), None);
+    assert_eq!(level(&mut ui), None);
+}

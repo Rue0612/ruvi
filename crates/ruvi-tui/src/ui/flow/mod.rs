@@ -16,7 +16,9 @@ use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
 pub use self::layers::FlowMapHit;
-pub use self::map::{MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab};
+pub use self::map::{
+    MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,
+};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;

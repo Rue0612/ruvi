@@ -356,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn m_switches_map_and_code_only_in_the_map_tab_and_can_be_unmapped() {
+    fn m_and_o_switch_only_in_the_map_tab_and_m_can_be_unmapped() {
         use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
         let layer = |ft: &str| KeyScope::ModeFiletype {
             mode: Mode::Normal,
@@ -369,6 +369,17 @@ mod tests {
         assert_eq!(exact(&r, layer(MAP_FILETYPE), "m"), toggle);
         assert_eq!(exact(&r, layer(MAP_EDIT_FILETYPE), "m"), toggle);
         assert_eq!(exact(&r, KeyScope::Global(Mode::Normal), "m"), None);
+        let overview = Some(Action::Custom(ruvi_modal::CommandId::new(
+            "review.toggle_overview",
+        )));
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "o"), overview);
+        assert_eq!(
+            exact(&r, layer(MAP_EDIT_FILETYPE), "o"),
+            None,
+            "o opens a line"
+        );
+        let normal = KeyScope::Global(Mode::Normal);
+        assert_eq!(exact(&r, normal, "<leader>hto"), overview);
         let cfg = user("[keymaps.map]\nm = false\n[keymaps.map_edit]\nm = false\n");
         assert_eq!(
             apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false),

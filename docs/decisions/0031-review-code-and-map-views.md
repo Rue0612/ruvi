@@ -150,6 +150,16 @@ Where it differs from the Map view section above, this section wins.
   corner, with the current node marked and its place in the lesson order.
   It shows either the current level of the map or the whole map; the
   whole-map minimap is dense (titles only) and draws the links.
+- **Group counts (added 2026-12-23):** a group box can read
+  `Tests · 5/6 Red→Green`. Ruvi counts the group's nodes that are not a
+  risk and colors the box from its nodes; the plugin only names what is
+  counted (`ui/flow` `groups`), so it cannot show a false count. Rejected:
+  the plugin writing the whole text, and Ruvi writing a generic text.
+- **Minimap place (added 2026-12-23):** bottom right, at most a third of
+  the window each way, scrolled to keep the selected node in view. `o`
+  switches it only while browsing; while editing `o` opens a line and
+  `<leader>hto` still switches. Rejected: top right (covers the start of
+  the file), a quarter (cuts the titles).
 - **Order:** the arrows move by position on the map; `]n` / `[n` follow the
   order the agent recommends, like a lesson plan.
 - **New `config.toml` options:** `default_minimap` (`"current_level"` or

@@ -744,7 +744,14 @@ example a tour of a change or the steps of a plan:
   accept `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows
   all). The map draws one box for each `group` label between the first node
   and the group's nodes, the filter pills after its title, and dims the
-  boxes outside the selected layer.
+  boxes outside the selected layer. `<CR>` on a group box opens the
+  group's own map.
+- **Group counts (optional):** `groups: [{ label, countLabel }]` in
+  `ui/flow/open` (replaced by `ui/flow/update`) makes the group box read
+  `Tests · 5/6 Red→Green`: Ruvi counts the group's nodes that are not
+  `risk` out of all of them, and the plugin only names what is counted. A
+  group box takes its color from its nodes: red when one is a `risk`,
+  green when it counts and none is.
 - The step card of a flow that walks through a review shows only in that
   review's tab, beside its code; any other flow's card shows in every tab
   but a map tab. Its keys work only where it shows.

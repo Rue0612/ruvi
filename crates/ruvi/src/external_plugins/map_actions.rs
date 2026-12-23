@@ -8,7 +8,7 @@
 //! node's change again, and `zo` / `gg` bring the map back.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::flow::map::{MapDirection, MapZoom, PAN_ROWS};
+use ruvi_core::flow::map::{MapDirection, PAN_ROWS};
 use ruvi_core::flow::{FlowTarget, FlowViewMode};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
@@ -46,12 +46,18 @@ pub(crate) const NEXT_NODE: &str = "map.next_node";
 pub(crate) const PREV_NODE: &str = "map.prev_node";
 /// Enters the selected box.
 pub(crate) const ENTER: &str = "map.enter";
+/// Goes up from a group's own map to the whole map.
+pub(crate) const UP: &str = "map.up";
 /// Shows the next layer filter.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
 /// Shows the previous layer filter.
 pub(crate) const PREV_FILTER: &str = "map.prev_filter";
 /// Switches between a flow's map tab and its code (the review's tab).
 pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
+/// Switches which minimap shows first over a code node's code.
+pub(crate) const TOGGLE_OVERVIEW: &str = "review.toggle_overview";
+/// What `o` in the map tab does, for which-key.
+const OVERVIEW_DESC: &str = "Toggle the minimap: this level or the whole map";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -88,6 +94,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("]n", NEXT_NODE, "Next node in the lesson order"),
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
+    key("-", UP, "Go up one level"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
@@ -97,7 +104,9 @@ const TOGGLE_DESC: &str = "Switch between the map and the code";
 
 /// The keys that switch between the map and the code: `<leader>htm` in
 /// every tab, and `m` in the map tab, also while its code is edited (there
-/// it takes the place of "set mark"; unmap it to get the mark back).
+/// it takes the place of "set mark"; unmap it to get the mark back). Then
+/// the keys that switch the minimap: `<leader>hto`, and `o` in the map tab
+/// while its code is browsed.
 pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
     DefaultBinding {
         context: "normal",
@@ -112,12 +121,19 @@ pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
         action: TOGGLE_MAP,
         desc: TOGGLE_DESC,
     },
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>hto",
+        action: TOGGLE_OVERVIEW,
+        desc: "[H]arness [T]oggle [O]verview",
+    },
+    key("o", TOGGLE_OVERVIEW, OVERVIEW_DESC),
 ];
 
 /// Whether `id` is one of the map commands.
 #[must_use]
 pub(crate) fn is_map_command(id: &str) -> bool {
-    id == TOGGLE_MAP || KEYS.iter().any(|k| k.action == id)
+    id == TOGGLE_MAP || id == TOGGLE_OVERVIEW || KEYS.iter().any(|k| k.action == id)
 }
 
 /// Told when a map key runs outside a map tab.
@@ -129,6 +145,10 @@ impl PluginUi {
     pub(crate) fn map_command(&mut self, id: &str, editor: &mut EditorState) -> Option<String> {
         if id == TOGGLE_MAP {
             return self.toggle_map(editor);
+        }
+        if id == TOGGLE_OVERVIEW {
+            self.maps.toggle_minimap();
+            return None;
         }
         if id == ENTER {
             return self.enter_map_node(editor);
@@ -173,6 +193,9 @@ impl PluginUi {
             NEXT_NODE | PREV_NODE => {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
+            UP => {
+                let _ = view.leave_group();
+            }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();
             }
@@ -213,19 +236,18 @@ impl PluginUi {
                 let _ = self.maps.hide_code(editor);
                 return false;
             }
-            PAN_LEFT | PAN_RIGHT | ZOOM_IN => {}
+            PAN_LEFT | PAN_RIGHT | ZOOM_IN | UP => {}
             _ => return false,
         }
         true
     }
 
-    /// `<CR>` on the map: a code node shows its code in place of the map;
-    /// another node that points into a review shows it in the review's
-    /// tab; a group collapsed into one box opens.
+    /// `<CR>` on the map: a group opens its own map; a code node shows its
+    /// code in place of the map; another node that points into a review
+    /// shows it in the review's tab.
     fn enter_map_node(&mut self, editor: &mut EditorState) -> Option<String> {
-        let (view, _, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
-        if view.on_collapsed_group(&map) {
-            view.zoom = MapZoom::Titles;
+        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
+        if view.enter_group(session, &map) {
             return None;
         }
         let selected = map.selected()?.id.clone();
