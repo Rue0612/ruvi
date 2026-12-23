@@ -85,7 +85,7 @@ fn a_bad_block_adds_none_of_the_batch() {
             .append("harness", ChatAppendParams { tab, blocks })
             .is_err()
     );
-    assert!(chats.tabs[0].log.blocks().is_empty());
+    assert_eq!(chats.tabs[0].log.blocks(), []);
 }
 
 #[test]
