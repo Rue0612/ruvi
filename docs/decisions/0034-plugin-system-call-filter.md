@@ -17,6 +17,8 @@ Accepted, 2026-12-23
 
 **Why:** bubblewrap and Landlock (0009) decide what a plugin reaches, but it still talks to the whole kernel, and a bug in a rarely used part would undo both. The errors are those of a kernel without the feature, so programs fall back. `clone3` hides its flags from a filter; the C library then uses `clone`.
 
+0009 rejected seccomp as a replacement for bubblewrap. This is an extra layer under it.
+
 It doesn't replace kernel updates, and a deny list lets new calls through: check it when Linux gains a risky one.
 
 **Rejected:**
