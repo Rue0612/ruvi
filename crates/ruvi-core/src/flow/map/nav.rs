@@ -2,7 +2,7 @@
 //! zooming, panning, the whole map and framing the selected node.
 
 use super::super::session::FlowSession;
-use super::place::layout;
+use super::place::{Density, layout};
 use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
 
 /// Rows count this many times a column when weighing distances: a
@@ -73,7 +73,19 @@ impl MapView {
     /// The map of `session` as this view shows it.
     #[must_use]
     pub fn layout(&self, session: &FlowSession, sizes: MapSizes) -> MapLayout {
-        layout(session, self, sizes)
+        layout(session, self, sizes, Density::Full)
+    }
+
+    /// The minimap of this view: titles only, cut short, with the same
+    /// selection; the current level's map, or with `whole` the whole map.
+    #[must_use]
+    pub fn minimap(&self, session: &FlowSession, sizes: MapSizes, whole: bool) -> MapLayout {
+        let mini = MapView {
+            zoom: MapZoom::Titles,
+            level: if whole { None } else { self.level.clone() },
+            ..self.clone()
+        };
+        layout(session, &mini, sizes, Density::Mini)
     }
 
     /// How `map` sits in a `cols` x `rows` view.
@@ -94,6 +106,21 @@ impl MapView {
             scroll_x,
             scroll_y,
         }
+    }
+
+    /// Where a minimap `map` sits in a `cols` x `rows` corner: centered when
+    /// it fits, else scrolled to keep the selected box in the middle.
+    #[must_use]
+    pub fn minimap_placement(map: &MapLayout, (cols, rows): (usize, usize)) -> MapPlacement {
+        let scroll = map.selected().map_or((0, 0), |b| {
+            let (x, y) = center(b);
+            (x.saturating_sub(cols / 2), y.saturating_sub(rows / 2))
+        });
+        let view = MapView {
+            scroll,
+            ..MapView::default()
+        };
+        view.placement(map, (cols, rows))
     }
 
     /// Selects box `id` (a node or a group) and makes a node the flow's

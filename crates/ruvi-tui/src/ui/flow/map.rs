@@ -6,7 +6,7 @@
 use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
 use ruvi_core::flow::map::{
-    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, hidden_label,
+    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
 };
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
@@ -93,6 +93,47 @@ pub fn render_map_tab(
     let canvas = Canvas {
         rect: map_canvas(area),
         placement,
+    };
+    for link in map.links.iter().filter(|l| l.tree) {
+        draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for b in &map.boxes {
+        draw_box(b, canvas, grid, theme);
+    }
+}
+
+/// Draws minimap `map` in `area` (a corner over the code): `header` on its
+/// first row, then the boxes and links, kept around the selected box.
+pub fn render_minimap(
+    map: &MapLayout,
+    area: Rect,
+    header: &str,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    if area.width == 0 || area.height <= MAP_HEADER_ROWS {
+        return;
+    }
+    for row in area.row..area.row + area.height {
+        for col in area.col..area.col + area.width {
+            grid.set_cell(
+                row,
+                col,
+                " ",
+                theme.fg,
+                theme.float_bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
+    }
+    let heading = (theme.float_title_fg, theme.float_bg, CellModifiers::BOLD);
+    let _ = put_text(grid, (area.row, area.col), header, area.width, heading);
+    let rect = map_canvas(area);
+    let size = (usize::from(rect.width), usize::from(rect.height));
+    let canvas = Canvas {
+        rect,
+        placement: MapView::minimap_placement(map, size),
     };
     for link in map.links.iter().filter(|l| l.tree) {
         draw_tree_link(link, map, canvas, grid, theme);

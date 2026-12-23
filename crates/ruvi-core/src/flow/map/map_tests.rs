@@ -366,3 +366,46 @@ fn a_group_named_twice_is_refused() {
     };
     assert!(store.open("harness", spec).is_err());
 }
+
+/// A minimap shows titles only, cut short, keeps the selection, and shows
+/// the current level's map or, asked for, the whole map.
+#[test]
+fn a_minimap_cuts_titles_and_shows_the_level_or_the_whole_map() {
+    let mut session = walkthrough();
+    session.nodes[2].title = "count_words_up_to_the_limit".to_owned();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, &group_id("Core")));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+
+    let level = view.minimap(&session, SIZES, false);
+    let ids: Vec<&str> = level.boxes.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, [group_id("Core").as_str(), "count_words", "is_blank"]);
+    assert_eq!(level.selected().unwrap().id, "count_words");
+    let cut = &level.selected().unwrap().title;
+    assert!(cut.ends_with('…'), "{cut}");
+    assert!(cut.chars().count() <= 12, "{cut}");
+    assert!(level.boxes.iter().all(|b| b.height == 1), "titles only");
+
+    let whole = view.minimap(&session, SIZES, true);
+    assert_eq!(whole.level, None);
+    assert!(whole.boxes.iter().any(|b| b.id == "summary"));
+    assert_eq!(whole.selected().unwrap().id, "count_words");
+    assert_eq!(view.level.as_deref(), Some("Core"), "the view stays put");
+    let full = view.layout(&session, SIZES);
+    assert!(full.width > level.width, "a minimap is narrower");
+}
+
+/// A minimap larger than its corner keeps the selected box in view.
+#[test]
+fn a_minimap_scrolls_to_the_selected_box() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, "answer"));
+    let mini = view.minimap(&session, SIZES, true);
+    let corner = (10, 2);
+    let placement = MapView::minimap_placement(&mini, corner);
+    let b = mini.selected().unwrap();
+    let (x, y) = (b.x + b.width / 2, b.middle_row());
+    assert!(placement.to_view((x, y), corner).is_some());
+}

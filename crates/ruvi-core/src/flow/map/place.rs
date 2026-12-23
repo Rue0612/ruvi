@@ -23,10 +23,31 @@ const COLUMN_GAP: usize = 6;
 const TITLE_ROW_GAP: usize = 0;
 /// Empty rows between two neighbors in one column once boxes grew.
 const GROWN_ROW_GAP: usize = 1;
+/// Empty columns between two columns of a minimap: room for a link's bend
+/// and arrow.
+const MINI_COLUMN_GAP: usize = 4;
+/// The widest a title gets in a minimap, in cells; longer ones are cut.
+const MINI_TITLE_CELLS: usize = 12;
+/// What ends a title a minimap cuts.
+const CUT_MARK: char = '…';
+
+/// How tightly a map is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Density {
+    /// The map tab's own map.
+    Full,
+    /// A minimap: titles cut short and columns close together.
+    Mini,
+}
 
 /// Lays the map of `session` out as `view` shows it.
 #[must_use]
-pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
+pub(super) fn layout(
+    session: &FlowSession,
+    view: &MapView,
+    sizes: MapSizes,
+    density: Density,
+) -> MapLayout {
     // A group no node carries any more (the plugin changed the flow) shows
     // the whole map again.
     let level = view
@@ -43,6 +64,9 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     let mut boxes: Vec<MapBox> = (0..tree.items.len())
         .map(|item| make_box(session, &tree, item, grown.contains(&item), sizes))
         .collect();
+    if density == Density::Mini {
+        boxes.iter_mut().for_each(cut_title);
+    }
     boxes[selected].selected = true;
     let heights: Vec<usize> = boxes.iter().map(|b| b.height).collect();
     let gap = if grown.is_empty() {
@@ -59,7 +83,11 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         },
         &tree.depth,
     );
-    let columns = column_lefts(&tree.depth, &boxes);
+    let gap = match density {
+        Density::Full => COLUMN_GAP,
+        Density::Mini => MINI_COLUMN_GAP,
+    };
+    let columns = column_lefts(&tree.depth, &boxes, gap);
     for (item, b) in boxes.iter_mut().enumerate() {
         b.x = columns[tree.depth[item]];
         b.y = rows[item];
@@ -205,6 +233,23 @@ fn group_title(session: &FlowSession, label: &str, members: &[usize]) -> (String
     (title, tone)
 }
 
+/// Cuts a box's title to [`MINI_TITLE_CELLS`] for a minimap.
+fn cut_title(b: &mut MapBox) {
+    if width(&b.title) <= MINI_TITLE_CELLS {
+        return;
+    }
+    let mut cut = String::new();
+    for ch in b.title.chars() {
+        if width(&cut) + width(&ch.to_string()) >= MINI_TITLE_CELLS {
+            break;
+        }
+        cut.push(ch);
+    }
+    cut.push(CUT_MARK);
+    b.width = width(&cut) + BOX_FRAME_CELLS;
+    b.title = cut;
+}
+
 /// What a collapsed group box adds after its title: how many nodes it
 /// holds.
 #[must_use]
@@ -214,7 +259,7 @@ pub fn hidden_label(hidden: usize) -> String {
 
 /// The left column of each depth: each column is as wide as its widest
 /// box.
-fn column_lefts(depths: &[usize], boxes: &[MapBox]) -> Vec<usize> {
+fn column_lefts(depths: &[usize], boxes: &[MapBox], gap: usize) -> Vec<usize> {
     let columns = depths.iter().copied().max().map_or(0, |d| d + 1);
     let mut widths = vec![0; columns];
     for (item, b) in boxes.iter().enumerate() {
@@ -224,7 +269,7 @@ fn column_lefts(depths: &[usize], boxes: &[MapBox]) -> Vec<usize> {
     let mut x = 0;
     for w in widths {
         lefts.push(x);
-        x += w + COLUMN_GAP;
+        x += w + gap;
     }
     lefts
 }

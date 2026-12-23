@@ -54,6 +54,10 @@ pub(crate) const NEXT_FILTER: &str = "map.next_filter";
 pub(crate) const PREV_FILTER: &str = "map.prev_filter";
 /// Switches between a flow's map tab and its code (the review's tab).
 pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
+/// Switches which minimap shows first over a code node's code.
+pub(crate) const TOGGLE_OVERVIEW: &str = "review.toggle_overview";
+/// What `o` in the map tab does, for which-key.
+const OVERVIEW_DESC: &str = "Toggle the minimap: this level or the whole map";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -100,7 +104,9 @@ const TOGGLE_DESC: &str = "Switch between the map and the code";
 
 /// The keys that switch between the map and the code: `<leader>htm` in
 /// every tab, and `m` in the map tab, also while its code is edited (there
-/// it takes the place of "set mark"; unmap it to get the mark back).
+/// it takes the place of "set mark"; unmap it to get the mark back). Then
+/// the keys that switch the minimap: `<leader>hto`, and `o` in the map tab
+/// while its code is browsed.
 pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
     DefaultBinding {
         context: "normal",
@@ -115,12 +121,19 @@ pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
         action: TOGGLE_MAP,
         desc: TOGGLE_DESC,
     },
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>hto",
+        action: TOGGLE_OVERVIEW,
+        desc: "[H]arness [T]oggle [O]verview",
+    },
+    key("o", TOGGLE_OVERVIEW, OVERVIEW_DESC),
 ];
 
 /// Whether `id` is one of the map commands.
 #[must_use]
 pub(crate) fn is_map_command(id: &str) -> bool {
-    id == TOGGLE_MAP || KEYS.iter().any(|k| k.action == id)
+    id == TOGGLE_MAP || id == TOGGLE_OVERVIEW || KEYS.iter().any(|k| k.action == id)
 }
 
 /// Told when a map key runs outside a map tab.
@@ -132,6 +145,10 @@ impl PluginUi {
     pub(crate) fn map_command(&mut self, id: &str, editor: &mut EditorState) -> Option<String> {
         if id == TOGGLE_MAP {
             return self.toggle_map(editor);
+        }
+        if id == TOGGLE_OVERVIEW {
+            self.maps.toggle_minimap();
+            return None;
         }
         if id == ENTER {
             return self.enter_map_node(editor);

@@ -207,3 +207,60 @@ fn the_note_fits_a_narrow_window() {
     assert!(notes.len() > 2, "the explanation wraps: {notes:?}");
     assert!(notes.iter().all(|&end| end <= cols), "{notes:?} in {cols}");
 }
+
+/// Over the code, the minimap shows in the bottom-right corner with the
+/// node's place in the lesson order; `<leader>hto` switches it, and
+/// `max_minimaps = 0` shows none.
+#[test]
+fn the_minimap_shows_over_the_code_and_switches() {
+    use ruvi_core::layout::Rect;
+    use ruvi_tui::ui::{CellGrid, UiTheme};
+
+    use super::super::map_actions::TOGGLE_OVERVIEW;
+    use super::super::map_minimap::{MinimapOptions, MinimapScope};
+    const COLS: u16 = 90;
+    const ROWS: u16 = 30;
+    let (mut ui, mut editor, _) = walkthrough();
+    let _ = ui.map_command(ENTER, &mut editor);
+    crate::sync_viewport(&mut editor, COLS, ROWS);
+    let _ = ui.sync_maps(&mut editor);
+    editor.set_last_layout_area(Rect {
+        row: 1,
+        col: 0,
+        width: COLS,
+        height: ROWS,
+    });
+    let theme = UiTheme::default();
+    let drawn = |ui: &PluginUi, editor: &EditorState| {
+        let mut grid = CellGrid::new(COLS, ROWS + 2);
+        ui.maps
+            .render(&ui.flows, &ui.reviews, editor, &mut grid, &theme);
+        (0..grid.height())
+            .map(|r| grid.row_text(r))
+            .collect::<Vec<_>>()
+    };
+    let rows = drawn(&ui, &editor);
+    let header = rows.iter().position(|r| r.contains("2/2 Walkthrough"));
+    let header = header.expect("minimap header");
+    assert!(header > usize::from(ROWS / 2), "bottom half: {header}");
+    let line = &rows[header];
+    let at = line.find("2/2").unwrap();
+    assert!(
+        line[..at].chars().count() > usize::from(COLS / 2),
+        "right half"
+    );
+    assert!(rows[header + 1..].iter().any(|r| r.contains("Bump a")));
+
+    assert_eq!(ui.map_command(TOGGLE_OVERVIEW, &mut editor), None);
+    assert!(
+        drawn(&ui, &editor)
+            .iter()
+            .any(|r| r.contains("2/2 Walkthrough"))
+    );
+
+    ui.maps.set_minimap_options(MinimapOptions {
+        first: MinimapScope::CurrentLevel,
+        max: 0,
+    });
+    assert!(!drawn(&ui, &editor).iter().any(|r| r.contains("2/2")));
+}

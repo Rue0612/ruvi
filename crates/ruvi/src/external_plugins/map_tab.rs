@@ -23,6 +23,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::flow::PluginFlows;
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
+use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
 use super::review::PluginReviews;
 
 /// What the label of a map tab starts with, before the review's title.
@@ -47,6 +48,10 @@ struct MapTab {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MapTabs {
     tabs: Vec<MapTab>,
+    /// The minimap settings of `config.toml`.
+    options: MinimapOptions,
+    /// The minimap shown first now (`<leader>hto` switches it).
+    minimap: MinimapScope,
 }
 
 /// The review a flow points into: the one its first review target names.
@@ -99,6 +104,18 @@ impl MapTabs {
             }
         }
         changed
+    }
+
+    /// Takes the minimap settings of `config.toml`, and shows the minimap
+    /// they pick first.
+    pub(crate) fn set_minimap_options(&mut self, options: MinimapOptions) {
+        self.options = options;
+        self.minimap = options.first;
+    }
+
+    /// `<leader>hto`: switches which minimap shows first.
+    pub(crate) fn toggle_minimap(&mut self) {
+        self.minimap = self.minimap.toggled();
     }
 
     /// The code shown in place of the map in tab `tab`, if any.
@@ -236,6 +253,8 @@ impl MapTabs {
         };
         if let Some(code) = &tab.code {
             render_code_bar(code, session, reviews, editor, grid, theme);
+            let shown = (self.minimap, self.options.max);
+            render_minimaps((&tab.view, session), shown, editor, grid, theme);
             return;
         }
         let map = tab.view.layout(session, sizes(editor));
