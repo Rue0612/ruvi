@@ -29,32 +29,7 @@ pub(crate) fn handle_mouse_event(
 
             // Row 0 displays the tabline (`showtabline`, default with >= 2 tabpages).
             if editor.tabline_shown(term_rows) && mouse.row == 0 {
-                let tabs = editor.tab_snapshots();
-                if tabline_close_hit(&tabs, term_cols, mouse.column, mouse.row) {
-                    // Neovim's `X` closes the current tabpage.
-                    modal.exit_visual_on_focus_change();
-                    if editor.close_tab().is_err() {
-                        return false;
-                    }
-                    if viewports_need_sync(editor, term_cols, term_rows) {
-                        sync_viewport(editor, term_cols, term_rows);
-                    }
-                    return true;
-                }
-                if let Some(target_tab) =
-                    tabline_hit_test(&tabs, term_cols, mouse.column, mouse.row)
-                {
-                    if target_tab != editor.active_tab_id() {
-                        modal.exit_visual_on_focus_change();
-                        editor.switch_tab(target_tab);
-                        if viewports_need_sync(editor, term_cols, term_rows) {
-                            sync_viewport(editor, term_cols, term_rows);
-                        }
-                        return true;
-                    }
-                    return false;
-                }
-                return false;
+                return tabline_click(mouse.column, editor, modal, (term_cols, term_rows));
             }
 
             let (rects, _, _) = editor.compute_tab_layout(term_cols, term_rows);
@@ -150,8 +125,62 @@ pub(crate) fn handle_mouse_event(
             };
             modal.mouse_drag(editor, ch).is_ok()
         }
+        MouseKind::Moved => {
+            let hovered = if editor.tabline_shown(grid.height()) {
+                let tabs = editor.tab_snapshots();
+                tabline_hit_test(
+                    &tabs,
+                    editor.tab_close(),
+                    grid.width(),
+                    mouse.column,
+                    mouse.row,
+                )
+            } else {
+                None
+            };
+            editor.set_hovered_tab(hovered)
+        }
         _ => false,
     }
+}
+
+/// A left click on the tabline row: a tab's close icon closes that tab, the
+/// `X` in the last column closes the current tab (Neovim), and a tab
+/// switches to it. Returns `true` when something changed.
+fn tabline_click(
+    column: u16,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    (term_cols, term_rows): (u16, u16),
+) -> bool {
+    let tabs = editor.tab_snapshots();
+    let tab_close = editor.tab_close().clone();
+    let closing = if tabline_close_hit(&tabs, &tab_close, term_cols, column, 0) {
+        Some(editor.active_tab_id())
+    } else {
+        tabline_tab_close_hit(&tabs, &tab_close, term_cols, column, 0)
+    };
+    if let Some(tab) = closing {
+        if tab == editor.active_tab_id() {
+            modal.exit_visual_on_focus_change();
+        }
+        if editor.close_tab_by_id(tab).is_err() {
+            return false;
+        }
+        let _ = editor.set_hovered_tab(None);
+    } else {
+        match tabline_hit_test(&tabs, &tab_close, term_cols, column, 0) {
+            Some(target) if target != editor.active_tab_id() => {
+                modal.exit_visual_on_focus_change();
+                editor.switch_tab(target);
+            }
+            _ => return false,
+        }
+    }
+    if viewports_need_sync(editor, term_cols, term_rows) {
+        sync_viewport(editor, term_cols, term_rows);
+    }
+    true
 }
 
 pub(crate) const fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
@@ -285,3 +314,7 @@ pub(crate) fn window_click_to_char_idx(
     };
     Some(CharIdx(line_start_char + rel_char.min(max_rel_char)))
 }
+
+#[cfg(test)]
+#[path = "mouse_tests.rs"]
+mod tests;

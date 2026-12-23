@@ -632,6 +632,12 @@ pub struct RuviConfig {
     pub guess_indent: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
+    /// Which tabs show a close button after the label (`"hover"`).
+    pub tab_close_button: TabCloseButtonName,
+    /// Close button icon; empty picks one from `have_nerd_font` (`""`).
+    pub tab_close_icon: String,
+    /// Blank columns between a tab's label and its close button (`2`).
+    pub tab_close_padding: u16,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
@@ -743,6 +749,9 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             showtabline: 1,
+            tab_close_button: TabCloseButtonName::Hover,
+            tab_close_icon: String::new(),
+            tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -1079,6 +1088,8 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 
 pub mod report;
 pub mod shipped;
+mod tab_close;
+pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
 pub mod version;

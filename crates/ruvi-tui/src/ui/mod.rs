@@ -26,6 +26,7 @@ pub use render::message::message_layout;
 pub use render::{
     FileIconKind, FileIconPalette, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
     draw_rounded_box, fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
-    tabline_close_hit, tabline_hit_test, viewport_text_size,
+    viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
+pub use tabline::{tabline_close_hit, tabline_hit_test, tabline_tab_close_hit};
