@@ -68,6 +68,9 @@ With flags:
 - Grammar packages are still built on your machine and need a C compiler
   (`cc`, or MSVC on Windows; `:help grammars`).
 - On a SHA-256 mismatch nothing is installed.
+- On macOS and Windows, plugins (the home screen too) start only with
+  `allow_unsandboxed = true` in their `[plugin.<name>]` table
+  (`:help allow_unsandboxed`).
 
 The checksum protects against a corrupt or truncated download. It comes from
 the same release as the executable, so it does not protect against a
