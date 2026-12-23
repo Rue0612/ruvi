@@ -29,7 +29,7 @@ big privileged API over core-owned worktrees was the other option.
 - The orchestrator is an agent that also gets `thread_*` tools through the
   bridge.
 - `agent-client-protocol` is a new dependency, and needs Rue's approval when
-  it is added (AGENTS.md, dependency policy).
+  it is added (AGENTS.md rule 3).
 
 ## Rationale
 Core stays small and AI-free, the plugin API stays generic, and the extra
