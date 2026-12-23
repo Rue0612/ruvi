@@ -256,7 +256,7 @@ impl LspSync {
         match action {
             MenuKey::Stay => {}
             MenuKey::Moved => {
-                editor.open_text_float("Code actions", open.menu.lines(), FloatMode::Normal)
+                editor.open_text_float("Code actions", open.menu.lines(), FloatMode::Normal);
             }
             MenuKey::Close => {
                 self.menu = None;
