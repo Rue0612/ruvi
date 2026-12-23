@@ -1,6 +1,7 @@
 //! The tree the map draws: the flow's first node as the root, one item per
 //! `group` label under it holding that group's nodes, and every other node
-//! under the source of its first incoming edge (or the root).
+//! under the source of its first incoming edge (or the root). Inside a
+//! group (a nested map), the group is the root and only its nodes go in.
 //!
 //! Only the flow's own nodes and edges go in, so a map can come from any
 //! flow, whatever made it.
@@ -41,14 +42,19 @@ pub(super) struct Tree {
 }
 
 /// Builds the tree of `nodes` and `edges`; with `collapse_groups`, each
-/// group's nodes are hidden inside the group's item.
+/// group's nodes are hidden inside the group's item. With `level`, the
+/// tree inside that group.
 pub(super) fn build(
     nodes: &[FlowNodeState],
     edges: &[FlowEdgeState],
     collapse_groups: bool,
+    level: Option<&str>,
 ) -> Tree {
     if nodes.is_empty() {
         return Tree::default();
+    }
+    if let Some(label) = level {
+        return build_level(nodes, edges, label);
     }
     let mut tree = Tree {
         items: vec![Item::Node(0)],
@@ -85,6 +91,43 @@ pub(super) fn build(
         tree.parent[item] = Some(parent);
         tree.children[parent].push(item);
         placed[item] = true;
+    }
+    tree.depth = depths(&tree.children);
+    tree
+}
+
+/// The tree inside group `label`: the group as the root, each of its nodes
+/// under the node its first incoming edge comes from (or the root). Nodes
+/// outside the group are shown by the root.
+fn build_level(nodes: &[FlowNodeState], edges: &[FlowEdgeState], label: &str) -> Tree {
+    let members: Vec<usize> = (1..nodes.len())
+        .filter(|&i| nodes[i].group.as_deref() == Some(label))
+        .collect();
+    let mut tree = Tree {
+        items: vec![Item::Group {
+            label: label.to_owned(),
+            members: members.clone(),
+            collapsed: false,
+        }],
+        node_item: vec![0; nodes.len()],
+        ..Tree::default()
+    };
+    for &i in &members {
+        tree.items.push(Item::Node(i));
+        tree.node_item[i] = tree.items.len() - 1;
+    }
+    let index: BTreeMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    tree.parent = vec![None; tree.items.len()];
+    tree.children = vec![Vec::new(); tree.items.len()];
+    for &i in &members {
+        let item = tree.node_item[i];
+        let parent = edge_parent(&tree, edges, &index, i, item);
+        tree.parent[item] = Some(parent);
+        tree.children[parent].push(item);
     }
     tree.depth = depths(&tree.children);
     tree

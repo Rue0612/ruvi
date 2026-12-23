@@ -33,7 +33,9 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `shiftwidth` — Integer, `4`. Columns per indent (`0` follows `tabstop`); `.editorconfig` or `guess_indent` can change it per file
 - `cursorline` — Bool, `true`. Highlight the cursor line
 - `scrolloff` — Integer, `10`. Lines kept visible around the cursor, also in the file picker and tree
-- `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`)
+- `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`) and in the note over its code (`:help map-code`)
+- `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab: `"current_level"` or `"whole_map"` (`:help map-minimap`)
+- `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open

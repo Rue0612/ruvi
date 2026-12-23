@@ -103,7 +103,8 @@ A review opens in its own tab: the old text on the left, read-only, and the prop
 - `<leader>hrh` — Reject it; asks for a reason, which goes to the agent with your next message (a blank one rejects nothing)
 - `<leader>haf` / `<leader>hrf` — Accept / reject the whole file (accepting asks first if you haven't seen every change)
 - `<leader>htv` — Next view: side by side, inline, recommended
-- `<leader>htm` — Switch between the map and the code
+- `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
+- `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
 - `<leader>hf` — Finish: apply what you accepted
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
@@ -117,7 +118,25 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `zi` / `zo` — Zoom in (nodes grow to fit their text) / out (groups collapse into a count)
 - `gg` — The whole map
 - `zz` — Frame the node and its neighbors
-- `<CR>` — Open the node's code, or a collapsed group
+- `<CR>` — Open the node: a group's own map, or the node's code
+- `-` — Back from a group to the whole map
 - `<Tab>` / `<S-Tab>` — Next / previous filter
+- `m` — Same as `<leader>htm`
+- `o` — Same as `<leader>hto`
 
 Click a box or filter to select it. Closing the tab ends the walkthrough.
+
+### Code in the map tab (`map-code`)
+
+`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above the first one. The bar below says whether you are browsing or editing.
+
+- **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
+- **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text.
+- **Vim's `m` (set mark)** doesn't work in the map tab. To get it back, set `m = false` in `[keymaps.map]` and `[keymaps.map_edit]`.
+
+### Minimap (`map-minimap`)
+
+Over that code, the bottom-right corner shows a small map with the current node selected and its place in the order (`2/5`). It takes up to a third of the window each way.
+
+- `<leader>hto` switches between this level and the whole map. So does `o` while browsing; while editing, `o` opens a line.
+- `default_minimap` picks the first one. `max_minimaps = 2` shows both inside a group, and `0` shows none.

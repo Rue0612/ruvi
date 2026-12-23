@@ -139,6 +139,7 @@ impl EditorState {
         self.buffers.remove(&id);
         self.unsaved.scratch.remove(&id);
         self.unsaved.drafts.remove(&id);
+        self.unsaved.names.remove(&id);
         self.refresh_diff_cache();
         Ok(())
     }

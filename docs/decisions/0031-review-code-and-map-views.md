@@ -1,6 +1,6 @@
 # 0031. Review code and map views, editable review, harness keys
 
-Accepted, 2026-12-20. Map changed 2026-12-22.
+Accepted, 2026-12-20. Map changed 2026-12-22 and 2026-12-23.
 
 ## Data
 
@@ -17,13 +17,15 @@ Accepted, 2026-12-20. Map changed 2026-12-22.
 
 ## Map
 
-- It has its own tab. Only `<leader>htm` switches between map and code.
+- It has its own tab. `<leader>htm` switches between map and code, and so does `m` inside the map tab, where it replaces "set mark", also while editing. Both are in `[keymaps]`.
+- A flow's step card shows only in its review's tab, beside the code.
 - Layout: a left-to-right tidy tree (Reingold–Tilford), with no model call and always the same result. A growing node moves its neighbors as little as possible.
 - Zoom: `gg` shows everything, titles only, with links. Further out, groups collapse into one node with a count. `zz` frames the selected node. In between, nodes show up to 8 lines of code (configurable, `0` for none).
 - A node is a box with a solid left line. Explanation nodes grow to fit their text.
-- A code node shows its whole file with the lines highlighted. The explanation is a box in the same style above them, starting at their first column and up to `textwidth` wide. Arrows and `hjkl` keep moving on the map until `<leader>htm`.
+- A code node shows its whole file with the lines highlighted. The explanation is a box in the same style above them, starting at their first column and up to `textwidth` wide. Arrows and `hjkl` keep moving on the map until `<leader>htm` or `m`.
 - Only architecture nodes show the map beside the text or code.
-- Entering a group opens its own map, with a breadcrumb trail. Full-screen code shows a minimap of the level or of the whole map; `<leader>hto` switches.
+- Entering a group opens its own map, with a breadcrumb trail. Full-screen code shows a minimap of the level or of the whole map, at the bottom right, up to a third of the window each way. `<leader>hto` switches, and `o` too while browsing.
+- A group's box can read `Tests · 5/6 Red→Green`. Ruvi counts and picks the color from the nodes; the plugin only gives the label, so it can't show a false number.
 - Arrows move by position. `]n` and `[n` follow the recommended order.
 
 ## Questions and rejections
@@ -69,6 +71,9 @@ One flow keeps comments and map in step. The explanation sits next to its code, 
 - `?` or non-English mnemonics: keys are English sentences.
 - The map as a popup, a radial layout, or code always beside the map.
 - A second key back to the map: `-` is a motion inside code.
+- The step card in every tab, or no step card until the margin comments exist.
+- The minimap at the top right: covers the start of the file. A quarter of the window: cuts the titles.
+- A group's whole text written by the plugin, or a generic one by Ruvi.
 - A centered explanation box: the eye reads from the same column.
 - `<leader>htM`: too close to `<leader>htm`.
 - `minimap`, `minimap_start`, `minimap_scope` or a `[minimap]` table as names.

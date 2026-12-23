@@ -153,6 +153,9 @@ fn apply_changes(
     services: &mut RuntimeServices,
 ) {
     apply_live(new, editor, modal);
+    if let Some(ext) = services.externals.as_mut() {
+        ext.apply_config(new);
+    }
     editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
     if old.clipboard != new.clipboard {
         if new.clipboard == "unnamedplus" {
