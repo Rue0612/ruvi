@@ -71,10 +71,7 @@ rust = "#fab387"
 - `statusline_other_bg` — Mode background in other modes
 - `statusline_devinfo_fg` — Git, diagnostics and file info text
 - `statusline_devinfo_bg` — Git, diagnostics and file info background
-- `undercurl_warn` — Warning undercurl
-- `undercurl_error` — Error undercurl
-- `undercurl_info` — Info undercurl
-- `undercurl_hint` — Hint undercurl
+- `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
 - `divider_fg` — Line between windows
 - `tabline_fg` — Other tabs, text

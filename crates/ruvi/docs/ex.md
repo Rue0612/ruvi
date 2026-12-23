@@ -8,7 +8,7 @@
 - `:q` / `:q!` — Close the window; the last one quits (`E37` with unsaved changes)
 - `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
 - `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit
-- `:wa` (`:wall`) — Save every changed file
+- `:wa` (`:wall`) — Save every changed file that has a name
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` / `:e! [file]` — Open a file / reload from disk
 - `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
@@ -50,7 +50,7 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
   - `s` / `y` — Save and go on
   - `d` / `n` — Discard and go on
   - `c` / `<Esc>` — Cancel
-- `:set confirm` / `:set noconfirm` — Always ask on `:q`, `:qa`, `:bd` and `:e`, or don't
+- `:set confirm` / `:set noconfirm` — Always ask on `:q`, `:qa`, `:bd` and `:e`, or don't (the default for now)
 
 ## `:set` Options
 
@@ -58,7 +58,7 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
 
 - On or off (`:set opt`, `:set noopt`, `:set opt!`): `wrap`, `number` (`nu`), `relativenumber` (`rnu`), `ignorecase` (`ic`), `smartcase` (`scs`), `hlsearch` (`hls`), `wrapscan` (`ws`), `list`, `cursorline` (`cul`), `scrollbind` (`scb`), `expandtab` (`et`), `confirm` (`cf`), `autoread` (`ar`)
 - Numbers: `tabstop=<N>` (`ts`), `shiftwidth=<N>` (`sw`), `scrolloff=<N>` (`so`)
-- Preview: `inccommand=split` / `inccommand=nosplit`
+- Preview: `inccommand=split` / `inccommand=nosplit` (`icm`)
 
 ## Full Command List
 
@@ -72,7 +72,7 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
 - `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)
 - `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
-- `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo`
+- `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo diffthis`
 - `:h` (`:help`) — Open a topic, option, key or command
 - `:Packages` — Package screen (`:help packages`)
 - `:se` (`:set`) — `:set wrap?` is not supported

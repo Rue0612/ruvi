@@ -211,7 +211,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 
 | Method | Needs | Params → result |
 | :--- | :--- | :--- |
-| `log` (notification) | — | `{ "message", "level" }` |
+| `log` (notification) | — | `{ "message", "level": "debug"\|"info"\|"warn"\|"error" }` |
 | `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
 | `ui/open` | `ui` | a view → `{ "view" }` |
 | `ui/update` | `ui` | `{ "view", ...view }` → `null` |
@@ -220,7 +220,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
-| `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity", "source"?, "code"?, "message" }] }` |
+| `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity": "error"\|"warning"\|"info"\|"hint", "source"?, "code"?, "message" }] }`. Without `buffer`, every open buffer |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
 | `editor/stream/open` | `editor-write` * | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
@@ -293,7 +293,7 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 ### Flows
 
@@ -315,10 +315,11 @@ A flow is a graph of cards, for a tour or a review:
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
 - **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card.
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
+- **`active`:** the first card shown; the first node by default.
 - **`actions`:** `input: true` asks for a line of text first, with an optional `placeholder`.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
-- **Limits:** 8 flows per plugin, 64 nodes, 128 edges, 8 actions and 8 tags per node, 12 filters, 80 characters in a title and 512 in a body.
+- **Limits:** 8 flows per plugin, 64 nodes, 128 edges, 8 actions and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label and group 48, edge label and tag 32, filter label 24.
 
 ### Reviews
 

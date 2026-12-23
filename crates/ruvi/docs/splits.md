@@ -3,7 +3,7 @@
 ## Windows & Splits
 
 - `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`)
-- `<C-w>v` / `:vsp [file]` — Vertical split (`splitright`)
+- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`)
 - `<C-w>c` / `<C-w>q` / `:close` — Close the window
 - `<C-w>o` / `:only` — Close the others in this tab
 - `<C-w>w` / `<C-w>W` — Next / previous window

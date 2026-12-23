@@ -21,7 +21,7 @@
 
 A fuzzy finder over the project's files. It follows `.gitignore`, `.ignore` and Git's global excludes, leaves out dotfiles, and lists up to 100000 files. An uppercase letter makes it case-sensitive.
 
-- `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Move
+- `<C-n>` / `<C-p>`, `<C-j>` / `<C-k>`, `<Down>` / `<Up>` — Move
 - `<CR>` — Open
 - `<C-t>` — Show the file in the file tree
 - `<C-u>` / `<C-w>` — Clear the text / delete a word

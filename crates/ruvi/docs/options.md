@@ -1,6 +1,6 @@
 # Options Reference (`config.toml`)
 
-Every key, with its type, default and use. Keys in a `[table]` are written `table.key`. Unknown keys are ignored. File location: `:help xdg`.
+Every key, with its type, default and use. Keys in a `[table]` are written `table.key`. Unknown keys are ignored, except in `[plugin_host]` and `[plugin.<name>]`, where they are errors (`:help config`, Errors). File location: `:help xdg`.
 
 ## General
 
@@ -13,7 +13,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `showmode` — Bool, `false`. No effect; the statusline always shows the mode
 - `clipboard` — String, `"unnamedplus"`. Share yanks with the system clipboard; any other value doesn't
 - `undofile` — Bool, `true`. Keep undo history between sessions (`:help persistence`)
-- `confirm` — Bool, `true`. Ask about unsaved changes on `:q`, `:qa`, `:bd` and `:e` instead of failing
+- `confirm` — Bool, `true`. No effect yet: `:q`, `:qa`, `:bd` and `:e` fail with unsaved changes. `:set confirm` makes them ask
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
@@ -25,7 +25,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 ## Windows & Display
 
 - `number` — Bool, `true`. Line numbers
-- `relativenumber` — Bool, `false`. Relative line numbers
+- `relativenumber` — Bool, `false`. Relative line numbers; the cursor line keeps its own
 - `wrap` — Bool, `true`. Wrap long lines (`<leader>uw` toggles it)
 - `breakindent` — Bool, `true`. Wrapped lines keep their indent
 - `tabstop` — Integer, `8`. Width of a tab
@@ -57,7 +57,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` doesn't
+- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
@@ -74,12 +74,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `cmdline_completion.max_items` — Integer, `200`. Most candidates listed
 - `cmdline_completion.visible_rows` — Integer, `10`. Rows shown at once
 - `cmdline_completion.min_chars` — Integer, `0`. Characters typed before it opens
-- `format.on_save` — Bool, `true`. Format before `:w`, `:wq`, `:x` and `ZZ` (`:help lsp`)
+- `format.on_save` — Bool, `true`. Format before `:w`, `:wq` and `:x` (`:help lsp`)
 - `format.timeout_ms` — Integer, `500`. Longest wait; a slow server means the file is saved as it is
 - `format.skip_filetypes` — Array of strings, `["c", "cpp"]`. Not formatted on save; `<leader>f` still works
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)
 - `completion.max_items` — Integer, `10`. Rows shown at once
-- `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::` and `<C-space>` always open it
+- `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays

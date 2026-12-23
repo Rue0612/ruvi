@@ -3,7 +3,8 @@
 ## Insert and Normal edits
 
 - `i` / `a` / `I` / `A` / `o` / `O` — Enter Insert mode (`<Esc>` or `<C-[>` leaves it)
-- `x` / `X` — Delete the character under / before the cursor
+- `x` / `X` — Delete the character under / before the cursor (`<Del>` is `x`)
+- `D` / `C` / `Y` — Delete / change / yank to the end of the line
 - `r{char}` — Replace a character
 - `s` / `S` — Replace characters / lines
 - `J` / `gJ` — Join lines with / without a space
@@ -24,6 +25,8 @@
 - `v` — Characters
 - `V` — Lines
 - `<C-v>` — Block (`I` / `A` insert on every row)
+- `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)
+- `r{char}`, `~`, `J`, `>`, `<`, `p` — As in Normal mode, on the selection
 - `o` / `O` — Swap the two ends
 - `gv` — Select the last selection again
 

@@ -35,7 +35,7 @@ Errors show at startup, with line and column, and go to `ruvi.log`:
 config.toml:12:9: invalid type: string "many", expected usize (ignored `scrolloff`, rest applied)
 ```
 
-A bad key or section uses its default and the rest applies. If the file isn't valid TOML, everything uses the defaults, with no plugins.
+A bad top-level key or table uses its default and the rest applies. So one mistake in any `[plugin.<name>]` turns off all plugins until you fix it. If the file isn't valid TOML, everything uses the defaults, with no plugins.
 
 ## Reloading `config.toml`
 
@@ -133,7 +133,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 | `picker.files` / `picker.grep` | Find files / text |
 | `file_tree.toggle` | Open or close the file tree |
 | `external_term.open` | Open a terminal |
-| `lsp.hover` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` | Language server requests |
+| `lsp.hover` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` / `lsp.rename` / `lsp.code_action` / `lsp.format` | Language server requests |
 | `diagnostics.to_loclist` / `diagnostics.float` | Diagnostics in the location list / in a float |
 | `search.clear_highlight` | Clear the search highlight |
 | `quickfix.select` | Go to the list entry |
@@ -208,11 +208,11 @@ A change applies to all files or to none, as one undo step per file. Files that 
 
 ### Format
 
-`<leader>f` formats the whole buffer, as one undo step. `:w`, `:wq`, `:x` and `ZZ` also format the active buffer first; if the server is slow or fails, the file is saved as it is. `:wa` and `:wqa` don't format the other buffers. Only language servers format. Options: `[format]`.
+`<leader>f` formats the whole buffer, as one undo step. `:w`, `:wq` and `:x` also format the active buffer first; if the server is slow or fails, the file is saved as it is. `:wa` and `:wqa` don't format the other buffers. Only language servers format. Options: `[format]`.
 
 ### Completion
 
-The menu opens as you type a word, `.` or `::`. The match is fuzzy.
+The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy.
 
 - `<Tab>` / `<C-y>` — Accept, with any import the server adds
 - `<C-n>` / `<Down>`, `<C-p>` / `<Up>` — Next / previous
