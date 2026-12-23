@@ -507,7 +507,8 @@ server and the root and lists two answers: `Trust` saves the root to
 `trusted_roots.toml` and starts the servers for the files already open
 there; `Not now` keeps them off until you restart Ruvi. A server can run
 code from the folder (build scripts, macros), so only trust projects you
-know.
+know. Trust covers the folders inside the root too, except for your home
+directory (or one above it), which covers only itself.
 
 Every choice dialog in Ruvi reads the same keys, like the code action menu
 and `vim.ui.select` in a picker:

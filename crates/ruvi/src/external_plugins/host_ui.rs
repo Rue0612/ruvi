@@ -52,7 +52,7 @@ pub(super) fn handles(method: &str) -> bool {
 /// Where the plugin that made a call may reach on disk.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CallScope<'a> {
-    /// The project root (the directory Ruvi was started in when unknown).
+    /// The project root (the plugin's data directory without a project).
     pub(super) project_root: &'a Path,
     /// The calling plugin's private data directory.
     pub(super) data_dir: &'a Path,

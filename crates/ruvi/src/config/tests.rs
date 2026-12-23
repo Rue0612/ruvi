@@ -298,3 +298,22 @@ fn completion_defaults_and_overrides() {
     assert_eq!(cfg.completion.max_items, 4);
     assert_eq!(cfg.completion.min_chars, 1);
 }
+
+/// Trusting the home for a loose file must not trust every project in it.
+#[test]
+fn a_trusted_home_covers_only_itself() {
+    let tmp = tempdir().unwrap();
+    let home = tmp.path().join("user");
+    let projects = home.join("code");
+    let project = projects.join("app");
+    fs::create_dir_all(&project).unwrap();
+
+    let mut roots = TrustedRoots::default();
+    roots.trust(&home);
+    roots.trust(tmp.path());
+    assert!(roots.is_trusted_with_home(&home, Some(&home)));
+    assert!(!roots.is_trusted_with_home(&project, Some(&home)));
+
+    roots.trust(&projects);
+    assert!(roots.is_trusted_with_home(&project, Some(&home)));
+}

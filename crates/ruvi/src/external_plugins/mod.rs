@@ -114,7 +114,7 @@ pub struct Externals {
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
-    project_root: PathBuf,
+    project_root: Option<PathBuf>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
