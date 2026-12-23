@@ -6,6 +6,7 @@
 //! without any terminal or async-runtime dependencies.
 
 pub mod buffer;
+pub mod chat;
 pub mod coords;
 pub mod diagnostics;
 pub mod diff;
