@@ -39,6 +39,7 @@ pub mod navigate;
 pub mod position;
 pub mod progress;
 pub mod refactor;
+pub mod signature;
 pub mod sync;
 mod sync_types;
 pub mod uri;

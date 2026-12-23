@@ -259,6 +259,11 @@ fn server_diagnostics_reach_the_editor_thread() {
         navigate::NavOutcome::Unsupported,
         "the fake server has no referencesProvider"
     );
+    assert_eq!(
+        ask(4, navigate::NavKind::SignatureHelp).outcome,
+        navigate::NavOutcome::Unsupported,
+        "the fake server has no signatureHelpProvider"
+    );
     handle.shutdown();
 }
 

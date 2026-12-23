@@ -13,11 +13,11 @@ use std::time::Duration;
 
 use lsp_types::request::{
     GotoDeclaration, GotoDefinition, GotoImplementation, GotoTypeDefinition, HoverRequest,
-    References, Request,
+    References, Request, SignatureHelpRequest,
 };
 use lsp_types::{
     GotoDefinitionParams, GotoDefinitionResponse, HoverParams, Location, PartialResultParams,
-    Position, ReferenceContext, ReferenceParams, TextDocumentIdentifier,
+    Position, ReferenceContext, ReferenceParams, SignatureHelpParams, TextDocumentIdentifier,
     TextDocumentPositionParams, WorkDoneProgressParams,
 };
 use ropey::Rope;
@@ -27,6 +27,7 @@ use serde::Serialize;
 use super::client::LspClient;
 use super::hover::hover_markdown;
 use super::position::{byte_to_position, position_to_byte};
+use super::signature::signature_markdown;
 use super::uri::{path_to_uri, uri_to_path};
 use super::{PositionEncoding, RequestError};
 
@@ -44,6 +45,8 @@ const MAX_PREVIEW: usize = 200;
 pub enum NavKind {
     /// `K`: documentation in a float.
     Hover,
+    /// `<C-k>` in Insert mode: the signature of the call being typed.
+    SignatureHelp,
     /// `grd`, `gd`.
     Definition,
     /// `grD`.
@@ -62,6 +65,7 @@ impl NavKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Hover => "hover information",
+            Self::SignatureHelp => "signature help",
             Self::Definition => "definition",
             Self::Declaration => "declaration",
             Self::TypeDefinition => "type definition",
@@ -73,6 +77,7 @@ impl NavKind {
     const fn method(self) -> &'static str {
         match self {
             Self::Hover => HoverRequest::METHOD,
+            Self::SignatureHelp => SignatureHelpRequest::METHOD,
             Self::Definition => GotoDefinition::METHOD,
             Self::Declaration => GotoDeclaration::METHOD,
             Self::TypeDefinition => GotoTypeDefinition::METHOD,
@@ -171,6 +176,7 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
     let caps = client.capabilities();
     let static_on = match kind {
         NavKind::Hover => on(caps.hover_provider.as_ref()),
+        NavKind::SignatureHelp => caps.signature_help_provider.is_some(),
         NavKind::Definition => on(caps.definition_provider.as_ref()),
         NavKind::Declaration => on(caps.declaration_provider.as_ref()),
         NavKind::TypeDefinition => on(caps.type_definition_provider.as_ref()),
@@ -237,6 +243,19 @@ async fn query(
                 .await?;
             return Ok(hover
                 .and_then(|h| hover_markdown(&h))
+                .map_or(NavOutcome::Nothing, NavOutcome::Hover));
+        }
+        NavKind::SignatureHelp => {
+            let params = SignatureHelpParams {
+                context: None,
+                text_document_position_params: at.clone(),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            };
+            let help = client
+                .document_request::<SignatureHelpRequest>(uri, version, params)
+                .await?;
+            return Ok(help
+                .and_then(|h| signature_markdown(&h))
                 .map_or(NavOutcome::Nothing, NavOutcome::Hover));
         }
         NavKind::Definition => {

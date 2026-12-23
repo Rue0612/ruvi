@@ -83,6 +83,12 @@ const LSP: &[DefaultBinding] = &[
         "lsp.references",
         "LSP: [G]oto [R]eferences",
     ),
+    row(
+        "insert",
+        "<C-k>",
+        "lsp.signature_help",
+        "LSP: Signature help",
+    ),
     row("normal", "grn", "lsp.rename", "LSP: [R]e[n]ame"),
     row("normal", "<leader>f", "lsp.format", "[F]ormat buffer"),
     row("visual", "<leader>f", "lsp.format", "[F]ormat buffer"),

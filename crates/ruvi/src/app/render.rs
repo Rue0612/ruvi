@@ -1,6 +1,8 @@
 //! Drawing one frame: syncs the viewports and syntax, snapshots the editor
 //! and hands the grid to the frontend.
 
+use ruvi_core::editor::diagnostics::FloatMode;
+
 use crate::*;
 
 pub(crate) fn render_frame_with_tree<F: Frontend>(
@@ -19,7 +21,11 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
         sync_viewport(editor, term_cols, term_rows);
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
-    editor.prune_cursor_float(matches!(modal.mode().label(), "NORMAL"));
+    editor.prune_cursor_float(match modal.mode().label() {
+        "NORMAL" => Some(FloatMode::Normal),
+        "INSERT" => Some(FloatMode::Insert),
+        _ => None,
+    });
     if modal.mode().label() != "INSERT" {
         editor.set_completion_menu(None);
     }
@@ -35,3 +41,7 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
     }
     frontend.render(grid)
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod tests;
