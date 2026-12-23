@@ -5,7 +5,7 @@
 1. **Disjoint Path Ownership:** Never edit outside a task's `Owned Paths` without coordinator approval; tasks in the same `Parallel Wave` touch disjoint modules so agents run conflict-free.
 2. **Coordinator Shared Ownership:** The Coordinator (or wave-boundary integration step) exclusively owns shared manifest/barrel/wiring files (`Cargo.toml` root & crates, `lib.rs`, `crates/ruvi/src/features/mod.rs`, `main.rs` wiring). `T1.1` pre-declares `[workspace.dependencies]`.
 3. **Contract Freeze Before Fan-Out:** Foundation waves (`1A`–`1D`, `2A`) freeze the 6 architectural contracts before parallel waves fan out.
-4. **Mandatory Gate:** Every task follows `AGENTS.md` (rules and local checks) and passes its `Verify` check. Platform gating: `ARCHITECTURE.md` §1; core vs. plugin: §5.
+4. **Mandatory Gate:** Every task follows `AGENTS.md` (rules and checks) and passes its `Verify` check. Platform gating: `ARCHITECTURE.md` §1; core vs. plugin: §5.
 5. **Living `:help` (Rue, 2026-12-11):** Every task that adds or changes a config option, key, command or feature updates the embedded `:help` docs in the same PR, so `:help` always documents everything Ruvi can do (see `T3.6`).
 
 ---
