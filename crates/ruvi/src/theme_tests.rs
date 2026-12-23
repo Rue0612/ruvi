@@ -202,3 +202,33 @@ fn plugin_brand_colors_come_from_the_theme_file() {
     let builtin = builtin_catppuccin_mocha(true);
     assert_ne!(builtin.plugin_brand_fg, builtin.plugin_brand_dark_fg);
 }
+
+/// The built-in map colors are general colors of the same theme, so a theme
+/// that sets those general colors but no `map_*` key draws the map in its
+/// own colors; a `map_*` key it sets wins.
+#[test]
+fn map_colors_follow_a_theme_that_does_not_name_them() {
+    let builtin = builtin_catppuccin_mocha(true);
+    assert_eq!(builtin.map.node_bg, builtin.cursorline_bg);
+    assert_eq!(builtin.map.selected_bg, builtin.visual_bg);
+    assert_eq!(builtin.map.selected_fg, builtin.float_border_fg);
+    assert_eq!(builtin.map.group_fg, builtin.diagnostic_hint_fg);
+    assert_eq!(builtin.map.link_fg, builtin.whitespace_fg);
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("light.toml"),
+        "cursorline_bg = \"#E6E9EF\"\nvisual_bg = \"#ACB0BE\"\n\
+         float_border_fg = \"#1E66F5\"\nmap_link_fg = \"#9CA0B0\"\n",
+    )
+    .unwrap();
+    let theme = load_theme("light", dir.path(), true).unwrap();
+    assert_eq!(theme.map.node_bg, Color::Rgb(0xE6, 0xE9, 0xEF));
+    assert_eq!(theme.map.selected_bg, Color::Rgb(0xAC, 0xB0, 0xBE));
+    assert_eq!(theme.map.selected_fg, Color::Rgb(0x1E, 0x66, 0xF5));
+    assert_eq!(
+        theme.map.group_fg, builtin.map.group_fg,
+        "not set: inherited"
+    );
+    assert_eq!(theme.map.link_fg, Color::Rgb(0x9C, 0xA0, 0xB0));
+}

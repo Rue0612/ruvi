@@ -274,23 +274,40 @@ impl ThemeFile {
     }
 
     /// The colors of the map tab (`map_*`, decision 0031).
+    /// Applies the `map_*` colors. A key the file leaves out follows the
+    /// general color it stands for, when the file sets that one, so a theme
+    /// that knows nothing of the map still draws it in its own colors (the
+    /// built-in theme's map colors are these same general colors).
     pub(super) fn apply_map_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
-        let set = |target: &mut Color, raw: &Option<String>, field| {
-            apply_color(target, raw.as_deref(), field)
-        };
-        set(&mut theme.map.node_bg, &self.map_node_bg, "map_node_bg")?;
-        set(
-            &mut theme.map.selected_bg,
-            &self.map_selected_bg,
-            "map_selected_bg",
-        )?;
-        set(
-            &mut theme.map.selected_fg,
-            &self.map_selected_fg,
-            "map_selected_fg",
-        )?;
-        set(&mut theme.map.group_fg, &self.map_group_fg, "map_group_fg")?;
-        set(&mut theme.map.link_fg, &self.map_link_fg, "map_link_fg")?;
+        let general = [
+            (self.cursorline_bg.is_some(), theme.cursorline_bg),
+            (self.visual_bg.is_some(), theme.visual_bg),
+            (self.float_border_fg.is_some(), theme.float_border_fg),
+            (self.diagnostic_hint_fg.is_some(), theme.diagnostic_hint_fg),
+            (self.whitespace_fg.is_some(), theme.whitespace_fg),
+        ];
+        let map = &mut theme.map;
+        let keys = [
+            (&mut map.node_bg, &self.map_node_bg, "map_node_bg"),
+            (
+                &mut map.selected_bg,
+                &self.map_selected_bg,
+                "map_selected_bg",
+            ),
+            (
+                &mut map.selected_fg,
+                &self.map_selected_fg,
+                "map_selected_fg",
+            ),
+            (&mut map.group_fg, &self.map_group_fg, "map_group_fg"),
+            (&mut map.link_fg, &self.map_link_fg, "map_link_fg"),
+        ];
+        for ((target, raw, field), (set_here, color)) in keys.into_iter().zip(general) {
+            if raw.is_none() && set_here {
+                *target = color;
+            }
+            apply_color(target, raw.as_deref(), field)?;
+        }
         Ok(())
     }
 }
