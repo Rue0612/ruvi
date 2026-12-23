@@ -80,7 +80,7 @@ pub struct FlowFilterState {
 }
 
 /// Semantic tone of a flow node, mapped to theme colors by frontends.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FlowNodeKind {
     /// General explanation of code or architecture.
     #[default]

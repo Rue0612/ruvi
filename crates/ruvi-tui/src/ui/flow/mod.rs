@@ -32,7 +32,7 @@ const ELLIPSIS: &str = "…";
 
 pub(super) type Span = (String, Color, CellModifiers);
 
-pub(super) const fn kind_color(kind: FlowNodeKind, theme: &UiTheme) -> Color {
+pub(crate) const fn kind_color(kind: FlowNodeKind, theme: &UiTheme) -> Color {
     match kind {
         FlowNodeKind::Explain => theme.plugin_info_fg,
         FlowNodeKind::Risk => theme.plugin_error_fg,

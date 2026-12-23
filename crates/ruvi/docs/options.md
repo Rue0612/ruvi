@@ -131,7 +131,8 @@ file picker and the file tree keep the same margin around the selected entry.
 ### `textwidth`
 Integer, default `80`. The widest a paragraph gets, in cells. The map tab
 wraps a node's explanation at this width when the node grows (`:help
-map-tab`).
+map-tab`), and the note over a code node's code is at most this wide, its
+left line included (`:help map-code`).
 
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`

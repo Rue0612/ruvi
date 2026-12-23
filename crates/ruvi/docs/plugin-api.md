@@ -745,6 +745,9 @@ example a tour of a change or the steps of a plan:
   all). The map draws one box for each `group` label between the first node
   and the group's nodes, the filter pills after its title, and dims the
   boxes outside the selected layer.
+- The step card of a flow that walks through a review shows only in that
+  review's tab, beside its code; any other flow's card shows in every tab
+  but a map tab. Its keys work only where it shows.
 - Keys of the step card, only in Normal mode with no pending keys:
   `j`/`n`/`l`/`<Down>`/`<Right>` next card, `k`/`p`/`h`/`<Up>`/`<Left>`
   previous, `1`-`9` follow that branch, `m` go to the map tab, an action's

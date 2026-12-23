@@ -175,7 +175,8 @@ fn clicks_select_boxes_and_filters() {
     });
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(100, 22);
-    ui.maps.render(&ui.flows, &editor, &mut grid, &theme);
+    ui.maps
+        .render(&ui.flows, &ui.reviews, &editor, &mut grid, &theme);
     let find = |grid: &CellGrid, text: &str| {
         (0..grid.height()).find_map(|r| {
             let line = grid.row_text(r);
@@ -190,4 +191,22 @@ fn clicks_select_boxes_and_filters() {
     let (col, row) = find(&grid, "[All]").expect("pill drawn");
     assert!(ui.maps.click(&mut ui.flows, &editor, (col + 1, row)));
     assert_eq!(filter(&ui), None);
+}
+
+/// The step card of a flow that walks through a review shows, and takes its
+/// keys, only in that review's tab: not over the chat or a buffer's tab,
+/// and not in the map tab.
+#[test]
+fn the_step_card_shows_only_in_its_reviews_tab() {
+    let (mut ui, mut editor, review) = with_review();
+    let elsewhere = editor.tab_order()[0];
+    let flow = open_walkthrough(&mut ui, review, "step");
+    let _ = ui.sync_maps(&mut editor);
+    let review_tab = ui.reviews.tab_of(review).unwrap();
+    let _ = editor.switch_tab(review_tab);
+    assert!(ui.step_card_here(&editor));
+    let _ = editor.switch_tab(elsewhere);
+    assert!(!ui.step_card_here(&editor));
+    let _ = editor.switch_tab(ui.maps.tab_of(flow).unwrap());
+    assert!(!ui.step_card_here(&editor));
 }

@@ -14,7 +14,7 @@ const OFF_AXIS_WEIGHT: usize = 2;
 /// Columns one pan step moves the view.
 const PAN_COLS: usize = 8;
 /// Rows one pan step moves the view.
-const PAN_ROWS: usize = 4;
+pub const PAN_ROWS: usize = 4;
 
 /// A direction on the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

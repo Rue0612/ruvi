@@ -131,8 +131,9 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     } else {
         theme.map.node_bg
     };
+    // The line keeps the kind's color when the box is selected, so a risk
+    // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
-        _ if b.selected => theme.map.selected_fg,
         _ if b.dimmed => theme.plugin_muted_fg,
         MapBoxKind::Group { .. } => theme.map.group_fg,
         MapBoxKind::Node(kind) => kind_color(kind, theme),

@@ -77,6 +77,9 @@ impl ReviewView {
                 let _ = editor.set_scratch(base);
                 let draft = editor.open_text(&file.after_text(), None);
                 let _ = editor.set_draft(draft);
+                let name = CompactString::from(file.path.display().to_string());
+                let _ = editor.set_unsaved_name(base, Some(name.clone()));
+                let _ = editor.set_unsaved_name(draft, Some(name));
                 for id in [base, draft] {
                     if let Some(buf) = editor.buffer_mut(id) {
                         buf.set_filetype(filetype.clone());
@@ -323,6 +326,12 @@ impl PluginReviews {
         self.views.get(&id).map(ReviewView::tab)
     }
 
+    /// The draft buffer of file `file` of review `id`: the proposal the
+    /// user edits.
+    pub(crate) fn draft_of(&self, id: u64, file: usize) -> Option<BufferId> {
+        self.views.get(&id)?.files.get(file).map(|f| f.draft)
+    }
+
     /// The review in the active tab, with its view.
     pub(crate) fn here(&self, editor: &EditorState) -> Option<(&ReviewSession, &ReviewView)> {
         let id = self.in_tab(editor.active_tab_id())?;
@@ -356,6 +365,8 @@ impl PluginReviews {
 
 #[path = "review_layout.rs"]
 mod layout;
+
+pub(crate) use self::layout::inline_lines;
 
 #[cfg(test)]
 #[path = "review_view_tests.rs"]
