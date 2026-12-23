@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PackageError;
 pub use super::download::sha256_file;
-use super::download::{fetch, make_executable, run, verify_sha256};
+use super::download::{fetch, make_executable, run, run_in, verify_sha256};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -645,7 +645,7 @@ fn cargo_install(cargo: &CargoSource, pkg: &Path) -> Result<(), String> {
     }
     args.push(OsStr::new("--"));
     args.push(OsStr::new(&cargo.name));
-    run("cargo", &args, None)
+    run_in(pkg, "cargo", &args, None)
 }
 
 #[cfg(test)]

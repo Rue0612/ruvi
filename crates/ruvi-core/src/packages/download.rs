@@ -9,8 +9,23 @@ use std::process::{Command, Stdio};
 use sha2::{Digest, Sha256};
 
 pub(super) fn run(program: &str, args: &[&OsStr], stdout: Option<&Path>) -> Result<(), String> {
+    run_in(Path::new("."), program, args, stdout)
+}
+
+/// [`run`] in `dir`, for tools that obey files of the folder they start in
+/// (rustup's `cargo` reads `rust-toolchain.toml`): the open folder is not
+/// trusted.
+pub(super) fn run_in(
+    dir: &Path,
+    program: &str,
+    args: &[&OsStr],
+    stdout: Option<&Path>,
+) -> Result<(), String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
     if let Some(path) = stdout {
         let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
         cmd.stdout(file);
