@@ -81,7 +81,7 @@ impl Externals {
         editor: &mut EditorState,
         normal: bool,
     ) -> bool {
-        if !normal || !self.ui.flows.has_open() || self.ui.in_map_tab(editor) {
+        if !normal || !self.ui.flows.has_open() || !self.ui.step_card_here(editor) {
             return false;
         }
         let owner = self.ui.flows.active_snapshot().map(|s| s.plugin);

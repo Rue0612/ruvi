@@ -50,7 +50,7 @@ pub(crate) struct MapTabs {
 }
 
 /// The review a flow points into: the one its first review target names.
-fn review_of(session: &FlowSession) -> Option<u64> {
+pub(super) fn review_of(session: &FlowSession) -> Option<u64> {
     session.nodes.iter().find_map(|n| match n.target {
         FlowTarget::Review { review, .. } => Some(review),
         _ => None,

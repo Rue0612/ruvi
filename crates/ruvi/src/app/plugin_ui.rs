@@ -142,7 +142,7 @@ pub(crate) fn render_on_top(
 ) {
     if ui.in_map_tab(editor) {
         ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-    } else {
+    } else if ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
     }
     if ui.has_overlay()

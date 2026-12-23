@@ -138,6 +138,10 @@ Where it differs from the Map view section above, this section wins.
   lines, so the eye reads the card and the code from the same column. It is
   as wide as its text, up to the `textwidth` option (below), and wraps
   beyond it. Rejected: the card centered over the lines.
+- **Step card:** a flow's step card (title, explanation, `n`/`p`) shows only
+  in its review's tab, beside the code (added 2026-12-23), not over the chat
+  or other tabs. Rejected: removing it until the margin comments exist,
+  and keeping it in every tab.
 - **Architecture nodes** are the only ones that show the map and the
   explanation or code side by side, because they need several nodes drawn
   at once.
