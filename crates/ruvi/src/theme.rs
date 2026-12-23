@@ -1,8 +1,5 @@
-//! Theme loading, `catppuccin-mocha` built-in palette, and `inherits` chain resolution.
-//!
-//! Custom themes live under `~/.config/ruvi/themes/<name>.toml` and may inherit
-//! from another theme via `inherits = "<parent>"`. Cycles in the inheritance
-//! graph are detected and reported gracefully without unbounded recursion.
+//! Theme loading: the built-in `catppuccin-mocha` palette and `inherits` chains
+//! of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -22,6 +19,8 @@ pub use self::theme_color::parse_color;
 #[path = "theme_diff.rs"]
 mod theme_diff;
 use self::theme_diff::apply_diff;
+#[path = "theme_plugin.rs"]
+mod theme_plugin;
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
 use self::theme_tabline::apply_tabline;

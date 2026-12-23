@@ -2,6 +2,7 @@
 //! text, growing upward to [`INPUT_MAX_ROWS`] rows and scrolling after that.
 //! The text, cursor and wrapping live in [`ruvi_core::text_input`].
 
+use crate::ui::PluginRole;
 use ruvi_core::layout::Rect;
 use ruvi_core::text_input::TextInput;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -96,7 +97,7 @@ pub fn render_docked_input(
         (area.row, area.col),
         text_col,
         &prompt,
-        theme.plugin_accent_fg,
+        theme.plugin_fg(PluginRole::Accent),
         bg,
     );
     let layout = view.input.layout(usize::from(end - text_col));
@@ -108,7 +109,7 @@ pub fn render_docked_input(
             (area.row, text_col),
             end,
             &placeholder,
-            theme.plugin_muted_fg,
+            theme.plugin_fg(PluginRole::Muted),
             bg,
         );
     }

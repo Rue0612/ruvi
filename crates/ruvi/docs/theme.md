@@ -102,10 +102,25 @@ rust = "#fab387"
 - `yank_bg` — Just-yanked text background (`IncSearch`)
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages` colors: installed and current, update available, failed and error messages, the running job (`:help packages`)
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — the map tab (`:help map-tab`): a box's background, the selected box's background, its line and title (and the tab's title), the line and node count of a group box, and the links between boxes
-- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — text styles of windows that external plugins open (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`); the `normal` and `title` styles use `float_fg` and `float_title_fg`. A span's `bg` uses the same keys. The brand keys default to ruvi's rust orange (`#E2622A`) and its darker shade (`#A8431A`), and the home screen draws ruvi's logo with them (`:help plugin-api`)
+- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — colors of plugin UI (windows, home, map, review, decision 0033), one per style (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`); the `normal` and `title` styles use `float_fg` and `float_title_fg`, and a span's `bg` uses the same keys. Each is optional: a theme that leaves one out gets it from its own colors, so plugins stay readable in themes that don't know them: `accent` = syntax `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`. The brand keys default to ruvi's rust orange (`#E2622A`) and its darker shade (`#A8431A`) in every theme that doesn't set them, since they draw the logo (`:help plugin-api`)
 - `indent_guide_fg` — Indent guide color (`IblIndent`)
 - `indent_scope_fg` — Scope guide and underline color (`IblScope`)
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)
+
+## Per-plugin colors
+
+A `[plugin.<name>]` table colors one plugin alone, with the style names above
+(`accent_fg`, `key_fg`, `muted_fg`, `ok_fg`, `warn_fg`, `error_fg`, `info_fg`,
+`brand_fg`, `brand_dark_fg`). For that plugin it wins over the shared
+`plugin_*_fg` key, which wins over the derived color. A child theme adds to its
+parent's table.
+
+```toml
+plugin_accent_fg = "#8839EF"
+
+[plugin.ruvi-harness]
+ok_fg = "#40A02B"
+```
 
 ## `[syntax]` groups (`syntax`)
 

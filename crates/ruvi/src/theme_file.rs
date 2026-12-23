@@ -226,56 +226,15 @@ pub struct ThemeFile {
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
     /// File explorer icon colors by file kind (`[file_icons]` table, e.g. `rust = "#FAB387"`).
     pub file_icons: Option<std::collections::BTreeMap<String, String>>,
+    /// One plugin's own colors (`[plugin.<name>]`), over the shared roles.
+    pub plugin: Option<super::theme_plugin::PluginTables>,
 }
 
 impl ThemeFile {
-    /// The text colors of plugin views (`plugin_*_fg`, `:help plugin-api`)
+    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033)
     /// and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
-        let set = |target: &mut Color, raw: &Option<String>, field| {
-            apply_color(target, raw.as_deref(), field)
-        };
-        set(
-            &mut theme.plugin_accent_fg,
-            &self.plugin_accent_fg,
-            "plugin_accent_fg",
-        )?;
-        set(
-            &mut theme.plugin_key_fg,
-            &self.plugin_key_fg,
-            "plugin_key_fg",
-        )?;
-        set(
-            &mut theme.plugin_muted_fg,
-            &self.plugin_muted_fg,
-            "plugin_muted_fg",
-        )?;
-        set(&mut theme.plugin_ok_fg, &self.plugin_ok_fg, "plugin_ok_fg")?;
-        set(
-            &mut theme.plugin_warn_fg,
-            &self.plugin_warn_fg,
-            "plugin_warn_fg",
-        )?;
-        set(
-            &mut theme.plugin_error_fg,
-            &self.plugin_error_fg,
-            "plugin_error_fg",
-        )?;
-        set(
-            &mut theme.plugin_info_fg,
-            &self.plugin_info_fg,
-            "plugin_info_fg",
-        )?;
-        set(
-            &mut theme.plugin_brand_fg,
-            &self.plugin_brand_fg,
-            "plugin_brand_fg",
-        )?;
-        set(
-            &mut theme.plugin_brand_dark_fg,
-            &self.plugin_brand_dark_fg,
-            "plugin_brand_dark_fg",
-        )?;
+        super::theme_plugin::apply_plugin_colors(theme, self)?;
         self.apply_map_colors(theme)
     }
 

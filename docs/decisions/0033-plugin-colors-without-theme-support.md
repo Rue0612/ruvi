@@ -12,10 +12,12 @@ doesn't know it and in one that does.
 ## Decision
 1. Plugin keys (`plugin_*`, and core keys used only by plugin UI such as
    `transcript_*`) are derived unless a theme in the `inherits` chain sets
-   them. Built-in Mocha sets none; its formulas give today's look.
-2. Derivation reads only general keys (`fg`, `bg`, `cursorline_bg`,
-   `float_title_fg`, `gutter_fg`, `diagnostic_*_fg`); mix amounts are named
-   constants listed in `:help theme`.
+   them. Built-in Mocha sets only the brand roles.
+2. Derivation reads only general keys every theme sets: syntax `keyword`,
+   `number`, `string` and `function`, `sign_fg` and `diagnostic_*_fg`, which
+   give Mocha's current plugin colors exactly. Mixes (chat backgrounds) use
+   named constants listed in `:help theme`. The brand roles stay ruvi's
+   colors in every theme that doesn't set them, since they draw the logo.
 3. A theme can style one plugin in `[plugin.<name>]`, with the same role
    names. Order: that table, then the shared role, then the derived value.
 

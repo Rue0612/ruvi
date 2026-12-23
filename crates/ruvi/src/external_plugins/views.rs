@@ -560,7 +560,7 @@ impl Plugin for PluginViews {
         let (cols, rows) = (grid.width(), grid.height());
         for open in &self.views {
             if let Some(rect) = self.rect_of(&open.view, cols, rows) {
-                Self::draw(open, rect, grid, theme);
+                Self::draw(open, rect, grid, &theme.for_plugin(&open.owner));
             }
         }
     }

@@ -155,7 +155,8 @@ fn render_docked(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme
         height: editor.tab_dock_rows(tab),
     };
     if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
-        render_review_bar(&snapshot, area, grid, theme);
+        let owner = ui.reviews.owner_in_tab(tab).unwrap_or_default();
+        render_review_bar(&snapshot, area, grid, &theme.for_plugin(owner));
         return;
     }
     let Some(input) = ui.docked.inputs.get(&tab) else {

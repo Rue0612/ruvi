@@ -331,6 +331,13 @@ impl PluginReviews {
     }
 
     /// The bar of the review in tab `tab`, with the view on screen.
+    /// The plugin that owns the review shown in `tab`.
+    pub(crate) fn owner_in_tab(&self, tab: TabId) -> Option<&str> {
+        let id = self.in_tab(tab)?;
+        let session = self.store.sessions().iter().find(|s| s.id == id)?;
+        Some(&session.plugin)
+    }
+
     pub(crate) fn snapshot_in_tab(&self, tab: TabId) -> Option<ReviewSnapshot> {
         let id = self.in_tab(tab)?;
         let session = self.store.sessions().iter().find(|s| s.id == id)?;

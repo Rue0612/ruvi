@@ -121,7 +121,8 @@ impl MapTabs {
         };
         let map = tab.view.layout(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area));
-        render_map_tab(&session.snapshot(), &map, placement, area, grid, theme);
+        let theme = theme.for_plugin(&session.plugin);
+        render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         grid.set_cursor(None, grid.cursor_shape());
     }
 

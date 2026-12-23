@@ -370,7 +370,7 @@ impl PluginFlows {
     /// Renders the active flow overlay onto `grid` using `theme`.
     pub fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if let Some(snapshot) = self.store.active_snapshot() {
-            render_flow(&snapshot, grid, theme);
+            render_flow(&snapshot, grid, &theme.for_plugin(&snapshot.plugin));
         }
     }
 

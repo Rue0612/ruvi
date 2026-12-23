@@ -3,6 +3,7 @@
 //! [`ruvi_core::flow::map`], drawn with theme colors only (AGENTS.md
 //! rule 4).
 
+use crate::ui::PluginRole;
 use ruvi_core::flow::FlowSnapshot;
 use ruvi_core::flow::map::{MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, hidden_label};
 use ruvi_core::layout::Rect;
@@ -133,19 +134,19 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     };
     let line_fg = match b.kind {
         _ if b.selected => theme.map.selected_fg,
-        _ if b.dimmed => theme.plugin_muted_fg,
+        _ if b.dimmed => theme.plugin_fg(PluginRole::Muted),
         MapBoxKind::Group { .. } => theme.map.group_fg,
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
         (theme.map.selected_fg, bg, CellModifiers::BOLD)
     } else if b.dimmed {
-        (theme.plugin_muted_fg, bg, CellModifiers::NONE)
+        (theme.plugin_fg(PluginRole::Muted), bg, CellModifiers::NONE)
     } else {
         (theme.fg, bg, CellModifiers::NONE)
     };
     let body_fg = if b.dimmed {
-        theme.plugin_muted_fg
+        theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
@@ -190,7 +191,7 @@ fn draw_tree_link(
         return;
     };
     let fg = if link.dimmed {
-        theme.plugin_muted_fg
+        theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.map.link_fg
     };
