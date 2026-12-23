@@ -36,7 +36,7 @@ allow   = ["ui"]
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run on Windows, which has no sandbox (`:help plugin-sandbox`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one project
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `env` and `config`. The longest matching path wins
 
 How they install:
 
