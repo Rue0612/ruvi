@@ -41,6 +41,7 @@ fn rig(root: &Path) -> Rig {
         title: None,
         focus: true,
         transcript: true,
+        chat: false,
     };
     let opened = tabs::open(&mut editor, &mut tabs, scope, &params).unwrap();
     let tab = TabId(opened.tab.0);

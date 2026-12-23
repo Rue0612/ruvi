@@ -132,6 +132,25 @@ changes only when you finish with accepted changes. Every key is in
 - `<leader>hto` — Switch the minimap over a code node's code between the
   level you are in and the whole map (`:help map-minimap`)
 
+## Chat tab (`harness-chat`)
+
+A plugin's chat (the harness's conversation with an agent) has a tab of its
+own, drawn by Ruvi: your messages and the plugin's questions, reviews and
+permission asks are panels with a line on their left, the agent's text is
+plain, and a tool it ran or the end of a turn start with a mark. The
+selected block has its own background (`transcript_*`, `:help theme`).
+While new blocks arrive the chat follows the last one, until you move. The
+keys are in `[keymaps.chat]` and work only there; the mouse wheel scrolls.
+
+| Key | Does |
+| :--- | :--- |
+| `j`, `<Down>` | Next message (`chat_move`, `:help options`) |
+| `k`, `<Up>` | Previous message |
+| `gg` | First message |
+| `G` | Last message, following new ones |
+| `<C-e>`, `<C-y>` | Scroll one line down, up |
+| `<C-d>`, `<C-u>` | Scroll half the chat down, up |
+
 ## Map tab (`map-tab`)
 
 A plugin's walkthrough (a `ui/flow`) has a tab of its own next to the

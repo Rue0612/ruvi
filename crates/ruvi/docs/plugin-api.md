@@ -551,7 +551,10 @@ Ex command, so bind it with `":Name"`.
 | `editor/stream/close` | `editor-write`, or `ui` in the plugin's transcript | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only files in the project, the plugin's data directory or a tab the plugin opened. |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity", "source"?, "code"?, "message" }] }`. Without `buffer`, every buffer. |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false }` → `{ "tab", "buffer"? }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. With `"transcript": true` the tab shows a buffer the plugin owns, answered as `buffer` (see "Chat screens"). |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false }` → `{ "tab", "buffer"? }`. Opens a tab for `root`: the project, a directory in it, the plugin's data directory or, with `project-read` or `git-write`, a git worktree of the project. The tab closes when the plugin stops. With `"transcript": true` the tab shows a buffer the plugin owns, answered as `buffer`; with `"chat": true` it shows a chat the plugin fills with `chat/*` (see "Chat screens"). |
+| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. Adds blocks at the end of the chat of a tab this plugin opened with `"chat": true`. All blocks or none: a repeated `id` or a text over 65536 characters fails the call. |
+| `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds `text` at the end of a block, as an answer streams in. |
+| `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text, as when a review ends. |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }`. Docks a text box at the bottom of a tab the plugin opened; one per tab (see "Chat screens"). |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
@@ -670,6 +673,15 @@ A home view:
 A chat-style plugin (an AI agent, for example) shows its answers in a tab
 and takes the next message in a box at the bottom of that tab
 (decision 0022). Both need only the `ui` capability.
+
+`tab/open` with `"chat": true` opens the tab on a **chat** (decision 0032):
+Ruvi draws it, the plugin only sends typed blocks of plain text and then
+only what changed (`chat/append`, `chat/write`, `chat/update`). Control
+characters but newlines are dropped, and every color comes from the theme
+(`:help harness-chat`). A block's `kind` is one of `user`, `agent`, `tool`,
+`turn_meta`, `review`, `review_ended`, `question`, `permission` and
+`notice`; `id` is the plugin's, unique in its chat. The chat keeps its last
+2000 blocks. Only the plugin that opened the tab may change its chat.
 
 1. `tab/open` with `"transcript": true` opens the tab on a **transcript**:
    a buffer the plugin owns, answered as `buffer`. It has no file, is never

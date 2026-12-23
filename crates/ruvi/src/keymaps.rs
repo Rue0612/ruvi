@@ -18,7 +18,7 @@ use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
-use crate::external_plugins::{MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
+use crate::external_plugins::{CHAT_KEYS, MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
@@ -109,7 +109,7 @@ pub struct Features {
     pub terminal: bool,
 }
 
-fn all_tables() -> [&'static [DefaultBinding]; 9] {
+fn all_tables() -> [&'static [DefaultBinding]; 10] {
     [
         BUILTIN_DEFAULTS,
         KEYS_GLOBAL,
@@ -120,6 +120,7 @@ fn all_tables() -> [&'static [DefaultBinding]; 9] {
         REVIEW_KEYS,
         MAP_KEYS,
         MAP_TOGGLE_KEYS,
+        CHAT_KEYS,
     ]
 }
 
@@ -146,6 +147,7 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
     register_defaults(registry, REVIEW_KEYS, &env);
     register_defaults(registry, MAP_TOGGLE_KEYS, &env);
     register_defaults(registry, MAP_KEYS, &env);
+    register_defaults(registry, CHAT_KEYS, &env);
     register_groups(registry, REVIEW_GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);

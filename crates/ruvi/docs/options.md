@@ -145,6 +145,16 @@ Integer, default `1`. How many minimaps show at once over full-screen code in
 the map tab. `0` shows none; `2` shows both, inside a group's map. Values above
 `2` show both.
 
+### `chat_move`
+String, default `"mixed"`. How `j` and `k` move in a plugin's chat (`:help
+harness-chat`): `"mixed"` takes a block that fits in `chat_block_max_height`
+in one step and walks a taller one line by line, `"block"` always moves one
+block, `"line"` always one line.
+
+### `chat_block_max_height`
+Number, default `0.5`. With `chat_move = "mixed"`, the tallest block `j` and
+`k` take in one step, as a share of the chat's height (`0` to `1`).
+
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
 hides it.
