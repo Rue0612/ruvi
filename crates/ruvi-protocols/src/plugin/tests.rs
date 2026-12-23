@@ -280,10 +280,12 @@ fn confirm_review_and_flow_round_trip() {
             "title": "Review hunk",
             "target": { "kind": "review", "review": 7, "file": "src/lib.rs", "hunk": 0, "layout": "side_by_side" }
         }],
-        "edges": [{ "from": "n1", "to": "n2", "label": "next" }]
+        "edges": [{ "from": "n1", "to": "n2", "label": "next" }],
+        "groups": [{ "label": "Tests", "countLabel": "Red→Green" }]
     }))
     .unwrap();
     assert_eq!(flow.mode, FlowViewMode::Map);
+    assert_eq!(flow.groups[0].count_label, "Red→Green");
     assert_eq!(flow.nodes[0].kind, FlowNodeKind::Risk);
     assert!(matches!(
         flow.nodes[0].target,

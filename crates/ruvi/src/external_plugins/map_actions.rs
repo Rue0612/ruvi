@@ -2,11 +2,15 @@
 //! are commands bound in the `map` context of `[keymaps]`, active only in a
 //! map tab, plus `<leader>htm`, which switches between a flow's map and its
 //! code.
+//!
+//! While a code node's code shows in place of the map, the same keys keep
+//! moving between nodes; the pan keys scroll the code, `zz` frames the
+//! node's change again, and `zo` / `gg` bring the map back.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::flow::map::{MapDirection, MapZoom};
+use ruvi_core::flow::map::{MapDirection, PAN_ROWS};
 use ruvi_core::flow::{FlowTarget, FlowViewMode};
-use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT};
+use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 
 use super::host_ui::PluginUi;
@@ -42,12 +46,18 @@ pub(crate) const NEXT_NODE: &str = "map.next_node";
 pub(crate) const PREV_NODE: &str = "map.prev_node";
 /// Enters the selected box.
 pub(crate) const ENTER: &str = "map.enter";
+/// Goes up from a group's own map to the whole map.
+pub(crate) const UP: &str = "map.up";
 /// Shows the next layer filter.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
 /// Shows the previous layer filter.
 pub(crate) const PREV_FILTER: &str = "map.prev_filter";
 /// Switches between a flow's map tab and its code (the review's tab).
 pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
+/// Switches which minimap shows first over a code node's code.
+pub(crate) const TOGGLE_OVERVIEW: &str = "review.toggle_overview";
+/// What `o` in the map tab does, for which-key.
+const OVERVIEW_DESC: &str = "Toggle the minimap: this level or the whole map";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -84,22 +94,46 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("]n", NEXT_NODE, "Next node in the lesson order"),
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
+    key("-", UP, "Go up one level"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
 
-/// The key that switches between the map and the code, in every tab.
-pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[DefaultBinding {
-    context: "normal",
-    keys: "<leader>htm",
-    action: TOGGLE_MAP,
-    desc: "[H]arness [T]oggle [M]ap",
-}];
+/// What `m` does in the map tab.
+const TOGGLE_DESC: &str = "Switch between the map and the code";
+
+/// The keys that switch between the map and the code: `<leader>htm` in
+/// every tab, and `m` in the map tab, also while its code is edited (there
+/// it takes the place of "set mark"; unmap it to get the mark back). Then
+/// the keys that switch the minimap: `<leader>hto`, and `o` in the map tab
+/// while its code is browsed.
+pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>htm",
+        action: TOGGLE_MAP,
+        desc: "[H]arness [T]oggle [M]ap",
+    },
+    key("m", TOGGLE_MAP, TOGGLE_DESC),
+    DefaultBinding {
+        context: MAP_EDIT_CONTEXT,
+        keys: "m",
+        action: TOGGLE_MAP,
+        desc: TOGGLE_DESC,
+    },
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>hto",
+        action: TOGGLE_OVERVIEW,
+        desc: "[H]arness [T]oggle [O]verview",
+    },
+    key("o", TOGGLE_OVERVIEW, OVERVIEW_DESC),
+];
 
 /// Whether `id` is one of the map commands.
 #[must_use]
 pub(crate) fn is_map_command(id: &str) -> bool {
-    id == TOGGLE_MAP || KEYS.iter().any(|k| k.action == id)
+    id == TOGGLE_MAP || id == TOGGLE_OVERVIEW || KEYS.iter().any(|k| k.action == id)
 }
 
 /// Told when a map key runs outside a map tab.
@@ -112,8 +146,16 @@ impl PluginUi {
         if id == TOGGLE_MAP {
             return self.toggle_map(editor);
         }
+        if id == TOGGLE_OVERVIEW {
+            self.maps.toggle_minimap();
+            return None;
+        }
         if id == ENTER {
             return self.enter_map_node(editor);
+        }
+        let coding = self.maps.code_in(editor.active_tab_id()).is_some();
+        if coding && self.code_command(id, editor) {
+            return None;
         }
         let view_size = canvas_size(map_area(editor));
         let map_sizes = sizes(editor);
@@ -151,6 +193,9 @@ impl PluginUi {
             NEXT_NODE | PREV_NODE => {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
+            UP => {
+                let _ = view.leave_group();
+            }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();
             }
@@ -161,18 +206,55 @@ impl PluginUi {
         }
         let map = view.layout(session, map_sizes);
         view.keep_visible(&map, view_size);
+        let moved = matches!(
+            id,
+            SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT | NEXT_NODE | PREV_NODE
+        );
+        if coding && moved {
+            self.maps
+                .follow_selection(&self.flows, &self.reviews, editor);
+        }
         None
     }
 
-    /// `<CR>` on the map: a node that points into a review shows it in the
-    /// review's tab; a group collapsed into one box opens.
+    /// Map command `id` while code shows in place of the map, for the keys
+    /// that act on the code there. Returns whether it was handled.
+    fn code_command(&mut self, id: &str, editor: &mut EditorState) -> bool {
+        let rows = isize::try_from(PAN_ROWS).unwrap_or(isize::MAX);
+        match id {
+            PAN_UP => {
+                let _ = editor.scroll_active_vertical(-rows);
+            }
+            PAN_DOWN => {
+                let _ = editor.scroll_active_vertical(rows);
+            }
+            FRAME => self.maps.frame_code(&self.reviews, editor),
+            ZOOM_OUT => {
+                let _ = self.maps.hide_code(editor);
+            }
+            WHOLE => {
+                let _ = self.maps.hide_code(editor);
+                return false;
+            }
+            PAN_LEFT | PAN_RIGHT | ZOOM_IN | UP => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// `<CR>` on the map: a group opens its own map; a code node shows its
+    /// code in place of the map; another node that points into a review
+    /// shows it in the review's tab.
     fn enter_map_node(&mut self, editor: &mut EditorState) -> Option<String> {
         let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
-        if view.on_collapsed_group(&map) {
-            view.zoom = MapZoom::Titles;
+        if view.enter_group(session, &map) {
             return None;
         }
         let selected = map.selected()?.id.clone();
+        if self.maps.show_code(&self.flows, &self.reviews, editor) {
+            return None;
+        }
+        let (_, session, _) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         let node = session.nodes.iter().find(|n| n.id == selected)?;
         let FlowTarget::Review {
             review, file, hunk, ..
@@ -195,10 +277,14 @@ impl PluginUi {
             .map(|err| err.message)
     }
 
-    /// `<leader>htm`: from a map tab, to the tab of its flow's review (or
-    /// back where the map came from); from a review tab, to the map of the
-    /// flow that points into that review.
+    /// `<leader>htm`: while code shows in a map tab, between browsing it
+    /// from the map and editing it; from a map tab, to the tab of its
+    /// flow's review (or back where the map came from); from a review tab,
+    /// to the map of the flow that points into that review.
     fn toggle_map(&mut self, editor: &mut EditorState) -> Option<String> {
+        if self.maps.toggle_editing(&self.flows, &self.reviews, editor) {
+            return None;
+        }
         let here = editor.active_tab_id();
         if let Some(flow) = self.maps.flow_in(here) {
             let review = self

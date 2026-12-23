@@ -326,6 +326,12 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),
 more tabpages are open; `0` hides it, `2` always shows it. See `:help
 splits` for what it shows.
 
+```toml
+tab_close_button = "hover"   # "hover", "current", "all" or "never"
+tab_close_icon = ""          # empty: 󰅖 with have_nerd_font, ✕ without
+tab_close_padding = 2        # blank columns between the label and the icon
+```
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a
@@ -364,7 +370,8 @@ q = false
 
 - **Contexts** (the sub-table name): `normal`, `insert`, `visual` (all three
   Visual modes), `command`, `operator_pending`, `select`, the popup name
-  `file_tree`, `map` (the map tab, `:help map-tab`), and
+  `file_tree`, `map` (the map tab, `:help map-tab`), `map_edit` (editing
+  code in the map tab, `:help map-code`), and
   `filetype.<filetype>.<mode>` for one filetype.
 - **Keys** use Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions** are one of: a built-in action name (table below); a feature
@@ -500,7 +507,10 @@ server and the root and lists two answers: `Trust` saves the root to
 `trusted_roots.toml` and starts the servers for the files already open
 there; `Not now` keeps them off until you restart Ruvi. A server can run
 code from the folder (build scripts, macros), so only trust projects you
-know.
+know. Trust covers the rest of the same git repository inside the root.
+Another repository in it (a clone, a submodule) is asked about on its own, and
+so is every folder inside a root that is not in a git repository. Your home
+directory (or one above it) covers only itself.
 
 Every choice dialog in Ruvi reads the same keys, like the code action menu
 and `vim.ui.select` in a picker:

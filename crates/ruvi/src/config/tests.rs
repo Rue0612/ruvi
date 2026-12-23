@@ -167,6 +167,7 @@ fn trusted_roots_roundtrip_and_permissions() {
     let workspace = dir.path().join("repo");
     let nested = workspace.join("crates/ruvi");
     fs::create_dir_all(&nested).unwrap();
+    fs::create_dir(workspace.join(".git")).unwrap();
 
     let mut roots = TrustedRoots::default();
     assert!(!roots.is_trusted(&nested));
@@ -297,4 +298,59 @@ fn completion_defaults_and_overrides() {
     assert!(!cfg.completion.enabled);
     assert_eq!(cfg.completion.max_items, 4);
     assert_eq!(cfg.completion.min_chars, 1);
+}
+
+/// Trusting the home for a loose file must not trust every project in it.
+#[test]
+fn a_trusted_home_covers_only_itself() {
+    let tmp = tempdir().unwrap();
+    let home = tmp.path().join("user");
+    let projects = home.join("code");
+    let project = projects.join("app");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir(home.join(".git")).unwrap();
+
+    let mut roots = TrustedRoots::default();
+    roots.trust(&home);
+    roots.trust(tmp.path());
+    assert!(roots.is_trusted_with_home(&home, Some(&home)));
+    assert!(!roots.is_trusted_with_home(&project, Some(&home)));
+
+    roots.trust(&projects);
+    assert!(roots.is_trusted_with_home(&project, Some(&home)));
+}
+
+/// Something cloned into a trusted folder came from somewhere else.
+#[test]
+fn trust_stops_at_another_repository() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let (own, cloned) = (repo.join("crates/a"), repo.join("vendor/other/src"));
+    let submodule = repo.join("libs/sub");
+    for dir in [&repo.join(".git"), &own, &cloned, &submodule] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::create_dir(repo.join("vendor/other/.git")).unwrap();
+    fs::write(submodule.join(".git"), "gitdir: ../../.git/modules/sub").unwrap();
+
+    let mut roots = TrustedRoots::default();
+    roots.trust(&repo);
+    assert!(roots.is_trusted(&own));
+    assert!(!roots.is_trusted(&cloned));
+    assert!(!roots.is_trusted(&submodule));
+    roots.trust(&submodule);
+    assert!(roots.is_trusted(&submodule));
+}
+
+/// A plain folder says nothing about what is put in it later.
+#[test]
+fn a_trusted_folder_outside_git_covers_only_itself() {
+    let tmp = tempdir().unwrap();
+    let project = tmp.path().join("downloads/project");
+    fs::create_dir_all(&project).unwrap();
+
+    let mut roots = TrustedRoots::default();
+    roots.trust(project.parent().unwrap());
+    assert!(!roots.is_trusted(&project));
+    assert!(roots.is_trusted(project.parent().unwrap()));
 }

@@ -4,13 +4,15 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 /// Display width of `text` in cells.
-pub(super) fn width(text: &str) -> usize {
+#[must_use]
+pub fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
 /// `text` wrapped at `max` cells: words stay whole unless one alone is
 /// wider than `max`. Empty text gives no lines.
-pub(super) fn wrap(text: &str, max: usize) -> Vec<String> {
+#[must_use]
+pub fn wrap(text: &str, max: usize) -> Vec<String> {
     let max = max.max(1);
     let mut lines = Vec::new();
     let mut line = String::new();

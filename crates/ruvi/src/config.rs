@@ -18,6 +18,7 @@ use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::placement::WindowPlacement;
+use ruvi_core::project::{holds_home, repository_root};
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -228,6 +229,18 @@ impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
             StatuslineStyleName::Classic => Self::Classic,
         }
     }
+}
+
+/// The minimap full-screen code in the map tab starts with
+/// (`default_minimap`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultMinimap {
+    /// The map of the level the user is in.
+    #[default]
+    CurrentLevel,
+    /// The whole flow's map.
+    WholeMap,
 }
 
 /// Statusline settings (`[statusline]` in `config.toml`).
@@ -632,6 +645,12 @@ pub struct RuviConfig {
     pub guess_indent: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
+    /// Which tabs show a close button after the label (`"hover"`).
+    pub tab_close_button: TabCloseButtonName,
+    /// Close button icon; empty picks one from `have_nerd_font` (`""`).
+    pub tab_close_icon: String,
+    /// Blank columns between a tab's label and its close button (`2`).
+    pub tab_close_padding: u16,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
@@ -662,6 +681,10 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The minimap full-screen code in the map tab starts with (`"current_level"`).
+    pub default_minimap: DefaultMinimap,
+    /// How many minimaps show at once over full-screen code (`1`; `0` none).
+    pub max_minimaps: u8,
     /// Prompt before discarding dirty buffers (`true`).
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
@@ -743,6 +766,9 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             showtabline: 1,
+            tab_close_button: TabCloseButtonName::Hover,
+            tab_close_icon: String::new(),
+            tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -755,6 +781,8 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            default_minimap: DefaultMinimap::CurrentLevel,
+            max_minimaps: 1,
             confirm: true,
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),
@@ -968,11 +996,28 @@ impl TrustedRoots {
         self.roots.insert(normalize_trust_path(root));
     }
 
-    /// Returns `true` if `candidate` equals or lies beneath a trusted root.
+    /// Returns `true` if `candidate` is a trusted root, or lies beneath one
+    /// in the same git repository. Another repository inside it, or a folder
+    /// beneath a root outside git, came from somewhere else and needs its own
+    /// answer. The home directory (or one above it) covers only itself, even
+    /// with a `.git` of dotfiles.
     #[must_use]
     pub fn is_trusted(&self, candidate: &Path) -> bool {
+        self.is_trusted_with_home(candidate, etcetera::home_dir().ok().as_deref())
+    }
+
+    fn is_trusted_with_home(&self, candidate: &Path, home: Option<&Path>) -> bool {
         let target = normalize_trust_path(candidate);
-        self.roots.iter().any(|root| target.starts_with(root))
+        let repository = repository_root(&target);
+        let covers = |root: &Path| {
+            repository.is_some()
+                && target.starts_with(root)
+                && repository_root(root) == repository
+                && !home.is_some_and(|home| holds_home(root, home))
+        };
+        self.roots
+            .iter()
+            .any(|root| target == *root || covers(root))
     }
 }
 
@@ -1079,6 +1124,8 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 
 pub mod report;
 pub mod shipped;
+mod tab_close;
+pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
 pub mod version;
