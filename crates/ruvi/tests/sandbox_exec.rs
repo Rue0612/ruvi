@@ -125,13 +125,13 @@ fn launchers() -> Vec<SandboxLauncher> {
     let trampoline = PathBuf::from(env!("CARGO_BIN_EXE_ruvi"));
     let mut all = vec![SandboxLauncher {
         trampoline: trampoline.clone(),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     }];
     match bubblewrap() {
-        Some(bwrap) => all.push(SandboxLauncher {
+        Some(_) => all.push(SandboxLauncher::new(
             trampoline,
-            bubblewrap: Some(bwrap),
-        }),
+            std::env::var_os("PATH").as_deref(),
+        )),
         None => eprintln!("bubblewrap not installed: testing Landlock alone"),
     }
     all
@@ -175,7 +175,7 @@ impl World {
     fn run(&self, granted: &[Capability], action: &str) -> Output {
         let plain = SandboxLauncher {
             trampoline: PathBuf::from(env!("CARGO_BIN_EXE_ruvi")),
-            bubblewrap: None,
+            ..SandboxLauncher::default()
         };
         self.run_with(&plain, granted, action)
     }
