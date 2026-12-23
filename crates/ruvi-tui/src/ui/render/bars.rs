@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// Drawn in the first cell of the current tab, before its label, so the tab
+/// on top stands out like a raised page.
+const TABLINE_INDICATOR: &str = "▎";
+
 pub(super) fn render_dividers(
     dividers: &[ruvi_core::layout::Divider],
     grid: &mut CellGrid,
@@ -63,8 +67,8 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
             0,
             c,
             ' ',
-            theme.tabline_active_fg,
-            theme.tabline_fill_bg,
+            theme.tabline.active_fg,
+            theme.tabline.fill_bg,
             None,
             CellModifiers::NONE,
         );
@@ -72,18 +76,30 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
 
     let (spans, close) = layout_tabline(tabs, width);
     for span in &spans {
-        let (fg, bg) = if span.active {
-            (theme.tabline_active_fg, theme.tabline_active_bg)
+        // Every tab starts with a `▎` mark, so neighbouring tabs read as
+        // separate tabs: the current tab's mark has its own color and its
+        // label is bold, as Neovim's `TabLineSel`; the other marks are gray.
+        let (fg, bg, label_mods) = if span.active {
+            (
+                theme.tabline.active_fg,
+                theme.tabline.active_bg,
+                CellModifiers::BOLD,
+            )
         } else {
-            (theme.tabline_fg, theme.tabline_bg)
+            (theme.tabline.fg, theme.tabline.bg, CellModifiers::NONE)
+        };
+        let lead_fg = if span.active {
+            theme.tabline.indicator_fg
+        } else {
+            theme.tabline.inactive_indicator_fg
         };
         let mut col = write_span(
             grid,
             0,
             span.start,
             span.end,
-            " ",
-            fg,
+            TABLINE_INDICATOR,
+            lead_fg,
             bg,
             CellModifiers::NONE,
         );
@@ -94,7 +110,7 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
                 col,
                 span.end,
                 count,
-                theme.tabline_count_fg,
+                theme.tabline.count_fg,
                 bg,
                 CellModifiers::BOLD,
             );
@@ -105,16 +121,7 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
         if span.count.is_some() || span.modified {
             col = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
         }
-        col = write_span(
-            grid,
-            0,
-            col,
-            span.end,
-            &span.label,
-            fg,
-            bg,
-            CellModifiers::NONE,
-        );
+        col = write_span(grid, 0, col, span.end, &span.label, fg, bg, label_mods);
         let _ = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
     }
     if close {
@@ -122,8 +129,8 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
             0,
             width - 1,
             'X',
-            theme.tabline_fg,
-            theme.tabline_bg,
+            theme.tabline.fg,
+            theme.tabline.bg,
             None,
             CellModifiers::NONE,
         );
