@@ -14,7 +14,8 @@
 //! | `visual` | in every Visual mode (`v`, `V`, `<C-v>`) |
 //! | `filetype.<ft>.<mode>` | in `<mode>` (as above) in buffers of that filetype |
 //! | a popup name (`file_tree`) | while that popup has focus |
-//! | `map` | in the map tab of a flow (Normal mode in a buffer of filetype [`MAP_FILETYPE`]) |
+//! | `map` | in the map tab of a flow (Normal mode, key layer or filetype [`MAP_FILETYPE`]) |
+//! | `map_edit` | while editing a node's code in the map tab (Normal mode, key layer [`MAP_EDIT_FILETYPE`]) |
 
 use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
@@ -27,6 +28,11 @@ pub const MAP_CONTEXT: &str = "map";
 /// The filetype of the empty buffer a map tab's window shows, so the keys
 /// of [`MAP_CONTEXT`] are active there and nowhere else.
 pub const MAP_FILETYPE: &str = "ruvi-map";
+/// The context of the keys kept while editing a node's code in the map tab.
+pub const MAP_EDIT_CONTEXT: &str = "map_edit";
+/// The key layer of the map tab's window while its code is edited, so the
+/// keys of [`MAP_EDIT_CONTEXT`] are active there and nowhere else.
+pub const MAP_EDIT_FILETYPE: &str = "ruvi-map-edit";
 
 /// One row of a default key table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,10 +283,15 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
     if let Some(modes) = mode_by_name(context) {
         return Ok(modes.into_iter().map(KeyScope::Global).collect());
     }
-    if context == MAP_CONTEXT {
+    let layer = match context {
+        MAP_CONTEXT => Some(MAP_FILETYPE),
+        MAP_EDIT_CONTEXT => Some(MAP_EDIT_FILETYPE),
+        _ => None,
+    };
+    if let Some(filetype) = layer {
         return Ok(vec![KeyScope::ModeFiletype {
             mode: Mode::Normal,
-            filetype: CompactString::from(MAP_FILETYPE),
+            filetype: CompactString::from(filetype),
         }]);
     }
     if let Some(rest) = context.strip_prefix("filetype.") {

@@ -4,6 +4,7 @@
 //!
 //! Colors come only from [`UiTheme`] (Rule 4).
 
+use crate::ui::PluginRole;
 use ruvi_core::layout::Rect;
 use ruvi_core::review::{HunkDecision, ReviewLayout, ReviewSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
@@ -42,9 +43,9 @@ const fn decision_word(decision: HunkDecision) -> &'static str {
 
 const fn decision_fg(decision: HunkDecision, theme: &UiTheme) -> Color {
     match decision {
-        HunkDecision::Accepted => theme.plugin_ok_fg,
-        HunkDecision::Rejected => theme.plugin_error_fg,
-        HunkDecision::Pending => theme.plugin_warn_fg,
+        HunkDecision::Accepted => theme.plugin_fg(PluginRole::Ok),
+        HunkDecision::Rejected => theme.plugin_fg(PluginRole::Error),
+        HunkDecision::Pending => theme.plugin_fg(PluginRole::Warn),
     }
 }
 
@@ -59,8 +60,12 @@ pub fn render_review_bar(
         return;
     }
     let mut pen = Pen::new(grid, area, theme.statusline_bg);
-    let (fg, muted) = (theme.statusline_fg, theme.plugin_muted_fg);
-    pen.put(LEAD, theme.plugin_accent_fg, CellModifiers::BOLD);
+    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    pen.put(
+        LEAD,
+        theme.plugin_fg(PluginRole::Accent),
+        CellModifiers::BOLD,
+    );
     pen.put(&sanitize_text(&snapshot.title), fg, CellModifiers::BOLD);
     if let Some(file) = snapshot.files.get(snapshot.active_file) {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
@@ -86,13 +91,13 @@ pub fn render_review_bar(
         (acc.0 + f.counts.0, acc.1 + f.counts.1, acc.2 + f.counts.2)
     });
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    let ok = theme.plugin_ok_fg;
+    let ok = theme.plugin_fg(PluginRole::Ok);
     pen.put(
         &format!("{ACCEPTED_GLYPH}{accepted} "),
         ok,
         CellModifiers::NONE,
     );
-    let bad = theme.plugin_error_fg;
+    let bad = theme.plugin_fg(PluginRole::Error);
     pen.put(
         &format!("{REJECTED_GLYPH}{rejected} "),
         bad,
@@ -110,9 +115,55 @@ pub fn render_review_bar(
     }
     if let Some(note) = &snapshot.note {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
-        pen.put(NOTE_PREFIX, theme.plugin_info_fg, CellModifiers::BOLD);
+        pen.put(
+            NOTE_PREFIX,
+            theme.plugin_fg(PluginRole::Info),
+            CellModifiers::BOLD,
+        );
         pen.put(&sanitize_text(note), fg, CellModifiers::NONE);
     }
+}
+
+const MAP_LEAD: &str = " Map: ";
+const BROWSING_WORD: &str = "browsing";
+const EDITING_WORD: &str = "editing";
+
+/// What the bar under a code node's code in the map tab shows.
+#[derive(Clone, Copy, Debug)]
+pub struct MapCodeBar<'a> {
+    /// The node's title.
+    pub node: &'a str,
+    /// The node's file.
+    pub path: &'a str,
+    /// Whether the window shows the proposal to edit it, else the
+    /// read-only copy to browse the map from.
+    pub editing: bool,
+}
+
+/// Draws the bar under a code node's code in the map tab (decision 0031),
+/// in the first row of `area`: the node, its file, and whether the code is
+/// browsed or edited.
+pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let mut pen = Pen::new(grid, area, theme.statusline_bg);
+    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    pen.put(
+        MAP_LEAD,
+        theme.plugin_fg(PluginRole::Accent),
+        CellModifiers::BOLD,
+    );
+    pen.put(&sanitize_text(bar.node), fg, CellModifiers::BOLD);
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    pen.put(&sanitize_text(bar.path), fg, CellModifiers::NONE);
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    let (word, color) = if bar.editing {
+        (EDITING_WORD, theme.plugin_fg(PluginRole::Warn))
+    } else {
+        (BROWSING_WORD, theme.plugin_fg(PluginRole::Info))
+    };
+    pen.put(word, color, CellModifiers::BOLD);
 }
 
 /// Writes text left to right in one row, cutting it with `…` at the edge.
@@ -276,5 +327,33 @@ mod reason_tests {
         );
         assert!(text.contains("inline"), "{text:?}");
         assert!(!text.contains("(recommended)"), "{text:?}");
+    }
+
+    #[test]
+    fn the_map_code_bar_names_the_node_the_file_and_the_mode() {
+        let mut grid = CellGrid::new(80, 1);
+        let area = Rect {
+            row: 0,
+            col: 0,
+            width: 80,
+            height: 1,
+        };
+        let bar = MapCodeBar {
+            node: "Parse the header",
+            path: "src/parse.rs",
+            editing: false,
+        };
+        render_map_code_bar(bar, area, &mut grid, &UiTheme::default());
+        let text = grid.row_text(0);
+        assert!(
+            text.starts_with(" Map: Parse the header │ src/parse.rs │ browsing"),
+            "{text:?}"
+        );
+        let editing = MapCodeBar {
+            editing: true,
+            ..bar
+        };
+        render_map_code_bar(editing, area, &mut grid, &UiTheme::default());
+        assert!(grid.row_text(0).contains("│ editing"));
     }
 }

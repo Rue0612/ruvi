@@ -1,6 +1,6 @@
 //! The TOML shape of a theme file (`~/.config/ruvi/themes/<name>.toml`).
 
-use ruvi_tui::ui::{Color, UiTheme};
+use ruvi_tui::ui::UiTheme;
 use serde::{Deserialize, Serialize};
 
 use super::{ThemeError, apply_color};
@@ -97,6 +97,14 @@ pub struct ThemeFile {
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.
     pub tabline_count_fg: Option<String>,
+    /// Mark before the current tab's label.
+    pub tabline_indicator_fg: Option<String>,
+    /// Mark before every other tab's label.
+    pub tabline_inactive_indicator_fg: Option<String>,
+    /// Background of a tab under the mouse.
+    pub tabline_hover_bg: Option<String>,
+    /// Color of a tab's close icon.
+    pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Option<String>,
     /// Statusline mode color in Visual modes.
@@ -143,6 +151,8 @@ pub struct ThemeFile {
     pub diff_change_bg: Option<String>,
     /// Inline changed byte span background color inside modified diff lines.
     pub diff_text_bg: Option<String>,
+    /// Background of the empty rows that keep the two sides of a diff aligned.
+    pub diff_filler_bg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
@@ -216,77 +226,52 @@ pub struct ThemeFile {
     pub syntax: Option<std::collections::BTreeMap<String, String>>,
     /// File explorer icon colors by file kind (`[file_icons]` table, e.g. `rust = "#FAB387"`).
     pub file_icons: Option<std::collections::BTreeMap<String, String>>,
+    /// One plugin's own colors (`[plugin.<name>]`), over the shared roles.
+    pub plugin: Option<super::theme_plugin::PluginTables>,
 }
 
 impl ThemeFile {
-    /// The text colors of plugin views (`plugin_*_fg`, `:help plugin-api`)
+    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033)
     /// and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
-        let set = |target: &mut Color, raw: &Option<String>, field| {
-            apply_color(target, raw.as_deref(), field)
-        };
-        set(
-            &mut theme.plugin_accent_fg,
-            &self.plugin_accent_fg,
-            "plugin_accent_fg",
-        )?;
-        set(
-            &mut theme.plugin_key_fg,
-            &self.plugin_key_fg,
-            "plugin_key_fg",
-        )?;
-        set(
-            &mut theme.plugin_muted_fg,
-            &self.plugin_muted_fg,
-            "plugin_muted_fg",
-        )?;
-        set(&mut theme.plugin_ok_fg, &self.plugin_ok_fg, "plugin_ok_fg")?;
-        set(
-            &mut theme.plugin_warn_fg,
-            &self.plugin_warn_fg,
-            "plugin_warn_fg",
-        )?;
-        set(
-            &mut theme.plugin_error_fg,
-            &self.plugin_error_fg,
-            "plugin_error_fg",
-        )?;
-        set(
-            &mut theme.plugin_info_fg,
-            &self.plugin_info_fg,
-            "plugin_info_fg",
-        )?;
-        set(
-            &mut theme.plugin_brand_fg,
-            &self.plugin_brand_fg,
-            "plugin_brand_fg",
-        )?;
-        set(
-            &mut theme.plugin_brand_dark_fg,
-            &self.plugin_brand_dark_fg,
-            "plugin_brand_dark_fg",
-        )?;
+        super::theme_plugin::apply_plugin_colors(theme, self)?;
         self.apply_map_colors(theme)
     }
 
-    /// The colors of the map tab (`map_*`, decision 0031).
+    /// Applies the `map_*` colors. A key the file leaves out follows the
+    /// general color it stands for, when the file sets that one, so a theme
+    /// that knows nothing of the map still draws it in its own colors (the
+    /// built-in theme's map colors are these same general colors).
     pub(super) fn apply_map_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
-        let set = |target: &mut Color, raw: &Option<String>, field| {
-            apply_color(target, raw.as_deref(), field)
-        };
-        set(&mut theme.map.node_bg, &self.map_node_bg, "map_node_bg")?;
-        set(
-            &mut theme.map.selected_bg,
-            &self.map_selected_bg,
-            "map_selected_bg",
-        )?;
-        set(
-            &mut theme.map.selected_fg,
-            &self.map_selected_fg,
-            "map_selected_fg",
-        )?;
-        set(&mut theme.map.group_fg, &self.map_group_fg, "map_group_fg")?;
-        set(&mut theme.map.link_fg, &self.map_link_fg, "map_link_fg")?;
+        let general = [
+            (self.cursorline_bg.is_some(), theme.cursorline_bg),
+            (self.visual_bg.is_some(), theme.visual_bg),
+            (self.float_border_fg.is_some(), theme.float_border_fg),
+            (self.diagnostic_hint_fg.is_some(), theme.diagnostic_hint_fg),
+            (self.whitespace_fg.is_some(), theme.whitespace_fg),
+        ];
+        let map = &mut theme.map;
+        let keys = [
+            (&mut map.node_bg, &self.map_node_bg, "map_node_bg"),
+            (
+                &mut map.selected_bg,
+                &self.map_selected_bg,
+                "map_selected_bg",
+            ),
+            (
+                &mut map.selected_fg,
+                &self.map_selected_fg,
+                "map_selected_fg",
+            ),
+            (&mut map.group_fg, &self.map_group_fg, "map_group_fg"),
+            (&mut map.link_fg, &self.map_link_fg, "map_link_fg"),
+        ];
+        for ((target, raw, field), (set_here, color)) in keys.into_iter().zip(general) {
+            if raw.is_none() && set_here {
+                *target = color;
+            }
+            apply_color(target, raw.as_deref(), field)?;
+        }
         Ok(())
     }
 }

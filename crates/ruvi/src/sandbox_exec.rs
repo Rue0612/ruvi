@@ -101,7 +101,7 @@ mod backend {
             LandlockStatus::Available { effective_abi, .. } => effective_abi as u32,
             _ => 0,
         };
-        Ok(SandboxReport { landlock_abi })
+        SandboxReport { landlock_abi }.check(policy)
     }
 
     /// Adds one allow rule. A path that cannot be opened (missing, no

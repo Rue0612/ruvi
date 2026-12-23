@@ -23,4 +23,4 @@ Ruvi is pre-1.0. Only the latest commit on `main` receives security fixes.
 - GitHub Actions are pinned to full commit SHAs and workflows use read-only
   `contents` permissions by default.
 - The workspace forbids `unsafe_code`.
-- New dependencies must follow the dependency policy in `AGENTS.md`.
+- New dependencies must follow `AGENTS.md` rules 2, 3 and 6.

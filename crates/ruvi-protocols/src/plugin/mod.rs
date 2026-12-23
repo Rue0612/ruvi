@@ -50,8 +50,8 @@ pub use self::editor::{
     StreamWriteParams, SubscribeParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowId, FlowNode, FlowNodeKind, FlowStyle,
-    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId, FlowNode, FlowNodeKind,
+    FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::input::{

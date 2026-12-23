@@ -28,6 +28,8 @@ mod host_ui;
 mod keybind;
 mod load;
 mod map_actions;
+mod map_code;
+mod map_minimap;
 mod map_tab;
 pub(crate) mod open;
 pub mod packages;
@@ -67,8 +69,9 @@ pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 
+use crate::config::RuviConfig;
 #[cfg(test)]
-use crate::config::{RuviConfig, XdgPaths};
+use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// What [`Externals::poll`] asks the editor to do.
@@ -111,7 +114,7 @@ pub struct Externals {
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
-    project_root: PathBuf,
+    project_root: Option<PathBuf>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
@@ -121,8 +124,7 @@ pub struct Externals {
 /// How plugins are started in their sandbox: through this very binary
 /// (`ruvi --sandbox-exec`) on Linux, where the Landlock sandbox exists, and
 /// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now: there
-/// plugins run unsandboxed with a warning, and on Windows only with
-/// `allow_unsandboxed` (`:help plugin-sandbox`).
+/// plugins run only with `allow_unsandboxed` (`:help plugin-sandbox`).
 ///
 /// # Errors
 ///
@@ -139,6 +141,13 @@ pub fn sandbox_launcher() -> Result<Option<SandboxLauncher>, String> {
 }
 
 impl Externals {
+    /// Takes the settings of `config.toml` the plugins' UI uses: the map
+    /// tab's minimaps. Called on load and when `config.toml` is reloaded.
+    pub fn apply_config(&mut self, config: &RuviConfig) {
+        let options = map_minimap::MinimapOptions::of(config);
+        self.ui.maps.set_minimap_options(options);
+    }
+
     /// Adds the plugins' Ex commands and keys to the editor. Returns
     /// warnings for names and keys that were already taken.
     ///

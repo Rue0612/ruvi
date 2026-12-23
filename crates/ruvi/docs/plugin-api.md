@@ -15,11 +15,9 @@ Ruvi's log (`~/.local/state/ruvi/ruvi.log`).
 > (`packages/*`, see "Packages" below) and questions, flows and reviews
 > (`ui/confirm`, `ui/flow/*`, `review/*`, see "Questions, flows and
 > reviews" below) work too.
-> On Linux every plugin runs in a sandbox (see "Sandbox" below). On macOS
-> the sandbox arrives later, so allow only plugins you trust; Ruvi tells you
-> once per plugin that it runs without one. On Windows, run Ruvi in WSL to
-> get the Linux sandbox; natively a plugin starts only with
-> `allow_unsandboxed = true` (see "Without a sandbox" below).
+> On Linux every plugin runs in a sandbox (see "Sandbox" below). Elsewhere a
+> plugin starts only with `allow_unsandboxed = true` (see "Without a sandbox"
+> below); on Windows, Ruvi in WSL has the Linux sandbox.
 
 ## Install and allow a plugin
 
@@ -239,7 +237,7 @@ What a plugin may touch:
 | The project's git repository (`.git`, or the main repository's when the project is a linked worktree) | nothing | `git-write`: read it, and write only `objects`, `refs`, `logs`, `worktrees` and `reftable`. The rest (`config`, `hooks`, `commondir`, `modules`...) stays read-only, and so do the `worktrees` entries of your own linked worktrees (with bubblewrap; see below) |
 | Unix sockets in its data directory | cannot create | `listen-local` (a program outside the sandbox can connect to them) |
 | Your home directory and everything else | nothing | — |
-| Other programs | only its own program (and its `#!` interpreter) | `exec`: system programs, every directory on `$PATH`, `~/.cargo` and `~/.rustup` |
+| Other programs | only its own program (and its `#!` interpreter) | `exec`: system programs, every directory on `$PATH`, `~/.rustup`, and `bin`, `registry` and `git` in `~/.cargo` (not its `config.toml` or `credentials.toml`, which can hold tokens) |
 | TCP connections and listening | blocked | `network` |
 | UDP (DNS, anything else) | blocked with bubblewrap | `network` |
 | Unix sockets outside its directories (D-Bus session bus, ssh agent, Wayland, X11) | blocked with bubblewrap | — |
@@ -250,11 +248,19 @@ setuid programs do not work), it sees only its own `/proc` entry (not the
 environment of your other programs), and it cannot write core dumps. With
 bubblewrap it also has its own process, IPC and network namespaces: files
 and sockets outside its rules do not exist for it, it cannot see your
-other processes, and it dies with Ruvi.
+other processes, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it
+from creating user namespaces, so a program that brings its own sandbox
+(another `bwrap`, Chromium) does not start inside a plugin.
 
+- Your home directory (or one above it) is never the project, even with a
+  `.git` in it: opened there, Ruvi gives plugins no project at all.
 - A script plugin (`bin/main.py` starting with `#!/usr/bin/env python3`) may
   run its interpreter without `exec`. A shell script plugin that calls other
   programs (`sed`, `git`) needs `exec`.
+- A plugin that runs `cargo` does not get your `~/.cargo/config.toml`. With
+  bubblewrap cargo uses its defaults; without it, cargo stops with
+  "Permission denied" if that file exists. Put settings the build needs in
+  the project's `.cargo/config.toml`.
 - **Install bubblewrap** with your system package manager (`pacman -S
   bubblewrap`, `apt install bubblewrap`, `dnf install bubblewrap`); Ruvi
   never installs it. Without it, Ruvi tells you the first time each plugin
@@ -292,37 +298,36 @@ other processes, and it dies with Ruvi.
   it. Without it, Landlock refuses to create a socket anywhere.
 - The kernel decides how much it can enforce. Without Landlock at all (it is
   off in a few kernels; turn it on with the `lsm=landlock,...` boot option)
-  the plugin runs **without** a sandbox, or with bubblewrap's isolation
-  only, and Ruvi tells you so the first time it starts.
+  the plugin runs with bubblewrap's isolation only, and Ruvi tells you so the
+  first time it starts. Without bubblewrap either, it does not start (see
+  "Without a sandbox" below).
 - If the sandbox cannot be set up (bad rules, the `ruvi` binary not found,
   bubblewrap failing) the plugin does not start; it never falls back to
   running unsandboxed.
 - A plugin gets only a few environment variables, never your API keys
   (see "Environment" below).
 
-### Without a sandbox (macOS, Windows): `allow_unsandboxed`
+### Without a sandbox: `allow_unsandboxed`
 
 Only Linux has the plugin sandbox today. Elsewhere a plugin runs as a normal
-program: it can read and change everything you can, and reach the network.
+program: it can read and change everything you can, and reach the network. So
+a plugin does **not start** there unless its `[plugin.<name>]` table allows it,
+and Ruvi says so at startup:
 
-- **macOS**: the plugin starts, and Ruvi tells you the first time each
-  plugin starts that it runs without a sandbox. A macOS sandbox may come
-  later (decision 0006).
-- **Windows**: run Ruvi under WSL, where it is Linux and every plugin runs
-  in the sandbox. Natively, a plugin does **not start** unless its
-  `[plugin.<name>]` table allows it, and Ruvi says so at startup:
+```toml
+[plugin.store]
+url     = "https://github.com/someone/ruvi-store"
+version = "0.1"
+allow_unsandboxed = true   # default false; only read where there is no sandbox
+```
 
-  ```toml
-  [plugin.store]
-  url     = "https://github.com/someone/ruvi-store"
-  version = "0.1"
-  allow_unsandboxed = true   # default false; only read on systems without the sandbox
-  ```
+With it, the plugin starts and Ruvi still tells you once that it runs without
+a sandbox. This holds for:
 
-  With it, the plugin starts and Ruvi still tells you once that it runs
-  without a sandbox.
-- `allow_unsandboxed` changes nothing on Linux, where the sandbox always
-  applies, or on macOS.
+- **macOS**, until it gets a sandbox (decision 0006).
+- **Windows**. Under WSL, Ruvi is on Linux and has the sandbox.
+- **Linux** whose kernel has no Landlock, unless bubblewrap is installed. On
+  any other Linux the sandbox always applies and the key changes nothing.
 
 ## Environment
 
@@ -744,7 +749,17 @@ example a tour of a change or the steps of a plan:
   accept `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows
   all). The map draws one box for each `group` label between the first node
   and the group's nodes, the filter pills after its title, and dims the
-  boxes outside the selected layer.
+  boxes outside the selected layer. `<CR>` on a group box opens the
+  group's own map.
+- **Group counts (optional):** `groups: [{ label, countLabel }]` in
+  `ui/flow/open` (replaced by `ui/flow/update`) makes the group box read
+  `Tests · 5/6 Red→Green`: Ruvi counts the group's nodes that are not
+  `risk` out of all of them, and the plugin only names what is counted. A
+  group box takes its color from its nodes: red when one is a `risk`,
+  green when it counts and none is.
+- The step card of a flow that walks through a review shows only in that
+  review's tab, beside its code; any other flow's card shows in every tab
+  but a map tab. Its keys work only where it shows.
 - Keys of the step card, only in Normal mode with no pending keys:
   `j`/`n`/`l`/`<Down>`/`<Right>` next card, `k`/`p`/`h`/`<Up>`/`<Left>`
   previous, `1`-`9` follow that branch, `m` go to the map tab, an action's

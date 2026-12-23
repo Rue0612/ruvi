@@ -63,6 +63,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
         (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
     );
     editor.set_showtabline(config.showtabline);
+    editor.set_tab_close(config.tab_close());
     editor.set_window_placement(config.windows);
     let mut statusline = editor.statusline_settings().clone();
     statusline.style = config.statusline.style.into();
@@ -130,7 +131,7 @@ pub(crate) fn reload_config(
         return false;
     }
     let old = std::mem::replace(config, new);
-    apply_changes(&old, config, editor, modal, frontend, services);
+    let theme_warning = apply_changes(&old, config, editor, modal, frontend, services);
     let keymap_problem = reapply_keymaps(
         config,
         modal,
@@ -138,11 +139,13 @@ pub(crate) fn reload_config(
         services.tree_float,
         services.externals.as_ref(),
     );
+    let problem = problem.or(theme_warning);
     modal.set_status_message(Some(message(problem, keymap_problem, &pinned)));
     true
 }
 
-/// Applies what differs between `old` and `new` to the running editor.
+/// Applies what differs between `old` and `new` to the running editor;
+/// returns the line naming the new theme's incomplete plugin colors.
 fn apply_changes(
     old: &RuviConfig,
     new: &RuviConfig,
@@ -150,8 +153,11 @@ fn apply_changes(
     modal: &mut ModalEngine,
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
-) {
+) -> Option<String> {
     apply_live(new, editor, modal);
+    if let Some(ext) = services.externals.as_mut() {
+        ext.apply_config(new);
+    }
     editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
     if old.clipboard != new.clipboard {
         if new.clipboard == "unnamedplus" {
@@ -161,13 +167,16 @@ fn apply_changes(
         }
     }
     if old.theme != new.theme || old.transparent_background != new.transparent_background {
-        if let Some(paths) = &services.xdg_paths {
-            services.theme =
-                load_theme_or_default(&new.theme, &paths.themes_dir(), new.transparent_background);
-        }
         services.plugin_events.push(PluginEvent::ColorScheme);
         frontend.invalidate_all();
+        if let Some(paths) = &services.xdg_paths {
+            let warning;
+            (services.theme, warning) =
+                load_theme_or_default(&new.theme, &paths.themes_dir(), new.transparent_background);
+            return warning;
+        }
     }
+    None
 }
 
 /// Starts the keys again from the built-in ones and applies the new `[keymaps]`

@@ -84,8 +84,8 @@ impl TrustPrompts {
 /// the user.
 ///
 /// A root is trusted only if:
-/// 1. `root` (or a filesystem ancestor of `root`) is already persisted in
-///    `trusted` (`trusted_roots.toml`), or
+/// 1. `root` (or a folder above it in the same repository) is already
+///    persisted in `trusted` (`trusted_roots.toml`), or
 /// 2. `root` is a verified git worktree (bidirectional `.git` ↔
 ///    `<main>/.git/worktrees/<name>/gitdir` check via
 ///    [`resolve_worktree_main_root`]) whose main repository root is already in
@@ -155,11 +155,12 @@ mod tests {
     }
 
     #[test]
-    fn trusted_filesystem_ancestor_is_trusted() {
+    fn a_folder_of_a_trusted_repository_is_trusted() {
         let tmp = tempdir().unwrap();
         let parent = tmp.path().join("workspace");
         let nested = parent.join("packages/app");
         fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(parent.join(".git")).unwrap();
 
         let mut trusted = TrustedRoots::default();
         trusted.trust(&parent);

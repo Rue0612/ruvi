@@ -128,7 +128,10 @@ changes only when you finish with accepted changes. Every key is in
 - `<leader>hq` — Quit: close the review, nothing is applied (closing one of
   its windows does the same)
 - `<leader>htm` — Switch between a flow's map tab and its code (the
-  review's tab)
+  review's tab); while a code node's code shows in the map tab, between
+  browsing and editing it (`:help map-code`)
+- `<leader>hto` — Switch the minimap over a code node's code between the
+  level you are in and the whole map (`:help map-minimap`)
 
 ## Map tab (`map-tab`)
 
@@ -146,10 +149,50 @@ in the map tab:
   grow until their explanation fits (wrapped at `textwidth`)
 - `gg` — The whole map, titles only (groups collapse when it does not fit)
 - `zz` — Frame the selected node: grown, with its neighbors, centered
-- `<CR>` — Enter the node: a node that points into a review shows it in the
-  review's tab; a collapsed group opens
+- `<CR>` — Enter the node: a group opens its own map (its nodes only, with
+  the trail `Title › Group` on top); a code node shows its code (below);
+  another node that points into a review shows it in the review's tab
+- `-` — Go up from a group's own map to the whole map (`]n` / `[n` also
+  leave the group after its last node)
 - `<Tab>` / `<S-Tab>` — Next / previous layer filter (the pills after the
   title)
+- `m` — Same as `<leader>htm`
+- `o` — Same as `<leader>hto`
 
 A click selects a box or a filter. Closing the map tab closes the
 walkthrough.
+
+### Code in the map tab (`map-code`)
+
+`<CR>` on a code node (one that points at a file of a review) shows that
+file full screen in the map tab, in place of the map: the proposal, with
+its changes marked as in the review's inline view and the cursor on the
+first one. Above that change is a note drawn like a map box: the node's
+title and its explanation, its left line on the first column of the code
+it explains, as wide as its text and wrapped at `textwidth`. The bar under
+the code names the node, its file, and whether you are browsing or
+editing.
+
+While browsing, the window shows a read-only copy of the proposal and the
+map's keys keep working: the arrows, `h` `j` `k` `l`, `]n` and `[n` move
+to the next node (its code shows, or the map when it has none), `zj` /
+`zk` and `Shift` + up / down scroll the code, `zz` frames the change again,
+and `zo` or `gg` bring the map back. `<leader>htm` or `m` switches to
+editing: the window shows the proposal itself (the review's draft) with
+Vim's keys, and either key again goes back to browsing. In the map tab `m`
+replaces "set mark", also while editing; set `m = false` under
+`[keymaps.map]` and `[keymaps.map_edit]` to get the mark back. Edits show in the review's
+tab, and edits made there show here.
+
+### Minimap (`map-minimap`)
+
+While code shows in the map tab, a minimap sits in the bottom-right corner
+over it: the map with titles only (cut short), the links, and the node
+whose code shows selected. Its top line gives that node's place in the
+order the plugin recommends (`2/5`) and the map's name. It shows the map of
+the level you are in, or the whole map; `default_minimap` picks the one it
+starts with and `<leader>hto` switches (`o` too while browsing; while
+editing `o` opens a line). With `max_minimaps = 2`, inside a group's map
+both show, one above the other; `0` shows none. A minimap takes at most a
+third of the window's width and height and scrolls to keep the selected
+node in view.

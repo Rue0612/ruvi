@@ -7,6 +7,7 @@
 mod layers;
 mod map;
 
+use crate::ui::PluginRole;
 use ruvi_core::flow::{FlowNodeKind, FlowSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -16,7 +17,9 @@ use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
 pub use self::layers::FlowMapHit;
-pub use self::map::{MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab};
+pub use self::map::{
+    MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,
+};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;
@@ -32,12 +35,12 @@ const ELLIPSIS: &str = "…";
 
 pub(super) type Span = (String, Color, CellModifiers);
 
-pub(super) const fn kind_color(kind: FlowNodeKind, theme: &UiTheme) -> Color {
+pub(crate) const fn kind_color(kind: FlowNodeKind, theme: &UiTheme) -> Color {
     match kind {
-        FlowNodeKind::Explain => theme.plugin_info_fg,
-        FlowNodeKind::Risk => theme.plugin_error_fg,
-        FlowNodeKind::Question => theme.plugin_warn_fg,
-        FlowNodeKind::Tip => theme.plugin_ok_fg,
+        FlowNodeKind::Explain => theme.plugin_fg(PluginRole::Info),
+        FlowNodeKind::Risk => theme.plugin_fg(PluginRole::Error),
+        FlowNodeKind::Question => theme.plugin_fg(PluginRole::Warn),
+        FlowNodeKind::Tip => theme.plugin_fg(PluginRole::Ok),
     }
 }
 
@@ -107,7 +110,7 @@ fn build_step_lines(snapshot: &FlowSnapshot, text_w: usize, theme: &UiTheme) -> 
         styled(&node.title, theme.float_title_fg, CellModifiers::BOLD),
         plain(
             format!(" ({}/{})", snapshot.active_index + 1, snapshot.total_nodes),
-            theme.plugin_muted_fg,
+            theme.plugin_fg(PluginRole::Muted),
         ),
     ]];
     for para in node.body.lines() {
@@ -122,26 +125,41 @@ fn build_step_lines(snapshot: &FlowSnapshot, text_w: usize, theme: &UiTheme) -> 
         lines.push(vec![
             styled(
                 format!("{}: ", i + 1),
-                theme.plugin_key_fg,
+                theme.plugin_fg(PluginRole::Key),
                 CellModifiers::BOLD,
             ),
-            plain(&branch.label, theme.plugin_accent_fg),
+            plain(&branch.label, theme.plugin_fg(PluginRole::Accent)),
         ]);
     }
     if let Some(input) = &snapshot.input {
-        let mut prompt = vec![styled("> ", theme.plugin_accent_fg, CellModifiers::BOLD)];
+        let mut prompt = vec![styled(
+            "> ",
+            theme.plugin_fg(PluginRole::Accent),
+            CellModifiers::BOLD,
+        )];
         if input.buffer.is_empty() {
             let ph = if input.placeholder.is_empty() {
                 "Type reply..."
             } else {
                 &input.placeholder
             };
-            prompt.push(styled(ph, theme.plugin_muted_fg, CellModifiers::ITALIC));
+            prompt.push(styled(
+                ph,
+                theme.plugin_fg(PluginRole::Muted),
+                CellModifiers::ITALIC,
+            ));
         } else {
             prompt.push(plain(&input.buffer, theme.float_fg));
         }
-        prompt.push(styled("█", theme.plugin_accent_fg, CellModifiers::REVERSE));
-        prompt.push(plain("  Enter send · Esc cancel", theme.plugin_muted_fg));
+        prompt.push(styled(
+            "█",
+            theme.plugin_fg(PluginRole::Accent),
+            CellModifiers::REVERSE,
+        ));
+        prompt.push(plain(
+            "  Enter send · Esc cancel",
+            theme.plugin_fg(PluginRole::Muted),
+        ));
         lines.push(prompt);
     }
     lines.push(build_action_bar(snapshot, theme));
@@ -154,17 +172,27 @@ fn build_action_bar(snapshot: &FlowSnapshot, theme: &UiTheme) -> Vec<Span> {
         if let Some(key) = action.key {
             bar.push(styled(
                 format!("[{key}]"),
-                theme.plugin_key_fg,
+                theme.plugin_fg(PluginRole::Key),
                 CellModifiers::BOLD,
             ));
-            bar.push(plain(format!(" {}  ", action.label), theme.plugin_muted_fg));
+            bar.push(plain(
+                format!(" {}  ", action.label),
+                theme.plugin_fg(PluginRole::Muted),
+            ));
         } else {
-            bar.push(plain(format!("{}  ", action.label), theme.plugin_accent_fg));
+            bar.push(plain(
+                format!("{}  ", action.label),
+                theme.plugin_fg(PluginRole::Accent),
+            ));
         }
     }
     for (key, desc) in [("[m]", " Map  "), ("[n/p]", " Step  "), ("[q]", " Close")] {
-        bar.push(styled(key, theme.plugin_key_fg, CellModifiers::BOLD));
-        bar.push(plain(desc, theme.plugin_muted_fg));
+        bar.push(styled(
+            key,
+            theme.plugin_fg(PluginRole::Key),
+            CellModifiers::BOLD,
+        ));
+        bar.push(plain(desc, theme.plugin_fg(PluginRole::Muted)));
     }
     bar
 }

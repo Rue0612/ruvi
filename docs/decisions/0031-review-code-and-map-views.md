@@ -112,8 +112,10 @@ Rue reviewed mockups on 2026-12-21 and 2026-12-22 and chose the following.
 Where it differs from the Map view section above, this section wins.
 
 - **Its own tab:** the map is a tab next to the chat and review tabs, not a
-  popup. `<leader>htm` is the only key that switches between the map and
-  the code.
+  popup. `<leader>htm` switches between the map and the code, and so does
+  `m` inside the map tab (added 2026-12-23: a quick key for the main move).
+  There `m` replaces "set mark", also while editing; it is a `[keymaps]`
+  entry, so unmapping it brings the mark back. Elsewhere `m` stays Vim's.
 - **Layout:** a left-to-right tidy tree (same algorithm as above) instead of
   a radial one. When a node grows, its neighbors move only as far as needed
   and keep their order and direction, so positions stay where the user
@@ -127,14 +129,19 @@ Where it differs from the Map view section above, this section wins.
   explanation fits inside them.
 - **Code nodes:** selecting one shows its whole file full screen with the
   node's lines highlighted. The arrows and `h` `j` `k` `l` keep moving
-  between map nodes while the code shows; `<leader>htm` switches into the
-  code, where Vim keys scroll and edit the draft, and switches back.
+  between map nodes while the code shows; `<leader>htm` (or `m`) switches
+  into the code, where Vim keys scroll and edit the draft, and switches
+  back.
 - **Explanation in the code:** a card drawn exactly like a map node (same
   left line, padding, title line with the node's name and theme colors)
   above the highlighted lines, its left edge on the first column of those
   lines, so the eye reads the card and the code from the same column. It is
   as wide as its text, up to the `textwidth` option (below), and wraps
   beyond it. Rejected: the card centered over the lines.
+- **Step card:** a flow's step card (title, explanation, `n`/`p`) shows only
+  in its review's tab, beside the code (added 2026-12-23), not over the chat
+  or other tabs. Rejected: removing it until the margin comments exist,
+  and keeping it in every tab.
 - **Architecture nodes** are the only ones that show the map and the
   explanation or code side by side, because they need several nodes drawn
   at once.
@@ -143,6 +150,16 @@ Where it differs from the Map view section above, this section wins.
   corner, with the current node marked and its place in the lesson order.
   It shows either the current level of the map or the whole map; the
   whole-map minimap is dense (titles only) and draws the links.
+- **Group counts (added 2026-12-23):** a group box can read
+  `Tests · 5/6 Red→Green`. Ruvi counts the group's nodes that are not a
+  risk and colors the box from its nodes; the plugin only names what is
+  counted (`ui/flow` `groups`), so it cannot show a false count. Rejected:
+  the plugin writing the whole text, and Ruvi writing a generic text.
+- **Minimap place (added 2026-12-23):** bottom right, at most a third of
+  the window each way, scrolled to keep the selected node in view. `o`
+  switches it only while browsing; while editing `o` opens a line and
+  `<leader>hto` still switches. Rejected: top right (covers the start of
+  the file), a quarter (cuts the titles).
 - **Order:** the arrows move by position on the map; `]n` / `[n` follow the
   order the agent recommends, like a lesson plan.
 - **New `config.toml` options:** `default_minimap` (`"current_level"` or

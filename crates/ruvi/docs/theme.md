@@ -64,8 +64,12 @@ rust = "#fab387"
 - `diagnostic_warn_bg` — Warning virtual text background.
 - `diagnostic_info_bg` — Info virtual text background.
 - `diagnostic_hint_bg` — Hint virtual text background.
-- `tabline_fill_bg` — Tabline background after the last tab
+- `tabline_fill_bg` — Tabline background between the tabs and after the last tab
 - `tabline_count_fg` — Tabline window-count color
+- `tabline_indicator_fg` — Color of the `▎` mark before the current tab's label
+- `tabline_inactive_indicator_fg` — Color of the `▎` mark before every other tab's label
+- `tabline_hover_bg` — Background of a tab under the mouse (not the current tab)
+- `tabline_close_fg` — Color of a tab's close icon (`tab_close_button` in `config.toml`)
 - `statusline_insert_bg` — Statusline mode color in Insert mode
 - `statusline_visual_bg` — Statusline mode color in Visual modes
 - `statusline_replace_bg` — Statusline mode color in Replace mode
@@ -86,9 +90,10 @@ rust = "#fab387"
 - `statusline_inactive_fg` — Inactive split pane statusline foreground color
 - `statusline_inactive_bg` — Inactive split pane statusline background color
 - `diff_add_bg` — Added diff line background color
-- `diff_delete_bg` — Deleted/filler diff line background color
+- `diff_delete_bg` — Deleted diff line background color
 - `diff_change_bg` — Modified diff line background color
 - `diff_text_bg` — Inline changed byte span background color inside modified diff lines
+- `diff_filler_bg` — Background of the empty rows that keep the two sides of a diff aligned
 - `search_fg` — Search match foreground color (`Search`)
 - `search_bg` — Search match background color (`Search`)
 - `cursearch_fg` — Current focused search match foreground color (`CurSearch`)
@@ -96,11 +101,32 @@ rust = "#fab387"
 - `yank_fg` — Just-yanked text foreground (`IncSearch`)
 - `yank_bg` — Just-yanked text background (`IncSearch`)
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages` colors: installed and current, update available, failed and error messages, the running job (`:help packages`)
-- `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — the map tab (`:help map-tab`): a box's background, the selected box's background, its line and title (and the tab's title), the line and node count of a group box, and the links between boxes
-- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — text styles of windows that external plugins open (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`); the `normal` and `title` styles use `float_fg` and `float_title_fg`. A span's `bg` uses the same keys. The brand keys default to ruvi's rust orange (`#E2622A`) and its darker shade (`#A8431A`), and the home screen draws ruvi's logo with them (`:help plugin-api`)
+- `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — the map tab (`:help map-tab`): a box's background, the selected box's background, its line and title (and the tab's title), the line and node count of a group box, and the links between boxes. A theme that leaves one out but sets the general color it stands for gets that color: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
+- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — colors of plugin UI (windows, home, map, review, decision 0033), one per style (`accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`); the `normal` and `title` styles use `float_fg` and `float_title_fg`, and a span's `bg` uses the same keys. A theme sets the seven style keys all together or none of them. With none, ruvi takes them from the theme's own colors, so plugins stay readable in themes that don't know them: `accent` = syntax `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`. The brand keys default to ruvi's rust orange (`#E2622A`) and its darker shade (`#A8431A`) in every theme that doesn't set them, since they draw the logo; they are optional and need no style key (`:help plugin-api`). A theme that sets only some style keys gets a warning naming the missing ones, and ruvi takes all seven from the theme's own colors
 - `indent_guide_fg` — Indent guide color (`IblIndent`)
 - `indent_scope_fg` — Scope guide and underline color (`IblScope`)
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — todo comment badge colors (`:help todo_comments`)
+
+## Per-plugin colors
+
+A `[plugin.<name>]` table colors one plugin alone, with the style names above
+(`accent_fg`, `key_fg`, `muted_fg`, `ok_fg`, `warn_fg`, `error_fg`, `info_fg`)
+and the optional logo colors (`brand_fg`, `brand_dark_fg`). A table gives all
+seven style colors, and then it wins over the shared `plugin_*_fg` keys for that
+plugin. A table that gives only some is ignored with a warning naming the
+theme, the plugin and the missing keys, and that plugin's colors come from the
+theme. A child theme adds to its parent's table.
+
+```toml
+[plugin.ruvi-harness]
+accent_fg = "#8839EF"
+key_fg = "#FE640B"
+muted_fg = "#8C8FA1"
+ok_fg = "#40A02B"
+warn_fg = "#DF8E1D"
+error_fg = "#D20F39"
+info_fg = "#1E66F5"
+```
 
 ## `[syntax]` groups (`syntax`)
 

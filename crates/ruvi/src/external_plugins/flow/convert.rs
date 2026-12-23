@@ -3,15 +3,16 @@
 use std::path::PathBuf;
 
 use ruvi_core::flow::{
-    FlowActionState, FlowEdgeState, FlowError, FlowFilterState, FlowFilterUpdate, FlowNodeKind,
-    FlowNodeState, FlowReviewLayout, FlowStyle, FlowTarget, FlowViewMode,
+    FlowActionState, FlowEdgeState, FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState,
+    FlowNodeKind, FlowNodeState, FlowReviewLayout, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowAction as ProtoFlowAction, FlowEdge as ProtoFlowEdge, FlowFilter as ProtoFlowFilter,
-    FlowFilterUpdate as ProtoFlowFilterUpdate, FlowNode as ProtoFlowNode,
-    FlowNodeKind as ProtoFlowNodeKind, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
-    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ViewId,
+    FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
+    FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowStyle as ProtoFlowStyle,
+    FlowTarget as ProtoFlowTarget, FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout,
+    ViewId,
 };
 
 use super::FlowJumpTarget;
@@ -53,6 +54,16 @@ pub(super) fn map_filters(filters: Vec<ProtoFlowFilter>) -> Vec<FlowFilterState>
             id: f.id,
             label: f.label,
             style: from_proto_style(f.style),
+        })
+        .collect()
+}
+
+pub(super) fn map_groups(groups: Vec<ProtoFlowGroup>) -> Vec<FlowGroupState> {
+    groups
+        .into_iter()
+        .map(|g| FlowGroupState {
+            label: g.label,
+            count_label: g.count_label,
         })
         .collect()
 }

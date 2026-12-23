@@ -692,6 +692,9 @@ fn build_scope_ctx(editor: &EditorState) -> ScopeContext {
     if let Some(ft) = editor.active_buffer().filetype() {
         ctx = ctx.with_filetype(ft);
     }
+    if let Some(layer) = editor.active_key_layer() {
+        ctx = ctx.with_layer(layer);
+    }
     ctx
 }
 

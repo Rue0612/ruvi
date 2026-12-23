@@ -6,16 +6,16 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::{VirtualLine, WindowRenderSnapshot};
+use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
+use ruvi_core::flow::FlowNodeKind;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::UiTheme;
+use crate::ui::flow::kind_color;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::sanitize::sanitize_grapheme;
 
-/// Character of a diff filler row.
-const FILLER_CHAR: char = '-';
 /// A tab in a virtual line's text.
 const TAB: &str = "\t";
 /// Sign of a deleted virtual line in the gutter.
@@ -75,6 +75,9 @@ pub(super) struct RowCols {
     pub(super) end: u16,
 }
 
+/// Draws one filler row: blank, in `diff_filler_bg`, across the text
+/// columns, so the gap where the other side has lines reads as a quiet band
+/// and not as removed lines.
 pub(super) fn render_diff_filler_row(
     grid: &mut CellGrid,
     row: u16,
@@ -96,19 +99,19 @@ pub(super) fn render_diff_filler_row(
         grid.set_cell_with_char(
             row,
             c,
-            FILLER_CHAR,
+            ' ',
             theme.gutter_fg,
-            theme.diff_delete_bg,
+            theme.diff.filler_bg,
             None,
             CellModifiers::NONE,
         );
     }
 }
 
-/// Draws virtual line `line` in `row`, its text shifted left by `left_col`
+/// Draws deleted line `line` in `row`, its text shifted left by `left_col`
 /// display columns (when the window scrolls sideways), tabs as `tabstop`
 /// spaces and control characters made visible.
-pub(super) fn render_virtual_line(
+fn render_deleted_line(
     grid: &mut CellGrid,
     row: u16,
     cols: RowCols,
@@ -116,7 +119,7 @@ pub(super) fn render_virtual_line(
     (left_col, tabstop): (usize, usize),
     theme: &UiTheme,
 ) {
-    let (fg, bg) = (theme.fg, theme.diff_delete_bg);
+    let (fg, bg) = (theme.fg, theme.diff.delete_bg);
     for c in cols.start..cols.text {
         grid.set_cell_with_char(
             row,
@@ -179,11 +182,110 @@ pub(super) fn render_virtual_line(
     }
 }
 
+/// Draws virtual line `line` in `row`: a deleted line, or a line of a
+/// note. `left_col` display columns are scrolled off to the left.
+pub(super) fn render_virtual_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    line: &VirtualLine,
+    (left_col, tabstop): (usize, usize),
+    theme: &UiTheme,
+) {
+    match line.kind {
+        VirtualLineKind::Deleted => {
+            render_deleted_line(grid, row, cols, line, (left_col, tabstop), theme);
+        }
+        VirtualLineKind::Note {
+            indent,
+            width,
+            title,
+            kind,
+        } => {
+            let note = Note {
+                indent,
+                width,
+                title,
+                kind,
+            };
+            render_note_line(grid, row, cols, &line.text, note, left_col, theme);
+        }
+    }
+}
+
+/// The solid line on the left edge of a note, as on a map box.
+const NOTE_LINE: &str = "┃";
+/// Columns from a note's left line to its text.
+const NOTE_TEXT_INSET: u16 = 2;
+
+/// Where a note line sits and which line it is.
+#[derive(Clone, Copy)]
+struct Note {
+    indent: u16,
+    width: u16,
+    title: bool,
+    kind: FlowNodeKind,
+}
+
+/// Draws one line of a note: the gutter blank, then, `indent` columns into
+/// the text (less what the window scrolled sideways), a box styled like
+/// the selected box of the map, with `text` in it.
+fn render_note_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    text: &str,
+    note: Note,
+    left_col: usize,
+    theme: &UiTheme,
+) {
+    for c in cols.start..cols.end {
+        grid.set_cell_with_char(row, c, ' ', theme.fg, theme.bg, None, CellModifiers::NONE);
+    }
+    let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
+    let left = cols.text.saturating_add(note.indent.saturating_sub(skip));
+    let right = left.saturating_add(note.width).min(cols.end);
+    let bg = theme.map.selected_bg;
+    for c in left..right {
+        grid.set_cell_with_char(row, c, ' ', theme.fg, bg, None, CellModifiers::NONE);
+    }
+    if left < right {
+        grid.set_cell(
+            row,
+            left,
+            NOTE_LINE,
+            kind_color(note.kind, theme),
+            bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    let (fg, mods) = if note.title {
+        (theme.map.selected_fg, CellModifiers::BOLD)
+    } else {
+        (theme.fg, CellModifiers::NONE)
+    };
+    let mut col = left.saturating_add(NOTE_TEXT_INSET);
+    for raw in text.graphemes(true) {
+        let grapheme = sanitize_grapheme(raw);
+        let Ok(w) = u16::try_from(grapheme.width()) else {
+            return;
+        };
+        if w == 0 {
+            continue;
+        }
+        if col.saturating_add(w) > right {
+            return;
+        }
+        grid.set_cell(row, col, &grapheme, fg, bg, None, mods);
+        col += w;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use ruvi_core::editor::VirtualLineKind;
-
     use super::*;
+    use crate::ui::PluginRole;
 
     const COLS: RowCols = RowCols {
         start: 0,
@@ -214,6 +316,32 @@ mod tests {
         assert_eq!(draw("a\tb", 0), "  -a   b");
         assert_eq!(draw("0123456789abc", 0), "  -012345678");
         assert_eq!(draw("0123456789", 4), "  -456789");
+    }
+
+    /// A note is a box like a map node: blank gutter, its left line at the
+    /// column of the code it explains, its text after the line.
+    #[test]
+    fn a_note_line_sits_at_the_code_column() {
+        let mut grid = CellGrid::new(COLS.end, 1);
+        let line = VirtualLine {
+            text: "why".to_owned(),
+            kind: VirtualLineKind::Note {
+                indent: 2,
+                width: 6,
+                title: true,
+                kind: FlowNodeKind::Risk,
+            },
+        };
+        let theme = UiTheme::default();
+        render_virtual_line(&mut grid, 0, COLS, &line, (0, TABSTOP), &theme);
+        assert_eq!(grid.row_text(0), "     ┃ why");
+        assert_eq!(
+            grid.get(0, 5).unwrap().fg,
+            theme.plugin_fg(PluginRole::Error),
+            "kind's color"
+        );
+        assert_eq!(grid.get(0, 5).unwrap().bg, theme.map.selected_bg);
+        assert_eq!(grid.get(0, 4).unwrap().bg, theme.bg);
     }
 
     #[test]

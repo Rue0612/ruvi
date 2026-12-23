@@ -114,3 +114,15 @@ fn listen_local_allows_host_clients_while_hiding_host_sockets() {
     let status = child.wait().expect("wait server");
     assert!(status.success(), "server exited with {status}");
 }
+
+/// Inside bubblewrap a plugin cannot create user namespaces of its own, not
+/// even with `exec`.
+#[test]
+fn no_user_namespaces_inside_bubblewrap() {
+    let Some(l) = layered().filter(|_| landlock_abi().is_some()) else {
+        return;
+    };
+    let w = World::new();
+    assert_eq!(w.verdict(&l, &[Capability::Exec], "noop:"), ALLOWED);
+    assert_eq!(w.verdict(&l, &[Capability::Exec], "unshare_user:"), DENIED);
+}

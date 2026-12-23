@@ -1,3 +1,4 @@
+use ruvi_tui::ui::PluginRole;
 use tempfile::tempdir;
 
 use super::*;
@@ -56,7 +57,7 @@ fn detects_inheritance_cycles_without_recursing_infinitely() {
 
     // Graceful fallback never panics
     let fallback = load_theme_or_default("a", dir.path(), true);
-    assert_eq!(fallback, builtin_catppuccin_mocha(true));
+    assert_eq!(fallback, (builtin_catppuccin_mocha(true), None));
 }
 
 #[test]
@@ -91,9 +92,9 @@ fg = "#E0E0E0"
     assert_eq!(m1.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
     assert_eq!(m1.visual_bg, defaults.visual_bg);
     assert_eq!(m1.divider_fg, defaults.divider_fg);
-    assert_eq!(m1.tabline_bg, defaults.tabline_bg);
-    assert_eq!(m1.tabline_fill_bg, Color::Reset);
-    assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
+    assert_eq!(m1.tabline.bg, defaults.tabline.bg);
+    assert_eq!(m1.tabline.fill_bg, defaults.tabline.fill_bg);
+    assert_eq!(m1.diff.add_bg, defaults.diff.add_bg);
 
     // Extended Wave 2A fields override and inherit properly.
     fs::write(
@@ -119,16 +120,16 @@ diff_text_bg = "#303050"
     assert_eq!(ext.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
     assert_eq!(ext.visual_bg, Color::Rgb(0x11, 0x22, 0x33));
     assert_eq!(ext.divider_fg, Color::Rgb(0x22, 0x33, 0x44));
-    assert_eq!(ext.tabline_fg, Color::Rgb(0x33, 0x44, 0x55));
-    assert_eq!(ext.tabline_bg, Color::Rgb(0x44, 0x55, 0x66));
-    assert_eq!(ext.tabline_active_fg, Color::Rgb(0x55, 0x66, 0x77));
-    assert_eq!(ext.tabline_active_bg, Color::Rgb(0x66, 0x77, 0x88));
+    assert_eq!(ext.tabline.fg, Color::Rgb(0x33, 0x44, 0x55));
+    assert_eq!(ext.tabline.bg, Color::Rgb(0x44, 0x55, 0x66));
+    assert_eq!(ext.tabline.active_fg, Color::Rgb(0x55, 0x66, 0x77));
+    assert_eq!(ext.tabline.active_bg, Color::Rgb(0x66, 0x77, 0x88));
     assert_eq!(ext.statusline_inactive_fg, Color::Rgb(0x77, 0x88, 0x99));
     assert_eq!(ext.statusline_inactive_bg, Color::Rgb(0x88, 0x99, 0xAA));
-    assert_eq!(ext.diff_add_bg, Color::Rgb(0x10, 0x20, 0x10));
-    assert_eq!(ext.diff_delete_bg, Color::Rgb(0x20, 0x10, 0x10));
-    assert_eq!(ext.diff_change_bg, Color::Rgb(0x10, 0x10, 0x20));
-    assert_eq!(ext.diff_text_bg, Color::Rgb(0x30, 0x30, 0x50));
+    assert_eq!(ext.diff.add_bg, Color::Rgb(0x10, 0x20, 0x10));
+    assert_eq!(ext.diff.delete_bg, Color::Rgb(0x20, 0x10, 0x10));
+    assert_eq!(ext.diff.change_bg, Color::Rgb(0x10, 0x10, 0x20));
+    assert_eq!(ext.diff.text_bg, Color::Rgb(0x30, 0x30, 0x50));
 
     fs::write(
         dir.path().join("bad_diff.toml"),
@@ -197,8 +198,47 @@ fn plugin_brand_colors_come_from_the_theme_file() {
     )
     .unwrap();
     let theme = load_theme("brand", dir.path(), true).unwrap();
-    assert_eq!(theme.plugin_brand_fg, Color::Rgb(0xD4, 0x57, 0x1F));
-    assert_eq!(theme.plugin_brand_dark_fg, Color::Rgb(0x9C, 0x3A, 0x12));
+    assert_eq!(
+        theme.plugin_fg(PluginRole::Brand),
+        Color::Rgb(0xD4, 0x57, 0x1F)
+    );
+    assert_eq!(
+        theme.plugin_fg(PluginRole::BrandDark),
+        Color::Rgb(0x9C, 0x3A, 0x12)
+    );
     let builtin = builtin_catppuccin_mocha(true);
-    assert_ne!(builtin.plugin_brand_fg, builtin.plugin_brand_dark_fg);
+    assert_ne!(
+        builtin.plugin_fg(PluginRole::Brand),
+        builtin.plugin_fg(PluginRole::BrandDark)
+    );
+}
+
+/// The built-in map colors are general colors of the same theme, so a theme
+/// that sets those general colors but no `map_*` key draws the map in its
+/// own colors; a `map_*` key it sets wins.
+#[test]
+fn map_colors_follow_a_theme_that_does_not_name_them() {
+    let builtin = builtin_catppuccin_mocha(true);
+    assert_eq!(builtin.map.node_bg, builtin.cursorline_bg);
+    assert_eq!(builtin.map.selected_bg, builtin.visual_bg);
+    assert_eq!(builtin.map.selected_fg, builtin.float_border_fg);
+    assert_eq!(builtin.map.group_fg, builtin.diagnostic_hint_fg);
+    assert_eq!(builtin.map.link_fg, builtin.whitespace_fg);
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("light.toml"),
+        "cursorline_bg = \"#E6E9EF\"\nvisual_bg = \"#ACB0BE\"\n\
+         float_border_fg = \"#1E66F5\"\nmap_link_fg = \"#9CA0B0\"\n",
+    )
+    .unwrap();
+    let theme = load_theme("light", dir.path(), true).unwrap();
+    assert_eq!(theme.map.node_bg, Color::Rgb(0xE6, 0xE9, 0xEF));
+    assert_eq!(theme.map.selected_bg, Color::Rgb(0xAC, 0xB0, 0xBE));
+    assert_eq!(theme.map.selected_fg, Color::Rgb(0x1E, 0x66, 0xF5));
+    assert_eq!(
+        theme.map.group_fg, builtin.map.group_fg,
+        "not set: inherited"
+    );
+    assert_eq!(theme.map.link_fg, Color::Rgb(0x9C, 0xA0, 0xB0));
 }

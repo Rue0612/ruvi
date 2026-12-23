@@ -67,6 +67,7 @@ use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
     fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    tabline_tab_close_hit,
 };
 
 use crate::app::actions::{
@@ -276,11 +277,11 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
-            let (cfg, config_error) = RuviConfig::load_reporting(&paths);
-            let theme =
+            let (cfg, problem) = RuviConfig::load_reporting(&paths);
+            let (theme, warning) =
                 load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
             let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust, config_error)
+            (Some(paths), cfg, theme, trust, problem.or(warning))
         } else {
             let cfg = RuviConfig::default();
             let theme = builtin_catppuccin_mocha(cfg.transparent_background);
@@ -752,6 +753,9 @@ fn build_scope_context(editor: &EditorState) -> ScopeContext {
     let mut ctx = ScopeContext::new(editor.active_buffer_id());
     if let Some(ft) = editor.active_buffer().filetype() {
         ctx = ctx.with_filetype(ft);
+    }
+    if let Some(layer) = editor.active_key_layer() {
+        ctx = ctx.with_layer(layer);
     }
     ctx
 }

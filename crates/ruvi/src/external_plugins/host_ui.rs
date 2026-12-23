@@ -52,7 +52,7 @@ pub(super) fn handles(method: &str) -> bool {
 /// Where the plugin that made a call may reach on disk.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CallScope<'a> {
-    /// The project root (the directory Ruvi was started in when unknown).
+    /// The project root (the plugin's data directory without a project).
     pub(super) project_root: &'a Path,
     /// The calling plugin's private data directory.
     pub(super) data_dir: &'a Path,
@@ -373,6 +373,24 @@ impl PluginUi {
     #[must_use]
     pub fn in_map_tab(&self, editor: &EditorState) -> bool {
         self.maps.flow_in(editor.active_tab_id()).is_some()
+    }
+
+    /// Whether the active flow's step card shows in the active tab, and
+    /// takes its keys there: a flow that walks through a review only in
+    /// that review's tab, any other flow in every tab but a map tab.
+    #[must_use]
+    pub fn step_card_here(&self, editor: &EditorState) -> bool {
+        let here = editor.active_tab_id();
+        if self.maps.flow_in(here).is_some() {
+            return false;
+        }
+        let Some(session) = self.flows.sessions().last() else {
+            return false;
+        };
+        match super::map_tab::review_of(session) {
+            Some(review) => self.reviews.tab_of(review) == Some(here),
+            None => true,
+        }
     }
 
     /// Whether a served call changed what is on screen since the last call.

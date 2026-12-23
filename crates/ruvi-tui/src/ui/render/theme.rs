@@ -3,9 +3,18 @@
 
 use super::*;
 
+#[path = "diff_theme.rs"]
+mod diff_theme;
+pub use self::diff_theme::DiffTheme;
 #[path = "file_icons.rs"]
 mod file_icons;
 pub use self::file_icons::{FileIconKind, FileIconPalette};
+#[path = "tabline_theme.rs"]
+mod tabline_theme;
+pub use self::tabline_theme::TablineTheme;
+#[path = "plugin_colors.rs"]
+mod plugin_colors;
+pub use self::plugin_colors::{PluginColors, PluginRole};
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,30 +243,14 @@ pub struct UiTheme {
     pub visual_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
-    /// Inactive tabline text foreground color.
-    pub tabline_fg: Color,
-    /// Inactive tabline background color (`Color::Reset` preserves terminal transparency).
-    pub tabline_bg: Color,
-    /// Active tabline tab foreground color.
-    pub tabline_active_fg: Color,
-    /// Active tabline tab background color.
-    pub tabline_active_bg: Color,
-    /// Tabline background after the last tab (`Color::Reset` keeps transparency).
-    pub tabline_fill_bg: Color,
-    /// Tabline window-count color (Neovim's `Title`).
-    pub tabline_count_fg: Color,
+    /// Tabline colors.
+    pub tabline: TablineTheme,
     /// Inactive split pane statusline foreground color.
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
     pub statusline_inactive_bg: Color,
-    /// Added diff line background color.
-    pub diff_add_bg: Color,
-    /// Deleted/filler diff line background color.
-    pub diff_delete_bg: Color,
-    /// Modified diff line background color.
-    pub diff_change_bg: Color,
-    /// Inline changed byte span background color inside modified diff lines.
-    pub diff_text_bg: Color,
+    /// The colors of a diff, `diff_*` in theme files.
+    pub diff: DiffTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -278,24 +271,11 @@ pub struct UiTheme {
     pub packages_failed_fg: Color,
     /// `:Packages`: the running job in the header (Blue).
     pub packages_busy_fg: Color,
-    /// Highlighted text in plugin views.
-    pub plugin_accent_fg: Color,
-    /// Key names in a plugin view's legend.
-    pub plugin_key_fg: Color,
-    /// Secondary text in plugin views.
-    pub plugin_muted_fg: Color,
-    /// Plugin view text: something went well.
-    pub plugin_ok_fg: Color,
-    /// Plugin view text: needs attention.
-    pub plugin_warn_fg: Color,
-    /// Plugin view text: failed.
-    pub plugin_error_fg: Color,
-    /// Plugin view text: neutral information.
-    pub plugin_info_fg: Color,
-    /// Plugin views: the brand color (the `brand` style; ruvi's cursor).
-    pub plugin_brand_fg: Color,
-    /// Plugin views: the darker brand color (the `brand-dark` style).
-    pub plugin_brand_dark_fg: Color,
+    /// Plugin UI colors the theme sets; unset roles are derived
+    /// ([`UiTheme::plugin_fg`], decision 0033).
+    pub plugin: PluginColors,
+    /// Per-plugin colors (`[plugin.<name>]`), which win over `plugin`.
+    pub plugin_themes: BTreeMap<String, PluginColors>,
     /// The map tab's colors (`map_*`, decision 0031).
     pub map: MapTheme,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
@@ -402,18 +382,10 @@ impl UiTheme {
             undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),       // Crust #11111B
-            tabline_active_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            tabline_active_bg: Color::Reset,          // Normal: transparent
-            tabline_fill_bg: Color::Reset,            // Transparent terminal bg
-            tabline_count_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
+            tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
-            diff_add_bg: Color::Rgb(36, 56, 48),
-            diff_delete_bg: Color::Rgb(62, 35, 45),
-            diff_change_bg: Color::Rgb(42, 46, 68),
-            diff_text_bg: Color::Rgb(68, 76, 112),
+            statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
+            diff: DiffTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
@@ -424,15 +396,12 @@ impl UiTheme {
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            plugin_accent_fg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
-            plugin_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
-            plugin_muted_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
-            plugin_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
-            plugin_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
-            plugin_error_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
-            plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
-            plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
+            plugin: PluginColors {
+                brand_fg: Some(Color::Rgb(226, 98, 42)), // ruvi brand cursor #E2622A
+                brand_dark_fg: Some(Color::Rgb(168, 67, 26)), // ruvi brand corners #A8431A
+                ..PluginColors::UNSET
+            },
+            plugin_themes: BTreeMap::new(),
             map: MapTheme::catppuccin_mocha(),
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)

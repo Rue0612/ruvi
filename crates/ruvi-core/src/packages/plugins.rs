@@ -18,11 +18,11 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
+use super::git::git;
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
@@ -71,10 +71,10 @@ pub struct PluginSpec {
     /// (`:help plugin-env`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
-    /// Lets the plugin run on a system where Ruvi has no plugin sandbox.
-    /// Needed on native Windows, where a plugin does not start without it;
-    /// elsewhere it changes nothing. `false` by default (decision 0006,
-    /// `:help plugin-sandbox`).
+    /// Lets the plugin run where Ruvi cannot sandbox it: macOS, native
+    /// Windows, and Linux with neither Landlock nor bubblewrap. It does not
+    /// start there without this. `false` by default (decision 0006, `:help
+    /// plugin-sandbox`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_unsandboxed: bool,
     /// Plugin-specific configuration passed to the plugin on `initialize`
@@ -209,21 +209,14 @@ pub fn label(version: Option<&str>, rev: &str) -> String {
 /// # Errors
 /// [`PackageError::Git`] when `git ls-remote` fails.
 pub fn list_releases(url: &str) -> Result<BTreeMap<Version, ReleaseTag>, PackageError> {
-    let git_err = |message: String| PackageError::Git {
+    // An empty directory of its own: `git` obeys the config of the repository
+    // it runs in, and the open folder is not trusted.
+    let dir = tempfile::tempdir().map_err(|e| PackageError::Git {
         url: url.to_owned(),
-        message,
-    };
-    let output = Command::new("git")
-        .args(["ls-remote", "--tags", "--", url])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .map_err(|e| git_err(format!("could not run git: {e}")))?;
-    if !output.status.success() {
-        return Err(git_err(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ));
-    }
-    Ok(parse_releases(&String::from_utf8_lossy(&output.stdout)))
+        message: e.to_string(),
+    })?;
+    let output = git(dir.path(), url, &["ls-remote", "--tags", "--", url])?;
+    Ok(parse_releases(&output))
 }
 
 fn parse_releases(ls_remote: &str) -> BTreeMap<Version, ReleaseTag> {
