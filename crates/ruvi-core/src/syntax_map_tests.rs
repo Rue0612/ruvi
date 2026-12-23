@@ -302,12 +302,18 @@ fn a_buffer_with_no_file_goes_by_its_filetype() {
     assert!(!editor.sync_syntax(BUDGET));
     assert_eq!(editor.buffer_language(id), None);
 
-    editor.buffer_mut(id).unwrap().set_filetype(Some("json".into()));
+    editor
+        .buffer_mut(id)
+        .unwrap()
+        .set_filetype(Some("json".into()));
     assert!(!editor.sync_syntax(BUDGET));
     assert_eq!(editor.buffer_language(id), Some("json"));
     assert!(groups_on_row(&editor, 0).contains(&("1".into(), HighlightGroup::Number)));
 
-    editor.buffer_mut(id).unwrap().set_filetype(Some("text".into()));
+    editor
+        .buffer_mut(id)
+        .unwrap()
+        .set_filetype(Some("text".into()));
     assert!(!editor.sync_syntax(BUDGET));
     assert_eq!(editor.buffer_language(id), None);
 }
