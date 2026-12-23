@@ -64,6 +64,10 @@ pub fn run_probe() {
         "mkdir" => std::fs::create_dir(arg),
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
+        "unshare_user" => match Command::new("unshare").args(["--user", "true"]).status() {
+            Ok(status) if !status.success() => Err(ErrorKind::PermissionDenied.into()),
+            other => other.map(drop),
+        },
         _ => panic!("unknown probe {kind}"),
     };
     let code = match result {
@@ -201,13 +205,13 @@ pub fn launchers() -> Vec<SandboxLauncher> {
     let trampoline = PathBuf::from(env!("CARGO_BIN_EXE_ruvi"));
     let mut all = vec![SandboxLauncher {
         trampoline: trampoline.clone(),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     }];
-    if let Some(bwrap) = bubblewrap() {
-        all.push(SandboxLauncher {
+    if bubblewrap().is_some() {
+        all.push(SandboxLauncher::new(
             trampoline,
-            bubblewrap: Some(bwrap),
-        });
+            std::env::var_os("PATH").as_deref(),
+        ));
     } else {
         eprintln!("bubblewrap not installed: testing Landlock alone");
     }
@@ -310,7 +314,7 @@ impl World {
 pub fn landlock_abi() -> Option<u32> {
     let plain = SandboxLauncher {
         trampoline: PathBuf::from(env!("CARGO_BIN_EXE_ruvi")),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     };
     let out = World::new().run_with(&plain, &[], "noop:");
     let stderr = String::from_utf8_lossy(&out.stderr);

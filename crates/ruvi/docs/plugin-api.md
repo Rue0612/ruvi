@@ -250,7 +250,9 @@ setuid programs do not work), it sees only its own `/proc` entry (not the
 environment of your other programs), and it cannot write core dumps. With
 bubblewrap it also has its own process, IPC and network namespaces: files
 and sockets outside its rules do not exist for it, it cannot see your
-other processes, and it dies with Ruvi.
+other processes, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it
+from creating user namespaces, so a program that brings its own sandbox
+(another `bwrap`, Chromium) does not start inside a plugin.
 
 - Your home directory (or one above it) is never the project, even with a
   `.git` in it: opened there, Ruvi gives plugins no project at all.

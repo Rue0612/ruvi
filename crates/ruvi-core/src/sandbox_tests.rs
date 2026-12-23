@@ -273,7 +273,7 @@ fn launcher_command_line() {
     let program = Path::new("/plugin/bin/main");
     let plain = SandboxLauncher {
         trampoline: PathBuf::from("/opt/ruvi"),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     };
     let line = plain.command_line(&policy, program);
     assert_eq!(line[0], "/opt/ruvi");
