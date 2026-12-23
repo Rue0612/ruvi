@@ -360,6 +360,7 @@ fn open_tab(editor: &mut EditorState, session: &FlowSession, reviews: &PluginRev
     let win = editor.active_window().id;
     let buffer = editor.active_buffer_id();
     let _ = editor.set_scratch(buffer);
+    let _ = editor.set_unsaved_name(buffer, Some(CompactString::from(&session.title)));
     if let Some(buf) = editor.buffer_mut(buffer) {
         buf.set_filetype(Some(CompactString::new(MAP_FILETYPE)));
     }

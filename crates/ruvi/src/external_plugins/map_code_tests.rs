@@ -78,6 +78,8 @@ fn enter_shows_the_code_with_its_note() {
     assert!(ui.maps.code_in(tab).is_some());
     assert_eq!(showing(&editor), AFTER);
     assert!(editor.active_buffer().readonly());
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    assert_eq!(snapshot.file_name.as_deref(), Some("src/main.rs"));
     assert_eq!(editor.active_key_layer(), Some(MAP_FILETYPE));
     assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
     assert_eq!(editor.tab_dock_rows(tab), CODE_BAR_ROWS);
