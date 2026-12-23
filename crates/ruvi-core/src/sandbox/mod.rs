@@ -69,6 +69,8 @@ pub const EXECUTE_FLAG: &str = "--execute";
 pub const LISTEN_LOCAL_FLAG: &str = "--listen-local";
 /// Trampoline option: allow TCP connections and listening.
 pub const NETWORK_FLAG: &str = "--network";
+/// Trampoline option: do not run the program on a kernel without Landlock.
+pub const REQUIRE_LANDLOCK_FLAG: &str = "--require-landlock";
 /// Separates the trampoline options from the program and its arguments.
 pub const PROGRAM_SEPARATOR: &str = "--";
 

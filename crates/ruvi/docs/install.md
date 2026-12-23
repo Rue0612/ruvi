@@ -32,7 +32,7 @@ less install.sh
 sh install.sh
 ```
 
-Flags (after `sh -s --` when piping, e.g. `| sh -s -- --version v0.1.0`):
+Flags (after `sh -s --` when piping, e.g. `| sh -s -- --version v0.3.0`):
 
 - `--version vX.Y.Z` — Install this release instead of the latest
 - `--dir DIR` — Install into `DIR` instead of `~/.local/bin`
@@ -50,7 +50,7 @@ irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
 With flags:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.1.0
+& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.3.0
 ```
 
 - `-Version vX.Y.Z` — Install this release instead of the latest
@@ -68,6 +68,9 @@ With flags:
 - Grammar packages are still built on your machine and need a C compiler
   (`cc`, or MSVC on Windows; `:help grammars`).
 - On a SHA-256 mismatch nothing is installed.
+- On macOS and Windows, plugins (the home screen too) start only with
+  `allow_unsandboxed = true` in their `[plugin.<name>]` table
+  (`:help allow_unsandboxed`).
 
 The checksum protects against a corrupt or truncated download. It comes from
 the same release as the executable, so it does not protect against a

@@ -22,8 +22,8 @@ pub const ERROR_MARK: &str = "error: ";
 /// First Landlock ABI that can restrict TCP (Linux 6.7).
 pub const NETWORK_MIN_LANDLOCK_ABI: u32 = 4;
 
-/// Name of the `[plugin.<name>]` key that lets a plugin run without a sandbox on
-/// native Windows (decision 0006, `:help plugin-sandbox`).
+/// Name of the `[plugin.<name>]` key that lets a plugin run on a system without
+/// a sandbox (decision 0006, `:help plugin-sandbox`).
 pub const ALLOW_UNSANDBOXED_KEY: &str = "allow_unsandboxed";
 
 /// What the trampoline could enforce, reported on its stderr.
@@ -58,6 +58,22 @@ impl SandboxReport {
         }
         let abi = rest.strip_prefix(LANDLOCK_ABI_KEY)?.parse().ok()?;
         Some(ReportLine::Report(Self { landlock_abi: abi }))
+    }
+
+    /// Whether the program may run with what the kernel enforced.
+    ///
+    /// # Errors
+    ///
+    /// Without Landlock when `policy` requires it: why, and what to do.
+    pub fn check(self, policy: &SandboxPolicy) -> Result<Self, String> {
+        if self.landlock_abi == 0 && policy.require_landlock {
+            return Err(format!(
+                "this Linux kernel has no Landlock. Install bubblewrap \
+                 (`{BUBBLEWRAP_PROGRAM}`), or set `{ALLOW_UNSANDBOXED_KEY} = true` in \
+                 its [plugin.<name>] table to run it anyway (`:help plugin-sandbox`)"
+            ));
+        }
+        Ok(self)
     }
 
     /// What the user should know about this report, if anything: no
@@ -113,16 +129,15 @@ impl SandboxReport {
     }
 }
 
-/// A system where Ruvi has no plugin sandbox (`:help plugin-sandbox`).
-/// Linux always has one: there the trampoline reports what it enforces.
+/// A system where Ruvi has no plugin sandbox (`:help plugin-sandbox`): a
+/// plugin starts only when its `[plugin.<name>]` table sets
+/// [`ALLOW_UNSANDBOXED_KEY`]. On Linux the trampoline decides instead
+/// ([`SandboxReport::check`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unsandboxed {
-    /// Native Windows: a plugin starts only when its `[plugin.<name>]` table sets
-    /// [`ALLOW_UNSANDBOXED_KEY`], because WSL gives the Linux sandbox
-    /// (decision 0006).
+    /// Native Windows, where WSL gives the Linux sandbox (decision 0006).
     Windows,
-    /// Any other system without the sandbox yet, such as macOS: the plugin
-    /// starts, and the user is told once.
+    /// Any other system without the sandbox yet, such as macOS.
     Other,
 }
 
@@ -146,8 +161,7 @@ impl Unsandboxed {
     ///
     /// # Errors
     ///
-    /// On Windows without the opt-in: why the plugin does not start, and
-    /// how to fix it.
+    /// Without the opt-in: why the plugin does not start, and how to fix it.
     pub fn check(self, allowed: bool) -> Result<String, String> {
         match self {
             Self::Windows if !allowed => Err(format!(
@@ -160,6 +174,11 @@ impl Unsandboxed {
                 "runs WITHOUT a sandbox ({ALLOW_UNSANDBOXED_KEY}): it can read and \
                  change everything you can; run Ruvi under WSL to get the Linux \
                  sandbox"
+            )),
+            Self::Other if !allowed => Err(format!(
+                "was not started: Ruvi has no plugin sandbox on this system yet. Set \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [plugin.<name>] table to run it \
+                 anyway (`:help plugin-sandbox`)"
             )),
             Self::Other => Ok("runs WITHOUT a sandbox: Ruvi has no plugin sandbox on \
                  this system yet, so it can read and change everything you can \
