@@ -214,20 +214,20 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let tabline = grid.row_text(0);
     assert_eq!(
         tabline,
-        " alpha.rs ▎+ 日本語.rs  gamma.rs                 X"
+        "▎alpha.rs ▎+ 日本語.rs ▎gamma.rs                 X"
     );
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.
-    assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline_bg);
-    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline_fg);
-    assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline_fill_bg);
-    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline_fg);
+    assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);
+    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline.fg);
+    assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline.fill_bg);
+    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline.fg);
 
     // Tab 1: " alpha.rs " -> cols 0..10
     // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
     // Tab 3: " gamma.rs " -> cols 23..33
-    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline_active_bg);
-    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline_active_fg);
+    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline.active_bg);
+    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline.active_fg);
 
     // Hit-test must match every single column of each tab span
     for c in 0..10 {

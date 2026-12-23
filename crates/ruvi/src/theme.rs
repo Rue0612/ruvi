@@ -176,7 +176,7 @@ fn load_theme_recursive(
         if t {
             theme.bg = Color::Reset;
             theme.cmdline_bg = Color::Reset;
-            theme.tabline_bg = Color::Reset;
+            theme.tabline.bg = Color::Reset;
         } else {
             if theme.bg == Color::Reset {
                 theme.bg = CATPPUCCIN_MOCHA_BASE;
@@ -184,8 +184,8 @@ fn load_theme_recursive(
             if theme.cmdline_bg == Color::Reset {
                 theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
             }
-            if theme.tabline_bg == Color::Reset {
-                theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
+            if theme.tabline.bg == Color::Reset {
+                theme.tabline.bg = CATPPUCCIN_MOCHA_BASE;
             }
         }
     }

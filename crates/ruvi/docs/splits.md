@@ -57,12 +57,14 @@ The action is `window.switch_recent`; bind it to another key or disable
 - The tabline lays tabs out like Neovim's built-in one: ` 2+ c/r/s/main.rs ` shows the
   window count (when above 1), `+` for unsaved changes and the file path with folders
   shortened to one letter. A plugin tab shows the title the plugin gave it (`Chat demo-1`,
-  `Review demo-1`). Each tab has its own background, with a gap in the fill color
-  between tabs; the current tab is lighter, its label bold, with a `▎` mark before it.
+  `Review demo-1`). Each tab has its own background and
+  every tab starts with a `▎` mark: gray on the other tabs, blue on the current tab,
+  which is also lighter with a bold label.
   `showtabline` in `config.toml`: `0` never, `1` only with 2+ tabs (default), `2` always.
   Theme keys: `tabline_fg`, `tabline_bg` (other tabs), `tabline_active_fg`,
-  `tabline_active_bg` (current tab), `tabline_indicator_fg` (the `▎` mark),
-  `tabline_fill_bg` (gaps and the rest of the row), `tabline_count_fg`.
+  `tabline_active_bg` (current tab), `tabline_indicator_fg` (the current tab's `▎`
+  mark), `tabline_inactive_indicator_fg` (the other tabs' mark), `tabline_fill_bg`
+  (the rest of the row), `tabline_count_fg`.
 
 ## Quickfix & Location Lists
 

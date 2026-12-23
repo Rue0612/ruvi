@@ -1,6 +1,6 @@
 //! The tabline draws tabs that read as tabs: each tab has its own
-//! background, a gap in the fill color starts every other tab, and the
-//! current tab has a `▎` mark and a bold label.
+//! background and starts with a `▎` mark: gray on the other tabs, in its
+//! own color on the current tab, whose label is also bold.
 
 use std::path::PathBuf;
 
@@ -26,26 +26,26 @@ fn three_tabs(theme: &UiTheme) -> CellGrid {
     grid
 }
 
-/// Tabs ` a.rs `, `▎b.rs ` and ` c.rs ` take columns 0..6, 6..12 and 12..18:
-/// the first cell of a tab that is not current is a gap in the fill color,
-/// the current one starts with the mark in its own color, and only the
-/// current label is bold.
+/// Tabs `▎a.rs `, `▎b.rs ` and `▎c.rs ` take columns 0..6, 6..12 and 12..18:
+/// every tab starts with the mark on its own background, gray on the tabs
+/// that are not current, and only the current label is bold.
 #[test]
 fn tabs_are_separated_and_the_current_one_is_marked() {
     let theme = UiTheme::default();
     let grid = three_tabs(&theme);
-    assert!(grid.row_text(0).starts_with(" a.rs ▎b.rs  c.rs "));
+    assert!(grid.row_text(0).starts_with("▎a.rs ▎b.rs ▎c.rs "));
     let cell = |col| grid.get(0, col).unwrap();
-    for gap in [0, 12] {
-        assert_eq!(cell(gap).bg, theme.tabline_fill_bg, "gap at {gap}");
+    for mark in [0, 12] {
+        assert_eq!(cell(mark).fg, theme.tabline.inactive_indicator_fg);
+        assert_eq!(cell(mark).bg, theme.tabline.bg, "mark at {mark}");
     }
-    assert_eq!(cell(1).bg, theme.tabline_bg);
+    assert_eq!(cell(1).bg, theme.tabline.bg);
     assert_eq!(cell(1).modifiers, CellModifiers::NONE);
-    assert_eq!(cell(6).fg, theme.tabline_indicator_fg);
-    assert_eq!(cell(6).bg, theme.tabline_active_bg);
-    assert_eq!(cell(7).bg, theme.tabline_active_bg);
+    assert_eq!(cell(6).fg, theme.tabline.indicator_fg);
+    assert_eq!(cell(6).bg, theme.tabline.active_bg);
+    assert_eq!(cell(7).bg, theme.tabline.active_bg);
     assert_eq!(cell(7).modifiers, CellModifiers::BOLD);
-    assert_eq!(cell(30).bg, theme.tabline_fill_bg);
+    assert_eq!(cell(30).bg, theme.tabline.fill_bg);
 }
 
 /// The default theme keeps the current tab, the other tabs and the fill
@@ -54,14 +54,14 @@ fn tabs_are_separated_and_the_current_one_is_marked() {
 fn default_theme_gives_every_tabline_part_its_own_background() {
     let theme = UiTheme::default();
     let backgrounds = [
-        theme.tabline_active_bg,
-        theme.tabline_bg,
-        theme.tabline_fill_bg,
+        theme.tabline.active_bg,
+        theme.tabline.bg,
+        theme.tabline.fill_bg,
     ];
     for (i, a) in backgrounds.iter().enumerate() {
         for b in &backgrounds[i + 1..] {
             assert_ne!(a, b);
         }
     }
-    assert_ne!(theme.tabline_active_bg, theme.bg);
+    assert_ne!(theme.tabline.active_bg, theme.bg);
 }
