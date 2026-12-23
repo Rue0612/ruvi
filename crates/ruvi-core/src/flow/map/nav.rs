@@ -327,6 +327,6 @@ impl MapView {
     #[must_use]
     pub fn on_collapsed_group(&self, map: &MapLayout) -> bool {
         map.selected()
-            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden } if hidden > 0))
+            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden, .. } if hidden > 0))
     }
 }

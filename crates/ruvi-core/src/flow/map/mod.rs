@@ -69,7 +69,22 @@ pub enum MapBoxKind {
     Group {
         /// Nodes collapsed into the group box.
         hidden: usize,
+        /// The color its nodes give it.
+        tone: GroupTone,
     },
+}
+
+/// The color a group box gets from its nodes, never from the plugin, so a
+/// group cannot hide a risk among its nodes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupTone {
+    /// No node is a risk, and the group counts nothing.
+    #[default]
+    Plain,
+    /// The group counts its nodes and none is a risk.
+    Ok,
+    /// At least one of its nodes is a risk.
+    Risk,
 }
 
 /// One box of the map, in map cells.

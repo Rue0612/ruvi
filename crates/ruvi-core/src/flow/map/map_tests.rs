@@ -107,7 +107,13 @@ fn zooming_out_collapses_each_group() {
     let map = view.layout(&session, SIZES);
     assert!(map.find("is_blank").is_none());
     let core = map.find(&group_id("Core")).unwrap();
-    assert_eq!(core.kind, MapBoxKind::Group { hidden: 2 });
+    assert_eq!(
+        core.kind,
+        MapBoxKind::Group {
+            hidden: 2,
+            tone: GroupTone::Plain
+        }
+    );
     assert!(core.selected);
 }
 
@@ -261,4 +267,102 @@ fn a_group_that_is_gone_shows_the_whole_map() {
     assert_eq!(view.layout(&session, SIZES).level, None);
     session.nodes.truncate(1);
     assert_eq!(view.layout(&session, SIZES).boxes.len(), 1);
+}
+
+/// A group box counts its nodes that are not a risk, named by the plugin,
+/// and takes its color from them: a risk among them turns it red even when
+/// the plugin names nothing to count.
+#[test]
+fn a_group_counts_and_colors_itself_from_its_nodes() {
+    use crate::flow::{FlowGroupState, FlowUpdateSpec};
+
+    let proof = |id: &str, kind: FlowNodeKind| FlowNodeState {
+        kind,
+        ..node(id, Some("Tests"), "")
+    };
+    let mut store = FlowStore::new();
+    let id = store
+        .open(
+            "harness",
+            FlowOpenSpec {
+                nodes: vec![
+                    node("summary", None, ""),
+                    proof("a", FlowNodeKind::Tip),
+                    proof("b", FlowNodeKind::Tip),
+                    proof("c", FlowNodeKind::Risk),
+                ],
+                groups: vec![FlowGroupState {
+                    label: "Tests".to_owned(),
+                    count_label: "Red→Green".to_owned(),
+                }],
+                ..FlowOpenSpec::default()
+            },
+        )
+        .unwrap();
+    let group = |store: &FlowStore| {
+        let map = MapView::default().layout(store.active().unwrap(), SIZES);
+        let b = map
+            .find(&format!("{GROUP_ID_PREFIX}Tests"))
+            .unwrap()
+            .clone();
+        (b.title, b.kind)
+    };
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests · 2/3 Red→Green");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Risk,
+            ..
+        }
+    ));
+
+    let fixed = FlowUpdateSpec {
+        upsert_nodes: vec![proof("c", FlowNodeKind::Tip)],
+        ..FlowUpdateSpec::default()
+    };
+    store.update("harness", id, fixed).unwrap();
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests · 3/3 Red→Green");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Ok,
+            ..
+        }
+    ));
+
+    let unnamed = FlowUpdateSpec {
+        groups: Some(Vec::new()),
+        upsert_nodes: vec![proof("c", FlowNodeKind::Risk)],
+        ..FlowUpdateSpec::default()
+    };
+    store.update("harness", id, unnamed).unwrap();
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Risk,
+            ..
+        }
+    ));
+}
+
+/// The same group named twice is refused.
+#[test]
+fn a_group_named_twice_is_refused() {
+    use crate::flow::FlowGroupState;
+
+    let named = || FlowGroupState {
+        label: "Tests".to_owned(),
+        count_label: "ok".to_owned(),
+    };
+    let mut store = FlowStore::new();
+    let spec = FlowOpenSpec {
+        nodes: vec![node("summary", None, "")],
+        groups: vec![named(), named()],
+        ..FlowOpenSpec::default()
+    };
+    assert!(store.open("harness", spec).is_err());
 }

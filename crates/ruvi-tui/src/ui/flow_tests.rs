@@ -257,3 +257,18 @@ fn the_filter_pills_sit_after_the_title() {
     assert!(map.find("ok").unwrap().dimmed);
     assert!(!map.find("risk").unwrap().dimmed);
 }
+
+/// A group box with a risk among its nodes draws its line in the risk's
+/// color, whatever the plugin says.
+#[test]
+fn a_group_with_a_risk_draws_red() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    for n in &mut session.nodes[1..] {
+        n.group = Some("Checks".into());
+    }
+    let theme = UiTheme::default();
+    let (grid, _, _, _) = draw_map(&store, (90, 20));
+    let (col, row) = find(&grid, "Checks").unwrap();
+    assert_eq!(grid.get(row, col - 2).unwrap().fg, theme.plugin_error_fg);
+}

@@ -3,8 +3,11 @@
 //! [`ruvi_core::flow::map`], drawn with theme colors only (AGENTS.md
 //! rule 4).
 
+use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
-use ruvi_core::flow::map::{MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, hidden_label};
+use ruvi_core::flow::map::{
+    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, hidden_label,
+};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -148,7 +151,11 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
         _ if b.dimmed => theme.plugin_muted_fg,
-        MapBoxKind::Group { .. } => theme.map.group_fg,
+        MapBoxKind::Group { tone, .. } => match tone {
+            GroupTone::Plain => theme.map.group_fg,
+            GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
+            GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
+        },
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
@@ -180,7 +187,7 @@ fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     }
     let text_x = b.x + TEXT_INSET;
     let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
-    if let MapBoxKind::Group { hidden } = b.kind
+    if let MapBoxKind::Group { hidden, .. } = b.kind
         && hidden > 0
     {
         let count = (theme.map.group_fg, line.1, CellModifiers::BOLD);

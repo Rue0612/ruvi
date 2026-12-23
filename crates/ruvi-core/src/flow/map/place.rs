@@ -7,12 +7,16 @@ use super::super::session::FlowSession;
 use super::build::{Item, Tree, build};
 use super::tidy::{TidyTree, tidy_rows};
 use super::wrap::{width, wrap};
-use super::{GROUP_ID_PREFIX, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom};
-use crate::flow::FlowStyle;
+use super::{
+    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom,
+};
+use crate::flow::{FlowNodeKind, FlowStyle};
 
 /// Cells a box takes beside its title: the left line, and one space of
 /// padding on each side of the text.
 const BOX_FRAME_CELLS: usize = 3;
+/// Between a group's label and what it counts.
+const COUNT_SEPARATOR: &str = " · ";
 /// Empty columns between two columns of boxes, where the links run.
 const COLUMN_GAP: usize = 6;
 /// Empty rows between two neighbors in one column while only titles show.
@@ -139,7 +143,8 @@ fn make_box(
             collapsed,
         } => {
             let hidden = if *collapsed { members.len() } else { 0 };
-            (label.clone(), MapBoxKind::Group { hidden }, "")
+            let (title, tone) = group_title(session, label, members);
+            (title, MapBoxKind::Group { hidden, tone }, "")
         }
     };
     let text_cells = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
@@ -149,7 +154,9 @@ fn make_box(
         Vec::new()
     };
     let title_cells = match kind {
-        MapBoxKind::Group { hidden } if hidden > 0 => width(&title) + width(&hidden_label(hidden)),
+        MapBoxKind::Group { hidden, .. } if hidden > 0 => {
+            width(&title) + width(&hidden_label(hidden))
+        }
         _ => width(&title),
     };
     let widest = body
@@ -170,6 +177,32 @@ fn make_box(
         selected: false,
         dimmed: false,
     }
+}
+
+/// A group box's title and color, both from its nodes: with a count label
+/// from the plugin, `Label · passed/total count label`, where `passed`
+/// counts the nodes that are not a risk.
+fn group_title(session: &FlowSession, label: &str, members: &[usize]) -> (String, GroupTone) {
+    let risks = members
+        .iter()
+        .filter(|&&i| session.nodes[i].kind == FlowNodeKind::Risk)
+        .count();
+    let counted = session.groups.iter().find(|g| g.label == label);
+    let tone = match (risks, counted) {
+        (0, None) => GroupTone::Plain,
+        (0, Some(_)) => GroupTone::Ok,
+        _ => GroupTone::Risk,
+    };
+    let title = match counted {
+        Some(group) => format!(
+            "{label}{COUNT_SEPARATOR}{}/{} {}",
+            members.len() - risks,
+            members.len(),
+            group.count_label
+        ),
+        None => label.to_owned(),
+    };
+    (title, tone)
 }
 
 /// What a collapsed group box adds after its title: how many nodes it
