@@ -93,6 +93,16 @@ pub fn detect_project_root(start: &Path) -> PathBuf {
     base
 }
 
+/// Whether `dir` is the home directory `home` or holds it (`/home`, `/`).
+///
+/// Such a directory is never one project: it holds the user's keys, dotfiles
+/// and every other project.
+#[must_use]
+pub fn holds_home(dir: &Path, home: &Path) -> bool {
+    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    real(home).starts_with(real(dir))
+}
+
 fn resolve_start_dir(start: &Path) -> PathBuf {
     let candidate = if start.is_dir() {
         start.to_path_buf()

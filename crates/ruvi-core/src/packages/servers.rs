@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PackageError;
 pub use super::download::sha256_file;
-use super::download::{fetch, make_executable, run, verify_sha256};
+use super::download::{fetch, make_executable, run, run_in, run_to_file, verify_sha256};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -592,7 +592,7 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
         Archive::Binary => std::fs::copy(file, &bin)
             .map(|_| ())
             .map_err(|e| e.to_string()),
-        Archive::Gz => run("gzip", &[OsStr::new("-dc"), file.as_os_str()], Some(&bin)),
+        Archive::Gz => run_to_file("gzip", &[OsStr::new("-dc"), file.as_os_str()], &bin),
         Archive::TarGz => run(
             "tar",
             &[
@@ -601,7 +601,6 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
                 OsStr::new("-C"),
                 pkg.as_os_str(),
             ],
-            None,
         ),
         // Windows 10+ ships bsdtar, which reads zip archives.
         Archive::Zip if cfg!(windows) => run(
@@ -612,7 +611,6 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
                 OsStr::new("-C"),
                 pkg.as_os_str(),
             ],
-            None,
         ),
         Archive::Zip => run(
             "unzip",
@@ -623,7 +621,6 @@ fn unpack(download: &Download, file: &Path, pkg: &Path) -> Result<(), String> {
                 OsStr::new("-d"),
                 pkg.as_os_str(),
             ],
-            None,
         ),
     }
 }
@@ -645,7 +642,7 @@ fn cargo_install(cargo: &CargoSource, pkg: &Path) -> Result<(), String> {
     }
     args.push(OsStr::new("--"));
     args.push(OsStr::new(&cargo.name));
-    run("cargo", &args, None)
+    run_in(pkg, "cargo", &args)
 }
 
 #[cfg(test)]
