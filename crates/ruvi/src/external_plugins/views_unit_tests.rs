@@ -1,4 +1,5 @@
 use ruvi_protocols::plugin::ViewKey;
+use ruvi_tui::ui::PluginRole;
 
 use super::*;
 
@@ -82,7 +83,7 @@ fn styles_use_theme_colors_and_control_characters_are_escaped() {
         .expect("row with the span");
     let col = u16::try_from(grid.row_text(row).chars().position(|c| c == 'o').unwrap()).unwrap();
     let cell = grid.get(row, col).expect("cell");
-    assert_eq!(cell.fg, theme.plugin_ok_fg);
+    assert_eq!(cell.fg, theme.plugin_fg(PluginRole::Ok));
 }
 
 #[test]

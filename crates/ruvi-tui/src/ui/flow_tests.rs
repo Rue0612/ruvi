@@ -1,5 +1,6 @@
 //! Render tests for the theme-only `ui/flow` step card and map tab.
 
+use crate::ui::PluginRole;
 use ruvi_core::flow::map::{MapLayout, MapPlacement, MapSizes, MapView};
 use ruvi_core::flow::{
     FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
@@ -168,7 +169,11 @@ fn the_map_tab_draws_boxes_and_links_in_theme_colors() {
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
     let line = grid.get(row, col - 2).unwrap();
     assert_eq!(grid.resolve_grapheme(&line.grapheme), "┃");
-    assert_eq!(line.fg, theme.plugin_error_fg, "a risk node's line");
+    assert_eq!(
+        line.fg,
+        theme.plugin_fg(PluginRole::Error),
+        "a risk node's line"
+    );
     let (col, row) = find(&grid, "Verify Auth").unwrap();
     assert_eq!(grid.get(row, col).unwrap().bg, theme.map.selected_bg);
     assert_eq!(
@@ -213,7 +218,7 @@ fn a_selected_box_keeps_its_kinds_color() {
     );
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
     let line = grid.get(row, col - 2).unwrap();
-    assert_eq!(line.fg, theme.plugin_error_fg);
+    assert_eq!(line.fg, theme.plugin_fg(PluginRole::Error));
     assert_eq!(line.bg, theme.map.selected_bg);
     assert_eq!(grid.get(row, col).unwrap().fg, theme.map.selected_fg);
 }
@@ -270,5 +275,8 @@ fn a_group_with_a_risk_draws_red() {
     let theme = UiTheme::default();
     let (grid, _, _, _) = draw_map(&store, (90, 20));
     let (col, row) = find(&grid, "Checks").unwrap();
-    assert_eq!(grid.get(row, col - 2).unwrap().fg, theme.plugin_error_fg);
+    assert_eq!(
+        grid.get(row, col - 2).unwrap().fg,
+        theme.plugin_fg(PluginRole::Error)
+    );
 }

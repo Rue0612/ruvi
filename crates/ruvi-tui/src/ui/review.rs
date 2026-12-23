@@ -4,6 +4,7 @@
 //!
 //! Colors come only from [`UiTheme`] (Rule 4).
 
+use crate::ui::PluginRole;
 use ruvi_core::layout::Rect;
 use ruvi_core::review::{HunkDecision, ReviewLayout, ReviewSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
@@ -42,9 +43,9 @@ const fn decision_word(decision: HunkDecision) -> &'static str {
 
 const fn decision_fg(decision: HunkDecision, theme: &UiTheme) -> Color {
     match decision {
-        HunkDecision::Accepted => theme.plugin_ok_fg,
-        HunkDecision::Rejected => theme.plugin_error_fg,
-        HunkDecision::Pending => theme.plugin_warn_fg,
+        HunkDecision::Accepted => theme.plugin_fg(PluginRole::Ok),
+        HunkDecision::Rejected => theme.plugin_fg(PluginRole::Error),
+        HunkDecision::Pending => theme.plugin_fg(PluginRole::Warn),
     }
 }
 
@@ -59,8 +60,12 @@ pub fn render_review_bar(
         return;
     }
     let mut pen = Pen::new(grid, area, theme.statusline_bg);
-    let (fg, muted) = (theme.statusline_fg, theme.plugin_muted_fg);
-    pen.put(LEAD, theme.plugin_accent_fg, CellModifiers::BOLD);
+    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    pen.put(
+        LEAD,
+        theme.plugin_fg(PluginRole::Accent),
+        CellModifiers::BOLD,
+    );
     pen.put(&sanitize_text(&snapshot.title), fg, CellModifiers::BOLD);
     if let Some(file) = snapshot.files.get(snapshot.active_file) {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
@@ -86,13 +91,13 @@ pub fn render_review_bar(
         (acc.0 + f.counts.0, acc.1 + f.counts.1, acc.2 + f.counts.2)
     });
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    let ok = theme.plugin_ok_fg;
+    let ok = theme.plugin_fg(PluginRole::Ok);
     pen.put(
         &format!("{ACCEPTED_GLYPH}{accepted} "),
         ok,
         CellModifiers::NONE,
     );
-    let bad = theme.plugin_error_fg;
+    let bad = theme.plugin_fg(PluginRole::Error);
     pen.put(
         &format!("{REJECTED_GLYPH}{rejected} "),
         bad,
@@ -110,7 +115,11 @@ pub fn render_review_bar(
     }
     if let Some(note) = &snapshot.note {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
-        pen.put(NOTE_PREFIX, theme.plugin_info_fg, CellModifiers::BOLD);
+        pen.put(
+            NOTE_PREFIX,
+            theme.plugin_fg(PluginRole::Info),
+            CellModifiers::BOLD,
+        );
         pen.put(&sanitize_text(note), fg, CellModifiers::NONE);
     }
 }
@@ -139,16 +148,20 @@ pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid,
         return;
     }
     let mut pen = Pen::new(grid, area, theme.statusline_bg);
-    let (fg, muted) = (theme.statusline_fg, theme.plugin_muted_fg);
-    pen.put(MAP_LEAD, theme.plugin_accent_fg, CellModifiers::BOLD);
+    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    pen.put(
+        MAP_LEAD,
+        theme.plugin_fg(PluginRole::Accent),
+        CellModifiers::BOLD,
+    );
     pen.put(&sanitize_text(bar.node), fg, CellModifiers::BOLD);
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
     pen.put(&sanitize_text(bar.path), fg, CellModifiers::NONE);
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
     let (word, color) = if bar.editing {
-        (EDITING_WORD, theme.plugin_warn_fg)
+        (EDITING_WORD, theme.plugin_fg(PluginRole::Warn))
     } else {
-        (BROWSING_WORD, theme.plugin_info_fg)
+        (BROWSING_WORD, theme.plugin_fg(PluginRole::Info))
     };
     pen.put(word, color, CellModifiers::BOLD);
 }

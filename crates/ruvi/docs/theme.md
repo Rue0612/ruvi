@@ -95,10 +95,30 @@ rust = "#fab387"
 - `yank_bg` — Yanked text background
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages`: installed, update available, failed, running
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — Map tab: box, selected box, its line and title, groups, links. Left out of a theme, each takes a general color the theme sets: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
-- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin window styles: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. The brand colors default to ruvi's orange (`#E2622A`, `#A8431A`)
+- `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `indent_guide_fg` — Indent guides
 - `indent_scope_fg` — Guide and underline of the current scope
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — Todo badges (`:help todo_comments`)
+
+## Plugin colors
+
+- **Set all seven styles or none:** `accent`, `key`, `muted`, `ok`, `warn`, `error` and `info`. With only some, Ruvi warns which ones are missing and ignores them all.
+- **With none,** they come from the theme's own colors: `accent` = `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`.
+- **The brand colors are optional.** They draw the logo, and default to ruvi's orange (`#E2622A`, `#A8431A`).
+
+A `[plugin.<name>]` table styles one plugin alone. It follows the same rules, wins over the `plugin_*` keys, and adds to the parent theme's table:
+
+```toml
+[plugin.ruvi-harness]
+accent_fg = "#8839EF"
+key_fg = "#FE640B"
+muted_fg = "#8C8FA1"
+ok_fg = "#40A02B"
+warn_fg = "#DF8E1D"
+error_fg = "#D20F39"
+info_fg = "#1E66F5"
+# Optional, for the logo: brand_fg and brand_dark_fg
+```
 
 ## `[syntax]` groups (`syntax`)
 
