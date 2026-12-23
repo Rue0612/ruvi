@@ -16,6 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod chat_actions;
+mod chat_mirror;
 mod chat_tab;
 mod commit;
 mod complete;

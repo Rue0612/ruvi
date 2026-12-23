@@ -114,6 +114,15 @@ impl ChatView {
         self.follow = true;
     }
 
+    /// Moves the cursor to `row` (a search match), following new blocks
+    /// when it is on the last one.
+    pub fn select_row(&mut self, layout: &ChatLayout, row: usize) {
+        if layout.block_at(row).is_some() {
+            self.cursor = row;
+            self.follow = self.on_last(layout);
+        }
+    }
+
     /// Scrolls `delta` rows (down when positive), keeping the cursor on
     /// screen.
     pub fn scroll(&mut self, layout: &ChatLayout, delta: isize, rows: u16) {

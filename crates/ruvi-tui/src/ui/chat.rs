@@ -4,7 +4,9 @@
 //! plain text.
 
 use ruvi_core::chat::layout_cols::{LEAD_COLS, text_col};
-use ruvi_core::chat::{ChatBlock, ChatBlockKind, ChatLayout, ChatRowKind, ChatView};
+use std::collections::BTreeMap;
+
+use ruvi_core::chat::{ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatView};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -48,15 +50,27 @@ fn text_style(kind: ChatBlockKind, first: bool, theme: &UiTheme) -> (Color, Cell
     }
 }
 
-/// Draws the rows of `layout` from `view.top` into `area`.
-pub fn render_chat(
-    grid: &mut CellGrid,
-    area: Rect,
-    blocks: &[ChatBlock],
-    layout: &ChatLayout,
-    view: &ChatView,
-    theme: &UiTheme,
-) {
+/// What one frame of a chat draws.
+#[derive(Clone, Copy, Debug)]
+pub struct ChatFrame<'a> {
+    /// The chat's blocks.
+    pub blocks: &'a [ChatBlock],
+    /// Their rows at the chat's width.
+    pub layout: &'a ChatLayout,
+    /// Cursor and scroll.
+    pub view: &'a ChatView,
+    /// Search matches by block, drawn as in a file (`Search`, `CurSearch`).
+    pub matches: &'a BTreeMap<usize, Vec<ChatMatch>>,
+}
+
+/// Draws the rows of `frame.layout` from `frame.view.top` into `area`.
+pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme: &UiTheme) {
+    let ChatFrame {
+        blocks,
+        layout,
+        view,
+        matches,
+    } = *frame;
     let selected = view.selected(layout);
     for screen_row in 0..area.height {
         let row = area.row + screen_row;
@@ -109,12 +123,14 @@ pub fn render_chat(
             }
             let (fg, mods) = text_style(block.kind, first, theme);
             let col = area.col + text_col(block.kind);
+            let found = matches.get(&line.block).map_or(&[][..], Vec::as_slice);
             put_text(
                 grid,
                 (row, col),
-                &block.text[start..end],
+                (&block.text, start..end, found),
                 area.width.saturating_sub(text_col(block.kind)),
                 (fg, bg, mods),
+                theme,
             );
         }
     }
@@ -126,16 +142,18 @@ fn fill(grid: &mut CellGrid, row: u16, area: Rect, bg: Color) {
     }
 }
 
-/// Puts `text` at `(row, col)`, at most `max` cells.
+/// Puts bytes `range` of `text` at `(row, col)`, at most `max` cells, with
+/// the search matches in `found` on the search colors.
 fn put_text(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
-    text: &str,
+    (text, range, found): (&str, std::ops::Range<usize>, &[ChatMatch]),
     max: u16,
     (fg, bg, mods): (Color, Color, CellModifiers),
+    theme: &UiTheme,
 ) {
     let mut used = 0usize;
-    for g in text.graphemes(true) {
+    for (at, g) in text[range.clone()].grapheme_indices(true) {
         let w = g.width();
         if w == 0 {
             continue;
@@ -143,6 +161,12 @@ fn put_text(
         if used + w > usize::from(max) {
             break;
         }
+        let at = range.start + at;
+        let (fg, bg) = match found.iter().find(|m| m.start <= at && at < m.end) {
+            Some(m) if m.current => (theme.cursearch_fg, theme.cursearch_bg),
+            Some(_) => (theme.search_fg, theme.search_bg),
+            None => (fg, bg),
+        };
         let c = col + u16::try_from(used).unwrap_or(u16::MAX);
         grid.set_cell(row, c, g, fg, bg, None, mods);
         used += w;

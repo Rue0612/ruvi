@@ -108,7 +108,7 @@ impl PluginUi {
 
     /// The mouse wheel over the chat of the active tab scrolls it by
     /// `rows`. Returns whether the active tab is a chat tab.
-    pub(crate) fn chat_wheel(&mut self, editor: &EditorState, rows: isize) -> bool {
+    pub(crate) fn chat_wheel(&mut self, editor: &mut EditorState, rows: isize) -> bool {
         self.chats.step(editor, ChatStep::Scroll(rows))
     }
 }

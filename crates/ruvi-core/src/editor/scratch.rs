@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use compact_str::CompactString;
 
-use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
+use super::{BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
+
+/// Search matches as byte ranges per buffer row.
+pub type SearchRows = BTreeMap<BufferRow, Vec<(usize, usize)>>;
 
 /// The buffers no file backs.
 #[derive(Clone, Debug, Default)]
@@ -45,6 +48,14 @@ impl EditorState {
         buf.mark_saved();
         self.unsaved.scratch.insert(id);
         true
+    }
+
+    /// The search matches shown in the active buffer, as byte ranges per
+    /// row, and the match the search is on: what a view ruvi draws over a
+    /// scratch buffer (a plugin's chat) highlights.
+    #[must_use]
+    pub const fn search_matches(&self) -> (&SearchRows, Option<(BufferRow, usize, usize)>) {
+        (&self.search_highlights, self.current_search_match)
     }
 
     /// Whether buffer `id` is a scratch buffer.
