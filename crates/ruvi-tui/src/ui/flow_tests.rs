@@ -183,6 +183,41 @@ fn the_map_tab_draws_boxes_and_links_in_theme_colors() {
     );
 }
 
+/// A selected box keeps its kind's color on its left line, so a risk stays
+/// red while it is read; the selection shows in its background and title.
+#[test]
+fn a_selected_box_keeps_its_kinds_color() {
+    let mut store = sample_store();
+    let theme = UiTheme::default();
+    let mut view = MapView::default();
+    assert!(view.select(store.active_mut().unwrap(), "risk"));
+    let session = store.active().unwrap();
+    let map = view.layout(session, SIZES);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width: 90,
+        height: 20,
+    };
+    let canvas = map_canvas(area);
+    let size = (usize::from(canvas.width), usize::from(canvas.height));
+    let placement = view.placement(&map, size);
+    let mut grid = CellGrid::new(area.width, area.height);
+    render_map_tab(
+        &session.snapshot(),
+        &map,
+        placement,
+        area,
+        &mut grid,
+        &theme,
+    );
+    let (col, row) = find(&grid, "Bypass Bug").unwrap();
+    let line = grid.get(row, col - 2).unwrap();
+    assert_eq!(line.fg, theme.plugin_error_fg);
+    assert_eq!(line.bg, theme.map.selected_bg);
+    assert_eq!(grid.get(row, col).unwrap().fg, theme.map.selected_fg);
+}
+
 /// Tiny screens draw what fits and never panic.
 #[test]
 fn tiny_terminal_never_panics() {
@@ -221,4 +256,19 @@ fn the_filter_pills_sit_after_the_title() {
     );
     assert!(map.find("ok").unwrap().dimmed);
     assert!(!map.find("risk").unwrap().dimmed);
+}
+
+/// A group box with a risk among its nodes draws its line in the risk's
+/// color, whatever the plugin says.
+#[test]
+fn a_group_with_a_risk_draws_red() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    for n in &mut session.nodes[1..] {
+        n.group = Some("Checks".into());
+    }
+    let theme = UiTheme::default();
+    let (grid, _, _, _) = draw_map(&store, (90, 20));
+    let (col, row) = find(&grid, "Checks").unwrap();
+    assert_eq!(grid.get(row, col - 2).unwrap().fg, theme.plugin_error_fg);
 }

@@ -375,6 +375,24 @@ impl PluginUi {
         self.maps.flow_in(editor.active_tab_id()).is_some()
     }
 
+    /// Whether the active flow's step card shows in the active tab, and
+    /// takes its keys there: a flow that walks through a review only in
+    /// that review's tab, any other flow in every tab but a map tab.
+    #[must_use]
+    pub fn step_card_here(&self, editor: &EditorState) -> bool {
+        let here = editor.active_tab_id();
+        if self.maps.flow_in(here).is_some() {
+            return false;
+        }
+        let Some(session) = self.flows.sessions().last() else {
+            return false;
+        };
+        match super::map_tab::review_of(session) {
+            Some(review) => self.reviews.tab_of(review) == Some(here),
+            None => true,
+        }
+    }
+
     /// Whether a served call changed what is on screen since the last call.
     pub(super) fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)

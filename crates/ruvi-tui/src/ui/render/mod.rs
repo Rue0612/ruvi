@@ -19,7 +19,8 @@ use self::message::render_messages;
 use self::pane::{display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{
-    FileIconKind, FileIconPalette, MapTheme, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    DiffTheme, FileIconKind, FileIconPalette, MapTheme, SyntaxPalette, SyntaxStyle, TablineTheme,
+    UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -33,8 +34,8 @@ use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
 use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
-    RenderSnapshot, TabId, TabSnapshot, VirtualLine, VisualSelectionKind, VisualSelectionSnapshot,
-    WindowOptions, tabline_visible,
+    RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
+    VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
@@ -47,7 +48,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
 use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
-use crate::ui::tabline::layout_tabline;
+use crate::ui::tabline::{TabSpan, layout_tabline};
 
 /// Computes the gutter column width (`signcolumn` + line numbers + fold markers)
 /// for `line_count` and `options`.
@@ -210,30 +211,6 @@ pub fn draw_rounded_box(
     }
 }
 
-/// Hit-tests terminal coordinates `(col, row)` against the rendered tabline.
-///
-/// Returns the [`TabId`] whose tab occupies `(col, row)` on row `0`, using the
-/// same layout as tabline rendering. The close `X` (last column) is not a tab:
-/// see [`tabline_close_hit`].
-#[must_use]
-pub fn tabline_hit_test(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u16) -> Option<TabId> {
-    if row != 0 || col >= term_cols || tabline_close_hit(tabs, term_cols, col, row) {
-        return None;
-    }
-    let (spans, _) = layout_tabline(tabs, term_cols);
-    spans
-        .iter()
-        .find(|s| col >= s.start && col < s.end)
-        .map(|s| s.id)
-}
-
-/// Whether `(col, row)` is the tabline's close `X`, drawn in the last column
-/// with two or more tabs (closes the current tab, like Neovim).
-#[must_use]
-pub fn tabline_close_hit(tabs: &[TabSnapshot], term_cols: u16, col: u16, row: u16) -> bool {
-    row == 0 && term_cols > 0 && col == term_cols - 1 && layout_tabline(tabs, term_cols).1
-}
-
 /// Renders an immutable [`RenderSnapshot`] into `grid` using `theme`.
 ///
 /// Renders:
@@ -304,7 +281,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
     } else {
         if show_tabline {
-            render_tabline(&snapshot.tabs, grid, theme);
+            render_tabline(&snapshot.tabs, &snapshot.tab_close, grid, theme);
         }
 
         if snapshot.windows.is_empty() {

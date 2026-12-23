@@ -121,6 +121,7 @@ fn open_params() -> UiFlowOpenParams {
         mode: FlowViewMode::Step,
         filters: Vec::new(),
         active_filter: None,
+        groups: Vec::new(),
     }
 }
 
@@ -266,6 +267,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 mode: None,
                 filters: None,
                 active_filter: FlowFilterUpdate::Keep,
+                groups: None,
             },
         )
         .unwrap();

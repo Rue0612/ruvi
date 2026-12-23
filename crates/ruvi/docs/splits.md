@@ -53,7 +53,10 @@ The action is `window.switch_recent`; bind it to another key or disable
 - `gt` / `:tabn` — Next tabpage
 - `gT` / `:tabp` — Previous tabpage
 - Mouse clicks on the tabline switch tabs directly when `mouse = true`; the `X` in the
-  last column closes the current tabpage
+  last column closes the current tabpage. A tab under the mouse turns lighter and shows a
+  close icon after its label; a click on the icon closes that tab (its buffers stay
+  loaded). `tab_close_button`, `tab_close_icon` and `tab_close_padding` in `config.toml`
+  choose which tabs show it, the icon and the space before it
 - The tabline lays tabs out like Neovim's built-in one: ` 2+ c/r/s/main.rs ` shows the
   window count (when above 1), `+` for unsaved changes and the file path with folders
   shortened to one letter. A plugin tab shows the title the plugin gave it (`Chat demo-1`,
@@ -64,7 +67,8 @@ The action is `window.switch_recent`; bind it to another key or disable
   Theme keys: `tabline_fg`, `tabline_bg` (other tabs), `tabline_active_fg`,
   `tabline_active_bg` (current tab), `tabline_indicator_fg` (the current tab's `▎`
   mark), `tabline_inactive_indicator_fg` (the other tabs' mark), `tabline_fill_bg`
-  (the rest of the row), `tabline_count_fg`.
+  (the rest of the row), `tabline_count_fg`, `tabline_hover_bg` (tab under the mouse),
+  `tabline_close_fg` (close icon).
 
 ## Quickfix & Location Lists
 

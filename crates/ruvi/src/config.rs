@@ -230,6 +230,18 @@ impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
     }
 }
 
+/// The minimap full-screen code in the map tab starts with
+/// (`default_minimap`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultMinimap {
+    /// The map of the level the user is in.
+    #[default]
+    CurrentLevel,
+    /// The whole flow's map.
+    WholeMap,
+}
+
 /// Statusline settings (`[statusline]` in `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -632,6 +644,12 @@ pub struct RuviConfig {
     pub guess_indent: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
+    /// Which tabs show a close button after the label (`"hover"`).
+    pub tab_close_button: TabCloseButtonName,
+    /// Close button icon; empty picks one from `have_nerd_font` (`""`).
+    pub tab_close_icon: String,
+    /// Blank columns between a tab's label and its close button (`2`).
+    pub tab_close_padding: u16,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
@@ -662,6 +680,10 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The minimap full-screen code in the map tab starts with (`"current_level"`).
+    pub default_minimap: DefaultMinimap,
+    /// How many minimaps show at once over full-screen code (`1`; `0` none).
+    pub max_minimaps: u8,
     /// Prompt before discarding dirty buffers (`true`).
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
@@ -743,6 +765,9 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             showtabline: 1,
+            tab_close_button: TabCloseButtonName::Hover,
+            tab_close_icon: String::new(),
+            tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
             updatetime: 250,
             timeoutlen: 300,
             splitright: true,
@@ -755,6 +780,8 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            default_minimap: DefaultMinimap::CurrentLevel,
+            max_minimaps: 1,
             confirm: true,
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),
@@ -1079,6 +1106,8 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 
 pub mod report;
 pub mod shipped;
+mod tab_close;
+pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
 pub mod version;

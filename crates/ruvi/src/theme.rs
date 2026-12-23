@@ -19,6 +19,9 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_diff.rs"]
+mod theme_diff;
+use self::theme_diff::apply_diff;
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
 use self::theme_tabline::apply_tabline;
@@ -210,6 +213,7 @@ fn validate_theme_name(name: &str) -> Result<(), ThemeError> {
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
     apply_tabline(theme, file)?;
+    apply_diff(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
     apply_color(
@@ -444,26 +448,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.statusline_inactive_bg,
         file.statusline_inactive_bg.as_deref(),
         "statusline_inactive_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_add_bg,
-        file.diff_add_bg.as_deref(),
-        "diff_add_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_delete_bg,
-        file.diff_delete_bg.as_deref(),
-        "diff_delete_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_change_bg,
-        file.diff_change_bg.as_deref(),
-        "diff_change_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_text_bg,
-        file.diff_text_bg.as_deref(),
-        "diff_text_bg",
     )?;
     apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
     apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;

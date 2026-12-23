@@ -6,10 +6,10 @@ use std::path::{Component, Path};
 use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowNodeState, FlowUpdateSpec, MAX_ACTION_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
-    MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES,
-    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
-    MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowUpdateSpec, MAX_ACTION_LABEL_CHARS,
+    MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS,
+    MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS,
+    MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 
 /// Formats the anti-spoofing flow title (`Plugin <plugin>: <title>`).
@@ -163,6 +163,29 @@ pub(super) fn validate_filters(
     Ok(out)
 }
 
+/// Checks what group boxes count: at most one entry per label, as many as
+/// a flow may have filters, each label and count label one short line.
+pub(super) fn validate_groups(raw: Vec<FlowGroupState>) -> Result<Vec<FlowGroupState>, FlowError> {
+    if raw.len() > MAX_FLOW_FILTERS {
+        return Err(FlowError::TooManyFilters);
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for group in raw {
+        let label = sanitize_checked_single(&group.label, "group.label", MAX_GROUP_CHARS)?;
+        if label.is_empty() || !seen.insert(label.clone()) {
+            return Err(FlowError::InvalidId(label));
+        }
+        let count_label = sanitize_checked_single(
+            &group.count_label,
+            "group.countLabel",
+            MAX_COUNT_LABEL_CHARS,
+        )?;
+        out.push(FlowGroupState { label, count_label });
+    }
+    Ok(out)
+}
+
 pub(super) fn validate_active_filter(
     raw: Option<String>,
     filters: &[FlowFilterState],
@@ -308,6 +331,9 @@ pub(super) fn apply_update(
         session.mode = mode;
     }
     apply_filter_updates(session, spec.filters, spec.active_filter)?;
+    if let Some(groups) = spec.groups {
+        session.groups = validate_groups(groups)?;
+    }
     Ok(())
 }
 
