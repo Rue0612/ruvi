@@ -11,11 +11,11 @@ Accepted, 2026-12-15. First start changed 2026-12-16.
 - On the first start, the home shows as soon as the background sync installs the plugin, if the user hasn't started working. A failed install shows a message and tries again next time.
 - The animation stops, so idle CPU stays at 0%.
 
-**Why:** anyone can replace the home, startup stays fast, and the user sees which plugin draws it.
+**Why:** the home is the user's choice. Turn it off if you don't like animations or want nothing extra running, or make your own.
 
 **Rejected:**
 - Installing `ruvi-home` without a config entry: plugin config is always explicit.
-- A splash in the core: can't be replaced.
+- A splash in the core: can't be removed or replaced.
 - Adding the lines to existing config files: Ruvi doesn't edit a user's file.
 - `ruvi --init`: one more step to know.
 - A float or panel: has borders and takes the keyboard.
