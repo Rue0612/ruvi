@@ -94,6 +94,7 @@ impl EditorState {
                     active: *tid == self.active_tab,
                     dirty,
                     window_count: tp.root.window_ids().len(),
+                    hovered: self.hovered_tab == Some(*tid),
                 }
             })
             .collect()
@@ -268,6 +269,7 @@ impl EditorState {
             dialog: self.dialog.clone(),
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
+            tab_close: self.tab_close.clone(),
         }
     }
 }

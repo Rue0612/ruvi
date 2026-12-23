@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "diff_theme.rs"]
+mod diff_theme;
+pub use self::diff_theme::DiffTheme;
 #[path = "file_icons.rs"]
 mod file_icons;
 pub use self::file_icons::{FileIconKind, FileIconPalette};
@@ -243,14 +246,8 @@ pub struct UiTheme {
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
     pub statusline_inactive_bg: Color,
-    /// Added diff line background color.
-    pub diff_add_bg: Color,
-    /// Deleted/filler diff line background color.
-    pub diff_delete_bg: Color,
-    /// Modified diff line background color.
-    pub diff_change_bg: Color,
-    /// Inline changed byte span background color inside modified diff lines.
-    pub diff_text_bg: Color,
+    /// The colors of a diff, `diff_*` in theme files.
+    pub diff: DiffTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -398,10 +395,7 @@ impl UiTheme {
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
-            diff_add_bg: Color::Rgb(36, 56, 48),
-            diff_delete_bg: Color::Rgb(62, 35, 45),
-            diff_change_bg: Color::Rgb(42, 46, 68),
-            diff_text_bg: Color::Rgb(68, 76, 112),
+            diff: DiffTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B

@@ -93,7 +93,7 @@ fg = "#E0E0E0"
     assert_eq!(m1.divider_fg, defaults.divider_fg);
     assert_eq!(m1.tabline.bg, defaults.tabline.bg);
     assert_eq!(m1.tabline.fill_bg, defaults.tabline.fill_bg);
-    assert_eq!(m1.diff_add_bg, defaults.diff_add_bg);
+    assert_eq!(m1.diff.add_bg, defaults.diff.add_bg);
 
     // Extended Wave 2A fields override and inherit properly.
     fs::write(
@@ -125,10 +125,10 @@ diff_text_bg = "#303050"
     assert_eq!(ext.tabline.active_bg, Color::Rgb(0x66, 0x77, 0x88));
     assert_eq!(ext.statusline_inactive_fg, Color::Rgb(0x77, 0x88, 0x99));
     assert_eq!(ext.statusline_inactive_bg, Color::Rgb(0x88, 0x99, 0xAA));
-    assert_eq!(ext.diff_add_bg, Color::Rgb(0x10, 0x20, 0x10));
-    assert_eq!(ext.diff_delete_bg, Color::Rgb(0x20, 0x10, 0x10));
-    assert_eq!(ext.diff_change_bg, Color::Rgb(0x10, 0x10, 0x20));
-    assert_eq!(ext.diff_text_bg, Color::Rgb(0x30, 0x30, 0x50));
+    assert_eq!(ext.diff.add_bg, Color::Rgb(0x10, 0x20, 0x10));
+    assert_eq!(ext.diff.delete_bg, Color::Rgb(0x20, 0x10, 0x10));
+    assert_eq!(ext.diff.change_bg, Color::Rgb(0x10, 0x10, 0x20));
+    assert_eq!(ext.diff.text_bg, Color::Rgb(0x30, 0x30, 0x50));
 
     fs::write(
         dir.path().join("bad_diff.toml"),

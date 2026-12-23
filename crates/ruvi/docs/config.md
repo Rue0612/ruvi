@@ -326,6 +326,12 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),
 more tabpages are open; `0` hides it, `2` always shows it. See `:help
 splits` for what it shows.
 
+```toml
+tab_close_button = "hover"   # "hover", "current", "all" or "never"
+tab_close_icon = ""          # empty: 󰅖 with have_nerd_font, ✕ without
+tab_close_padding = 2        # blank columns between the label and the icon
+```
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a

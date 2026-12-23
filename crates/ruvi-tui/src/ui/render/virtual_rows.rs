@@ -16,8 +16,6 @@ use crate::ui::flow::kind_color;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::sanitize::sanitize_grapheme;
 
-/// Character of a diff filler row.
-const FILLER_CHAR: char = '-';
 /// A tab in a virtual line's text.
 const TAB: &str = "\t";
 /// Sign of a deleted virtual line in the gutter.
@@ -77,6 +75,9 @@ pub(super) struct RowCols {
     pub(super) end: u16,
 }
 
+/// Draws one filler row: blank, in `diff_filler_bg`, across the text
+/// columns, so the gap where the other side has lines reads as a quiet band
+/// and not as removed lines.
 pub(super) fn render_diff_filler_row(
     grid: &mut CellGrid,
     row: u16,
@@ -98,9 +99,9 @@ pub(super) fn render_diff_filler_row(
         grid.set_cell_with_char(
             row,
             c,
-            FILLER_CHAR,
+            ' ',
             theme.gutter_fg,
-            theme.diff_delete_bg,
+            theme.diff.filler_bg,
             None,
             CellModifiers::NONE,
         );
@@ -118,7 +119,7 @@ fn render_deleted_line(
     (left_col, tabstop): (usize, usize),
     theme: &UiTheme,
 ) {
-    let (fg, bg) = (theme.fg, theme.diff_delete_bg);
+    let (fg, bg) = (theme.fg, theme.diff.delete_bg);
     for c in cols.start..cols.text {
         grid.set_cell_with_char(
             row,

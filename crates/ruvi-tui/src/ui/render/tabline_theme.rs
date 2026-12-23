@@ -23,6 +23,10 @@ pub struct TablineTheme {
     pub indicator_fg: Color,
     /// Color of the mark (`▎`) before every other tab's label.
     pub inactive_indicator_fg: Color,
+    /// Background of a tab under the mouse that is not the current tab.
+    pub hover_bg: Color,
+    /// Color of a tab's close icon.
+    pub close_fg: Color,
 }
 
 impl TablineTheme {
@@ -38,6 +42,8 @@ impl TablineTheme {
             count_fg: Color::Rgb(137, 180, 250),              // Blue #89B4FA (Title)
             indicator_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             inactive_indicator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            hover_bg: Color::Rgb(49, 50, 68),                 // Surface0 #313244
+            close_fg: Color::Rgb(205, 214, 244),              // Text #CDD6F4
         }
     }
 }

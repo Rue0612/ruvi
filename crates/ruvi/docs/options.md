@@ -169,6 +169,21 @@ Bool, default `true`. Horizontal splits open below.
 Integer, default `1`. `0` never, `1` only with two or more tabs, `2` always
 (`:help tabs`).
 
+### `tab_close_button`
+String, default `"hover"`. Which tabs show a close icon after the label; a
+click on it closes that tab: `"hover"` only the tab under the mouse,
+`"current"` the current tab and the tab under the mouse, `"all"` every tab,
+`"never"` none. Every tab keeps room for the icon, shown or not, so tabs
+never move when the mouse passes over them; `"never"` keeps no room.
+Needs `mouse = true`.
+
+### `tab_close_icon`
+String, default `""`. The close icon. Empty picks `󰅖` with
+`have_nerd_font = true` and `✕` without.
+
+### `tab_close_padding`
+Integer, default `2`. Blank columns between a tab's label and its close icon.
+
 ### `windows.open`
 String, default `"tab"`. Where new windows open: `"tab"` puts each one in a
 new tab after the current one, so only one window is on screen; `"split"`
