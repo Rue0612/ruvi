@@ -3,7 +3,7 @@
 `config.toml` says what to install, and `packages.lock` pins the exact versions, like cargo. Keep both in your dotfiles to get the same setup elsewhere. Don't edit the lock by hand.
 
 - A failed install changes nothing: the old version stays.
-- A download stops after 512 MiB, one hour, or a minute without progress. A `.gz` stops unpacking at 512 MiB.
+- A download, with `git` too, stops after 512 MiB, one hour, or a minute without progress. A package stops unpacking at 1 GiB or 100,000 files, and a single `.gz` file at 512 MiB.
 - The replaced version is kept, so any change can be rolled back.
 - Only one Ruvi changes packages at a time.
 - Ruvi never uses npm or your system's package manager.
