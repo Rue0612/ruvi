@@ -151,6 +151,8 @@ pub struct ThemeFile {
     pub diff_change_bg: Option<String>,
     /// Inline changed byte span background color inside modified diff lines.
     pub diff_text_bg: Option<String>,
+    /// Background of the empty rows that keep the two sides of a diff aligned.
+    pub diff_filler_bg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
