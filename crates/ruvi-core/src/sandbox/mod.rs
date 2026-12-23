@@ -126,7 +126,10 @@ pub const DEVICE_WRITE_PATHS: &[&str] = &["/dev/null"];
 pub const PROC_SELF: &str = "/proc/self";
 /// Toolchain directories under `$HOME` readable and runnable with the `exec`
 /// grant, so agents can build (`cargo` is a `rustup` proxy that reads both).
-pub const HOME_TOOLCHAIN_DIRS: &[&str] = &[".cargo", ".rustup"];
+/// Not all of `.cargo`: its `credentials.toml` and `config.toml` can hold
+/// registry tokens.
+pub const HOME_TOOLCHAIN_DIRS: &[&str] =
+    &[".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"];
 
 #[cfg(test)]
 #[path = "../sandbox_tests.rs"]

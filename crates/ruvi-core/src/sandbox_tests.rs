@@ -310,8 +310,31 @@ fn exec_grant() {
     assert!(has(&policy.execute, "/opt/tools/bin"));
     assert!(has(&policy.read, "/opt/tools/bin"));
     assert!(!has(&policy.execute, "relative/bin"));
-    assert!(has(&policy.execute, "/home/someone/.cargo"));
-    assert!(has(&policy.read, "/home/someone/.rustup"));
+    for dir in [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"] {
+        let dir = format!("/home/someone/{dir}");
+        assert!(
+            has(&policy.execute, &dir) && has(&policy.read, &dir),
+            "{dir}"
+        );
+    }
+}
+
+/// `exec` does not open cargo's own settings, which can hold registry tokens.
+#[test]
+fn exec_grant_keeps_cargo_credentials_closed() {
+    let policy = plugin(
+        Path::new("/src"),
+        &[Capability::Exec],
+        Path::new("/nonexistent/prog"),
+        None,
+    )
+    .policy();
+    for file in ["credentials.toml", "credentials", "config.toml", "config"] {
+        let file = Path::new("/home/someone/.cargo").join(file);
+        for list in [&policy.read, &policy.write, &policy.execute] {
+            assert!(!list.iter().any(|p| file.starts_with(p)), "{file:?}");
+        }
+    }
 }
 
 /// A script plugin may run its interpreter, also through `/usr/bin/env`,
@@ -341,6 +364,23 @@ fn script_interpreter_is_runnable() {
         script_interpreters(&dir.path().join("missing"), None),
         [] as [std::path::PathBuf; 0]
     );
+}
+
+/// A `#!` line opens single programs, never a directory of them.
+#[cfg(unix)]
+#[test]
+fn script_interpreter_is_never_a_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("main.sh");
+    for line in [
+        "#!/usr/bin/env -S -C /usr sh",
+        "#!/usr/bin/env /usr",
+        "#!/usr",
+    ] {
+        std::fs::write(&script, line).expect("write");
+        let found = script_interpreters(&script, Some(&OsString::from("/usr/bin")));
+        assert!(found.iter().all(|p| p.is_file()), "{line}: {found:?}");
+    }
 }
 
 /// Programs resolve like the OS resolves them.
