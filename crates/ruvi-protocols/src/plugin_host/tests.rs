@@ -485,7 +485,7 @@ fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
     let mut plugin = def("a", "echo", &[]);
     plugin.launch.sandbox = Some(SandboxLauncher {
         trampoline: fake_trampoline(dir.path(), &report),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     });
     let (mut host, _) = host();
     host.register(plugin);
@@ -545,7 +545,7 @@ fn a_sandboxed_start_ignores_the_unsandboxed_warning() {
     let mut plugin = def("a", "echo", &[]);
     plugin.launch.sandbox = Some(SandboxLauncher {
         trampoline: fake_trampoline(dir.path(), &report),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     });
     plugin.launch.unsandboxed_warning = Some("runs WITHOUT a sandbox".to_owned());
     let (mut host, _) = host();
@@ -571,7 +571,7 @@ fn a_sandbox_error_stops_the_plugin_from_starting() {
     let mut plugin = def("a", "echo", &[]);
     plugin.launch.sandbox = Some(SandboxLauncher {
         trampoline: fake_trampoline(dir.path(), &error),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     });
     let (mut host, _) = host();
     host.register(plugin);

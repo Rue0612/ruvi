@@ -273,7 +273,7 @@ fn launcher_command_line() {
     let program = Path::new("/plugin/bin/main");
     let plain = SandboxLauncher {
         trampoline: PathBuf::from("/opt/ruvi"),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     };
     let line = plain.command_line(&policy, program);
     assert_eq!(line[0], "/opt/ruvi");
@@ -364,6 +364,23 @@ fn script_interpreter_is_runnable() {
         script_interpreters(&dir.path().join("missing"), None),
         [] as [std::path::PathBuf; 0]
     );
+}
+
+/// A `#!` line opens single programs, never a directory of them.
+#[cfg(unix)]
+#[test]
+fn script_interpreter_is_never_a_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("main.sh");
+    for line in [
+        "#!/usr/bin/env -S -C /usr sh",
+        "#!/usr/bin/env /usr",
+        "#!/usr",
+    ] {
+        std::fs::write(&script, line).expect("write");
+        let found = script_interpreters(&script, Some(&OsString::from("/usr/bin")));
+        assert!(found.iter().all(|p| p.is_file()), "{line}: {found:?}");
+    }
 }
 
 /// Programs resolve like the OS resolves them.

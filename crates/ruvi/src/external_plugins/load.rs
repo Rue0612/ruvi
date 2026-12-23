@@ -46,10 +46,7 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
-            project_root: root.map_or_else(
-                || std::env::current_dir().unwrap_or_default(),
-                Path::to_path_buf,
-            ),
+            project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
             ui: PluginUi::default(),
         };

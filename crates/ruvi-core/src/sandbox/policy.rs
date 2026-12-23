@@ -308,6 +308,9 @@ pub fn script_interpreters(program: &Path, path_var: Option<&OsStr>) -> Vec<Path
         let resolved = target.and_then(|name| find_program(name, Path::new("/"), path_var));
         found.extend(resolved);
     }
+    // The plugin writes this line: only a program may come out of it, never
+    // a directory whose programs would all become runnable.
+    found.retain(|path| is_executable(path));
     found
 }
 
