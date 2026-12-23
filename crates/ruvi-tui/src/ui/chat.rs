@@ -1,0 +1,154 @@
+//! Draws the harness chat (decision 0032) from its layout: panels with a
+//! bar on the left, plain blocks indented, the selected block on its own
+//! background. Every color comes from the theme; plugin text is drawn as
+//! plain text.
+
+use ruvi_core::chat::layout_cols::{LEAD_COLS, text_col};
+use ruvi_core::chat::{ChatBlock, ChatBlockKind, ChatLayout, ChatRowKind, ChatView};
+use ruvi_core::layout::Rect;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::{Color, PluginRole, UiTheme};
+
+/// The bar on the left of a panel.
+const PANEL_BAR: &str = "▎";
+/// The mark before a tool the agent ran.
+const TOOL_MARK: &str = "∵";
+/// The mark before the end of a turn.
+const TURN_MARK: &str = "■";
+
+/// The role that colors a block's bar, mark or first line.
+const fn accent_role(kind: ChatBlockKind) -> PluginRole {
+    match kind {
+        ChatBlockKind::User => PluginRole::Info,
+        ChatBlockKind::Review | ChatBlockKind::TurnMeta => PluginRole::Accent,
+        ChatBlockKind::ReviewEnded | ChatBlockKind::Tool => PluginRole::Key,
+        ChatBlockKind::Question | ChatBlockKind::Permission => PluginRole::Warn,
+        ChatBlockKind::Agent | ChatBlockKind::Notice => PluginRole::Muted,
+    }
+}
+
+/// The color and modifiers of a text row of a block of `kind`.
+fn text_style(kind: ChatBlockKind, first: bool, theme: &UiTheme) -> (Color, CellModifiers) {
+    match kind {
+        ChatBlockKind::Review
+        | ChatBlockKind::ReviewEnded
+        | ChatBlockKind::Question
+        | ChatBlockKind::Permission
+            if first =>
+        {
+            (theme.plugin_fg(accent_role(kind)), CellModifiers::BOLD)
+        }
+        ChatBlockKind::TurnMeta | ChatBlockKind::Notice => {
+            (theme.plugin_fg(PluginRole::Muted), CellModifiers::NONE)
+        }
+        _ => (theme.fg, CellModifiers::NONE),
+    }
+}
+
+/// Draws the rows of `layout` from `view.top` into `area`.
+pub fn render_chat(
+    grid: &mut CellGrid,
+    area: Rect,
+    blocks: &[ChatBlock],
+    layout: &ChatLayout,
+    view: &ChatView,
+    theme: &UiTheme,
+) {
+    let selected = view.selected(layout);
+    for screen_row in 0..area.height {
+        let row = area.row + screen_row;
+        let Some(line) = layout.rows.get(view.top + usize::from(screen_row)) else {
+            fill(grid, row, area, theme.bg);
+            continue;
+        };
+        let block = &blocks[line.block];
+        let bg = if line.kind == ChatRowKind::Gap {
+            theme.bg
+        } else if selected == Some(line.block) {
+            theme.chat_selected_bg()
+        } else if block.kind.is_panel() {
+            theme.chat_panel_bg()
+        } else {
+            theme.bg
+        };
+        fill(grid, row, area, bg);
+        if line.kind == ChatRowKind::Gap {
+            continue;
+        }
+        let accent = theme.plugin_fg(accent_role(block.kind));
+        if block.kind.is_panel() {
+            grid.set_cell(
+                row,
+                area.col,
+                PANEL_BAR,
+                accent,
+                bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
+        if let ChatRowKind::Text { first, start, end } = line.kind {
+            let mark = match block.kind {
+                ChatBlockKind::Tool => Some(TOOL_MARK),
+                ChatBlockKind::TurnMeta => Some(TURN_MARK),
+                _ => None,
+            };
+            if let (Some(mark), true) = (mark, first) {
+                grid.set_cell(
+                    row,
+                    area.col + LEAD_COLS,
+                    mark,
+                    accent,
+                    bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+            let (fg, mods) = text_style(block.kind, first, theme);
+            let col = area.col + text_col(block.kind);
+            put_text(
+                grid,
+                (row, col),
+                &block.text[start..end],
+                area.width.saturating_sub(text_col(block.kind)),
+                (fg, bg, mods),
+            );
+        }
+    }
+}
+
+fn fill(grid: &mut CellGrid, row: u16, area: Rect, bg: Color) {
+    for col in area.col..area.col + area.width {
+        grid.set_cell(row, col, " ", bg, bg, None, CellModifiers::NONE);
+    }
+}
+
+/// Puts `text` at `(row, col)`, at most `max` cells.
+fn put_text(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    text: &str,
+    max: u16,
+    (fg, bg, mods): (Color, Color, CellModifiers),
+) {
+    let mut used = 0usize;
+    for g in text.graphemes(true) {
+        let w = g.width();
+        if w == 0 {
+            continue;
+        }
+        if used + w > usize::from(max) {
+            break;
+        }
+        let c = col + u16::try_from(used).unwrap_or(u16::MAX);
+        grid.set_cell(row, c, g, fg, bg, None, mods);
+        used += w;
+    }
+}
+
+#[cfg(test)]
+#[path = "chat_tests.rs"]
+mod tests;

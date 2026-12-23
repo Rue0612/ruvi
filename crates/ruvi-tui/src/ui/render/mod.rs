@@ -19,8 +19,8 @@ use self::message::render_messages;
 use self::pane::{display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{
-    DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole, SyntaxPalette,
-    SyntaxStyle, TablineTheme, UiTheme,
+    ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
+    SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
