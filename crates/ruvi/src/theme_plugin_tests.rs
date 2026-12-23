@@ -128,7 +128,7 @@ fn complete_plugin_table_wins_for_its_plugin() {
 }
 
 /// A table with only some style colors is ignored with a line that names
-/// the theme, the plugin and the missing keys; its logo colors stay.
+/// the theme, the plugin and the missing keys, logo colors included.
 #[test]
 fn incomplete_plugin_table_is_ignored_with_a_warning() {
     let body = "[plugin.ruvi-harness]\nok_fg = \"#222222\"\nbrand_fg = \"#333333\"\n";
@@ -137,7 +137,7 @@ fn incomplete_plugin_table_is_ignored_with_a_warning() {
         warning.as_deref(),
         Some(
             "theme half: [plugin.ruvi-harness] lacks accent_fg, key_fg, muted_fg, warn_fg, \
-             error_fg, info_fg, so those colors come from the theme"
+             error_fg, info_fg, so the table is ignored"
         )
     );
     let harness = theme.for_plugin("ruvi-harness");
@@ -147,7 +147,7 @@ fn incomplete_plugin_table_is_ignored_with_a_warning() {
     );
     assert_eq!(
         harness.plugin_fg(PluginRole::Brand),
-        Color::Rgb(0x33, 0x33, 0x33)
+        builtin_catppuccin_mocha(true).plugin_fg(PluginRole::Brand)
     );
 }
 

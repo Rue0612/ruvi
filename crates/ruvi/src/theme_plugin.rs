@@ -156,36 +156,33 @@ fn missing_roles(colors: &PluginColors) -> Option<Vec<&'static str>> {
     (!missing.is_empty() && missing.len() < STYLE_ROLES.len()).then_some(missing)
 }
 
-/// Unsets the style roles of `colors`, so ruvi derives them.
-const fn clear_style_roles(colors: &mut PluginColors) {
-    let logo = (colors.brand_fg, colors.brand_dark_fg);
-    *colors = PluginColors::UNSET;
-    (colors.brand_fg, colors.brand_dark_fg) = logo;
-}
-
-/// Ignores each incomplete set of plugin colors in `theme`, so ruvi derives
-/// it, and returns the line that names theme `name`, the set and the keys
+/// Ignores each incomplete set of plugin colors in `theme`, logo colors
+/// included, so ruvi derives it, and returns the line that names theme `name`, the set and the keys
 /// it lacks.
 pub(super) fn drop_incomplete(theme: &mut UiTheme, name: &str) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(missing) = missing_roles(&theme.plugin) {
-        clear_style_roles(&mut theme.plugin);
+        theme.plugin = UiTheme::default().plugin;
         let keys: Vec<String> = missing.iter().map(|key| format!("plugin_{key}")).collect();
-        parts.push(format!("plugin_* keys lack {}", keys.join(", ")));
+        parts.push(format!(
+            "plugin_* keys lack {}, so the shared plugin colors are ignored",
+            keys.join(", ")
+        ));
     }
-    for (plugin, colors) in &mut theme.plugin_themes {
-        if let Some(missing) = missing_roles(colors) {
-            clear_style_roles(colors);
-            parts.push(format!("[plugin.{plugin}] lacks {}", missing.join(", ")));
-        }
-    }
+    theme.plugin_themes.retain(|plugin, colors| {
+        let Some(missing) = missing_roles(colors) else {
+            return true;
+        };
+        parts.push(format!(
+            "[plugin.{plugin}] lacks {}, so the table is ignored",
+            missing.join(", ")
+        ));
+        false
+    });
     if parts.is_empty() {
         return None;
     }
-    let line = format!(
-        "theme {name}: {}, so those colors come from the theme",
-        parts.join("; ")
-    );
+    let line = format!("theme {name}: {}", parts.join("; "));
     tracing::warn!("{line}");
     Some(line)
 }
