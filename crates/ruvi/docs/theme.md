@@ -60,8 +60,10 @@ rust = "#fab387"
 - `diagnostic_warn_bg` — Warning message background
 - `diagnostic_info_bg` — Info message background
 - `diagnostic_hint_bg` — Hint message background
-- `tabline_fill_bg` — Tabline after the last tab
+- `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
+- `tabline_indicator_fg` — `▎` mark of the current tab
+- `tabline_inactive_indicator_fg` — `▎` mark of the other tabs
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
 - `statusline_replace_bg` — Mode background in Replace mode

@@ -6,6 +6,9 @@ use super::*;
 #[path = "file_icons.rs"]
 mod file_icons;
 pub use self::file_icons::{FileIconKind, FileIconPalette};
+#[path = "tabline_theme.rs"]
+mod tabline_theme;
+pub use self::tabline_theme::TablineTheme;
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,18 +237,8 @@ pub struct UiTheme {
     pub visual_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
-    /// Inactive tabline text foreground color.
-    pub tabline_fg: Color,
-    /// Inactive tabline background color (`Color::Reset` preserves terminal transparency).
-    pub tabline_bg: Color,
-    /// Active tabline tab foreground color.
-    pub tabline_active_fg: Color,
-    /// Active tabline tab background color.
-    pub tabline_active_bg: Color,
-    /// Tabline background after the last tab (`Color::Reset` keeps transparency).
-    pub tabline_fill_bg: Color,
-    /// Tabline window-count color (Neovim's `Title`).
-    pub tabline_count_fg: Color,
+    /// Tabline colors.
+    pub tabline: TablineTheme,
     /// Inactive split pane statusline foreground color.
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
@@ -402,14 +395,9 @@ impl UiTheme {
             undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),       // Crust #11111B
-            tabline_active_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            tabline_active_bg: Color::Reset,          // Normal: transparent
-            tabline_fill_bg: Color::Reset,            // Transparent terminal bg
-            tabline_count_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
+            tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
+            statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff_add_bg: Color::Rgb(36, 56, 48),
             diff_delete_bg: Color::Rgb(62, 35, 45),
             diff_change_bg: Color::Rgb(42, 46, 68),

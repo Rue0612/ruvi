@@ -73,7 +73,7 @@ flowchart TD
 New decisions go in `docs/decisions/`. These came before it:
 
 - **Built from scratch:** no other editor joins a safe Rust TUI, a Vim grammar tested against Neovim and this workflow.
-- **RPC plugins with Landlock, not WASM:** WASM adds 20 to 30 MB, breaks many crates and makes UI and async work harder.
+- **RPC plugins in an OS sandbox, not WASM (the sandbox is decision 0009):** WASM adds 20 to 30 MB, breaks many crates and makes UI and async work harder.
 - **Every color comes from the theme:** the only defaults are in the built-in `catppuccin-mocha`.
 - **Core vs. plugins:** what every IDE user needs is core (file tree, picker, key hints, statusline, tabline, LSP, debugger, Git, grammars). Plugins are for optional and external tools.
 - **AI is a plugin:** it keeps HTTP and provider changes out of the core, and out of the startup time.
