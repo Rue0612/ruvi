@@ -16,6 +16,7 @@
 //! | a popup name (`file_tree`) | while that popup has focus |
 //! | `map` | in the map tab of a flow (Normal mode, key layer or filetype [`MAP_FILETYPE`]) |
 //! | `map_edit` | while editing a node's code in the map tab (Normal mode, key layer [`MAP_EDIT_FILETYPE`]) |
+//! | `chat` | in a plugin's chat tab (Normal mode, filetype [`CHAT_FILETYPE`]) |
 
 use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
@@ -33,6 +34,11 @@ pub const MAP_EDIT_CONTEXT: &str = "map_edit";
 /// The key layer of the map tab's window while its code is edited, so the
 /// keys of [`MAP_EDIT_CONTEXT`] are active there and nowhere else.
 pub const MAP_EDIT_FILETYPE: &str = "ruvi-map-edit";
+/// The context of the keys of a plugin's chat tab (decision 0032).
+pub const CHAT_CONTEXT: &str = "chat";
+/// The filetype of the empty buffer a chat tab's window shows, so the keys
+/// of [`CHAT_CONTEXT`] are active there and nowhere else.
+pub const CHAT_FILETYPE: &str = "ruvi-chat";
 
 /// One row of a default key table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,6 +292,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
     let layer = match context {
         MAP_CONTEXT => Some(MAP_FILETYPE),
         MAP_EDIT_CONTEXT => Some(MAP_EDIT_FILETYPE),
+        CHAT_CONTEXT => Some(CHAT_FILETYPE),
         _ => None,
     };
     if let Some(filetype) = layer {

@@ -97,6 +97,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `indent_guides.enabled` — Bool, `true`. Guides on indent levels
 - `indent_guides.scope` — Bool, `true`. Highlight the scope around the cursor
 - `todo_comments.enabled` — Bool, `true`. Highlight `TODO:`, `FIXME:`, `NOTE:` in comments
+- `chat_move` — String, `"mixed"`. How `j` and `k` move in a chat (`:help harness-chat`): `"mixed"` takes a block that fits in `chat_block_max_height` in one step and walks a taller one line by line; `"block"` and `"line"` always do one
+- `chat_block_max_height` — Number, `0.5`. Share of the chat's height a block fits in, for `"mixed"`
 
 ## Plugin host
 
