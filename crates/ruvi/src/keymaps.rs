@@ -115,6 +115,8 @@ pub struct Features {
     pub terminal: bool,
 }
 
+const FIRST_ALWAYS_ON_TABLE: usize = 4;
+
 fn all_tables() -> [&'static [DefaultBinding]; 10] {
     [
         BUILTIN_DEFAULTS,
@@ -124,8 +126,8 @@ fn all_tables() -> [&'static [DefaultBinding]; 10] {
         PICKER,
         LSP,
         REVIEW_KEYS,
-        MAP_KEYS,
         MAP_TOGGLE_KEYS,
+        MAP_KEYS,
         CHAT_KEYS,
     ]
 }
@@ -148,14 +150,7 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
         popup: &popup,
         is_command: None,
     };
-    for table in [
-        PICKER,
-        LSP,
-        REVIEW_KEYS,
-        MAP_TOGGLE_KEYS,
-        MAP_KEYS,
-        CHAT_KEYS,
-    ] {
+    for table in &all_tables()[FIRST_ALWAYS_ON_TABLE..] {
         register_defaults(registry, table, &env);
     }
     register_groups(registry, REVIEW_GROUPS);
