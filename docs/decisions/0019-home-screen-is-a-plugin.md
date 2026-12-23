@@ -11,7 +11,7 @@ Accepted, 2026-12-15. First start changed 2026-12-16.
 - On the first start, the home shows as soon as the background sync installs the plugin, if the user hasn't started working. A failed install shows a message and tries again next time.
 - The animation stops, so idle CPU stays at 0%.
 
-**Why:** the home is the user's choice. Turn it off if you don't like animations or want nothing extra running, or make your own.
+**Why:** the home is the user's choice. Turn it off if you don't like animations or want nothing extra running, make your own, or let another plugin be the home, as `ruvi-harness` could one day.
 
 **Rejected:**
 - Installing `ruvi-home` without a config entry: plugin config is always explicit.
