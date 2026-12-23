@@ -1,26 +1,18 @@
 # Security Policy
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Please do not open a public issue for security problems. Report them privately
-through GitHub's "Report a vulnerability" button on the
-[Security tab](https://github.com/Rue0612/ruvi/security/advisories/new) of this
-repository. Include what you found, how to reproduce it and which version or
-commit is affected. You can expect a first answer within a week.
+Don't open a public issue. Use "Report a vulnerability" on the [Security tab](https://github.com/Rue0612/ruvi/security/advisories/new), with the steps to reproduce it and the affected version. Expect a first answer within a week.
 
 ## Supported versions
 
-Ruvi is pre-1.0. Only the latest commit on `main` receives security fixes.
+Ruvi is pre-1.0. Only the latest commit on `main` gets security fixes.
 
-## Dependency security
+## Dependencies
 
-- `cargo deny` runs on every pull request, merge group and weekly schedule. It
-  denies known advisories (RustSec), unmaintained and yanked crates, unknown
-  registries and git sources, wildcard versions and licenses outside the allow
-  list. `[advisories] ignore` stays empty.
-- `Cargo.lock` is committed and CI builds with `--locked`.
+- `cargo deny` runs on every PR and every week. It refuses known advisories, unmaintained or yanked crates, unknown registries, Git sources, wildcard versions and other licenses. `[advisories] ignore` stays empty.
+- `Cargo.lock` is committed, and CI builds with `--locked`.
 - Dependabot opens weekly update PRs for Cargo and GitHub Actions.
-- GitHub Actions are pinned to full commit SHAs and workflows use read-only
-  `contents` permissions by default.
-- The workspace forbids `unsafe_code`.
-- New dependencies must follow `AGENTS.md` rules 2, 3 and 6.
+- GitHub Actions are pinned to full commit hashes and are read-only by default.
+- `unsafe` code is forbidden.
+- New dependencies follow `AGENTS.md` rules 2, 3 and 6.

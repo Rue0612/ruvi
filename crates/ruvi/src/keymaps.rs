@@ -83,6 +83,12 @@ const LSP: &[DefaultBinding] = &[
         "lsp.references",
         "LSP: [G]oto [R]eferences",
     ),
+    row(
+        "insert",
+        "<C-k>",
+        "lsp.signature_help",
+        "LSP: Signature help",
+    ),
     row("normal", "grn", "lsp.rename", "LSP: [R]e[n]ame"),
     row("normal", "<leader>f", "lsp.format", "[F]ormat buffer"),
     row("visual", "<leader>f", "lsp.format", "[F]ormat buffer"),
@@ -142,12 +148,16 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
         popup: &popup,
         is_command: None,
     };
-    register_defaults(registry, PICKER, &env);
-    register_defaults(registry, LSP, &env);
-    register_defaults(registry, REVIEW_KEYS, &env);
-    register_defaults(registry, MAP_TOGGLE_KEYS, &env);
-    register_defaults(registry, MAP_KEYS, &env);
-    register_defaults(registry, CHAT_KEYS, &env);
+    for table in [
+        PICKER,
+        LSP,
+        REVIEW_KEYS,
+        MAP_TOGGLE_KEYS,
+        MAP_KEYS,
+        CHAT_KEYS,
+    ] {
+        register_defaults(registry, table, &env);
+    }
     register_groups(registry, REVIEW_GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
