@@ -34,6 +34,7 @@ fn args_round_trip() {
         execute: vec![PathBuf::from("/usr/bin/sh")],
         listen_local: vec![PathBuf::from("/data")],
         network: true,
+        require_landlock: true,
         ..SandboxPolicy::default()
     };
     let mut args = policy.to_args();
@@ -420,14 +421,32 @@ fn windows_with_the_opt_in_starts_with_a_warning() {
     assert!(warning.contains("WSL"), "{warning}");
 }
 
-/// Other systems without the sandbox (macOS) start the plugin with a
-/// warning; the opt-in changes nothing there.
+/// Other systems without the sandbox (macOS) need the same opt-in.
 #[test]
-fn other_systems_start_with_a_warning_either_way() {
-    for allowed in [false, true] {
-        let warning = Unsandboxed::Other.check(allowed).expect("may start");
-        assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
-    }
+fn other_systems_need_the_opt_in_too() {
+    let refused = Unsandboxed::Other.check(false).expect_err("must refuse");
+    assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(!refused.contains("WSL"), "{refused}");
+    let warning = Unsandboxed::Other.check(true).expect("may start");
+    assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
+}
+
+/// A Linux kernel without Landlock confines nothing by itself, so the
+/// trampoline runs the program only when it does not require Landlock.
+#[test]
+fn a_kernel_without_landlock_is_refused_when_required() {
+    let none = SandboxReport { landlock_abi: 0 };
+    let some = SandboxReport { landlock_abi: 1 };
+    let relaxed = SandboxPolicy::default();
+    let strict = SandboxPolicy {
+        require_landlock: true,
+        ..SandboxPolicy::default()
+    };
+    let refused = none.check(&strict).expect_err("must refuse");
+    assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains(BUBBLEWRAP_PROGRAM), "{refused}");
+    assert_eq!(none.check(&relaxed), Ok(none));
+    assert_eq!(some.check(&strict), Ok(some));
 }
 
 /// `current` is `None` on Linux (it has the sandbox) and Windows only on
