@@ -155,6 +155,11 @@ Where it differs from the Map view section above, this section wins.
   risk and colors the box from its nodes; the plugin only names what is
   counted (`ui/flow` `groups`), so it cannot show a false count. Rejected:
   the plugin writing the whole text, and Ruvi writing a generic text.
+- **Minimap place (added 2026-12-23):** bottom right, at most a third of
+  the window each way, scrolled to keep the selected node in view. `o`
+  switches it only while browsing; while editing `o` opens a line and
+  `<leader>hto` still switches. Rejected: top right (covers the start of
+  the file), a quarter (cuts the titles).
 - **Order:** the arrows move by position on the map; `]n` / `[n` follow the
   order the agent recommends, like a lesson plan.
 - **New `config.toml` options:** `default_minimap` (`"current_level"` or
