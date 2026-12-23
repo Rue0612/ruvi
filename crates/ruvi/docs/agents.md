@@ -10,8 +10,10 @@ Add it to `config.toml` and run `ruvi --sync`:
 [plugin.ruvi-harness]
 url     = "https://github.com/Rue0612/ruvi-harness"
 version = "0.1"
-allow   = ["ui", "exec", "git-write"]
+allow   = ["ui", "review", "editor-read", "project-read", "listen-local"]
 ```
+
+Its daemon must be running: start `ruvi-harnessd` first.
 
 ## Commands
 
@@ -20,7 +22,5 @@ allow   = ["ui", "exec", "git-write"]
 - `:Harness open {id}` — Open the worktree in a tab
 - `:Harness checkpoint {id} [message]` — Commit everything in the worktree
 - `:Harness remove {id}` — Remove the worktree and branch, unless work would be lost; `:Harness discard {id}` removes them anyway
-
-The sandbox can't delete branches, so you may need to run `git branch -D ruvi/agent/{id}` yourself.
 
 Worktrees live outside the project, in `~/.local/share/ruvi/plugin-data/ruvi-harness/worktrees/<project>-<hash>/<id>`.
