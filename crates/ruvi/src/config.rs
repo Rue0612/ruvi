@@ -126,7 +126,14 @@ impl XdgPaths {
     /// plugin's source, so updating or reinstalling the plugin keeps it.
     #[must_use]
     pub fn plugin_data_dir(&self, name: &str) -> PathBuf {
-        self.data_dir.join("plugin-data").join(name)
+        self.plugin_data_root().join(name)
+    }
+
+    /// Directory with every plugin's own directory. Plugins write here
+    /// freely, so nothing in it runs outside the sandbox.
+    #[must_use]
+    pub fn plugin_data_root(&self) -> PathBuf {
+        self.data_dir.join("plugin-data")
     }
 
     /// Path to `~/.config/ruvi/packages.lock` (exact versions of installed packages).

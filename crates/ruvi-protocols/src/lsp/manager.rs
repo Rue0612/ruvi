@@ -57,6 +57,12 @@ pub struct ServerKey {
 pub trait WorkspaceTrust: Send + Sync {
     /// Whether `root` (or one of its ancestors) is trusted.
     fn is_trusted(&self, root: &Path) -> bool;
+
+    /// Whether no server may ever see `path`, trusted or not, because its
+    /// files can change without the user's review (an agent's worktree).
+    fn is_off_limits(&self, _path: &Path) -> bool {
+        false
+    }
 }
 
 impl<F: Fn(&Path) -> bool + Send + Sync> WorkspaceTrust for F {
@@ -77,6 +83,9 @@ pub enum AttachOutcome {
     Attached(ServerKey, Arc<LspClient>),
     /// The workspace is not trusted; nothing was started. The UI should ask.
     Untrusted(ServerKey),
+    /// Nothing may run for this file (see [`WorkspaceTrust::is_off_limits`]);
+    /// there is nothing to ask.
+    OffLimits(ServerKey),
     /// The server failed to start; it is not retried until
     /// [`LspManager::forget_failure`].
     Failed(ServerKey, String),
@@ -145,25 +154,33 @@ impl LspManager {
     ///
     /// A file inside the root of an already running server of the same kind
     /// reuses it, even when a nearer root marker exists, so one Cargo
-    /// workspace gets one rust-analyzer.
+    /// workspace gets one rust-analyzer. Not across repositories: a clone or
+    /// worktree inside the project needs its own trust.
     pub async fn attach(&mut self, file: &Path, language: &str) -> Vec<AttachOutcome> {
         let definitions: Vec<ServerDefinition> = self.servers_for(language).cloned().collect();
         let mut outcomes = Vec::new();
         for def in definitions {
+            let key = ServerKey {
+                name: def.name.clone(),
+                root: find_root(file, &def.root_markers),
+            };
+            if self.trust.is_off_limits(file) || self.trust.is_off_limits(&key.root) {
+                outcomes.push(AttachOutcome::OffLimits(key));
+                continue;
+            }
             let running = self
                 .clients
                 .iter()
-                .filter(|(key, _)| key.name == def.name && file.starts_with(&key.root))
+                .filter(|(running, _)| {
+                    running.name == def.name
+                        && file.starts_with(&running.root)
+                        && repository_of(file) == repository_of(&running.root)
+                })
                 .max_by_key(|(key, _)| key.root.components().count());
             if let Some((key, client)) = running {
                 outcomes.push(AttachOutcome::Attached(key.clone(), Arc::clone(client)));
                 continue;
             }
-
-            let key = ServerKey {
-                name: def.name.clone(),
-                root: find_root(file, &def.root_markers),
-            };
             if !self.trust.is_trusted(&key.root) {
                 outcomes.push(AttachOutcome::Untrusted(key));
                 continue;
@@ -321,28 +338,43 @@ async fn shutdown_shared(client: Arc<LspClient>) {
 /// (the outermost `Cargo.toml` with a `[workspace]` table), like
 /// nvim-lspconfig's `cargo metadata` lookup, so member crates share one
 /// rust-analyzer.
+///
+/// The root is never above the file's own git repository, so a clone or
+/// worktree inside another project cannot borrow that project's trust.
 #[must_use]
 pub fn find_root(file: &Path, markers: &[String]) -> PathBuf {
-    let start = if file.is_dir() {
-        file
-    } else {
-        file.parent().unwrap_or(file)
+    let start = start_dir(file);
+    let repository = repository_of(file);
+    let ancestors = || {
+        start
+            .ancestors()
+            .take_while(|dir| repository.is_none_or(|top| dir.starts_with(top)))
     };
-    let nearest = start
-        .ancestors()
-        .find(|dir| markers.iter().any(|m| dir.join(m).exists()));
+    let nearest = ancestors().find(|dir| markers.iter().any(|m| dir.join(m).exists()));
     if let Some(dir) = nearest {
         if markers.iter().any(|m| m == "Cargo.toml") && dir.join("Cargo.toml").is_file() {
-            let workspace = dir.ancestors().filter(|d| is_cargo_workspace(d)).last();
+            let workspace = ancestors().filter(|d| is_cargo_workspace(d)).last();
             return workspace.unwrap_or(dir).to_path_buf();
         }
         return dir.to_path_buf();
     }
-    start
+    repository.unwrap_or(start).to_path_buf()
+}
+
+/// `path` when it is a directory, else the directory it is in.
+fn start_dir(path: &Path) -> &Path {
+    if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    }
+}
+
+/// The nearest directory at or above `path` with a `.git` in it.
+fn repository_of(path: &Path) -> Option<&Path> {
+    start_dir(path)
         .ancestors()
         .find(|dir| dir.join(".git").exists())
-        .unwrap_or(start)
-        .to_path_buf()
 }
 
 fn is_cargo_workspace(dir: &Path) -> bool {
