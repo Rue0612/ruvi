@@ -10,7 +10,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/Rue0612/ruvi?style=flat-square&logo=github&label=Stars)](https://github.com/Rue0612/ruvi/stargazers)
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/Rue0612?style=flat-square&logo=githubsponsors&logoColor=white&color=ea4aaa&label=Sponsor)](https://github.com/sponsors/Rue0612)
 
-A Vim-style terminal editor in Rust, with sandboxed plugins that run outside the editor process.
+A blazingly secure, blazingly fast, Vim-style terminal editor for power users, written in Rust, with sandboxed plugins that run outside the editor process.
 
 > **Early stage:** expect rough edges and breaking changes.
 
@@ -30,9 +30,10 @@ cargo install --locked --path crates/ruvi
 ruvi
 ```
 
-## Plugins
+## Official Plugins
 
-- [ruvi-harness](https://github.com/Rue0612/ruvi-harness): AI agents, each in its own sandbox and Git worktree.
+- [ruvi-home](https://github.com/Rue0612/ruvi-home): the start screen. The default config already lists it.
+- [ruvi-harness](https://github.com/Rue0612/ruvi-harness): AI agents, each in its own sandbox and Git worktree. Its [Claude Code driver](https://github.com/Rue0612/ruvi-harness-claude-driver) runs Claude Code as an agent.
 - [ruvi-mcp](https://github.com/Rue0612/ruvi-mcp): lets any MCP agent read the editor and propose edits for review.
 
 List a plugin in `~/.config/ruvi/config.toml`, then run `ruvi --sync` or `:Packages`:

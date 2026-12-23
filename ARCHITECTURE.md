@@ -56,9 +56,11 @@ flowchart TD
 
 ### 3.3 Performance
 
-- Cold start: under 15 ms to the first frame, checked in CI. The goal is 5 ms.
+- Cold start: under 15 ms to the first frame, checked in CI. The goal is less than 5 ms IN ANY OFFICIAL USE CASE.
 - Key to frame: under 4 ms at p99 (goal).
 - Idle CPU: 0%.
+- Use the GPU to offload work when possible.
+- Swarms used by plugins MUST NOT LAG and MUST BE SECURE, in ANY USE CASE.
 
 ### 3.4 Tests
 
