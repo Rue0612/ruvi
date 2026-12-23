@@ -61,6 +61,7 @@ fn layer_filter_highlights_matching_path_and_cycles_cleanly() {
                     filter("tier-1", "Tier 1", FlowStyle::Info),
                 ],
                 active_filter: Some("tier-0".into()),
+                groups: Vec::new(),
             },
         )
         .unwrap();
@@ -98,6 +99,7 @@ fn update_validates_filters_and_resets_removed_active_filter() {
                 mode: FlowViewMode::Map,
                 filters: vec![filter("t1", "T1", FlowStyle::Info)],
                 active_filter: Some("t1".into()),
+                groups: Vec::new(),
             },
         )
         .unwrap();

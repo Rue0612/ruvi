@@ -2,7 +2,7 @@
 //! zooming, panning, the whole map and framing the selected node.
 
 use super::super::session::FlowSession;
-use super::place::layout;
+use super::place::{Density, layout};
 use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
 
 /// Rows count this many times a column when weighing distances: a
@@ -14,7 +14,7 @@ const OFF_AXIS_WEIGHT: usize = 2;
 /// Columns one pan step moves the view.
 const PAN_COLS: usize = 8;
 /// Rows one pan step moves the view.
-const PAN_ROWS: usize = 4;
+pub const PAN_ROWS: usize = 4;
 
 /// A direction on the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +73,19 @@ impl MapView {
     /// The map of `session` as this view shows it.
     #[must_use]
     pub fn layout(&self, session: &FlowSession, sizes: MapSizes) -> MapLayout {
-        layout(session, self, sizes)
+        layout(session, self, sizes, Density::Full)
+    }
+
+    /// The minimap of this view: titles only, cut short, with the same
+    /// selection; the current level's map, or with `whole` the whole map.
+    #[must_use]
+    pub fn minimap(&self, session: &FlowSession, sizes: MapSizes, whole: bool) -> MapLayout {
+        let mini = MapView {
+            zoom: MapZoom::Titles,
+            level: if whole { None } else { self.level.clone() },
+            ..self.clone()
+        };
+        layout(session, &mini, sizes, Density::Mini)
     }
 
     /// How `map` sits in a `cols` x `rows` view.
@@ -94,6 +106,21 @@ impl MapView {
             scroll_x,
             scroll_y,
         }
+    }
+
+    /// Where a minimap `map` sits in a `cols` x `rows` corner: centered when
+    /// it fits, else scrolled to keep the selected box in the middle.
+    #[must_use]
+    pub fn minimap_placement(map: &MapLayout, (cols, rows): (usize, usize)) -> MapPlacement {
+        let scroll = map.selected().map_or((0, 0), |b| {
+            let (x, y) = center(b);
+            (x.saturating_sub(cols / 2), y.saturating_sub(rows / 2))
+        });
+        let view = MapView {
+            scroll,
+            ..MapView::default()
+        };
+        view.placement(map, (cols, rows))
     }
 
     /// Selects box `id` (a node or a group) and makes a node the flow's
@@ -166,13 +193,18 @@ impl MapView {
         else {
             return false;
         };
-        if self.zoom == MapZoom::Groups
-            && session
-                .nodes
-                .iter()
-                .any(|n| n.id == id && n.group.is_some())
-        {
+        let group = session
+            .nodes
+            .iter()
+            .find(|n| n.id == id)
+            .and_then(|n| n.group.clone());
+        if self.zoom == MapZoom::Groups && group.is_some() {
             self.zoom = MapZoom::Titles;
+        }
+        // The lesson goes on past a group's own map: leaving its nodes
+        // goes back to the whole map.
+        if self.level.is_some() && self.level != group {
+            self.level = None;
         }
         self.select(session, &id)
     }
@@ -281,10 +313,47 @@ impl MapView {
         self.scroll = (clamped.scroll_x, clamped.scroll_y);
     }
 
+    /// Opens the own map of the selected group box, with its first node
+    /// selected. Returns whether a group was entered.
+    pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
+        let Some(label) = map
+            .selected()
+            .filter(|b| matches!(b.kind, MapBoxKind::Group { .. }))
+            .and_then(|b| b.id.strip_prefix(super::GROUP_ID_PREFIX))
+            .filter(|label| map.level.as_deref() != Some(*label))
+            .map(str::to_owned)
+        else {
+            return false;
+        };
+        let first = session
+            .nodes
+            .iter()
+            .find(|n| n.group.as_deref() == Some(label.as_str()))
+            .map(|n| n.id.clone());
+        self.level = Some(label);
+        self.zoom = MapZoom::Titles;
+        self.scroll = (0, 0);
+        if let Some(first) = first {
+            let _ = self.select(session, &first);
+        }
+        true
+    }
+
+    /// Goes back from a group's own map to the whole map, with the group
+    /// selected. Returns whether there was a level to leave.
+    pub fn leave_group(&mut self) -> bool {
+        let Some(label) = self.level.take() else {
+            return false;
+        };
+        self.selected = Some(format!("{}{label}", super::GROUP_ID_PREFIX));
+        self.scroll = (0, 0);
+        true
+    }
+
     /// Whether the selected box is a group whose nodes are hidden in it.
     #[must_use]
     pub fn on_collapsed_group(&self, map: &MapLayout) -> bool {
         map.selected()
-            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden } if hidden > 0))
+            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden, .. } if hidden > 0))
     }
 }

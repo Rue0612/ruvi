@@ -124,6 +124,48 @@ pub fn render_review_bar(
     }
 }
 
+const MAP_LEAD: &str = " Map: ";
+const BROWSING_WORD: &str = "browsing";
+const EDITING_WORD: &str = "editing";
+
+/// What the bar under a code node's code in the map tab shows.
+#[derive(Clone, Copy, Debug)]
+pub struct MapCodeBar<'a> {
+    /// The node's title.
+    pub node: &'a str,
+    /// The node's file.
+    pub path: &'a str,
+    /// Whether the window shows the proposal to edit it, else the
+    /// read-only copy to browse the map from.
+    pub editing: bool,
+}
+
+/// Draws the bar under a code node's code in the map tab (decision 0031),
+/// in the first row of `area`: the node, its file, and whether the code is
+/// browsed or edited.
+pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let mut pen = Pen::new(grid, area, theme.statusline_bg);
+    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    pen.put(
+        MAP_LEAD,
+        theme.plugin_fg(PluginRole::Accent),
+        CellModifiers::BOLD,
+    );
+    pen.put(&sanitize_text(bar.node), fg, CellModifiers::BOLD);
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    pen.put(&sanitize_text(bar.path), fg, CellModifiers::NONE);
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    let (word, color) = if bar.editing {
+        (EDITING_WORD, theme.plugin_fg(PluginRole::Warn))
+    } else {
+        (BROWSING_WORD, theme.plugin_fg(PluginRole::Info))
+    };
+    pen.put(word, color, CellModifiers::BOLD);
+}
+
 /// Writes text left to right in one row, cutting it with `…` at the edge.
 struct Pen<'a> {
     grid: &'a mut CellGrid,
@@ -285,5 +327,33 @@ mod reason_tests {
         );
         assert!(text.contains("inline"), "{text:?}");
         assert!(!text.contains("(recommended)"), "{text:?}");
+    }
+
+    #[test]
+    fn the_map_code_bar_names_the_node_the_file_and_the_mode() {
+        let mut grid = CellGrid::new(80, 1);
+        let area = Rect {
+            row: 0,
+            col: 0,
+            width: 80,
+            height: 1,
+        };
+        let bar = MapCodeBar {
+            node: "Parse the header",
+            path: "src/parse.rs",
+            editing: false,
+        };
+        render_map_code_bar(bar, area, &mut grid, &UiTheme::default());
+        let text = grid.row_text(0);
+        assert!(
+            text.starts_with(" Map: Parse the header │ src/parse.rs │ browsing"),
+            "{text:?}"
+        );
+        let editing = MapCodeBar {
+            editing: true,
+            ..bar
+        };
+        render_map_code_bar(editing, area, &mut grid, &UiTheme::default());
+        assert!(grid.row_text(0).contains("│ editing"));
     }
 }

@@ -10,7 +10,9 @@
 //! buffer: it holds text that is not the user's yet (a plugin's proposed
 //! change under review, decision 0031), so nothing writes it to a file.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use compact_str::CompactString;
 
 use super::{BufferId, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
 
@@ -21,6 +23,8 @@ pub(super) struct Unsaved {
     pub(super) scratch: BTreeSet<BufferId>,
     /// Draft buffers: the user changes them, nothing writes them.
     pub(super) drafts: BTreeSet<BufferId>,
+    /// What scratch and draft buffers show where a file name goes.
+    pub(super) names: BTreeMap<BufferId, CompactString>,
 }
 
 /// Why a draft buffer cannot be written.
@@ -63,6 +67,36 @@ impl EditorState {
     #[must_use]
     pub fn is_draft(&self, id: BufferId) -> bool {
         self.unsaved.drafts.contains(&id)
+    }
+
+    /// Names scratch or draft buffer `id` (for example after the file it
+    /// shows) where the statusline, the winbar and the tab's label show a
+    /// file name; `None` goes back to `[No Name]`. The name is only shown:
+    /// the buffer still has no file and is never written. Returns `false`
+    /// when `id` is not a scratch or draft buffer.
+    pub fn set_unsaved_name(&mut self, id: BufferId, name: Option<CompactString>) -> bool {
+        if !self.is_scratch(id) && !self.is_draft(id) {
+            return false;
+        }
+        match name {
+            Some(name) => self.unsaved.names.insert(id, name),
+            None => self.unsaved.names.remove(&id),
+        };
+        true
+    }
+
+    /// The name scratch or draft buffer `id` shows in place of a file name.
+    #[must_use]
+    pub fn unsaved_name(&self, id: BufferId) -> Option<&str> {
+        self.unsaved.names.get(&id).map(CompactString::as_str)
+    }
+
+    /// What buffer `id` shows where a file name goes: its file, else the
+    /// name its owner gave it.
+    pub(super) fn shown_file_name(&self, id: BufferId) -> Option<String> {
+        let path = self.buffers.get(&id)?.path();
+        path.map(|p| p.display().to_string())
+            .or_else(|| self.unsaved_name(id).map(str::to_owned))
     }
 
     /// A draft stays clean after every change, so no "save changes?" prompt
@@ -149,6 +183,25 @@ impl EditorState {
             super::rebuild_window_display_map(win, buf);
         }
         true
+    }
+
+    /// Gives window `win` the keys of filetype `layer` on top of its
+    /// buffer's (`None`: its buffer's alone), whatever buffer it shows: the
+    /// map tab keeps its keys while it shows a node's code (decision 0031).
+    /// Returns `false` when there is no such window.
+    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<CompactString>) -> bool {
+        let Some(window) = self.windows.get_mut(&win) else {
+            return false;
+        };
+        window.key_layer = layer;
+        true
+    }
+
+    /// The key layer of the active window, set with
+    /// [`Self::set_window_key_layer`].
+    #[must_use]
+    pub fn active_key_layer(&self) -> Option<&str> {
+        self.active_window().key_layer.as_deref()
     }
 }
 

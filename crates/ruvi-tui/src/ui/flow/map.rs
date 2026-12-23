@@ -4,8 +4,11 @@
 //! rule 4).
 
 use crate::ui::PluginRole;
+use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
-use ruvi_core::flow::map::{MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, hidden_label};
+use ruvi_core::flow::map::{
+    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
+};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -27,6 +30,8 @@ const LINK_ARROW: &str = "▸";
 const LINK_ELBOW_OFFSET: usize = 3;
 /// Columns between the title and the first filter pill.
 const TITLE_PILLS_GAP: usize = 2;
+/// Between the steps of the breadcrumb trail on a group's own map.
+const TRAIL_SEPARATOR: &str = " › ";
 /// Columns from a box's left line to its text.
 const TEXT_INSET: usize = 2;
 
@@ -77,7 +82,7 @@ pub fn render_map_tab(
             grid.set_cell(row, col, " ", blank.0, blank.1, None, blank.2);
         }
     }
-    let title = snapshot.display_title();
+    let title = heading_text(snapshot, map);
     let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
     let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
     if let Ok(offset) = u16::try_from(title_w + TITLE_PILLS_GAP)
@@ -98,6 +103,58 @@ pub fn render_map_tab(
     }
 }
 
+/// Draws minimap `map` in `area` (a corner over the code): `header` on its
+/// first row, then the boxes and links, kept around the selected box.
+pub fn render_minimap(
+    map: &MapLayout,
+    area: Rect,
+    header: &str,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    if area.width == 0 || area.height <= MAP_HEADER_ROWS {
+        return;
+    }
+    for row in area.row..area.row + area.height {
+        for col in area.col..area.col + area.width {
+            grid.set_cell(
+                row,
+                col,
+                " ",
+                theme.fg,
+                theme.float_bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
+    }
+    let heading = (theme.float_title_fg, theme.float_bg, CellModifiers::BOLD);
+    let _ = put_text(grid, (area.row, area.col), header, area.width, heading);
+    let rect = map_canvas(area);
+    let size = (usize::from(rect.width), usize::from(rect.height));
+    let canvas = Canvas {
+        rect,
+        placement: MapView::minimap_placement(map, size),
+    };
+    for link in map.links.iter().filter(|l| l.tree) {
+        draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for b in &map.boxes {
+        draw_box(b, canvas, grid, theme);
+    }
+}
+
+/// The tab's heading: the flow's title, then, on a group's own map, the
+/// breadcrumb trail down to that group.
+fn heading_text(snapshot: &FlowSnapshot, map: &MapLayout) -> String {
+    let mut text = snapshot.display_title();
+    if let Some(level) = &map.level {
+        text.push_str(TRAIL_SEPARATOR);
+        text.push_str(level);
+    }
+    text
+}
+
 /// What a click at screen `(col, row)` in the map tab hits.
 #[must_use]
 pub fn hit_test_map_tab<'a>(
@@ -112,7 +169,7 @@ pub fn hit_test_map_tab<'a>(
         return None;
     }
     if row == area.row {
-        let title_w = UnicodeWidthStr::width(snapshot.display_title().as_str());
+        let title_w = UnicodeWidthStr::width(heading_text(snapshot, map).as_str());
         let start = title_w + TITLE_PILLS_GAP;
         let width = usize::from(area.width).saturating_sub(start);
         return hit_test_filter_bar(snapshot, rel_col.checked_sub(start)?, width);
@@ -132,10 +189,15 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     } else {
         theme.map.node_bg
     };
+    // The line keeps the kind's color when the box is selected, so a risk
+    // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
-        _ if b.selected => theme.map.selected_fg,
         _ if b.dimmed => theme.plugin_fg(PluginRole::Muted),
-        MapBoxKind::Group { .. } => theme.map.group_fg,
+        MapBoxKind::Group { tone, .. } => match tone {
+            GroupTone::Plain => theme.map.group_fg,
+            GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
+            GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
+        },
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
@@ -167,7 +229,7 @@ fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     }
     let text_x = b.x + TEXT_INSET;
     let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
-    if let MapBoxKind::Group { hidden } = b.kind
+    if let MapBoxKind::Group { hidden, .. } = b.kind
         && hidden > 0
     {
         let count = (theme.map.group_fg, line.1, CellModifiers::BOLD);

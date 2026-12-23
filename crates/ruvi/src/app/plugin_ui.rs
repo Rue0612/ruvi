@@ -127,12 +127,22 @@ pub(crate) fn render(
         ui.home.render(grid, theme);
     }
     services.plugins.render(grid, theme);
-    let Some(ui) = ui else {
-        return;
-    };
+    if let Some(ui) = ui {
+        render_on_top(ui, editor, grid, theme);
+    }
+}
+
+/// Draws the map tab or the flow, then the dialog, over the editor and the
+/// plugin views.
+pub(crate) fn render_on_top(
+    ui: &PluginUi,
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     if ui.in_map_tab(editor) {
-        ui.maps.render(&ui.flows, editor, grid, theme);
-    } else {
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+    } else if ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
     }
     if ui.has_overlay()
@@ -145,7 +155,12 @@ pub(crate) fn render(
 /// Draws the review bar or the docked input of the active tab in the rows
 /// its layout keeps free below the windows, with the cursor in the input
 /// when it has the focus.
-fn render_docked(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+pub(crate) fn render_docked(
+    ui: &PluginUi,
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     let tab = editor.active_tab_id();
     let content = editor.last_layout_area();
     let area = Rect {

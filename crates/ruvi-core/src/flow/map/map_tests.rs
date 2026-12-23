@@ -107,7 +107,13 @@ fn zooming_out_collapses_each_group() {
     let map = view.layout(&session, SIZES);
     assert!(map.find("is_blank").is_none());
     let core = map.find(&group_id("Core")).unwrap();
-    assert_eq!(core.kind, MapBoxKind::Group { hidden: 2 });
+    assert_eq!(
+        core.kind,
+        MapBoxKind::Group {
+            hidden: 2,
+            tone: GroupTone::Plain
+        }
+    );
     assert!(core.selected);
 }
 
@@ -194,4 +200,212 @@ fn the_view_centers_or_scrolls() {
     let placed = view.placement(&map, (10, 3));
     let answer = map.find("answer").unwrap();
     assert!(placed.to_view((answer.x, answer.y), (10, 3)).is_some());
+}
+
+/// `<CR>` on a group box opens the group's own map: the group as the root,
+/// only its nodes under it, linked by their edges, and the first one
+/// selected; going up comes back with the group selected.
+#[test]
+fn entering_a_group_shows_its_own_map_and_up_comes_back() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    let core = format!("{GROUP_ID_PREFIX}Core");
+    assert!(view.select(&mut session, &core));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+    let inside = view.layout(&session, SIZES);
+    let ids: Vec<&str> = inside.boxes.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, [core.as_str(), "count_words", "is_blank"]);
+    assert_eq!(inside.level.as_deref(), Some("Core"));
+    assert_eq!(inside.selected().unwrap().id, "count_words");
+    let parent_of = |id: &str| {
+        let to = inside.boxes.iter().position(|b| b.id == id).unwrap();
+        let link = inside.links.iter().find(|l| l.tree && l.to == to).unwrap();
+        inside.boxes[link.from].id.clone()
+    };
+    assert_eq!(
+        parent_of("is_blank"),
+        "count_words",
+        "edges inside the group"
+    );
+    assert!(!view.enter_group(&mut session, &inside), "already inside");
+
+    assert!(view.leave_group());
+    let back = view.layout(&session, SIZES);
+    assert_eq!(back.level, None);
+    assert_eq!(back.selected().unwrap().id, core);
+    assert!(!view.leave_group());
+}
+
+/// The lesson order goes on past a group's own map: the node after the
+/// group's last one is on the whole map.
+#[test]
+fn the_lesson_order_leaves_a_group_after_its_last_node() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, &format!("{GROUP_ID_PREFIX}Core")));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+    assert!(view.select_in_lesson(&mut session, true));
+    assert_eq!(view.level.as_deref(), Some("Core"));
+    assert!(view.select_in_lesson(&mut session, true));
+    assert_eq!(view.level, None);
+    assert_eq!(
+        view.layout(&session, SIZES).selected().unwrap().id,
+        "answer"
+    );
+}
+
+/// A group the plugin no longer sends shows the whole map again.
+#[test]
+fn a_group_that_is_gone_shows_the_whole_map() {
+    let mut session = walkthrough();
+    let view = MapView {
+        level: Some("Gone".to_owned()),
+        ..MapView::default()
+    };
+    assert_eq!(view.layout(&session, SIZES).level, None);
+    session.nodes.truncate(1);
+    assert_eq!(view.layout(&session, SIZES).boxes.len(), 1);
+}
+
+/// A group box counts its nodes that are not a risk, named by the plugin,
+/// and takes its color from them: a risk among them turns it red even when
+/// the plugin names nothing to count.
+#[test]
+fn a_group_counts_and_colors_itself_from_its_nodes() {
+    use crate::flow::{FlowGroupState, FlowUpdateSpec};
+
+    let proof = |id: &str, kind: FlowNodeKind| FlowNodeState {
+        kind,
+        ..node(id, Some("Tests"), "")
+    };
+    let mut store = FlowStore::new();
+    let id = store
+        .open(
+            "harness",
+            FlowOpenSpec {
+                nodes: vec![
+                    node("summary", None, ""),
+                    proof("a", FlowNodeKind::Tip),
+                    proof("b", FlowNodeKind::Tip),
+                    proof("c", FlowNodeKind::Risk),
+                ],
+                groups: vec![FlowGroupState {
+                    label: "Tests".to_owned(),
+                    count_label: "Red→Green".to_owned(),
+                }],
+                ..FlowOpenSpec::default()
+            },
+        )
+        .unwrap();
+    let group = |store: &FlowStore| {
+        let map = MapView::default().layout(store.active().unwrap(), SIZES);
+        let b = map
+            .find(&format!("{GROUP_ID_PREFIX}Tests"))
+            .unwrap()
+            .clone();
+        (b.title, b.kind)
+    };
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests · 2/3 Red→Green");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Risk,
+            ..
+        }
+    ));
+
+    let fixed = FlowUpdateSpec {
+        upsert_nodes: vec![proof("c", FlowNodeKind::Tip)],
+        ..FlowUpdateSpec::default()
+    };
+    store.update("harness", id, fixed).unwrap();
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests · 3/3 Red→Green");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Ok,
+            ..
+        }
+    ));
+
+    let unnamed = FlowUpdateSpec {
+        groups: Some(Vec::new()),
+        upsert_nodes: vec![proof("c", FlowNodeKind::Risk)],
+        ..FlowUpdateSpec::default()
+    };
+    store.update("harness", id, unnamed).unwrap();
+    let (title, kind) = group(&store);
+    assert_eq!(title, "Tests");
+    assert!(matches!(
+        kind,
+        MapBoxKind::Group {
+            tone: GroupTone::Risk,
+            ..
+        }
+    ));
+}
+
+/// The same group named twice is refused.
+#[test]
+fn a_group_named_twice_is_refused() {
+    use crate::flow::FlowGroupState;
+
+    let named = || FlowGroupState {
+        label: "Tests".to_owned(),
+        count_label: "ok".to_owned(),
+    };
+    let mut store = FlowStore::new();
+    let spec = FlowOpenSpec {
+        nodes: vec![node("summary", None, "")],
+        groups: vec![named(), named()],
+        ..FlowOpenSpec::default()
+    };
+    assert!(store.open("harness", spec).is_err());
+}
+
+/// A minimap shows titles only, cut short, keeps the selection, and shows
+/// the current level's map or, asked for, the whole map.
+#[test]
+fn a_minimap_cuts_titles_and_shows_the_level_or_the_whole_map() {
+    let mut session = walkthrough();
+    session.nodes[2].title = "count_words_up_to_the_limit".to_owned();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, &group_id("Core")));
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+
+    let level = view.minimap(&session, SIZES, false);
+    let ids: Vec<&str> = level.boxes.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, [group_id("Core").as_str(), "count_words", "is_blank"]);
+    assert_eq!(level.selected().unwrap().id, "count_words");
+    let cut = &level.selected().unwrap().title;
+    assert!(cut.ends_with('…'), "{cut}");
+    assert!(cut.chars().count() <= 12, "{cut}");
+    assert!(level.boxes.iter().all(|b| b.height == 1), "titles only");
+
+    let whole = view.minimap(&session, SIZES, true);
+    assert_eq!(whole.level, None);
+    assert!(whole.boxes.iter().any(|b| b.id == "summary"));
+    assert_eq!(whole.selected().unwrap().id, "count_words");
+    assert_eq!(view.level.as_deref(), Some("Core"), "the view stays put");
+    let full = view.layout(&session, SIZES);
+    assert!(full.width > level.width, "a minimap is narrower");
+}
+
+/// A minimap larger than its corner keeps the selected box in view.
+#[test]
+fn a_minimap_scrolls_to_the_selected_box() {
+    let mut session = walkthrough();
+    let mut view = MapView::default();
+    assert!(view.select(&mut session, "answer"));
+    let mini = view.minimap(&session, SIZES, true);
+    let corner = (10, 2);
+    let placement = MapView::minimap_placement(&mini, corner);
+    let b = mini.selected().unwrap();
+    let (x, y) = (b.x + b.width / 2, b.middle_row());
+    assert!(placement.to_view((x, y), corner).is_some());
 }

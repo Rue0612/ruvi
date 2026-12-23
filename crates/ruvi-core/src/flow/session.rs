@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use super::types::{
-    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowInputState,
-    FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
+    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
+    FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
 };
 use super::validate::{format_flow_title, paths_match};
 
@@ -31,6 +31,8 @@ pub struct FlowSession {
     pub filters: Vec<FlowFilterState>,
     /// Currently selected layer filter id (`None` = show all).
     pub active_filter: Option<String>,
+    /// What group boxes count in `Map` mode.
+    pub groups: Vec<FlowGroupState>,
 }
 
 impl FlowSession {

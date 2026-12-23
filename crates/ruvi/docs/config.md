@@ -370,7 +370,8 @@ q = false
 
 - **Contexts** (the sub-table name): `normal`, `insert`, `visual` (all three
   Visual modes), `command`, `operator_pending`, `select`, the popup name
-  `file_tree`, `map` (the map tab, `:help map-tab`), and
+  `file_tree`, `map` (the map tab, `:help map-tab`), `map_edit` (editing
+  code in the map tab, `:help map-code`), and
   `filetype.<filetype>.<mode>` for one filetype.
 - **Keys** use Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions** are one of: a built-in action name (table below); a feature

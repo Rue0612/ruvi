@@ -96,6 +96,19 @@ pub struct FlowFilter {
     pub style: FlowStyle,
 }
 
+/// What a group box of `Map` mode counts. Ruvi counts the group's nodes
+/// that are not `risk` out of all of them, and colors the box from them;
+/// the plugin only names what is counted, so it cannot show a false count.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowGroup {
+    /// The [`FlowNode::group`] label of the group.
+    pub label: String,
+    /// What the nodes that are not `risk` are, shown after the count (for
+    /// example `Red→Green` in `Tests · 5/6 Red→Green`).
+    pub count_label: String,
+}
+
 /// Where a [`FlowNode`] anchors in the editor.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -239,6 +252,9 @@ pub struct UiFlowOpenParams {
     /// Optional initially selected [`FlowFilter::id`] (`None` means show all).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_filter: Option<String>,
+    /// Optional counts shown on group boxes in `Map` mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<FlowGroup>,
 }
 
 /// `ui/flow/open` result.
@@ -286,6 +302,9 @@ pub struct UiFlowUpdateParams {
     /// Set active layer filter (`null` resets to show all; omitted keeps current).
     #[serde(default, skip_serializing_if = "FlowFilterUpdate::is_keep")]
     pub active_filter: FlowFilterUpdate,
+    /// Replace the counts on group boxes when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<FlowGroup>>,
 }
 
 /// `ui/flow/focus` parameters (Plugin → Ruvi).
