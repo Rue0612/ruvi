@@ -63,6 +63,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
         (config.yank_highlight > 0).then(|| Duration::from_millis(config.yank_highlight)),
     );
     editor.set_showtabline(config.showtabline);
+    editor.set_tab_close(config.tab_close());
     editor.set_window_placement(config.windows);
     let mut statusline = editor.statusline_settings().clone();
     statusline.style = config.statusline.style.into();
