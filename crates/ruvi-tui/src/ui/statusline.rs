@@ -66,6 +66,9 @@ pub(crate) struct ModernInput<'a> {
     pub full_path: Option<&'a str>,
     /// Path relative to the working directory (`%f`).
     pub relative_path: Option<&'a str>,
+    /// A view ruvi draws (a plugin's chat): only its name shows, no file
+    /// details or cursor position.
+    pub view: bool,
     pub dirty: bool,
     pub readonly: bool,
     pub filetype: Option<&'a str>,
@@ -233,6 +236,7 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     }
 
     let fileinfo = match input.filetype {
+        _ if input.view => String::new(),
         Some(ft) if !ft.is_empty() => {
             let mut parts = Vec::new();
             if input.icons {
@@ -263,7 +267,11 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
         }
         _ => String::new(),
     };
-    let location = format!("{:>2}:{:<2}", input.line, input.virtual_col);
+    let location = if input.view {
+        String::new()
+    } else {
+        format!("{:>2}:{:<2}", input.line, input.virtual_col)
+    };
     let right_mode = group(&[search, location]);
 
     let fixed =
@@ -320,6 +328,18 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_view_shows_only_its_name() {
+        let mut view = input(120);
+        view.view = true;
+        view.git_head = None;
+        view.full_path = Some("Chat demo-1");
+        view.relative_path = Some("Chat demo-1");
+        let text: String = modern_pieces(&view).into_iter().map(|p| p.text).collect();
+        assert!(text.contains("Chat demo-1"), "{text:?}");
+        assert!(!text.contains("rust") && !text.contains("12:"), "{text:?}");
+    }
+
     fn input(width: u16) -> ModernInput<'static> {
         ModernInput {
             width,
@@ -330,6 +350,7 @@ mod tests {
             diagnostics: [0; 4],
             full_path: Some("/home/rue/ruvi/src/main.rs"),
             relative_path: Some("src/main.rs"),
+            view: false,
             dirty: false,
             readonly: false,
             filetype: Some("rust"),

@@ -249,6 +249,7 @@ impl ChatTabs {
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {
     let _ = editor.set_scratch(buffer);
     let _ = editor.set_unsaved_name(buffer, title.map(CompactString::from));
+    let _ = editor.set_view_buffer(buffer);
     if let Some(buf) = editor.buffer_mut(buffer) {
         buf.set_filetype(Some(CompactString::new(CHAT_FILETYPE)));
     }

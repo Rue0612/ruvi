@@ -27,6 +27,7 @@ fn the_chat_buffer_is_a_named_scratch_of_the_chat_filetype() {
     let (editor, _) = editor_with_chat(&mut chats);
     let buffer = editor.active_buffer_id();
     assert!(editor.is_scratch(buffer));
+    assert!(editor.is_view_buffer(buffer));
     assert_eq!(editor.unsaved_name(buffer), Some("Chat demo-1"));
     assert_eq!(editor.active_buffer().filetype(), Some(CHAT_FILETYPE));
     assert!(chats.here(&editor));

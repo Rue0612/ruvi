@@ -417,6 +417,8 @@ pub struct WindowRenderSnapshot {
     pub readonly: bool,
     /// Display path/name of the buffer, if bound to a file.
     pub file_name: Option<String>,
+    /// Whether the buffer stands for a view ruvi draws (only its name shows).
+    pub view: bool,
     /// Whether this window is the currently focused window.
     pub active: bool,
     /// Per-row diff classification when paired in diff mode or with virtual lines.
@@ -483,6 +485,8 @@ pub struct RenderSnapshot {
     pub readonly: bool,
     /// Display path/name of the active buffer, if bound to a file.
     pub file_name: Option<String>,
+    /// Whether the active buffer stands for a view ruvi draws.
+    pub view: bool,
     /// Active command line overlay, if in Command mode.
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
