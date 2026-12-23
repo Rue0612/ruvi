@@ -5,15 +5,16 @@
 //! language servers ([`servers`], pinned downloads or `cargo install`),
 //! [`plugins`] and their [`sidecars`] (pinned releases, never built).
 //! Fetching only ever runs `git` through [`std::process::Command`] (no
-//! shell), checks out the exact pinned commit, and verifies it.
+//! shell, not in the open folder), checks out the exact pinned commit, and
+//! verifies it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
 mod download;
+mod git;
 pub mod lock;
 pub mod manager;
 pub mod plugin_manifest;
@@ -124,29 +125,7 @@ impl GitSource {
             return Err(git_err("invalid repository url".into()));
         }
         std::fs::create_dir_all(dest).map_err(|e| git_err(e.to_string()))?;
-        let git = |args: &[&str]| -> Result<String, PackageError> {
-            let output = Command::new("git")
-                .arg("-C")
-                .arg(dest)
-                // Never run hooks or prompt for credentials while fetching packages.
-                .args([
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "-c",
-                    "advice.detachedHead=false",
-                ])
-                .args(args)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output()
-                .map_err(|e| git_err(format!("could not run git: {e}")))?;
-            if output.status.success() {
-                Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            } else {
-                Err(git_err(
-                    String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-                ))
-            }
-        };
+        let git = |args: &[&str]| git::git(dest, &self.url, args);
         git(&["init", "--quiet"])?;
         git(&[
             "fetch", "--quiet", "--depth", "1", "--", &self.url, &self.rev,
