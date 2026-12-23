@@ -252,6 +252,8 @@ bubblewrap it also has its own process, IPC and network namespaces: files
 and sockets outside its rules do not exist for it, it cannot see your
 other processes, and it dies with Ruvi.
 
+- Your home directory (or one above it) is never the project, even with a
+  `.git` in it: opened there, Ruvi gives plugins no project at all.
 - A script plugin (`bin/main.py` starting with `#!/usr/bin/env python3`) may
   run its interpreter without `exec`. A shell script plugin that calls other
   programs (`sed`, `git`) needs `exec`.

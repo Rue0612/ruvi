@@ -9,14 +9,18 @@
 //! home screen. So the home shows on the first start too, as soon as its
 //! plugin is on disk, and Frame 1 never waits for the network.
 
+use std::path::Path;
+
+use ruvi_core::project::holds_home;
 use ruvi_core::sandbox::SandboxLauncher;
 
 use crate::*;
 
 /// What loading plugins needs, kept for the plugins that arrive late.
 pub(crate) struct PluginLoader {
-    /// The project root the plugins resolve paths against.
-    root: PathBuf,
+    /// The project root the plugins resolve paths against; `None` when Ruvi
+    /// is open in the home directory, which is never a plugin's project.
+    root: Option<PathBuf>,
     /// Wakes the event loop when a plugin has news.
     wake: Arc<dyn Fn() + Send + Sync>,
     /// Tells the event loop that `packages/run` changed packages.
@@ -26,6 +30,12 @@ pub(crate) struct PluginLoader {
     waiting_home: Option<String>,
     /// How plugins are started ([`external_plugins::sandbox_launcher`]).
     sandbox: SandboxFn,
+}
+
+/// The project a plugin gets when Ruvi is open in `root`.
+fn plugin_root(root: PathBuf, home: Option<&Path>) -> Option<PathBuf> {
+    let is_project = home.is_none_or(|home| !holds_home(&root, home));
+    is_project.then_some(root)
 }
 
 /// Finds how to start plugins in their sandbox.
@@ -44,7 +54,7 @@ impl PluginLoader {
             let _ = changed_tx.try_send(app::services::packages_changed_event(kind));
         });
         Self {
-            root,
+            root: plugin_root(root, etcetera::home_dir().ok().as_deref()),
             wake,
             on_packages_changed,
             waiting_home: None,
@@ -66,7 +76,7 @@ impl PluginLoader {
             Ok(sandbox) => external_plugins::Externals::load(
                 config,
                 paths,
-                Some(&self.root),
+                self.root.as_deref(),
                 sandbox.as_ref(),
                 Arc::clone(&self.wake),
                 Arc::clone(&self.on_packages_changed),
@@ -122,7 +132,7 @@ pub(crate) fn plugins_installed(
     if let Some(ext) = services.externals.as_mut() {
         match (services.late_plugins.sandbox)() {
             Ok(sandbox) => {
-                let root = Some(services.late_plugins.root.as_path());
+                let root = services.late_plugins.root.as_deref();
                 let (added, skipped) =
                     ext.add_installed(config, &paths, root, sandbox.as_ref(), Some(names));
                 warnings = skipped;

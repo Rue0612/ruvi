@@ -38,6 +38,24 @@ fn nothing_waits_without_a_home() {
     assert!(!loader.waits_for_home());
 }
 
+/// `~/.bashrc` or a `~/.git` of dotfiles must not hand the whole home to
+/// plugins as their project; a project inside the home is one as before.
+#[test]
+fn the_home_directory_is_never_a_plugins_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("user");
+    let project = home.join("code/app");
+    std::fs::create_dir_all(&project).unwrap();
+    for root in [&home, &home.join("code/.."), tmp.path()] {
+        assert_eq!(plugin_root(root.to_path_buf(), Some(&home)), None);
+    }
+    assert_eq!(
+        plugin_root(project.clone(), Some(&home)),
+        Some(project.clone())
+    );
+    assert_eq!(plugin_root(project.clone(), None), Some(project));
+}
+
 #[cfg(unix)]
 mod with_a_real_plugin {
     use std::time::{Duration, Instant};
