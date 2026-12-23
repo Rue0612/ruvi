@@ -1,106 +1,78 @@
 # Ex Commands, `:confirm`, `:cq` & `:set`
 
-Enter Command mode with `:` and press `<CR>` to execute (`<Esc>` or `<C-c>` cancels).
+`:` opens the command line, `<CR>` runs it, `<Esc>` or `<C-c>` cancels.
 
-## File & Quit Commands
+## Files and quitting
 
-- `:w [file]` / `:w! [file]` — Write active buffer (or force write)
-- `:q` / `:q!` — Quit active window/editor (`:q` refuses dirty buffer with `E37`)
-- `:wq` / `:wq!` / `:x` / `:x!` — Write and quit
-- `:qa` / `:qa!` / `:wqa` — Quit all / force quit all / write all and quit
-- `:wa` (`:wall`) — Write every modified buffer that has a file
-- `:LspRename {name}` — Rename the symbol under the cursor through the language server (`:help lsp`)
-- `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — In a plugin review, reject the change under the cursor / every change of the file, with the reason the plugin passes on to its agent (`:help keys`, "Plugin review")
-- `:cq` / `:cquit` — Abort immediately with exit code `1` without saving or prompting
-- `:e [file]` / `:e! [file]` — Open file or force-reload active buffer from disk
+- `:w [file]` / `:w! [file]` — Save / force
+- `:q` / `:q!` — Close the window; the last one quits (`E37` with unsaved changes)
+- `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
+- `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit
+- `:wa` (`:wall`) — Save every changed file
+- `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
+- `:e [file]` / `:e! [file]` — Open a file / reload from disk
+- `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
+- `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 
 ## Buffer Management
 
-- `:bn` / `:bnext` — Switch to next open buffer
-- `:bp` / `:bprev` — Switch to previous open buffer
-- `:bd` / `:bd!` — Delete active buffer while preserving window splits
-- `:ls` / `:buffers` — List open buffers
+- `:bn` / `:bnext` — Next buffer
+- `:bp` / `:bprev` — Previous buffer
+- `:bd` / `:bd!` — Close the buffer, keep the windows
+- `:ls` / `:buffers` — List buffers
 
 ## Message History (`:messages`)
 
-Every message the command line shows (errors, `:s` results, plugin
-notifications, warnings) is kept in a history of the last 500 messages; the
-oldest is dropped first. Questions waiting for an answer, like the `:confirm`
-prompt, are not kept.
+Ruvi keeps the last 500 messages, except questions.
 
-- `:messages` / `:mes` — Show the history in a read-only window, newest last,
-  with the cursor on the newest. Nothing opens when the history is empty.
+- `:messages` / `:mes` — Show them, newest last
 - `:messages clear` — Empty the history
 
 ## Command-line Completion (`cmdline-completion`)
 
-Typing `:` opens a popup above the command line with the commands that
-match what you typed, each with a short description and its short names.
-Commands that plugins add (`:help plugin-commands`) are listed after the
-built-in ones, with the description from the plugin's manifest.
-Matching is fuzzy (the same matcher as the file picker); exact and prefix
-matches come first. After the command name it completes arguments:
+`:` opens a popup with matching commands, built-in ones first, then plugin ones (`:help plugin-commands`). The match is fuzzy; exact and prefix matches come first. It also completes:
 
-- file paths for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (hidden
-  files only when you type a leading `.`; `~/` works)
-- `:help` tags
-- `:set` option names
-- command names after `:confirm`
-- the arguments of plugin commands: values the plugin lists in its manifest
-  and, while it runs, values it gives when asked (`:help plugin-completion`)
+- files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (`~/` works; hidden files after a leading `.`)
+- `:help` tags, `:set` options, and commands after `:confirm`
+- arguments of plugin commands (`:help plugin-completion`)
 
-Ranges and `:s/…/…/` get no popup. Keys (Command-line mode):
+Ranges and `:s/…/…/` show no popup.
 
-- `<Tab>` / `<C-n>` — select the next candidate and put it on the line
-- `<S-Tab>` / `<C-p>` — select the previous one; past the first, the text
-  you typed comes back. Without a popup `<C-n>` / `<C-p>` step through history
-- `<C-e>` — close the popup until the next edit
-- keep typing to accept the selection and narrow the list; `<CR>` runs the line
+- `<Tab>` / `<C-n>` — Next candidate
+- `<S-Tab>` / `<C-p>` — Previous one; past the first, your text comes back. With no popup, `<C-n>` / `<C-p>` go through history
+- `<C-e>` — Close the popup until the next edit
 
-Colors come from the theme (`float_bg`, `cursorline_bg`, `which_key_group_fg`,
-`which_key_separator_fg`). Turn the popup off with `cmdline_completion.enabled =
-false` under `[cmdline_completion]` in `config.toml`; `max_items`,
-`visible_rows` and `min_chars` tune it (`:help cmdline_completion.enabled`).
+Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `cursorline_bg`, `which_key_group_fg`, `which_key_separator_fg`.
 
 ## `:confirm` Interactive Prompt
 
-- `:confirm <cmd>` (e.g. `:confirm q`, `:confirm qa`, `:confirm bd`, `:confirm e!`)
-- Prompts `[S]ave / [D]iscard / [C]ancel` when target buffers have unsaved modifications:
-  - `s` / `y` — Save dirty buffer(s) and execute command
-  - `d` / `n` — Discard changes (force variant) and execute command
-  - `c` / `<Esc>` — Cancel and return to Normal mode
-- `:set confirm` / `:set noconfirm` controls prompting on `:q`/`:qa`/`:bd`/`:e`
+- `:confirm <cmd>` — Ask about unsaved changes instead of failing (`:confirm q`, `:confirm qa`, `:confirm bd`, `:confirm e!`)
+  - `s` / `y` — Save and go on
+  - `d` / `n` — Discard and go on
+  - `c` / `<Esc>` — Cancel
+- `:set confirm` / `:set noconfirm` — Always ask on `:q`, `:qa`, `:bd` and `:e`, or don't
 
 ## `:set` Options
 
-Every option below is a `config.toml` key (`:help options`), except
-`scrollbind`, which ties two windows together for one session. `:set`
-changes an option until Ruvi exits; config.toml stays the source.
+`:set` lasts until Ruvi exits. Every option is also a `config.toml` key (`:help options`), except `scrollbind`.
 
-- Boolean options (`:set opt`, `:set noopt`, `:set opt!`):
-  `wrap`, `number` (`nu`), `relativenumber` (`rnu`), `ignorecase` (`ic`),
-  `smartcase` (`scs`), `hlsearch` (`hls`), `wrapscan` (`ws`), `list`,
-  `cursorline` (`cul`), `scrollbind` (`scb`), `expandtab` (`et`),
-  `confirm` (`cf`), `autoread` (`ar`)
-- Numeric options: `tabstop=<N>` (`ts`), `shiftwidth=<N>` (`sw`), `scrolloff=<N>` (`so`)
-- Preview option: `inccommand=split` / `inccommand=nosplit`
-- `:h [topic]` / `:help [topic]` — Open embedded documentation
+- On or off (`:set opt`, `:set noopt`, `:set opt!`): `wrap`, `number` (`nu`), `relativenumber` (`rnu`), `ignorecase` (`ic`), `smartcase` (`scs`), `hlsearch` (`hls`), `wrapscan` (`ws`), `list`, `cursorline` (`cul`), `scrollbind` (`scb`), `expandtab` (`et`), `confirm` (`cf`), `autoread` (`ar`)
+- Numbers: `tabstop=<N>` (`ts`), `shiftwidth=<N>` (`sw`), `scrolloff=<N>` (`so`)
+- Preview: `inccommand=split` / `inccommand=nosplit`
 
 ## Full Command List
-
-Every Ex command with its accepted aliases. A leading range works on `:s`.
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
 - `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`)
 - `:mes` (`:messages`) — `:help :messages`
-- `:conf` (`:confirm`) — Prompt instead of failing on unsaved changes
-- `:noh` (`:nohlsearch`) — Clear search highlight
-- `:s` (`:substitute`) — `:help search`
+- `:conf` (`:confirm`) — Ask about unsaved changes
+- `:noh` (`:nohlsearch`) — Clear the search highlight
+- `:s` (`:substitute`) — `:help search`; takes a range
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
 - `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)
 - `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
 - `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo`
-- `:h` (`:help`) — Open a topic, option, key or command: `:help scrolloff`, `:help dd`, `:help :s`
-- `:Packages` — Install, update, remove and roll back grammars and language servers (`:help packages`)
-- `:se` (`:set`) — Options listed above; `:set wrap?`-style queries are not supported
+- `:h` (`:help`) — Open a topic, option, key or command
+- `:Packages` — Package screen (`:help packages`)
+- `:se` (`:set`) — `:set wrap?` is not supported

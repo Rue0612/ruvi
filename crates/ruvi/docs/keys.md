@@ -1,154 +1,123 @@
 # Key Reference
 
-Quick lookup of every default key by mode. Details are in the linked topics.
-`<leader>` is Space (change it with `leader` in `config.toml`). Every key here can be changed or disabled: `:help config` (Keymaps). `:help keymaps` lists the keys in effect now.
+Every default key by mode. `<leader>` is Space. Any key here can be changed or disabled (`:help config`, Keymaps). `:help keymaps` lists the keys in effect now.
 
 ## Normal mode
 
-- `<leader>q` — Open the buffer's diagnostics in the location list (`:help lsp`)
+- `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
+- `\` — File tree (`:help file_tree`)
+- `<leader>q` — Diagnostics in the location list (`:help lsp`)
+- `<leader>f` — Format, also in Visual mode (`:help lsp`)
 - `<leader>uw` — Toggle line wrap
-- `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all folds / open all folds (`:help folds`)
-- `<leader>tt` — Open external terminal in current file directory (`:help external_terminal`)
-- `<leader>sf` — Search files with the fuzzy picker (`:help picker`)
-- `<leader>sg` — Search the project's text live (`:help picker`)
-- `\` — Toggle the file tree (`:help file_tree`)
-- `<Esc>` — Clear search highlight
-- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
-- `<S-Tab>` — Switch to the previous window in any tab, like Alt+Tab; quick presses go further back (`:help window-switch`)
-- `<C-z>` — Suspend Ruvi
+- `<leader>tt` — Open a terminal here (`:help external_terminal`)
+- `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all / open all (`:help folds`)
+- `zc` / `zo` / `za` / `zR` / `zM` — Close / open / toggle fold, open all, close all
+- `K` — Documentation (`:help lsp`)
+- `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
+- `grn` — Rename the symbol (`:help lsp`)
+- `gra` — Code actions, also in Visual mode (`:help lsp`)
+- `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
+- `<C-w>d` — Diagnostics of this line (`:help lsp`)
+- `]c` / `[c` — Next / previous diff change
+- `<Esc>` — Clear the search highlight
+- `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
+- `:` — Command line (`:help ex`)
+- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Window on that side
+- `<S-Tab>` — Last window used, in any tab (`:help window-switch`)
 - `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
-- `]c` / `[c` — Next / previous diff hunk
-- `]d` / `[d` — Next / previous diagnostic, with a float (`:help lsp`)
-- `K` — Hover documentation float (`:help lsp`)
-- `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Go to definition / declaration / type definition / implementation, list references (`:help lsp`)
-- `grn` — Rename the symbol under the cursor (`:LspRename`, `:help lsp`)
-- `<leader>f` — Format the buffer with the language server (Normal and Visual mode, `:help lsp`)
-- `gra` — Code actions at the cursor or selection (Normal, Visual; `:help lsp`)
-- `<C-w>d` — Float with the diagnostics of the cursor line (`:help lsp`)
-- `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
-- `:` — Command line (`:help ex`)
 - `u` / `<C-r>` / `.` — Undo / redo / repeat
-- `q{reg}` / `@{reg}` / `@@` — Record / replay macro
-- `p` / `P` — Paste after / before the cursor
-- `zc` / `zo` / `za` / `zR` / `zM` — Close / open / toggle fold, open all, close all
-- `zz` / `zt` / `zb` — Cursor line to center / top / bottom
-- `<C-d>` / `<C-u>` / `<C-f>` / `<C-b>` — Scroll half / full page
+- `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
+- `p` / `P` — Paste after / before
+- `sa` / `sd` / `sr` — Surround: add / delete / replace (`:help surround`)
+- `zz` / `zt` / `zb` — Put the line at the center / top / bottom
+- `<C-d>` / `<C-u>` / `<C-f>` / `<C-b>` — Scroll half / a full page
 - `<C-e>` / `<C-y>` — Scroll one line down / up
-- `sa` / `sd` / `sr` — Surround add / delete / replace (`:help surround`)
+- `<C-z>` — Suspend Ruvi
 
-Movement, operators, text objects and marks: `:help motions`, `:help editing`.
+More: `:help motions`, `:help editing`.
 
 ## Insert mode
 
-- `<Esc>` / `<C-[>` — Back to Normal mode
-- `<BS>` / `<CR>` — Delete before cursor / split line with auto indent
-- `<Tab>` / `<C-y>` — Accept the selected completion (menu open; `:help lsp`)
+- `<Esc>` / `<C-[>` — Normal mode
+- `<BS>` / `<CR>` — Delete back / new line with indent
+- `<Tab>` / `<C-y>` — Accept the completion (menu open)
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
-- `<C-e>` — Hide the completion menu until the next typed character
-- `<C-space>` — Open the completion menu
-- Auto pairs and filetype rules: `:help autopairs`
+- `<C-e>` — Hide the menu until you type
+- `<C-space>` — Open the menu
+
+Pairs: `:help autopairs`.
 
 ## Visual mode
 
-- `v` / `V` / `<C-v>` — Character / line / block selection
-- `o` / `O` — Swap anchor and cursor
-- `I` / `A` — Block insert / append (block mode)
-- `gv` — Reselect last selection
+- `v` / `V` / `<C-v>` — Characters / lines / block
+- `o` / `O` — Swap the two ends
+- `I` / `A` — Insert / append on every row (block)
+- `gv` — Last selection again
 - `sa{char}` — Surround the selection
-- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Focus split window
+- `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Window on that side
 
 ## Command-line mode
 
-- `<CR>` — Run the command
+- `<CR>` — Run
 - `<Esc>` / `<C-c>` — Cancel
 - `<Up>` / `<Down>` — Older / newer history
-- `<BS>` — Delete the character before the cursor
+- `<BS>` — Delete back
+
+Completion keys: `:help cmdline-completion`.
 
 ## Long messages
 
-A message that does not fit on the bottom row (an error, a plugin
-notification, a message with several lines) wraps over the rows above it,
-like Vim, with "Press ENTER or type command to continue" under it:
+A message that doesn't fit wraps over the rows above:
 
-- `<CR>` / `<Space>` / `<Esc>` / `<C-c>` — Close the message
-- Any other key — Close the message and run the key (`:` opens the command line)
+- `<CR>` / `<Space>` / `<Esc>` / `<C-c>` — Close
+- Any other key — Close and run the key
 
-A message taller than the screen shows one page at a time above `-- More --`:
+One taller than the screen shows pages, with `-- More --`:
 
 - `<Space>` / `f` / `<PageDown>` / `<C-f>` — Next page
 - `b` / `<PageUp>` / `<C-b>` — Previous page
-- `j` / `<CR>` / `<Down>` — One line down; `k` / `<Up>` — one line up
+- `j` / `<CR>` / `<Down>` — Line down; `k` / `<Up>` — line up
 - `d` / `u` — Half a page down / up
 - `g` / `G` — First / last page
-- `q` / `<Esc>` / `<C-c>` — Close the message; `:` — close it and open the command line
+- `q` / `<Esc>` / `<C-c>` — Close; `:` — close and open the command line
 
-Theme key: `more_msg_fg` (the two prompts).
+Theme key: `more_msg_fg`.
 
-## File tree
+## Lists
 
-Keys while the tree is focused are listed in `:help file_tree`.
-
-## Quickfix window
-
-- `<CR>` — Jump to the entry under the cursor
+- `<CR>` — Go to the entry under the cursor
 
 ## Key hints
 
-After `<leader>` Ruvi shows the available keys (`:help which-key`). Groups:
-`<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode,
-`<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Harness (plugin
-review, below), `gr` LSP actions.
+After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Harness, `gr` LSP.
 
 ## Plugin review
 
-A plugin review opens in a tab of its own: the text before the change on
-the left, read-only, and the proposed text on the right, in diff mode. In
-the inline view the proposed text is alone, with the deleted lines drawn
-above the lines that replace them (they are not part of the text). Edit
-the proposal like any buffer; it is never written to a file, and your file
-changes only when you finish with accepted changes. Every key is in
-`[keymaps]`:
+A review opens in its own tab: the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
-- `]c` / `[c` — Next / previous change; past the last change of a file,
-  the next file
-- `<leader>hah` — Accept the change under the cursor
-- `<leader>hrh` — Reject the change under the cursor: the command line opens
-  on `:ReviewRejectHunk ` for the reason, which goes to the agent with your
-  next message (a blank reason rejects nothing)
-- `<leader>haf` / `<leader>hrf` — Accept / reject every change of the file
-  (accepting asks first when you have not opened every change; rejecting
-  asks for the reason on `:ReviewRejectFile `)
-- `<leader>htv` — Next view: side by side, inline, then the recommended
-  one (the view the plugin asked for); the review bar shows which
-- `<leader>hf` — Finish: apply what you accepted and close the review
-- `<leader>hq` — Quit: close the review, nothing is applied (closing one of
-  its windows does the same)
-- `<leader>htm` — Switch between a flow's map tab and its code (the
-  review's tab)
+- `]c` / `[c` — Next / previous change, then the next file
+- `<leader>hah` — Accept the change
+- `<leader>hrh` — Reject it; asks for a reason, which goes to the agent with your next message (a blank one rejects nothing)
+- `<leader>haf` / `<leader>hrf` — Accept / reject the whole file (accepting asks first if you haven't seen every change)
+- `<leader>htv` — Next view: side by side, inline, recommended
+- `<leader>htm` — Switch between the map and the code
+- `<leader>hf` — Finish: apply what you accepted
+- `<leader>hq` — Quit, applying nothing; closing a window does the same
 
 ## Map tab (`map-tab`)
 
-A plugin's walkthrough (a `ui/flow`) has a tab of its own next to the
-review's: the map, a tree drawn left to right from its first node, with one
-box for each group of nodes. Each box has a solid line on its left edge in
-the color of the node's kind. The keys are in `[keymaps.map]` and work only
-in the map tab:
+A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. These keys are in `[keymaps.map]`:
 
-- `h` `j` `k` `l`, arrows — Select the nearest node in that direction
-- `]n` / `[n` — Next / previous node in the order the plugin recommends
+- `h` `j` `k` `l`, arrows — Nearest node on that side
+- `]n` / `[n` — Next / previous node in the recommended order
 - `zh` `zj` `zk` `zl`, `Shift` + arrows — Move the view
-- `zi` / `zo` — Zoom in / out: furthest out each group is one box with the
-  number of nodes it holds, closest in the selected node and its neighbors
-  grow until their explanation fits (wrapped at `textwidth`)
-- `gg` — The whole map, titles only (groups collapse when it does not fit)
-- `zz` — Frame the selected node: grown, with its neighbors, centered
-- `<CR>` — Enter the node: a node that points into a review shows it in the
-  review's tab; a collapsed group opens
-- `<Tab>` / `<S-Tab>` — Next / previous layer filter (the pills after the
-  title)
+- `zi` / `zo` — Zoom in (nodes grow to fit their text) / out (groups collapse into a count)
+- `gg` — The whole map
+- `zz` — Frame the node and its neighbors
+- `<CR>` — Open the node's code, or a collapsed group
+- `<Tab>` / `<S-Tab>` — Next / previous filter
 
-A click selects a box or a filter. Closing the map tab closes the
-walkthrough.
+Click a box or filter to select it. Closing the tab ends the walkthrough.

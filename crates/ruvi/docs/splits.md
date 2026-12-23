@@ -2,26 +2,17 @@
 
 ## Windows & Splits
 
-- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow = true` by default)
-- `<C-w>v` / `:vsp [file]` — Vertical split (`splitright = true` by default)
-- `<C-w>c` / `<C-w>q` / `:close` — Close active window
-- `<C-w>o` / `:only` — Close all other windows in active tabpage
-- `<C-w>w` / `<C-w>W` — Cycle window focus forward / backward
-- `<C-Left/Down/Up/Right>` / `<C-w>h/j/k/l` — Focus directional split
-- `<C-w><`, `<C-w>>`, `<C-w>+`, `<C-w>-`, `<C-w>=` — Resize and equalize splits
+- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`)
+- `<C-w>v` / `:vsp [file]` — Vertical split (`splitright`)
+- `<C-w>c` / `<C-w>q` / `:close` — Close the window
+- `<C-w>o` / `:only` — Close the others in this tab
+- `<C-w>w` / `<C-w>W` — Next / previous window
+- `<C-Left/Down/Up/Right>` / `<C-w>h/j/k/l` — Window on that side
+- `<C-w><`, `<C-w>>`, `<C-w>+`, `<C-w>-`, `<C-w>=` — Resize, or make them equal
 
 ## Where New Windows Open (`window-placement`)
 
-Ruvi keeps one window on screen by default: every new window opens in a new
-tab right after the current one, instead of splitting the screen. This covers
-`:help`, quickfix and location lists (`:copen`, `:lopen`, LSP references,
-`<leader>q` diagnostics) and `:split` / `:vsplit` / `<C-w>s` / `<C-w>v`.
-`:diffsplit` still splits, because a diff needs both sides visible. Floating
-windows and plugin panels are drawn over the editor and are not affected.
-
-`[windows]` in `config.toml` changes this, for every kind with `open` or per
-kind with `help`, `lists`, `split` and `diff`. Each takes `"tab"` or
-`"split"` (`:help windows.open`):
+New windows open in a new tab after the current one: `:help`, lists and splits. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
 
 ```toml
 [windows]
@@ -29,50 +20,35 @@ open = "split"   # Vim behavior for everything
 lists = "tab"    # except quickfix and LSP lists
 ```
 
-With lists in tabs, pressing `<CR>` on an entry jumps back to the window the
-list was opened from, in its own tab, and `:cclose` closes the list's tab.
-An open help window is reused from any tab.
+`<CR>` in a list goes back to the window it came from. An open help window is reused.
 
 ## Switching Windows (`window-switch`)
 
-`<S-Tab>` in Normal mode works like Alt+Tab: it focuses the window you used
-before the current one, in whatever tab or split it is. Press it again after a
-short pause to come back. Press it several times quickly (each press within
-0.6 seconds of the last) to go further back through the windows you used, most
-recent first; when you stop, the window you landed on becomes the most recent
-one and the window you left is next in line. Closed windows are skipped.
-
-Insert-mode `<S-Tab>` and command-line completion `<S-Tab>` are not affected.
-The action is `window.switch_recent`; bind it to another key or disable
-`<S-Tab>` in `[keymaps]` (`:help config`).
+`<S-Tab>` in Normal mode works like Alt+Tab, across tabs. One press goes to the last window you used. Quick presses, within 0.6 seconds, go further back. The action is `window.switch_recent`.
 
 ## Tabpages
 
-- `:tabnew [file]` (`:tabe`) — Open a new tabpage
-- `:tabc` (`:tabclose`) — Close active tabpage
-- `gt` / `:tabn` — Next tabpage
-- `gT` / `:tabp` — Previous tabpage
-- Mouse clicks on the tabline switch tabs directly when `mouse = true`; the `X` in the
-  last column closes the current tabpage
-- The tabline looks like Neovim's built-in one: ` 2+ c/r/s/main.rs ` shows the window
-  count (when above 1), `+` for unsaved changes and the file path with folders shortened
-  to one letter. `showtabline` in `config.toml`: `0` never, `1` only with 2+ tabs
-  (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg` (other tabs),
-  `tabline_active_fg`, `tabline_active_bg` (current tab), `tabline_fill_bg`,
-  `tabline_count_fg`.
+- `:tabnew [file]` (`:tabe`) — New tab
+- `:tabc` (`:tabclose`) — Close the tab
+- `gt` / `:tabn` — Next tab
+- `gT` / `:tabp` — Previous tab
+
+With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one.
+
+` 2+ c/r/s/main.rs ` means two windows (`2`), unsaved changes (`+`) and a shortened path. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_fill_bg`, `tabline_count_fg`.
 
 ## Quickfix & Location Lists
 
-- `:copen` / `:cclose` — Open / close global quickfix split
-- `:cn` / `:cp` / `:cfir` / `:cla` / `:cc [n]` — Navigate quickfix entries
-- `:lopen` / `:lclose`, `:lnext` / `:lprev` / `:lfirst` / `:llast` / `:ll [n]` — Window-local location list
-- `<CR>` inside a `"qf"` window jumps to the entry in the origin editor window
+- `:copen` / `:cclose` — Open / close the quickfix list
+- `:cn` / `:cp` / `:cfir` / `:cla` / `:cc [n]` — Next, previous, first, last, entry `n`
+- `:lopen` / `:lclose`, `:lnext` / `:lprev` / `:lfirst` / `:llast` / `:ll [n]` — The same for the window's location list
+- `<CR>` — Go to the entry under the cursor
 
 ## Diff Mode & Scrollbind
 
-- `:diffthis` — Enable diff highlighting on active window
-- `:diffoff` / `:diffoff!` — Disable diff mode on active window / tabpage
-- `:diffsplit <file>` — Open vertical split and diff against active window
-- `:windo diffthis` — Diff all windows in the active tabpage
-- `]c` / `[c` — Jump to next / previous diff hunk
-- `:set scb` / `:set noscb` / `:set scb!` — Toggle synchronized scrolling
+- `:diffthis` — Compare this window
+- `:diffoff` / `:diffoff!` — Stop, in this window / in the tab
+- `:diffsplit <file>` — Compare with a file in a split
+- `:windo diffthis` — Compare every window in the tab
+- `]c` / `[c` — Next / previous change
+- `:set scb` / `:set noscb` / `:set scb!` — Scroll windows together
