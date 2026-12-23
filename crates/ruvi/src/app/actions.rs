@@ -166,10 +166,15 @@ pub(crate) fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)
-                        if external_plugins::is_map_command(cmd_id.as_str()) =>
+                        if external_plugins::is_map_command(cmd_id.as_str())
+                            || external_plugins::is_chat_command(cmd_id.as_str()) =>
                     {
                         let message = services.externals.as_mut().and_then(|ext| {
-                            ext.plugin_ui_mut().map_command(cmd_id.as_str(), editor)
+                            let ui = ext.plugin_ui_mut();
+                            if external_plugins::is_chat_command(cmd_id.as_str()) {
+                                return ui.chat_command(cmd_id.as_str(), editor);
+                            }
+                            ui.map_command(cmd_id.as_str(), editor)
                         });
                         if message.is_some() {
                             modal.set_status_message(message);

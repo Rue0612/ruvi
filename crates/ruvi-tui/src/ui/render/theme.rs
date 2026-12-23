@@ -15,6 +15,9 @@ pub use self::tabline_theme::TablineTheme;
 #[path = "plugin_colors.rs"]
 mod plugin_colors;
 pub use self::plugin_colors::{PluginColors, PluginRole};
+#[path = "chat_colors.rs"]
+mod chat_colors;
+pub use self::chat_colors::ChatColors;
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +279,8 @@ pub struct UiTheme {
     pub plugin: PluginColors,
     /// Per-plugin colors (`[plugin.<name>]`), which win over `plugin`.
     pub plugin_themes: BTreeMap<String, PluginColors>,
+    /// The harness chat's panel colors the theme sets (`transcript_*`).
+    pub transcript: ChatColors,
     /// The map tab's colors (`map_*`, decision 0031).
     pub map: MapTheme,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
@@ -402,6 +407,7 @@ impl UiTheme {
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
+            transcript: ChatColors::UNSET,
             map: MapTheme::catppuccin_mocha(),
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)

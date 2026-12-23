@@ -29,6 +29,7 @@
 //! (`char`s), not bytes or UTF-16 units, so every language can index a line
 //! without extra work.
 
+mod chat;
 mod editor;
 mod flow;
 mod input;
@@ -42,6 +43,9 @@ pub use ruvi_core::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub use self::chat::{
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatUpdateParams, ChatWriteParams,
+};
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
     EditorEditParams, EditorEditResult, EditorEventParams, EditorOpenParams, EditorOpenResult,
@@ -166,6 +170,12 @@ pub mod methods {
     pub const REVIEW_FOCUS: &str = "review/focus";
     /// Plugin → Ruvi request: open a tab rooted at a directory.
     pub const TAB_OPEN: &str = "tab/open";
+    /// Plugin → Ruvi request: add blocks at the end of a tab's chat.
+    pub const CHAT_APPEND: &str = "chat/append";
+    /// Plugin → Ruvi request: add text at the end of a chat block.
+    pub const CHAT_WRITE: &str = "chat/write";
+    /// Plugin → Ruvi request: replace a chat block's text.
+    pub const CHAT_UPDATE: &str = "chat/update";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
     pub const PACKAGES_LIST: &str = "packages/list";
     /// Plugin → Ruvi request: install, update, remove or roll back packages.
@@ -221,7 +231,10 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::UI_INPUT_OPEN
         | m::UI_INPUT_CLOSE
         | m::COMMAND_REGISTER
-        | m::TAB_OPEN => Access::Needs(UI),
+        | m::TAB_OPEN
+        | m::CHAT_APPEND
+        | m::CHAT_WRITE
+        | m::CHAT_UPDATE => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
@@ -265,6 +278,9 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::REVIEW_PROPOSE,
     methods::REVIEW_FOCUS,
     methods::TAB_OPEN,
+    methods::CHAT_APPEND,
+    methods::CHAT_WRITE,
+    methods::CHAT_UPDATE,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,

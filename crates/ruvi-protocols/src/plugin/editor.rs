@@ -281,6 +281,10 @@ pub struct TabOpenParams {
     /// plugin may stream into it with `editor/stream/*`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub transcript: bool,
+    /// Show a chat the plugin fills with `chat/*` (decision 0032), in place
+    /// of a transcript.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
 }
 
 /// `tab/open` result.

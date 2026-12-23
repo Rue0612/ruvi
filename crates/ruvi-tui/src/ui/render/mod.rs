@@ -19,8 +19,8 @@ use self::message::render_messages;
 use self::pane::{display_width_prefix, render_pane};
 use self::substitute_preview::render_substitute_preview;
 pub use self::theme::{
-    DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole, SyntaxPalette,
-    SyntaxStyle, TablineTheme, UiTheme,
+    ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
+    SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -261,6 +261,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             dirty: snapshot.dirty,
             readonly: snapshot.readonly,
             file_name: snapshot.file_name.as_deref(),
+            view: snapshot.view,
             active: true,
             diff_highlights: win0.map(|w| &w.diff_highlights),
             diff_inline: win0.map(|w| &w.diff_inline),
@@ -304,6 +305,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 dirty: snapshot.dirty,
                 readonly: snapshot.readonly,
                 file_name: snapshot.file_name.as_deref(),
+                view: snapshot.view,
                 active: true,
                 diff_highlights: None,
                 diff_inline: None,
@@ -335,6 +337,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     dirty: win.dirty,
                     readonly: win.readonly,
                     file_name: win.file_name.as_deref(),
+                    view: win.view,
                     active: win.active,
                     diff_highlights: Some(&win.diff_highlights),
                     diff_inline: Some(&win.diff_inline),
@@ -487,6 +490,7 @@ struct PaneView<'a> {
     dirty: bool,
     readonly: bool,
     file_name: Option<&'a str>,
+    view: bool,
     active: bool,
     diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,
     diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,

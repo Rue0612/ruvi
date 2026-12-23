@@ -3,7 +3,7 @@
 Accepted, 2026-12-23. Not built yet.
 
 **Decision:**
-- **Blocks:** the plugin sends typed blocks of plain text (`user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice`). Ruvi draws them from the theme and escapes the text.
+- **Blocks:** the plugin sends typed blocks of plain text (`user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice`). Ruvi draws them from the theme and escapes the text. The chat is its own view, drawn by Ruvi like the map tab (0031), not a buffer.
 - **Normal mode:** `j` / `k` move by block. With `chat_move = "mixed"` (default), a block taller than `chat_block_max_height` (default `0.5` of the window) is walked line by line. `"block"` and `"line"` always do one. `yy` copies, `gg` / `G` go to the ends, `/` searches.
 - **`<CR>`** opens the block: the review and its map, the file at a tool's change, or the answer to a question.
 - **Insert mode:** `i` / `a` go to the input, `<Esc>` leaves.
@@ -18,6 +18,7 @@ Accepted, 2026-12-23. Not built yet.
 
 **Rejected:**
 - The plugin paints its own ranges: plugins look different, and Ruvi can't tell where a message starts.
+- Blocks as lines of a buffer: Vim keys come free, but every action has to map lines back to blocks.
 - Plugin colors or ANSI in the text: escape injection.
 - First click selects, second opens.
 - Pending with only reviews and questions, on `]p` / `[p` or `/`, or as a line above the input.

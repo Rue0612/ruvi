@@ -191,6 +191,10 @@ pub struct ThemeFile {
     pub plugin_brand_fg: Option<String>,
     /// Plugin views: the darker brand color (`brand-dark` style).
     pub plugin_brand_dark_fg: Option<String>,
+    /// The harness chat's panel background (decision 0032).
+    pub transcript_panel_bg: Option<String>,
+    /// The harness chat's selected block background.
+    pub transcript_selected_bg: Option<String>,
     /// Map tab: the background of a box.
     pub map_node_bg: Option<String>,
     /// Map tab: the background of the selected box.
