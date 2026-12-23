@@ -101,6 +101,10 @@ pub struct ThemeFile {
     pub tabline_indicator_fg: Option<String>,
     /// Mark before every other tab's label.
     pub tabline_inactive_indicator_fg: Option<String>,
+    /// Background of a tab under the mouse.
+    pub tabline_hover_bg: Option<String>,
+    /// Color of a tab's close icon.
+    pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Option<String>,
     /// Statusline mode color in Visual modes.
