@@ -12,6 +12,8 @@ ruvi-modal (0011); UI stays reusable (0010).
 1. Blocks: the plugin sends typed blocks (`user`, `agent`, `tool`,
    `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice`)
    with plain text; ruvi draws them from the theme and escapes all text.
+   The chat is its own view, drawn by ruvi like the map tab (0031), not a
+   buffer; moving, search and copy are written for it.
 2. Normal mode: j/k move by block. `chat_move = "mixed"` (default) skips a
    block that fits in `chat_block_max_height` (default `0.5` of the window)
    and walks a taller one line by line; `"block"` and `"line"` always do one.
@@ -43,6 +45,8 @@ of quoting keeps agent text out of the user's message.
 ## Alternatives rejected
 - Plugin paints its own ranges: plugins look different and ruvi can't tell
   where a message starts.
+- Blocks as lines of the transcript buffer: Vim keys come free, but every
+  action has to map buffer lines back to blocks.
 - Plugin colors or ANSI in the transcript: escape injection.
 - First click selects, second opens; pending as reviews and questions only;
   `]p`/`[p`; `/` for pending; a pending line above the input; Visual as a
