@@ -1,6 +1,6 @@
 # 0030. Prebuilt executables and one-line install scripts
 
-Accepted, 2026-12-16
+Accepted, 2026-12-19
 
 **Decision, releases:**
 - `release.yml` builds `ruvi-<platform>.gz` for Linux and macOS (x86_64 and aarch64) and Windows (x86_64), plus one `SHA256SUMS`, after the full CI.
