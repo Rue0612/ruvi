@@ -46,10 +46,7 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
-            project_root: root.map_or_else(
-                || std::env::current_dir().unwrap_or_default(),
-                Path::to_path_buf,
-            ),
+            project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
             ui: PluginUi::default(),
         };
@@ -95,8 +92,8 @@ impl Externals {
                     continue;
                 }
             };
-            // No sandbox on this system: start with a warning, or not at
-            // all on Windows without the opt-in (decision 0006).
+            // No sandbox on this system: not started without the opt-in,
+            // with a warning otherwise (decision 0006).
             let unsandboxed = sandbox.is_none().then(Unsandboxed::current).flatten();
             let unsandboxed_warning = match unsandboxed.map(|os| os.check(spec.allow_unsandboxed)) {
                 None => None,
@@ -123,6 +120,7 @@ impl Externals {
                     granted: grants.granted.iter().copied().collect(),
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
+                    allow_unsandboxed: spec.allow_unsandboxed,
                     unsandboxed_warning,
                     config,
                 },

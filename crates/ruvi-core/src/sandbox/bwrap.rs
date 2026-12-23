@@ -16,6 +16,12 @@ pub const BUBBLEWRAP_ERROR_PREFIX: &str = "bwrap: ";
 pub(super) const BWRAP_UNSHARE_ALL: &str = "--unshare-all";
 /// bubblewrap: keep the host network (the `network` grant).
 pub(super) const BWRAP_SHARE_NET: &str = "--share-net";
+/// bubblewrap: insist on a new user namespace, which
+/// [`BWRAP_DISABLE_USERNS`] needs.
+const BWRAP_UNSHARE_USER: &str = "--unshare-user";
+/// bubblewrap 0.8+: no further user namespaces inside, a frequent way into
+/// kernel bugs.
+const BWRAP_DISABLE_USERNS: &str = "--disable-userns";
 /// bubblewrap: kill the sandbox when Ruvi dies.
 pub(super) const BWRAP_DIE_WITH_PARENT: &str = "--die-with-parent";
 /// bubblewrap: new session, so the plugin cannot inject input into a
@@ -36,12 +42,14 @@ const PROC_DIR: &str = "/proc";
 
 /// How a sandboxed program is started: through the `ruvi` trampoline, and
 /// inside bubblewrap when it is installed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SandboxLauncher {
     /// The `ruvi` executable run as `ruvi --sandbox-exec <rules> -- ...`.
     pub trampoline: PathBuf,
     /// The `bwrap` executable, when installed.
     pub bubblewrap: Option<PathBuf>,
+    /// Whether that `bwrap` can forbid user namespaces inside the sandbox.
+    pub blocks_userns: bool,
 }
 
 impl SandboxLauncher {
@@ -50,9 +58,11 @@ impl SandboxLauncher {
     #[must_use]
     pub fn new(trampoline: PathBuf, path_var: Option<&OsStr>) -> Self {
         let bubblewrap = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var);
+        let blocks_userns = bubblewrap.as_deref().is_some_and(can_block_userns);
         Self {
             trampoline,
             bubblewrap,
+            blocks_userns,
         }
     }
 
@@ -64,6 +74,9 @@ impl SandboxLauncher {
         let mut line = Vec::new();
         if let Some(bwrap) = &self.bubblewrap {
             line.push(bwrap.as_os_str().to_owned());
+            if self.blocks_userns {
+                line.extend([BWRAP_UNSHARE_USER, BWRAP_DISABLE_USERNS].map(OsString::from));
+            }
             line.extend(policy.bubblewrap_args(&self.trampoline));
         }
         line.push(self.trampoline.as_os_str().to_owned());
@@ -72,6 +85,21 @@ impl SandboxLauncher {
         line.push(program.as_os_str().to_owned());
         line
     }
+}
+
+/// Whether `bwrap` accepts [`BWRAP_DISABLE_USERNS`] here, found by running it:
+/// releases before 0.8 and setuid builds may not. Then plugins still start,
+/// without this one protection.
+fn can_block_userns(bwrap: &Path) -> bool {
+    const ROOT: &str = "/";
+    std::process::Command::new(bwrap)
+        .args([BWRAP_UNSHARE_ALL, BWRAP_UNSHARE_USER, BWRAP_DISABLE_USERNS])
+        .args([BWRAP_RO_BIND_TRY, ROOT, ROOT, PROGRAM_SEPARATOR])
+        .arg(bwrap)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 
 /// How a path is mounted inside bubblewrap.

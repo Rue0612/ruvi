@@ -34,6 +34,7 @@ fn args_round_trip() {
         execute: vec![PathBuf::from("/usr/bin/sh")],
         listen_local: vec![PathBuf::from("/data")],
         network: true,
+        require_landlock: true,
         ..SandboxPolicy::default()
     };
     let mut args = policy.to_args();
@@ -273,7 +274,7 @@ fn launcher_command_line() {
     let program = Path::new("/plugin/bin/main");
     let plain = SandboxLauncher {
         trampoline: PathBuf::from("/opt/ruvi"),
-        bubblewrap: None,
+        ..SandboxLauncher::default()
     };
     let line = plain.command_line(&policy, program);
     assert_eq!(line[0], "/opt/ruvi");
@@ -310,8 +311,31 @@ fn exec_grant() {
     assert!(has(&policy.execute, "/opt/tools/bin"));
     assert!(has(&policy.read, "/opt/tools/bin"));
     assert!(!has(&policy.execute, "relative/bin"));
-    assert!(has(&policy.execute, "/home/someone/.cargo"));
-    assert!(has(&policy.read, "/home/someone/.rustup"));
+    for dir in [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"] {
+        let dir = format!("/home/someone/{dir}");
+        assert!(
+            has(&policy.execute, &dir) && has(&policy.read, &dir),
+            "{dir}"
+        );
+    }
+}
+
+/// `exec` does not open cargo's own settings, which can hold registry tokens.
+#[test]
+fn exec_grant_keeps_cargo_credentials_closed() {
+    let policy = plugin(
+        Path::new("/src"),
+        &[Capability::Exec],
+        Path::new("/nonexistent/prog"),
+        None,
+    )
+    .policy();
+    for file in ["credentials.toml", "credentials", "config.toml", "config"] {
+        let file = Path::new("/home/someone/.cargo").join(file);
+        for list in [&policy.read, &policy.write, &policy.execute] {
+            assert!(!list.iter().any(|p| file.starts_with(p)), "{file:?}");
+        }
+    }
 }
 
 /// A script plugin may run its interpreter, also through `/usr/bin/env`,
@@ -341,6 +365,23 @@ fn script_interpreter_is_runnable() {
         script_interpreters(&dir.path().join("missing"), None),
         [] as [std::path::PathBuf; 0]
     );
+}
+
+/// A `#!` line opens single programs, never a directory of them.
+#[cfg(unix)]
+#[test]
+fn script_interpreter_is_never_a_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("main.sh");
+    for line in [
+        "#!/usr/bin/env -S -C /usr sh",
+        "#!/usr/bin/env /usr",
+        "#!/usr",
+    ] {
+        std::fs::write(&script, line).expect("write");
+        let found = script_interpreters(&script, Some(&OsString::from("/usr/bin")));
+        assert!(found.iter().all(|p| p.is_file()), "{line}: {found:?}");
+    }
 }
 
 /// Programs resolve like the OS resolves them.
@@ -380,14 +421,32 @@ fn windows_with_the_opt_in_starts_with_a_warning() {
     assert!(warning.contains("WSL"), "{warning}");
 }
 
-/// Other systems without the sandbox (macOS) start the plugin with a
-/// warning; the opt-in changes nothing there.
+/// Other systems without the sandbox (macOS) need the same opt-in.
 #[test]
-fn other_systems_start_with_a_warning_either_way() {
-    for allowed in [false, true] {
-        let warning = Unsandboxed::Other.check(allowed).expect("may start");
-        assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
-    }
+fn other_systems_need_the_opt_in_too() {
+    let refused = Unsandboxed::Other.check(false).expect_err("must refuse");
+    assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(!refused.contains("WSL"), "{refused}");
+    let warning = Unsandboxed::Other.check(true).expect("may start");
+    assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
+}
+
+/// A Linux kernel without Landlock confines nothing by itself, so the
+/// trampoline runs the program only when it does not require Landlock.
+#[test]
+fn a_kernel_without_landlock_is_refused_when_required() {
+    let none = SandboxReport { landlock_abi: 0 };
+    let some = SandboxReport { landlock_abi: 1 };
+    let relaxed = SandboxPolicy::default();
+    let strict = SandboxPolicy {
+        require_landlock: true,
+        ..SandboxPolicy::default()
+    };
+    let refused = none.check(&strict).expect_err("must refuse");
+    assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains(BUBBLEWRAP_PROGRAM), "{refused}");
+    assert_eq!(none.check(&relaxed), Ok(none));
+    assert_eq!(some.check(&strict), Ok(some));
 }
 
 /// `current` is `None` on Linux (it has the sandbox) and Windows only on

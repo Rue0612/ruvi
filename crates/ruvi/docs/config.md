@@ -176,6 +176,8 @@ Ruvi installs servers from official releases (SHA-256 checked) or with `cargo in
 
 A server can run code from the project, such as build scripts. The first time, Ruvi asks `Trust this folder?`. `Trust` saves the folder in `~/.local/share/ruvi/trusted_roots.toml`; `Not now` keeps servers off until you restart. Trust only projects you know.
 
+Trust covers one Git repository. Ruvi asks again for another repository inside it, like a clone or a submodule, and for each folder that isn't in a repository. Trusting your home covers only the home itself.
+
 Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 
 | Keys | Do |

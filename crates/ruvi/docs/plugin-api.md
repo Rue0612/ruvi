@@ -136,30 +136,32 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | The project | nothing | `project-read`, `project-write` |
 | The project's `.git` | nothing | `project-read`; read-only even with `project-write` (bubblewrap) |
 | Git data (`objects`, `refs`, `logs`, `worktrees`, `reftable`) | nothing | `git-write`; the rest of `.git` stays read-only, and so do your own worktrees (bubblewrap) |
-| Unix sockets in its data directory | can't create | `listen-local` |
+| Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
 | Your home and everything else | nothing | |
-| Other programs | only its own and its `#!` interpreter | `exec`: system programs, `$PATH`, `~/.cargo` and `~/.rustup` |
+| Other programs | only its own and its `#!` interpreter | `exec`: system programs, `$PATH`, `~/.rustup`, and `bin`, `registry` and `git` in `~/.cargo`, never its `config.toml` or `credentials.toml` |
 | TCP | blocked | `network` |
 | UDP and DNS | blocked (bubblewrap) | `network` |
 | Signals to other processes | blocked | |
 
-It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi.
+It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it from creating user namespaces, so a program with its own sandbox (another `bwrap`, Chromium) doesn't start in a plugin.
 
 - **Install bubblewrap** with your system's package manager. Without it, Ruvi warns what stays open: the rows marked (bubblewrap), and TCP on kernels older than 6.7.
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
-- A kernel without Landlock gives only bubblewrap's isolation, or none; Ruvi warns. The `lsm=landlock,...` boot option turns it on.
+- Without Landlock in the kernel, a plugin has only bubblewrap's isolation, and Ruvi warns. With neither, it doesn't start (see below). The `lsm=landlock,...` boot option turns it on.
 - `project-write` is close to running code as you: a plugin can change `build.rs`, scripts and nested repositories, which run later outside the sandbox. Without bubblewrap, it can also plant Git hooks.
 - `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
+- Your home folder, or one above it, is never the project, even with a `.git` in it.
+- `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
-### Without a sandbox (macOS, Windows): `allow_unsandboxed`
+### Without a sandbox: `allow_unsandboxed`
 
-A plugin there can do everything you can.
+There, a plugin can do everything you can, so it doesn't start unless its table has `allow_unsandboxed = true`. Ruvi then warns once. Allow only plugins you trust.
 
-- **macOS:** it runs, and Ruvi warns once. Allow only plugins you trust.
-- **Windows:** it doesn't start unless its table has `allow_unsandboxed = true`, and then Ruvi warns once. Use WSL to get the sandbox.
-- The key has no effect on Linux or macOS.
+- **macOS:** no sandbox yet.
+- **Windows:** use WSL to get the Linux sandbox.
+- **Linux:** only with neither Landlock nor bubblewrap. Otherwise the key changes nothing.
 
 ## Environment (`plugin-env`)
 

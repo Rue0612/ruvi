@@ -3,9 +3,10 @@
 Accepted, 2026-12-12. Supersedes the Windows part of 0005.
 
 **Decision:**
-- Linux: Landlock, inside bubblewrap when installed (0009). A kernel without Landlock gets a warning.
-- macOS: `sandbox-exec`, not built yet. Until then plugins run without a sandbox and Ruvi warns once per plugin.
-- Windows: a plugin doesn't start unless its table sets `allow_unsandboxed = true`, and Ruvi then warns. WSL is the recommended way.
+- Linux: Landlock, inside bubblewrap when installed (0009).
+- macOS: `sandbox-exec`, not built yet.
+- Windows: none. WSL is the recommended way.
+- With no sandbox, on any system, a plugin doesn't start unless its table sets `allow_unsandboxed = true`, and Ruvi then warns. On macOS and Linux since 2026-12-23.
 
 **Why:** a partial Windows sandbox would look safe without being safe. WSL gives the real Linux one.
 

@@ -3,6 +3,7 @@
 `config.toml` says what to install, and `packages.lock` pins the exact versions, like cargo. Keep both in your dotfiles to get the same setup elsewhere. Don't edit the lock by hand.
 
 - A failed install changes nothing: the old version stays.
+- A download stops after 512 MiB, one hour, or a minute without progress. A `.gz` stops unpacking at 512 MiB.
 - The replaced version is kept, so any change can be rolled back.
 - Only one Ruvi changes packages at a time.
 - Ruvi never uses npm or your system's package manager.
@@ -34,7 +35,7 @@ allow   = ["ui"]
 - `rev` — A full 40-character commit, instead of `version`. Installs only the source, for the plugin's developer
 - `allow` — Permissions you grant; none by default (`:help capabilities`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
-- `allow_unsandboxed` — `true` lets it run on Windows, which has no sandbox (`:help plugin-sandbox`)
+- `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.config.*]` — The plugin's own options
 - `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `env` and `config`. The longest matching path wins
 

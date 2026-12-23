@@ -26,7 +26,7 @@ less install.sh
 sh install.sh
 ```
 
-Flags go after `sh -s --` in the first form (`| sh -s -- --version v0.1.0`):
+Flags go after `sh -s --` in the first form (`| sh -s -- --version v0.3.0`):
 
 - `--version vX.Y.Z` — This release instead of the latest
 - `--dir DIR` — Instead of `~/.local/bin`
@@ -42,7 +42,7 @@ irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
 With flags:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.1.0
+& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.3.0
 ```
 
 - `-Version vX.Y.Z` — This release instead of the latest
@@ -53,6 +53,8 @@ With flags:
 
 - If the folder isn't on `PATH`, the script prints the line to add. It never edits `PATH`, shell files, the registry or `config.toml`.
 - The checksum catches a broken download, not a compromised release.
+- If the checksum doesn't match, nothing is installed.
+- On macOS and Windows, plugins, the home screen too, start only with `allow_unsandboxed = true` in their table (`:help allow_unsandboxed`).
 - Grammars are built on your machine and need a C compiler (`cc`, or MSVC on Windows).
 
 ## Other ways

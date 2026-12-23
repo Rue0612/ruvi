@@ -19,7 +19,7 @@ A blazingly secure, blazingly fast, Vim-style terminal editor for power users, w
 ## Why Ruvi?
 
 - **Plugins can't take the editor down.** Each one is a separate process that Ruvi watches and restarts.
-- **Real sandboxing.** On Linux, plugins run under Landlock and Bubblewrap, with only the permissions you grant.
+- **Real sandboxing.** On Linux, plugins run under Landlock and Bubblewrap, with only the permissions you grant. Where there's no sandbox, such as macOS, a plugin doesn't start unless you allow it.
 - **Real Vim grammar.** Motions, operators and Ex commands are tested against headless Neovim.
 - **No AI in the core** (other than the code lol). AI tools are optional plugins.
 

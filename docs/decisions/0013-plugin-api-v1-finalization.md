@@ -3,7 +3,7 @@
 Accepted, 2026-12-13. Settles the `tab/open` question of 0008.
 
 **Decision:**
-- **`tab/open`** needs `ui`. Its root is the plugin's data directory, the project or one of its worktrees. Language servers start there only if the root, a parent or the main repository is trusted; otherwise Ruvi asks.
+- **`tab/open`** needs `ui`. Its root is the plugin's data directory, the project or one of its worktrees. Language servers start there only if the root, a parent in the same repository, or a worktree's main repository is trusted; otherwise Ruvi asks.
 - **`editor/open`** needs `ui` and `project-read`. The path must be in the project, the plugin's data directory, one of its tabs or an open buffer.
 - **`review/*`** needs `review`. Side by side and inline share one state. Each accepted file is one undoable transaction, refused if the file changed.
 - **`ui/flow/*`** needs `ui`. One primitive covers tutorials (`step`) and maps (`map`), with cards that point at code and text answers.
