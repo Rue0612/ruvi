@@ -45,6 +45,9 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `splitright` — Bool, `true`. Vertical splits open on the right
 - `splitbelow` — Bool, `true`. Horizontal splits open below
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
+- `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
+- `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
+- `tab_close_padding` — Integer, `2`. Blank columns before the close icon
 - `windows.open` — String, `"tab"`. Where new windows open: `"tab"` or `"split"` (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
 - `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists

@@ -33,9 +33,9 @@ lists = "tab"    # except quickfix and LSP lists
 - `gt` / `:tabn` — Next tab
 - `gT` / `:tabp` — Previous tab
 
-With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one.
+With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab keeps its buffers.
 
-` 2+ c/r/s/main.rs ` means two windows (`2`), unsaved changes (`+`) and a shortened path. Plugin tabs show the plugin's title. A `▎` mark starts each tab: blue on the current one, gray on the others. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`.
+` 2+ c/r/s/main.rs ` means two windows (`2`), unsaved changes (`+`) and a shortened path. Plugin tabs show the plugin's title. A `▎` mark starts each tab: blue on the current one, gray on the others. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hover_bg`, `tabline_close_fg`.
 
 ## Quickfix & Location Lists
 

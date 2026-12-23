@@ -12,6 +12,7 @@ mod registers;
 mod scratch;
 mod snapshot;
 mod substitute_preview;
+mod tab_close;
 mod viewport;
 mod virtual_lines;
 mod windows;
@@ -25,6 +26,9 @@ use self::diff::map_diff_row;
 #[cfg(feature = "treesitter")]
 use self::folds::shift_closed_folds;
 use self::folds::{fold_text, live_closed_folds, outermost_closed_fold};
+pub use self::tab_close::{
+    TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
+};
 use self::viewport::ensure_cursor_visible_in_window;
 pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
@@ -308,6 +312,8 @@ pub struct TabSnapshot {
     pub dirty: bool,
     /// Number of windows in this tabpage (shown before the label when above 1).
     pub window_count: usize,
+    /// `true` if the mouse is over this tab.
+    pub hovered: bool,
 }
 
 /// Whether the tabline row is shown, like Vim's `showtabline`: `0` never,
@@ -509,6 +515,8 @@ pub struct RenderSnapshot {
     pub statusline: crate::statusline::StatuslineSettings,
     /// Tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
     pub showtabline: u8,
+    /// Close button after each tab's label.
+    pub tab_close: TabClose,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -669,6 +677,8 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    tab_close: TabClose,
+    hovered_tab: Option<TabId>,
     /// Where new windows open (`[windows]`); Vim's splits until configured.
     window_placement: WindowPlacement,
     /// Focus history across all tabpages, for [`EditorState::switch_recent_window`].
@@ -762,6 +772,8 @@ impl EditorState {
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
+            tab_close: TabClose::hidden(),
+            hovered_tab: None,
             window_placement: WindowPlacement::uniform(WindowOpen::Split),
             window_mru: WindowMru::new(win_id),
             undo_origin: None,
