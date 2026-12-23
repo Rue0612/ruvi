@@ -10,7 +10,7 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::flow::map::{MapDirection, MapZoom, PAN_ROWS};
 use ruvi_core::flow::{FlowTarget, FlowViewMode};
-use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT};
+use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 
 use super::host_ui::PluginUi;
@@ -92,13 +92,27 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
 
-/// The key that switches between the map and the code, in every tab.
-pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[DefaultBinding {
-    context: "normal",
-    keys: "<leader>htm",
-    action: TOGGLE_MAP,
-    desc: "[H]arness [T]oggle [M]ap",
-}];
+/// What `m` does in the map tab.
+const TOGGLE_DESC: &str = "Switch between the map and the code";
+
+/// The keys that switch between the map and the code: `<leader>htm` in
+/// every tab, and `m` in the map tab, also while its code is edited (there
+/// it takes the place of "set mark"; unmap it to get the mark back).
+pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>htm",
+        action: TOGGLE_MAP,
+        desc: "[H]arness [T]oggle [M]ap",
+    },
+    key("m", TOGGLE_MAP, TOGGLE_DESC),
+    DefaultBinding {
+        context: MAP_EDIT_CONTEXT,
+        keys: "m",
+        action: TOGGLE_MAP,
+        desc: TOGGLE_DESC,
+    },
+];
 
 /// Whether `id` is one of the map commands.
 #[must_use]

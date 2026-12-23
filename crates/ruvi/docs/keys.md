@@ -151,6 +151,7 @@ in the map tab:
   opens
 - `<Tab>` / `<S-Tab>` — Next / previous layer filter (the pills after the
   title)
+- `m` — Same as `<leader>htm`
 
 A click selects a box or a filter. Closing the map tab closes the
 walkthrough.
@@ -170,7 +171,9 @@ While browsing, the window shows a read-only copy of the proposal and the
 map's keys keep working: the arrows, `h` `j` `k` `l`, `]n` and `[n` move
 to the next node (its code shows, or the map when it has none), `zj` /
 `zk` and `Shift` + up / down scroll the code, `zz` frames the change again,
-and `zo` or `gg` bring the map back. `<leader>htm` switches to editing:
-the window shows the proposal itself (the review's draft) with Vim's keys,
-and `<leader>htm` again goes back to browsing. Edits show in the review's
+and `zo` or `gg` bring the map back. `<leader>htm` or `m` switches to
+editing: the window shows the proposal itself (the review's draft) with
+Vim's keys, and either key again goes back to browsing. In the map tab `m`
+replaces "set mark", also while editing; set `m = false` under
+`[keymaps.map]` and `[keymaps.map_edit]` to get the mark back. Edits show in the review's
 tab, and edits made there show here.

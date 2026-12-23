@@ -6,9 +6,9 @@
 //!
 //! While the user browses, the window shows a read-only copy of the
 //! proposal and keeps the map's keys, so the arrows go on moving between
-//! nodes and no key can change the code by accident. `<leader>htm` swaps
-//! the copy for the proposal itself (the review's draft buffer) to edit it
-//! with Vim keys, and back.
+//! nodes and no key can change the code by accident. `<leader>htm` or `m`
+//! swaps the copy for the proposal itself (the review's draft buffer) to
+//! edit it with Vim keys, and back.
 
 use compact_str::CompactString;
 use ruvi_core::coords::{BufferRow, CharIdx};
@@ -18,7 +18,7 @@ use ruvi_core::flow::{FlowNodeState, FlowSession, FlowTarget};
 use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
-use ruvi_modal::keymap_spec::MAP_FILETYPE;
+use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
 
 use super::review::PluginReviews;
 use super::review_view::inline_lines;
@@ -232,7 +232,7 @@ pub(crate) fn show(
         return None;
     }
     let (copy, drawn) = open_copy(editor, draft, review_file);
-    let _ = editor.set_window_key_filetype(win, Some(CompactString::new(MAP_FILETYPE)));
+    let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
     let cols = draw_marks(editor, win, copy, node, review_file);
     frame_first_change(editor, review_file);
     Some(MapCode {
@@ -253,7 +253,7 @@ pub(crate) fn hide(editor: &mut EditorState, win: WindowId, map_buffer: BufferId
         let _ = editor.switch_buffer(map_buffer);
     }
     let _ = editor.set_window_virtual_lines(win, None);
-    let _ = editor.set_window_key_filetype(win, None);
+    let _ = editor.set_window_key_layer(win, None);
     drop_copy(editor, code);
 }
 
@@ -288,11 +288,11 @@ pub(crate) fn toggle_editing(
         let old = code.copy;
         (code.copy, code.drawn) = open_copy(editor, draft, file);
         let _ = editor.delete_buffer(old, true);
-        let _ = editor.set_window_key_filetype(win, Some(CompactString::new(MAP_FILETYPE)));
+        let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
         code.cols = draw_marks(editor, win, code.copy, node, file);
     } else {
         let _ = editor.switch_buffer(draft);
-        let _ = editor.set_window_key_filetype(win, None);
+        let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_EDIT_FILETYPE)));
         code.cols = draw_marks(editor, win, draft, node, file);
     }
     code.editing = !code.editing;

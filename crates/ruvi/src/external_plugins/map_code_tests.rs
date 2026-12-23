@@ -9,7 +9,7 @@ use ruvi_core::coords::{BufferRow, ByteIdx};
 use ruvi_core::editor::{EditorState, VirtualLineKind};
 use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::keymap_spec::MAP_FILETYPE;
+use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
 use ruvi_protocols::plugin::UiFlowOpenParams;
 use serde_json::json;
 
@@ -78,7 +78,7 @@ fn enter_shows_the_code_with_its_note() {
     assert!(ui.maps.code_in(tab).is_some());
     assert_eq!(showing(&editor), AFTER);
     assert!(editor.active_buffer().readonly());
-    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.active_key_layer(), Some(MAP_FILETYPE));
     assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
     assert_eq!(editor.tab_dock_rows(tab), CODE_BAR_ROWS);
     let win = editor.active_window().id;
@@ -116,7 +116,7 @@ fn moving_off_the_code_node_or_zooming_out_shows_the_map() {
     assert!(ui.maps.code_in(tab).is_none());
     assert_eq!(editor.tab_dock_rows(tab), 0);
     assert_eq!(showing(&editor), "");
-    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.active_key_layer(), None);
 
     let flow = ui.maps.flow_in(tab).unwrap();
     let (_, view) = ui.maps.view_mut(tab).unwrap();
@@ -143,12 +143,12 @@ fn toggle_map_swaps_browsing_and_editing() {
     assert_eq!(editor.active_tab_id(), tab);
     assert_eq!(editor.active_buffer_id(), draft);
     assert!(ui.maps.code_in(tab).unwrap().editing);
-    assert_ne!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.active_key_layer(), Some(MAP_EDIT_FILETYPE));
     assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
     assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
     assert_ne!(editor.active_buffer_id(), draft);
     assert!(!ui.maps.code_in(tab).unwrap().editing);
-    assert_eq!(editor.active_key_filetype(), Some(MAP_FILETYPE));
+    assert_eq!(editor.active_key_layer(), Some(MAP_FILETYPE));
     assert_eq!(editor.cursor_row_byte_col().0, BufferRow(CHANGED_ROW));
 }
 

@@ -356,6 +356,29 @@ mod tests {
     }
 
     #[test]
+    fn m_switches_map_and_code_only_in_the_map_tab_and_can_be_unmapped() {
+        use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
+        let layer = |ft: &str| KeyScope::ModeFiletype {
+            mode: Mode::Normal,
+            filetype: ft.into(),
+        };
+        let toggle = Some(Action::Custom(ruvi_modal::CommandId::new(
+            "review.toggle_map",
+        )));
+        let mut r = registry();
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "m"), toggle);
+        assert_eq!(exact(&r, layer(MAP_EDIT_FILETYPE), "m"), toggle);
+        assert_eq!(exact(&r, KeyScope::Global(Mode::Normal), "m"), None);
+        let cfg = user("[keymaps.map]\nm = false\n[keymaps.map_edit]\nm = false\n");
+        assert_eq!(
+            apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false),
+            [] as [String; 0]
+        );
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "m"), None);
+        assert_eq!(exact(&r, layer(MAP_EDIT_FILETYPE), "m"), None);
+    }
+
+    #[test]
     fn user_keys_change_add_and_disable_feature_keys() {
         let mut r = registry();
         let cfg = user(

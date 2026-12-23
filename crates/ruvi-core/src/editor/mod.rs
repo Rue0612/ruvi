@@ -542,8 +542,8 @@ pub struct WindowState {
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
-    /// The filetype whose keys this window uses instead of its buffer's.
-    key_filetype: Option<CompactString>,
+    /// A filetype whose keys this window uses on top of its buffer's.
+    key_layer: Option<CompactString>,
     /// Text viewport dimensions `(cols, rows)`.
     viewport: (u16, u16),
     display_map: Arc<DisplayMap>,
@@ -581,7 +581,7 @@ impl WindowState {
             qf_kind: None,
             qf_origin_window: None,
             virtual_lines: None,
-            key_filetype: None,
+            key_layer: None,
             viewport,
             display_map: Arc::new(DisplayMap::new()),
             closed_folds: Vec::new(),

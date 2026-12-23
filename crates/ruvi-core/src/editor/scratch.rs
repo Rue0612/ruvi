@@ -185,30 +185,23 @@ impl EditorState {
         true
     }
 
-    /// Makes window `win` use the keys of filetype `filetype` (`None`: its
-    /// buffer's own), whatever buffer it shows: the map tab keeps its keys
-    /// while it shows a node's code (decision 0031). Returns `false` when
-    /// there is no such window.
-    pub fn set_window_key_filetype(
-        &mut self,
-        win: WindowId,
-        filetype: Option<CompactString>,
-    ) -> bool {
+    /// Gives window `win` the keys of filetype `layer` on top of its
+    /// buffer's (`None`: its buffer's alone), whatever buffer it shows: the
+    /// map tab keeps its keys while it shows a node's code (decision 0031).
+    /// Returns `false` when there is no such window.
+    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<CompactString>) -> bool {
         let Some(window) = self.windows.get_mut(&win) else {
             return false;
         };
-        window.key_filetype = filetype;
+        window.key_layer = layer;
         true
     }
 
-    /// The filetype whose keys the active window uses: the one set with
-    /// [`Self::set_window_key_filetype`], else its buffer's.
+    /// The key layer of the active window, set with
+    /// [`Self::set_window_key_layer`].
     #[must_use]
-    pub fn active_key_filetype(&self) -> Option<&str> {
-        self.active_window()
-            .key_filetype
-            .as_deref()
-            .or_else(|| self.active_buffer().filetype())
+    pub fn active_key_layer(&self) -> Option<&str> {
+        self.active_window().key_layer.as_deref()
     }
 }
 

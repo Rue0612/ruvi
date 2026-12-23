@@ -519,6 +519,8 @@ pub struct ScopeContext {
     pub buffer_id: BufferId,
     /// Optional filetype of the active buffer.
     pub filetype: Option<CompactString>,
+    /// A filetype whose keys the active window has on top of its buffer's.
+    pub layer: Option<CompactString>,
 }
 
 impl ScopeContext {
@@ -529,6 +531,7 @@ impl ScopeContext {
             popup: None,
             buffer_id,
             filetype: None,
+            layer: None,
         }
     }
 
@@ -546,8 +549,15 @@ impl ScopeContext {
         self
     }
 
+    /// Attaches the window's key layer, consulted before the filetype.
+    #[must_use]
+    pub fn with_layer(mut self, layer: impl Into<CompactString>) -> Self {
+        self.layer = Some(layer.into());
+        self
+    }
+
     /// Returns active [`KeyScope`]s ordered strictly from highest to lowest precedence:
-    /// `Popup > Buffer > ModeFiletype > Global`.
+    /// `Popup > Buffer > ModeFiletype (layer, then filetype) > Global`.
     #[must_use]
     pub fn scopes_in_order(&self, mode: Mode) -> Vec<KeyScope> {
         let mut scopes = Vec::with_capacity(4);
@@ -555,7 +565,7 @@ impl ScopeContext {
             scopes.push(KeyScope::Popup(float_id));
         }
         scopes.push(KeyScope::Buffer(self.buffer_id));
-        if let Some(ref ft) = self.filetype {
+        for ft in [&self.layer, &self.filetype].into_iter().flatten() {
             scopes.push(KeyScope::ModeFiletype {
                 mode,
                 filetype: ft.clone(),
