@@ -47,6 +47,7 @@ More: `:help motions`, `:help editing`.
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
+- `<C-k>` — Signature of the call you are typing (`:help lsp`)
 
 Pairs: `:help autopairs`.
 

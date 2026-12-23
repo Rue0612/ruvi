@@ -84,6 +84,7 @@ mod tests {
 
     use ruvi_core::coords::ByteIdx;
     use ruvi_core::editor::MemoryClipboard;
+    use ruvi_core::editor::diagnostics::FloatMode;
     use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
     use ruvi_protocols::lsp::PositionEncoding;
     use ruvi_protocols::lsp::lsp_types::{Position, Range};
@@ -184,14 +185,14 @@ mod tests {
         assert_eq!(float.lines.len(), 2, "message lines: {float:?}");
         assert_eq!(float.lines[0].1, "bad b");
         assert_eq!(float.lines[1].1, "second line");
-        ed.prune_cursor_float(true);
+        ed.prune_cursor_float(Some(FloatMode::Normal));
         assert!(
             ed.render_snapshot("NORMAL", None, None)
                 .cursor_float
                 .is_some()
         );
         ed.set_cursor(ruvi_core::coords::CharIdx(0));
-        ed.prune_cursor_float(true);
+        ed.prune_cursor_float(Some(FloatMode::Normal));
         assert!(
             ed.render_snapshot("NORMAL", None, None)
                 .cursor_float
@@ -203,7 +204,7 @@ mod tests {
     fn the_float_closes_outside_normal_mode_and_line_scope_lists_the_line() {
         let (mut ed, _) = editor_with_two_diagnostics();
         assert!(ed.open_diagnostic_float(true));
-        ed.prune_cursor_float(false);
+        ed.prune_cursor_float(Some(FloatMode::Insert));
         assert!(
             ed.render_snapshot("INSERT", None, None)
                 .cursor_float

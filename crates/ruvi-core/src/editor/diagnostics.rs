@@ -3,6 +3,25 @@
 
 use super::*;
 
+/// The mode a cursor float belongs to; it closes when that mode ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatMode {
+    /// Hover, diagnostics and the code action menu.
+    Normal,
+    /// Signature help, opened while typing.
+    Insert,
+}
+
+/// The cursor float and what it was opened for; it closes when any of that changes.
+#[derive(Clone, Debug)]
+pub(super) struct CursorFloatState {
+    buffer: BufferId,
+    cursor: CharIdx,
+    version: BufferVersion,
+    mode: FloatMode,
+    pub(super) float: CursorFloatSnapshot,
+}
+
 /// A diagnostic resolved to 0-based `(line, char_col)` coordinates in its buffer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocatedDiagnostic {
@@ -165,6 +184,7 @@ impl EditorState {
             buffer: self.active_buffer_id(),
             cursor: self.cursor(),
             version: buf.version(),
+            mode: FloatMode::Normal,
             float: CursorFloatSnapshot {
                 title: "Diagnostics".to_owned(),
                 lines: crate::diagnostics::float_lines(&shown),
@@ -175,14 +195,15 @@ impl EditorState {
         true
     }
 
-    /// Opens a plain text float at the cursor (the LSP hover on `K`). It
-    /// closes when the cursor or the text changes, like the diagnostics float.
-    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>) {
+    /// Opens a plain text float at the cursor, such as the LSP hover on `K`. It
+    /// closes when the cursor or the text changes or `mode` ends.
+    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>, mode: FloatMode) {
         let buf = self.active_buffer();
         self.cursor_float = Some(CursorFloatState {
             buffer: self.active_buffer_id(),
             cursor: self.cursor(),
             version: buf.version(),
+            mode,
             float: CursorFloatSnapshot {
                 title: title.to_owned(),
                 lines: lines
@@ -201,12 +222,12 @@ impl EditorState {
     }
 
     /// Closes the cursor float when the cursor, buffer or text moved since it
-    /// opened, or when `keep` is `false` (the mode left Normal).
-    pub fn prune_cursor_float(&mut self, keep: bool) {
+    /// opened, or when `mode` is not the one it belongs to.
+    pub fn prune_cursor_float(&mut self, mode: Option<FloatMode>) {
         let stale = match &self.cursor_float {
             None => return,
             Some(f) => {
-                !keep
+                mode != Some(f.mode)
                     || f.buffer != self.active_buffer_id()
                     || f.cursor != self.cursor()
                     || f.version != self.active_buffer().version()

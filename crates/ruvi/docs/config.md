@@ -133,7 +133,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 | `picker.files` / `picker.grep` | Find files / text |
 | `file_tree.toggle` | Open or close the file tree |
 | `external_term.open` | Open a terminal |
-| `lsp.hover` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` / `lsp.rename` / `lsp.code_action` / `lsp.format` | Language server requests |
+| `lsp.hover` / `lsp.signature_help` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` / `lsp.rename` / `lsp.code_action` / `lsp.format` | Language server requests |
 | `diagnostics.to_loclist` / `diagnostics.float` | Diagnostics in the location list / in a float |
 | `search.clear_highlight` | Clear the search highlight |
 | `quickfix.select` | Go to the list entry |
@@ -196,6 +196,7 @@ A small window in the bottom-right corner shows what a server is doing. It goes 
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
+- `<C-k>` in Insert mode — Signature of the call you are typing, with the active parameter marked `▸`; it closes when you type or move
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
 

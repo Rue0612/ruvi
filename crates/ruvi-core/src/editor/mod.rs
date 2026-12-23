@@ -266,15 +266,6 @@ pub struct CursorFloatSnapshot {
     pub selected: Option<usize>,
 }
 
-/// The cursor float and what it was opened for; it closes when any of that changes.
-#[derive(Clone, Debug)]
-struct CursorFloatState {
-    buffer: BufferId,
-    cursor: CharIdx,
-    version: BufferVersion,
-    float: CursorFloatSnapshot,
-}
-
 /// Visual selection shape rendered for the active window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisualSelectionKind {
@@ -656,7 +647,7 @@ pub struct EditorState {
     global_marks: BTreeMap<char, GlobalMark>,
     quickfix: QuickfixList,
     diagnostics: crate::diagnostics::DiagnosticStore,
-    cursor_float: Option<CursorFloatState>,
+    cursor_float: Option<diagnostics::CursorFloatState>,
     /// The completion menu; unlike `cursor_float` it stays while typing.
     completion_menu: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
