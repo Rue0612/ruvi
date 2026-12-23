@@ -19,8 +19,11 @@ pub use self::theme_color::parse_color;
 #[path = "theme_diff.rs"]
 mod theme_diff;
 use self::theme_diff::apply_diff;
+#[path = "theme_load.rs"]
+mod theme_load;
 #[path = "theme_plugin.rs"]
 mod theme_plugin;
+pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
 use self::theme_tabline::apply_tabline;
@@ -91,34 +94,6 @@ pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
         theme.folded_bg = CATPPUCCIN_MOCHA_SURFACE1;
     }
     theme
-}
-
-/// Loads `name` from `themes_dir` (or built-in `catppuccin-mocha`), resolving `inherits` chains
-/// with cycle detection.
-pub fn load_theme(
-    name: &str,
-    themes_dir: &Path,
-    transparent_background: bool,
-) -> Result<UiTheme, ThemeError> {
-    let mut visited = Vec::new();
-    load_theme_recursive(name, themes_dir, transparent_background, &mut visited)
-}
-
-/// Loads `name` from `themes_dir`, logging a warning and falling back to built-in
-/// `catppuccin-mocha` on error.
-#[must_use]
-pub fn load_theme_or_default(
-    name: &str,
-    themes_dir: &Path,
-    transparent_background: bool,
-) -> UiTheme {
-    match load_theme(name, themes_dir, transparent_background) {
-        Ok(theme) => theme,
-        Err(err) => {
-            tracing::warn!(theme = %name, "failed to load theme (falling back to catppuccin-mocha): {err}");
-            builtin_catppuccin_mocha(transparent_background)
-        }
-    }
 }
 
 fn load_theme_recursive(

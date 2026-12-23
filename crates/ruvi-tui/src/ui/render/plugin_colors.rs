@@ -1,7 +1,8 @@
-//! Colors of plugin UI (decision 0033): each role is optional, and a role a
-//! theme leaves unset is derived from the theme's general colors, so a theme
-//! that doesn't know plugins still gives them readable colors. A theme can
-//! also color one plugin alone (`[plugin.<name>]`).
+//! Colors of plugin UI (decision 0033): a theme sets the style roles all
+//! together or none, and a role left unset is derived from the theme's
+//! general colors, so a theme that doesn't know plugins still gives them
+//! readable colors. A theme can also color one plugin alone
+//! (`[plugin.<name>]`).
 
 use std::borrow::Cow;
 

@@ -1,9 +1,9 @@
 //! Plugin colors follow any theme (decision 0033).
 
-use ruvi_tui::ui::{Color, PluginRole};
+use ruvi_tui::ui::{Color, PluginRole, UiTheme};
 use tempfile::tempdir;
 
-use super::super::{builtin_catppuccin_mocha, load_theme};
+use super::super::{builtin_catppuccin_mocha, load_theme, load_theme_reporting};
 
 /// A light theme that sets only general colors and knows no plugin.
 const LIGHT: &str = r##"
@@ -21,7 +21,7 @@ string = "#40A02B"
 function = "#1E66F5"
 "##;
 
-fn load(files: &[(&str, &str)], name: &str) -> ruvi_tui::ui::UiTheme {
+fn load(files: &[(&str, &str)], name: &str) -> UiTheme {
     let dir = tempdir().unwrap();
     for (file, body) in files {
         std::fs::write(dir.path().join(format!("{file}.toml")), body).unwrap();
@@ -85,21 +85,36 @@ fn theme_without_plugin_keys_derives_them() {
     );
 }
 
-/// A shared role a parent sets is kept by a child; `[plugin.<name>]` wins
-/// for that plugin only.
+/// The seven style keys of a `[plugin.<name>]` table, set to `color`, with
+/// `prefix` before each key (`plugin_` for the shared keys).
+fn all_roles(prefix: &str, color: &str) -> String {
+    ["accent", "key", "muted", "ok", "warn", "error", "info"]
+        .iter()
+        .map(|role| format!("{prefix}{role}_fg = \"{color}\"\n"))
+        .collect()
+}
+
+fn load_reporting(files: &[(&str, &str)], name: &str) -> (UiTheme, Option<String>) {
+    let dir = tempdir().unwrap();
+    for (file, body) in files {
+        std::fs::write(dir.path().join(format!("{file}.toml")), body).unwrap();
+    }
+    load_theme_reporting(name, dir.path(), true).unwrap()
+}
+
+/// A complete `[plugin.<name>]` table wins for that plugin only; a child
+/// theme can complete its parent's table.
 #[test]
-fn shared_roles_inherit_and_plugin_tables_win() {
-    let parent = "plugin_accent_fg = \"#111111\"\n[plugin.ruvi-harness]\nok_fg = \"#222222\"\n";
-    let child = "inherits = \"parent\"\n[plugin.ruvi-harness]\naccent_fg = \"#333333\"\n";
-    let theme = load(&[("parent", parent), ("child", child)], "child");
-    assert_eq!(
-        theme.plugin_fg(PluginRole::Accent),
-        Color::Rgb(0x11, 0x11, 0x11)
-    );
+fn complete_plugin_table_wins_for_its_plugin() {
+    let parent = "[plugin.ruvi-harness]\naccent_fg = \"#111111\"\n";
+    let rest = all_roles("", "#222222").replace("accent_fg = \"#222222\"\n", "");
+    let child = format!("inherits = \"parent\"\n[plugin.ruvi-harness]\n{rest}");
+    let (theme, warning) = load_reporting(&[("parent", parent), ("child", &child)], "child");
+    assert_eq!(warning, None);
     let harness = theme.for_plugin("ruvi-harness");
     assert_eq!(
         harness.plugin_fg(PluginRole::Accent),
-        Color::Rgb(0x33, 0x33, 0x33)
+        Color::Rgb(0x11, 0x11, 0x11)
     );
     assert_eq!(
         harness.plugin_fg(PluginRole::Ok),
@@ -107,12 +122,68 @@ fn shared_roles_inherit_and_plugin_tables_win() {
     );
     let other = theme.for_plugin("ruvi-home");
     assert_eq!(
-        other.plugin_fg(PluginRole::Accent),
-        Color::Rgb(0x11, 0x11, 0x11)
-    );
-    assert_eq!(
         other.plugin_fg(PluginRole::Ok),
         theme.derived_plugin_fg(PluginRole::Ok)
+    );
+}
+
+/// A table with only some style colors is ignored with a line that names
+/// the theme, the plugin and the missing keys; its logo colors stay.
+#[test]
+fn incomplete_plugin_table_is_ignored_with_a_warning() {
+    let body = "[plugin.ruvi-harness]\nok_fg = \"#222222\"\nbrand_fg = \"#333333\"\n";
+    let (theme, warning) = load_reporting(&[("half", body)], "half");
+    assert_eq!(
+        warning.as_deref(),
+        Some(
+            "theme half: [plugin.ruvi-harness] lacks accent_fg, key_fg, muted_fg, warn_fg, \
+             error_fg, info_fg, so those colors come from the theme"
+        )
+    );
+    let harness = theme.for_plugin("ruvi-harness");
+    assert_eq!(
+        harness.plugin_fg(PluginRole::Ok),
+        theme.derived_plugin_fg(PluginRole::Ok)
+    );
+    assert_eq!(
+        harness.plugin_fg(PluginRole::Brand),
+        Color::Rgb(0x33, 0x33, 0x33)
+    );
+}
+
+/// The shared `plugin_*` keys follow the same rule: all seven are used,
+/// only some are ignored with a warning.
+#[test]
+fn shared_keys_are_used_whole_or_ignored() {
+    let full = all_roles("plugin_", "#444444");
+    let (theme, warning) = load_reporting(&[("full", &full)], "full");
+    assert_eq!(warning, None);
+    assert_eq!(
+        theme.plugin_fg(PluginRole::Warn),
+        Color::Rgb(0x44, 0x44, 0x44)
+    );
+    let (theme, warning) = load_reporting(&[("half", "plugin_ok_fg = \"#444444\"\n")], "half");
+    assert!(
+        warning
+            .unwrap()
+            .contains("plugin_* keys lack plugin_accent_fg"),
+        "names the shared keys"
+    );
+    assert_eq!(
+        theme.plugin_fg(PluginRole::Ok),
+        theme.derived_plugin_fg(PluginRole::Ok)
+    );
+}
+
+/// The logo colors are optional: setting only them gives no warning.
+#[test]
+fn logo_colors_alone_need_no_style_colors() {
+    let body = "plugin_brand_fg = \"#555555\"\n[plugin.ruvi-home]\nbrand_dark_fg = \"#666666\"\n";
+    let (theme, warning) = load_reporting(&[("logo", body)], "logo");
+    assert_eq!(warning, None);
+    assert_eq!(
+        theme.plugin_fg(PluginRole::Brand),
+        Color::Rgb(0x55, 0x55, 0x55)
     );
 }
 

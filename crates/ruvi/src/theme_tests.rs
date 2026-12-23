@@ -57,7 +57,7 @@ fn detects_inheritance_cycles_without_recursing_infinitely() {
 
     // Graceful fallback never panics
     let fallback = load_theme_or_default("a", dir.path(), true);
-    assert_eq!(fallback, builtin_catppuccin_mocha(true));
+    assert_eq!(fallback, (builtin_catppuccin_mocha(true), None));
 }
 
 #[test]

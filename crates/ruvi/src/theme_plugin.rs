@@ -1,10 +1,11 @@
 //! Plugin colors in a theme file (decision 0033): the shared `plugin_*_fg`
-//! roles and the per-plugin `[plugin.<name>]` tables. Roles a theme leaves
-//! out stay unset, and ruvi derives them from the theme's general colors.
+//! roles and the per-plugin `[plugin.<name>]` tables. Each set gives all
+//! seven style roles or none; ruvi derives a set left out, and ignores an
+//! incomplete one with a warning. The two logo roles are optional.
 
 use std::collections::BTreeMap;
 
-use ruvi_tui::ui::{Color, PluginColors, UiTheme};
+use ruvi_tui::ui::{Color, PluginColors, PluginRole, UiTheme};
 use serde::{Deserialize, Serialize};
 
 use super::theme_color::parse_color;
@@ -131,6 +132,62 @@ pub(super) fn apply_plugin_colors(theme: &mut UiTheme, file: &ThemeFile) -> Resu
         )?;
     }
     Ok(())
+}
+
+/// The roles a set of plugin colors gives all of or none of, with their
+/// keys in a `[plugin.<name>]` table; the logo roles are optional.
+const STYLE_ROLES: [(PluginRole, &str); 7] = [
+    (PluginRole::Accent, "accent_fg"),
+    (PluginRole::Key, "key_fg"),
+    (PluginRole::Muted, "muted_fg"),
+    (PluginRole::Ok, "ok_fg"),
+    (PluginRole::Warn, "warn_fg"),
+    (PluginRole::Error, "error_fg"),
+    (PluginRole::Info, "info_fg"),
+];
+
+/// The keys `colors` leaves out when it gives some style roles but not all.
+fn missing_roles(colors: &PluginColors) -> Option<Vec<&'static str>> {
+    let missing: Vec<&'static str> = STYLE_ROLES
+        .iter()
+        .filter(|(role, _)| colors.get(*role).is_none())
+        .map(|(_, key)| *key)
+        .collect();
+    (!missing.is_empty() && missing.len() < STYLE_ROLES.len()).then_some(missing)
+}
+
+/// Unsets the style roles of `colors`, so ruvi derives them.
+const fn clear_style_roles(colors: &mut PluginColors) {
+    let logo = (colors.brand_fg, colors.brand_dark_fg);
+    *colors = PluginColors::UNSET;
+    (colors.brand_fg, colors.brand_dark_fg) = logo;
+}
+
+/// Ignores each incomplete set of plugin colors in `theme`, so ruvi derives
+/// it, and returns the line that names theme `name`, the set and the keys
+/// it lacks.
+pub(super) fn drop_incomplete(theme: &mut UiTheme, name: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(missing) = missing_roles(&theme.plugin) {
+        clear_style_roles(&mut theme.plugin);
+        let keys: Vec<String> = missing.iter().map(|key| format!("plugin_{key}")).collect();
+        parts.push(format!("plugin_* keys lack {}", keys.join(", ")));
+    }
+    for (plugin, colors) in &mut theme.plugin_themes {
+        if let Some(missing) = missing_roles(colors) {
+            clear_style_roles(colors);
+            parts.push(format!("[plugin.{plugin}] lacks {}", missing.join(", ")));
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let line = format!(
+        "theme {name}: {}, so those colors come from the theme",
+        parts.join("; ")
+    );
+    tracing::warn!("{line}");
+    Some(line)
 }
 
 /// The `[plugin.<name>]` tables of a theme file, by plugin name.
