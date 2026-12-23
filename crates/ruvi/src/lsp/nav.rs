@@ -7,6 +7,7 @@
 //! [`LspSync::request`]: crate::lsp::sync::LspSync::request
 
 use ruvi_core::coords::BufferRow;
+use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{EditorState, QfWindowKind};
 use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_protocols::lsp::navigate::{NavKind, NavLocation, NavOutcome};
@@ -95,12 +96,12 @@ fn wrap(line: &str, out: &mut Vec<String>) {
 pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Option<String> {
     match outcome {
         NavOutcome::Hover(markdown) => {
-            let title = if kind == NavKind::SignatureHelp {
-                "Signature"
+            let (title, mode) = if kind == NavKind::SignatureHelp {
+                ("Signature", FloatMode::Insert)
             } else {
-                "Hover"
+                ("Hover", FloatMode::Normal)
             };
-            editor.open_text_float(title, hover_lines(&markdown));
+            editor.open_text_float(title, hover_lines(&markdown), mode);
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),

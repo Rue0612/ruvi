@@ -575,8 +575,9 @@ as in Rue's Neovim):
   text changes or you leave Normal mode.
 - `<C-k>` in Insert mode opens the same float with the signature of the
   call being typed: the signature, the active parameter (marked `▸`) with its
-  documentation, then the signature's documentation. Like `K`, it closes when
-  the cursor moves or the text changes, so press it again after typing.
+  documentation, then the signature's documentation. It closes when the
+  cursor moves, the text changes or you leave Insert mode, so press it again
+  after typing.
 - `grd` (also `gd`) goes to the definition, `grD` to the declaration,
   `grt` to the type definition and `gri` to an implementation.
 - `grr` lists the references.
