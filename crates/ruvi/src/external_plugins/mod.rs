@@ -124,8 +124,7 @@ pub struct Externals {
 /// How plugins are started in their sandbox: through this very binary
 /// (`ruvi --sandbox-exec`) on Linux, where the Landlock sandbox exists, and
 /// inside bubblewrap when it is on `$PATH`. `None` elsewhere for now: there
-/// plugins run unsandboxed with a warning, and on Windows only with
-/// `allow_unsandboxed` (`:help plugin-sandbox`).
+/// plugins run only with `allow_unsandboxed` (`:help plugin-sandbox`).
 ///
 /// # Errors
 ///

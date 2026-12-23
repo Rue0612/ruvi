@@ -9,7 +9,7 @@ use thiserror::Error;
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
     LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
-    RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
+    REQUIRE_LANDLOCK_FLAG, RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
 };
 use crate::plugin_api::Capability;
 
@@ -32,6 +32,9 @@ pub struct SandboxPolicy {
     pub listen_local: Vec<PathBuf>,
     /// TCP connections and listening are allowed.
     pub network: bool,
+    /// Refuse to run the program when the kernel has no Landlock: nothing
+    /// else would confine it.
+    pub require_landlock: bool,
     /// Existing paths kept read-only even inside a `write` path, while the
     /// `write` paths inside them stay writable. Landlock cannot express this,
     /// so only bubblewrap enforces it; it is not part of the trampoline
@@ -95,6 +98,9 @@ impl SandboxPolicy {
         if self.network {
             args.push(OsString::from(NETWORK_FLAG));
         }
+        if self.require_landlock {
+            args.push(OsString::from(REQUIRE_LANDLOCK_FLAG));
+        }
         args.push(OsString::from(PROGRAM_SEPARATOR));
         args
     }
@@ -122,6 +128,10 @@ impl SandboxPolicy {
                 }
                 Some(NETWORK_FLAG) => {
                     policy.network = true;
+                    continue;
+                }
+                Some(REQUIRE_LANDLOCK_FLAG) => {
+                    policy.require_landlock = true;
                     continue;
                 }
                 Some(READ_FLAG) => &mut policy.read,
