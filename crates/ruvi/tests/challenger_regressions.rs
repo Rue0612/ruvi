@@ -397,7 +397,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
     use ruvi_modal::{KeySequence, ModalEngine, ScopeContext};
     use ruvi_tui::ui::grid::CellGrid;
-    use ruvi_tui::ui::render::{UiTheme, gutter_width, render_snapshot_to_grid, tabline_hit_test};
+    use ruvi_tui::ui::{UiTheme, gutter_width, render_snapshot_to_grid, tabline_hit_test};
 
     let press_all = |engine: &mut ModalEngine, editor: &mut EditorState, keys: &str| {
         let seq = KeySequence::parse(keys).unwrap();
@@ -498,7 +498,6 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     assert!(ed_sb.window(sw2).unwrap().top_visual_row.0 <= 2);
     ed_sb.scroll_active_vertical(-100);
     assert_eq!(ed_sb.window(sw1).unwrap().top_visual_row, VisualRow(0));
-
     // 4. C0/C1/BiDi escape injection across tabline, split filenames, diff lines, and quickfix
     let dir = tempdir().unwrap();
     let evil_path = dir
@@ -548,8 +547,9 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
             }
         }
     }
-    assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 1, 0), Some(t1));
-    assert_eq!(tabline_hit_test(&snap_sec.tabs, 100, 12, 0), Some(t2));
+    let tc = &snap_sec.tab_close;
+    assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 1, 0), Some(t1));
+    assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 12, 0), Some(t2));
 }
 
 #[allow(dead_code)]

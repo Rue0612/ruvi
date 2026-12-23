@@ -68,6 +68,8 @@ rust = "#fab387"
 - `tabline_count_fg` — Tabline window-count color
 - `tabline_indicator_fg` — Color of the `▎` mark before the current tab's label
 - `tabline_inactive_indicator_fg` — Color of the `▎` mark before every other tab's label
+- `tabline_hover_bg` — Background of a tab under the mouse (not the current tab)
+- `tabline_close_fg` — Color of a tab's close icon (`tab_close_button` in `config.toml`)
 - `statusline_insert_bg` — Statusline mode color in Insert mode
 - `statusline_visual_bg` — Statusline mode color in Visual modes
 - `statusline_replace_bg` — Statusline mode color in Replace mode
@@ -88,9 +90,10 @@ rust = "#fab387"
 - `statusline_inactive_fg` — Inactive split pane statusline foreground color
 - `statusline_inactive_bg` — Inactive split pane statusline background color
 - `diff_add_bg` — Added diff line background color
-- `diff_delete_bg` — Deleted/filler diff line background color
+- `diff_delete_bg` — Deleted diff line background color
 - `diff_change_bg` — Modified diff line background color
 - `diff_text_bg` — Inline changed byte span background color inside modified diff lines
+- `diff_filler_bg` — Background of the empty rows that keep the two sides of a diff aligned
 - `search_fg` — Search match foreground color (`Search`)
 - `search_bg` — Search match background color (`Search`)
 - `cursearch_fg` — Current focused search match foreground color (`CurSearch`)

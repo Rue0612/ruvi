@@ -101,6 +101,10 @@ pub struct ThemeFile {
     pub tabline_indicator_fg: Option<String>,
     /// Mark before every other tab's label.
     pub tabline_inactive_indicator_fg: Option<String>,
+    /// Background of a tab under the mouse.
+    pub tabline_hover_bg: Option<String>,
+    /// Color of a tab's close icon.
+    pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.
     pub statusline_insert_bg: Option<String>,
     /// Statusline mode color in Visual modes.
@@ -147,6 +151,8 @@ pub struct ThemeFile {
     pub diff_change_bg: Option<String>,
     /// Inline changed byte span background color inside modified diff lines.
     pub diff_text_bg: Option<String>,
+    /// Background of the empty rows that keep the two sides of a diff aligned.
+    pub diff_filler_bg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).

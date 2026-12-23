@@ -45,5 +45,15 @@ pub(super) fn apply_tabline(theme: &mut UiTheme, file: &ThemeFile) -> Result<(),
         &mut theme.tabline.inactive_indicator_fg,
         file.tabline_inactive_indicator_fg.as_deref(),
         "tabline_inactive_indicator_fg",
+    )?;
+    apply_color(
+        &mut theme.tabline.hover_bg,
+        file.tabline_hover_bg.as_deref(),
+        "tabline_hover_bg",
+    )?;
+    apply_color(
+        &mut theme.tabline.close_fg,
+        file.tabline_close_fg.as_deref(),
+        "tabline_close_fg",
     )
 }
