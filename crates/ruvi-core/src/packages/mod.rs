@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod download;
 mod git;
+mod limits;
 pub mod lock;
 pub mod manager;
 pub mod plugin_manifest;
@@ -110,9 +111,13 @@ impl GitSource {
     /// Fetches exactly `rev` (depth 1) into the empty or missing directory `dest`.
     ///
     /// # Errors
-    /// Fails when `git` is missing, the fetch fails, or the checked-out
-    /// commit differs from `rev`.
+    /// Fails when `git` is missing, the fetch fails or is too large, or the
+    /// checked-out commit differs from `rev`.
     pub fn fetch(&self, dest: &Path) -> Result<(), PackageError> {
+        self.fetch_within(dest, &limits::PACKAGE_LIMITS)
+    }
+
+    fn fetch_within(&self, dest: &Path, limits: &limits::Limits) -> Result<(), PackageError> {
         let git_err = |message: String| PackageError::Git {
             url: self.url.clone(),
             message,
@@ -125,7 +130,7 @@ impl GitSource {
             return Err(git_err("invalid repository url".into()));
         }
         std::fs::create_dir_all(dest).map_err(|e| git_err(e.to_string()))?;
-        let git = |args: &[&str]| git::git(dest, &self.url, args);
+        let git = |args: &[&str]| git::git_within(dest, &self.url, args, limits);
         git(&["init", "--quiet"])?;
         git(&[
             "fetch", "--quiet", "--depth", "1", "--", &self.url, &self.rev,
