@@ -310,8 +310,31 @@ fn exec_grant() {
     assert!(has(&policy.execute, "/opt/tools/bin"));
     assert!(has(&policy.read, "/opt/tools/bin"));
     assert!(!has(&policy.execute, "relative/bin"));
-    assert!(has(&policy.execute, "/home/someone/.cargo"));
-    assert!(has(&policy.read, "/home/someone/.rustup"));
+    for dir in [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"] {
+        let dir = format!("/home/someone/{dir}");
+        assert!(
+            has(&policy.execute, &dir) && has(&policy.read, &dir),
+            "{dir}"
+        );
+    }
+}
+
+/// `exec` does not open cargo's own settings, which can hold registry tokens.
+#[test]
+fn exec_grant_keeps_cargo_credentials_closed() {
+    let policy = plugin(
+        Path::new("/src"),
+        &[Capability::Exec],
+        Path::new("/nonexistent/prog"),
+        None,
+    )
+    .policy();
+    for file in ["credentials.toml", "credentials", "config.toml", "config"] {
+        let file = Path::new("/home/someone/.cargo").join(file);
+        for list in [&policy.read, &policy.write, &policy.execute] {
+            assert!(!list.iter().any(|p| file.starts_with(p)), "{file:?}");
+        }
+    }
 }
 
 /// A script plugin may run its interpreter, also through `/usr/bin/env`,
