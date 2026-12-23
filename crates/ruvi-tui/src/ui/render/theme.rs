@@ -12,6 +12,9 @@ pub use self::file_icons::{FileIconKind, FileIconPalette};
 #[path = "tabline_theme.rs"]
 mod tabline_theme;
 pub use self::tabline_theme::TablineTheme;
+#[path = "plugin_colors.rs"]
+mod plugin_colors;
+pub use self::plugin_colors::{PluginColors, PluginRole};
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,24 +271,11 @@ pub struct UiTheme {
     pub packages_failed_fg: Color,
     /// `:Packages`: the running job in the header (Blue).
     pub packages_busy_fg: Color,
-    /// Highlighted text in plugin views.
-    pub plugin_accent_fg: Color,
-    /// Key names in a plugin view's legend.
-    pub plugin_key_fg: Color,
-    /// Secondary text in plugin views.
-    pub plugin_muted_fg: Color,
-    /// Plugin view text: something went well.
-    pub plugin_ok_fg: Color,
-    /// Plugin view text: needs attention.
-    pub plugin_warn_fg: Color,
-    /// Plugin view text: failed.
-    pub plugin_error_fg: Color,
-    /// Plugin view text: neutral information.
-    pub plugin_info_fg: Color,
-    /// Plugin views: the brand color (the `brand` style; ruvi's cursor).
-    pub plugin_brand_fg: Color,
-    /// Plugin views: the darker brand color (the `brand-dark` style).
-    pub plugin_brand_dark_fg: Color,
+    /// Plugin UI colors the theme sets; unset roles are derived
+    /// ([`UiTheme::plugin_fg`], decision 0033).
+    pub plugin: PluginColors,
+    /// Per-plugin colors (`[plugin.<name>]`), which win over `plugin`.
+    pub plugin_themes: BTreeMap<String, PluginColors>,
     /// The map tab's colors (`map_*`, decision 0031).
     pub map: MapTheme,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
@@ -406,15 +396,12 @@ impl UiTheme {
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            plugin_accent_fg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
-            plugin_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
-            plugin_muted_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
-            plugin_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
-            plugin_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
-            plugin_error_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
-            plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
-            plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
+            plugin: PluginColors {
+                brand_fg: Some(Color::Rgb(226, 98, 42)), // ruvi brand cursor #E2622A
+                brand_dark_fg: Some(Color::Rgb(168, 67, 26)), // ruvi brand corners #A8431A
+                ..PluginColors::UNSET
+            },
+            plugin_themes: BTreeMap::new(),
             map: MapTheme::catppuccin_mocha(),
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)

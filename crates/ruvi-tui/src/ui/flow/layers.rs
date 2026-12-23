@@ -1,6 +1,7 @@
 //! Layer filter bar, theme style mapping, legend, and hit-testing helpers
 //! for `ui/flow` `Map` mode (ADR 0018, AGENTS.md rules 4 and 10).
 
+use crate::ui::PluginRole;
 use ruvi_core::flow::{FlowSnapshot, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
@@ -39,12 +40,12 @@ pub(super) struct FilterPill<'a> {
 #[must_use]
 pub(super) const fn style_color(style: FlowStyle, theme: &UiTheme) -> Color {
     match style {
-        FlowStyle::Default => theme.plugin_accent_fg,
-        FlowStyle::Accent => theme.plugin_accent_fg,
-        FlowStyle::Ok => theme.plugin_ok_fg,
-        FlowStyle::Info => theme.plugin_info_fg,
-        FlowStyle::Warn => theme.plugin_warn_fg,
-        FlowStyle::Risk => theme.plugin_error_fg,
+        FlowStyle::Default => theme.plugin_fg(PluginRole::Accent),
+        FlowStyle::Accent => theme.plugin_fg(PluginRole::Accent),
+        FlowStyle::Ok => theme.plugin_fg(PluginRole::Ok),
+        FlowStyle::Info => theme.plugin_fg(PluginRole::Info),
+        FlowStyle::Warn => theme.plugin_fg(PluginRole::Warn),
+        FlowStyle::Risk => theme.plugin_fg(PluginRole::Error),
     }
 }
 
@@ -105,7 +106,11 @@ pub(super) fn render_filter_bar(
                 CellModifiers::BOLD,
             )
         } else {
-            (theme.plugin_muted_fg, theme.float_bg, CellModifiers::NONE)
+            (
+                theme.plugin_fg(PluginRole::Muted),
+                theme.float_bg,
+                CellModifiers::NONE,
+            )
         };
         let x = col.saturating_add(u16::try_from(pill.start).unwrap_or(0));
         let span = [styled(text, fg, mods)];

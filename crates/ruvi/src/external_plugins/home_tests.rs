@@ -1,5 +1,6 @@
 use ruvi_core::packages::plugin_manifest::CommandDecl;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKey, ViewKind};
+use ruvi_tui::ui::PluginRole;
 use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
 use super::{HOME_VIEW, HomeClosed, HomeScreen, show_params};
@@ -124,8 +125,8 @@ fn render_centers_the_lines_above_the_status_rows() {
     assert_eq!(grid.row_text(1).trim(), "▀");
     assert_eq!(grid.row_text(2), "   ruvi");
     let cell = grid.get(1, 3).unwrap();
-    assert_eq!(cell.fg, theme.plugin_brand_fg);
-    assert_eq!(cell.bg, theme.plugin_brand_dark_fg);
+    assert_eq!(cell.fg, theme.plugin_fg(PluginRole::Brand));
+    assert_eq!(cell.bg, theme.plugin_fg(PluginRole::BrandDark));
     let text = grid.get(2, 3).unwrap();
     assert_eq!((text.fg, text.bg), (theme.fg, theme.bg));
 }

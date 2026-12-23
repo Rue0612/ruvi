@@ -160,6 +160,12 @@ impl HomeScreen {
         let Some(view) = &self.view else {
             return;
         };
+        let theme = &*self
+            .owner
+            .as_deref()
+            .map_or(std::borrow::Cow::Borrowed(theme), |name| {
+                theme.for_plugin(name)
+            });
         let rows = grid.height().saturating_sub(STATUS_ROWS);
         let cols = grid.width();
         let width = view.lines.iter().map(|l| line_width(l)).max().unwrap_or(0);
