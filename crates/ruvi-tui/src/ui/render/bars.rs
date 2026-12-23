@@ -57,7 +57,12 @@ pub(super) fn render_dividers(
     }
 }
 
-pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &UiTheme) {
+pub(super) fn render_tabline(
+    tabs: &[TabSnapshot],
+    tab_close: &TabClose,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     let width = grid.width();
     if width == 0 || grid.height() == 0 {
         return;
@@ -74,55 +79,9 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
         );
     }
 
-    let (spans, close) = layout_tabline(tabs, width);
+    let (spans, close) = layout_tabline(tabs, width, tab_close);
     for span in &spans {
-        // Every tab starts with a `▎` mark, so neighbouring tabs read as
-        // separate tabs: the current tab's mark has its own color and its
-        // label is bold, as Neovim's `TabLineSel`; the other marks are gray.
-        let (fg, bg, label_mods) = if span.active {
-            (
-                theme.tabline.active_fg,
-                theme.tabline.active_bg,
-                CellModifiers::BOLD,
-            )
-        } else {
-            (theme.tabline.fg, theme.tabline.bg, CellModifiers::NONE)
-        };
-        let lead_fg = if span.active {
-            theme.tabline.indicator_fg
-        } else {
-            theme.tabline.inactive_indicator_fg
-        };
-        let mut col = write_span(
-            grid,
-            0,
-            span.start,
-            span.end,
-            TABLINE_INDICATOR,
-            lead_fg,
-            bg,
-            CellModifiers::NONE,
-        );
-        if let Some(count) = &span.count {
-            col = write_span(
-                grid,
-                0,
-                col,
-                span.end,
-                count,
-                theme.tabline.count_fg,
-                bg,
-                CellModifiers::BOLD,
-            );
-        }
-        if span.modified {
-            col = write_span(grid, 0, col, span.end, "+", fg, bg, CellModifiers::NONE);
-        }
-        if span.count.is_some() || span.modified {
-            col = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
-        }
-        col = write_span(grid, 0, col, span.end, &span.label, fg, bg, label_mods);
-        let _ = write_span(grid, 0, col, span.end, " ", fg, bg, CellModifiers::NONE);
+        draw_tab(grid, span, tab_close, theme);
     }
     if close {
         grid.set_cell_with_char(
@@ -133,6 +92,70 @@ pub(super) fn render_tabline(tabs: &[TabSnapshot], grid: &mut CellGrid, theme: &
             theme.tabline.bg,
             None,
             CellModifiers::NONE,
+        );
+    }
+}
+
+/// Draws one tab. Every tab starts with a `▎` mark, so neighbouring tabs
+/// read as separate tabs: the current tab's mark has its own color and its
+/// label is bold, as Neovim's `TabLineSel`; the other marks are gray. A tab
+/// under the mouse is lighter, and the close icon shows on the tabs
+/// [`TabClose::shows`] picks, in the room every tab keeps for it.
+fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose, theme: &UiTheme) {
+    let t = &theme.tabline;
+    let (fg, bg, label_mods, lead_fg) = if span.active {
+        (
+            t.active_fg,
+            t.active_bg,
+            CellModifiers::BOLD,
+            t.indicator_fg,
+        )
+    } else if span.hovered {
+        (
+            t.active_fg,
+            t.hover_bg,
+            CellModifiers::NONE,
+            t.inactive_indicator_fg,
+        )
+    } else {
+        (t.fg, t.bg, CellModifiers::NONE, t.inactive_indicator_fg)
+    };
+    let none = CellModifiers::NONE;
+    let (start, end) = (span.start, span.end);
+    let mut col = write_span(grid, 0, start, end, TABLINE_INDICATOR, lead_fg, bg, none);
+    if let Some(count) = &span.count {
+        col = write_span(
+            grid,
+            0,
+            col,
+            end,
+            count,
+            t.count_fg,
+            bg,
+            CellModifiers::BOLD,
+        );
+    }
+    if span.modified {
+        col = write_span(grid, 0, col, end, "+", fg, bg, none);
+    }
+    if span.count.is_some() || span.modified {
+        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+    }
+    col = write_span(grid, 0, col, end, &span.label, fg, bg, label_mods);
+    let blank = " ".repeat(usize::from(end.saturating_sub(col)));
+    let _ = write_span(grid, 0, col, end, &blank, fg, bg, none);
+    if let Some(close_col) = span.close
+        && tab_close.shows(span.active, span.hovered)
+    {
+        let _ = write_span(
+            grid,
+            0,
+            close_col,
+            end,
+            &tab_close.icon,
+            t.close_fg,
+            bg,
+            none,
         );
     }
 }
