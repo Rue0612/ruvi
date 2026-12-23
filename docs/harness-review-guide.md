@@ -1,141 +1,31 @@
-# Interactive Code Review Guide for AI Harness Plugins
+# Code review guide for AI plugins
 
-This guide specifies how `ruvi-harness` (and any other AI plugin) should combine
-Ruvi's `review/*` and `ui/flow/*` primitives to build token-efficient,
-high-signal interactive code reviews. For exact wire schemas and capability
-rules, see `crates/ruvi/docs/plugin-api.md` and `docs/decisions/0013-plugin-api-v1-finalization.md`.
+How a plugin builds a review with `review/*` and `ui/flow/*`. Fields and limits: [`:help plugin-api`](../crates/ruvi/docs/plugin-api.md).
 
-## 1. Pointer-Only RPC: Never Paste Code Into Commentary
+## Rules
 
-Ruvi already renders buffers and review diffs natively (with syntax
-highlighting, side-by-side or inline diff views, and per-hunk accept/reject).
-An AI plugin must **never** paste code snippets, diffs, or file contents into
-`ui/flow` node bodies or chat replies.
+- **Never paste code.** Point to it with `target`. Ruvi draws the live code, and the model writes fewer tokens.
+- **Order by layer, not by file name:** types, core logic and security, API, UI, then tests and docs. Link them with `edges`, labeled `"enforces"`, `"consumes"` or `"verifies"`.
+- **One node per concern,** usually one hunk. Not one per line or per file.
+- **One or two sentences per node:** why it changed and what to check. Don't describe the syntax.
+- **`kind`:** `explain` for intent, `risk` for real hazards only, `question` for a choice the user must make, `tip` for what is safe to skim.
+- **Large changes** open with `mode: "map"`.
+- **Layout:** `side_by_side` for structural changes, `inline` for small ones or narrow windows. Switching never loses decisions.
 
-Instead, send **pointers** (`target` pointing to a review hunk or buffer line
-range) plus short semantic commentary:
+## Questions and edits
 
-- **Lower token cost:** model output contains intent and risk analysis, not
-  duplicated source code.
-- **Zero drift:** the reviewer reads live editor buffers and diffs rather than
-  stale markdown fences.
-- **Direct action:** clicking or moving the cursor onto an anchored range jumps
-  straight to the relevant node and lets the user accept, reject, or ask about
-  that exact hunk.
+Give nodes actions with `input: true`: `reply` to ask, `edit` to request a change. On `ui/flow/action`:
 
-## 2. Structure Walkthroughs in Layered Cohorts
+1. Send the model only the node, the code of its target, the user's text and the earlier questions of that branch. Never the whole repository or chat.
+2. For a question, add the answer as a child node with `ui/flow/update`, and make it active.
+3. For an edit, call `review/propose` again and link a node to the new review in the same flow.
+4. On `review/resolved` and `ui/flow/closed`, clean up the plugin's state.
 
-Never walk a multi-file change in alphabetical file order. Reading `a.rs`
-before `types.rs` forces the reviewer to decode callers before seeing the data
-model and tests before seeing the contract.
+## Example
 
-Group review nodes into **layered cohorts**, ordered from foundation to edge:
+Every message goes with `Content-Length` framing. A test checks these examples against the protocol.
 
-1. **Data / Types & Schema:** structs, enums, wire payloads, state shapes, and
-   invariants.
-2. **Core Logic & Security Boundaries:** domain rules, state transitions,
-   sandbox checks, and error handling.
-3. **API / Contracts:** RPC handlers, trait boundaries, public methods, and
-   config keys.
-4. **UI / Presentation:** frontend-agnostic state, renderers, keymaps, and
-   theme keys.
-5. **Tests & Docs:** unit/integration tests, regression coverage, and `:help`
-   or reference docs.
-
-Within a cohort, link prerequisites to dependents with directed `edges`. Across
-cohorts, add labeled edges (`"enforces"`, `"consumes"`, `"verifies"`) so the
-reviewer can trace *why* a downstream change exists.
-
-## 3. Prompting Rules for the AI
-
-Instruct the model generating the walkthrough to follow strict signal-to-noise
-rules:
-
-- **1–2 sentences per node body:** explain *why* the change exists and *what to
-  verify*. Never narrate syntax the diff already makes obvious (e.g., avoid
-  "adds parameter `x` to function `foo`").
-- **No fenced code blocks in `body`:** reference exact lines through `target`
-  instead.
-- **Choose `kind` deliberately:**
-  - `"explain"` — architectural intent, invariants, or control/data flow.
-  - `"risk"` — real security, concurrency, data-loss, compatibility, or
-    edge-case hazards. Use sparingly so every `risk` badge commands attention.
-  - `"question"` — open trade-offs or assumptions that require a human choice.
-  - `"tip"` — low-risk reading hints (e.g., mechanical refactor safe to skim).
-- **Right granularity:** one node per logical concern (typically one hunk or a
-  tightly related range), not one node per line and not one catch-all node per
-  file.
-
-## 4. Wiring Map Mode, Code Anchors, and Diff Layouts
-
-### Bird's-Eye Flowchart (`edges` + `mode: "map"`)
-- Provide directed `edges` (`{ "from", "to", "label"? }`) connecting cohorts
-  and branching paths (for example, happy path vs. error path, or root cause
-  vs. affected callers).
-- The user toggles between focused step-by-step navigation (`mode: "step"`) and
-  the bird's-eye flowchart overview (`mode: "map"`) by pressing `m`.
-- For large changes (many files or multiple branches), open with
-  `mode: "map"` so the reviewer sees cohorts, risk badges, and branches before
-  diving into a step.
-
-### Code-as-Button Anchors (`target`)
-- Attach a `target` to every code-bound node:
-  - Review hunk: `{ "kind": "review", "review": 1, "file": "...", "hunk": 0 }`
-  - Buffer range: `{ "kind": "buffer", "path": "...", "line": 40, "endLine": 58 }`
-  - Plugin view: `{ "kind": "view", "view": 3, "line": 12 }`
-  - Non-anchored summary/branch node: `{ "kind": "none" }`
-- Ruvi highlights anchored ranges inline (Google-Docs comment style). Moving
-  the cursor onto or clicking an anchored range activates that node and exposes
-  its outgoing branches and actions directly from the code.
-
-### Switching Review Layouts (`side_by_side` vs `inline`)
-- `review/propose`, `review/focus`, and review `target`s accept
-  `layout: "side_by_side" | "inline"`.
-- Both layouts share one frontend-agnostic review state in core, so switching
-  layouts via `review/focus` (or by user toggle) never remounts the review or
-  discards hunk accept/reject decisions.
-- Recommended defaults: start with `"side_by_side"` for multi-line structural
-  changes; switch to `"inline"` on `review/focus` for small single-line guards
-  or narrow panes.
-
-## 5. Real-Time Q&A and Small Edit Requests (`ui/flow/action`)
-
-Attach inline text-input actions (`"input": true`) to nodes so the reviewer can
-interrogate or amend changes without leaving the walkthrough:
-
-- `"reply"` (`key: "r"`, `input: true`) — ask a clarifying question about the
-  active node.
-- `"edit"` (`key: "e"`, `input: true`) — request a targeted follow-up patch.
-
-When the user submits input, Ruvi sends a `ui/flow/action` notification with
-`{ "flow", "node", "action", "text" }`.
-
-### Minimal-Context Model Round-Trip
-Do **not** replay the full repo or full chat transcript. Send the model only:
-1. The active `node` (`id`, `title`, `body`, `kind`).
-2. The resolved `target` (only the anchored hunk or buffer line range).
-3. The user's `text` (plus any direct parent clarification nodes on this
-   branch).
-
-### Updating the Live Flow Without Closing It
-- **Clarification (`reply`):** call `ui/flow/update` with `upsertNodes` (the
-  concise answer node), `upsertEdges` linking `active_node -> answer_node`,
-  and `active` set to the new node.
-- **Small edit request (`edit`):** generate the focused edits, call
-  `review/propose` to create a follow-up review (receiving e.g. `review: 2`),
-  and call `ui/flow/update` with `upsertNodes` + `upsertEdges` targeting
-  `review: 2`. The user inspects and accepts or rejects the revision inside the
-  same open flow.
-- **Lifecycle cleanup:** listen for `review/resolved` (to annotate resolved
-  nodes or trigger follow-up steps) and `ui/flow/closed` (to drop plugin-side
-  flow state).
-
-## 6. Concrete JSON-RPC Sequence
-
-All messages below are sent with standard `Content-Length: <bytes>\r\n\r\n`
-framing (omitted here for readability).
-
-### Step 1: Propose a multi-file review (`Plugin -> Ruvi`)
+### 1. Propose a multi-file review
 ```json
 {
   "jsonrpc": "2.0",
@@ -170,12 +60,12 @@ framing (omitted here for readability).
   }
 }
 ```
-Response (`Ruvi -> Plugin`):
+Ruvi answers:
 ```json
 { "jsonrpc": "2.0", "id": 1, "result": { "review": 1 } }
 ```
 
-### Step 2: Open a layered cohort walkthrough (`Plugin -> Ruvi`)
+### 2. Open a layered cohort walkthrough
 ```json
 {
   "jsonrpc": "2.0",
@@ -226,12 +116,12 @@ Response (`Ruvi -> Plugin`):
   }
 }
 ```
-Response (`Ruvi -> Plugin`):
+Ruvi answers:
 ```json
 { "jsonrpc": "2.0", "id": 2, "result": { "flow": 1 } }
 ```
 
-### Step 3: Focus a hunk and switch layout live (`Plugin -> Ruvi`)
+### 3. Focus a hunk and switch layout live
 ```json
 {
   "jsonrpc": "2.0",
@@ -247,7 +137,7 @@ Response (`Ruvi -> Plugin`):
 }
 ```
 
-### Step 4: User asks a question inline (`Ruvi -> Plugin` notification)
+### 4. User asks a question inline
 ```json
 {
   "jsonrpc": "2.0",
@@ -261,9 +151,7 @@ Response (`Ruvi -> Plugin`):
 }
 ```
 
-### Step 5: Plugin appends clarification without closing the flow (`Plugin -> Ruvi`)
-The plugin calls the model with only `{ node: bwrap-guards, target hunk, text }`
-and updates the live graph:
+### 5. Plugin appends clarification without closing the flow
 ```json
 {
   "jsonrpc": "2.0",
@@ -297,7 +185,7 @@ and updates the live graph:
 }
 ```
 
-### Step 6: User requests a follow-up test (`Ruvi -> Plugin` notification)
+### 6. User requests a follow-up test
 ```json
 {
   "jsonrpc": "2.0",
@@ -311,9 +199,8 @@ and updates the live graph:
 }
 ```
 
-### Step 7: Plugin proposes follow-up patch and links it in the same flow (`Plugin -> Ruvi`)
-First call `review/propose` for the new test hunk (receiving `{ "review": 2 }`),
-then link it into the active flow:
+### 7. Plugin proposes follow-up patch and links it in the same flow
+After `review/propose` answered `{ "review": 2 }`:
 ```json
 {
   "jsonrpc": "2.0",
@@ -345,7 +232,7 @@ then link it into the active flow:
 }
 ```
 
-### Step 8: Review resolved and flow closed (`Ruvi -> Plugin` notifications)
+### 8. Review resolved and flow closed
 ```json
 {
   "jsonrpc": "2.0",

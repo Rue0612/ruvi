@@ -1,67 +1,62 @@
 # Motions, Navigation & Text Objects
 
-Ruvi implements Vim-compatible composable motions (`[count]<motion>`) and text objects (`<op>[count]{i|a}<object>`).
+A motion takes a count: `[count]<motion>`. A text object follows an operator: `<op>[count]{i|a}<object>`.
 
-## Basic & Line Motions
+## Lines
 
-- `h` / `j` / `k` / `l` (and arrow keys) — Move left, down, up, right
-- `0` / `<Home>` — Column `0` of logical line
-- `^` — First non-blank character on current line
-- `$` / `<End>` — End of current (or `count`-th) line
-- `g_` — Last non-blank character on current line
-- `{count}|` — Jump to 1-based screen display column
-- `+` / `<CR>` / `-` / `_` — Linewise first non-blank navigation
-- `gj` / `gk` / `g0` / `g^` / `g$` — Visual (wrapped) display-line motions
+- `h` / `j` / `k` / `l` — Left, down, up, right (arrows too)
+- `0` / `<Home>` — Start of the line
+- `^` — First non-blank character
+- `$` / `<End>` — End of the line
+- `g_` — Last non-blank character
+- `{count}|` — Screen column
+- `+` / `<CR>` / `-` / `_` — First non-blank of the next, next, previous, current line
+- `gj` / `gk` / `g0` / `g^` / `g$` — The same on wrapped screen lines
 
-## Word, Paragraph & Bracket Motions
+## Words, paragraphs and brackets
 
-- `w` / `b` / `e` / `ge` — Keyword word forward, backward, end, previous end
-- `W` / `B` / `E` / `gE` — Whitespace-delimited WORD motions
-- `f{c}` / `F{c}` / `t{c}` / `T{c}` — Single-line character search (`;` repeats, `,` reverses)
-- `{` / `}` — Paragraph backward / forward
-- `(` / `)` — Sentence backward / forward
-- `%` — Jump to matching bracket (`()`, `[]`, `{}`), or `{count}%` file percentage
-- `gg` / `G` — Buffer start/end (or `[count]gg` / `[count]G` to 1-based line)
-- `H` / `M` / `L` — Top, middle, bottom line of active window
+- `w` / `b` / `e` / `ge` — Next word, previous word, end, previous end
+- `W` / `B` / `E` / `gE` — The same for words separated by spaces
+- `f{c}` / `F{c}` / `t{c}` / `T{c}` — To or before a character on the line (`;` repeats, `,` reverses)
+- `{` / `}` — Previous / next paragraph
+- `(` / `)` — Previous / next sentence
+- `%` — Matching bracket; `{count}%` goes to that percentage of the file
+- `gg` / `G` — First / last line, or line `[count]`
+- `H` / `M` / `L` — Top, middle, bottom of the window
 
-## Marks, Jumps & Changelist
+## Marks and jumps
 
-- `m{a-z}` — Set buffer-local mark; `m{A-Z}` — Set global mark
-- `'{mark}` / `` `{mark} `` — Jump to mark (linewise vs exact column)
-- `<C-o>` / `<C-i>` — Step backward / forward in jump list
-- `g;` / `g,` — Step older / newer in change list
+- `m{a-z}` — Set a mark in the buffer; `m{A-Z}` sets a global one
+- `'{mark}` / `` `{mark} `` — Go to the line / exact place of a mark
+- `<C-o>` / `<C-i>` — Older / newer jump
+- `g;` / `g,` — Older / newer change
 
-## Text Objects (Operator-Pending & Visual)
+## Text objects
 
-- `iw` / `aw`, `iW` / `aW` — Inner / around word or WORD
-- `ip` / `ap`, `is` / `as` — Inner / around paragraph or sentence
-- `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Delimiter blocks
-- `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quoted strings
+`i` is inner, `a` is around.
+
+- `iw` / `aw`, `iW` / `aW` — Word
+- `ip` / `ap`, `is` / `as` — Paragraph, sentence
+- `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
+- `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quotes
 
 ## mini.ai Text Objects (`[textobjects] ai = true`, the default)
 
-With `ai` on, `a` / `i` objects work like mini.ai in Rue's Neovim: they
-search the cursor line first, then `n_lines` lines around it, and pick the
-smallest object around the cursor, or else the next one to the right. So
-`di(` on `x (ab) (cd)` with the cursor on `x` empties `(ab)`, and `ci"` works
-anywhere before the string. A count picks an outer object (`d2i)`), and in
-Visual mode repeating `i)` / `a)` grows the selection.
+They work like mini.ai: the cursor line first, then `n_lines` around it. The smallest object around the cursor wins, or else the next one. A count picks an outer object (`d2i)`). In Visual mode, repeating `i)` / `a)` grows the selection.
 
-- `(` `[` `{` `<` — inner drops the whitespace next to the brackets; `)` `]` `}` `>` keep it
-- `b` — any of `()`, `[]`, `{}`; `q` — any of `''`, `""`, ` `` `
-- `"` `'` `` ` `` — quotes, paired from the line start (`"a" x "b"`: never ` x `)
-- `a` — function argument: `aa` takes one comma with it, `ia` only the argument
-- `f` — function call: `af` is `foo.bar(1, 2)`, `if` is `1, 2`
-- `t` — HTML/XML tag: `it` is the content, `at` the whole tag
-- Any other punctuation (`_`, `,`, `*`, `/`, ...) — the text between two of
-  them; `a` also takes the right one (`da_` on `x_ab_c` gives `x_c`)
-- `an{obj}` / `in{obj}` — next object; `al{obj}` / `il{obj}` — last (previous) object
-- `g[{obj}` / `g]{obj}` — jump to the left / right edge of `a{obj}` (also after an operator)
-- `w`, `W`, `s`, `p`, `B` and other letters keep Vim's objects
+- `(` `[` `{` `<` — Brackets without the inner spaces; `)` `]` `}` `>` keep them
+- `b` — Any of `()`, `[]`, `{}`; `q` — any of `''`, `""`, ` `` `
+- `"` `'` `` ` `` — Quotes, paired from the start of the line
+- `a` — Function argument; `aa` takes one comma too
+- `f` — Function call: `af` is `foo.bar(1, 2)`, `if` is `1, 2`
+- `t` — HTML/XML tag
+- Any other punctuation (`_`, `,`, `*`, `/`, ...) — Text between two of them; `a` takes the right one too
+- `an{obj}` / `in{obj}` — Next object; `al{obj}` / `il{obj}` — previous object
+- `g[{obj}` / `g]{obj}` — Left / right edge of `a{obj}`
+- `w`, `W`, `s`, `p`, `B` and other letters — Vim's objects
 
 ```toml
 [textobjects]
 ai = true      # false: plain Vim text objects
 n_lines = 500  # lines searched around the cursor
 ```
-

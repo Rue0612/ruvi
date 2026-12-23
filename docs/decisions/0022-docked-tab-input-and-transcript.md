@@ -1,52 +1,16 @@
 # 0022. Docked tab input and plugin transcript buffers
 
-- Status: accepted
-- Decided by: Rue, 2026-12-16
+Accepted, 2026-12-16
 
-## Context
-ruvi-harness needs a chat-style agent screen: the agent's reply streams in
-while the user reads it, and a text box at the bottom takes the next message
-(like opencode). Plugin views only react to fixed keys, so no plugin can take
-free text. `editor/stream` needs an existing buffer and the `editor-write`
-grant, which would let the harness write to any of the user's buffers.
-ADR 0004 rules out side panels and splits: new screens open in tabs.
+**Decision:**
+- `tab/open` with `transcript: true` opens a read-only buffer owned by the plugin. With only `ui`, the plugin can stream into that buffer and no other. It goes away with the tab.
+- `ui/input/open` docks a text box at the bottom of that tab, one per tab. It edits like the command line, wraps and grows up to a limit, then scrolls.
+- `<CR>` sends the text and keeps the box, `<C-j>` adds a line, `<Up>` and `<Down>` recall, `<Esc>` goes to the transcript, and `i`, `a` or `<CR>` come back.
 
-## Decision
-- `tab/open` gets `transcript: bool` (default `false`). When `true`, the new
-  tab shows one plugin-owned scratch buffer: no file, read-only to the user,
-  never saved, and unlisted in buffer pickers. The result adds
-  `buffer: BufferRef`. With only the `ui` grant, the plugin may run
-  `editor/stream/*` on that buffer (and no other). The buffer goes away when
-  the tab closes.
-- New `ui/input/open { tab, prompt?, placeholder? } → { input }`: a text box
-  docked at the bottom of that tab, drawn by Ruvi with theme colors, and part
-  of the tab (never a float or split). It needs the `ui` grant and a tab the
-  plugin opened. One input per tab.
-- Editing: Insert-mode editing as in the command line (unicode width correct,
-  wraps and grows upward up to a named max-rows constant, then scrolls).
-  `<CR>` sends the text as notification `ui/input/submit { input, text }`,
-  clears the box and keeps it open. `<C-j>` inserts a newline. `<Up>`/`<Down>`
-  recall earlier entries (per input, bounded by a named constant). `<Esc>`
-  leaves the box and focuses the transcript. `i`, `a` or `<CR>` in the
-  transcript buffer focuses the box again.
-- `ui/input/close { input }` from the plugin; `ui/input/closed { input }` from
-  Ruvi when the tab closes or the plugin stops.
-- Text is sanitized like every other plugin-facing text (`ui/sanitize.rs`).
+**Why:** any plugin can build a chat with it, the transcript has real Vim motions, and the plugin can't write to the user's buffers.
 
-## Rationale
-- One generic, docked input is reusable (searches, commit messages, other chat
-  plugins) and follows ADR 0010. A harness-specific chat view would put one
-  plugin's screen into the core.
-- The transcript buffer gives the reply real Vim motions, search and yank,
-  while scoping writes to a buffer the plugin owns (least privilege; no
-  `editor-write`).
-- Docked to the tab keeps ADR 0004: one window on screen, no panels.
-
-## Alternatives rejected
-- A chat view kind in the core: harness-specific and not reusable.
-- A side panel for the transcript (`PanelRight`): against ADR 0004 (Rue).
-- Typing in a normal buffer and sending with an Ex command: brings back `:`
-  for every message.
-- Pre-filling the command line with `:Harness prompt <id> `: still the command
-  line.
-- Granting the harness `editor-write`: too broad for a zero-trust plugin.
+**Rejected:**
+- A chat view in the core: only for one plugin.
+- A side panel: windows open in tabs (0004).
+- Sending with an Ex command, or filling the command line: `:` for every message.
+- Giving the harness `editor-write`: too broad.
