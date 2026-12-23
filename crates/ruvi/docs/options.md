@@ -128,6 +128,23 @@ Integer, default `10`. Lines kept visible above and below the cursor. The
 file picker and the file tree keep the same margin around the selected entry.
 `:set scrolloff=<N>` changes it until Ruvi exits; config.toml stays the source.
 
+### `textwidth`
+Integer, default `80`. The widest a paragraph gets, in cells. The map tab
+wraps a node's explanation at this width when the node grows (`:help
+map-tab`), and the note over a code node's code is at most this wide, its
+left line included (`:help map-code`).
+
+### `default_minimap`
+String, default `"current_level"`. The minimap that full-screen code in the
+map tab starts with: `"current_level"` shows the map of the level you are in,
+`"whole_map"` the whole flow's map. `<leader>hto` switches while Ruvi runs
+(`:help map-minimap`).
+
+### `max_minimaps`
+Integer, default `1`. How many minimaps show at once over full-screen code in
+the map tab. `0` shows none; `2` shows both, inside a group's map. Values above
+`2` show both.
+
 ### `signcolumn`
 String, default `"yes"`. `"yes"` always reserves the sign column; `"no"`
 hides it.
@@ -162,6 +179,21 @@ Bool, default `true`. Horizontal splits open below.
 ### `showtabline`
 Integer, default `1`. `0` never, `1` only with two or more tabs, `2` always
 (`:help tabs`).
+
+### `tab_close_button`
+String, default `"hover"`. Which tabs show a close icon after the label; a
+click on it closes that tab: `"hover"` only the tab under the mouse,
+`"current"` the current tab and the tab under the mouse, `"all"` every tab,
+`"never"` none. Every tab keeps room for the icon, shown or not, so tabs
+never move when the mouse passes over them; `"never"` keeps no room.
+Needs `mouse = true`.
+
+### `tab_close_icon`
+String, default `""`. The close icon. Empty picks `󰅖` with
+`have_nerd_font = true` and `✕` without.
+
+### `tab_close_padding`
+Integer, default `2`. Blank columns between a tab's label and its close icon.
 
 ### `windows.open`
 String, default `"tab"`. Where new windows open: `"tab"` puts each one in a

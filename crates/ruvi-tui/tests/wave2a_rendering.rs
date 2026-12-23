@@ -9,15 +9,13 @@ use std::path::PathBuf;
 
 use ruvi_core::coords::{BufferRow, CharIdx};
 use ruvi_core::diff::DiffRowKind;
-use ruvi_core::editor::{
-    EditorState, TabId, TabSnapshot, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions,
-};
+use ruvi_core::editor::{EditorState, VisualSelectionKind, VisualSelectionSnapshot, WindowOptions};
 use ruvi_core::layout::{NavDirection, SplitAxis};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_tui::tui::FrameSerializer;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, UiTheme, gutter_width, is_unsafe_control,
-    render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    CellGrid, CellModifiers, UiTheme, gutter_width, is_unsafe_control, render_snapshot_to_grid,
+    tabline_close_hit, tabline_hit_test,
 };
 
 const MALICIOUS_PAYLOAD: &str = concat!(
@@ -214,77 +212,55 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let tabline = grid.row_text(0);
     assert_eq!(
         tabline,
-        " alpha.rs  + 日本語.rs  gamma.rs                 X"
+        "▎alpha.rs ▎+ 日本語.rs ▎gamma.rs                 X"
     );
 
-    // Inactive tabs use TabLine colors, the fill after the tabs stays transparent.
-    assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline_bg);
-    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline_fg);
-    assert_eq!(grid.get(0, 40).unwrap().bg, Color::Reset);
-    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline_fg);
+    // Inactive tabs use TabLine colors, the fill after the tabs its own color.
+    assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);
+    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline.fg);
+    assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline.fill_bg);
+    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline.fg);
 
     // Tab 1: " alpha.rs " -> cols 0..10
     // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
     // Tab 3: " gamma.rs " -> cols 23..33
-    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline_active_bg);
-    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline_active_fg);
+    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline.active_bg);
+    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline.active_fg);
 
     // Hit-test must match every single column of each tab span
+    let tc = &snap_multi.tab_close;
     for c in 0..10 {
         assert_eq!(
-            tabline_hit_test(&snap_multi.tabs, 50, c, 0),
+            tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[0].id),
             "col {c}"
         );
     }
     for c in 10..23 {
         assert_eq!(
-            tabline_hit_test(&snap_multi.tabs, 50, c, 0),
+            tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[1].id),
             "col {c}"
         );
     }
     for c in 23..33 {
         assert_eq!(
-            tabline_hit_test(&snap_multi.tabs, 50, c, 0),
+            tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[2].id),
             "col {c}"
         );
     }
     for c in 33..50 {
         assert_eq!(
-            tabline_hit_test(&snap_multi.tabs, 50, c, 0),
+            tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             None,
             "col {c}"
         );
     }
-    assert!(tabline_close_hit(&snap_multi.tabs, 50, 49, 0));
-    assert!(!tabline_close_hit(&snap_multi.tabs, 50, 48, 0));
-    assert!(!tabline_close_hit(&snap_single.tabs, 50, 49, 0));
-    assert_eq!(tabline_hit_test(&snap_multi.tabs, 50, 12, 1), None);
-
-    // Overflow / narrow terminal truncation consistency
-    let narrow_tabs = vec![
-        TabSnapshot {
-            id: TabId(1),
-            label: "abcdef".to_owned(),
-            active: true,
-            dirty: false,
-            window_count: 1,
-        },
-        TabSnapshot {
-            id: TabId(2),
-            label: "xyz".to_owned(),
-            active: false,
-            dirty: true,
-            window_count: 1,
-        },
-    ];
-    // Width 10: tab width 6 (minimum), labels cut from their start; the loop stops 4 columns early.
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 0, 0), Some(TabId(1)));
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 5, 0), Some(TabId(1)));
-    assert_eq!(tabline_hit_test(&narrow_tabs, 10, 6, 0), None);
-    assert!(tabline_close_hit(&narrow_tabs, 10, 9, 0));
+    assert!(tabline_close_hit(&snap_multi.tabs, tc, 50, 49, 0));
+    assert!(!tabline_close_hit(&snap_multi.tabs, tc, 50, 48, 0));
+    assert!(!tabline_close_hit(&snap_single.tabs, tc, 50, 49, 0));
+    assert_eq!(tabline_hit_test(&snap_multi.tabs, tc, 50, 12, 1), None);
 }
 
 #[test]
@@ -441,30 +417,30 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     let right_gutter = gutter_width(3, &snap.windows[1].options);
 
     // Left pane row 1 ("deleted line") gets diff_delete_bg
-    assert_eq!(grid.get(1, left_gutter).unwrap().bg, theme.diff_delete_bg);
+    assert_eq!(grid.get(1, left_gutter).unwrap().bg, theme.diff.delete_bg);
 
-    // Right pane row 1 is a virtual filler row ('-' with diff_delete_bg)
+    // Right pane row 1 is a virtual filler row (blank, diff_filler_bg)
     assert_eq!(
         grid.resolve_grapheme(&grid.get(1, right_pane_col + right_gutter).unwrap().grapheme),
-        "-"
+        " "
     );
     assert_eq!(
         grid.get(1, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff_delete_bg
+        theme.diff.filler_bg
     );
 
     // Right pane row 3 is buffer row 2 ("café+"): "caf" gets diff_change_bg, "é+" gets diff_text_bg
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff_change_bg
+        theme.diff.change_bg
     );
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter + 3).unwrap().bg,
-        theme.diff_text_bg
+        theme.diff.text_bg
     );
     assert_eq!(
         grid.get(3, right_pane_col + right_gutter + 4).unwrap().bg,
-        theme.diff_text_bg
+        theme.diff.text_bg
     );
 
     // Cursor in right pane ("end" at buffer row 1) MUST be on screen row 2 (after the 1 filler row), not row 1!

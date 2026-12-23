@@ -27,6 +27,7 @@ use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
+use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
 use super::{open, tabs};
 
@@ -74,6 +75,8 @@ pub struct PluginUi {
     pub(crate) flows: PluginFlows,
     /// Open `review/propose` sessions.
     pub(crate) reviews: PluginReviews,
+    /// The map tab of each open flow (decision 0031).
+    pub(crate) maps: MapTabs,
     /// Roots of the tabs plugins opened (`tab/open`).
     pub(crate) tabs: TabContextMap,
     /// The home screen a plugin draws when Ruvi starts without a file.
@@ -358,6 +361,36 @@ impl PluginUi {
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         !gone.is_empty() || self.tabs.len() != tabs_before || docked
+    }
+
+    /// Opens and closes the map tabs with their flows (decision 0031).
+    /// Returns whether the screen changed.
+    pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
+        self.maps.sync(&mut self.flows, &self.reviews, editor)
+    }
+
+    /// Whether the active tab is a flow's map tab.
+    #[must_use]
+    pub fn in_map_tab(&self, editor: &EditorState) -> bool {
+        self.maps.flow_in(editor.active_tab_id()).is_some()
+    }
+
+    /// Whether the active flow's step card shows in the active tab, and
+    /// takes its keys there: a flow that walks through a review only in
+    /// that review's tab, any other flow in every tab but a map tab.
+    #[must_use]
+    pub fn step_card_here(&self, editor: &EditorState) -> bool {
+        let here = editor.active_tab_id();
+        if self.maps.flow_in(here).is_some() {
+            return false;
+        }
+        let Some(session) = self.flows.sessions().last() else {
+            return false;
+        };
+        match super::map_tab::review_of(session) {
+            Some(review) => self.reviews.tab_of(review) == Some(here),
+            None => true,
+        }
     }
 
     /// Whether a served call changed what is on screen since the last call.

@@ -412,9 +412,10 @@ pub(super) fn render_pane(
             .and_then(|m| m.get(&entry.buffer_row))
             .and_then(|kind| match kind {
                 DiffRowKind::Equal => None,
-                DiffRowKind::Added => Some(theme.diff_add_bg),
-                DiffRowKind::Deleted | DiffRowKind::Filler => Some(theme.diff_delete_bg),
-                DiffRowKind::Modified => Some(theme.diff_change_bg),
+                DiffRowKind::Added => Some(theme.diff.add_bg),
+                DiffRowKind::Deleted => Some(theme.diff.delete_bg),
+                DiffRowKind::Filler => Some(theme.diff.filler_bg),
+                DiffRowKind::Modified => Some(theme.diff.change_bg),
             });
 
         if is_cursorline {
@@ -1010,7 +1011,7 @@ pub(super) fn resolve_highlight_colors(
     } else if is_search {
         (theme.search_fg, theme.search_bg)
     } else if is_inline_diff {
-        (base_fg, theme.diff_text_bg)
+        (base_fg, theme.diff.text_bg)
     } else {
         (base_fg, base_bg)
     }

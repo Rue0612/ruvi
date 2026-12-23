@@ -27,6 +27,10 @@ pub(crate) mod home;
 mod host_ui;
 mod keybind;
 mod load;
+mod map_actions;
+mod map_code;
+mod map_minimap;
+mod map_tab;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
@@ -54,6 +58,9 @@ use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
+pub(crate) use self::map_actions::{
+    KEYS as MAP_KEYS, TOGGLE_KEYS as MAP_TOGGLE_KEYS, is_map_command,
+};
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, KEYS as REVIEW_KEYS, ReviewCommand, is_review_command,
@@ -62,8 +69,9 @@ pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 
+use crate::config::RuviConfig;
 #[cfg(test)]
-use crate::config::{RuviConfig, XdgPaths};
+use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// What [`Externals::poll`] asks the editor to do.
@@ -134,6 +142,13 @@ pub fn sandbox_launcher() -> Result<Option<SandboxLauncher>, String> {
 }
 
 impl Externals {
+    /// Takes the settings of `config.toml` the plugins' UI uses: the map
+    /// tab's minimaps. Called on load and when `config.toml` is reloaded.
+    pub fn apply_config(&mut self, config: &RuviConfig) {
+        let options = map_minimap::MinimapOptions::of(config);
+        self.ui.maps.set_minimap_options(options);
+    }
+
     /// Adds the plugins' Ex commands and keys to the editor. Returns
     /// warnings for names and keys that were already taken.
     ///

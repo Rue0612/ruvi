@@ -67,6 +67,7 @@ use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
     fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    tabline_tab_close_hit,
 };
 
 use crate::app::actions::{
@@ -687,12 +688,7 @@ fn event_loop(
                             ) {
                                 needs_redraw |= app::dialog::feed(input, editor, modal, services);
                             }
-                        } else if app::plugin_ui::mouse(
-                            mouse,
-                            editor,
-                            (grid.width(), grid.height()),
-                            services,
-                        ) {
+                        } else if app::plugin_ui::mouse(mouse, editor, services) {
                             needs_redraw = true;
                         } else if services.plugins.has_focus() {
                             let term = (grid.width(), grid.height());
@@ -757,6 +753,9 @@ fn build_scope_context(editor: &EditorState) -> ScopeContext {
     let mut ctx = ScopeContext::new(editor.active_buffer_id());
     if let Some(ft) = editor.active_buffer().filetype() {
         ctx = ctx.with_filetype(ft);
+    }
+    if let Some(layer) = editor.active_key_layer() {
+        ctx = ctx.with_layer(layer);
     }
     ctx
 }

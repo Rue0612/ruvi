@@ -53,6 +53,7 @@ impl Externals {
             data_dirs: BTreeMap::new(),
             ui: PluginUi::default(),
         };
+        externals.apply_config(config);
         let (_, warnings) = externals.add_installed(config, paths, root, sandbox, None);
         if externals.declared.is_empty() {
             return (None, warnings);

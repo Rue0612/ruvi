@@ -34,6 +34,8 @@ pub const MAX_TAG_CHARS: usize = 32;
 pub const MAX_GROUP_CHARS: usize = 48;
 /// Maximum character length of a layer filter pill label.
 pub const MAX_FILTER_LABEL_CHARS: usize = 24;
+/// Maximum character length of what a group box counts (`Red→Green`).
+pub const MAX_COUNT_LABEL_CHARS: usize = 24;
 /// Anti-spoofing prefix prepended to every plugin flow title.
 pub const FLOW_TITLE_PREFIX: &str = "Plugin ";
 
@@ -80,7 +82,7 @@ pub struct FlowFilterState {
 }
 
 /// Semantic tone of a flow node, mapped to theme colors by frontends.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FlowNodeKind {
     /// General explanation of code or architecture.
     #[default]
@@ -244,81 +246,6 @@ pub struct CodeAnchor {
     pub active: bool,
 }
 
-/// One positioned node box in the bird's-eye flowchart layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FlowMapNodeBox {
-    /// Node id.
-    pub id: String,
-    /// Node title.
-    pub title: String,
-    /// Semantic kind.
-    pub kind: FlowNodeKind,
-    /// Left column in map-canvas coordinates.
-    pub x: usize,
-    /// Top row in map-canvas coordinates.
-    pub y: usize,
-    /// Box width in cells (including borders).
-    pub width: usize,
-    /// Box height in rows (including borders).
-    pub height: usize,
-    /// Whether this node is currently selected/active.
-    pub selected: bool,
-    /// Optional visual zone/subgraph group label.
-    pub group: Option<String>,
-    /// Whether this node is dimmed by the active layer filter or outside the
-    /// active node's direct focus neighborhood.
-    pub dimmed: bool,
-}
-
-/// One directed connector in the bird's-eye flowchart layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FlowMapEdgeLine {
-    /// Source node id.
-    pub from: String,
-    /// Destination node id.
-    pub to: String,
-    /// Optional edge label.
-    pub label: Option<String>,
-    /// Index of source box in [`FlowMapLayout::boxes`].
-    pub from_box: usize,
-    /// Index of destination box in [`FlowMapLayout::boxes`].
-    pub to_box: usize,
-    /// Topological layer of the source box.
-    pub from_layer: usize,
-    /// Topological layer of the destination box.
-    pub to_layer: usize,
-    /// Theme style role for this edge.
-    pub style: FlowStyle,
-    /// Whether this edge is highlighted (matches active filter or touches active node).
-    pub highlighted: bool,
-    /// Whether this edge is dimmed relative to the highlighted path.
-    pub dimmed: bool,
-}
-
-/// Deterministic layered flowchart layout for `Map` mode.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FlowMapLayout {
-    /// Total canvas width in display cells.
-    pub width: usize,
-    /// Total canvas height in display rows.
-    pub height: usize,
-    /// Positioned node boxes.
-    pub boxes: Vec<FlowMapNodeBox>,
-    /// Directed connector edges.
-    pub edges: Vec<FlowMapEdgeLine>,
-}
-
-impl FlowMapLayout {
-    /// Returns the node id whose box covers map-canvas coordinate `(col, row)`.
-    #[must_use]
-    pub fn hit_test(&self, col: usize, row: usize) -> Option<&str> {
-        self.boxes
-            .iter()
-            .find(|b| col >= b.x && col < b.x + b.width && row >= b.y && row < b.y + b.height)
-            .map(|b| b.id.as_str())
-    }
-}
-
 /// One outgoing branch selectable from the active node in `Step` mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowBranch {
@@ -357,8 +284,6 @@ pub struct FlowSnapshot {
     pub filters: Vec<FlowFilterState>,
     /// Currently selected layer filter id (`None` = show all).
     pub active_filter: Option<String>,
-    /// Bird's-eye flowchart layout for `Map` mode.
-    pub map: FlowMapLayout,
 }
 
 impl FlowSnapshot {
@@ -386,6 +311,8 @@ pub struct FlowOpenSpec {
     pub filters: Vec<FlowFilterState>,
     /// Optional initially selected filter id.
     pub active_filter: Option<String>,
+    /// What group boxes count.
+    pub groups: Vec<FlowGroupState>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -411,6 +338,18 @@ pub struct FlowUpdateSpec {
     pub filters: Option<Vec<FlowFilterState>>,
     /// Update active filter (`Keep`, `Clear`, or `Set(id)`).
     pub active_filter: FlowFilterUpdate,
+    /// Replace what group boxes count when `Some`.
+    pub groups: Option<Vec<FlowGroupState>>,
+}
+
+/// What the box of the group `label` counts: its nodes that are not
+/// [`FlowNodeKind::Risk`], named `count_label`, out of all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowGroupState {
+    /// The group's label, as nodes carry it.
+    pub label: String,
+    /// What the counted nodes are (`Red→Green`).
+    pub count_label: String,
 }
 
 /// Validation and ownership errors for flow store operations.

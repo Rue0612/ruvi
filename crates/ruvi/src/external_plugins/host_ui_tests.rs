@@ -37,6 +37,7 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         mode: FlowViewMode::Step,
         filters: Vec::new(),
         active_filter: None,
+        groups: Vec::new(),
     }
 }
 

@@ -1,335 +1,290 @@
-//! Bird's-eye box-drawing flowchart renderer and screen hit-testing for `Map` mode.
+//! The map tab (decision 0031 amendment): the flow's title and layer filter
+//! pills on the first row, then the map laid out by
+//! [`ruvi_core::flow::map`], drawn with theme colors only (AGENTS.md
+//! rule 4).
 
-use ruvi_core::flow::{FlowMapEdgeLine, FlowMapNodeBox, FlowSnapshot, FlowViewMode};
+use ruvi_core::flow::FlowNodeKind;
+use ruvi_core::flow::FlowSnapshot;
+use ruvi_core::flow::map::{
+    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
+};
+use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
-use crate::ui::render::{UiTheme, draw_rounded_box};
+use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
-use super::layers::{
-    FlowMapHit, build_map_footer, filter_bar_width, hit_test_filter_bar, map_footer_width,
-    render_filter_bar, style_color,
-};
-use super::{
-    BORDER, MIN_OVERLAY_COLS, MIN_OVERLAY_ROWS, PADDING, RESERVED_BOTTOM_ROWS, kind_color,
-    put_spans, truncate_display,
-};
+use super::kind_color;
+use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar};
 
-const MAP_MAX_PERCENT: u16 = 92;
-const MAP_MIN_INNER_WIDTH: usize = 44;
-const MAP_TITLE_PADDING: usize = 4;
-const PERCENT_FULL: u16 = 100;
-const MAP_FOOTER_ROWS: u16 = 1;
-const MAP_FILTER_BAR_ROWS: u16 = 1;
+/// Rows of the tab above the map: the title and the filter pills.
+pub const MAP_HEADER_ROWS: u16 = 1;
+/// The solid line on the left edge of every box.
+const BOX_LINE: &str = "┃";
+/// Where a link reaches a box.
+const LINK_ARROW: &str = "▸";
+/// Columns left of a box where the vertical part of its link runs.
+const LINK_ELBOW_OFFSET: usize = 3;
+/// Columns between the title and the first filter pill.
+const TITLE_PILLS_GAP: usize = 2;
+/// Between the steps of the breadcrumb trail on a group's own map.
+const TRAIL_SEPARATOR: &str = " › ";
+/// Columns from a box's left line to its text.
+const TEXT_INSET: usize = 2;
 
+/// The part of `area` the map itself takes, under the header.
+#[must_use]
+pub const fn map_canvas(area: Rect) -> Rect {
+    Rect {
+        row: area.row + MAP_HEADER_ROWS,
+        col: area.col,
+        width: area.width,
+        height: area.height.saturating_sub(MAP_HEADER_ROWS),
+    }
+}
+
+type Style = (Color, Color, CellModifiers);
+
+/// Where the map draws on screen.
 #[derive(Clone, Copy)]
-struct CellStyle {
-    fg: Color,
-    bg: Color,
-    mods: CellModifiers,
+struct Canvas {
+    rect: Rect,
+    placement: MapPlacement,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct MapViewport {
-    top: u16,
-    left: u16,
-    width: u16,
-    height: u16,
-    filter_row: Option<u16>,
-    inner_top: u16,
-    inner_left: u16,
-    inner_w: usize,
-    inner_h: usize,
-    scroll_x: usize,
-    scroll_y: usize,
+impl Canvas {
+    fn cell(self, x: usize, y: usize) -> Option<(u16, u16)> {
+        let size = (usize::from(self.rect.width), usize::from(self.rect.height));
+        let (col, row) = self.placement.to_view((x, y), size)?;
+        Some((
+            self.rect.row + u16::try_from(row).ok()?,
+            self.rect.col + u16::try_from(col).ok()?,
+        ))
+    }
 }
 
-/// Maps a terminal screen click `(col, row)` in `Map` mode to the clicked node id.
-#[must_use]
-pub fn hit_test_flow_map(
+/// Draws the map tab of `snapshot` in `area`, with `map` placed as
+/// `placement` says.
+pub fn render_map_tab(
     snapshot: &FlowSnapshot,
-    cols: u16,
-    rows: u16,
-    col: u16,
-    row: u16,
-) -> Option<&str> {
-    match hit_test_flow_map_target(snapshot, cols, rows, col, row) {
-        Some(FlowMapHit::Node(id)) => Some(id),
-        _ => None,
-    }
-}
-
-/// Maps a terminal screen click `(col, row)` in `Map` mode to either a filter
-/// pill in the top bar or a node box in the flowchart canvas.
-#[must_use]
-pub fn hit_test_flow_map_target(
-    snapshot: &FlowSnapshot,
-    cols: u16,
-    rows: u16,
-    col: u16,
-    row: u16,
-) -> Option<FlowMapHit<'_>> {
-    if snapshot.mode != FlowViewMode::Map {
-        return None;
-    }
-    let vp = map_viewport(snapshot, cols, rows)?;
-    let rel_x = usize::from(col.checked_sub(vp.inner_left)?);
-    if rel_x >= vp.inner_w {
-        return None;
-    }
-    if vp.filter_row == Some(row) {
-        return hit_test_filter_bar(snapshot, rel_x, vp.inner_w);
-    }
-    let rel_y = usize::from(row.checked_sub(vp.inner_top)?);
-    if rel_y >= vp.inner_h {
-        return None;
-    }
-    snapshot
-        .map
-        .hit_test(rel_x + vp.scroll_x, rel_y + vp.scroll_y)
-        .map(FlowMapHit::Node)
-}
-
-fn map_title(snapshot: &FlowSnapshot) -> String {
-    format!("{} [Map]", snapshot.display_title())
-}
-
-fn map_viewport(snapshot: &FlowSnapshot, cols: u16, rows: u16) -> Option<MapViewport> {
-    let usable = rows.saturating_sub(RESERVED_BOTTOM_ROWS);
-    if cols < MIN_OVERLAY_COLS || usable < MIN_OVERLAY_ROWS {
-        return None;
-    }
-    let scale = |total: u16, min: u16| -> u16 {
-        let scaled = u32::from(total) * u32::from(MAP_MAX_PERCENT) / u32::from(PERCENT_FULL);
-        u16::try_from(scaled).unwrap_or(total).max(min).min(total)
-    };
-    let max_w = scale(cols, MIN_OVERLAY_COLS);
-    let max_h = scale(usable, MIN_OVERLAY_ROWS);
-    let title_w = UnicodeWidthStr::width(map_title(snapshot).as_str()) + MAP_TITLE_PADDING;
-    let content_w = snapshot
-        .map
-        .width
-        .max(title_w)
-        .max(filter_bar_width(snapshot))
-        .max(map_footer_width(snapshot))
-        .max(MAP_MIN_INNER_WIDTH);
-    let want_w = u16::try_from(content_w)
-        .unwrap_or(max_w)
-        .saturating_add(BORDER + PADDING * 2);
-    let filter_rows = if snapshot.filters.is_empty() {
-        0
-    } else {
-        MAP_FILTER_BAR_ROWS
-    };
-    let want_h = u16::try_from(snapshot.map.height)
-        .unwrap_or(max_h)
-        .saturating_add(BORDER + MAP_FOOTER_ROWS + filter_rows + 1);
-    let width = want_w.clamp(MIN_OVERLAY_COLS.min(max_w), max_w);
-    let height = want_h.clamp(MIN_OVERLAY_ROWS.min(max_h), max_h);
-    let top = usable.saturating_sub(height) / 2;
-    let left = cols.saturating_sub(width) / 2;
-    let inner_w = usize::from(width.saturating_sub(BORDER + PADDING * 2)).max(1);
-    let inner_h = usize::from(height.saturating_sub(BORDER + MAP_FOOTER_ROWS + filter_rows)).max(1);
-    let (scroll_x, scroll_y) = snapshot
-        .map
-        .boxes
-        .iter()
-        .find(|b| b.selected)
-        .map_or((0, 0), |b| {
-            (
-                (b.x + b.width).saturating_sub(inner_w),
-                (b.y + b.height).saturating_sub(inner_h),
-            )
-        });
-    let filter_row = (filter_rows > 0).then_some(top + 1);
-    Some(MapViewport {
-        top,
-        left,
-        width,
-        height,
-        filter_row,
-        inner_top: top + 1 + filter_rows,
-        inner_left: left + 1 + PADDING,
-        inner_w,
-        inner_h,
-        scroll_x,
-        scroll_y,
-    })
-}
-
-pub(super) fn render_map_overlay(snapshot: &FlowSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
-    let Some(vp) = map_viewport(snapshot, grid.width(), grid.height()) else {
-        return;
-    };
-    let title = map_title(snapshot);
-    draw_rounded_box(
-        grid,
-        vp.top,
-        vp.left,
-        vp.width,
-        vp.height,
-        Some(&title),
-        theme.float_border_fg,
-        theme.float_bg,
-    );
-    if let Some(filter_row) = vp.filter_row {
-        render_filter_bar(snapshot, grid, filter_row, vp.inner_left, vp.inner_w, theme);
-    }
-    // Draw dimmed edges first so highlighted layer/focus paths win any crossings.
-    for edge in snapshot.map.edges.iter().filter(|e| e.dimmed) {
-        draw_map_edge_line(edge, &snapshot.map.boxes, vp, grid, theme);
-    }
-    for edge in snapshot.map.edges.iter().filter(|e| !e.dimmed) {
-        draw_map_edge_line(edge, &snapshot.map.boxes, vp, grid, theme);
-    }
-    for edge in snapshot.map.edges.iter().filter(|e| e.dimmed) {
-        draw_map_edge_label(edge, &snapshot.map.boxes, vp, grid, theme);
-    }
-    for edge in snapshot.map.edges.iter().filter(|e| !e.dimmed) {
-        draw_map_edge_label(edge, &snapshot.map.boxes, vp, grid, theme);
-    }
-    for node_box in &snapshot.map.boxes {
-        draw_map_box(node_box, vp, grid, theme);
-    }
-    let footer_row = vp.top + vp.height - 2;
-    let footer = build_map_footer(snapshot, theme);
-    put_spans(
-        grid,
-        footer_row,
-        vp.inner_left,
-        &footer,
-        vp.inner_w,
-        theme.float_bg,
-    );
-}
-
-fn draw_map_box(b: &FlowMapNodeBox, vp: MapViewport, grid: &mut CellGrid, theme: &UiTheme) {
-    let bg = if b.selected {
-        theme.dialog_selected_bg
-    } else {
-        theme.float_bg
-    };
-    let mods = if b.selected {
-        CellModifiers::BOLD
-    } else {
-        CellModifiers::NONE
-    };
-    let border_fg = if b.selected {
-        theme.plugin_accent_fg
-    } else if b.dimmed {
-        theme.plugin_muted_fg
-    } else {
-        kind_color(b.kind, theme)
-    };
-    let text_fg = if b.selected {
-        theme.float_title_fg
-    } else if b.dimmed {
-        theme.plugin_muted_fg
-    } else {
-        theme.float_fg
-    };
-    let border = CellStyle {
-        fg: border_fg,
-        bg,
-        mods,
-    };
-    let fill = CellStyle {
-        fg: theme.float_fg,
-        bg,
-        mods: CellModifiers::NONE,
-    };
-    let text = CellStyle {
-        fg: text_fg,
-        bg,
-        mods,
-    };
-    let (inner, bot, right, mid_y) = (
-        b.width.saturating_sub(2),
-        b.y + b.height - 1,
-        b.x + b.width - 1,
-        b.y + 1,
-    );
-    put_map_str(grid, vp, b.x, b.y, "┌", border);
-    put_map_str(grid, vp, right, b.y, "┐", border);
-    put_map_str(grid, vp, b.x, bot, "└", border);
-    put_map_str(grid, vp, right, bot, "┘", border);
-    put_map_str(grid, vp, b.x, mid_y, "│", border);
-    put_map_str(grid, vp, right, mid_y, "│", border);
-    for dx in 1..=inner {
-        put_map_str(grid, vp, b.x + dx, b.y, "─", border);
-        put_map_str(grid, vp, b.x + dx, bot, "─", border);
-        put_map_str(grid, vp, b.x + dx, mid_y, " ", fill);
-    }
-    if let Some(group) = &b.group
-        && inner > 2
-    {
-        let label = format!(" {} ", truncate_display(group, inner.saturating_sub(2)));
-        put_map_text(grid, vp, b.x + 1, b.y, &label, border);
-    }
-    let truncated = truncate_display(&b.title, inner.saturating_sub(2));
-    put_map_text(grid, vp, b.x + 2, mid_y, &truncated, text);
-}
-
-fn edge_cell_style(edge: &FlowMapEdgeLine, theme: &UiTheme) -> CellStyle {
-    if edge.dimmed {
-        CellStyle {
-            fg: theme.plugin_muted_fg,
-            bg: theme.float_bg,
-            mods: CellModifiers::NONE,
-        }
-    } else if edge.highlighted {
-        CellStyle {
-            fg: style_color(edge.style, theme),
-            bg: theme.float_bg,
-            mods: CellModifiers::BOLD,
-        }
-    } else {
-        CellStyle {
-            fg: theme.plugin_muted_fg,
-            bg: theme.float_bg,
-            mods: CellModifiers::NONE,
-        }
-    }
-}
-
-fn draw_map_edge_line(
-    edge: &FlowMapEdgeLine,
-    boxes: &[FlowMapNodeBox],
-    vp: MapViewport,
+    map: &MapLayout,
+    placement: MapPlacement,
+    area: Rect,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
-        return;
-    };
-    let style = edge_cell_style(edge, theme);
-    if to.y >= from.y + from.height {
-        let (fx, fy) = (from.x + from.width / 2, from.y + from.height);
-        let (tx, ty) = (to.x + to.width / 2, to.y.saturating_sub(1));
-        if fx == tx {
-            for y in fy..ty {
-                put_map_pipe(grid, vp, fx, y, PIPE_UP | PIPE_DOWN, style);
-            }
-        } else {
-            draw_map_edge_bend(grid, vp, (fx, fy), (tx, ty), style);
-        }
-        put_map_str(grid, vp, tx, ty, "↓", style);
-    } else {
-        let y = from.y + 1;
-        let (start, end, arrow) = if from.x + from.width <= to.x {
-            (from.x + from.width, to.x, "▶")
-        } else {
-            (to.x + to.width, from.x, "◀")
-        };
-        for x in start..end.saturating_sub(1) {
-            put_map_pipe(grid, vp, x, y, PIPE_LEFT | PIPE_RIGHT, style);
-        }
-        if end > start {
-            put_map_str(grid, vp, end - 1, y, arrow, style);
+    let blank = (theme.fg, theme.bg, CellModifiers::NONE);
+    for row in area.row..area.row + area.height {
+        for col in area.col..area.col + area.width {
+            grid.set_cell(row, col, " ", blank.0, blank.1, None, blank.2);
         }
     }
+    let title = heading_text(snapshot, map);
+    let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
+    let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
+    if let Ok(offset) = u16::try_from(title_w + TITLE_PILLS_GAP)
+        && offset < area.width
+    {
+        let width = usize::from(area.width - offset);
+        render_filter_bar(snapshot, grid, area.row, area.col + offset, width, theme);
+    }
+    let canvas = Canvas {
+        rect: map_canvas(area),
+        placement,
+    };
+    for link in map.links.iter().filter(|l| l.tree) {
+        draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for b in &map.boxes {
+        draw_box(b, canvas, grid, theme);
+    }
+}
+
+/// Draws minimap `map` in `area` (a corner over the code): `header` on its
+/// first row, then the boxes and links, kept around the selected box.
+pub fn render_minimap(
+    map: &MapLayout,
+    area: Rect,
+    header: &str,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    if area.width == 0 || area.height <= MAP_HEADER_ROWS {
+        return;
+    }
+    for row in area.row..area.row + area.height {
+        for col in area.col..area.col + area.width {
+            grid.set_cell(
+                row,
+                col,
+                " ",
+                theme.fg,
+                theme.float_bg,
+                None,
+                CellModifiers::NONE,
+            );
+        }
+    }
+    let heading = (theme.float_title_fg, theme.float_bg, CellModifiers::BOLD);
+    let _ = put_text(grid, (area.row, area.col), header, area.width, heading);
+    let rect = map_canvas(area);
+    let size = (usize::from(rect.width), usize::from(rect.height));
+    let canvas = Canvas {
+        rect,
+        placement: MapView::minimap_placement(map, size),
+    };
+    for link in map.links.iter().filter(|l| l.tree) {
+        draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for b in &map.boxes {
+        draw_box(b, canvas, grid, theme);
+    }
+}
+
+/// The tab's heading: the flow's title, then, on a group's own map, the
+/// breadcrumb trail down to that group.
+fn heading_text(snapshot: &FlowSnapshot, map: &MapLayout) -> String {
+    let mut text = snapshot.display_title();
+    if let Some(level) = &map.level {
+        text.push_str(TRAIL_SEPARATOR);
+        text.push_str(level);
+    }
+    text
+}
+
+/// What a click at screen `(col, row)` in the map tab hits.
+#[must_use]
+pub fn hit_test_map_tab<'a>(
+    snapshot: &'a FlowSnapshot,
+    map: &'a MapLayout,
+    placement: MapPlacement,
+    area: Rect,
+    (col, row): (u16, u16),
+) -> Option<FlowMapHit<'a>> {
+    let rel_col = usize::from(col.checked_sub(area.col)?);
+    if rel_col >= usize::from(area.width) {
+        return None;
+    }
+    if row == area.row {
+        let title_w = UnicodeWidthStr::width(heading_text(snapshot, map).as_str());
+        let start = title_w + TITLE_PILLS_GAP;
+        let width = usize::from(area.width).saturating_sub(start);
+        return hit_test_filter_bar(snapshot, rel_col.checked_sub(start)?, width);
+    }
+    let canvas = map_canvas(area);
+    let rel_row = usize::from(row.checked_sub(canvas.row)?);
+    if rel_row >= usize::from(canvas.height) {
+        return None;
+    }
+    let (x, y) = placement.to_map((rel_col, rel_row))?;
+    map.hit_test(x, y).map(FlowMapHit::Node)
+}
+
+fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
+    let bg = if b.selected {
+        theme.map.selected_bg
+    } else {
+        theme.map.node_bg
+    };
+    // The line keeps the kind's color when the box is selected, so a risk
+    // or a proof keeps its color while it is read.
+    let line_fg = match b.kind {
+        _ if b.dimmed => theme.plugin_muted_fg,
+        MapBoxKind::Group { tone, .. } => match tone {
+            GroupTone::Plain => theme.map.group_fg,
+            GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
+            GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
+        },
+        MapBoxKind::Node(kind) => kind_color(kind, theme),
+    };
+    let title = if b.selected {
+        (theme.map.selected_fg, bg, CellModifiers::BOLD)
+    } else if b.dimmed {
+        (theme.plugin_muted_fg, bg, CellModifiers::NONE)
+    } else {
+        (theme.fg, bg, CellModifiers::NONE)
+    };
+    let body_fg = if b.dimmed {
+        theme.plugin_muted_fg
+    } else {
+        theme.fg
+    };
+    (
+        (line_fg, bg, CellModifiers::NONE),
+        title,
+        (body_fg, bg, CellModifiers::NONE),
+    )
+}
+
+fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+    let (line, title, body) = box_styles(b, theme);
+    for dy in 0..b.height {
+        for dx in 0..b.width {
+            put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
+        }
+        put(grid, canvas, (b.x, b.y + dy), BOX_LINE, line);
+    }
+    let text_x = b.x + TEXT_INSET;
+    let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
+    if let MapBoxKind::Group { hidden, .. } = b.kind
+        && hidden > 0
+    {
+        let count = (theme.map.group_fg, line.1, CellModifiers::BOLD);
+        let _ = put_map_text(grid, canvas, (end, b.y), &hidden_label(hidden), count);
+    }
+    for (i, text) in b.body.iter().enumerate() {
+        let _ = put_map_text(grid, canvas, (text_x, b.y + 1 + i), text, body);
+    }
+}
+
+/// A tree link: right from the parent's middle row, along the column just
+/// left of the child, then into the child with an arrow.
+fn draw_tree_link(
+    link: &MapLink,
+    map: &MapLayout,
+    canvas: Canvas,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let (Some(from), Some(to)) = (map.boxes.get(link.from), map.boxes.get(link.to)) else {
+        return;
+    };
+    let fg = if link.dimmed {
+        theme.plugin_muted_fg
+    } else {
+        theme.map.link_fg
+    };
+    let style = (fg, theme.bg, CellModifiers::NONE);
+    let (start, row_from, row_to) = (from.x + from.width, from.middle_row(), to.middle_row());
+    let Some(elbow) = to.x.checked_sub(LINK_ELBOW_OFFSET).filter(|&x| x >= start) else {
+        return;
+    };
+    for x in start..elbow {
+        put_pipe(grid, canvas, (x, row_from), PIPE_LEFT | PIPE_RIGHT, style);
+    }
+    let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
+    for y in top..=bottom {
+        let mut arms = 0;
+        if y > top {
+            arms |= PIPE_UP;
+        }
+        if y < bottom {
+            arms |= PIPE_DOWN;
+        }
+        if y == row_from {
+            arms |= PIPE_LEFT;
+        }
+        if y == row_to {
+            arms |= PIPE_RIGHT;
+        }
+        put_pipe(grid, canvas, (elbow, y), arms, style);
+    }
+    for x in elbow + 1..to.x - 1 {
+        put_pipe(grid, canvas, (x, row_to), PIPE_LEFT | PIPE_RIGHT, style);
+    }
+    put(grid, canvas, (to.x - 1, row_to), LINK_ARROW, style);
 }
 
 const PIPE_UP: u8 = 0b0001;
@@ -340,14 +295,14 @@ const PIPE_RIGHT: u8 = 0b1000;
 /// Box-drawing pipe glyphs indexed by `PIPE_UP | PIPE_DOWN | PIPE_LEFT | PIPE_RIGHT`.
 const PIPE_GLYPHS: [Option<&str>; 16] = [
     None,
-    None,
-    None,
     Some("│"),
-    None,
+    Some("│"),
+    Some("│"),
+    Some("─"),
     Some("┘"),
     Some("┐"),
     Some("┤"),
-    None,
+    Some("─"),
     Some("└"),
     Some("┌"),
     Some("├"),
@@ -357,137 +312,81 @@ const PIPE_GLYPHS: [Option<&str>; 16] = [
     Some("┼"),
 ];
 
-/// Routes a bent edge down from `(fx, fy)`, across on `turn`, and down into
-/// `(tx, ty)`, merging pipe arms with existing glyphs at shared cells.
-fn draw_map_edge_bend(
-    grid: &mut CellGrid,
-    vp: MapViewport,
-    (fx, fy): (usize, usize),
-    (tx, ty): (usize, usize),
-    style: CellStyle,
-) {
-    let turn = ty.saturating_sub(1).max(fy);
-    for y in fy..turn {
-        put_map_pipe(grid, vp, fx, y, PIPE_UP | PIPE_DOWN, style);
+/// The arms of the pipe glyph `glyph`, read back from the grid. A glyph
+/// that stands for several masks (`│`, `─`) reads as its full line.
+fn pipe_arms(glyph: &str) -> u8 {
+    match glyph {
+        "│" => PIPE_UP | PIPE_DOWN,
+        "─" => PIPE_LEFT | PIPE_RIGHT,
+        _ => PIPE_GLYPHS
+            .iter()
+            .position(|&g| g == Some(glyph))
+            .and_then(|i| u8::try_from(i).ok())
+            .unwrap_or(0),
     }
-    let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
-    for x in (lo + 1)..hi {
-        put_map_pipe(grid, vp, x, turn, PIPE_LEFT | PIPE_RIGHT, style);
-    }
-    let (leave, enter) = if fx < tx {
-        (PIPE_UP | PIPE_RIGHT, PIPE_DOWN | PIPE_LEFT)
-    } else {
-        (PIPE_UP | PIPE_LEFT, PIPE_DOWN | PIPE_RIGHT)
-    };
-    put_map_pipe(grid, vp, fx, turn, leave, style);
-    put_map_pipe(grid, vp, tx, turn, enter, style);
 }
 
-/// Merges `arms` with any existing pipe glyph at `(cx, cy)` so corners, tees
-/// (`├`, `┤`, `┬`, `┴`) and crossings (`┼`) stay connected in any draw order.
-fn put_map_pipe(
-    grid: &mut CellGrid,
-    vp: MapViewport,
-    cx: usize,
-    cy: usize,
-    arms: u8,
-    style: CellStyle,
-) {
-    let Some((row, col)) = map_cell_pos(vp, cx, cy) else {
+/// Merges `arms` with the pipe already at map cell `(x, y)`, so tees and
+/// crossings stay connected whatever order the links draw in.
+fn put_pipe(grid: &mut CellGrid, canvas: Canvas, (x, y): (usize, usize), arms: u8, style: Style) {
+    let Some((row, col)) = canvas.cell(x, y) else {
         return;
     };
     let existing = grid
         .get(row, col)
         .map_or(0, |cell| pipe_arms(grid.resolve_grapheme(&cell.grapheme)));
-    let mask = usize::from(existing | arms);
-    if let Some(glyph) = PIPE_GLYPHS.get(mask).copied().flatten() {
-        grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
+    if let Some(glyph) = PIPE_GLYPHS[usize::from(existing | arms)] {
+        grid.set_cell(row, col, glyph, style.0, style.1, None, style.2);
     }
 }
 
-fn pipe_arms(glyph: &str) -> u8 {
-    PIPE_GLYPHS
-        .iter()
-        .position(|&g| g == Some(glyph))
-        .and_then(|idx| u8::try_from(idx).ok())
-        .unwrap_or(0)
-}
-
-fn draw_map_edge_label(
-    edge: &FlowMapEdgeLine,
-    boxes: &[FlowMapNodeBox],
-    vp: MapViewport,
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) {
-    let Some(label) = &edge.label else {
-        return;
-    };
-    let (Some(from), Some(to)) = (boxes.get(edge.from_box), boxes.get(edge.to_box)) else {
-        return;
-    };
-    let style = edge_cell_style(edge, theme);
-    if to.y >= from.y + from.height {
-        put_map_text(
-            grid,
-            vp,
-            to.x + to.width / 2 + 2,
-            to.y.saturating_sub(1),
-            label,
-            style,
-        );
-    } else {
-        let start = if from.x + from.width <= to.x {
-            from.x + from.width
-        } else {
-            to.x + to.width
-        };
-        put_map_text(grid, vp, start, from.y, label, style);
+fn put(grid: &mut CellGrid, canvas: Canvas, (x, y): (usize, usize), glyph: &str, style: Style) {
+    if let Some((row, col)) = canvas.cell(x, y) {
+        grid.set_cell(row, col, glyph, style.0, style.1, None, style.2);
     }
 }
 
-fn put_map_str(
-    grid: &mut CellGrid,
-    vp: MapViewport,
-    cx: usize,
-    cy: usize,
-    glyph: &str,
-    style: CellStyle,
-) {
-    if let Some((row, col)) = map_cell_pos(vp, cx, cy) {
-        grid.set_cell(row, col, glyph, style.fg, style.bg, None, style.mods);
-    }
-}
-
-/// The screen `(row, col)` of map cell `(cx, cy)`, or `None` when it is
-/// scrolled out of the viewport.
-fn map_cell_pos(vp: MapViewport, cx: usize, cy: usize) -> Option<(u16, u16)> {
-    if cx < vp.scroll_x || cy < vp.scroll_y {
-        return None;
-    }
-    let (rx, ry) = (cx - vp.scroll_x, cy - vp.scroll_y);
-    if rx >= vp.inner_w || ry >= vp.inner_h {
-        return None;
-    }
-    let col = vp.inner_left + u16::try_from(rx).unwrap_or(0);
-    let row = vp.inner_top + u16::try_from(ry).unwrap_or(0);
-    Some((row, col))
-}
-
+/// Puts `text` from map cell `(x, y)`; returns the map column after it.
 fn put_map_text(
     grid: &mut CellGrid,
-    vp: MapViewport,
-    cx: usize,
-    cy: usize,
+    canvas: Canvas,
+    (x, y): (usize, usize),
     text: &str,
-    style: CellStyle,
-) {
-    let mut off = 0usize;
+    style: Style,
+) -> usize {
+    let mut at = x;
     for g in sanitize_text(text).graphemes(true) {
-        let gw = UnicodeWidthStr::width(g);
-        if gw > 0 {
-            put_map_str(grid, vp, cx + off, cy, g, style);
-            off += gw;
+        let w = UnicodeWidthStr::width(g);
+        if w == 0 {
+            continue;
         }
+        put(grid, canvas, (at, y), g, style);
+        at += w;
     }
+    at
+}
+
+/// Puts `text` at screen `(row, col)`, at most `max` cells; returns its
+/// width.
+fn put_text(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    text: &str,
+    max: u16,
+    style: Style,
+) -> usize {
+    let mut used = 0usize;
+    for g in sanitize_text(text).graphemes(true) {
+        let w = UnicodeWidthStr::width(g);
+        if w == 0 {
+            continue;
+        }
+        if used + w > usize::from(max) {
+            break;
+        }
+        let c = col + u16::try_from(used).unwrap_or(u16::MAX);
+        grid.set_cell(row, c, g, style.0, style.1, None, style.2);
+        used += w;
+    }
+    used
 }

@@ -47,19 +47,17 @@ pub(crate) fn editor_takes_paste(
     !docked && !services.plugins.has_focus()
 }
 
-/// Feeds a mouse event to the flow on screen: a flow in map mode takes left
-/// clicks. Returns whether the event was taken.
+/// Feeds a mouse event to the map tab on screen: it takes left clicks. Returns whether the event was taken.
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
-    screen: (u16, u16),
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
     mouse.kind == MouseKind::Down(MouseButton::Left)
-        && externals.plugin_ui_click(editor, screen, (mouse.column, mouse.row))
+        && externals.plugin_ui_click(editor, (mouse.column, mouse.row))
 }
 
 /// After the plugins' calls were served: closes the dialog of a plugin that
@@ -129,10 +127,24 @@ pub(crate) fn render(
         ui.home.render(grid, theme);
     }
     services.plugins.render(grid, theme);
-    let Some(ui) = ui else {
-        return;
-    };
-    ui.flows.render(grid, theme);
+    if let Some(ui) = ui {
+        render_on_top(ui, editor, grid, theme);
+    }
+}
+
+/// Draws the map tab or the flow, then the dialog, over the editor and the
+/// plugin views.
+pub(crate) fn render_on_top(
+    ui: &PluginUi,
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    if ui.in_map_tab(editor) {
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+    } else if ui.step_card_here(editor) {
+        ui.flows.render(grid, theme);
+    }
     if ui.has_overlay()
         && let Some(dialog) = editor.dialog()
     {
@@ -143,7 +155,12 @@ pub(crate) fn render(
 /// Draws the review bar or the docked input of the active tab in the rows
 /// its layout keeps free below the windows, with the cursor in the input
 /// when it has the focus.
-fn render_docked(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+pub(crate) fn render_docked(
+    ui: &PluginUi,
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     let tab = editor.active_tab_id();
     let content = editor.last_layout_area();
     let area = Rect {

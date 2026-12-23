@@ -18,7 +18,7 @@ use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
-use crate::external_plugins::{REVIEW_GROUPS, REVIEW_KEYS};
+use crate::external_plugins::{MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
@@ -109,7 +109,7 @@ pub struct Features {
     pub terminal: bool,
 }
 
-fn all_tables() -> [&'static [DefaultBinding]; 7] {
+fn all_tables() -> [&'static [DefaultBinding]; 9] {
     [
         BUILTIN_DEFAULTS,
         KEYS_GLOBAL,
@@ -118,6 +118,8 @@ fn all_tables() -> [&'static [DefaultBinding]; 7] {
         PICKER,
         LSP,
         REVIEW_KEYS,
+        MAP_KEYS,
+        MAP_TOGGLE_KEYS,
     ]
 }
 
@@ -142,6 +144,8 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
     register_defaults(registry, PICKER, &env);
     register_defaults(registry, LSP, &env);
     register_defaults(registry, REVIEW_KEYS, &env);
+    register_defaults(registry, MAP_TOGGLE_KEYS, &env);
+    register_defaults(registry, MAP_KEYS, &env);
     register_groups(registry, REVIEW_GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
@@ -349,6 +353,40 @@ mod tests {
             cmd("plugin.store.Store")
         );
         assert_eq!(exact(&r, normal, "<leader>pO"), cmd("plugin.store.Other"));
+    }
+
+    #[test]
+    fn m_and_o_switch_only_in_the_map_tab_and_m_can_be_unmapped() {
+        use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
+        let layer = |ft: &str| KeyScope::ModeFiletype {
+            mode: Mode::Normal,
+            filetype: ft.into(),
+        };
+        let toggle = Some(Action::Custom(ruvi_modal::CommandId::new(
+            "review.toggle_map",
+        )));
+        let mut r = registry();
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "m"), toggle);
+        assert_eq!(exact(&r, layer(MAP_EDIT_FILETYPE), "m"), toggle);
+        assert_eq!(exact(&r, KeyScope::Global(Mode::Normal), "m"), None);
+        let overview = Some(Action::Custom(ruvi_modal::CommandId::new(
+            "review.toggle_overview",
+        )));
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "o"), overview);
+        assert_eq!(
+            exact(&r, layer(MAP_EDIT_FILETYPE), "o"),
+            None,
+            "o opens a line"
+        );
+        let normal = KeyScope::Global(Mode::Normal);
+        assert_eq!(exact(&r, normal, "<leader>hto"), overview);
+        let cfg = user("[keymaps.map]\nm = false\n[keymaps.map_edit]\nm = false\n");
+        assert_eq!(
+            apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false),
+            [] as [String; 0]
+        );
+        assert_eq!(exact(&r, layer(MAP_FILETYPE), "m"), None);
+        assert_eq!(exact(&r, layer(MAP_EDIT_FILETYPE), "m"), None);
     }
 
     #[test]

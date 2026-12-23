@@ -326,6 +326,12 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg` (Normal),
 more tabpages are open; `0` hides it, `2` always shows it. See `:help
 splits` for what it shows.
 
+```toml
+tab_close_button = "hover"   # "hover", "current", "all" or "never"
+tab_close_icon = ""          # empty: 󰅖 with have_nerd_font, ✕ without
+tab_close_padding = 2        # blank columns between the label and the icon
+```
+
 ## Key Hints (which-key)
 
 With `which_key = true` (default), starting a multi-key command opens a
@@ -364,7 +370,9 @@ q = false
 
 - **Contexts** (the sub-table name): `normal`, `insert`, `visual` (all three
   Visual modes), `command`, `operator_pending`, `select`, the popup name
-  `file_tree`, and `filetype.<filetype>.<mode>` for one filetype.
+  `file_tree`, `map` (the map tab, `:help map-tab`), `map_edit` (editing
+  code in the map tab, `:help map-code`), and
+  `filetype.<filetype>.<mode>` for one filetype.
 - **Keys** use Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions** are one of: a built-in action name (table below); a feature
   command id (`picker.files`, `picker.grep`, `file_tree.toggle`,
@@ -374,7 +382,11 @@ q = false
   `collapse_or_parent`, `create`, `rename`, `delete`, `copy`, `cut`, `paste`,
   `yank_path`, `toggle_hidden`, `filter`, `refresh`, and the plugin review's
   `review.accept_hunk`, `review.reject_hunk`, `review.accept_file`,
-  `review.reject_file`, `review.finish`, `review.quit`, `review.toggle_view`);
+  `review.reject_file`, `review.finish`, `review.quit`, `review.toggle_view`,
+  `review.toggle_map`, and the map tab's `map.select_left`, `select_down`,
+  `select_up`, `select_right`, `pan_left`, `pan_down`, `pan_up`,
+  `pan_right`, `zoom_in`, `zoom_out`, `whole`, `frame`, `next_node`,
+  `prev_node`, `enter`, `next_filter`, `prev_filter`);
   or `":command"` to run
   an Ex command (`":write"`, `":set wrap!"`); or the id of an external
   plugin's command, `plugin.<name>.<Command>` (`:help plugin-api`). A plugin's

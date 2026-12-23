@@ -2,10 +2,9 @@
 
 use std::path::Path;
 
-use super::layout::compute_map_layout;
 use super::types::{
-    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowInputState,
-    FlowMapLayout, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
+    CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
+    FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
 };
 use super::validate::{format_flow_title, paths_match};
 
@@ -32,6 +31,8 @@ pub struct FlowSession {
     pub filters: Vec<FlowFilterState>,
     /// Currently selected layer filter id (`None` = show all).
     pub active_filter: Option<String>,
+    /// What group boxes count in `Map` mode.
+    pub groups: Vec<FlowGroupState>,
 }
 
 impl FlowSession {
@@ -288,28 +289,6 @@ impl FlowSession {
         self.input.take().is_some()
     }
 
-    /// Computes the deterministic layered bird's-eye flowchart layout.
-    #[must_use]
-    pub fn map_layout(&self) -> FlowMapLayout {
-        compute_map_layout(
-            &self.nodes,
-            &self.edges,
-            &self.active_node,
-            self.active_filter.as_deref(),
-        )
-    }
-
-    /// Hit-tests a map-canvas `(col, row)` coordinate against node boxes.
-    #[must_use]
-    pub fn hit_test_map(&self, col: usize, row: usize) -> Option<&str> {
-        let layout = self.map_layout();
-        let matched = layout.hit_test(col, row)?;
-        self.nodes
-            .iter()
-            .find(|n| n.id == matched)
-            .map(|n| n.id.as_str())
-    }
-
     /// Returns all buffer code anchors belonging to `path`.
     #[must_use]
     pub fn anchors_for_buffer(&self, path: &Path) -> Vec<CodeAnchor> {
@@ -448,7 +427,6 @@ impl FlowSession {
             input: self.input.clone(),
             filters: self.filters.clone(),
             active_filter: self.active_filter.clone(),
-            map: self.map_layout(),
         }
     }
 

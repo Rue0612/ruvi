@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
-    FlowActionEvent, FlowOpenSpec, FlowSnapshot, FlowStore, FlowUpdateSpec, FlowViewMode,
+    FlowActionEvent, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -19,12 +19,12 @@ use ruvi_protocols::plugin::{
     FlowId, ReviewId, ReviewLayout, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams, ViewId,
 };
-use ruvi_tui::ui::flow::{FlowMapHit, hit_test_flow_map_target, render_flow};
+use ruvi_tui::ui::flow::render_flow;
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
     flow_err_to_rpc, from_proto_filter_update, from_proto_mode, jump_target_from, map_edges,
-    map_filters, map_nodes,
+    map_filters, map_groups, map_nodes,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -130,6 +130,7 @@ impl PluginFlows {
             active: params.active,
             mode: from_proto_mode(params.mode),
             filters: map_filters(params.filters),
+            groups: map_groups(params.groups),
             active_filter: params.active_filter,
         };
         let id = self
@@ -160,6 +161,7 @@ impl PluginFlows {
             mode: params.mode.map(from_proto_mode),
             filters: params.filters.map(map_filters),
             active_filter: from_proto_filter_update(params.active_filter),
+            groups: params.groups.map(map_groups),
         };
         self.store
             .update(plugin, params.flow.0, spec)
@@ -229,16 +231,6 @@ impl PluginFlows {
             session.toggle_mode();
             return FlowKeyOutcome::handled(None, true);
         }
-        if session.mode == FlowViewMode::Map && !session.filters.is_empty() {
-            if key.code == KeyCode::BackTab || (key.code == KeyCode::Tab && key.modifiers.shift) {
-                let changed = session.cycle_filter_prev();
-                return FlowKeyOutcome::handled(None, changed);
-            }
-            if key.code == KeyCode::Tab && plain {
-                let changed = session.cycle_filter_next();
-                return FlowKeyOutcome::handled(None, changed);
-            }
-        }
         let moved = if matches!(key.code, KeyCode::Down | KeyCode::Right)
             || (plain && matches!(key.code, KeyCode::Char('n' | 'j' | 'l')))
         {
@@ -290,31 +282,28 @@ impl PluginFlows {
         FlowKeyOutcome::handled(None, redraw)
     }
 
-    /// Handles a mouse click in `Map` mode: switches layer filter when a pill is
-    /// clicked, or selects the clicked node box and returns its jump target.
-    pub fn handle_map_click(
-        &mut self,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-    ) -> Option<FlowJumpTarget> {
-        let snap = self.store.active_snapshot()?;
-        let hit = hit_test_flow_map_target(&snap, cols, rows, col, row)?;
-        match hit {
-            FlowMapHit::Filter(filter_id) => {
-                let id = filter_id.map(str::to_owned);
-                if let Some(session) = self.store.active_mut() {
-                    session.set_filter(id.as_deref());
-                }
-                None
-            }
-            FlowMapHit::Node(node_id) => {
-                let clicked = node_id.to_owned();
-                let session = self.store.active_mut()?;
-                session.select_node(&clicked);
-                jump_target_from(session.active_target())
-            }
+    /// Every open flow, the active one last.
+    #[must_use]
+    pub fn sessions(&self) -> &[FlowSession] {
+        self.store.sessions()
+    }
+
+    /// Flow `id`, to change it.
+    pub fn session_mut(&mut self, id: u64) -> Option<&mut FlowSession> {
+        self.store.get_mut(id)
+    }
+
+    /// Closes flow `id` because the user closed its map tab, and tells its
+    /// plugin (`ui/flow/closed`).
+    pub fn close_from_user(&mut self, id: u64) {
+        let Some(plugin) = self.store.get(id).map(|s| s.plugin.clone()) else {
+            return;
+        };
+        if self.store.close(&plugin, id).is_ok() {
+            self.outbox.push(FlowOutgoing::Closed {
+                plugin,
+                params: UiFlowClosedParams { flow: FlowId(id) },
+            });
         }
     }
 

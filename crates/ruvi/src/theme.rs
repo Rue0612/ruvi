@@ -19,10 +19,15 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_diff.rs"]
+mod theme_diff;
+use self::theme_diff::apply_diff;
+#[path = "theme_tabline.rs"]
+mod theme_tabline;
+use self::theme_tabline::apply_tabline;
 
 const MAX_INHERIT_DEPTH: usize = 32;
 const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
-const CATPPUCCIN_MOCHA_MANTLE: Color = Color::Rgb(0x18, 0x18, 0x25);
 /// Catppuccin Mocha Surface1 (`#45475A`), the `Folded` background when not transparent.
 const CATPPUCCIN_MOCHA_SURFACE1: Color = Color::Rgb(0x45, 0x47, 0x5A);
 
@@ -75,16 +80,15 @@ pub enum ThemeError {
 
 /// Returns the built-in `catppuccin-mocha` [`UiTheme`].
 ///
-/// When `transparent_background` is `true`, `bg`, `cmdline_bg`, and `tabline_bg` are
-/// [`Color::Reset`]; when `false`, all three use Mocha Base (`#1E1E2E`).
+/// When `transparent_background` is `true`, `bg` and `cmdline_bg` are
+/// [`Color::Reset`]; when `false`, both use Mocha Base (`#1E1E2E`). The
+/// tabline has its own colors either way, so its tabs read as tabs.
 #[must_use]
 pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
     let mut theme = UiTheme::catppuccin_mocha_transparent();
     if !transparent_background {
         theme.bg = CATPPUCCIN_MOCHA_BASE;
         theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
-        theme.tabline_active_bg = CATPPUCCIN_MOCHA_BASE;
-        theme.tabline_fill_bg = CATPPUCCIN_MOCHA_MANTLE;
         theme.folded_bg = CATPPUCCIN_MOCHA_SURFACE1;
     }
     theme
@@ -175,7 +179,7 @@ fn load_theme_recursive(
         if t {
             theme.bg = Color::Reset;
             theme.cmdline_bg = Color::Reset;
-            theme.tabline_bg = Color::Reset;
+            theme.tabline.bg = Color::Reset;
         } else {
             if theme.bg == Color::Reset {
                 theme.bg = CATPPUCCIN_MOCHA_BASE;
@@ -183,8 +187,8 @@ fn load_theme_recursive(
             if theme.cmdline_bg == Color::Reset {
                 theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
             }
-            if theme.tabline_bg == Color::Reset {
-                theme.tabline_bg = CATPPUCCIN_MOCHA_BASE;
+            if theme.tabline.bg == Color::Reset {
+                theme.tabline.bg = CATPPUCCIN_MOCHA_BASE;
             }
         }
     }
@@ -208,6 +212,8 @@ fn validate_theme_name(name: &str) -> Result<(), ThemeError> {
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
+    apply_tabline(theme, file)?;
+    apply_diff(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
     apply_color(
@@ -373,16 +379,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "diagnostic_hint_bg",
     )?;
     apply_color(
-        &mut theme.tabline_fill_bg,
-        file.tabline_fill_bg.as_deref(),
-        "tabline_fill_bg",
-    )?;
-    apply_color(
-        &mut theme.tabline_count_fg,
-        file.tabline_count_fg.as_deref(),
-        "tabline_count_fg",
-    )?;
-    apply_color(
         &mut theme.statusline_insert_bg,
         file.statusline_insert_bg.as_deref(),
         "statusline_insert_bg",
@@ -444,26 +440,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "divider_fg",
     )?;
     apply_color(
-        &mut theme.tabline_fg,
-        file.tabline_fg.as_deref(),
-        "tabline_fg",
-    )?;
-    apply_color(
-        &mut theme.tabline_bg,
-        file.tabline_bg.as_deref(),
-        "tabline_bg",
-    )?;
-    apply_color(
-        &mut theme.tabline_active_fg,
-        file.tabline_active_fg.as_deref(),
-        "tabline_active_fg",
-    )?;
-    apply_color(
-        &mut theme.tabline_active_bg,
-        file.tabline_active_bg.as_deref(),
-        "tabline_active_bg",
-    )?;
-    apply_color(
         &mut theme.statusline_inactive_fg,
         file.statusline_inactive_fg.as_deref(),
         "statusline_inactive_fg",
@@ -472,26 +448,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.statusline_inactive_bg,
         file.statusline_inactive_bg.as_deref(),
         "statusline_inactive_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_add_bg,
-        file.diff_add_bg.as_deref(),
-        "diff_add_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_delete_bg,
-        file.diff_delete_bg.as_deref(),
-        "diff_delete_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_change_bg,
-        file.diff_change_bg.as_deref(),
-        "diff_change_bg",
-    )?;
-    apply_color(
-        &mut theme.diff_text_bg,
-        file.diff_text_bg.as_deref(),
-        "diff_text_bg",
     )?;
     apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
     apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;

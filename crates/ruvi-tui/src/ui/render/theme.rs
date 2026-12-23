@@ -3,9 +3,15 @@
 
 use super::*;
 
+#[path = "diff_theme.rs"]
+mod diff_theme;
+pub use self::diff_theme::DiffTheme;
 #[path = "file_icons.rs"]
 mod file_icons;
 pub use self::file_icons::{FileIconKind, FileIconPalette};
+#[path = "tabline_theme.rs"]
+mod tabline_theme;
+pub use self::tabline_theme::TablineTheme;
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +141,36 @@ impl SyntaxPalette {
     }
 }
 
+/// The colors of the map tab (decision 0031), `map_*` in theme files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapTheme {
+    /// The background of a box (`map_node_bg`).
+    pub node_bg: Color,
+    /// The background of the selected box (`map_selected_bg`).
+    pub selected_bg: Color,
+    /// The selected box's line and title, and the tab's title
+    /// (`map_selected_fg`).
+    pub selected_fg: Color,
+    /// The line of a group box and its node count (`map_group_fg`).
+    pub group_fg: Color,
+    /// The links between boxes (`map_link_fg`).
+    pub link_fg: Color,
+}
+
+impl MapTheme {
+    /// The map colors of the built-in Catppuccin Mocha theme.
+    #[must_use]
+    pub const fn catppuccin_mocha() -> Self {
+        Self {
+            node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
+            selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
+            selected_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
+            link_fg: Color::Rgb(88, 91, 112),       // Surface2 #585B70
+        }
+    }
+}
+
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiTheme {
@@ -204,30 +240,14 @@ pub struct UiTheme {
     pub visual_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
-    /// Inactive tabline text foreground color.
-    pub tabline_fg: Color,
-    /// Inactive tabline background color (`Color::Reset` preserves terminal transparency).
-    pub tabline_bg: Color,
-    /// Active tabline tab foreground color.
-    pub tabline_active_fg: Color,
-    /// Active tabline tab background color.
-    pub tabline_active_bg: Color,
-    /// Tabline background after the last tab (`Color::Reset` keeps transparency).
-    pub tabline_fill_bg: Color,
-    /// Tabline window-count color (Neovim's `Title`).
-    pub tabline_count_fg: Color,
+    /// Tabline colors.
+    pub tabline: TablineTheme,
     /// Inactive split pane statusline foreground color.
     pub statusline_inactive_fg: Color,
     /// Inactive split pane statusline background color.
     pub statusline_inactive_bg: Color,
-    /// Added diff line background color.
-    pub diff_add_bg: Color,
-    /// Deleted/filler diff line background color.
-    pub diff_delete_bg: Color,
-    /// Modified diff line background color.
-    pub diff_change_bg: Color,
-    /// Inline changed byte span background color inside modified diff lines.
-    pub diff_text_bg: Color,
+    /// The colors of a diff, `diff_*` in theme files.
+    pub diff: DiffTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -266,6 +286,8 @@ pub struct UiTheme {
     pub plugin_brand_fg: Color,
     /// Plugin views: the darker brand color (the `brand-dark` style).
     pub plugin_brand_dark_fg: Color,
+    /// The map tab's colors (`map_*`, decision 0031).
+    pub map: MapTheme,
     /// Indent guide color (`IblIndent`, indent-blankline.nvim).
     pub indent_guide_fg: Color,
     /// Guide and underline color of the scope around the cursor (`IblScope`).
@@ -370,18 +392,10 @@ impl UiTheme {
             undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
-            tabline_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
-            tabline_bg: Color::Rgb(17, 17, 27),       // Crust #11111B
-            tabline_active_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            tabline_active_bg: Color::Reset,          // Normal: transparent
-            tabline_fill_bg: Color::Reset,            // Transparent terminal bg
-            tabline_count_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
+            tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            statusline_inactive_bg: Color::Rgb(24, 24, 37), // Mantle #181825
-            diff_add_bg: Color::Rgb(36, 56, 48),
-            diff_delete_bg: Color::Rgb(62, 35, 45),
-            diff_change_bg: Color::Rgb(42, 46, 68),
-            diff_text_bg: Color::Rgb(68, 76, 112),
+            statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
+            diff: DiffTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
@@ -401,19 +415,20 @@ impl UiTheme {
             plugin_info_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             plugin_brand_fg: Color::Rgb(226, 98, 42), // ruvi brand cursor, dark #E2622A
             plugin_brand_dark_fg: Color::Rgb(168, 67, 26), // ruvi brand corners, dark #A8431A
+            map: MapTheme::catppuccin_mocha(),
             indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
-            todo_fix_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            todo_fix_fg: Color::Rgb(243, 139, 168),  // Red #F38BA8
             todo_todo_fg: Color::Rgb(137, 220, 235), // Sky #89DCEB
             todo_hack_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             todo_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             todo_perf_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
             todo_note_fg: Color::Rgb(148, 226, 213), // Teal #94E2D5
             todo_test_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
-            todo_keyword_fg: Color::Rgb(0, 0, 0), // Black #000000 (todo-comments' dark contrast)
+            todo_keyword_fg: Color::Rgb(0, 0, 0),    // Black #000000 (todo-comments' dark contrast)
             foldcolumn_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
-            folded_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            folded_bg: Color::Reset,              // Transparent terminal bg
+            folded_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
+            folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
@@ -423,7 +438,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
             dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
-            more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
+            more_msg_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8
