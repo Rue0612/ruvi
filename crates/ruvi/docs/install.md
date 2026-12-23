@@ -32,7 +32,7 @@ less install.sh
 sh install.sh
 ```
 
-Flags (after `sh -s --` when piping, e.g. `| sh -s -- --version v0.1.0`):
+Flags (after `sh -s --` when piping, e.g. `| sh -s -- --version v0.3.0`):
 
 - `--version vX.Y.Z` — Install this release instead of the latest
 - `--dir DIR` — Install into `DIR` instead of `~/.local/bin`
@@ -50,7 +50,7 @@ irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
 With flags:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.1.0
+& ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.3.0
 ```
 
 - `-Version vX.Y.Z` — Install this release instead of the latest

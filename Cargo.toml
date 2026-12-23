@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.89"
@@ -49,10 +49,10 @@ strip = "symbols"
 
 [workspace.dependencies]
 # Workspace crates
-ruvi-core = { version = "0.1.0", path = "crates/ruvi-core" }
-ruvi-modal = { version = "0.1.0", path = "crates/ruvi-modal" }
-ruvi-tui = { version = "0.1.0", path = "crates/ruvi-tui" }
-ruvi-protocols = { version = "0.1.0", path = "crates/ruvi-protocols" }
+ruvi-core = { version = "0.3.0", path = "crates/ruvi-core" }
+ruvi-modal = { version = "0.3.0", path = "crates/ruvi-modal" }
+ruvi-tui = { version = "0.3.0", path = "crates/ruvi-tui" }
+ruvi-protocols = { version = "0.3.0", path = "crates/ruvi-protocols" }
 
 # Text / Diff / Unicode
 # Without `unicode_lines`, only LF, CR and CRLF end a line, as in the LSP

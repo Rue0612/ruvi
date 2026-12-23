@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "clap",
@@ -1660,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "compact_str",
  "ec4rs",
@@ -1686,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-modal"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "compact_str",
  "proptest",
@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-protocols"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "lsp-types",
  "ropey",
@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-tui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "compact_str",
  "crossterm",
