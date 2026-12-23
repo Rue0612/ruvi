@@ -11,6 +11,8 @@ grammars (`:help grammars`) and language servers (`:help lsp`).
   a plugin with the SHA-256 of its prebuilt executable. Keep this file
   with your `config.toml`: on another machine Ruvi installs exactly the same
   versions. The file is generated; do not edit it by hand.
+- **Bounded.** A download stops after 512 MiB, one hour, or a minute without
+  progress; a `.gz` stops unpacking at 512 MiB.
 - **Atomic.** A package is downloaded, checked and built in a staging
   directory, and replaces the installed version only when it is complete.
   If anything fails (network, checksum, compiler), the installed version
