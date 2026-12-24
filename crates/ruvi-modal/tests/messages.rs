@@ -72,3 +72,53 @@ fn messages_clear_empties_the_history() {
     assert_eq!(history(&engine), [] as [&str; 0]);
     assert_eq!(outcome, Some(DispatchOutcome::Continue));
 }
+
+#[test]
+fn ex_edit_surfaces_guard_warning_and_blocks_force_write_on_truncated_file() {
+    use ruvi_core::io::{IoError, MAX_NORMAL_FILE_BYTES};
+    use ruvi_modal::{Action, ModalError};
+
+    let dir = std::env::temp_dir().join(format!("ruvi-trunc-msg-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let big_path = dir.join("huge.log");
+    let limit = usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap();
+    let original = vec![b'x'; limit + 64];
+    std::fs::write(&big_path, &original).unwrap();
+
+    let mut engine = ModalEngine::new();
+    let mut editor = EditorState::new();
+    editor.set_viewport(80, 20);
+
+    engine
+        .execute_action(
+            Action::RunEx(ExCommand::Edit(Some(
+                big_path.to_string_lossy().into_owned(),
+            ))),
+            &mut editor,
+        )
+        .unwrap();
+
+    let warning = engine.status_message().expect("guard warning shown");
+    assert!(warning.contains("truncated at 10 MiB"), "{warning}");
+    assert!(warning.contains(":w <path>"), "{warning}");
+
+    let err = engine
+        .execute_action(Action::RunEx(ExCommand::ForceWrite(None)), &mut editor)
+        .unwrap_err();
+    assert!(matches!(err, ModalError::Io(IoError::TruncatedBuffer(_))));
+    assert_eq!(std::fs::read(&big_path).unwrap(), original);
+
+    let new_path = dir.join("copy.log");
+    engine
+        .execute_action(
+            Action::RunEx(ExCommand::Write(Some(
+                new_path.to_string_lossy().into_owned(),
+            ))),
+            &mut editor,
+        )
+        .unwrap();
+    assert!(!editor.active_buffer().truncated());
+    assert_eq!(std::fs::read(&new_path).unwrap().len(), limit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
