@@ -11,7 +11,7 @@ use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitiz
 use super::docked::DockedInput;
 use super::home::{home_color, line_width};
 use super::home_tab::HomeTab;
-use super::view_style::span_modifiers;
+use super::view_style::span_cell;
 use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Widest the text box and the menu get.
@@ -199,9 +199,9 @@ impl Pen<'_> {
     fn spans(&mut self, spans: &[Span], theme: &UiTheme) {
         let own = self.bg;
         for span in spans {
-            self.bg = span.bg.map_or(own, |style| home_color(style, theme));
-            let fg = home_color(span.style, theme);
-            self.put(&span.text, fg, span_modifiers(span.style));
+            let (fg, bg, modifiers) = span_cell(span, own, theme, home_color);
+            self.bg = bg;
+            self.put(&span.text, fg, modifiers);
         }
         self.bg = own;
     }

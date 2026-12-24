@@ -271,6 +271,7 @@ impl EditorState {
             dialog: self.dialog.clone(),
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
+            dock_rows: self.tab_dock_rows(self.active_tab),
             tab_close: self.tab_close.clone(),
         }
     }

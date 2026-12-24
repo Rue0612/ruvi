@@ -511,6 +511,8 @@ pub struct RenderSnapshot {
     pub statusline: crate::statusline::StatuslineSettings,
     /// Tabline policy (`showtabline`: `0` never, `1` with 2+ tabs, `2` always).
     pub showtabline: u8,
+    /// Rows kept free under the windows for a docked box.
+    pub dock_rows: u16,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
 }

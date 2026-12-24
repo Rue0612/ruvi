@@ -24,7 +24,7 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
 };
 
-use super::view_style::{span_modifiers, style_color};
+use super::view_style::{span_cell, style_color};
 use crate::config::PluginHostConfig;
 use crate::features::file_tree::write_sanitized_graphemes;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
@@ -521,16 +521,9 @@ fn put_span(
     bg: Color,
     theme: &UiTheme,
 ) -> usize {
+    let (fg, bg, modifiers) = span_cell(span, bg, theme, style_color);
     write_sanitized_graphemes(
-        grid,
-        row,
-        base_col,
-        off,
-        max_cols,
-        &span.text,
-        style_color(span.style, theme),
-        span.bg.map_or(bg, |style| style_color(style, theme)),
-        span_modifiers(span.style),
+        grid, row, base_col, off, max_cols, &span.text, fg, bg, modifiers,
     )
 }
 

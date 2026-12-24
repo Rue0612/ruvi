@@ -15,7 +15,7 @@ use ruvi_core::packages::plugin_manifest::CommandDecl;
 use ruvi_protocols::plugin::{HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind};
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
 
-use super::view_style::{span_modifiers, style_color};
+use super::view_style::{span_cell, style_color};
 use super::views::MAX_VIEW_LINES;
 use crate::features::file_tree::write_sanitized_graphemes;
 
@@ -201,16 +201,9 @@ impl HomeScreen {
             let row = u16::try_from(top + index).unwrap_or(0);
             let mut off = 0;
             for span in line {
+                let (fg, bg, modifiers) = span_cell(span, theme.bg, theme, home_color);
                 off = write_sanitized_graphemes(
-                    grid,
-                    row,
-                    left,
-                    off,
-                    width,
-                    &span.text,
-                    home_color(span.style, theme),
-                    span.bg.map_or(theme.bg, |style| home_color(style, theme)),
-                    span_modifiers(span.style),
+                    grid, row, left, off, width, &span.text, fg, bg, modifiers,
                 );
             }
         }
