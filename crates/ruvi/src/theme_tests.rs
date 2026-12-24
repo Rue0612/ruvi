@@ -242,3 +242,28 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
     );
     assert_eq!(theme.map.link_fg, Color::Rgb(0x9C, 0xA0, 0xB0));
 }
+
+#[test]
+fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
+    let dir = tempdir().unwrap();
+    let transparent = load_theme("high-contrast", dir.path(), true).unwrap();
+    assert_eq!(transparent, builtin_high_contrast(true));
+    assert_eq!(transparent.bg, Color::Reset);
+    assert_eq!(transparent.cmdline_bg, Color::Reset);
+    assert_eq!(transparent.fg, Color::Rgb(255, 255, 255));
+
+    let opaque = load_theme("high-contrast", dir.path(), false).unwrap();
+    assert_eq!(opaque, builtin_high_contrast(false));
+    assert_eq!(opaque.bg, Color::Rgb(0, 0, 0));
+    assert_eq!(opaque.cmdline_bg, Color::Rgb(0, 0, 0));
+
+    fs::write(
+        dir.path().join("custom_hc.toml"),
+        "inherits = \"high-contrast\"\nfloat_border_fg = \"#00FF00\"\n",
+    )
+    .unwrap();
+    let child = load_theme("custom_hc", dir.path(), false).unwrap();
+    assert_eq!(child.bg, Color::Rgb(0, 0, 0));
+    assert_eq!(child.fg, Color::Rgb(255, 255, 255));
+    assert_eq!(child.float_border_fg, Color::Rgb(0, 255, 0));
+}

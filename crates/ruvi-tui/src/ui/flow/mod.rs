@@ -4,6 +4,7 @@
 //! branches, action bar, and inline reply prompt) and the map tab (decision
 //! 0031) using exclusively [`UiTheme`] keys.
 
+mod cards;
 mod layers;
 mod map;
 
@@ -16,6 +17,7 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
+pub use self::cards::{CardsFrame, cards_canvas, hit_test_cards, render_cards};
 pub use self::layers::FlowMapHit;
 pub use self::map::{
     MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,

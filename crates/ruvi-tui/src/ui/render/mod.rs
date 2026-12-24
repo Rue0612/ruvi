@@ -5,6 +5,7 @@ mod cmdline;
 mod cursor_float;
 pub(crate) mod message;
 mod pane;
+mod pane_ranges;
 mod substitute_preview;
 mod theme;
 mod virtual_rows;
@@ -112,7 +113,7 @@ pub fn viewport_text_size(
 ///
 /// Any unsafe control characters in `title` are stripped by the sanitizer. Out-of-bounds
 /// coordinates are clipped safely to `grid` dimensions.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "box drawing primitive")]
 pub fn draw_rounded_box(
     grid: &mut CellGrid,
     row: u16,
@@ -272,6 +273,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             diff_inline: win0.map(|w| &w.diff_inline),
             between: win0.map_or(Between::NONE, Between::of),
             search_highlights: win0.map(|w| &w.search_highlights),
+            search_match_count: win0.and_then(|w| w.search_match_count),
             yank_highlights: win0.map(|w| &w.yank_highlights),
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
@@ -320,6 +322,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 diff_inline: None,
                 between: Between::NONE,
                 search_highlights: None,
+                search_match_count: None,
                 yank_highlights: None,
                 current_search_match: None,
                 syntax_highlights: None,
@@ -356,6 +359,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     diff_inline: Some(&win.diff_inline),
                     between: Between::of(win),
                     search_highlights: Some(&win.search_highlights),
+                    search_match_count: win.search_match_count,
                     yank_highlights: Some(&win.yank_highlights),
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
@@ -513,6 +517,7 @@ struct PaneView<'a> {
     diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     between: Between<'a>,
     search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
+    search_match_count: Option<(usize, usize)>,
     yank_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
@@ -526,7 +531,7 @@ struct PaneView<'a> {
     line_ending: LineEnding,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "grid span writer")]
 fn write_span(
     grid: &mut CellGrid,
     row: u16,

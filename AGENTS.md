@@ -28,6 +28,22 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 
 ## Checks
 
+Human developers can opt in to local pre-commit checks (formatting, 500-line file-size limit, and strict Clippy) with:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Run `./scripts/check.sh --fast` for routine checks, or `./scripts/check.sh` for full CI parity (use `--allow-missing-tools` if `nvim`, Rust 1.89, or `cargo-deny` is not installed locally).
+
+Individual CI gates:
+
 - `cargo fmt --all --check`
+- `cargo test --locked -p ruvi --test file_size_limits` (500-line Rust file-size limit, honoring legacy caps)
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- `cargo test --workspace --locked`
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`
+- `RUVI_VIM_ORACLE=1 cargo test --workspace --locked` (requires Neovim; omit `RUVI_VIM_ORACLE=1` to run non-oracle tests)
+- `RUSTUP_TOOLCHAIN=1.89 cargo check --workspace --locked` (MSRV from `Cargo.toml`)
+- `cargo deny --locked check licenses bans sources` and `cargo deny --locked check advisories`
+- `cargo build --release --locked`, `./target/release/ruvi --version`, and `./target/release/ruvi --help`
+- `RUVI_REQUIRE_COLD_START=1 cargo test --release --locked -p ruvi --test cold_start -- --nocapture --test-threads=1` (15 ms cold-start gate)

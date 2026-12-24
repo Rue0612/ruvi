@@ -214,18 +214,32 @@ pub(super) fn outermost_closed_fold(
         .copied()
 }
 
+/// Buffer edits forwarded from commit, undo, redo, or disk reload.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum BufferEdits<'a> {
+    /// Sequential incremental edits applied to the buffer.
+    Incremental(&'a [InputEdit]),
+    /// Wholesale buffer replacement (e.g. reload from disk).
+    Reset,
+}
+
 /// Moves closed folds to follow buffer edits: folds below an edit shift by
 /// the lines it added or removed, folds around it grow or shrink, and folds
 /// the edit cuts across (or a wholesale reset) are dropped.
-#[cfg(feature = "treesitter")]
+///
+/// Returns `true` if `closed` changed.
 pub(super) fn shift_closed_folds(
     closed: &mut Vec<(usize, usize)>,
-    edits: &crate::buffer::SyntaxEdits,
+    edits: BufferEdits<'_>,
     line_count: usize,
-) {
-    let crate::buffer::SyntaxEdits::Incremental(edits) = edits else {
+) -> bool {
+    if closed.is_empty() {
+        return false;
+    }
+    let before = closed.clone();
+    let BufferEdits::Incremental(edits) = edits else {
         closed.clear();
-        return;
+        return true;
     };
     for edit in edits {
         let first = edit.start_position.row;
@@ -264,6 +278,7 @@ pub(super) fn shift_closed_folds(
     closed.retain(|&(s, e)| s < e && e < line_count);
     closed.sort_unstable();
     closed.dedup();
+    *closed != before
 }
 
 /// The closed fold line for rows `start..=end` (see [`crate::foldtext`]).

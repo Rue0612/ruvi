@@ -6,7 +6,13 @@ use super::*;
 
 impl EditorState {
     /// Syntax highlights for the rows a window currently shows.
-    #[allow(clippy::unused_self)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(
+            clippy::unused_self,
+            reason = "method signature stays consistent when treesitter feature is disabled"
+        )
+    )]
     pub(super) fn window_syntax_highlights(
         &self,
         win: &WindowState,
@@ -276,12 +282,83 @@ impl EditorState {
     }
 
     #[cfg(not(feature = "treesitter"))]
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "method signature stays consistent when treesitter feature is disabled"
+    )]
     pub(super) const fn indent_scope(
         &self,
         _win: &WindowState,
         _buf: &Buffer,
     ) -> Option<(usize, usize, usize)> {
         None
+    }
+
+    /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
+    pub fn set_search_highlights(
+        &mut self,
+        highlights: SearchRows,
+        current_match: Option<(BufferRow, usize, usize)>,
+    ) {
+        let mut starts: Vec<(BufferRow, usize)> = highlights
+            .iter()
+            .flat_map(|(&row, ranges)| ranges.iter().map(move |&(start, _)| (row, start)))
+            .collect();
+        if !starts.is_sorted() {
+            starts.sort_unstable();
+        }
+        self.search_highlights = Arc::new(highlights);
+        self.search_match_starts = Arc::new(starts);
+        self.current_search_match = current_match;
+    }
+
+    /// Sets precomputed shared search highlights and sorted match starts in `O(1)`.
+    pub fn set_search_highlights_shared(
+        &mut self,
+        highlights: Arc<SearchRows>,
+        match_starts: Arc<Vec<(BufferRow, usize)>>,
+        current_match: Option<(BufferRow, usize, usize)>,
+    ) {
+        self.search_highlights = highlights;
+        self.search_match_starts = match_starts;
+        self.current_search_match = current_match;
+    }
+
+    /// Clears all search match highlights from [`RenderSnapshot`].
+    pub fn clear_search_highlights(&mut self) {
+        if !self.search_highlights.is_empty() {
+            self.search_highlights = Arc::new(BTreeMap::new());
+        }
+        if !self.search_match_starts.is_empty() {
+            self.search_match_starts = Arc::new(Vec::new());
+        }
+        self.current_search_match = None;
+    }
+
+    /// Search highlights intersecting the rows `win` currently shows.
+    pub(super) fn window_search_highlights(&self, win: &WindowState, height: u16) -> SearchRows {
+        if self.search_highlights.is_empty() {
+            return BTreeMap::new();
+        }
+        let rows = visible_buffer_rows(win, height);
+        self.search_highlights
+            .range(BufferRow(rows.start)..BufferRow(rows.end))
+            .map(|(&row, ranges)| (row, ranges.clone()))
+            .collect()
+    }
+
+    /// Global `(current, total)` search match count at cursor `(row, byte_col)` in `O(log M)`.
+    pub(super) fn window_search_match_count(
+        &self,
+        row: BufferRow,
+        byte_col: usize,
+    ) -> Option<(usize, usize)> {
+        let total = self.search_match_starts.len();
+        (total > 0).then(|| {
+            let current = self
+                .search_match_starts
+                .partition_point(|&(r, start)| (r, start) <= (row, byte_col));
+            (current, total)
+        })
     }
 }

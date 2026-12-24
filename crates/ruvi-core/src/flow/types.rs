@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use super::card::{FlowCardState, FlowLayout, FlowSpan};
+
 /// Most concurrent flows one plugin may keep open at once.
 pub const MAX_FLOWS_PER_PLUGIN: usize = 8;
 /// Most nodes allowed in a single flow graph.
@@ -56,6 +58,8 @@ pub enum FlowStyle {
     Warn,
     /// High-risk / error / security boundary path.
     Risk,
+    /// Secondary, dimmed text.
+    Muted,
 }
 
 /// Tri-state update for the active layer filter in [`FlowUpdateSpec`].
@@ -184,6 +188,8 @@ pub struct FlowNodeState {
     pub group: Option<String>,
     /// Optional layer filter tags matched against [`FlowFilterState::id`].
     pub tags: Vec<String>,
+    /// What the node shows on an [`FlowLayout::Around`] map.
+    pub card: Option<FlowCardState>,
 }
 
 /// Directed edge between two nodes in a flow graph.
@@ -313,6 +319,10 @@ pub struct FlowOpenSpec {
     pub active_filter: Option<String>,
     /// What group boxes count.
     pub groups: Vec<FlowGroupState>,
+    /// How the map places the nodes.
+    pub layout: FlowLayout,
+    /// The line over an [`FlowLayout::Around`] map.
+    pub summary: Vec<FlowSpan>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -340,6 +350,8 @@ pub struct FlowUpdateSpec {
     pub active_filter: FlowFilterUpdate,
     /// Replace what group boxes count when `Some`.
     pub groups: Option<Vec<FlowGroupState>>,
+    /// Replace the line over an [`FlowLayout::Around`] map when `Some`.
+    pub summary: Option<Vec<FlowSpan>>,
 }
 
 /// What the box of the group `label` counts: its nodes that are not
@@ -387,6 +399,9 @@ pub enum FlowError {
         /// Allowed character limit.
         max: usize,
     },
+    /// A card or summary has more lines or runs of text than allowed.
+    #[error("{0} has too many lines or runs of text")]
+    TooMuchText(&'static str),
     /// Reference to a node id that does not exist in the flow.
     #[error("unknown node `{0}`")]
     UnknownNode(String),

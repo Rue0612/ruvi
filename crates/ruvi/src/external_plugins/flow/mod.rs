@@ -23,8 +23,8 @@ use ruvi_tui::ui::flow::render_flow;
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
-    flow_err_to_rpc, from_proto_filter_update, from_proto_mode, jump_target_from, map_edges,
-    map_filters, map_groups, map_nodes,
+    flow_err_to_rpc, from_proto_filter_update, from_proto_layout, from_proto_mode,
+    jump_target_from, map_edges, map_filters, map_groups, map_nodes, map_spans,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -132,12 +132,14 @@ impl PluginFlows {
             filters: map_filters(params.filters),
             groups: map_groups(params.groups),
             active_filter: params.active_filter,
+            layout: from_proto_layout(params.layout),
+            summary: map_spans(params.summary),
         };
         let id = self
             .store
             .open(plugin, spec)
             .map_err(|e| flow_err_to_rpc(&e))?;
-        Ok((UiFlowOpenResult { flow: FlowId(id) }, self.active_jump()))
+        Ok((UiFlowOpenResult { flow: FlowId(id) }, self.jump_of(id)))
     }
 
     /// Handles `ui/flow/update` from `plugin` (full replace or incremental patch).
@@ -162,6 +164,7 @@ impl PluginFlows {
             filters: params.filters.map(map_filters),
             active_filter: from_proto_filter_update(params.active_filter),
             groups: params.groups.map(map_groups),
+            summary: params.summary.map(map_spans),
         };
         self.store
             .update(plugin, params.flow.0, spec)
@@ -191,7 +194,7 @@ impl PluginFlows {
                 params.mode.map(from_proto_mode),
             )
             .map_err(|e| flow_err_to_rpc(&e))?;
-        Ok(self.active_jump())
+        Ok(self.jump_of(params.flow.0))
     }
 
     /// Handles `ui/flow/close` from `plugin`.
@@ -288,9 +291,24 @@ impl PluginFlows {
         self.store.sessions()
     }
 
+    /// The flow whose step cards show: a map of cards has none.
+    #[must_use]
+    pub fn active(&self) -> Option<&FlowSession> {
+        self.store.active()
+    }
+
     /// Flow `id`, to change it.
     pub fn session_mut(&mut self, id: u64) -> Option<&mut FlowSession> {
         self.store.get_mut(id)
+    }
+
+    /// Runs action `action` of the active node of flow `id`, and tells its
+    /// plugin.
+    pub fn trigger(&mut self, id: u64, action: &str) {
+        let session = self.store.get_mut(id);
+        if let Some(event) = session.and_then(|s| s.trigger_action(action)) {
+            self.push_action_event(event);
+        }
     }
 
     /// Closes flow `id` because the user closed its map tab, and tells its
@@ -374,6 +392,12 @@ impl PluginFlows {
         if let Some(snapshot) = self.store.active_snapshot() {
             render_flow(&snapshot, grid, &theme.for_plugin(&snapshot.plugin));
         }
+    }
+
+    /// Where the active node of flow `id` points.
+    fn jump_of(&self, id: u64) -> Option<FlowJumpTarget> {
+        let session = self.store.get(id)?;
+        jump_target_from(session.active_target())
     }
 
     fn active_jump(&self) -> Option<FlowJumpTarget> {

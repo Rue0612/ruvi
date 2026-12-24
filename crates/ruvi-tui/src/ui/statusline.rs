@@ -7,14 +7,12 @@ use ruvi_core::buffer::LineEnding;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::icons::file_icon;
+use crate::ui::responsive::{BudgetItem, WidthTier, allocate_horizontal_budget};
 
-/// Window widths below which a section is shortened or hidden (mini.statusline defaults).
-const MODE_TRUNC: u16 = 120;
-const GIT_TRUNC: u16 = 40;
-const SEARCH_TRUNC: u16 = 75;
-const DIAGNOSTICS_TRUNC: u16 = 75;
+/// Width below which the full path switches to the relative path.
 const FILENAME_TRUNC: u16 = 140;
-const FILEINFO_TRUNC: u16 = 120;
+/// Width at or above which diagnostics include the `Diag`/icon prefix.
+const DIAG_LABEL_MIN: u16 = 75;
 /// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
 const SEARCH_MAX_COUNT: usize = 99;
 
@@ -115,7 +113,7 @@ pub(crate) fn mode_info(mode: &str) -> (String, String, ModeKind) {
 
 /// Human file size like mini.statusline: `512B`, `4.21KiB`, `1.50MiB`.
 pub(crate) fn format_size(bytes: usize) -> String {
-    #[allow(clippy::cast_precision_loss)] // display only
+    #[expect(clippy::cast_precision_loss, reason = "display only")]
     let size = bytes as f64;
     if bytes < 1024 {
         format!("{bytes}B")
@@ -176,110 +174,135 @@ fn truncate_start(text: &str, max: usize) -> String {
     out
 }
 
-/// Builds the pieces of one window's statusline; their widths add up to `width`.
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
-    let width = usize::from(input.width);
-    if !input.active {
-        let text = input.full_path.unwrap_or("");
-        let text = truncate_start(text, width);
-        let fill = width.saturating_sub(text_width(&text));
-        return vec![Piece {
-            text: format!("{text}{}", " ".repeat(fill)),
-            role: Role::Inactive,
-        }];
+fn format_diagnostics(counts: [usize; 4]) -> String {
+    ['E', 'W', 'I', 'H']
+        .iter()
+        .zip(counts)
+        .filter(|&(_, n)| n > 0)
+        .map(|(sign, n)| format!("{sign}{n}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn format_fileinfo(input: &ModernInput<'_>, detailed: bool) -> String {
+    let Some(ft) = input.filetype.filter(|ft| !ft.is_empty() && !input.view) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    if input.icons {
+        let name = input
+            .full_path
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        parts.push(file_icon(name).0.to_owned());
     }
+    parts.push(ft.to_owned());
+    if detailed {
+        let format = match input.line_ending {
+            LineEnding::Lf => "unix",
+            LineEnding::CrLf => "dos",
+        };
+        parts.push(format!("utf-8[{format}]"));
+        parts.push(format_size(input.size_bytes));
+    }
+    group(&[parts.join(" ")])
+}
 
-    let (long, short, kind) = mode_info(input.mode);
-    let mode = group(&[if input.width < MODE_TRUNC {
-        short
-    } else {
-        long
-    }]);
-
-    let git = match input.git_head {
-        Some(head) if input.width >= GIT_TRUNC => {
-            let head = if head.is_empty() { "-" } else { head };
-            if input.icons {
-                format!("\u{e725} {head}")
-            } else {
-                format!("Git {head}")
-            }
-        }
-        _ => String::new(),
-    };
-    let diagnostics = if input.width >= DIAGNOSTICS_TRUNC {
-        let parts: Vec<String> = ['E', 'W', 'I', 'H']
-            .iter()
-            .zip(input.diagnostics)
-            .filter(|&(_, n)| n > 0)
-            .map(|(sign, n)| format!("{sign}{n}"))
-            .collect();
-        if parts.is_empty() {
-            String::new()
-        } else {
-            let icon = if input.icons { "\u{f0536}" } else { "Diag" };
-            format!("{icon} {}", parts.join(" "))
-        }
-    } else {
-        String::new()
-    };
-    let devinfo = group(&[git, diagnostics]);
-
+fn format_raw_filename(input: &ModernInput<'_>) -> String {
     let path = if input.width < FILENAME_TRUNC {
         input.relative_path.or(input.full_path)
     } else {
         input.full_path
     };
-    let mut filename = path.unwrap_or("[No Name]").to_owned();
+    let mut name = path.unwrap_or("[No Name]").to_owned();
     if input.dirty {
-        filename.push_str("[+]");
+        name.push_str("[+]");
     }
     if input.readonly {
-        filename.push_str("[RO]");
+        name.push_str("[RO]");
     }
     if input.truncated {
-        filename.push_str("[TRUNC 10MiB]");
+        name.push_str("[TRUNC 10MiB]");
     } else if input.large_file_guard {
-        filename.push_str("[LARGE]");
+        name.push_str("[LARGE]");
     }
     if input.binary_guard {
-        filename.push_str("[BIN]");
+        name.push_str("[BIN]");
     }
     if input.encoding_lossy {
-        filename.push_str("[LOSSY]");
+        name.push_str("[LOSSY]");
     }
+    name
+}
 
-    let fileinfo = match input.filetype {
-        _ if input.view => String::new(),
-        Some(ft) if !ft.is_empty() => {
-            let mut parts = Vec::new();
-            if input.icons {
-                let name = input
-                    .full_path
-                    .and_then(|p| std::path::Path::new(p).file_name())
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("");
-                parts.push(file_icon(name).0.to_owned());
-            }
-            parts.push(ft.to_owned());
-            if input.width >= FILEINFO_TRUNC {
-                let format = match input.line_ending {
-                    LineEnding::Lf => "unix",
-                    LineEnding::CrLf => "dos",
-                };
-                parts.push(format!("utf-8[{format}]"));
-                parts.push(format_size(input.size_bytes));
-            }
-            group(&[parts.join(" ")])
+fn group_delta(item: &str, sibling_empty: bool) -> usize {
+    if item.is_empty() {
+        0
+    } else if sibling_empty {
+        text_width(item) + 2
+    } else {
+        text_width(item) + 1
+    }
+}
+
+struct ModernSections {
+    kind: ModeKind,
+    mode: String,
+    devinfo: String,
+    raw_filename: String,
+    fileinfo: String,
+    right_mode: String,
+}
+
+fn compact_git(
+    full: String,
+    head: Option<&str>,
+    prefix: &str,
+    admitted: bool,
+    width: u16,
+    diag_empty: bool,
+    remaining: usize,
+) -> String {
+    if admitted && !full.is_empty() {
+        return full;
+    }
+    if let Some(head) = head.filter(|_| width >= 40) {
+        let pad = if diag_empty { 2 } else { 1 };
+        let avail = remaining.saturating_sub(text_width(prefix) + pad);
+        if avail >= 4 {
+            return format!("{prefix}{}", truncate_start(head, avail));
         }
-        _ => String::new(),
+    }
+    String::new()
+}
+
+fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
+    let width = usize::from(input.width);
+    let tier = WidthTier::for_cols(input.width);
+    let (long, short, kind) = mode_info(input.mode);
+    let (mode_short, mode_long) = (group(&[short]), group(&[long]));
+    let diag_compact = format_diagnostics(input.diagnostics);
+    let diag_prefix = if input.icons { "\u{f0536} " } else { "Diag " };
+    let git_prefix = if input.icons { "\u{e725} " } else { "Git " };
+    let git_head = input.git_head.map(|h| if h.is_empty() { "-" } else { h });
+    let git_full = git_head
+        .map(|h| format!("{git_prefix}{h}"))
+        .unwrap_or_default();
+
+    let raw_filename = format_raw_filename(input);
+    let fn_full = if raw_filename.is_empty() {
+        0
+    } else {
+        text_width(&raw_filename) + 2
     };
+    let fn_min = fn_full.min(6);
+    let fn_pref = fn_full.min(13).saturating_sub(fn_min);
 
-    let search = match input.search {
-        Some((current, total)) if total > 0 && input.width >= SEARCH_TRUNC => {
-            format!("{}/{}", format_count(current), format_count(total))
-        }
+    let fileinfo_short = format_fileinfo(input, false);
+    let fileinfo_full = format_fileinfo(input, true);
+    let search_str = match input.search {
+        Some((cur, tot)) if tot > 0 => format!("{}/{}", format_count(cur), format_count(tot)),
         _ => String::new(),
     };
     let location = if input.view {
@@ -287,22 +310,112 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     } else {
         format!("{:>2}:{:<2}", input.line, input.virtual_col)
     };
-    let right_mode = group(&[search, location]);
+
+    let diag_lbl_w = if diag_compact.is_empty() || input.width < DIAG_LABEL_MIN {
+        0
+    } else {
+        text_width(diag_prefix)
+    };
+    let mode_ext = if tier.is_wide() {
+        text_width(&mode_long).saturating_sub(text_width(&mode_short))
+    } else {
+        0
+    };
+    let fi_ext = if tier.is_wide() {
+        text_width(&fileinfo_full).saturating_sub(text_width(&fileinfo_short))
+    } else {
+        0
+    };
+
+    let items = [
+        BudgetItem::new(0, text_width(&mode_short)),
+        BudgetItem::new(0, group_delta(&location, true)),
+        BudgetItem::new(1, group_delta(&search_str, location.is_empty())),
+        BudgetItem::new(2, group_delta(&diag_compact, true)),
+        BudgetItem::new(3, fn_min),
+        BudgetItem::new(3, fn_pref),
+        BudgetItem::new(4, group_delta(&git_full, diag_compact.is_empty())),
+        BudgetItem::new(5, text_width(&fileinfo_short)),
+        BudgetItem::new(6, diag_lbl_w),
+        BudgetItem::new(7, mode_ext),
+        BudgetItem::new(8, fi_ext),
+    ];
+    let (picked, remaining) = allocate_horizontal_budget(&items, width);
+
+    let mode = if picked[9] && mode_ext > 0 {
+        mode_long
+    } else {
+        mode_short
+    };
+    let diag = if picked[3] && !diag_compact.is_empty() {
+        if picked[8] && diag_lbl_w > 0 {
+            format!("{diag_prefix}{diag_compact}")
+        } else {
+            diag_compact
+        }
+    } else {
+        String::new()
+    };
+    let git = compact_git(
+        git_full,
+        git_head,
+        git_prefix,
+        picked[6],
+        input.width,
+        diag.is_empty(),
+        remaining,
+    );
+    let fileinfo = if picked[7] && !fileinfo_short.is_empty() {
+        if picked[10] && fi_ext > 0 {
+            fileinfo_full
+        } else {
+            fileinfo_short
+        }
+    } else {
+        String::new()
+    };
+    let search = if picked[2] { search_str } else { String::new() };
+    ModernSections {
+        kind,
+        mode,
+        devinfo: group(&[git, diag]),
+        raw_filename,
+        fileinfo,
+        right_mode: group(&[search, location]),
+    }
+}
+
+/// Builds the pieces of one window's statusline; their widths add up to `width`.
+pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
+    let width = usize::from(input.width);
+    if !input.active {
+        let text = truncate_start(input.full_path.unwrap_or(""), width);
+        let fill = width.saturating_sub(text_width(&text));
+        return vec![Piece {
+            text: format!("{text}{}", " ".repeat(fill)),
+            role: Role::Inactive,
+        }];
+    }
+
+    let ModernSections {
+        kind,
+        mode,
+        devinfo,
+        raw_filename,
+        mut fileinfo,
+        mut right_mode,
+    } = select_modern_sections(input);
 
     let fixed =
         text_width(&mode) + text_width(&devinfo) + text_width(&fileinfo) + text_width(&right_mode);
-    // The file name group gets what is left, cut from its start (`%<`).
     let room = width.saturating_sub(fixed);
     let filename = if room >= 3 {
-        format!(" {} ", truncate_start(&filename, room - 2))
+        format!(" {} ", truncate_start(&raw_filename, room - 2))
     } else {
         String::new()
     };
     let fill = room.saturating_sub(text_width(&filename));
 
-    // Still too wide: like Neovim, keep cutting after `%<` from the start, so
-    // the file info loses its start first and the location stays visible.
-    let (mut fileinfo, mut right_mode) = (fileinfo, right_mode);
     let left = text_width(&mode) + text_width(&devinfo);
     let right_room = width.saturating_sub(left);
     if text_width(&fileinfo) + text_width(&right_mode) > right_room {

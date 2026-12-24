@@ -148,12 +148,20 @@ pub fn send_sigtstp() -> Result<(), UiError> {
     ))
 }
 
+/// Returns `true` when the `NO_COLOR` environment variable is set and non-empty
+/// (<https://no-color.org/>).
+#[must_use]
+pub fn no_color_enabled() -> bool {
+    std::env::var_os("NO_COLOR").is_some_and(|val| !val.is_empty())
+}
+
 /// Single-buffer ANSI frame serializer with DEC 2026 synchronized output and minimal SGR diffing.
 #[derive(Clone, Debug)]
 pub struct FrameSerializer {
     prev_grid: CellGrid,
     invalidated: bool,
     last_shape: Option<CursorShape>,
+    no_color: bool,
     buf: Vec<u8>,
 }
 
@@ -164,15 +172,30 @@ impl Default for FrameSerializer {
 }
 
 impl FrameSerializer {
-    /// Creates a new [`FrameSerializer`] with a pre-allocated output buffer.
+    /// Creates a new [`FrameSerializer`] with a pre-allocated output buffer and color output enabled.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_no_color(false)
+    }
+
+    /// Creates a new [`FrameSerializer`] that omits foreground, background, and underline-color
+    /// SGR sequences when `no_color` is `true` while preserving text modifiers (`BOLD`,
+    /// `UNDERLINE`, `UNDERCURL`, `REVERSE`, etc.).
+    #[must_use]
+    pub fn with_no_color(no_color: bool) -> Self {
         Self {
             prev_grid: CellGrid::new(0, 0),
             invalidated: true,
             last_shape: None,
+            no_color,
             buf: Vec::with_capacity(16 * 1024),
         }
+    }
+
+    /// Returns whether `NO_COLOR` mode is active on this serializer.
+    #[must_use]
+    pub const fn no_color(&self) -> bool {
+        self.no_color
     }
 
     /// Forces the next [`Self::serialize`] call to emit every cell regardless of prior state.
@@ -244,7 +267,7 @@ impl FrameSerializer {
                         && !cell.modifiers.contains(CellModifiers::UNDERCURL))
                     || (cur_mods.contains(CellModifiers::REVERSE)
                         && !cell.modifiers.contains(CellModifiers::REVERSE))
-                    || (cur_ul.is_some() && cell.underline_color.is_none());
+                    || (!self.no_color && cur_ul.is_some() && cell.underline_color.is_none());
 
                 if need_full_reset {
                     self.buf.extend_from_slice(b"\x1b[0m");
@@ -289,24 +312,26 @@ impl FrameSerializer {
                     sgr_dirty = true;
                 }
 
-                if cell.fg != cur_fg {
-                    push_fg(&mut self.buf, cell.fg);
-                    cur_fg = cell.fg;
-                    sgr_dirty = true;
-                }
-
-                if cell.bg != cur_bg {
-                    push_bg(&mut self.buf, cell.bg);
-                    cur_bg = cell.bg;
-                    sgr_dirty = true;
-                }
-
-                if cell.underline_color != cur_ul {
-                    if let Some(ul) = cell.underline_color {
-                        push_underline_color(&mut self.buf, ul);
+                if !self.no_color {
+                    if cell.fg != cur_fg {
+                        push_fg(&mut self.buf, cell.fg);
+                        cur_fg = cell.fg;
                         sgr_dirty = true;
                     }
-                    cur_ul = cell.underline_color;
+
+                    if cell.bg != cur_bg {
+                        push_bg(&mut self.buf, cell.bg);
+                        cur_bg = cell.bg;
+                        sgr_dirty = true;
+                    }
+
+                    if cell.underline_color != cur_ul {
+                        if let Some(ul) = cell.underline_color {
+                            push_underline_color(&mut self.buf, ul);
+                            sgr_dirty = true;
+                        }
+                        cur_ul = cell.underline_color;
+                    }
                 }
 
                 let text = grid.resolve_grapheme(&cell.grapheme);
@@ -450,7 +475,7 @@ fn push_u16(buf: &mut Vec<u8>, mut n: u16) {
 enum TtyWriter {
     #[cfg(unix)]
     DevTty(std::fs::File),
-    #[cfg_attr(unix, allow(dead_code))]
+    #[cfg_attr(unix, expect(dead_code, reason = "used on non-Unix targets"))]
     Stdout(std::io::Stdout),
 }
 
@@ -527,7 +552,7 @@ impl CrosstermFrontend {
 
         let mut frontend = Self {
             tty,
-            serializer: FrameSerializer::new(),
+            serializer: FrameSerializer::with_no_color(no_color_enabled()),
             armed: false,
         };
         frontend.arm_terminal()?;
@@ -677,246 +702,5 @@ fn restore_terminal_with_writer(writer: &mut impl Write) -> Result<(), UiError> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frame_serializer_emits_dec2026_reset_bg_and_colored_undercurl() {
-        let mut grid = CellGrid::new(4, 1);
-        grid.set_cell(
-            0,
-            0,
-            "E",
-            Color::Rgb(205, 214, 244),
-            Color::Reset,
-            Some(Color::Rgb(243, 139, 168)),
-            CellModifiers::UNDERCURL,
-        );
-        grid.set_cursor(Some((0, 0)), CursorShape::Block);
-
-        let mut serializer = FrameSerializer::new();
-        let bytes = serializer.serialize(&grid);
-        let text = String::from_utf8_lossy(bytes);
-
-        assert!(text.starts_with("\x1b[?2026h"));
-        assert!(text.ends_with("\x1b[?2026l"));
-        assert!(text.contains("\x1b[4:3m"));
-        assert!(text.contains("\x1b[58;2;243;139;168m"));
-        assert!(text.contains("\x1b[38;2;205;214;244m"));
-        assert!(text.contains("\x1b[2 q"));
-        assert!(text.contains("\x1b[?25h"));
-    }
-
-    #[test]
-    fn frame_serializer_steady_state_identical_frame_emits_minimal_wrapper() {
-        let mut grid = CellGrid::new(4, 1);
-        grid.set_cell(
-            0,
-            0,
-            "a",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        grid.set_cursor(Some((0, 0)), CursorShape::Block);
-
-        let mut serializer = FrameSerializer::new();
-        let first_len = serializer.serialize(&grid).len();
-        let second = serializer.serialize(&grid);
-        assert!(second.len() < first_len);
-        let second_str = String::from_utf8_lossy(second);
-        assert!(second_str.starts_with("\x1b[?2026h"));
-        assert!(second_str.ends_with("\x1b[?2026l"));
-        assert!(!second_str.contains('a'));
-    }
-
-    #[test]
-    fn map_crossterm_events_handles_keys_paste_mouse_resize_focus() {
-        let key_ev = CtEvent::Key(crossterm::event::KeyEvent::new(
-            CtKeyCode::Char('z'),
-            CtKeyModifiers::CONTROL,
-        ));
-        assert_eq!(
-            map_crossterm_event(key_ev),
-            Some(InputEvent::Key(KeyEvent::new(
-                KeyCode::Char('z'),
-                KeyModifiers::CONTROL,
-            )))
-        );
-
-        let paste_ev = CtEvent::Paste("hello\nworld".to_owned());
-        assert_eq!(
-            map_crossterm_event(paste_ev),
-            Some(InputEvent::Paste("hello\nworld".to_owned()))
-        );
-
-        let mouse_ev = CtEvent::Mouse(crossterm::event::MouseEvent {
-            kind: CtMouseEventKind::Down(CtMouseButton::Left),
-            column: 12,
-            row: 5,
-            modifiers: CtKeyModifiers::SHIFT,
-        });
-        assert_eq!(
-            map_crossterm_event(mouse_ev),
-            Some(InputEvent::Mouse(MouseEvent {
-                kind: MouseKind::Down(MouseButton::Left),
-                column: 12,
-                row: 5,
-                modifiers: KeyModifiers::SHIFT,
-            }))
-        );
-
-        assert_eq!(
-            map_crossterm_event(CtEvent::Resize(120, 40)),
-            Some(InputEvent::Resize {
-                cols: 120,
-                rows: 40
-            })
-        );
-        assert_eq!(
-            map_crossterm_event(CtEvent::FocusGained),
-            Some(InputEvent::FocusGained)
-        );
-        assert_eq!(
-            map_crossterm_event(CtEvent::FocusLost),
-            Some(InputEvent::FocusLost)
-        );
-    }
-
-    #[test]
-    fn frame_serializer_resets_sgr_when_switching_from_colored_undercurl_to_plain_or_none() {
-        let mut grid = CellGrid::new(4, 1);
-        grid.set_cell(
-            0,
-            0,
-            "A",
-            Color::Rgb(205, 214, 244),
-            Color::Reset,
-            Some(Color::Rgb(243, 139, 168)),
-            CellModifiers::UNDERCURL,
-        );
-        grid.set_cell(
-            0,
-            1,
-            "B",
-            Color::Rgb(205, 214, 244),
-            Color::Reset,
-            None,
-            CellModifiers::UNDERLINE,
-        );
-        grid.set_cell(
-            0,
-            2,
-            "C",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-
-        let mut serializer = FrameSerializer::new();
-        let bytes = serializer.serialize(&grid);
-        let text = String::from_utf8_lossy(bytes);
-
-        let pos_a = text.find('A').expect("cell A emitted");
-        let pos_b = text.find('B').expect("cell B emitted");
-        let pos_c = text.find('C').expect("cell C emitted");
-        assert!(pos_a < pos_b && pos_b < pos_c);
-
-        // Switching from colored undercurl (A) to plain underline without underline_color (B)
-        // must reset SGR (`\x1b[0m`) and apply plain underline (`\x1b[4m`).
-        let between_ab = &text[pos_a..pos_b];
-        assert!(between_ab.contains("\x1b[0m"));
-        assert!(between_ab.contains("\x1b[4m"));
-
-        // Switching from plain underline (B) to unstyled (C) must reset SGR (`\x1b[0m`).
-        let between_bc = &text[pos_b..pos_c];
-        assert!(between_bc.contains("\x1b[0m"));
-    }
-
-    #[test]
-    fn poll_event_skips_modifier_and_media_events_without_premature_none() {
-        use std::cell::RefCell;
-        use std::collections::VecDeque;
-
-        use crossterm::event::{KeyEvent as CtKeyEvent, MediaKeyCode, ModifierKeyCode};
-
-        // 1. Non-zero timeout: Modifier + Media followed by real key 'G' must return 'G'
-        // and continue polling with remaining timeout rather than returning Ok(None).
-        let queue = RefCell::new(VecDeque::from([
-            CtEvent::Key(CtKeyEvent::new(
-                CtKeyCode::Modifier(ModifierKeyCode::LeftShift),
-                CtKeyModifiers::SHIFT,
-            )),
-            CtEvent::Key(CtKeyEvent::new(
-                CtKeyCode::Media(MediaKeyCode::PlayPause),
-                CtKeyModifiers::NONE,
-            )),
-            CtEvent::Key(CtKeyEvent::new(CtKeyCode::Char('G'), CtKeyModifiers::NONE)),
-        ]));
-        let mut poll_calls = Vec::new();
-        let res = poll_event_with(
-            Duration::from_millis(500),
-            |dur| {
-                poll_calls.push(dur);
-                Ok(!queue.borrow().is_empty())
-            },
-            || Ok(queue.borrow_mut().pop_front().unwrap()),
-        )
-        .unwrap();
-
-        assert_eq!(
-            res,
-            Some(InputEvent::Key(KeyEvent::new(
-                KeyCode::Char('G'),
-                KeyModifiers::NONE
-            )))
-        );
-        assert_eq!(poll_calls.len(), 3);
-        assert!(poll_calls[0] <= Duration::from_millis(500));
-        assert!(poll_calls[1] <= poll_calls[0]);
-        assert!(poll_calls[2] <= poll_calls[1]);
-
-        // 2. Zero timeout (burst draining): Modifier event before another buffered event
-        // must NOT break burst draining with Ok(None).
-        let burst_queue = RefCell::new(VecDeque::from([
-            CtEvent::Key(CtKeyEvent::new(
-                CtKeyCode::Modifier(ModifierKeyCode::RightControl),
-                CtKeyModifiers::CONTROL,
-            )),
-            CtEvent::Key(CtKeyEvent::new(CtKeyCode::Char('j'), CtKeyModifiers::NONE)),
-        ]));
-        let mut zero_polls = Vec::new();
-        let burst_res = poll_event_with(
-            Duration::ZERO,
-            |dur| {
-                zero_polls.push(dur);
-                Ok(!burst_queue.borrow().is_empty())
-            },
-            || Ok(burst_queue.borrow_mut().pop_front().unwrap()),
-        )
-        .unwrap();
-        assert_eq!(
-            burst_res,
-            Some(InputEvent::Key(KeyEvent::new(
-                KeyCode::Char('j'),
-                KeyModifiers::NONE
-            )))
-        );
-        assert_eq!(zero_polls, vec![Duration::ZERO, Duration::ZERO]);
-
-        // 3. Only ignored events before timeout expires -> returns Ok(None) once poll returns false.
-        let only_ignored = RefCell::new(VecDeque::from([CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Modifier(ModifierKeyCode::LeftAlt),
-            CtKeyModifiers::ALT,
-        ))]));
-        let none_res = poll_event_with(
-            Duration::from_millis(50),
-            |_| Ok(!only_ignored.borrow().is_empty()),
-            || Ok(only_ignored.borrow_mut().pop_front().unwrap()),
-        )
-        .unwrap();
-        assert_eq!(none_res, None);
-    }
-}
+#[path = "terminal_tests.rs"]
+mod tests;

@@ -43,6 +43,66 @@ pub enum FlowStyle {
     Warn,
     /// High-risk / error / security boundary path.
     Risk,
+    /// Secondary, dimmed text.
+    Muted,
+}
+
+/// How the map of a flow places its nodes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FlowLayout {
+    /// A tree from left to right, beside the step cards of a review or tour.
+    #[default]
+    Tree,
+    /// Each node no edge reaches in the middle, with its nodes around it.
+    /// Always a map: it has no step cards.
+    Around,
+}
+
+/// The border of a [`FlowCard`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FlowBorder {
+    /// A filled card with a bar on its left.
+    #[default]
+    None,
+    /// Two lines.
+    Double,
+    /// Round corners.
+    Rounded,
+    /// A dashed line.
+    Dashed,
+}
+
+/// A run of text of a [`FlowCard`] with one style.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowSpan {
+    /// Text; control characters are dropped.
+    pub text: String,
+    /// Style of the text.
+    #[serde(default)]
+    pub style: FlowStyle,
+}
+
+/// What a node of an `around` map shows beside its title.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowCard {
+    /// What the node is (`PROJECT`).
+    #[serde(default)]
+    pub label: String,
+    /// The border, which tells one kind of node from another.
+    #[serde(default)]
+    pub border: FlowBorder,
+    /// Style of the border or bar.
+    #[serde(default)]
+    pub style: FlowStyle,
+    /// Shown at the right end of the title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<FlowSpan>,
+    /// The lines under the title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<Vec<FlowSpan>>,
 }
 
 /// Tri-state update for [`UiFlowUpdateParams::active_filter`]: omitted keeps
@@ -196,6 +256,9 @@ pub struct FlowNode {
     /// Optional layer filter tags matched against [`FlowFilter::id`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// What the node shows on an `around` map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<FlowCard>,
 }
 
 /// Directed edge connecting two nodes in a `ui/flow` graph.
@@ -255,6 +318,12 @@ pub struct UiFlowOpenParams {
     /// Optional counts shown on group boxes in `Map` mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<FlowGroup>,
+    /// How the map places the nodes.
+    #[serde(default)]
+    pub layout: FlowLayout,
+    /// The line over an `around` map, such as its counts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub summary: Vec<FlowSpan>,
 }
 
 /// `ui/flow/open` result.
@@ -305,6 +374,9 @@ pub struct UiFlowUpdateParams {
     /// Replace the counts on group boxes when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<FlowGroup>>,
+    /// Replace the line over an `around` map when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Vec<FlowSpan>>,
 }
 
 /// `ui/flow/focus` parameters (Plugin → Ruvi).
