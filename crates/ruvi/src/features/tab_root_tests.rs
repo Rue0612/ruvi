@@ -25,10 +25,8 @@ fn tree_root(host: &PluginHost) -> &Path {
     host.get::<FileTree>().unwrap().root()
 }
 
-fn picker_files(host: &PluginHost) -> Vec<String> {
-    let picker = host.get::<Picker>().unwrap();
-    picker.wait_for_worker();
-    picker.visible_files()
+fn picker_files(host: &PluginHost) -> Vec<&str> {
+    host.get::<Picker>().unwrap().visible_files()
 }
 
 #[test]
@@ -53,6 +51,7 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     run(&mut host, "file_tree.toggle");
     assert_eq!(tree_root(&host), worktree);
     run(&mut host, FILES_COMMAND);
+    host.get_mut::<Picker>().unwrap().wait_for_idle();
     assert_eq!(picker_files(&host), ["agent.rs"]);
     run(&mut host, "file_tree.toggle");
 
@@ -61,5 +60,6 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     run(&mut host, "file_tree.toggle");
     assert_eq!(tree_root(&host), project);
     run(&mut host, FILES_COMMAND);
+    host.get_mut::<Picker>().unwrap().wait_for_idle();
     assert_eq!(picker_files(&host), ["main.rs"]);
 }

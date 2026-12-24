@@ -140,9 +140,7 @@ fn empty_state_message(state: DisplayState, query: &str) -> String {
 impl Picker {
     /// Draws the picker into `grid`.
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        self.sync_worker();
-        let source_guard = self.source.borrow();
-        let Some(source) = source_guard.as_deref() else {
+        let Some(source) = self.source.as_deref() else {
             return;
         };
         let (cols, rows) = (grid.width(), grid.height());
@@ -260,7 +258,7 @@ impl Picker {
             }
             return;
         }
-        let selected_idx = self.selected.get();
+        let selected_idx = self.selected;
         for (vis, row) in visible.iter().enumerate() {
             let y = top.saturating_add(u16::try_from(vis).unwrap_or(0));
             let selected = scroll + vis == selected_idx;

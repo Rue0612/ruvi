@@ -13,6 +13,7 @@ const FILES_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u
 /// The project's files, fuzzy-ranked.
 pub(crate) struct FilesSource {
     index: Option<Arc<FileIndex>>,
+    scanning: bool,
     ranker: Ranker,
     have_nerd_font: bool,
     /// Indices into `index`, best match first.
@@ -20,36 +21,39 @@ pub(crate) struct FilesSource {
 }
 
 impl FilesSource {
-    /// Creates a file source waiting for a background [`FileIndex::scan`].
-    pub(crate) fn new_pending(have_nerd_font: bool) -> Self {
+    /// Opens the file picker with an optional cached index and scan status.
+    pub(crate) fn new(index: Option<Arc<FileIndex>>, scanning: bool, have_nerd_font: bool) -> Self {
+        let mut ranker = Ranker::new();
+        let hits = index
+            .as_deref()
+            .map_or_else(Vec::new, |idx| ranker.rank(idx, ""));
         Self {
-            index: None,
-            ranker: Ranker::new(),
+            index,
+            scanning,
+            ranker,
             have_nerd_font,
-            hits: Vec::new(),
+            hits,
         }
     }
 
-    /// Installs the scanned index and ranks it against `query`.
+    /// Installs a completed background scan and re-filters against `query`.
     pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
-        self.hits = self.ranker.rank(&index, query);
         self.index = Some(index);
+        self.scanning = false;
+        self.filter(query);
     }
 
     /// Relative paths of the current matches, best first.
-    pub(crate) fn visible(&self) -> Vec<String> {
+    pub(crate) fn visible(&self) -> Vec<&str> {
         let Some(index) = self.index.as_deref() else {
             return Vec::new();
         };
-        self.hits
-            .iter()
-            .filter_map(|&i| index.file(i).map(str::to_owned))
-            .collect()
+        self.hits.iter().filter_map(|&i| index.file(i)).collect()
     }
 
     fn path(&self, index: usize) -> Option<PathBuf> {
-        let files = self.index.as_deref()?;
-        self.hits.get(index).and_then(|&i| files.path(i))
+        let file_index = self.index.as_deref()?;
+        self.hits.get(index).and_then(|&i| file_index.path(i))
     }
 
     fn row<'a>(&self, file: &'a str, query: &str, ranker: &mut Ranker) -> Row<'a> {
@@ -84,10 +88,12 @@ impl PickerSource for FilesSource {
     }
 
     fn count(&self) -> String {
-        let Some(index) = self.index.as_deref() else {
-            return String::new();
-        };
-        format!("{}/{}", self.hits.len(), index.len())
+        match (self.index.as_deref(), self.scanning) {
+            (None, true) => "scanning...".to_owned(),
+            (None, false) => "0/0".to_owned(),
+            (Some(index), true) => format!("{}/{} scanning...", self.hits.len(), index.len()),
+            (Some(index), false) => format!("{}/{}", self.hits.len(), index.len()),
+        }
     }
 
     fn len(&self) -> usize {
@@ -112,6 +118,8 @@ impl PickerSource for FilesSource {
     fn filter(&mut self, query: &str) {
         if let Some(index) = self.index.as_deref() {
             self.hits = self.ranker.rank(index, query);
+        } else {
+            self.hits.clear();
         }
     }
 

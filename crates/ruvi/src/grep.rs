@@ -57,8 +57,8 @@ impl Needle {
         if self.sensitive {
             line.find(&self.text)
         } else {
-            // ASCII lowercasing keeps byte offsets intact.
-            line.to_ascii_lowercase().find(&self.text)
+            // ASCII lowercasing keeps byte offsets intact without allocating.
+            find_ascii_ignore_case(line.as_bytes(), self.text.as_bytes())
         }
     }
 
@@ -73,6 +73,32 @@ impl Needle {
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
+}
+
+/// Zero-allocation ASCII case-insensitive substring search returning the first
+/// matching byte offset. `needle` must already be ASCII-lowercased.
+fn find_ascii_ignore_case(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    let (&first, rest) = needle.split_first()?;
+    let limit = haystack.len().checked_sub(needle.len())?;
+    let first_upper = first.to_ascii_uppercase();
+    if first == first_upper {
+        for i in 0..=limit {
+            if haystack[i] == first && haystack[i + 1..i + needle.len()].eq_ignore_ascii_case(rest)
+            {
+                return Some(i);
+            }
+        }
+    } else {
+        for i in 0..=limit {
+            let b = haystack[i];
+            if (b == first || b == first_upper)
+                && haystack[i + 1..i + needle.len()].eq_ignore_ascii_case(rest)
+            {
+                return Some(i);
+            }
+        }
+    }
+    None
 }
 
 /// One matching line.
@@ -135,8 +161,8 @@ pub fn search(index: &FileIndex, needle: &Needle, only: Option<&[usize]>) -> Gre
     search_cancellable(index, needle, only, || false).unwrap_or_default()
 }
 
-/// Searches `index` like [`search`], returning `None` if `cancelled` becomes
-/// `true` before the search finishes.
+/// Searches `index` for `needle`, checking `cancelled` between files and
+/// periodically within large files, returning `None` early when superseded.
 #[must_use]
 pub fn search_cancellable(
     index: &FileIndex,
@@ -164,7 +190,7 @@ pub fn search_cancellable(
         };
         let mut found = false;
         for (row, line) in text.lines().enumerate() {
-            if row.trailing_zeros() >= 8 && cancelled() {
+            if row > 0 && row.trailing_zeros() >= 8 && cancelled() {
                 return None;
             }
             let Some(col) = needle.find(line) else {
@@ -306,5 +332,29 @@ mod tests {
             search_cancellable(&index, &needle, None, || cancelled.load(Ordering::Relaxed))
                 .unwrap();
         assert_eq!(results.hits.len(), 2);
+    }
+
+    #[test]
+    fn ascii_ignore_case_preserves_utf8_byte_offsets() {
+        let needle = Needle::new("foo_bar").unwrap();
+        let line = "café FOO_Bar baz";
+        assert_eq!(needle.find(line), Some("café ".len()));
+        assert_eq!(needle.find("short"), None);
+        let punct = Needle::new("::run").unwrap();
+        assert_eq!(punct.find("mod::RUN()"), Some(3));
+    }
+
+    #[test]
+    fn search_cancellable_exits_early_between_files() {
+        let (_d, index) = project();
+        let needle = Needle::new("foo").unwrap();
+        let calls = std::cell::Cell::new(0usize);
+        let res = search_cancellable(&index, &needle, None, || {
+            let n = calls.get();
+            calls.set(n + 1);
+            n >= 1
+        });
+        assert!(res.is_none());
+        assert_eq!(calls.get(), 2);
     }
 }

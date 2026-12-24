@@ -61,7 +61,7 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     ));
     let open = CommandId::new(picker::FILES_COMMAND);
     host.dispatch_command(&open, &editor, &registry, TERM);
-    host.get::<picker::Picker>().unwrap().wait_for_worker();
+    host.get_mut::<picker::Picker>().unwrap().wait_for_idle();
     let down = KeyPress::new(KeyCode::Down, KeyModifiers::NONE);
     for _ in 0..25 {
         host.handle_key(down, &editor, &registry, TERM);

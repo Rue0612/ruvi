@@ -50,8 +50,8 @@ impl AsyncRig {
         assert!(self.host.load(PLUGIN_NAME));
     }
 
-    fn picker(&self) -> &Picker {
-        self.host.get::<Picker>().unwrap()
+    fn picker(&mut self) -> &mut Picker {
+        self.host.get_mut::<Picker>().unwrap()
     }
 
     fn dispatch(&mut self, cmd: &str) {
@@ -98,7 +98,7 @@ fn files_open_shows_indexing_preserves_typing_and_wakes_on_completion() {
     assert_eq!(rig.picker().query(), "lib");
 
     rig.picker().set_worker_paused(false);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
 
     assert_eq!(rig.picker().visible_files(), ["src/lib.rs"]);
     assert!(rig.wakes.load(Ordering::Relaxed) >= 1);
@@ -117,7 +117,7 @@ fn grep_shows_indexing_idle_prompt_searching_and_zero_matches() {
 
     // Finish initial file index scan -> idle prompt.
     rig.picker().set_worker_paused(false);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
     let (_, screen) = rig.render_screen(100, 30);
     assert!(screen.contains("Type to search project files"), "{screen}");
 
@@ -133,12 +133,12 @@ fn grep_shows_indexing_idle_prompt_searching_and_zero_matches() {
         .unwrap();
     rig.type_raw("beta");
     rig.picker().set_worker_paused(false);
-    rig.picker().wait_for_worker();
-    assert_eq!(rig.picker().grep_lines(), [("src/lib.rs".to_owned(), 1)]);
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().grep_lines(), [("src/lib.rs", 1)]);
 
     // Query with zero matches renders a clear muted empty state.
     rig.type_raw("_nope");
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
     let (_, screen) = rig.render_screen(100, 30);
     assert!(screen.contains("No matches for \"beta_nope\""), "{screen}");
 }
@@ -147,7 +147,7 @@ fn grep_shows_indexing_idle_prompt_searching_and_zero_matches() {
 fn files_zero_matches_renders_muted_message() {
     let mut rig = AsyncRig::new();
     rig.dispatch(FILES_COMMAND);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
     rig.type_raw("doesnotexist");
     let theme = UiTheme::default();
     let (grid, screen) = rig.render_screen(100, 30);
@@ -167,7 +167,7 @@ fn files_zero_matches_renders_muted_message() {
 fn long_query_scrolls_horizontally_with_ellipsis_and_never_overlaps_count() {
     let mut rig = AsyncRig::new();
     rig.dispatch(FILES_COMMAND);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
 
     let long_query = "abcdefghijklmnopqrstuvwxyz0123456789_very_long_tail";
     rig.type_raw(long_query);
@@ -210,7 +210,7 @@ fn long_query_scrolls_horizontally_with_ellipsis_and_never_overlaps_count() {
 fn footer_shows_hints_on_normal_terminals_and_hides_on_tiny_heights() {
     let mut rig = AsyncRig::new();
     rig.dispatch(FILES_COMMAND);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
 
     let theme = UiTheme::default();
     let (grid, screen) = rig.render_screen(100, 30);
@@ -249,16 +249,16 @@ fn closing_cancels_in_flight_work_and_debounce_coalesces_grep() {
         )
         .unwrap();
     rig.picker().set_worker_paused(false);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
     assert!(!rig.picker().is_open());
-    assert_eq!(rig.picker().visible_files(), [] as [String; 0]);
+    assert_eq!(rig.picker().visible_files(), [] as [&str; 0]);
 
     // Debounce coalesces rapid typing into the final grep query.
     rig.picker().set_grep_debounce(Duration::from_millis(50));
     rig.dispatch(GREP_COMMAND);
-    rig.picker().wait_for_worker();
+    rig.picker().wait_for_idle();
     rig.type_raw("alp");
     rig.type_raw("ha");
-    rig.picker().wait_for_worker();
-    assert_eq!(rig.picker().grep_lines(), [("src/main.rs".to_owned(), 2)]);
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 2)]);
 }

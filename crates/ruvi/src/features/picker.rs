@@ -21,8 +21,10 @@
 //! `<C-w>` deletes a word, `<Esc>`/`<C-c>` closes.
 
 use std::any::Any;
-use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 #[cfg(test)]
 use std::time::Duration;
 
@@ -35,9 +37,7 @@ use self::files::FilesSource;
 use self::grep::GrepSource;
 use self::pending::PendingSource;
 use self::source::PickerSource;
-#[cfg(test)]
-use self::worker::GREP_DEBOUNCE;
-use self::worker::{PickerWorker, ScanKind};
+use self::worker::{PickerWorker, WorkerResult};
 use crate::external_plugins::PendingItem;
 use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
@@ -64,30 +64,34 @@ pub fn plugin_spec(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> PluginS
     }
 }
 
+struct CachedIndex {
+    index: Arc<FileIndex>,
+    stale: bool,
+}
+
 /// The built-in search float.
 pub struct Picker {
     /// What is being searched; `None` while the picker is closed.
-    source: RefCell<Option<Box<dyn PickerSource>>>,
-    /// Lazily spawned background worker for directory scans and live grep.
-    worker: RefCell<Option<PickerWorker>>,
-    hooks: Hooks,
+    source: Option<Box<dyn PickerSource>>,
     root: PathBuf,
     /// Switches `root` to the active tab's root.
     tab_root: TabRootFollower,
     have_nerd_font: bool,
     query: String,
-    selected: Cell<usize>,
+    selected: usize,
     /// First visible row, kept by each draw so the view stays put while the
     /// selection moves inside it.
     scroll: Cell<usize>,
     /// The editor's `scrolloff`, kept around the selection.
     scrolloff: usize,
-    /// Generation of the active picker open/close session.
-    session_gen: Cell<u64>,
-    /// Generation of the active grep query within the session.
-    query_gen: Cell<u64>,
-    #[cfg(test)]
-    grep_debounce: Cell<Duration>,
+    /// Dedicated lazily spawned worker for file scans and live grep.
+    worker: PickerWorker,
+    /// Latest completed [`FileIndex`] per root, reused across open/close cycles.
+    index_cache: HashMap<PathBuf, CachedIndex>,
+    /// Root currently being scanned on the worker, if any.
+    scanning_root: Option<PathBuf>,
+    /// Generation of the latest submitted scan job.
+    active_scan_gen: u64,
 }
 
 impl Picker {
@@ -95,27 +99,25 @@ impl Picker {
     #[must_use]
     pub fn new(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> Self {
         Self {
-            source: RefCell::new(None),
-            worker: RefCell::new(None),
-            hooks,
+            source: None,
             tab_root: TabRootFollower::new(root.clone()),
             root,
             have_nerd_font,
             query: String::new(),
-            selected: Cell::new(0),
+            selected: 0,
             scroll: Cell::new(0),
             scrolloff: default_scrolloff(),
-            session_gen: Cell::new(0),
-            query_gen: Cell::new(0),
-            #[cfg(test)]
-            grep_debounce: Cell::new(GREP_DEBOUNCE),
+            worker: PickerWorker::new(hooks),
+            index_cache: HashMap::new(),
+            scanning_root: None,
+            active_scan_gen: 0,
         }
     }
 
     /// `true` while the picker is showing.
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.source.borrow().is_some()
+        self.source.is_some()
     }
 
     /// The text typed so far.
@@ -124,15 +126,22 @@ impl Picker {
         &self.query
     }
 
+    /// The open source, when it is an `S`.
+    fn source_as<S: PickerSource>(&self) -> Option<&S> {
+        let source: &dyn Any = self.source.as_deref()?;
+        source.downcast_ref()
+    }
+
+    /// Mutable access to the open source, when it is an `S`.
+    fn source_as_mut<S: PickerSource>(&mut self) -> Option<&mut S> {
+        let source: &mut dyn Any = self.source.as_deref_mut()?;
+        source.downcast_mut()
+    }
+
     /// Relative paths of the current matches, best first.
     #[must_use]
-    pub fn visible_files(&self) -> Vec<String> {
-        self.sync_worker();
-        let source = self.source.borrow();
-        let Some(any) = source.as_deref().map(|s| s as &dyn Any) else {
-            return Vec::new();
-        };
-        any.downcast_ref::<FilesSource>()
+    pub fn visible_files(&self) -> Vec<&str> {
+        self.source_as::<FilesSource>()
             .map(FilesSource::visible)
             .unwrap_or_default()
     }
@@ -140,125 +149,229 @@ impl Picker {
     /// `true` when showing the live text search.
     #[must_use]
     pub fn is_grep(&self) -> bool {
-        let source = self.source.borrow();
-        let Some(any) = source.as_deref().map(|s| s as &dyn Any) else {
-            return false;
-        };
-        any.downcast_ref::<GrepSource>().is_some()
+        self.source_as::<GrepSource>().is_some()
     }
 
     /// Matching lines of the text search as `(path, 1-based line)`, in order.
     #[must_use]
-    pub fn grep_lines(&self) -> Vec<(String, usize)> {
-        self.sync_worker();
-        let source = self.source.borrow();
-        let Some(any) = source.as_deref().map(|s| s as &dyn Any) else {
-            return Vec::new();
-        };
-        any.downcast_ref::<GrepSource>()
+    pub fn grep_lines(&self) -> Vec<(&str, usize)> {
+        self.source_as::<GrepSource>()
             .map(GrepSource::lines)
             .unwrap_or_default()
     }
 
     /// Number of rows in the list.
     fn len(&self) -> usize {
-        self.source.borrow().as_ref().map_or(0, |s| s.len())
+        self.source.as_ref().map_or(0, |s| s.len())
     }
 
     /// Index of the highlighted match.
     #[must_use]
-    pub fn selected(&self) -> usize {
-        self.sync_worker();
-        self.selected.get()
+    pub const fn selected(&self) -> usize {
+        self.selected
     }
 
     /// Shows the picker over `source`, with an empty query.
     fn show(&mut self, source: impl PickerSource) {
-        self.source.replace(Some(Box::new(source)));
+        self.source = Some(Box::new(source));
         self.query.clear();
-        self.selected.set(0);
+        self.selected = 0;
         self.scroll.set(0);
     }
 
-    /// Opens the file picker immediately and scans the project in the background.
-    pub fn open(&mut self) {
-        self.ensure_worker();
-        let mut files = FilesSource::new_pending(self.have_nerd_font);
-        let worker = self.worker.borrow();
-        if let Some(worker) = worker.as_ref() {
-            let session = worker.start_session();
-            self.session_gen.set(session);
-            worker.enqueue_scan(session, ScanKind::Files, self.root.clone());
-        } else {
-            let index = std::sync::Arc::new(FileIndex::scan(&self.root, false));
-            files.set_index(index, "");
+    /// Returns the cached index for `self.root` (if any) and starts a background
+    /// scan when uncached or marked stale.
+    fn prepare_index(&mut self) -> (Option<Arc<FileIndex>>, bool) {
+        let (cached, needs_scan) = match self.index_cache.get(&self.root) {
+            Some(entry) => (Some(Arc::clone(&entry.index)), entry.stale),
+            None => (None, true),
+        };
+        if needs_scan && self.scanning_root.as_ref() != Some(&self.root) {
+            self.active_scan_gen = self.worker.submit_scan(self.root.clone());
+            self.scanning_root = Some(self.root.clone());
         }
-        drop(worker);
-        self.show(files);
+        let scanning = needs_scan || self.scanning_root.as_ref() == Some(&self.root);
+        (cached, scanning)
     }
 
-    /// Opens live grep immediately and scans the project in the background.
+    /// Shows the file picker immediately, scanning the project in the background if needed.
+    pub fn open(&mut self) {
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(FilesSource::new(index, scanning, self.have_nerd_font));
+    }
+
+    /// Shows live text search immediately, scanning the project in the background if needed.
     pub fn open_grep(&mut self) {
-        self.ensure_worker();
-        let mut grep = GrepSource::new_pending(self.have_nerd_font);
-        let worker = self.worker.borrow();
-        if let Some(worker) = worker.as_ref() {
-            let session = worker.start_session();
-            self.session_gen.set(session);
-            worker.enqueue_scan(session, ScanKind::Grep, self.root.clone());
-        } else {
-            let index = std::sync::Arc::new(FileIndex::scan(&self.root, false));
-            grep.set_index(index);
-        }
-        drop(worker);
-        self.show(grep);
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(GrepSource::new(index, scanning, self.have_nerd_font));
     }
 
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
-        if let Some(worker) = self.worker.borrow().as_ref() {
-            worker.cancel_session();
-        }
+        self.worker.cancel_grep();
         self.show(PendingSource::new(items));
         self.refilter();
     }
 
-    /// Hides the picker, cancels any active scan or search, and frees its items.
+    /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
-        if let Some(worker) = self.worker.borrow().as_ref() {
-            worker.cancel_session();
+        self.source = None;
+        self.worker.cancel_grep();
+        if self.scanning_root.take().is_some() {
+            self.worker.cancel_scan();
         }
-        self.source.replace(None);
-        self.selected.set(0);
-        self.scroll.set(0);
+    }
+
+    /// Marks any cached index covering `path` as stale so the next open refreshes it.
+    pub fn invalidate_path(&mut self, path: &Path) {
+        let mut matched = false;
+        for (root, entry) in &mut self.index_cache {
+            if path.starts_with(root) {
+                entry.stale = true;
+                matched = true;
+            }
+        }
+        if !matched {
+            self.invalidate_all();
+        }
+    }
+
+    /// Marks every cached root index as stale so the next open refreshes it.
+    pub fn invalidate_all(&mut self) {
+        for entry in self.index_cache.values_mut() {
+            entry.stale = true;
+        }
+    }
+
+    /// Drains completed background scan and grep jobs; returns `true` if UI state changed.
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        for result in self.worker.take_results() {
+            match result {
+                WorkerResult::Scanned {
+                    root,
+                    index,
+                    generation,
+                } => {
+                    self.index_cache.insert(
+                        root.clone(),
+                        CachedIndex {
+                            index: Arc::clone(&index),
+                            stale: false,
+                        },
+                    );
+                    if self.scanning_root.as_ref() == Some(&root)
+                        && generation == self.active_scan_gen
+                    {
+                        self.scanning_root = None;
+                    }
+                    if root == self.root {
+                        changed |= self.apply_scanned_index(index);
+                    }
+                }
+                WorkerResult::Grepped {
+                    needle,
+                    results,
+                    generation,
+                } => {
+                    if let Some(grep) = self.source_as_mut::<GrepSource>()
+                        && grep.apply_results(needle, results, generation)
+                    {
+                        self.selected = 0;
+                        self.scroll.set(0);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn apply_scanned_index(&mut self, index: Arc<FileIndex>) -> bool {
+        let query = self.query.clone();
+        if let Some(files) = self.source_as_mut::<FilesSource>() {
+            files.set_index(index, &query);
+            self.selected = 0;
+            self.scroll.set(0);
+            return true;
+        }
+        if let Some(grep) = self.source_as_mut::<GrepSource>() {
+            grep.set_index(index, &query);
+            self.dispatch_pending_grep(true);
+            return true;
+        }
+        false
+    }
+
+    fn dispatch_pending_grep(&mut self, immediate: bool) {
+        let (pending, cancel) = {
+            let Some(grep) = self.source_as_mut::<GrepSource>() else {
+                return;
+            };
+            (grep.take_pending_search(), grep.take_needs_cancel())
+        };
+        if let Some(req) = pending {
+            let generation = self
+                .worker
+                .submit_grep(req.index, req.needle, req.only, immediate);
+            if let Some(grep) = self.source_as_mut::<GrepSource>() {
+                grep.set_active_generation(generation);
+            }
+        } else if cancel {
+            self.worker.cancel_grep();
+            if let Some(grep) = self.source_as_mut::<GrepSource>() {
+                grep.set_active_generation(0);
+            }
+        }
     }
 
     fn refilter(&mut self) {
-        self.sync_worker();
-        if let Some(source) = self.source.borrow_mut().as_deref_mut() {
-            let any: &mut dyn Any = source;
-            if let Some(grep) = any.downcast_mut::<GrepSource>() {
-                self.dispatch_grep(grep, false);
-            } else {
-                source.filter(&self.query);
-            }
+        self.poll();
+        if let Some(source) = self.source.as_mut() {
+            source.filter(&self.query);
         }
-        self.selected.set(0);
+        self.dispatch_pending_grep(false);
+        self.selected = 0;
         self.scroll.set(0);
     }
 
+    /// Deterministically drains all in-flight background scans and grep jobs.
+    #[cfg(test)]
+    pub(crate) fn wait_for_idle(&mut self) {
+        loop {
+            self.worker.wait_idle();
+            let changed = self.poll();
+            if self.worker.is_idle() && !changed {
+                return;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn worker_started(&self) -> bool {
+        self.worker.is_started()
+    }
+
+    /// Configures grep debounce duration in tests.
+    #[cfg(test)]
+    pub(crate) fn set_grep_debounce(&self, debounce: Duration) {
+        self.worker.set_grep_debounce(debounce);
+    }
+
+    /// Pauses or resumes the background worker in tests to inspect loading states.
+    #[cfg(test)]
+    pub(crate) fn set_worker_paused(&self, paused: bool) {
+        self.worker.set_paused(paused);
+    }
+
     fn move_selection(&mut self, delta: isize) {
-        self.sync_worker();
         let len = self.len();
         if len == 0 {
             return;
         }
-        let next = self
-            .selected
-            .get()
-            .saturating_add_signed(delta)
-            .min(len - 1);
-        self.selected.set(next);
+        self.selected = self.selected.saturating_add_signed(delta).min(len - 1);
     }
 
     /// Closes and asks the host for `request`; stays open when there is none.
@@ -277,25 +390,17 @@ impl Picker {
     }
 
     fn handle_key_inner(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
-        self.sync_worker();
+        self.poll();
         let ctrl = key.modifiers.ctrl;
         match key.code {
             KeyCode::Esc => self.close(),
             KeyCode::Char('c') if ctrl => self.close(),
             KeyCode::Enter => {
-                let request = self
-                    .source
-                    .borrow()
-                    .as_ref()
-                    .and_then(|s| s.accept(self.selected.get()));
+                let request = self.source.as_ref().and_then(|s| s.accept(self.selected));
                 self.finish(request, cx);
             }
             KeyCode::Char('t') if ctrl => {
-                let path = self
-                    .source
-                    .borrow()
-                    .as_ref()
-                    .and_then(|s| s.reveal(self.selected.get()));
+                let path = self.source.as_ref().and_then(|s| s.reveal(self.selected));
                 self.finish(path.map(HostRequest::RevealInTree), cx);
             }
             KeyCode::Down => self.move_selection(1),
@@ -331,51 +436,9 @@ impl Picker {
     /// First visible row of a list showing `rows` rows; remembered for the next draw.
     fn scroll_for(&self, rows: usize, total: usize) -> usize {
         let stored = self.scroll.get();
-        let scroll = list_scroll(stored, self.selected.get(), total, rows, self.scrolloff);
+        let scroll = list_scroll(stored, self.selected, total, rows, self.scrolloff);
         self.scroll.set(scroll);
         scroll
-    }
-
-    /// Deterministically drains all in-flight background scans and grep jobs.
-    #[cfg(test)]
-    pub(crate) fn wait_for_worker(&self) {
-        loop {
-            {
-                let worker = self.worker.borrow();
-                if let Some(worker) = worker.as_ref() {
-                    worker.wait_idle();
-                } else {
-                    break;
-                }
-            }
-            self.sync_worker();
-            let idle = self
-                .worker
-                .borrow()
-                .as_ref()
-                .is_none_or(PickerWorker::is_idle);
-            if idle {
-                break;
-            }
-        }
-    }
-
-    /// Configures grep debounce duration in tests.
-    #[cfg(test)]
-    pub(crate) fn set_grep_debounce(&self, debounce: Duration) {
-        self.grep_debounce.set(debounce);
-        if let Some(worker) = self.worker.borrow().as_ref() {
-            worker.set_grep_debounce(debounce);
-        }
-    }
-
-    /// Pauses or resumes the background worker in tests to inspect loading states.
-    #[cfg(test)]
-    pub(crate) fn set_worker_paused(&self, paused: bool) {
-        self.ensure_worker();
-        if let Some(worker) = self.worker.borrow().as_ref() {
-            worker.set_paused(paused);
-        }
     }
 }
 

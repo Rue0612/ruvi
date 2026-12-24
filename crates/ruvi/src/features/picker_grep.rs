@@ -11,102 +11,104 @@ use crate::plugin::HostRequest;
 
 const GREP_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
 
-/// What the picker worker should do after a grep query change.
-pub(crate) enum GrepDispatch {
-    /// Query is empty: cancel any in-flight grep.
-    Clear,
-    /// Index is still scanning: wait for it to finish before grepping.
-    WaitForIndex,
-    /// Run a background grep search on `index`.
-    Search {
-        index: Arc<FileIndex>,
-        needle: Needle,
-        only: Option<Vec<usize>>,
-    },
+/// A background grep search queued by [`GrepSource::filter`].
+pub(crate) struct PendingGrep {
+    pub(crate) index: Arc<FileIndex>,
+    pub(crate) needle: Needle,
+    pub(crate) only: Option<Vec<usize>>,
 }
 
 /// The lines of the project's files that contain the query.
 pub(crate) struct GrepSource {
     index: Option<Arc<FileIndex>>,
+    scanning: bool,
+    searching: bool,
     have_nerd_font: bool,
     needle: Option<Needle>,
+    results_needle: Option<Needle>,
     results: GrepResults,
     /// Last completed non-truncated search, used to narrow longer queries.
     narrow_cache: Option<(Needle, Vec<usize>)>,
-    searching: bool,
+    active_gen: u64,
+    pending_search: Option<PendingGrep>,
+    needs_cancel: bool,
 }
 
 impl GrepSource {
-    /// Creates a grep source waiting for a background [`FileIndex::scan`].
-    pub(crate) fn new_pending(have_nerd_font: bool) -> Self {
+    /// Opens live grep with an optional cached index; nothing is searched until [`Self::filter`].
+    pub(crate) fn new(index: Option<Arc<FileIndex>>, scanning: bool, have_nerd_font: bool) -> Self {
         Self {
-            index: None,
+            index,
+            scanning,
+            searching: false,
             have_nerd_font,
             needle: None,
+            results_needle: None,
             results: GrepResults::default(),
             narrow_cache: None,
-            searching: false,
+            active_gen: 0,
+            pending_search: None,
+            needs_cancel: false,
         }
     }
 
-    /// Installs the scanned index.
-    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>) {
+    /// Installs a completed background scan and queues a grep if a query is typed.
+    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
         self.index = Some(index);
-    }
-
-    /// Prepares a background grep search for `query`.
-    pub(crate) fn prepare_search(&mut self, query: &str) -> GrepDispatch {
-        let Some(needle) = Needle::new(query) else {
-            self.needle = None;
-            self.results = GrepResults::default();
-            self.narrow_cache = None;
-            self.searching = false;
-            return GrepDispatch::Clear;
-        };
-        let Some(index) = self.index.as_ref().map(Arc::clone) else {
-            self.needle = None;
-            self.results = GrepResults::default();
-            self.searching = true;
-            return GrepDispatch::WaitForIndex;
-        };
-        // A longer query can only match where the shorter one did, unless that
-        // search was cut short.
-        let only = self
-            .narrow_cache
-            .as_ref()
-            .filter(|(old, _)| old.narrows_to(&needle))
-            .map(|(_, files)| files.clone());
+        self.scanning = false;
         self.results = GrepResults::default();
-        self.needle = None;
-        self.searching = true;
-        GrepDispatch::Search {
-            index,
-            needle,
-            only,
-        }
+        self.results_needle = None;
+        self.narrow_cache = None;
+        self.filter(query);
     }
 
-    /// Installs completed background search results.
-    pub(crate) fn set_results(&mut self, needle: Needle, results: GrepResults) {
+    /// Takes the next background grep request queued by [`Self::filter`].
+    pub(crate) const fn take_pending_search(&mut self) -> Option<PendingGrep> {
+        self.pending_search.take()
+    }
+
+    /// Returns `true` if an in-flight grep should be cancelled (empty query).
+    pub(crate) const fn take_needs_cancel(&mut self) -> bool {
+        let cancel = self.needs_cancel;
+        self.needs_cancel = false;
+        cancel
+    }
+
+    /// Records the generation of the latest dispatched grep job.
+    pub(crate) const fn set_active_generation(&mut self, generation: u64) {
+        self.active_gen = generation;
+    }
+
+    /// Applies completed grep results if they match the latest generation.
+    pub(crate) fn apply_results(
+        &mut self,
+        needle: Needle,
+        results: GrepResults,
+        generation: u64,
+    ) -> bool {
+        if generation != self.active_gen {
+            return false;
+        }
         self.narrow_cache = if results.truncated {
             None
         } else {
             Some((needle.clone(), results.files.clone()))
         };
-        self.needle = Some(needle);
         self.results = results;
+        self.results_needle = Some(needle);
         self.searching = false;
+        true
     }
 
     /// Matching lines as `(path, 1-based line)`, in order.
-    pub(crate) fn lines(&self) -> Vec<(String, usize)> {
+    pub(crate) fn lines(&self) -> Vec<(&str, usize)> {
         let Some(index) = self.index.as_deref() else {
             return Vec::new();
         };
         self.results
             .hits
             .iter()
-            .filter_map(|h| index.file(h.file).map(|f| (f.to_owned(), h.row + 1)))
+            .filter_map(|h| index.file(h.file).map(|f| (f, h.row + 1)))
             .collect()
     }
 
@@ -130,7 +132,7 @@ impl GrepSource {
 
     /// The matching line, with what matched set apart.
     fn push_line<'a>(&self, hit: &'a GrepHit, spans: &mut Vec<Span<'a>>) {
-        let len = self.needle.as_ref().map_or(0, Needle::len);
+        let len = self.results_needle.as_ref().map_or(0, Needle::len);
         match hit.match_start {
             Some(start) if len > 0 && start + len <= hit.text.len() => {
                 spans.push(Span::new(&hit.text[..start], Role::Text));
@@ -152,7 +154,13 @@ impl PickerSource for GrepSource {
     }
 
     fn count(&self) -> String {
-        if self.index.is_none() || self.searching || self.needle.is_none() {
+        if self.scanning && self.index.is_none() {
+            return "scanning...".to_owned();
+        }
+        if self.searching {
+            return "searching...".to_owned();
+        }
+        if self.results_needle.is_none() {
             return String::new();
         }
         let more = if self.results.truncated { "+" } else { "" };
@@ -179,9 +187,41 @@ impl PickerSource for GrepSource {
         GREP_FOOTER
     }
 
-    fn filter(&mut self, _query: &str) {
-        // Grep filtering runs asynchronously via `Picker::refilter` and
-        // `GrepSource::prepare_search`.
+    fn filter(&mut self, query: &str) {
+        let Some(needle) = Needle::new(query) else {
+            self.needle = None;
+            self.results_needle = None;
+            self.results = GrepResults::default();
+            self.narrow_cache = None;
+            self.searching = false;
+            self.pending_search = None;
+            self.needs_cancel = true;
+            return;
+        };
+        self.needle = Some(needle.clone());
+        let Some(index) = self.index.as_ref() else {
+            self.results = GrepResults::default();
+            self.results_needle = None;
+            self.searching = false;
+            self.pending_search = None;
+            return;
+        };
+        // A longer query can only match where the shorter one did, unless that
+        // search was cut short.
+        let only = self
+            .narrow_cache
+            .as_ref()
+            .filter(|(old, _)| old.narrows_to(&needle))
+            .map(|(_, files)| files.clone());
+        self.results = GrepResults::default();
+        self.results_needle = None;
+        self.searching = true;
+        self.needs_cancel = false;
+        self.pending_search = Some(PendingGrep {
+            index: Arc::clone(index),
+            needle,
+            only,
+        });
     }
 
     fn rows(&self, range: Range<usize>, _query: &str) -> Vec<Row<'_>> {
@@ -195,16 +235,18 @@ impl PickerSource for GrepSource {
     }
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
+        let file_index = self.index.as_deref()?;
         let hit = self.results.hits.get(index)?;
         Some(HostRequest::OpenFileAt {
-            path: self.index.as_deref()?.path(hit.file)?,
+            path: file_index.path(hit.file)?,
             row: hit.row,
             col: hit.col,
         })
     }
 
     fn reveal(&self, index: usize) -> Option<PathBuf> {
+        let file_index = self.index.as_deref()?;
         let hit = self.results.hits.get(index)?;
-        self.index.as_deref()?.path(hit.file)
+        file_index.path(hit.file)
     }
 }

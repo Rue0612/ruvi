@@ -37,6 +37,7 @@ impl Plugin for Picker {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        self.poll();
         match mouse.kind {
             MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
             MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
