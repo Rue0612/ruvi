@@ -44,11 +44,22 @@ fn panels_have_a_bar_and_plain_blocks_an_indent() {
     log.append(2, ChatBlockKind::Tool, "Edit src/lib.rs")
         .unwrap();
     let (grid, theme) = draw(&log, ChatView::default(), 30, 6);
-    assert_eq!(grid.row_text(1).trim_end(), "▎ hi");
+    assert_eq!(grid.row_text(1).trim_end(), "▎❯hi");
     assert_eq!(grid.row_text(4).trim_end(), "  ∵ Edit src/lib.rs");
     assert_eq!(
         grid.get(1, 0).unwrap().fg,
         theme.plugin_fg(PluginRole::Info)
+    );
+    assert_eq!(
+        grid.resolve_grapheme(&grid.get(1, 1).unwrap().grapheme),
+        SELECTION_GLYPH
+    );
+    assert_eq!(grid.get(1, 1).unwrap().fg, theme.dialog_key_fg);
+    assert!(
+        grid.get(1, 1)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
     );
     assert_eq!(
         grid.get(1, 5).unwrap().bg,
@@ -78,7 +89,7 @@ fn plugin_text_cannot_draw_escapes() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "\x1b[2Jboom").unwrap();
     let (grid, _) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "  [2Jboom");
+    assert_eq!(grid.row_text(0).trim_end(), "❯ [2Jboom");
 }
 
 #[test]
@@ -104,8 +115,63 @@ fn invisible_characters_show_their_code_in_the_error_colors() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "a\u{202E}b").unwrap();
     let (grid, theme) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "  a<U+202E>b");
+    assert_eq!(grid.row_text(0).trim_end(), "❯ a<U+202E>b");
     assert_eq!(grid.get(0, 3).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(0, 3).unwrap().bg, theme.diagnostic_error_bg);
     assert_eq!(grid.get(0, 11).unwrap().fg, theme.fg);
+}
+
+#[test]
+fn marked_selected_block_keeps_mark_bar_and_focus_glyph_distinct() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::User, "reply to me").unwrap();
+    log.append(2, ChatBlockKind::Agent, "unselected").unwrap();
+    let theme = UiTheme::default();
+    let layout = ChatLayout::new(log.blocks(), 30);
+    let mut view = ChatView::default();
+    view.settle(&layout, 8);
+    let mut grid = CellGrid::new(30, 8);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width: 30,
+        height: 8,
+    };
+    let marked = BTreeSet::from([0usize]);
+    let frame = ChatFrame {
+        marked: &marked,
+        blocks: log.blocks(),
+        layout: &layout,
+        view: &view,
+        matches: &BTreeMap::new(),
+    };
+    render_chat(&mut grid, area, &frame, &theme);
+
+    assert_eq!(grid.row_text(1).trim_end(), "█❯reply to me");
+    let mark_cell = grid.get(1, 0).unwrap();
+    assert_eq!(grid.resolve_grapheme(&mark_cell.grapheme), MARK_BAR);
+    assert_eq!(mark_cell.fg, theme.plugin_fg(PluginRole::Warn));
+    let focus_cell = grid.get(1, 1).unwrap();
+    assert_eq!(grid.resolve_grapheme(&focus_cell.grapheme), SELECTION_GLYPH);
+    assert_eq!(focus_cell.fg, theme.dialog_key_fg);
+    assert!(focus_cell.modifiers.contains(CellModifiers::BOLD));
+    assert!(
+        grid.get(1, 2)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    // Unselected plain block has no marker glyph and non-bold text.
+    assert_eq!(grid.row_text(4).trim_end(), "  unselected");
+    assert_eq!(grid.get(4, 2).unwrap().modifiers, CellModifiers::NONE);
+}
+
+#[test]
+fn narrow_chat_area_does_not_panic() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::User, "hi").unwrap();
+    log.append(2, ChatBlockKind::Tool, "Edit").unwrap();
+    for width in [0, 1, 2, 3, 10] {
+        let _ = draw(&log, ChatView::default(), width, 6);
+    }
 }
