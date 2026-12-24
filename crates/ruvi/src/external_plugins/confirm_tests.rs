@@ -261,7 +261,10 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
 
-    assert!(snap.title.starts_with("Plugin evilplugin: "));
+    assert!(
+        snap.title
+            .starts_with("Plugin evil<U+000A><U+202E>plugin: ")
+    );
     assert!(!snap.title.chars().any(is_unsafe_control));
     assert_eq!(snap.body.len(), 3, "safe newlines become paragraphs");
     assert!(snap.body.iter().all(|p| !p.chars().any(is_unsafe_control)));
@@ -478,4 +481,13 @@ fn per_plugin_pending_limit_prevents_unbounded_queueing() {
     queue
         .enqueue("other", 1000, &simple_params("Fine"))
         .unwrap();
+}
+
+#[test]
+fn a_question_shows_the_code_of_an_invisible_character() {
+    assert_eq!(sanitize_line("rm\u{200B} a\tb"), "rm<U+200B> a b");
+    assert_eq!(
+        sanitize_message("a\r\nb\u{202E}c"),
+        ["a", "b<U+202E>c"].map(str::to_owned)
+    );
 }

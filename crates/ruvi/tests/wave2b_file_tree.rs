@@ -676,9 +676,9 @@ fn badge_priority_rendering_and_control_bidi_sanitization_in_cell_grid() {
     }
     let full_text = direct_grid.snapshot_text();
     // Ensure sanitized filename appears without raw escape/BiDi bytes
-    assert!(full_text.contains("evil_[31m2Jtxt.rs"));
-    // Ensure highest-priority badge (sanitized "E[31m") wins over lower-priority "M"
-    assert!(full_text.contains("E[31m"));
+    assert!(full_text.contains("evil_<U+001B>[31m<U+009B>2J<U+202E>txt.rs"));
+    // Ensure highest-priority badge (escaped "E<U+001B>[31m") wins over lower-priority "M"
+    assert!(full_text.contains("E<U+001B>[31m"));
     assert!(
         !full_text
             .lines()

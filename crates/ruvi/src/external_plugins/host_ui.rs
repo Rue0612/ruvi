@@ -14,8 +14,8 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    ChatAppendParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams, OpenTarget,
-    ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams, UiFlowCloseParams,
+    ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
+    OpenTarget, ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams, UiFlowCloseParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
     ViewRef, methods,
 };
@@ -51,6 +51,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::CHAT_APPEND
             | methods::CHAT_WRITE
             | methods::CHAT_UPDATE
+            | methods::CHAT_PENDING
     )
 }
 
@@ -190,6 +191,9 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
                 .and_then(|p| self.chats.update(editor, &plugin, &p))
+                .map(|()| Value::Null),
+            methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
+                .and_then(|p| self.chats.set_pending(&plugin, &p))
                 .map(|()| Value::Null),
             methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
                 .and_then(|p| self.docked.close(editor, &plugin, p.input))

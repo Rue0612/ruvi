@@ -9,6 +9,9 @@
 //! ([`crate::grep`]): every keystroke searches the files for the typed text and
 //! `<CR>` jumps to the line.
 //!
+//! `<leader>hp` lists what waits for the user in the plugins' chats
+//! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
+//!
 //! Keys: type to filter, `<C-n>`/`<C-p>` or `<Down>`/`<Up>` to move, `<CR>` to
 //! open, `<C-t>` to reveal the file in the file tree, `<C-u>` clears the query,
 //! `<C-w>` deletes a word, `<Esc>`/`<C-c>` closes.
@@ -18,9 +21,10 @@ use std::path::PathBuf;
 
 use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
 use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_box, file_icon};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_box};
 
 use super::file_tree::{display_width, write_sanitized_graphemes};
+use crate::external_plugins::PendingItem;
 use crate::file_index::{FileIndex, Ranker};
 use crate::grep::{self, GrepResults, Needle};
 use crate::plugin::TabRootFollower;
@@ -50,6 +54,7 @@ pub fn plugin_spec(root: PathBuf, have_nerd_font: bool) -> PluginSpec {
 enum Source {
     Files,
     Grep,
+    Pending,
 }
 
 /// The built-in file picker and live text search.
@@ -57,6 +62,8 @@ pub struct Picker {
     source: Source,
     needle: Option<Needle>,
     grep: GrepResults,
+    /// What waits for the user; `hits` indexes it in the pending list.
+    pending: Vec<PendingItem>,
     root: PathBuf,
     /// Switches `root` to the active tab's root.
     tab_root: TabRootFollower,
@@ -83,6 +90,7 @@ impl Picker {
             source: Source::Files,
             needle: None,
             grep: GrepResults::default(),
+            pending: Vec::new(),
             tab_root: TabRootFollower::new(root.clone()),
             root,
             have_nerd_font,
@@ -137,7 +145,7 @@ impl Picker {
     /// Number of rows in the list.
     fn len(&self) -> usize {
         match self.source {
-            Source::Files => self.hits.len(),
+            Source::Files | Source::Pending => self.hits.len(),
             Source::Grep => self.grep.hits.len(),
         }
     }
@@ -175,12 +183,14 @@ impl Picker {
         self.hits = Vec::new();
         self.needle = None;
         self.grep = GrepResults::default();
+        self.pending = Vec::new();
     }
 
     fn refilter(&mut self) {
         match self.source {
             Source::Files => self.hits = self.ranker.rank(&self.index, &self.query),
             Source::Grep => self.regrep(),
+            Source::Pending => self.hits = self.rank_pending(),
         }
         self.selected = 0;
         self.scroll.set(0);
@@ -222,6 +232,7 @@ impl Picker {
                 .hits
                 .get(self.selected)
                 .and_then(|h| self.index.path(h.file)),
+            Source::Pending => None,
         }
     }
 
@@ -237,6 +248,7 @@ impl Picker {
         match key.code {
             KeyCode::Esc => self.close(),
             KeyCode::Char('c') if ctrl => self.close(),
+            KeyCode::Enter if self.source == Source::Pending => self.open_selected_pending(cx),
             KeyCode::Enter => {
                 if let Some(path) = self.selected_path() {
                     let target = (self.source == Source::Grep)
@@ -301,7 +313,9 @@ impl Picker {
     }
 
     fn title(&self) -> String {
-        if self.source == Source::Grep {
+        if self.source == Source::Pending {
+            " Pending ".to_owned()
+        } else if self.source == Source::Grep {
             if self.index.is_truncated() {
                 " Grep (first 100000 files) ".to_owned()
             } else {
@@ -323,7 +337,6 @@ impl Picker {
     }
 
     /// Draws the picker into `grid`.
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if !self.open {
             return;
@@ -357,6 +370,7 @@ impl Picker {
             Source::Files => format!("{}/{}", self.hits.len(), self.index.len()),
             Source::Grep if self.grep.truncated => format!("{}+", self.grep.hits.len()),
             Source::Grep => format!("{}", self.grep.hits.len()),
+            Source::Pending => format!("{}/{}", self.hits.len(), self.pending.len()),
         };
         let after_prompt = write_sanitized_graphemes(
             grid,
@@ -397,71 +411,14 @@ impl Picker {
 
         let list_rows = inner_rows - 1;
         let scroll = self.scroll_for(list_rows);
-        if self.source == Source::Grep {
-            self.render_grep_rows(grid, theme, (top, base_col), inner_cols, list_rows, scroll);
-            let cursor_col =
-                base_col + u16::try_from(query_end.min(inner_cols.saturating_sub(1))).unwrap_or(0);
-            grid.set_cursor(Some((input_row, cursor_col)), CursorShape::Bar);
-            return;
-        }
-        let mut ranker = Ranker::new();
-        for (vis, &file_idx) in self.hits.iter().skip(scroll).take(list_rows).enumerate() {
-            let Some(file) = self.index.file(file_idx) else {
-                continue;
-            };
-            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
-            let is_selected = scroll + vis == self.selected;
-            let bg = if is_selected {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            for off in 0..inner_cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
-                grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+        let at = (top, base_col);
+        match self.source {
+            Source::Files => self.render_file_rows(grid, theme, at, inner_cols, list_rows, scroll),
+            Source::Grep => {
+                self.render_grep_rows(grid, theme, at, inner_cols, list_rows, scroll);
             }
-
-            let name_start = file.rfind('/').map_or(0, |i| i + 1);
-            let name = &file[name_start..];
-            let mut off = 0;
-            if self.have_nerd_font {
-                let (glyph, kind) = file_icon(name);
-                off = write_sanitized_graphemes(
-                    grid,
-                    row,
-                    base_col,
-                    off,
-                    inner_cols,
-                    &format!("{glyph} "),
-                    theme.file_icons.get(kind),
-                    bg,
-                    CellModifiers::NONE,
-                );
-            }
-            let matched = ranker.match_positions(file, &self.query);
-            for (char_idx, (byte, ch)) in file.char_indices().enumerate() {
-                let hit = matched.binary_search(&char_idx).is_ok();
-                let (fg, mods) = match (hit, byte >= name_start) {
-                    (true, _) => (theme.statusline_mode_bg, CellModifiers::BOLD),
-                    (false, true) => (theme.float_fg, CellModifiers::NONE),
-                    (false, false) => (theme.gutter_fg, CellModifiers::NONE),
-                };
-                let mut buf = [0u8; 4];
-                let next = write_sanitized_graphemes(
-                    grid,
-                    row,
-                    base_col,
-                    off,
-                    inner_cols,
-                    ch.encode_utf8(&mut buf),
-                    fg,
-                    bg,
-                    mods,
-                );
-                if next == off && display_width(ch.encode_utf8(&mut buf)) > 0 {
-                    break;
-                }
-                off = next;
+            Source::Pending => {
+                self.render_pending_rows(grid, theme, at, inner_cols, list_rows, scroll);
             }
         }
 
@@ -477,6 +434,16 @@ mod plugin;
 #[path = "picker_grep_rows.rs"]
 mod grep_rows;
 
+#[path = "picker_file_rows.rs"]
+mod file_rows;
+
+#[path = "picker_pending.rs"]
+mod pending;
+
 #[cfg(test)]
 #[path = "picker_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "picker_pending_tests.rs"]
+mod pending_tests;

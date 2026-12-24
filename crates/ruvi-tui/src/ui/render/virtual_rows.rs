@@ -5,16 +5,19 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use compact_str::CompactString;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
 use ruvi_core::flow::FlowNodeKind;
+use ruvi_core::visible_text::visible_grapheme;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::UiTheme;
+use super::pane::invisible_colors;
 use crate::ui::flow::kind_color;
 use crate::ui::grid::{CellGrid, CellModifiers};
-use crate::ui::sanitize::sanitize_grapheme;
+use crate::ui::sanitize::sanitize_text;
 
 /// A tab in a virtual line's text.
 const TAB: &str = "\t";
@@ -148,20 +151,14 @@ fn render_deleted_line(
     }
     let tabstop = tabstop.max(1);
     let mut display_col = 0usize;
-    for raw in line.text.graphemes(true) {
-        let grapheme = if raw == TAB {
-            Cow::Borrowed(raw)
-        } else {
-            sanitize_grapheme(raw)
-        };
-        let width = if raw == TAB {
+    let pieces = line.text.graphemes(true).flat_map(cell_pieces);
+    for (piece, is_code) in pieces {
+        let is_tab = piece == TAB;
+        let width = if is_tab {
             tabstop - display_col % tabstop
         } else {
-            grapheme.width()
+            piece.width()
         };
-        if width == 0 {
-            continue;
-        }
         let start = display_col;
         display_col += width;
         if start < left_col {
@@ -177,9 +174,28 @@ fn render_deleted_line(
         if col.saturating_add(w) > cols.end {
             return;
         }
-        let symbol = if raw == TAB { " " } else { &grapheme };
+        let symbol = if is_tab { " " } else { &piece };
+        let (fg, bg) = if is_code {
+            invisible_colors(theme)
+        } else {
+            (fg, bg)
+        };
         grid.set_cell(row, col, symbol, fg, bg, None, CellModifiers::NONE);
     }
+}
+
+/// What to draw for `grapheme`, cell by cell, and whether it is the code of
+/// an invisible character. A tab stays a tab.
+fn cell_pieces(grapheme: &str) -> Vec<(CompactString, bool)> {
+    if grapheme == TAB {
+        return vec![(TAB.into(), false)];
+    }
+    let shown = visible_grapheme(grapheme);
+    let is_code = matches!(shown, Cow::Owned(_));
+    shown
+        .graphemes(true)
+        .map(|piece| (piece.into(), is_code))
+        .collect()
 }
 
 /// Draws virtual line `line` in `row`: a deleted line, or a line of a
@@ -266,8 +282,7 @@ fn render_note_line(
         (theme.fg, CellModifiers::NONE)
     };
     let mut col = left.saturating_add(NOTE_TEXT_INSET);
-    for raw in text.graphemes(true) {
-        let grapheme = sanitize_grapheme(raw);
+    for grapheme in sanitize_text(text).graphemes(true) {
         let Ok(w) = u16::try_from(grapheme.width()) else {
             return;
         };
@@ -277,7 +292,7 @@ fn render_note_line(
         if col.saturating_add(w) > right {
             return;
         }
-        grid.set_cell(row, col, &grapheme, fg, bg, None, mods);
+        grid.set_cell(row, col, grapheme, fg, bg, None, mods);
         col += w;
     }
 }
@@ -345,7 +360,8 @@ mod tests {
     }
 
     #[test]
-    fn control_characters_in_a_virtual_line_are_not_drawn() {
-        assert_eq!(draw("a\u{1b}[31mb", 0), "  -a[31mb");
+    fn invisible_characters_in_a_deleted_line_show_their_code() {
+        assert_eq!(draw("a\u{200B}b", 3), "  -+200B>b");
+        assert_eq!(draw("a\u{1b}[31mb", 4), "  -001B>[31m");
     }
 }

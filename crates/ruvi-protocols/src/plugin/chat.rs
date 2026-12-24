@@ -83,3 +83,13 @@ pub struct ChatUpdateParams {
     /// The block's new text.
     pub text: String,
 }
+
+/// `chat/pending` parameters: the blocks of a tab's chat that wait for the
+/// user. Replaces the whole set; an empty list clears it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatPendingParams {
+    /// The tab whose chat it is.
+    pub tab: TabRef,
+    /// Ids of the blocks that wait for the user.
+    pub blocks: Vec<u64>,
+}

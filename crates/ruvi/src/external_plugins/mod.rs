@@ -60,7 +60,8 @@ use ruvi_protocols::jsonrpc::error_codes;
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 
-pub(crate) use self::chat_actions::{CLEAR_MARKS, KEYS as CHAT_KEYS, is_chat_command};
+pub(crate) use self::chat_actions::{CLEAR_MARKS, KEYS as CHAT_KEYS, PENDING, is_chat_command};
+pub(crate) use self::chat_tab::PendingItem;
 pub(crate) use self::docked::dock_area;
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};

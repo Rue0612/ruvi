@@ -31,6 +31,10 @@ struct ChatTab {
     mirror: ChatMirror,
     /// Ids of the blocks marked to reply to, in chat order.
     marked: Vec<u64>,
+    /// Ids of the blocks that wait for the user, in chat order.
+    pending: Vec<u64>,
+    /// The chat's name, as its tab shows it.
+    title: String,
 }
 
 impl ChatTab {
@@ -209,6 +213,8 @@ impl ChatTabs {
             view: ChatView::following(),
             mirror: ChatMirror::new(buffer),
             marked: Vec::new(),
+            pending: Vec::new(),
+            title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
         });
     }
 
@@ -242,8 +248,9 @@ impl ChatTabs {
     fn changed(chat: &mut ChatTab, editor: &mut EditorState) -> Result<(), ResponseError> {
         chat.mirror.sync(editor, chat.log.blocks())?;
         // The oldest blocks go when the chat is full, and their marks with them.
-        chat.marked
-            .retain(|id| chat.log.blocks().iter().any(|b| b.id == *id));
+        let log = &chat.log;
+        chat.marked.retain(|id| log.has(*id));
+        chat.pending.retain(|id| log.has(*id));
         if chat.view.follow {
             let layout = ChatLayout::new(chat.log.blocks(), chat_area(editor).width);
             chat.view.cursor = layout.starts.last().copied().unwrap_or(0);
@@ -369,6 +376,11 @@ impl ChatTabs {
 
 #[path = "chat_select.rs"]
 mod select;
+
+#[path = "chat_pending.rs"]
+mod pending;
+
+pub(crate) use self::pending::PendingItem;
 
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {

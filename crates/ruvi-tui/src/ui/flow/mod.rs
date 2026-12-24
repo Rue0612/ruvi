@@ -114,7 +114,7 @@ fn build_step_lines(snapshot: &FlowSnapshot, text_w: usize, theme: &UiTheme) -> 
         ),
     ]];
     for para in node.body.lines() {
-        for wrapped in wrap_text(para, text_w) {
+        for wrapped in wrap_text(&sanitize_text(para), text_w) {
             if lines.len() > MAX_BODY_LINES {
                 break;
             }
@@ -207,7 +207,7 @@ pub(super) fn put_spans(
 ) {
     let total: usize = spans
         .iter()
-        .map(|(t, ..)| UnicodeWidthStr::width(t.as_str()))
+        .map(|(t, ..)| UnicodeWidthStr::width(sanitize_text(t).as_ref()))
         .sum();
     let limit = if total > max {
         max.saturating_sub(UnicodeWidthStr::width(ELLIPSIS))

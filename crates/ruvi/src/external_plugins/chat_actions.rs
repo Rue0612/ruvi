@@ -29,6 +29,8 @@ pub(crate) const MARK_MESSAGE: &str = "chat.mark_message";
 pub(crate) const CLEAR_MARKS: &str = "chat.clear_marks";
 /// Opens the selected message.
 pub(crate) const OPEN_MESSAGE: &str = "chat.open_message";
+/// Lists what waits for the user, from every chat; works in any tab.
+pub(crate) const PENDING: &str = "chat.pending";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -50,6 +52,13 @@ const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> De
 /// Default keys of the chat tab. The chat is not editable text, so short
 /// keys are fine there.
 pub(crate) const KEYS: &[DefaultBinding] = &[
+    DefaultBinding {
+        context: "normal",
+        keys: "<leader>hp",
+        action: PENDING,
+        desc: "[H]arness [P]ending",
+    },
+    key("p", PENDING, "What waits for you"),
     key("j", NEXT_MESSAGE, "Next message"),
     key("<Down>", NEXT_MESSAGE, "Next message"),
     key("k", PREV_MESSAGE, "Previous message"),

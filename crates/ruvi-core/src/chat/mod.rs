@@ -135,6 +135,12 @@ impl ChatLog {
         self.version
     }
 
+    /// Whether a block has this id.
+    #[must_use]
+    pub fn has(&self, id: u64) -> bool {
+        self.blocks.iter().any(|b| b.id == id)
+    }
+
     /// Adds a block at the end; the oldest goes past [`MAX_CHAT_BLOCKS`].
     pub fn append(&mut self, id: u64, kind: ChatBlockKind, text: &str) -> Result<(), ChatError> {
         if self.blocks.iter().any(|b| b.id == id) {

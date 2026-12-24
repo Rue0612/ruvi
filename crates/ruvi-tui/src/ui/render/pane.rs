@@ -2,8 +2,12 @@
 //! the gutter, folds, diff filler rows, the substitute preview and
 //! diagnostics.
 
+use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::visible_text::visible_grapheme;
+
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
+use crate::ui::draw_pending_badge;
 
 /// Finds the syntax style covering `byte` in a row's sorted, disjoint spans.
 pub(super) fn syntax_style_at(
@@ -79,19 +83,18 @@ pub(super) fn render_fold_row(
         .graphemes(true)
         .map(|g| (g, summary_fg, summary_mods));
     let mut col = start_col;
-    for (g, fg, mods) in head.chain(summary) {
-        let width = u16::try_from(g.width()).unwrap_or(1);
-        if width == 0 {
-            continue;
+    'text: for (g, fg, mods) in head.chain(summary) {
+        for piece in visible_grapheme(g).graphemes(true) {
+            let width = u16::try_from(piece.width()).unwrap_or(1);
+            if col + width > end_col {
+                break 'text;
+            }
+            grid.set_cell(row, col, piece, fg, bg, None, mods);
+            if width == 2 {
+                grid.set_continuation(row, col + 1, fg, bg, None, mods);
+            }
+            col += width;
         }
-        if col + width > end_col {
-            break;
-        }
-        grid.set_cell(row, col, g, fg, bg, None, mods);
-        if width == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, mods);
-        }
-        col += width;
     }
     for c in col..end_col {
         grid.set_cell_with_char(row, c, ' ', theme.folded_fg, bg, None, CellModifiers::NONE);
@@ -725,15 +728,9 @@ pub(super) fn render_pane(
                         continue;
                     }
 
-                    let cleaned = sanitize_grapheme(g);
-                    if cleaned.is_empty() {
-                        continue;
-                    }
-
-                    let gw = UnicodeWidthStr::width(cleaned.as_ref());
-                    if gw == 0 {
-                        continue;
-                    }
+                    let shown = visible_grapheme(g);
+                    let is_code = matches!(shown, Cow::Owned(_));
+                    let gw = UnicodeWidthStr::width(shown.as_ref());
 
                     let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                         vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
@@ -750,89 +747,78 @@ pub(super) fn render_pane(
                             (&mut text_fg, &mut text_bg, &mut text_mods),
                         );
                     }
+                    if is_code {
+                        (text_fg, text_bg) = invisible_colors(theme);
+                        text_mods = CellModifiers::NONE;
+                    }
                     let (cell_fg, cell_bg) = resolve_highlight_colors(
                         is_vis,
                         is_yank,
                         is_cur_search,
                         is_search,
-                        is_inline,
+                        is_inline && !is_code,
                         text_fg,
                         text_bg,
                         theme,
                     );
 
-                    if gw == 1 {
-                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                            let sc =
-                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
-                            grid.set_cell(
-                                abs_row,
-                                sc,
-                                cleaned.as_ref(),
-                                cell_fg,
-                                cell_bg,
-                                None,
-                                text_mods,
-                            );
-                        }
-                    } else {
-                        // Wide (2-column) grapheme
-                        if vis_col + 1 == left_col {
-                            grid.set_cell_with_char(
-                                abs_row,
-                                text_start_col,
-                                ' ',
-                                cell_fg,
-                                cell_bg,
-                                None,
-                                CellModifiers::NONE,
-                            );
-                        } else if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                            let rel_col = vis_col - left_col;
-                            let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
-                            if rel_col + 1 < text_cols_usize && sc + 1 < col_end {
+                    for piece in shown.graphemes(true) {
+                        let piece_w = UnicodeWidthStr::width(piece);
+                        if piece_w == 1 {
+                            if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                                let sc =
+                                    text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                                 grid.set_cell(
-                                    abs_row,
-                                    sc,
-                                    cleaned.as_ref(),
-                                    cell_fg,
-                                    cell_bg,
-                                    None,
-                                    text_mods,
+                                    abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
                                 );
-                                grid.set_continuation(
-                                    abs_row,
-                                    sc + 1,
-                                    cell_fg,
-                                    cell_bg,
-                                    None,
-                                    text_mods,
-                                );
-                            } else if text_cols_usize == 1 {
-                                grid.set_cell(
-                                    abs_row,
-                                    sc,
-                                    cleaned.as_ref(),
-                                    cell_fg,
-                                    cell_bg,
-                                    None,
-                                    text_mods,
-                                );
-                            } else {
+                            }
+                        } else {
+                            // Wide (2-column) grapheme
+                            if vis_col + 1 == left_col {
                                 grid.set_cell_with_char(
                                     abs_row,
-                                    sc,
+                                    text_start_col,
                                     ' ',
                                     cell_fg,
                                     cell_bg,
                                     None,
                                     CellModifiers::NONE,
                                 );
+                            } else if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                                let rel_col = vis_col - left_col;
+                                let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
+                                if rel_col + 1 < text_cols_usize && sc + 1 < col_end {
+                                    grid.set_cell(
+                                        abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
+                                    );
+                                    grid.set_continuation(
+                                        abs_row,
+                                        sc + 1,
+                                        cell_fg,
+                                        cell_bg,
+                                        None,
+                                        text_mods,
+                                    );
+                                } else if text_cols_usize == 1 {
+                                    grid.set_cell(
+                                        abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
+                                    );
+                                } else {
+                                    grid.set_cell_with_char(
+                                        abs_row,
+                                        sc,
+                                        ' ',
+                                        cell_fg,
+                                        cell_bg,
+                                        None,
+                                        CellModifiers::NONE,
+                                    );
+                                }
                             }
                         }
-                    }
 
-                    vis_col += gw;
+                        vis_col += piece_w;
+                    }
                     logical_col += gw;
                 }
 
@@ -946,6 +932,13 @@ pub(super) fn render_pane(
 
     if has_statusline {
         let status_row = row_start + pane_height - 1;
+        let pending = if pane.active {
+            snapshot.statusline.pending
+        } else {
+            0
+        };
+        let span = (col_start, col_end);
+        let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
         if snapshot.statusline.style == StatuslineStyle::Modern {
             render_modern_statusline(
                 pane,
@@ -1015,6 +1008,11 @@ pub(super) fn resolve_highlight_colors(
     } else {
         (base_fg, base_bg)
     }
+}
+
+/// Text and background of an invisible character's code.
+pub(super) const fn invisible_colors(theme: &UiTheme) -> (Color, Color) {
+    (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
 }
 
 pub(super) fn is_byte_in_inline_diff(
@@ -1206,9 +1204,8 @@ pub(super) fn render_diagnostics(
         );
         for ch in std::iter::once('\u{25a0}')
             .chain(std::iter::once(' '))
-            .chain(message.chars())
+            .chain(sanitize_text(message).chars())
         {
-            let ch = if ch.is_control() { ' ' } else { ch };
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;
@@ -1263,12 +1260,7 @@ pub(super) fn display_width_prefix(line: &str, byte_end: usize, tabstop: usize) 
     }
     let mut col = 0usize;
     for g in line[..clamped].graphemes(true) {
-        if g == "\t" {
-            col += tabstop - (col % tabstop);
-        } else {
-            let cleaned = sanitize_grapheme(g);
-            col += UnicodeWidthStr::width(cleaned.as_ref());
-        }
+        col += grapheme_display_width(g, col, tabstop);
     }
     col
 }

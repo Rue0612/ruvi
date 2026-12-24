@@ -26,7 +26,7 @@ impl ChatTab {
         self.view.selected(&layout)
     }
 
-    fn open_notice(&self, block: u64) -> Notice {
+    pub(super) fn open_notice(&self, block: u64) -> Notice {
         let params = ChatOpenParams {
             tab: TabRef(self.tab.0),
             block,
