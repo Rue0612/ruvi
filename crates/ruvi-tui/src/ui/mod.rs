@@ -1,6 +1,7 @@
 //! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
 
 pub mod chat;
+mod dialog;
 pub mod docked_input;
 pub mod flow;
 pub mod frontend;
@@ -13,6 +14,7 @@ pub mod sanitize;
 mod statusline;
 mod tabline;
 
+pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
 pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseKind, UiError,
@@ -22,7 +24,6 @@ pub use grid::{
     InternedGraphemeId,
 };
 pub use icons::file_icon;
-pub use overlays::{dialog_hit_test, render_dialog};
 pub use render::message::message_layout;
 pub use render::{
     ChatColors, FileIconKind, FileIconPalette, PluginColors, PluginRole, SyntaxPalette,

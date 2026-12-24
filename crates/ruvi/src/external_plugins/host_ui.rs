@@ -64,11 +64,11 @@ pub(super) struct CallScope<'a> {
 }
 
 /// A notification for one plugin.
-#[derive(Debug)]
-pub(super) struct Notice {
-    pub(super) plugin: String,
-    pub(super) method: &'static str,
-    pub(super) params: Value,
+#[derive(Clone, Debug)]
+pub(crate) struct Notice {
+    pub(crate) plugin: String,
+    pub(crate) method: &'static str,
+    pub(crate) params: Value,
 }
 
 /// State behind the plugin dialogs, flows, reviews and plugin tabs.
@@ -443,14 +443,9 @@ impl PluginUi {
             params: to_value(&ViewRef { view: HOME_VIEW }),
         });
         let docked = self.docked.take_outgoing();
-        flows.chain(reviews).chain(home).chain(docked).collect()
-    }
-
-    /// Whether a flow is on screen. A review is in editor windows of its
-    /// own tab, not over them.
-    #[must_use]
-    pub fn has_overlay(&self) -> bool {
-        self.flows.has_open()
+        let chats = self.chats.take_outgoing();
+        let inputs = docked.into_iter().chain(chats);
+        flows.chain(reviews).chain(home).chain(inputs).collect()
     }
 }
 

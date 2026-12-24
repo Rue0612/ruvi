@@ -45,4 +45,7 @@ pub struct UiInputSubmitParams {
     pub input: InputRef,
     /// What the user typed; lines are separated by `\n`.
     pub text: String,
+    /// Ids of the chat blocks the user marked to reply to, in chat order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked: Vec<u64>,
 }

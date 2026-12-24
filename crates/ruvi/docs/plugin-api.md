@@ -204,7 +204,8 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `home/show` — `{ "commands": [{ "name", "desc" }] }`. The plugin may open the home; lists every command the user can type
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
-- `ui/input/submit` — `{ "input", "text" }`. The user sent the text box
+- `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order
+- `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
 - `ui/input/closed` — `{ "input" }`. Its tab closed
 - `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most)
 
@@ -300,7 +301,7 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 ### Flows
 

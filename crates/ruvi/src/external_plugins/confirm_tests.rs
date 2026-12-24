@@ -13,7 +13,8 @@ use ruvi_tui::ui::{
 
 use super::*;
 use crate::app::dialog::{
-    DialogOwner, DialogState, LspTrustPrompt, feed_with_state, input_for_key, input_for_mouse,
+    DialogOwner, DialogState, LspTrustPrompt, draw_for_test, feed_with_state, input_for_key,
+    input_for_mouse,
 };
 
 struct Harness {
@@ -34,8 +35,13 @@ impl Harness {
     }
 
     fn present(&mut self) -> bool {
-        self.dialog
-            .try_present_confirm(&mut self.editor, &mut self.queue)
+        let presented = self
+            .dialog
+            .try_present_confirm(&mut self.editor, &mut self.queue);
+        if presented {
+            draw_for_test(&mut self.editor);
+        }
+        presented
     }
 
     fn feed(&mut self, input: DialogInput) -> (bool, Option<ConfirmReply<u64>>) {

@@ -16,7 +16,7 @@ use ruvi_protocols::plugin::PERMISSION_DENIED;
 
 use super::review_actions::{self, ReviewCommand};
 use super::*;
-use crate::app::dialog::{DialogState, feed_with_state};
+use crate::app::dialog::{DialogState, draw_for_test, feed_with_state};
 
 /// A plugin whose `:Go` sends the request in `req.json` (with id 7),
 /// reads the answer, reads one more message (a notification) when the file
@@ -196,6 +196,7 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     assert!(dialog.try_present_confirm(&mut rig.editor, confirms));
     let title = rig.editor.dialog().unwrap().title.clone();
     assert!(title.starts_with("Plugin ui: "), "{title}");
+    draw_for_test(&mut rig.editor);
     let (_, reply) = feed_with_state(
         DialogInput::Confirm,
         &mut rig.editor,
