@@ -8,7 +8,7 @@ impl ModalEngine {
     /// or `None` if no key sequence is pending (allowing the event loop to stay idle at 0% CPU).
     #[must_use]
     pub fn pending_timeout(&self) -> Option<Duration> {
-        if self.pending_keys.is_empty() || self.holds_pending_prefix() {
+        if self.pending_keys.is_empty() || self.holds_pending_prefix() || self.doubled() {
             return None;
         }
         let started = self.pending_started_at?;

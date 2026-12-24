@@ -13,6 +13,7 @@ pub(crate) mod autopairs;
 mod cmdline;
 mod completion;
 mod dispatch;
+mod doubled;
 mod editing_kit;
 mod edits;
 pub mod ex;
