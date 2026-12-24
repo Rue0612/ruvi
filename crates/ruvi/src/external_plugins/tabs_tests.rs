@@ -6,7 +6,7 @@ use ruvi_core::editor::{EditorState, MemoryClipboard, TabId, WindowOptions};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::error_codes;
-use ruvi_protocols::plugin::{PERMISSION_DENIED, TabOpenParams, TabRef};
+use ruvi_protocols::plugin::{PERMISSION_DENIED, TabFocusParams, TabOpenParams, TabRef};
 use tempfile::tempdir;
 
 use super::*;
@@ -452,4 +452,38 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     assert!(!tabs.contains(TabId(t2.0)));
     assert!(tabs.contains(TabId(t4.0)));
     assert_eq!(all_tab_roots(&tabs), vec![canon_b]);
+}
+
+#[test]
+fn tab_focus_reaches_only_open_tabs_of_the_plugin() {
+    let project = tempdir().unwrap();
+    let mut editor = new_editor();
+    let mut tabs = TabContextMap::new();
+    let first = editor.active_tab_id();
+    let scope = TabOpenScope {
+        plugin: "harness",
+        project_root: project.path(),
+        plugin_data_dir: project.path(),
+        can_access_worktrees: false,
+    };
+    let params = TabOpenParams {
+        root: project.path().to_string_lossy().into_owned(),
+        focus: false,
+        ..plain()
+    };
+    let tab = open(&mut editor, &mut tabs, scope, &params).unwrap().tab;
+    let mine = TabFocusParams { tab };
+
+    let other = focus(&mut editor, &tabs, "other", mine).unwrap_err();
+    assert_eq!(other.code, PERMISSION_DENIED);
+    let user = TabFocusParams {
+        tab: TabRef(first.0),
+    };
+    assert!(focus(&mut editor, &tabs, "harness", user).is_err());
+    assert_eq!(editor.active_tab_id(), first);
+
+    focus(&mut editor, &tabs, "harness", mine).unwrap();
+    assert_eq!(editor.active_tab_id(), TabId(tab.0));
+    let _ = editor.close_tab_by_id(TabId(tab.0));
+    assert!(focus(&mut editor, &tabs, "harness", mine).is_err());
 }
