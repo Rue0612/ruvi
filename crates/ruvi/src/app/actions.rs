@@ -348,6 +348,7 @@ pub(crate) fn apply_host_requests(
                     let _ = w.watch_buffer_file(&new_path);
                 }
                 sync_buffer_services(editor, modal, services, config, false);
+                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
                 services
                     .plugin_events
                     .push(PluginEvent::FileDidRename { old_path, new_path });
@@ -356,6 +357,7 @@ pub(crate) fn apply_host_requests(
                 if let Some(ref mut w) = services.watcher {
                     let _ = w.unwatch_buffer_file(&path);
                 }
+                crate::app::buffers::invalidate_picker_paths(services, &[&path]);
             }
         }
     }
