@@ -51,6 +51,7 @@ pub(crate) fn editor_takes_paste(
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
+    grid: &CellGrid,
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(externals) = services.externals.as_mut() else {
@@ -68,6 +69,10 @@ pub(crate) fn mouse(
     let at = (mouse.column, mouse.row);
     match mouse.kind {
         MouseKind::Down(MouseButton::Left) => {
+            if super::pending::badge_hit(editor, grid, at, externals) {
+                super::pending::open(editor, services);
+                return true;
+            }
             externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }

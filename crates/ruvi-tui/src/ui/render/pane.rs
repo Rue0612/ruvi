@@ -4,6 +4,7 @@
 
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
+use crate::ui::draw_pending_badge;
 
 /// Finds the syntax style covering `byte` in a row's sorted, disjoint spans.
 pub(super) fn syntax_style_at(
@@ -946,6 +947,13 @@ pub(super) fn render_pane(
 
     if has_statusline {
         let status_row = row_start + pane_height - 1;
+        let pending = if pane.active {
+            snapshot.statusline.pending
+        } else {
+            0
+        };
+        let span = (col_start, col_end);
+        let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
         if snapshot.statusline.style == StatuslineStyle::Modern {
             render_modern_statusline(
                 pane,

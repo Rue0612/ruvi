@@ -172,13 +172,7 @@ pub(crate) fn execute_actions(
                         if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
                             modal.clear_search_highlight(editor);
                         }
-                        let message = services.externals.as_mut().and_then(|ext| {
-                            let ui = ext.plugin_ui_mut();
-                            if external_plugins::is_chat_command(cmd_id.as_str()) {
-                                return ui.chat_command(cmd_id.as_str(), editor);
-                            }
-                            ui.map_command(cmd_id.as_str(), editor)
-                        });
+                        let message = super::pending::command(cmd_id.as_str(), editor, services);
                         if message.is_some() {
                             modal.set_status_message(message);
                         }
@@ -315,6 +309,10 @@ pub(crate) fn apply_host_requests(
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
+            HostRequest::OpenPending { tab, block } => {
+                super::pending::go_to(tab, block, editor, grid, services);
+                sync_buffer_services(editor, modal, services, config, false);
+            }
             HostRequest::RevealInTree(path) => {
                 if config.file_tree {
                     services.plugins.load(file_tree::PLUGIN_NAME);
