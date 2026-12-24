@@ -159,7 +159,9 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
                         Step::Fallback(CompletionOutcome::Nothing)
                     }
                     Ok(Ok(None)) => Step::Fallback(CompletionOutcome::Nothing),
-                    Ok(Err(RequestError::Stale)) => Step::Abort(CompletionOutcome::Nothing),
+                    Ok(Err(RequestError::Stale)) => {
+                        Step::stale(&client, &uri, version, CompletionOutcome::Nothing)
+                    }
                     Ok(Err(err)) => Step::Fallback(CompletionOutcome::Failed(err.to_string())),
                     Err(_) => Step::Fallback(CompletionOutcome::Failed(format!(
                         "{} timed out",
