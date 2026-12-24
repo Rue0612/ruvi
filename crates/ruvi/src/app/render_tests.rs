@@ -138,7 +138,6 @@ fn a_long_question_is_allowed_only_after_the_frames_showed_all_of_it() {
         if dialog.input(DialogInput::Shortcut('y')) == DialogOutcome::Chosen(1) {
             let missing: Vec<_> = words.iter().filter(|w| !drawn.contains(*w)).collect();
             assert_eq!(missing.len(), 0, "never drawn: {missing:?}");
-            assert!(!drawn.is_empty());
             return;
         }
         assert!(!drawn.contains(&words[words.len() - 1]), "{drawn}");
