@@ -1,5 +1,6 @@
 //! What the editor sends to the sync thread and what comes back.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use lsp_types::{Range, TextDocumentContentChangeEvent};
@@ -9,7 +10,7 @@ use ruvi_core::tx::BufferVersion;
 
 use super::PositionEncoding;
 use super::complete::{CompletionReply, CompletionRequest};
-use super::manager::ServerDefinition;
+use super::manager::{LspManager, ServerDefinition, ServerKey};
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
@@ -74,6 +75,100 @@ pub enum SyncCommand {
     /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
     /// its open files again so they attach to the new servers (or detach).
     Reload(Vec<ServerDefinition>),
+    /// Stops running language servers (all when `None`, or those matching the
+    /// server name) and clears their failed-start records so open buffers can
+    /// re-attach.
+    Restart(Option<String>),
+}
+
+/// Snapshot of language server state for `:LspInfo`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LspStatus {
+    /// Configured servers and the languages each handles.
+    pub configured: Vec<(String, Vec<String>)>,
+    /// Running `(server, root)` instances and attached open-buffer counts.
+    pub running: Vec<(ServerKey, usize)>,
+    /// Servers that failed to start, with the last error message.
+    pub failed: Vec<(ServerKey, String)>,
+    /// Servers blocked because their workspace root is not trusted.
+    pub untrusted: Vec<ServerKey>,
+    /// Servers blocked because their workspace root is off-limits.
+    pub off_limits: Vec<ServerKey>,
+}
+
+impl LspStatus {
+    /// Builds a sorted snapshot from the current manager and document state.
+    pub(super) fn snapshot(
+        manager: &LspManager,
+        open: &HashMap<PathBuf, Vec<ServerKey>>,
+        untrusted: &BTreeSet<ServerKey>,
+        off_limits: &BTreeSet<ServerKey>,
+    ) -> Self {
+        let mut configured: Vec<(String, Vec<String>)> = manager
+            .definitions()
+            .iter()
+            .map(|d| (d.name.clone(), d.languages.clone()))
+            .collect();
+        configured.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let mut counts: BTreeMap<ServerKey, usize> = BTreeMap::new();
+        for (key, _) in manager.clients() {
+            counts.entry(key.clone()).or_insert(0);
+        }
+        for keys in open.values() {
+            for key in keys {
+                if let Some(n) = counts.get_mut(key) {
+                    *n += 1;
+                }
+            }
+        }
+        let running = counts.into_iter().collect();
+
+        let mut failed: Vec<(ServerKey, String)> = manager
+            .failed()
+            .map(|(k, e)| (k.clone(), e.to_owned()))
+            .collect();
+        failed.sort_by(|a, b| a.0.cmp(&b.0));
+
+        Self {
+            configured,
+            running,
+            failed,
+            untrusted: untrusted.iter().cloned().collect(),
+            off_limits: off_limits.iter().cloned().collect(),
+        }
+    }
+}
+
+/// Stops matching running servers, removes them from `open`/`published`, and
+/// clears matching failed-start records.
+pub(super) async fn restart_servers(
+    manager: &mut LspManager,
+    open: &mut HashMap<PathBuf, Vec<ServerKey>>,
+    published: &mut HashMap<(PathBuf, String), Vec<lsp_types::Diagnostic>>,
+    server: Option<&str>,
+) {
+    let running: Vec<ServerKey> = manager
+        .clients()
+        .map(|(k, _)| k.clone())
+        .filter(|k| server.is_none_or(|name| k.name == name))
+        .collect();
+    for key in &running {
+        manager.stop(key).await;
+    }
+    open.retain(|_, keys| {
+        keys.retain(|k| !running.contains(k));
+        !keys.is_empty()
+    });
+    published.retain(|(_, name), _| server.is_some_and(|s| s != name));
+    let failed: Vec<ServerKey> = manager
+        .failed()
+        .map(|(k, _)| k.clone())
+        .filter(|k| server.is_none_or(|name| k.name == name))
+        .collect();
+    for key in &failed {
+        manager.forget_failure(key);
+    }
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.

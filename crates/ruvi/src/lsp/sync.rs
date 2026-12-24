@@ -25,7 +25,7 @@ use ruvi_core::overlays::{DialogSnapshot, ProgressSnapshot};
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
 use ruvi_protocols::lsp::sync::{
-    DiagnosticsUpdate, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
+    DiagnosticsUpdate, LspStatus, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
 };
 use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
@@ -48,6 +48,7 @@ pub struct LspSync {
     pub(super) tracker: DocTracker,
     pub(super) handle: SyncHandle,
     trusted: Arc<RwLock<TrustedRoots>>,
+    gate: Arc<ServerGate>,
     trusted_file: PathBuf,
     paths: XdgPaths,
     prompts: TrustPrompts,
@@ -88,19 +89,19 @@ impl LspSync {
     ) -> Option<Self> {
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
-        let shared = Arc::clone(&trusted);
-        let reload_paths = paths.clone();
-        let setup: Setup = Box::new(move || {
-            let trust: Arc<dyn WorkspaceTrust> = Arc::new(ServerGate {
-                roots: shared,
-                plugin_data: paths.plugin_data_root(),
-            });
-            (definitions(&paths), trust)
+        let gate = Arc::new(ServerGate {
+            roots: Arc::clone(&trusted),
+            plugin_data: paths.plugin_data_root(),
         });
+        let shared_gate = Arc::clone(&gate);
+        let reload_paths = paths.clone();
+        let setup: Setup =
+            Box::new(move || (definitions(&paths), shared_gate as Arc<dyn WorkspaceTrust>));
         Some(Self {
             tracker: DocTracker::default(),
             handle: SyncHandle::spawn_with_waker(setup, wake)?,
             trusted,
+            gate,
             trusted_file,
             paths: reload_paths,
             prompts: TrustPrompts::default(),
@@ -125,10 +126,16 @@ impl LspSync {
     /// thread with fake servers).
     #[cfg(test)]
     pub(super) fn for_tests(handle: SyncHandle) -> Self {
+        let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
+        let gate = Arc::new(ServerGate {
+            roots: Arc::clone(&trusted),
+            plugin_data: PathBuf::new(),
+        });
         Self {
             tracker: DocTracker::default(),
             handle,
-            trusted: Arc::new(RwLock::new(TrustedRoots::default())),
+            trusted,
+            gate,
             trusted_file: PathBuf::new(),
             paths: XdgPaths::from_dirs(PathBuf::new(), PathBuf::new(), PathBuf::new()),
             prompts: TrustPrompts::default(),
@@ -248,9 +255,92 @@ impl LspSync {
         let answer = self.prompts.answer(choice)?;
         self.shown = false;
         Some(match answer {
-            TrustAnswer::No => "Language servers stay off for that folder this session".to_owned(),
+            TrustAnswer::No => {
+                "Language servers stay off for that folder this session (run :Trust to enable)"
+                    .to_owned()
+            }
             TrustAnswer::Yes(root) => self.trust(&root),
         })
+    }
+
+    /// Trusts the active buffer's workspace root or an explicit folder (`:Trust [path]`).
+    ///
+    /// Refuses paths inside the plugin data directory (`ServerGate::is_off_limits`)
+    /// and returns the existing off-limits notice.
+    pub fn trust_path(&mut self, editor: &EditorState, arg: Option<&str>) -> String {
+        let (raw_path, root) = match self.resolve_trust_target(editor, arg) {
+            Ok(pair) => pair,
+            Err(msg) => return msg,
+        };
+        if self.gate.is_off_limits(&raw_path) || self.gate.is_off_limits(&root) {
+            return OFF_LIMITS_MESSAGE.to_owned();
+        }
+        self.prompts.forget(&root);
+        self.trust(&root)
+    }
+
+    fn resolve_trust_target(
+        &self,
+        editor: &EditorState,
+        arg: Option<&str>,
+    ) -> Result<(PathBuf, PathBuf), String> {
+        if let Some(arg) = arg {
+            let expanded = expand_tilde(arg);
+            let abs = std::path::absolute(&expanded)
+                .map_err(|err| format!("Cannot resolve path {arg}: {err}"))?;
+            let root = if abs.is_file() {
+                abs.parent().unwrap_or(&abs).to_path_buf()
+            } else {
+                abs.clone()
+            };
+            return Ok((abs, root));
+        }
+        if let Some(buf_path) = editor.active_buffer().path() {
+            let abs = std::path::absolute(buf_path).unwrap_or_else(|_| buf_path.clone());
+            let root = self
+                .prompts
+                .matching_root(&abs)
+                .unwrap_or_else(|| ruvi_core::project::detect_project_root(&abs));
+            return Ok((abs, root));
+        }
+        let cwd = std::env::current_dir()
+            .map_err(|err| format!("Cannot determine workspace folder: {err}"))?;
+        let root = ruvi_core::project::detect_project_root(&cwd);
+        Ok((cwd, root))
+    }
+
+    /// Current snapshot of language servers for `:LspInfo`. Never blocks.
+    #[must_use]
+    pub fn status(&self) -> LspStatus {
+        let mut snapshot = self.handle.status();
+        snapshot
+            .untrusted
+            .retain(|key| !self.gate.is_trusted(&key.root));
+        snapshot
+    }
+
+    /// Stops running language servers (all or matching `server`), clears their
+    /// failed-start records, and forgets tracked documents so open buffers
+    /// re-attach on the next sync tick. Never blocks.
+    pub fn restart(&mut self, server: Option<&str>) -> String {
+        if let Some(name) = server {
+            let st = self.handle.status();
+            let known = st.configured.is_empty()
+                || st.configured.iter().any(|(n, _)| n == name)
+                || st.running.iter().any(|(k, _)| k.name == name)
+                || st.failed.iter().any(|(k, _)| k.name == name);
+            if !known {
+                return format!("Unknown language server: {name}");
+            }
+        }
+        self.handle
+            .send(SyncCommand::Restart(server.map(str::to_owned)));
+        self.tracker.forget_all();
+        self.completion.forget_unsupported();
+        match server {
+            Some(name) => format!("Restarting language server {name}"),
+            None => "Restarting language servers".to_owned(),
+        }
     }
 
     pub(super) fn trust(&mut self, root: &Path) -> String {
@@ -310,6 +400,20 @@ fn definition(spec: &ServerSpec, servers_dir: &Path) -> Option<ServerDefinition>
 
 fn table_to_json(table: &toml::Table) -> Option<lsp_types::LSPAny> {
     serde_json::to_value(table).ok()
+}
+
+fn expand_tilde(path: &str) -> PathBuf {
+    if path == "~"
+        && let Ok(home) = etcetera::home_dir()
+    {
+        return home;
+    }
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Ok(home) = etcetera::home_dir()
+    {
+        return home.join(rest);
+    }
+    PathBuf::from(path)
 }
 
 #[cfg(test)]

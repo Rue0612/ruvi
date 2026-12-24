@@ -64,7 +64,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
-use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
+use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -350,6 +350,44 @@ impl Externals {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.declared.is_empty()
+    }
+
+    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    #[must_use]
+    pub fn status(&self) -> BTreeMap<String, PluginStatus> {
+        self.host.status()
+    }
+
+    /// Resets quarantine/backoff and reactivates one plugin (or all plugins
+    /// when `name` is `None`). Never blocks the editor thread.
+    pub fn restart_plugin(&mut self, name: Option<&str>) -> String {
+        if let Some(plugin) = name {
+            if !self.declared.contains_key(plugin) {
+                return format!("Unknown plugin: {plugin}");
+            }
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+            return format!("Restarting plugin {plugin}");
+        }
+        if self.declared.is_empty() {
+            return "No external plugins configured".to_owned();
+        }
+        let statuses = self.host.status();
+        let names: Vec<String> = self.declared.keys().cloned().collect();
+        for plugin in &names {
+            self.host.reset(plugin);
+            let should_activate = self.declared.get(plugin).is_some_and(|d| d.startup)
+                || statuses.get(plugin).is_some_and(|s| {
+                    matches!(
+                        s.state,
+                        PluginState::Quarantined | PluginState::Backoff { .. }
+                    )
+                });
+            if should_activate {
+                self.host.activate(plugin);
+            }
+        }
+        format!("Reset {} plugin(s)", names.len())
     }
 
     /// Root of the active tab when a plugin opened it with `tab/open` (for

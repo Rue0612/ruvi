@@ -79,6 +79,28 @@ impl TrustPrompts {
             TrustAnswer::No
         })
     }
+
+    /// Forgets deferred/queued trust prompts for `root` (and roots beneath it)
+    /// after the user runs `:Trust`.
+    pub(super) fn forget(&mut self, root: &Path) {
+        self.asked.retain(|r| !r.starts_with(root));
+        self.queue.retain(|p| !p.root.starts_with(root));
+    }
+
+    /// Deepest previously asked workspace root that contains `file` (in the
+    /// same git repository, if any), so `:Trust` trusts the exact root the
+    /// server asked for.
+    pub(super) fn matching_root(&self, file: &Path) -> Option<PathBuf> {
+        let abs = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+        let file_repo = ruvi_core::project::repository_root(&abs);
+        self.asked
+            .iter()
+            .filter(|root| {
+                abs.starts_with(root) && ruvi_core::project::repository_root(root) == file_repo
+            })
+            .max_by_key(|root| root.components().count())
+            .cloned()
+    }
 }
 
 /// Decides where language servers may run: they execute code of the project

@@ -1,8 +1,8 @@
 //! Open and pending document tracking for the LSP sync loop.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lsp_types::{Diagnostic, PublishDiagnosticsParams, TextDocumentSyncKind};
 use ropey::Rope;
@@ -19,8 +19,8 @@ use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
 use super::sync_pending::{PendingDoc, Question};
 use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes, full_text,
-    latest_text_from_changes,
+    DiagnosticsUpdate, DocUpdate, LspStatus, SyncCommand, SyncNotice, absolute, content_changes,
+    full_text, latest_text_from_changes, restart_servers,
 };
 use super::uri::{path_to_uri, uri_to_path};
 
@@ -39,6 +39,10 @@ pub(super) struct Documents {
     pub(super) untrusted: Vec<ServerKey>,
     /// Servers refused for off-limits files since the last drain.
     pub(super) off_limits: Vec<ServerKey>,
+    /// Distinct untrusted servers observed for status reporting.
+    seen_untrusted: BTreeSet<ServerKey>,
+    /// Distinct off-limits servers observed for status reporting.
+    seen_off_limits: BTreeSet<ServerKey>,
 }
 
 impl Documents {
@@ -61,7 +65,33 @@ impl Documents {
             published: HashMap::new(),
             untrusted: Vec::new(),
             off_limits: Vec::new(),
+            seen_untrusted: BTreeSet::new(),
+            seen_off_limits: BTreeSet::new(),
         }
+    }
+
+    pub(super) fn publish_status(&self, target: &Mutex<LspStatus>) {
+        let snapshot = LspStatus::snapshot(
+            &self.manager,
+            &self.open,
+            &self.seen_untrusted,
+            &self.seen_off_limits,
+        );
+        *target.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+    }
+
+    pub(super) async fn restart(&mut self, server: Option<&str>) {
+        for doc in self.pending.values_mut() {
+            doc.servers
+                .retain(|k| server.is_some_and(|name| k.name != name));
+        }
+        restart_servers(
+            &mut self.manager,
+            &mut self.open,
+            &mut self.published,
+            server,
+        )
+        .await;
     }
 
     pub(super) async fn handle(&mut self, command: SyncCommand) {
@@ -79,11 +109,12 @@ impl Documents {
             } => self.handle_change(&path, version, &update),
             SyncCommand::Save { path, text } => self.handle_save(&path, &text),
             SyncCommand::Close { path } => self.handle_close(&path),
-            // Handled by `run`, which needs the notice channel.
+            // Handled by `run`, which needs the notice channel or status lock.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
             | SyncCommand::Refactor(_)
-            | SyncCommand::Reload(_) => {}
+            | SyncCommand::Reload(_)
+            | SyncCommand::Restart(_) => {}
         }
     }
 
@@ -110,7 +141,10 @@ impl Documents {
         let (key, client) = match self.manager.finish_start(finished) {
             StartComplete::Ignored => return,
             StartComplete::Failed(key) => (key, None),
-            StartComplete::Attached(key, client) => (key, Some(client)),
+            StartComplete::Attached(key, client) => {
+                self.seen_untrusted.remove(&key);
+                (key, Some(client))
+            }
         };
         let waiting: Vec<PathBuf> = self
             .pending
@@ -281,6 +315,7 @@ impl Documents {
         {
             match outcome {
                 AttachState::Attached(key, client) => {
+                    self.seen_untrusted.remove(&key);
                     if client
                         .did_open(uri.clone(), language, version, text.to_string())
                         .is_ok()
@@ -289,16 +324,19 @@ impl Documents {
                     }
                 }
                 AttachState::Starting(key) => {
+                    self.seen_untrusted.remove(&key);
                     if !pending_keys.contains(&key) {
                         pending_keys.push(key);
                     }
                 }
                 AttachState::Untrusted(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    self.seen_untrusted.insert(key.clone());
                     self.untrusted.push(key);
                 }
                 AttachState::OffLimits(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
                 AttachState::Failed => {}

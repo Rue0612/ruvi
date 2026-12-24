@@ -157,6 +157,12 @@ impl LspManager {
             .filter(move |d| d.languages.iter().any(|l| l == language))
     }
 
+    /// Configured server definitions.
+    #[must_use]
+    pub fn definitions(&self) -> &[ServerDefinition] {
+        &self.definitions
+    }
+
     /// Position of `key`'s server among the definitions, which is the order
     /// a file's servers are asked in.
     pub(super) fn definition_index(&self, key: &ServerKey) -> Option<usize> {
@@ -166,6 +172,11 @@ impl LspManager {
     /// Running servers.
     pub fn clients(&self) -> impl Iterator<Item = (&ServerKey, &Arc<LspClient>)> {
         self.clients.iter()
+    }
+
+    /// Servers that failed to start, with their error message.
+    pub fn failed(&self) -> impl Iterator<Item = (&ServerKey, &str)> {
+        self.failed.iter().map(|(k, v)| (k, v.as_str()))
     }
 
     /// The running server for `key`, if any.

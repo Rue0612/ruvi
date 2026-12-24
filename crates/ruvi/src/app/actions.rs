@@ -1,7 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
-use super::read_only_view::open_messages;
+use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
 
@@ -125,6 +125,17 @@ pub(crate) fn execute_actions(
                         }
                     }
                     DispatchOutcome::Custom(cmd_id)
+                        if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
+                    {
+                        super::lifecycle::run_command(
+                            cmd_id.as_str(),
+                            editor,
+                            modal,
+                            grid,
+                            services,
+                        );
+                    }
+                    DispatchOutcome::Custom(cmd_id)
                         if lsp::refactor::is_refactor_command(cmd_id.as_str()) =>
                     {
                         let message = lsp::refactor::run_command(
@@ -231,53 +242,6 @@ pub(crate) fn execute_actions(
         }
     }
     Ok(None)
-}
-
-pub(crate) fn open_help_topic(
-    query: Option<&str>,
-    editor: &mut EditorState,
-    modal: &mut ModalEngine,
-    tree_float: Option<FloatId>,
-) {
-    if query.is_some_and(|q| {
-        matches!(
-            q.trim().to_ascii_lowercase().as_str(),
-            "keymaps" | "mappings" | "keys-effective"
-        )
-    }) {
-        let text = keymaps::describe(modal.registry(), tree_float);
-        open_help_buffer(&text, "Effective keymaps (keymaps)", editor, modal);
-        return;
-    }
-    let target = match help::resolve_help(query) {
-        Ok(t) => t,
-        Err(err_msg) => {
-            modal.set_status_message(Some(err_msg));
-            return;
-        }
-    };
-
-    let topic = target.topic;
-    open_help_buffer(
-        topic.markdown,
-        &format!("{} ({})", topic.title, topic.name),
-        editor,
-        modal,
-    );
-    if target.line > 0 {
-        editor.set_cursor(CharIdx(target.char_offset()));
-    }
-}
-
-/// Shows `text` in the help window (a read-only `help` buffer in a split).
-pub(crate) fn open_help_buffer(
-    text: &str,
-    title: &str,
-    editor: &mut EditorState,
-    modal: &mut ModalEngine,
-) {
-    super::read_only_view::open(text, "help", editor);
-    modal.set_status_message(Some(format!("Help: {title}")));
 }
 
 pub(crate) fn apply_host_requests(
