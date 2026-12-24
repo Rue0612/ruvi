@@ -129,3 +129,35 @@ fn hide_window_gutter_only_touches_that_window() {
     assert!(editor.window(first).unwrap().options.number);
     assert!(!editor.hide_window_gutter(WindowId(u64::MAX)));
 }
+
+/// A file shown from a transcript window (`editor/open` in a new tab, `:e`)
+/// gets the configured gutter back; the transcript itself stays bare, also in
+/// a split of it and after a config reload.
+#[test]
+fn a_transcript_window_passes_no_bare_gutter_to_other_buffers() {
+    let mut editor = EditorState::new();
+    let transcript_buffer = editor.open_text("transcript\n", None);
+    let other = editor.open_text("fn main() {}\n", None);
+    assert_ne!(transcript_buffer, other);
+    editor.switch_buffer(transcript_buffer);
+    assert!(editor.hide_window_gutter(editor.active_window().id));
+    let gutter = |editor: &EditorState| {
+        let o = &editor.active_window().options;
+        (o.number, o.relativenumber, o.signcolumn, o.foldcolumn)
+    };
+    let defaults = crate::editor::WindowOptions::default();
+    let configured = (
+        defaults.number,
+        defaults.relativenumber,
+        defaults.signcolumn,
+        defaults.foldcolumn,
+    );
+    let bare = (false, false, false, false);
+
+    let _ = editor.tab_split_active();
+    assert_eq!(gutter(&editor), bare);
+    editor.apply_options_to_all_windows(defaults.tabstop, &defaults);
+    assert_eq!(gutter(&editor), bare);
+    editor.switch_buffer(other);
+    assert_eq!(gutter(&editor), configured);
+}
