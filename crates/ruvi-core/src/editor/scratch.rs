@@ -57,7 +57,7 @@ impl EditorState {
     /// row, and the match the search is on: what a view ruvi draws over a
     /// scratch buffer (a plugin's chat) highlights.
     #[must_use]
-    pub const fn search_matches(&self) -> (&SearchRows, Option<(BufferRow, usize, usize)>) {
+    pub fn search_matches(&self) -> (&SearchRows, Option<(BufferRow, usize, usize)>) {
         (&self.search_highlights, self.current_search_match)
     }
 

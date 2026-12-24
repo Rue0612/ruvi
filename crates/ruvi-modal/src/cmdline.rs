@@ -39,25 +39,24 @@ impl ModalEngine {
                     return;
                 }
                 let origin_byte = self.incsearch_origin_byte(editor);
-                if let Ok(jump) = self.search_engine.preview_incsearch(
+                let bid = editor.active_buffer_id();
+                if let Ok(jump) = self.search_engine.preview_incsearch_in(
+                    bid,
                     editor.active_buffer(),
                     origin_byte,
                     &self.cmdline,
                     dir,
                 ) {
                     editor.set_cursor(jump.match_info.start_char);
-                    if let Ok(regex) = search::compile_search_regex(
-                        &self.cmdline,
-                        self.search_engine.options(),
-                        false,
-                    ) {
-                        let matches = search::find_all_matches(editor.active_buffer(), &regex);
-                        let (hl, cur) = search::project_matches_to_highlights(
+                    if let Some((hl, starts, cur)) =
+                        self.search_engine.preview_highlights_shared_in(
+                            bid,
                             editor.active_buffer(),
-                            &matches,
+                            &self.cmdline,
                             Some(jump.match_info),
-                        );
-                        editor.set_search_highlights(hl, cur);
+                        )
+                    {
+                        editor.set_search_highlights_shared(hl, starts, cur);
                     }
                 } else {
                     if let Some((orig_cursor, orig_top)) = self.search_engine.incsearch_origin() {
@@ -210,7 +209,8 @@ impl ModalEngine {
             .char_to_byte(orig_cursor.0.min(rope_len));
 
         let search_count = self.take_operator_search_count(search_count);
-        let search_res = self.search_engine.execute_search(
+        let search_res = self.search_engine.execute_search_in(
+            editor.active_buffer_id(),
             editor.active_buffer(),
             from_byte,
             &raw,
@@ -262,9 +262,13 @@ impl ModalEngine {
         };
 
         let count = self.take_operator_search_count(count);
-        let res = self
-            .search_engine
-            .repeat_last(editor.active_buffer(), from_byte, reverse, count);
+        let res = self.search_engine.repeat_last_in(
+            editor.active_buffer_id(),
+            editor.active_buffer(),
+            from_byte,
+            reverse,
+            count,
+        );
 
         match res {
             Ok(jump) => {
@@ -297,7 +301,8 @@ impl ModalEngine {
             SearchDirection::Backward
         };
         let count = self.take_operator_search_count(count);
-        let res = self.search_engine.search_word_under_cursor(
+        let res = self.search_engine.search_word_under_cursor_in(
+            editor.active_buffer_id(),
             editor.active_buffer(),
             orig_cursor,
             forward,
@@ -394,18 +399,19 @@ impl ModalEngine {
     }
 
     pub(crate) fn sync_search_highlights(
-        &self,
+        &mut self,
         editor: &mut EditorState,
         current_match: Option<SearchMatch>,
     ) {
-        if !self.search_engine.highlight_active() {
+        let Some((hl, starts, cur)) = self.search_engine.project_highlights_shared_in(
+            editor.active_buffer_id(),
+            editor.active_buffer(),
+            current_match,
+        ) else {
             editor.clear_search_highlights();
             return;
-        }
-        let (hl, cur) = self
-            .search_engine
-            .project_highlights(editor.active_buffer(), current_match);
-        editor.set_search_highlights(hl, cur);
+        };
+        editor.set_search_highlights_shared(hl, starts, cur);
     }
 
     pub(crate) fn loclist_owner_window(editor: &EditorState) -> WindowId {

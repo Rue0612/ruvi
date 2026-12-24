@@ -423,8 +423,10 @@ pub struct WindowRenderSnapshot {
     pub diff_filler_before: BTreeMap<BufferRow, u16>,
     /// Number of virtual filler rows appended after the last buffer row.
     pub diff_filler_eof: u16,
-    /// Search match byte ranges `(start, end)` per buffer row.
+    /// Search match byte ranges `(start, end)` per visible buffer row.
     pub search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Global `(current, total)` search match count for the statusline.
+    pub search_match_count: Option<(usize, usize)>,
     /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
     pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
@@ -662,7 +664,8 @@ pub struct EditorState {
     completion_menu: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
-    search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    search_highlights: Arc<SearchRows>,
+    search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
     yank_flash_duration: Option<std::time::Duration>,
@@ -752,7 +755,8 @@ impl EditorState {
             completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,
-            search_highlights: BTreeMap::new(),
+            search_highlights: Arc::new(BTreeMap::new()),
+            search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,
             yank_flash_duration: None,
@@ -985,16 +989,6 @@ impl EditorState {
         id
     }
 
-    /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
-    pub fn set_search_highlights(
-        &mut self,
-        highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-        current_match: Option<(BufferRow, usize, usize)>,
-    ) {
-        self.search_highlights = highlights;
-        self.current_search_match = current_match;
-    }
-
     /// Turns the yank flash on (`Some(duration)`, like `vim.hl.on_yank()`) or off.
     pub fn set_yank_highlight(&mut self, duration: Option<std::time::Duration>) {
         self.yank_flash_duration = duration.filter(|d| !d.is_zero());
@@ -1054,12 +1048,6 @@ impl EditorState {
             return true;
         }
         false
-    }
-
-    /// Clears all search match highlights from [`RenderSnapshot`].
-    pub fn clear_search_highlights(&mut self) {
-        self.search_highlights.clear();
-        self.current_search_match = None;
     }
 
     /// Sets or clears the `inccommand=split` live `:substitute` preview projected into [`RenderSnapshot`].

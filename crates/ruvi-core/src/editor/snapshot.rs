@@ -176,10 +176,15 @@ impl EditorState {
                 });
 
                 let is_active_win = wr.window_id == self.active_window;
-                let (search_highlights, current_search_match) = if is_active_win {
-                    (self.search_highlights.clone(), self.current_search_match)
+                let (search_highlights, current_search_match, search_match_count) = if is_active_win
+                {
+                    (
+                        self.window_search_highlights(w, wr.rect.height),
+                        self.current_search_match,
+                        self.window_search_match_count(w_row, w_col),
+                    )
                 } else {
-                    (BTreeMap::new(), None)
+                    (BTreeMap::new(), None, None)
                 };
 
                 let yank_highlights = self
@@ -223,6 +228,7 @@ impl EditorState {
                     diff_filler_before,
                     diff_filler_eof,
                     search_highlights,
+                    search_match_count,
                     current_search_match,
                     yank_highlights,
                     syntax_highlights,
