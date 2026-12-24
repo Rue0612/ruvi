@@ -34,6 +34,9 @@ pub(crate) enum DialogOwner {
     /// "Accept file" in a plugin review, before accepting changes the user
     /// never opened (decision 0031).
     ReviewAcceptFile(super::review::AcceptFileTarget),
+    /// Applying the review with this id, when a file it writes can run on
+    /// its own (decision 0038).
+    ReviewFinish(u64),
 }
 
 /// How the user answered a dialog.
@@ -126,25 +129,28 @@ impl DialogState {
         true
     }
 
-    /// Opens the "accept file" question of a review if no dialog is open.
-    pub(crate) fn open_review_accept_file(
+    /// Opens a review's question, owned by `owner`, if no dialog is open.
+    pub(crate) fn open_review_question(
         &mut self,
         editor: &mut EditorState,
-        target: super::review::AcceptFileTarget,
+        owner: DialogOwner,
         dialog: DialogSnapshot,
     ) -> bool {
         if self.is_open() || editor.dialog().is_some() {
             return false;
         }
-        self.owner = Some(DialogOwner::ReviewAcceptFile(target));
+        self.owner = Some(owner);
         editor.set_dialog(Some(dialog));
         true
     }
 
-    /// Whether the open dialog is a review's "accept file" question.
+    /// Whether the open dialog is a review's question.
     #[must_use]
-    pub(crate) const fn is_review_accept_file(&self) -> bool {
-        matches!(self.owner, Some(DialogOwner::ReviewAcceptFile(_)))
+    pub(crate) const fn is_review_question(&self) -> bool {
+        matches!(
+            self.owner,
+            Some(DialogOwner::ReviewAcceptFile(_) | DialogOwner::ReviewFinish(_))
+        )
     }
 
     /// Presents the next queued plugin confirm dialog if no dialog is open.
@@ -273,7 +279,7 @@ pub(crate) fn feed_with_state<R>(
                 (true, reply)
             }
             // Answered in `feed`, which owns the review.
-            DialogOwner::ReviewAcceptFile(_) => (true, None),
+            DialogOwner::ReviewAcceptFile(_) | DialogOwner::ReviewFinish(_) => (true, None),
         },
     }
 }
@@ -329,13 +335,19 @@ pub(crate) fn feed(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
-    if services.dialog.is_review_accept_file() {
+    if services.dialog.is_review_question() {
         return match services.dialog.feed_input(input, editor) {
             None => false,
             Some(DialogAction::StillOpen { changed }) => changed,
             Some(DialogAction::Resolved { owner, resolution }) => {
-                if let DialogOwner::ReviewAcceptFile(target) = owner {
-                    super::review::answer_accept_file(target, resolution, services);
+                match owner {
+                    DialogOwner::ReviewAcceptFile(target) => {
+                        super::review::answer_accept_file(target, resolution, services);
+                    }
+                    DialogOwner::ReviewFinish(review) => {
+                        super::review::answer_finish(review, resolution, editor, modal, services);
+                    }
+                    DialogOwner::LspTrust(_) | DialogOwner::PluginConfirm(_) => {}
                 }
                 true
             }

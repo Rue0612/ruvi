@@ -285,3 +285,31 @@ fn an_inline_review_follows_edits_of_the_proposal() {
     let _ = ui.review_command(REJECT_HUNK_BECAUSE, "no", &mut editor);
     assert_eq!(decisions(&ui, id, 0)[1], HunkDecision::Rejected);
 }
+
+/// A file that can run on its own is written only after the user confirms
+/// it; the question itself applies nothing.
+#[test]
+fn finishing_asks_first_when_an_accepted_file_can_run() {
+    let (mut ui, mut editor, id) = open(&[("build.rs", BEFORE, AFTER)]);
+    let _ = ui.review_command(ACCEPT_HUNK, "", &mut editor);
+    let asked = ui.review_command(FINISH, "", &mut editor);
+    assert!(
+        matches!(&asked, ReviewCommand::ConfirmFinish { review, files }
+            if *review == id && files.len() == 1 && files[0].path == "build.rs"),
+        "{asked:?}"
+    );
+    assert_eq!(ui.reviews.store.sessions().len(), 1);
+    assert!(ui.take_notices().is_empty());
+    // An answer that comes after the review is gone applies nothing.
+    ui.cancel_review(&mut editor);
+    assert!(ui.finish_review(id, &mut editor).is_some());
+}
+
+/// With the change rejected there is nothing to ask.
+#[test]
+fn finishing_does_not_ask_about_a_rejected_file() {
+    let (mut ui, mut editor, _) = open(&[("build.rs", BEFORE, AFTER)]);
+    let done = ui.review_command(FINISH, "", &mut editor);
+    assert_eq!(done, ReviewCommand::Done(None));
+    assert_eq!(ui.reviews.store.sessions().len(), 0);
+}
