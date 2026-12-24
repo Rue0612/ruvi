@@ -1,6 +1,6 @@
 use super::tests::Rig;
 use super::*;
-use ruvi_tui::ui::SELECTION_GLYPH;
+use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
 
 #[test]
 fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {

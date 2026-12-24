@@ -1688,11 +1688,19 @@ name = "ruvi-modal"
 version = "0.3.0"
 dependencies = [
  "compact_str",
- "proptest",
  "regex",
  "ruvi-core",
  "thiserror 2.0.21",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "ruvi-plugin-sdk"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

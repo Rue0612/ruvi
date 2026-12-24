@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::home::HOME_VIEW;
 use super::views::PluginViews;
-use super::{Externals, editor, host_ui};
+use super::{Externals, editor, host_ui, invalid, to_value};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -36,14 +36,6 @@ pub(super) fn is_ui_method(method: &str) -> bool {
 
 fn parse<T: serde::de::DeserializeOwned>(params: &Value) -> Result<T, ResponseError> {
     serde_json::from_value(params.clone()).map_err(|err| invalid(err.to_string()))
-}
-
-fn invalid(message: String) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
-}
-
-pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Value {
-    serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 /// Reads a call's parameters.

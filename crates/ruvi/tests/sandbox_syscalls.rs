@@ -3,6 +3,10 @@
 //! reports the error.
 #![cfg(target_os = "linux")]
 
+#[expect(
+    clippy::allow_attributes,
+    reason = "some sandbox test binaries use every helper so #[expect(dead_code)] is unfulfilled there"
+)]
 #[allow(
     dead_code,
     reason = "each sandbox test binary uses part of the helpers"

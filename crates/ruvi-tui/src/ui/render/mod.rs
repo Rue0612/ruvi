@@ -5,6 +5,7 @@ mod cmdline;
 mod cursor_float;
 pub(crate) mod message;
 mod pane;
+mod pane_ranges;
 mod substitute_preview;
 mod theme;
 mod virtual_rows;
@@ -112,7 +113,7 @@ pub fn viewport_text_size(
 ///
 /// Any unsafe control characters in `title` are stripped by the sanitizer. Out-of-bounds
 /// coordinates are clipped safely to `grid` dimensions.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "box drawing primitive")]
 pub fn draw_rounded_box(
     grid: &mut CellGrid,
     row: u16,
@@ -530,7 +531,7 @@ struct PaneView<'a> {
     line_ending: LineEnding,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "grid span writer")]
 fn write_span(
     grid: &mut CellGrid,
     row: u16,

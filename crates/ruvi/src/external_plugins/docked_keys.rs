@@ -8,8 +8,9 @@ use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeySequence};
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{UiInputKeyParams, ViewKey, methods};
 
-use super::docked::{Docked, invalid, to_value};
+use super::docked::Docked;
 use super::host_ui::Notice;
+use super::{invalid, to_value};
 
 /// What a key does in a focused box.
 #[derive(Clone, Copy, Debug)]

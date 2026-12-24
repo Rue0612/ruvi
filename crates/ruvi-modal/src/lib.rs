@@ -115,12 +115,6 @@ pub const DEFAULT_SURROUND_N_LINES: usize = 20;
 /// Default pending-key timeout (`timeoutlen = 300ms`).
 pub const DEFAULT_TIMEOUTLEN: Duration = Duration::from_millis(300);
 
-/// Returns the crate version string for `ruvi-modal`.
-#[must_use]
-pub const fn modal_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 /// Result returned by [`ModalEngine::execute_action`] describing host-level side effects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DispatchOutcome {
@@ -426,12 +420,6 @@ impl ModalEngine {
         self.search_engine.set_highlight_active(active);
     }
 
-    /// Returns the active [`SearchOptions`].
-    #[must_use]
-    pub const fn search_options(&self) -> SearchOptions {
-        self.search_engine.options()
-    }
-
     /// Updates [`SearchOptions`] on the internal search engine.
     pub fn set_search_options(&mut self, opts: SearchOptions) {
         self.search_engine.set_options(opts);
@@ -519,12 +507,6 @@ impl ModalEngine {
     #[must_use]
     pub const fn insert_undo_group(&self) -> Option<UndoGroupId> {
         self.insert_undo_group
-    }
-
-    /// Returns the macro register currently being recorded (`q{reg}`), if any.
-    #[must_use]
-    pub fn recording_macro_register(&self) -> Option<char> {
-        self.macro_recorder.recording_register()
     }
 
     /// Returns the active Visual selection projected for `editor` rendering, if in Visual mode.
@@ -641,12 +623,6 @@ impl ModalEngine {
         id: &OperatorHookId,
     ) -> Option<Arc<dyn OperatorHook>> {
         self.operator_hooks.remove(id)
-    }
-
-    /// Returns a registered [`OperatorHook`] by ID, if present.
-    #[must_use]
-    pub fn operator_hook(&self, id: &OperatorHookId) -> Option<&Arc<dyn OperatorHook>> {
-        self.operator_hooks.get(id)
     }
 
     /// Returns an immutable [`CmdlineSnapshot`] when [`Mode::Command`] is active.

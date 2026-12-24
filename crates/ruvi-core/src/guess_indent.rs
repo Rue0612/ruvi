@@ -166,20 +166,35 @@ where
         return None;
     }
 
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "heuristic indentation scoring only needs approximate float precision"
+    )]
     let total = space_lines as f64;
     let mut max_score = -1.0f64;
     let mut max_spaces = 4usize;
     for (&n, &rel_count) in &relative {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "heuristic indentation scoring only needs approximate float precision"
+        )]
         let log_n = (n as f64).ln();
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "heuristic indentation scoring only needs approximate float precision"
+        )]
         let mut score = rel_count as f64 / total;
         for (&abs, &abs_count) in &spaces {
             if abs % n == 0 {
-                #[allow(clippy::cast_precision_loss)]
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "heuristic indentation scoring only needs approximate float precision"
+                )]
                 let weight = log_n / ((abs + 1) as f64).ln();
-                #[allow(clippy::cast_precision_loss)]
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "heuristic indentation scoring only needs approximate float precision"
+                )]
                 let share = abs_count as f64 / total;
                 score += share * weight;
             }
