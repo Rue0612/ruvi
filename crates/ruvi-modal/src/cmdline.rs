@@ -472,4 +472,20 @@ impl ModalEngine {
             Err(io_err) => Err(ModalError::Io(io_err)),
         }
     }
+
+    pub(crate) fn open_file_and_warn(
+        &mut self,
+        editor: &mut EditorState,
+        path: &Path,
+    ) -> Result<(), ModalError> {
+        editor.open_file(path)?;
+        self.warn_if_guarded(editor);
+        Ok(())
+    }
+
+    pub(crate) fn warn_if_guarded(&mut self, editor: &EditorState) {
+        if let Some(warning) = editor.active_buffer().guard_warning() {
+            self.status_message.show(warning);
+        }
+    }
 }

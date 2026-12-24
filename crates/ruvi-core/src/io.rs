@@ -31,6 +31,13 @@ pub enum IoError {
     /// Buffer has no associated path for saving.
     #[error("no file name associated with buffer")]
     NoFileName,
+    /// Save refused because the buffer was truncated on load; overwriting the
+    /// source file would destroy data beyond the loaded prefix.
+    #[error(
+        "refusing to overwrite truncated file (save to a new path with :w <path>): {}",
+        .0.display()
+    )]
+    TruncatedBuffer(PathBuf),
     /// Normal save refused because the buffer was loaded with lossy UTF-8 decoding.
     #[error("refusing to overwrite non-UTF-8 file without force: {}", .0.display())]
     EncodingLossy(PathBuf),
@@ -109,7 +116,7 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
         raw.truncate(trimmed_len);
     }
 
-    let mut buf = load_bytes_internal(&raw, pre_flagged_large || exceeded_cap);
+    let mut buf = load_bytes_internal(&raw, pre_flagged_large || exceeded_cap, exceeded_cap);
     buf.set_path(Some(path.to_path_buf()));
     buf.set_file_identity(Some(identity));
     buf.mark_saved();
@@ -125,12 +132,12 @@ pub fn load_bytes(bytes: &[u8]) -> Buffer {
         let prefix = trim_incomplete_trailing_utf8(
             &bytes[..usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap_or(usize::MAX)],
         );
-        return load_bytes_internal(prefix, true);
+        return load_bytes_internal(prefix, true, true);
     }
-    load_bytes_internal(bytes, false)
+    load_bytes_internal(bytes, false, false)
 }
 
-fn load_bytes_internal(bytes: &[u8], pre_flagged_large: bool) -> Buffer {
+fn load_bytes_internal(bytes: &[u8], pre_flagged_large: bool, truncated: bool) -> Buffer {
     let (has_bom, payload) = if bytes.starts_with(&UTF8_BOM) {
         (true, &bytes[UTF8_BOM.len()..])
     } else {
@@ -166,12 +173,13 @@ fn load_bytes_internal(bytes: &[u8], pre_flagged_large: bool) -> Buffer {
 
     let large_file_guard = pre_flagged_large || has_long_line;
     let binary_guard = has_nul;
-    let readonly = encoding_lossy || large_file_guard || binary_guard;
+    let readonly = encoding_lossy || large_file_guard || binary_guard || truncated;
 
     let mut buf = Buffer::from_rope(Rope::from_str(normalized.as_ref()));
     buf.set_has_bom(has_bom);
     buf.set_line_ending(line_ending);
     buf.set_encoding_lossy(encoding_lossy);
+    buf.set_truncated(truncated);
     buf.set_large_file_guard(large_file_guard);
     buf.set_binary_guard(binary_guard);
     buf.set_readonly(readonly);
@@ -238,12 +246,53 @@ fn resolve_symlink_target(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
+/// Returns `true` when `target_arg` / `resolved_target` refers to the buffer's
+/// own backing file (including via symlinks, canonical paths, or Unix `(dev, ino)`).
+fn targets_own_file(
+    buffer: &Buffer,
+    path: Option<&Path>,
+    target_arg: &Path,
+    resolved_target: &Path,
+) -> bool {
+    if path.is_none() {
+        return true;
+    }
+    if let Some(buf_path) = buffer.path() {
+        if buf_path == target_arg {
+            return true;
+        }
+        if let Ok(resolved_buf) = resolve_symlink_target(buf_path)
+            && resolved_buf == resolved_target
+        {
+            return true;
+        }
+        if let (Ok(canon_buf), Ok(canon_target)) = (
+            fs::canonicalize(buf_path),
+            fs::canonicalize(resolved_target),
+        ) && canon_buf == canon_target
+        {
+            return true;
+        }
+    }
+    if cfg!(unix)
+        && let Some(loaded) = buffer.file_identity()
+        && let Ok(meta) = fs::metadata(resolved_target)
+        && identity_from_metadata(&meta) == loaded
+    {
+        return true;
+    }
+    false
+}
+
 /// Atomically writes `buffer` to `path` (or `buffer.path()` if `None`).
 ///
 /// Resolves symlinks to target path, creates a temporary file in the target's
 /// parent directory, preserves existing file permissions, writes optional BOM
 /// and CRLF line endings, syncs to disk, persists atomically, and refreshes
 /// `buffer.file_identity` from post-persist metadata.
+///
+/// Refuses to overwrite a truncated buffer's own file even when `force` is
+/// `true`; saving to a new path clears `truncated` once persisted.
 ///
 /// Without `force`, refuses to overwrite the buffer's own file when it was
 /// replaced on disk after it was loaded (its `(dev, ino)` identity changed).
@@ -257,241 +306,42 @@ pub fn save_file(
         .or_else(|| buffer.path().cloned())
         .ok_or(IoError::NoFileName)?;
 
-    if !force {
+    let resolved_target = resolve_symlink_target(&target_arg)?;
+    let is_own_file = targets_own_file(buffer, path, &target_arg, &resolved_target);
+
+    if buffer.truncated() && is_own_file {
+        return Err(IoError::TruncatedBuffer(target_arg));
+    }
+
+    if !force && is_own_file {
         if buffer.encoding_lossy() {
             return Err(IoError::EncodingLossy(target_arg));
         }
         if buffer.readonly() {
             return Err(IoError::ReadOnly(target_arg));
         }
-    }
-
-    let resolved_target = resolve_symlink_target(&target_arg)?;
-
-    let is_own_file = path.is_none() || buffer.path().is_some_and(|p| p == &target_arg);
-    if !force
-        && is_own_file
-        && let Some(loaded) = buffer.file_identity()
-        && let Ok(meta) = fs::metadata(&resolved_target)
-        && identity_from_metadata(&meta) != loaded
-    {
-        return Err(IoError::ChangedOnDisk(target_arg));
+        if let Some(loaded) = buffer.file_identity()
+            && let Ok(meta) = fs::metadata(&resolved_target)
+            && identity_from_metadata(&meta) != loaded
+        {
+            return Err(IoError::ChangedOnDisk(target_arg));
+        }
     }
 
     write_temp(buffer, &resolved_target)?.persist(&resolved_target)?;
+    let rebound_to_new_path = path.is_some() && !is_own_file;
     if path.is_some() {
         buffer.set_path(Some(target_arg.clone()));
     }
     mark_written(buffer, &resolved_target)?;
+    if rebound_to_new_path && buffer.truncated() {
+        buffer.set_truncated(false);
+        if !buffer.binary_guard() && !buffer.encoding_lossy() {
+            buffer.set_readonly(false);
+        }
+    }
     Ok(target_arg)
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use tempfile::tempdir;
-
-    use super::*;
-
-    #[test]
-    fn new_file_and_directory_error() {
-        let dir = tempdir().unwrap();
-
-        // Directory returns IsDirectory
-        assert!(matches!(
-            load_file(dir.path()),
-            Err(IoError::IsDirectory(_))
-        ));
-
-        // Nonexistent path returns empty [New] buffer bound to path
-        let new_path = dir.path().join("fresh.txt");
-        let buf = load_file(&new_path).unwrap();
-        assert_eq!(buf.path().map(PathBuf::as_path), Some(new_path.as_path()));
-        assert_eq!(buf.file_identity(), None);
-        assert!(!buf.readonly());
-        assert_eq!(buf.len_bytes(), 0);
-        assert!(!buf.is_dirty());
-    }
-
-    #[test]
-    fn bom_and_crlf_roundtrip_without_duplication() {
-        let dir = tempdir().unwrap();
-        let file_path = dir.path().join("win.txt");
-        let original = b"\xEF\xBB\xBFline1\r\nline2\r\n";
-        fs::write(&file_path, original).unwrap();
-
-        let mut buf = load_file(&file_path).unwrap();
-        assert!(buf.has_bom());
-        assert_eq!(buf.line_ending(), LineEnding::CrLf);
-        assert!(!buf.encoding_lossy());
-        assert!(!buf.readonly());
-        // Rope stores normalized LF without BOM
-        assert_eq!(buf.rope().to_string(), "line1\nline2\n");
-
-        save_file(&mut buf, None, false).unwrap();
-        let saved = fs::read(&file_path).unwrap();
-        assert_eq!(saved, original);
-    }
-
-    #[test]
-    fn lossy_utf8_and_binary_guards_refuse_normal_save() {
-        let dir = tempdir().unwrap();
-        let bad_utf8 = dir.path().join("latin1.bin");
-        fs::write(&bad_utf8, b"hello \xFF world").unwrap();
-
-        let mut buf = load_file(&bad_utf8).unwrap();
-        assert!(buf.encoding_lossy());
-        assert!(buf.readonly());
-        assert!(matches!(
-            save_file(&mut buf, None, false),
-            Err(IoError::EncodingLossy(_))
-        ));
-
-        // Force save succeeds
-        save_file(&mut buf, None, true).unwrap();
-
-        // NUL byte triggers binary_guard + readonly
-        let bin_buf = load_bytes(b"abc\0def");
-        assert!(bin_buf.binary_guard());
-        assert!(bin_buf.readonly());
-    }
-
-    #[test]
-    fn large_file_and_long_line_guards() {
-        let dir = tempdir().unwrap();
-        let long_line_path = dir.path().join("minified.js");
-        let long_line = "x".repeat(MAX_NORMAL_LINE_BYTES + 10);
-        fs::write(&long_line_path, &long_line).unwrap();
-
-        let mut buf = load_file(&long_line_path).unwrap();
-        assert!(buf.large_file_guard());
-        assert!(buf.readonly());
-        assert!(matches!(
-            save_file(&mut buf, None, false),
-            Err(IoError::ReadOnly(_))
-        ));
-
-        // > 10 MiB file guard
-        let big_path = dir.path().join("big.txt");
-        let big_bytes = vec![b'a'; usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap() + 64];
-        fs::write(&big_path, &big_bytes).unwrap();
-        let big_buf = load_file(&big_path).unwrap();
-        assert!(big_buf.large_file_guard());
-        assert!(big_buf.readonly());
-        assert!(big_buf.len_bytes() <= usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlink_preserving_atomic_save_refreshes_inode_and_preserves_perms() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-
-        let dir = tempdir().unwrap();
-        let target_dir = dir.path().join("real");
-        fs::create_dir(&target_dir).unwrap();
-        let target_path = target_dir.join("target.txt");
-        fs::write(&target_path, "before\n").unwrap();
-        fs::set_permissions(&target_path, fs::Permissions::from_mode(0o640)).unwrap();
-
-        let link_path = dir.path().join("link.txt");
-        symlink(&target_path, &link_path).unwrap();
-
-        let mut buf = load_file(&link_path).unwrap();
-        let old_id = buf.file_identity().unwrap();
-
-        // Modify buffer
-        let tx = crate::tx::Transaction::new(
-            crate::tx::ChangeSet::single(
-                crate::tx::Edit::new(
-                    crate::coords::ByteIdx(0),
-                    crate::coords::ByteIdx(6),
-                    "after",
-                ),
-                buf.rope(),
-            )
-            .unwrap(),
-            None,
-            None,
-            None,
-            crate::tx::TxOrigin::User,
-        );
-        buf.commit(tx).unwrap();
-
-        save_file(&mut buf, None, false).unwrap();
-
-        // Symlink itself must remain a symlink!
-        assert!(
-            fs::symlink_metadata(&link_path)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        // Target file content updated and permissions preserved
-        assert_eq!(fs::read_to_string(&target_path).unwrap(), "after\n");
-        let perms = fs::metadata(&target_path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(perms, 0o640);
-        // Post-persist identity updated to new inode
-        let post_id = file_identity(&target_path).unwrap();
-        assert_eq!(buf.file_identity(), Some(post_id));
-        assert_ne!(old_id.ino, 0);
-    }
-
-    #[test]
-    fn trim_incomplete_trailing_utf8_handles_multibyte_boundaries_and_invalid_tails() {
-        // Valid incomplete trailing sequences preceded by 4-byte emoji
-        assert_eq!(
-            trim_incomplete_trailing_utf8(b"\xF0\x9F\xA6\x80\xC3"),
-            b"\xF0\x9F\xA6\x80"
-        );
-        assert_eq!(
-            trim_incomplete_trailing_utf8(b"\xF0\x9F\xA6\x80\xE2\x82"),
-            b"\xF0\x9F\xA6\x80"
-        );
-        assert_eq!(
-            trim_incomplete_trailing_utf8(b"\xF0\x9F\xA6\x80\xF0\x9F\xA6"),
-            b"\xF0\x9F\xA6\x80"
-        );
-
-        // Complete trailing multi-byte characters are preserved
-        assert_eq!(
-            trim_incomplete_trailing_utf8("🦀é".as_bytes()),
-            "🦀é".as_bytes()
-        );
-        assert_eq!(
-            trim_incomplete_trailing_utf8("🦀".as_bytes()),
-            "🦀".as_bytes()
-        );
-        assert_eq!(trim_incomplete_trailing_utf8(b""), b"");
-
-        // Genuinely invalid UTF-8 tails must NOT be swallowed
-        assert_eq!(trim_incomplete_trailing_utf8(b"abc\x80"), b"abc\x80");
-        assert_eq!(
-            trim_incomplete_trailing_utf8(b"\x80\x80\x80"),
-            b"\x80\x80\x80"
-        );
-        assert_eq!(
-            trim_incomplete_trailing_utf8(b"\xC3\x80\x80"),
-            b"\xC3\x80\x80"
-        );
-        assert_eq!(trim_incomplete_trailing_utf8(b"a\xF5\x80"), b"a\xF5\x80");
-        assert_eq!(trim_incomplete_trailing_utf8(b"a\xE0\x80"), b"a\xE0\x80");
-        assert_eq!(trim_incomplete_trailing_utf8(b"a\xED\xA0"), b"a\xED\xA0");
-    }
-
-    #[test]
-    fn load_file_over_10mib_with_multibyte_chars_near_boundary_is_not_lossy() {
-        let dir = tempdir().unwrap();
-        let path = dir.path().join("big_utf8.txt");
-        let limit = usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap();
-        let mut valid_utf8 = vec![b'a'; limit - 5];
-        valid_utf8.extend_from_slice("🦀".as_bytes());
-        valid_utf8.extend_from_slice("é".as_bytes());
-        valid_utf8.extend_from_slice(b"\n");
-        fs::write(&path, &valid_utf8).unwrap();
-
-        let buf = load_file(&path).unwrap();
-        assert!(buf.large_file_guard());
-        assert!(buf.readonly());
-        assert!(!buf.encoding_lossy());
-    }
-}
+mod tests;
