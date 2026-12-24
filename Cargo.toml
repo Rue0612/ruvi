@@ -5,6 +5,7 @@ members = [
     "crates/ruvi-modal",
     "crates/ruvi-tui",
     "crates/ruvi-protocols",
+    "crates/ruvi-plugin-sdk",
     "crates/ruvi",
 ]
 
