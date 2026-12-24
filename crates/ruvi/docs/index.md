@@ -6,7 +6,7 @@
 
 - `index` (`help`, `overview`) — This page
 - `motions` (`navigation`, `text-objects`) — Movement, marks and text objects
-- `editing` (`insert`, `visual`, `macros`, `registers`, `undo`) — Changing text
+- `editing` (`insert`, `visual`, `macros`, `registers`, `undo`, `invisible`) — Changing text
 - `search` (`substitute`, `regex`, `inccommand`) — Search and `:s`
 - `ex` (`commands`, `confirm`, `cquit`, `set`) — `:` commands
 - `splits` (`windows`, `tabs`, `quickfix`, `diff`) — Windows, tabs, lists and diff

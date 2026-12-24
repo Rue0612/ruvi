@@ -46,7 +46,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
-use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
+use crate::ui::sanitize::{sanitize_char, sanitize_text};
 use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::{TabSpan, layout_tabline};
 

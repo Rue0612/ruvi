@@ -47,13 +47,13 @@ fn a_short_message_keeps_the_command_row_and_no_prompt() {
 }
 
 #[test]
-fn control_sequences_are_stripped_from_every_row() {
+fn control_sequences_are_escaped_on_every_row() {
     // A plugin notification must not reach the terminal as escape codes, on
     // any of the rows it wraps over.
     let mut editor = EditorState::new();
     let (grid, _) = render(&mut editor, "first\u{1b}]0;x\u{7}\nsecond\u{1b}[2J");
-    assert_eq!(row_text(&grid, ROWS - 3), "first]0;x");
-    assert_eq!(row_text(&grid, ROWS - 2), "second[2J");
+    assert_eq!(row_text(&grid, ROWS - 3), "first<U+001B>]0;x<U+0007>");
+    assert_eq!(row_text(&grid, ROWS - 2), "second<U+001B>[2J");
 }
 
 #[test]

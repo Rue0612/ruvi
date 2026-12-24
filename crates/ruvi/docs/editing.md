@@ -44,6 +44,13 @@
 
 A whole `:s` is one undo step.
 
+## Invisible characters
+
+A character that draws nothing, or reorders the text around it, shows its code in the theme's error colors: `<U+200B>`, `<U+202E>`. That holds for files, reviews, maps, names, messages and questions. The file doesn't change: the cursor takes a code as one character, or as part of the letter it follows, and `x` deletes it.
+
+- Emoji stay whole: `👨‍👩‍👧`, `❤️`, `1️⃣`.
+- Accents and right-to-left letters show as usual. Only the characters that change the direction, or join letters, show their code.
+
 ## Auto Pairs (`autopairs = true`, the default)
 
 Works like nvim-autopairs, in Insert mode:

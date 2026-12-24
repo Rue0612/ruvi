@@ -108,7 +108,7 @@ fn assert_serialized_ansi_has_no_injected_sequences(bytes: &[u8]) {
 }
 
 #[test]
-fn sanitize_helpers_zero_copy_and_strip_all_dangerous_ranges() {
+fn sanitize_helpers_zero_copy_and_escape_all_dangerous_ranges() {
     assert!(matches!(
         sanitize_text("clean_file.rs"),
         Cow::Borrowed("clean_file.rs")
@@ -119,7 +119,7 @@ fn sanitize_helpers_zero_copy_and_strip_all_dangerous_ranges() {
     assert!(!cleaned.chars().any(is_unsafe_control));
     assert!(cleaned.contains("CSI"));
     assert!(cleaned.contains("OSC"));
-    assert!(cleaned.contains("RLO"));
+    assert!(cleaned.contains("<U+202E>RLO"));
 
     for cp in 0x00u32..=0x1F {
         let ch = char::from_u32(cp).unwrap();
@@ -271,4 +271,69 @@ fn direct_cell_grid_and_draw_rounded_box_sanitize_control_and_bidi() {
     let mut serializer = FrameSerializer::new();
     let bytes = serializer.serialize(&grid);
     assert_serialized_ansi_has_no_injected_sequences(bytes);
+}
+
+/// Draws `text` as a file in a window without a gutter or status line.
+fn draw_file(text: &str, wrap: bool) -> CellGrid {
+    let mut editor = EditorState::new();
+    let opts = WindowOptions {
+        number: false,
+        relativenumber: false,
+        signcolumn: false,
+        foldcolumn: false,
+        wrap,
+        ..WindowOptions::default()
+    };
+    editor.set_window_options(opts.clone());
+    editor.open_text(text, None);
+    let (cols, rows) = (40, 6);
+    let (vcols, vrows) = viewport_text_size(cols, rows, 1, &opts);
+    editor.set_viewport(vcols, vrows);
+    let mut grid = CellGrid::new(cols, rows);
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    grid
+}
+
+#[test]
+fn a_file_shows_the_code_of_an_invisible_character() {
+    let theme = UiTheme::default();
+    for wrap in [true, false] {
+        let grid = draw_file("ab\u{202E}c\u{200B}d e\u{301} \u{2764}\u{FE0F}\n", wrap);
+        let row = grid.row_text(0);
+        assert!(
+            row.starts_with("ab<U+202E>c<U+200B>d e\u{301} \u{2764}\u{FE0F}"),
+            "{row:?}"
+        );
+        let code = grid.get(0, 2).unwrap();
+        assert_eq!(
+            (code.fg, code.bg),
+            (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
+        );
+        assert_ne!(grid.get(0, 1).unwrap().fg, theme.diagnostic_error_fg);
+        assert_ne!(grid.get(0, 10).unwrap().fg, theme.diagnostic_error_fg);
+    }
+}
+
+#[test]
+fn the_command_line_shows_codes_and_puts_the_cursor_after_them() {
+    let mut editor = EditorState::new();
+    editor.open_text("", None);
+    let (cols, rows) = (40, 6);
+    editor.set_viewport(cols, rows - 2);
+    let text = "e a\u{200B}b";
+    let snap = editor.render_snapshot(
+        "COMMAND",
+        Some(CmdlineSnapshot {
+            prompt: ':',
+            text: text.to_owned(),
+            cursor_byte: text.len() - 1,
+            completion: None,
+        }),
+        None,
+    );
+    let mut grid = CellGrid::new(cols, rows);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    assert!(grid.row_text(rows - 1).starts_with(":e a<U+200B>b"));
+    assert_eq!(grid.cursor_pos(), Some((rows - 1, 12)));
 }

@@ -271,7 +271,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys on the last row. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control characters are escaped. Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys on the last row. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 ### Home screen
 

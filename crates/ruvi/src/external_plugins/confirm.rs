@@ -5,10 +5,11 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::visible_text::is_invisible;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams, UiConfirmResult};
 use ruvi_protocols::plugin_host::HostCall;
-use ruvi_tui::ui::is_unsafe_control;
+use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
 /// Fewest choices a `ui/confirm` request may offer.
 pub const MIN_CONFIRM_CHOICES: usize = 1;
@@ -376,21 +377,15 @@ pub fn validate_confirm(
     })
 }
 
-/// Strips C0, DEL, C1, and `BiDi` control characters from a single-line string.
+/// One line as the dialog shows it: control, `BiDi` and other invisible
+/// characters become their code, and a tab becomes a space.
 #[must_use]
 pub fn sanitize_line(input: &str) -> String {
-    input
-        .chars()
-        .filter_map(|ch| {
-            (ch == '\t')
-                .then_some(' ')
-                .or_else(|| (!is_unsafe_control(ch)).then_some(ch))
-        })
-        .collect()
+    sanitize_text(input).into_owned()
 }
 
 /// Sanitizes a multi-line message, preserving safe newlines (`\n`) as
-/// paragraph breaks while stripping C0, DEL, C1, and `BiDi` control characters.
+/// paragraph breaks. Each line goes through [`sanitize_line`].
 #[must_use]
 pub fn sanitize_message(input: &str) -> Vec<String> {
     input
@@ -399,6 +394,12 @@ pub fn sanitize_message(input: &str) -> Vec<String> {
         .map(sanitize_line)
         .filter(|line| !line.trim().is_empty())
         .collect()
+}
+
+/// Whether `text` has only blanks and invisible characters.
+fn draws_nothing(text: &str) -> bool {
+    text.chars()
+        .all(|ch| ch.is_whitespace() || is_invisible(ch))
 }
 
 fn validate_choices(
@@ -416,7 +417,7 @@ fn validate_choices(
         }
         check_max_chars(&choice.label, MAX_LABEL_CHARS, "choice.label")?;
         let clean_label = sanitize_line(&choice.label).trim().to_owned();
-        if clean_label.is_empty() {
+        if draws_nothing(&choice.label) {
             return Err(invalid(format!("choice `{}` label is empty", choice.id)));
         }
         let shortcut = resolve_shortcut(choice.shortcut, idx, &mut used_shortcuts)?;
@@ -468,7 +469,11 @@ fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
 fn build_prefixed_title(plugin: &str, raw_title: &str) -> String {
     let (safe_plugin, safe_title) = (sanitize_line(plugin), sanitize_line(raw_title));
     let plugin_label = non_empty(safe_plugin.trim(), UNKNOWN_PLUGIN_NAME);
-    let title_body = non_empty(safe_title.trim(), DEFAULT_CONFIRM_TITLE);
+    let title_body = if draws_nothing(raw_title) {
+        DEFAULT_CONFIRM_TITLE
+    } else {
+        safe_title.trim()
+    };
     format!("{PLUGIN_TITLE_PREFIX}{plugin_label}{PLUGIN_TITLE_SEPARATOR}{title_body}")
 }
 
