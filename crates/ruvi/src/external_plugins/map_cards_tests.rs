@@ -100,7 +100,7 @@ fn a_card_cannot_take_the_keys_of_the_map_or_of_vim() {
     for key in ['j', ':', ' ', 'x'] {
         assert!(!press(&mut ui, &editor, key), "{key:?}");
     }
-    assert!(actions(&mut ui).is_empty());
+    assert_eq!(actions(&mut ui), []);
     let _ = editor.prev_tab();
     assert!(!press(&mut ui, &editor, 'n'), "only in the map's tab");
 }
@@ -111,7 +111,7 @@ fn a_project_opens_its_own_map_and_past_its_edge_is_the_way_out() {
     let _ = ui.map_command(SELECT_RIGHT, &mut editor);
     assert_eq!(selected(&mut ui, &editor), "p1");
     let _ = ui.map_command(ENTER, &mut editor);
-    assert!(actions(&mut ui).is_empty(), "going in is no action");
+    assert_eq!(actions(&mut ui), [], "going in is no action");
     let level = |ui: &mut PluginUi, editor: &EditorState| {
         let (_, _, map) = layout_here(&mut ui.maps, &mut ui.flows, editor).unwrap();
         map.level
@@ -138,7 +138,7 @@ fn back_closes_the_map_and_tells_the_plugin() {
     let _ = ui.map_command(BACK, &mut editor);
     assert_eq!(editor.active_tab_id(), here);
     let _ = ui.sync_maps(&mut editor);
-    assert!(ui.flows.sessions().is_empty());
+    assert_eq!(ui.flows.sessions(), []);
     let sent = ui.flows.take_outgoing();
     assert!(matches!(sent[..], [FlowOutgoing::Closed { .. }]));
 }
