@@ -41,13 +41,18 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     }
     let mut host = PluginHost::new();
     host.register(file_tree::plugin_spec(project.clone(), FloatId(1), false));
-    host.register(picker::plugin_spec(project.clone(), false));
+    host.register(picker::plugin_spec(
+        project.clone(),
+        false,
+        std::sync::Arc::new(|| {}),
+    ));
 
     // The plugin tab is active: both features show the worktree.
     host.set_tab_root(Some(&worktree));
     run(&mut host, "file_tree.toggle");
     assert_eq!(tree_root(&host), worktree);
     run(&mut host, FILES_COMMAND);
+    host.get_mut::<Picker>().unwrap().wait_for_idle();
     assert_eq!(picker_files(&host), ["agent.rs"]);
     run(&mut host, "file_tree.toggle");
 
@@ -56,5 +61,6 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     run(&mut host, "file_tree.toggle");
     assert_eq!(tree_root(&host), project);
     run(&mut host, FILES_COMMAND);
+    host.get_mut::<Picker>().unwrap().wait_for_idle();
     assert_eq!(picker_files(&host), ["main.rs"]);
 }

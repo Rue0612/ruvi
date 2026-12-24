@@ -2,7 +2,7 @@
 //! after its lead, panels padded by a row above and below, and one gap row
 //! between blocks.
 
-use super::{ChatBlock, ChatBlockKind};
+use super::{ChatBlock, ChatBlockKind, ChatDelta};
 use crate::visible_text::visible_width;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -67,41 +67,115 @@ impl ChatLayout {
     #[must_use]
     pub fn new(blocks: &[ChatBlock], width: u16) -> Self {
         let mut layout = Self::default();
-        for (index, block) in blocks.iter().enumerate() {
+        layout.push_blocks(blocks, 0, width);
+        layout
+    }
+
+    /// Incrementally updates `self` for `delta` at `width` without re-wrapping
+    /// unchanged blocks.
+    pub fn apply_delta(&mut self, blocks: &[ChatBlock], width: u16, delta: ChatDelta) {
+        match delta {
+            ChatDelta::None => {}
+            ChatDelta::Appended { evicted, added } => {
+                self.evict_front(evicted);
+                if added > 0 {
+                    let first_new = blocks.len().saturating_sub(added);
+                    self.push_blocks(blocks, first_new, width);
+                }
+            }
+            ChatDelta::Written { index, old_len } => {
+                if let Some(block) = blocks.get(index)
+                    && block.text.len() != old_len
+                {
+                    self.update_block(index, block, width);
+                }
+            }
+            ChatDelta::Updated { index, .. } => {
+                if let Some(block) = blocks.get(index) {
+                    self.update_block(index, block, width);
+                }
+            }
+        }
+    }
+
+    /// Drops `evicted` oldest blocks from the front of the layout and shifts
+    /// remaining row and block indices down.
+    fn evict_front(&mut self, evicted: usize) {
+        if evicted == 0 {
+            return;
+        }
+        if evicted >= self.starts.len() {
+            self.rows.clear();
+            self.starts.clear();
+            self.ends.clear();
+            return;
+        }
+        let drop_rows = self.starts[evicted];
+        self.rows.drain(..drop_rows);
+        self.starts.drain(..evicted);
+        self.ends.drain(..evicted);
+        for start in &mut self.starts {
+            *start -= drop_rows;
+        }
+        for end in &mut self.ends {
+            *end -= drop_rows;
+        }
+        for row in &mut self.rows {
+            row.block -= evicted;
+        }
+    }
+
+    /// Appends wrapped rows for `blocks[first_new..]` at `width`.
+    fn push_blocks(&mut self, blocks: &[ChatBlock], first_new: usize, width: u16) {
+        for (index, block) in blocks.iter().enumerate().skip(first_new) {
             if index > 0 {
                 for _ in 0..GAP_ROWS {
-                    layout.rows.push(ChatRow {
+                    self.rows.push(ChatRow {
                         block: index,
                         kind: ChatRowKind::Gap,
                     });
                 }
             }
-            layout.starts.push(layout.rows.len());
-            let panel = block.kind.is_panel();
-            if panel {
-                layout.push(index, ChatRowKind::Pad);
-            }
-            let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
-            // Blank lines around the text are the plugin's spacing; the
-            // layout spaces blocks itself.
-            let shown = block.text.trim_matches('\n');
-            let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
-            let mut first = true;
-            for (start, end) in wrap(shown, cells) {
-                let (start, end) = (start + skipped, end + skipped);
-                layout.push(index, ChatRowKind::Text { first, start, end });
-                first = false;
-            }
-            if panel {
-                layout.push(index, ChatRowKind::Pad);
-            }
-            layout.ends.push(layout.rows.len());
+            self.starts.push(self.rows.len());
+            layout_block(block, index, width, &mut self.rows);
+            self.ends.push(self.rows.len());
         }
-        layout
     }
 
-    fn push(&mut self, block: usize, kind: ChatRowKind) {
-        self.rows.push(ChatRow { block, kind });
+    /// Re-wraps a single block in place and shifts subsequent `starts`/`ends`
+    /// if its row count changed.
+    fn update_block(&mut self, index: usize, block: &ChatBlock, width: u16) {
+        let old_start = self.starts[index];
+        let old_end = self.ends[index];
+        if index + 1 == self.starts.len() {
+            self.rows.truncate(old_start);
+            layout_block(block, index, width, &mut self.rows);
+            self.ends[index] = self.rows.len();
+            return;
+        }
+        let old_len = old_end - old_start;
+        let mut replacement = Vec::with_capacity(old_len);
+        layout_block(block, index, width, &mut replacement);
+        let new_len = replacement.len();
+        self.rows.splice(old_start..old_end, replacement);
+        self.ends[index] = old_start + new_len;
+        if new_len > old_len {
+            let delta = new_len - old_len;
+            for start in &mut self.starts[index + 1..] {
+                *start += delta;
+            }
+            for end in &mut self.ends[index + 1..] {
+                *end += delta;
+            }
+        } else if old_len > new_len {
+            let delta = old_len - new_len;
+            for start in &mut self.starts[index + 1..] {
+                *start -= delta;
+            }
+            for end in &mut self.ends[index + 1..] {
+                *end -= delta;
+            }
+        }
     }
 
     /// Rows of block `index`.
@@ -132,6 +206,38 @@ impl ChatLayout {
     pub fn block_at(&self, row: usize) -> Option<usize> {
         let r = self.rows.get(row)?;
         (r.kind != ChatRowKind::Gap).then_some(r.block)
+    }
+}
+
+/// Appends the wrapped rows (including panel padding, excluding leading gap)
+/// for `block` at `index` and `width`.
+fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatRow>) {
+    let panel = block.kind.is_panel();
+    if panel {
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Pad,
+        });
+    }
+    let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
+    // Blank lines around the text are the plugin's spacing; the
+    // layout spaces blocks itself.
+    let shown = block.text.trim_matches('\n');
+    let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
+    let mut first = true;
+    for (start, end) in wrap(shown, cells) {
+        let (start, end) = (start + skipped, end + skipped);
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Text { first, start, end },
+        });
+        first = false;
+    }
+    if panel {
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Pad,
+        });
     }
 }
 
@@ -166,6 +272,11 @@ fn wrap_line(line: &str, offset: usize, cells: usize, out: &mut Vec<(usize, usiz
             } else {
                 cut
             };
+            if row_start > at {
+                width = 0;
+                last_space = None;
+                continue;
+            }
             width = visible_width(&line[row_start..at]);
             last_space = line[row_start..at].rfind(' ').map(|i| row_start + i);
         }

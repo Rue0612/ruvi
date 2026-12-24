@@ -2,6 +2,7 @@
 //! actions, help topics, host requests and plugin events.
 
 use super::read_only_view::open_messages;
+use super::services::finish_open_file;
 use crate::*;
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -290,12 +291,7 @@ pub(crate) fn apply_host_requests(
     for request in requests {
         match request {
             HostRequest::OpenFile(path) => match editor.open_file(&path) {
-                Ok(_) => {
-                    sync_buffer_services(editor, modal, services, config, false);
-                    if viewports_need_sync(editor, grid.width(), grid.height()) {
-                        sync_viewport(editor, grid.width(), grid.height());
-                    }
-                }
+                Ok(_) => finish_open_file(editor, modal, config, grid, services),
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
             HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
@@ -304,10 +300,7 @@ pub(crate) fn apply_host_requests(
                         .active_buffer()
                         .point_to_char(ruvi_core::coords::BufferPoint::new(BufferRow(row), col));
                     editor.set_cursor(pos);
-                    sync_buffer_services(editor, modal, services, config, false);
-                    if viewports_need_sync(editor, grid.width(), grid.height()) {
-                        sync_viewport(editor, grid.width(), grid.height());
-                    }
+                    finish_open_file(editor, modal, config, grid, services);
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
@@ -347,6 +340,7 @@ pub(crate) fn apply_host_requests(
                     let _ = w.watch_buffer_file(&new_path);
                 }
                 sync_buffer_services(editor, modal, services, config, false);
+                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
                 services
                     .plugin_events
                     .push(PluginEvent::FileDidRename { old_path, new_path });
@@ -355,6 +349,7 @@ pub(crate) fn apply_host_requests(
                 if let Some(ref mut w) = services.watcher {
                     let _ = w.unwatch_buffer_file(&path);
                 }
+                crate::app::buffers::invalidate_picker_paths(services, &[&path]);
             }
         }
     }

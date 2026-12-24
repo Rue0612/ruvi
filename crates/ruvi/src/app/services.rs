@@ -82,13 +82,16 @@ pub(crate) fn externals_tick(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
+    let mut redraw = services
+        .plugins
+        .get_mut::<crate::features::picker::Picker>()
+        .is_some_and(crate::features::picker::Picker::poll);
     services.late_plugins.note_work(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
-        return false;
+        return redraw;
     };
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
-    let mut redraw = false;
     // `:` completion of plugin command arguments (`:help plugin-completion`).
     if let Some(query) = modal.take_completion_query()
         && let Some(answer) = externals.request_completion(&query)
@@ -262,9 +265,13 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
+    let picker_wake = wake_tx.clone();
     plugins.register(features::picker::plugin_spec(
         project_root.clone(),
         config.have_nerd_font,
+        Arc::new(move || {
+            let _ = picker_wake.try_send(AppEvent::Redraw);
+        }),
     ));
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
@@ -358,6 +365,22 @@ pub(crate) fn init_post_frame1_services(
     }
 
     services
+}
+
+pub(crate) fn finish_open_file(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &CellGrid,
+    services: &mut RuntimeServices,
+) {
+    sync_buffer_services(editor, modal, services, config, false);
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    if let Some(warning) = editor.active_buffer().guard_warning() {
+        modal.set_status_message(Some(warning));
+    }
 }
 
 #[cfg(test)]
