@@ -72,6 +72,10 @@ impl PluginReviews {
             plugin: plugin.to_owned(),
             title: title.to_owned(),
             description: params.description.clone(),
+            root: allowed_roots
+                .first()
+                .map(|root| fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root)))
+                .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
             ..ReviewSession::default()

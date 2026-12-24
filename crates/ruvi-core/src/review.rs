@@ -150,6 +150,8 @@ pub struct ReviewSession {
     pub plugin: String,
     pub title: String,
     pub description: Option<String>,
+    /// The project's folder, without symbolic links.
+    pub root: PathBuf,
     pub layout: ReviewLayout,
     pub files: Vec<ReviewFile>,
     pub active_file: usize,

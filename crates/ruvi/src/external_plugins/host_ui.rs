@@ -291,8 +291,7 @@ impl PluginUi {
     /// Finishes the review in the active tab: applies the accepted hunks
     /// and queues `review/resolved`. Returns the message to show when it
     /// cannot apply.
-    pub(crate) fn finish_review(&mut self, editor: &mut EditorState) -> Option<String> {
-        let id = self.reviews.in_tab(editor.active_tab_id())?;
+    pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
         match self.reviews.finish(id, editor) {
             Ok(resolved) => {
                 self.resolved.push(resolved);
