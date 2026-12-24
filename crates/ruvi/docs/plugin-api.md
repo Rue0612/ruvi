@@ -234,6 +234,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
+| `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }` |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
@@ -272,7 +273,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys on the last row. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control characters are escaped. Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys on the last row. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 ### Home screen
 
@@ -301,7 +302,7 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. The title starts with `Plugin <name>: `. It waits for Normal mode and for other dialogs. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 ### Flows
 

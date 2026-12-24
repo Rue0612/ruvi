@@ -3,10 +3,12 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-/// Display width of `text` in cells.
+use crate::visible_text::visible_text;
+
+/// Display width of `text` in cells, with invisible characters as codes.
 #[must_use]
 pub fn width(text: &str) -> usize {
-    UnicodeWidthStr::width(text)
+    UnicodeWidthStr::width(visible_text(text).as_ref())
 }
 
 /// `text` wrapped at `max` cells: words stay whole unless one alone is

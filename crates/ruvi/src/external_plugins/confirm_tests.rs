@@ -13,7 +13,8 @@ use ruvi_tui::ui::{
 
 use super::*;
 use crate::app::dialog::{
-    DialogOwner, DialogState, LspTrustPrompt, feed_with_state, input_for_key, input_for_mouse,
+    DialogOwner, DialogState, LspTrustPrompt, draw_for_test, feed_with_state, input_for_key,
+    input_for_mouse,
 };
 
 struct Harness {
@@ -34,8 +35,13 @@ impl Harness {
     }
 
     fn present(&mut self) -> bool {
-        self.dialog
-            .try_present_confirm(&mut self.editor, &mut self.queue)
+        let presented = self
+            .dialog
+            .try_present_confirm(&mut self.editor, &mut self.queue);
+        if presented {
+            draw_for_test(&mut self.editor);
+        }
+        presented
     }
 
     fn feed(&mut self, input: DialogInput) -> (bool, Option<ConfirmReply<u64>>) {
@@ -255,7 +261,10 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
 
-    assert!(snap.title.starts_with("Plugin evilplugin: "));
+    assert!(
+        snap.title
+            .starts_with("Plugin evil<U+000A><U+202E>plugin: ")
+    );
     assert!(!snap.title.chars().any(is_unsafe_control));
     assert_eq!(snap.body.len(), 3, "safe newlines become paragraphs");
     assert!(snap.body.iter().all(|p| !p.chars().any(is_unsafe_control)));
@@ -472,4 +481,13 @@ fn per_plugin_pending_limit_prevents_unbounded_queueing() {
     queue
         .enqueue("other", 1000, &simple_params("Fine"))
         .unwrap();
+}
+
+#[test]
+fn a_question_shows_the_code_of_an_invisible_character() {
+    assert_eq!(sanitize_line("rm\u{200B} a\tb"), "rm<U+200B> a b");
+    assert_eq!(
+        sanitize_message("a\r\nb\u{202E}c"),
+        ["a", "b<U+202E>c"].map(str::to_owned)
+    );
 }

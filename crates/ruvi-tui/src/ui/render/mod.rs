@@ -46,7 +46,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
-use crate::ui::sanitize::{sanitize_char, sanitize_grapheme, sanitize_text};
+use crate::ui::sanitize::{sanitize_char, sanitize_text};
 use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::{TabSpan, layout_tabline};
 
@@ -458,7 +458,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
 
     // The dialog asks a question that blocks other keys, so it stays on top.
     if let Some(dialog) = &snapshot.dialog {
-        crate::ui::overlays::render_dialog(dialog, grid, theme);
+        crate::ui::render_dialog(dialog, grid, theme);
     }
 
     // Terminal cursor position and mode-appropriate shape

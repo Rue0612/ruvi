@@ -43,6 +43,7 @@ pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;
+pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
 

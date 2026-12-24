@@ -1,5 +1,6 @@
 //! Tests of what a drawn frame shows of the cursor float.
 
+use ruvi_core::overlays::{DialogChoice, DialogInput, DialogOutcome, DialogSnapshot};
 use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome};
 use ruvi_tui::ui::CellGrapheme;
 
@@ -113,4 +114,34 @@ fn hover_closes_when_insert_mode_starts() {
     assert!(screen.frame().contains("call docs"));
     screen.press(KeyPress::char('i'));
     assert!(!screen.frame().contains("call docs"));
+}
+
+/// A question longer than the screen cannot be allowed before the frames
+/// showed every line of it.
+#[test]
+fn a_long_question_is_allowed_only_after_the_frames_showed_all_of_it() {
+    let mut screen = Screen::new();
+    let words: Vec<String> = (0..120).map(|n| format!("word{n:03}")).collect();
+    screen.editor.set_dialog(Some(DialogSnapshot::new(
+        "Allow shell?",
+        vec![words.join(" ")],
+        vec![
+            DialogChoice::new("Deny", None),
+            DialogChoice::new("Allow once", Some('y')),
+        ],
+        0,
+    )));
+    let mut drawn = String::new();
+    for _ in 0..words.len() {
+        drawn.push_str(&screen.frame());
+        let dialog = screen.editor.dialog_mut().unwrap();
+        if dialog.input(DialogInput::Shortcut('y')) == DialogOutcome::Chosen(1) {
+            let missing: Vec<_> = words.iter().filter(|w| !drawn.contains(*w)).collect();
+            assert_eq!(missing.len(), 0, "never drawn: {missing:?}");
+            return;
+        }
+        assert!(!drawn.contains(&words[words.len() - 1]), "{drawn}");
+        dialog.input(DialogInput::Next);
+    }
+    panic!("the question never took an answer");
 }

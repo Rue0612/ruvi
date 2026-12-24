@@ -49,14 +49,14 @@ rust = "#fab387"
 - `progress_running_fg` — Running job in the progress window
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and `❯` in a dialog
-- `more_msg_fg` — Prompts under a long message
+- `more_msg_fg` — Prompts under a long message or question
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
-- `diagnostic_error_fg` — Error sign, underline and message
+- `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
 - `diagnostic_hint_fg` — Hint sign and message
-- `diagnostic_error_bg` — Error message background
+- `diagnostic_error_bg` — Background of error messages and of codes of invisible characters
 - `diagnostic_warn_bg` — Warning message background
 - `diagnostic_info_bg` — Info message background
 - `diagnostic_hint_bg` — Hint message background

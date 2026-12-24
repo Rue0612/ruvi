@@ -549,7 +549,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     }
     let tc = &snap_sec.tab_close;
     assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 1, 0), Some(t1));
-    assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 12, 0), Some(t2));
+    assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 60, 0), Some(t2));
 }
 
 #[allow(dead_code)]

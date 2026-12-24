@@ -12,6 +12,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>tt` — Open a terminal here (`:help external_terminal`)
 - `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all / open all (`:help folds`)
 - `zc` / `zo` / `za` / `zR` / `zM` — Close / open / toggle fold, open all, close all
+- `<leader>hp` — List what waits for you in the chats (`:help keys`, Chat tab)
 - `K` — Documentation (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
 - `grn` — Rename the symbol (`:help lsp`)
@@ -126,9 +127,12 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `gg` | First message |
 | `G` | Last message, following new ones |
 | `yy` | Copy the message, line-wise, as `yy` copies a line |
+| `p` | List what waits for you (also `<leader>hp`, in any tab) |
 | `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
+
+**What waits for you:** the plugin says which messages wait: a review, a question, a permission. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), and `<CR>` goes to the message and opens it.
 
 ## Map tab (`map-tab`)
 
