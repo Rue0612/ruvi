@@ -137,7 +137,7 @@ impl ModalEngine {
                 }
                 if let Some(p) = path {
                     self.exit_visual_on_focus_change();
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 } else {
                     if editor.active_buffer().is_dirty() {
                         return Err(ModalError::DirtyBuffer);
@@ -145,6 +145,7 @@ impl ModalEngine {
                     self.exit_visual_on_focus_change();
                     let bid = editor.active_buffer_id();
                     editor.reload_buffer_from_disk(bid)?;
+                    self.warn_if_guarded(editor);
                 }
                 self.sync_search_highlights(editor, None);
                 Ok(DispatchOutcome::Continue)
@@ -157,7 +158,7 @@ impl ModalEngine {
                     editor.splitbelow(),
                 );
                 if let Some(p) = path {
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 }
                 Ok(DispatchOutcome::Continue)
             }
@@ -165,7 +166,7 @@ impl ModalEngine {
                 self.exit_visual_on_focus_change();
                 editor.open_window(WindowKind::Split, SplitAxis::Vertical, editor.splitright());
                 if let Some(p) = path {
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 }
                 Ok(DispatchOutcome::Continue)
             }
@@ -183,7 +184,7 @@ impl ModalEngine {
                 self.exit_visual_on_focus_change();
                 editor.new_tab();
                 if let Some(p) = path {
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 }
                 Ok(DispatchOutcome::Continue)
             }
@@ -352,7 +353,7 @@ impl ModalEngine {
                 let left = editor.active_window_id();
                 let right =
                     editor.open_window(WindowKind::Diff, SplitAxis::Vertical, editor.splitright());
-                editor.open_file(Path::new(&path))?;
+                self.open_file_and_warn(editor, Path::new(&path))?;
                 editor.enable_diff_pair(left, right);
                 Ok(DispatchOutcome::Continue)
             }
@@ -379,10 +380,11 @@ impl ModalEngine {
             ExCommand::EditForce(path) => {
                 self.exit_visual_on_focus_change();
                 if let Some(p) = path {
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 } else {
                     let bid = editor.active_buffer_id();
                     editor.reload_buffer_from_disk(bid)?;
+                    self.warn_if_guarded(editor);
                 }
                 self.sync_search_highlights(editor, None);
                 Ok(DispatchOutcome::Continue)

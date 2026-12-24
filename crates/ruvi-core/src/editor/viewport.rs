@@ -1,7 +1,77 @@
 //! Keeping a window's cursor on screen when it moves.
 
+use std::sync::Arc;
+
+use super::folds::{BufferEdits, fold_text, live_closed_folds};
 use super::virtual_lines::shown_virtual_lines;
-use super::{Buffer, DisplayCol, VisualRow, WindowState, cursor_row_byte_col_for};
+use super::{Buffer, BufferRow, DisplayCol, VisualRow, WindowState, cursor_row_byte_col_for};
+
+pub(super) fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
+    rebuild_window_display_map_with_edits(win, buf, None);
+}
+
+pub(super) fn rebuild_window_display_map_with_edits(
+    win: &mut WindowState,
+    buf: &Buffer,
+    edits: Option<BufferEdits<'_>>,
+) {
+    let same_buffer = win.cached_buffer_id == win.buffer_id;
+    if !same_buffer && !win.closed_folds.is_empty() {
+        // Folds belong to the buffer the window showed before.
+        win.closed_folds.clear();
+        win.fold_version += 1;
+    }
+    let params = (
+        win.viewport.0,
+        win.options.wrap,
+        win.options.breakindent,
+        win.options.tabstop,
+        win.fold_version,
+    );
+    if same_buffer && win.cached_version == buf.version() && win.cached_params == params {
+        return;
+    }
+
+    let folds = live_closed_folds(win, buf)
+        .iter()
+        .map(|&(start, end)| crate::display_map::FoldRegion {
+            start_row: BufferRow(start),
+            end_row: BufferRow(end),
+            text: fold_text(buf, start, end),
+        })
+        .collect();
+    // The render snapshot drops its `Arc` clone at the end of each frame, so the
+    // map is normally unique here and is updated in place. Cloning only happens
+    // while a snapshot is still alive, which keeps that snapshot unchanged.
+    let dm = Arc::make_mut(&mut win.display_map);
+    dm.set_folds(folds);
+    if let Some(BufferEdits::Incremental(input_edits)) = edits
+        && same_buffer
+    {
+        dm.rebuild_with_edits(
+            buf.rope(),
+            input_edits,
+            win.viewport.0,
+            win.options.wrap,
+            win.options.breakindent,
+            win.options.tabstop,
+        );
+    } else {
+        if matches!(edits, Some(BufferEdits::Reset)) {
+            dm.clear_built_cache();
+        }
+        dm.rebuild(
+            buf.rope(),
+            win.viewport.0,
+            win.options.wrap,
+            win.options.breakindent,
+            win.options.tabstop,
+        );
+    }
+    win.cached_buffer_id = win.buffer_id;
+    win.cached_version = buf.version();
+    win.cached_params = params;
+}
 
 /// Scrolls `win` so that its cursor is visible with `scrolloff` rows around
 /// it. Virtual lines (decision 0031) take screen rows between buffer lines,

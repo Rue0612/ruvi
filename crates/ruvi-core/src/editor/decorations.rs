@@ -6,7 +6,13 @@ use super::*;
 
 impl EditorState {
     /// Syntax highlights for the rows a window currently shows.
-    #[allow(clippy::unused_self)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(
+            clippy::unused_self,
+            reason = "method signature stays consistent when treesitter feature is disabled"
+        )
+    )]
     pub(super) fn window_syntax_highlights(
         &self,
         win: &WindowState,
@@ -276,7 +282,10 @@ impl EditorState {
     }
 
     #[cfg(not(feature = "treesitter"))]
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "method signature stays consistent when treesitter feature is disabled"
+    )]
     pub(super) const fn indent_scope(
         &self,
         _win: &WindowState,
