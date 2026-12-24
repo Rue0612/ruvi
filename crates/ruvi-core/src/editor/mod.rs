@@ -742,7 +742,10 @@ impl EditorState {
     ///
     /// Returns `true` when a parse is still unfinished and another frame
     /// should be rendered soon. Always `false` without the `treesitter` feature.
-    #[allow(clippy::missing_const_for_fn, unused_variables)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::missing_const_for_fn, unused_variables, reason = "stub")
+    )]
     pub fn sync_syntax(&mut self, budget: std::time::Duration) -> bool {
         #[cfg(feature = "treesitter")]
         {
@@ -1109,13 +1112,6 @@ impl EditorState {
             .get_mut(&self.active_window)
             .expect("active window must exist")
             .options
-    }
-
-    /// Updates default [`WindowOptions`] used for newly created windows and applies them
-    /// to the active window.
-    pub fn apply_default_options(&mut self, options: WindowOptions) {
-        self.default_options = options.clone();
-        self.set_window_options(options);
     }
 
     /// File type of the active buffer: its own, then the attached grammar,

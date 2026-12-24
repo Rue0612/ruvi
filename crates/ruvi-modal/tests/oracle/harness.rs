@@ -236,7 +236,10 @@ pub fn assert_matches_oracle(
 }
 
 /// [`assert_matches_oracle`] with closed folds `(start_row, end_row)` made before `keys`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test assertion helper mirrors assert_matches_oracle plus fold specs"
+)]
 pub fn assert_folds_match_oracle(
     case_name: &str,
     initial_text: &str,

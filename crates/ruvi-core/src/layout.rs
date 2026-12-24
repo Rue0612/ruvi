@@ -227,15 +227,6 @@ impl LayoutNode {
         closed
     }
 
-    /// Computes screen [`WindowRect`]s and [`Divider`]s within `area`.
-    #[must_use]
-    pub fn compute_layout(&self, area: Rect) -> (Vec<WindowRect>, Vec<Divider>) {
-        let mut rects = Vec::new();
-        let mut dividers = Vec::new();
-        self.layout_into(area, None, &mut rects, &mut dividers);
-        (rects, dividers)
-    }
-
     /// Computes screen [`WindowRect`]s and [`Divider`]s within `area`, ensuring `active`
     /// remains visible on degenerate terminal dimensions (`width < 3` or `height < 3`).
     #[must_use]

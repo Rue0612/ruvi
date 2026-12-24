@@ -60,10 +60,11 @@ use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
-#[cfg(all(test, unix))]
-use ruvi_protocols::jsonrpc::error_codes;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
+use serde::Serialize;
+use serde_json::Value;
 
 pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
 pub(crate) use self::chat_tab::PendingItem;
@@ -91,6 +92,14 @@ pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
+
+fn invalid(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
 
 /// What [`Externals::poll`] asks the editor to do.
 #[derive(Debug, Default)]

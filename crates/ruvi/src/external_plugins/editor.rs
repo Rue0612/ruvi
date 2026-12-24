@@ -17,6 +17,7 @@ use ruvi_core::editor::{BufferId, EditorState, VisualSelectionKind};
 use ruvi_core::tx::{ChangeSet, Edit, TxOrigin};
 
 pub(crate) use super::commit::{commit, commit_with};
+use super::invalid;
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -31,10 +32,6 @@ const ENVELOPE_RESERVE: usize = 1024;
 
 /// Most edits one `editor/edit` call may carry.
 pub const MAX_EDITS_PER_CALL: usize = 100_000;
-
-fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
-}
 
 fn no_buffer(buffer: BufferRef) -> ResponseError {
     invalid(format!("no buffer {}", buffer.0))
