@@ -1,5 +1,5 @@
-//! Theme loading: the built-in `catppuccin-mocha` palette and `inherits` chains
-//! of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
+//! Theme loading: the built-in `catppuccin-mocha` and `high-contrast` palettes and `inherits`
+//! chains of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -9,6 +9,10 @@ use ruvi_core::highlight::HighlightGroup;
 use ruvi_tui::ui::{CellModifiers, Color, FileIconKind, SyntaxStyle, UiTheme};
 use thiserror::Error;
 
+#[path = "theme_builtin.rs"]
+mod theme_builtin;
+use self::theme_builtin::catppuccin_mocha_base;
+pub use self::theme_builtin::{builtin_catppuccin_mocha, builtin_high_contrast, builtin_theme};
 #[path = "theme_file.rs"]
 mod theme_file;
 pub use self::theme_file::ThemeFile;
@@ -29,9 +33,6 @@ mod theme_tabline;
 use self::theme_tabline::apply_tabline;
 
 const MAX_INHERIT_DEPTH: usize = 32;
-const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
-/// Catppuccin Mocha Surface1 (`#45475A`), the `Folded` background when not transparent.
-const CATPPUCCIN_MOCHA_SURFACE1: Color = Color::Rgb(0x45, 0x47, 0x5A);
 
 /// Errors produced while loading or resolving a theme file.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -80,22 +81,6 @@ pub enum ThemeError {
     },
 }
 
-/// Returns the built-in `catppuccin-mocha` [`UiTheme`].
-///
-/// When `transparent_background` is `true`, `bg` and `cmdline_bg` are
-/// [`Color::Reset`]; when `false`, both use Mocha Base (`#1E1E2E`). The
-/// tabline has its own colors either way, so its tabs read as tabs.
-#[must_use]
-pub const fn builtin_catppuccin_mocha(transparent_background: bool) -> UiTheme {
-    let mut theme = UiTheme::catppuccin_mocha_transparent();
-    if !transparent_background {
-        theme.bg = CATPPUCCIN_MOCHA_BASE;
-        theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
-        theme.folded_bg = CATPPUCCIN_MOCHA_SURFACE1;
-    }
-    theme
-}
-
 fn load_theme_recursive(
     name: &str,
     themes_dir: &Path,
@@ -123,8 +108,8 @@ fn load_theme_recursive(
         })?,
         Err(err) if err.kind() == ErrorKind::NotFound => {
             visited.pop();
-            if name == "catppuccin-mocha" {
-                return Ok(builtin_catppuccin_mocha(transparent_background));
+            if let Some(theme) = builtin_theme(name, transparent_background) {
+                return Ok(theme);
             }
             return Err(ThemeError::NotFound(name.to_owned()));
         }
@@ -156,13 +141,13 @@ fn load_theme_recursive(
             theme.tabline.bg = Color::Reset;
         } else {
             if theme.bg == Color::Reset {
-                theme.bg = CATPPUCCIN_MOCHA_BASE;
+                theme.bg = catppuccin_mocha_base();
             }
             if theme.cmdline_bg == Color::Reset {
-                theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
+                theme.cmdline_bg = catppuccin_mocha_base();
             }
             if theme.tabline.bg == Color::Reset {
-                theme.tabline.bg = CATPPUCCIN_MOCHA_BASE;
+                theme.tabline.bg = catppuccin_mocha_base();
             }
         }
     }

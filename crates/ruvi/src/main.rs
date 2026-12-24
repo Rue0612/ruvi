@@ -284,7 +284,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             (Some(paths), cfg, theme, trust, problem.or(warning))
         } else {
             let cfg = RuviConfig::default();
-            let theme = builtin_catppuccin_mocha(cfg.transparent_background);
+            let theme = crate::theme::builtin_theme(&cfg.theme, cfg.transparent_background)
+                .unwrap_or_else(|| builtin_catppuccin_mocha(cfg.transparent_background));
             (None, cfg, theme, TrustedRoots::default(), None)
         };
 
