@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use super::client::LspClient;
 use super::edits::{FormatError, format_document, formatting_options};
+use super::fanout::Step;
 use super::refactor::{EditPlan, FileEdits, RefactorOutcome, RefactorRequest};
 use super::{RequestError, lsp_types};
 
@@ -25,6 +26,15 @@ pub struct FormatSettings {
     pub timeout: Duration,
 }
 
+/// Whether `client` advertises whole-document formatting.
+pub(super) fn supports(client: &LspClient) -> bool {
+    match &client.capabilities().document_formatting_provider {
+        Some(lsp_types::OneOf::Left(enabled)) => *enabled,
+        Some(lsp_types::OneOf::Right(_)) => true,
+        None => false,
+    }
+}
+
 /// Asks one server to format the file. `None` when the server cannot format
 /// documents, so the caller tries the next server.
 pub async fn run_one(
@@ -34,26 +44,42 @@ pub async fn run_one(
     request: &RefactorRequest,
     settings: FormatSettings,
 ) -> Option<RefactorOutcome> {
+    run_one_step(client, uri, path, request, settings)
+        .await
+        .map(|step| match step {
+            Step::Ready(out) | Step::Fallback(out) | Step::Abort(out) => out,
+        })
+}
+
+/// Like [`run_one`], distinguishing usable edits, fallbacks, and stale aborts.
+pub(super) async fn run_one_step(
+    client: &LspClient,
+    uri: &lsp_types::Uri,
+    path: &Path,
+    request: &RefactorRequest,
+    settings: FormatSettings,
+) -> Option<Step<RefactorOutcome, RefactorOutcome>> {
     let options = formatting_options(settings.tab_size, settings.insert_spaces);
     let edits = format_document(client, uri, request.version, options, settings.timeout).await;
     Some(match edits {
         Err(FormatError::Unsupported) => return None,
-        Err(FormatError::TimedOut) => {
-            RefactorOutcome::Failed(format!("{} timed out", client.name()))
-        }
-        Err(FormatError::Request(RequestError::Stale)) => RefactorOutcome::Nothing,
+        Err(FormatError::TimedOut) => Step::Fallback(RefactorOutcome::Failed(format!(
+            "{} timed out",
+            client.name()
+        ))),
+        Err(FormatError::Request(RequestError::Stale)) => Step::Abort(RefactorOutcome::Nothing),
         Err(FormatError::Request(err)) => {
-            RefactorOutcome::Failed(format!("{}: {err}", client.name()))
+            Step::Fallback(RefactorOutcome::Failed(format!("{}: {err}", client.name())))
         }
-        Ok(edits) if edits.is_empty() => RefactorOutcome::Nothing,
-        Ok(edits) => RefactorOutcome::Edit(EditPlan {
+        Ok(edits) if edits.is_empty() => Step::Fallback(RefactorOutcome::Nothing),
+        Ok(edits) => Step::Ready(RefactorOutcome::Edit(EditPlan {
             files: vec![FileEdits {
                 path: path.to_path_buf(),
                 edits,
             }],
             encoding: client.position_encoding(),
             versions: [(path.to_path_buf(), request.version)].into(),
-        }),
+        })),
     })
 }
 

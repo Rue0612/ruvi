@@ -19,6 +19,7 @@ use ruvi_core::tx::BufferVersion;
 
 use super::client::LspClient;
 use super::completion::{CompletionEntry, entries};
+use super::fanout::{self, Step};
 use super::position::byte_to_position;
 use super::uri::path_to_uri;
 use super::{PositionEncoding, RequestError};
@@ -110,53 +111,65 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
     else {
         return CompletionOutcome::Unsupported;
     };
-    let mut outcome = CompletionOutcome::Unsupported;
-    for client in clients
+    let eligible: Vec<_> = clients
         .iter()
         .filter(|c| c.capabilities().completion_provider.is_some())
-    {
-        let encoding = client.position_encoding();
-        let position = byte_to_position(&request.text, request.byte, encoding);
-        let params = CompletionParams {
-            text_document_position: TextDocumentPositionParams::new(
-                TextDocumentIdentifier::new(uri.clone()),
-                position,
-            ),
-            work_done_progress_params: WorkDoneProgressParams::default(),
-            partial_result_params: PartialResultParams::default(),
-            context: Some(CompletionContext {
-                trigger_kind: if request.trigger.is_some() {
-                    CompletionTriggerKind::TRIGGER_CHARACTER
-                } else {
-                    CompletionTriggerKind::INVOKED
-                },
-                trigger_character: request.trigger.map(String::from),
-            }),
-        };
-        let asked = tokio::time::timeout(
-            REQUEST_TIMEOUT,
-            client.document_request::<Completion>(&uri, request.version, params),
-        )
-        .await;
-        match asked {
-            Ok(Ok(Some(response))) => {
-                let (mut found, incomplete) = entries(response);
-                found.truncate(MAX_ENTRIES);
-                if !found.is_empty() {
-                    return CompletionOutcome::Items {
-                        entries: found,
-                        incomplete,
-                        encoding,
-                    };
+        .cloned()
+        .collect();
+    fanout::first_in_order(
+        eligible,
+        |client| {
+            let uri = uri.clone();
+            let version = request.version;
+            let encoding = client.position_encoding();
+            let position = byte_to_position(&request.text, request.byte, encoding);
+            let params = CompletionParams {
+                text_document_position: TextDocumentPositionParams::new(
+                    TextDocumentIdentifier::new(uri.clone()),
+                    position,
+                ),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+                partial_result_params: PartialResultParams::default(),
+                context: Some(CompletionContext {
+                    trigger_kind: if request.trigger.is_some() {
+                        CompletionTriggerKind::TRIGGER_CHARACTER
+                    } else {
+                        CompletionTriggerKind::INVOKED
+                    },
+                    trigger_character: request.trigger.map(String::from),
+                }),
+            };
+            async move {
+                let asked = tokio::time::timeout(
+                    REQUEST_TIMEOUT,
+                    client.document_request::<Completion>(&uri, version, params),
+                )
+                .await;
+                match asked {
+                    Ok(Ok(Some(response))) => {
+                        let (mut found, incomplete) = entries(response);
+                        found.truncate(MAX_ENTRIES);
+                        if !found.is_empty() {
+                            return Step::Ready(CompletionOutcome::Items {
+                                entries: found,
+                                incomplete,
+                                encoding,
+                            });
+                        }
+                        Step::Fallback(CompletionOutcome::Nothing)
+                    }
+                    Ok(Ok(None)) => Step::Fallback(CompletionOutcome::Nothing),
+                    Ok(Err(RequestError::Stale)) => Step::Abort(CompletionOutcome::Nothing),
+                    Ok(Err(err)) => Step::Fallback(CompletionOutcome::Failed(err.to_string())),
+                    Err(_) => Step::Fallback(CompletionOutcome::Failed(format!(
+                        "{} timed out",
+                        client.name()
+                    ))),
                 }
-                outcome = CompletionOutcome::Nothing;
             }
-            Ok(Ok(None) | Err(RequestError::Stale)) => outcome = CompletionOutcome::Nothing,
-            Ok(Err(err)) => outcome = CompletionOutcome::Failed(err.to_string()),
-            Err(_) => {
-                outcome = CompletionOutcome::Failed(format!("{} timed out", client.name()));
-            }
-        }
-    }
-    outcome
+        },
+        CompletionOutcome::Unsupported,
+        |_acc, fallback| fallback,
+    )
+    .await
 }

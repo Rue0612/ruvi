@@ -1,5 +1,5 @@
 use lsp_types::{
-    AnnotatedTextEdit, CreateFile, DocumentChangeOperation,
+    AnnotatedTextEdit, CreateFile, DocumentChangeOperation, DocumentChanges, OneOf,
     OptionalVersionedTextDocumentIdentifier, ResourceOp, TextDocumentEdit,
 };
 
