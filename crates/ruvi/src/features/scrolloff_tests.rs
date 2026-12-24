@@ -54,9 +54,14 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     project(dir.path());
     let (mut editor, registry) = (EditorState::new(), KeymapRegistry::new());
     let mut host = PluginHost::new();
-    host.register(picker::plugin_spec(dir.path().to_path_buf(), false));
+    host.register(picker::plugin_spec(
+        dir.path().to_path_buf(),
+        false,
+        picker::Hooks::default(),
+    ));
     let open = CommandId::new(picker::FILES_COMMAND);
     host.dispatch_command(&open, &editor, &registry, TERM);
+    host.get::<picker::Picker>().unwrap().wait_for_worker();
     let down = KeyPress::new(KeyCode::Down, KeyModifiers::NONE);
     for _ in 0..25 {
         host.handle_key(down, &editor, &registry, TERM);

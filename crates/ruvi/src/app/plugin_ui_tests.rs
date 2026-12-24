@@ -14,7 +14,11 @@ fn the_picker_draws_over_the_chat() {
     ui.chats.open(&mut editor, tab, "harness", None);
     let _ = editor.compute_tab_layout(80, 24);
     let mut plugins = PluginHost::new();
-    plugins.register(picker::plugin_spec(std::env::temp_dir(), false));
+    plugins.register(picker::plugin_spec(
+        std::env::temp_dir(),
+        false,
+        picker::Hooks::default(),
+    ));
     assert!(plugins.load(picker::PLUGIN_NAME));
     plugins
         .get_mut::<Picker>()

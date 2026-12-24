@@ -1,15 +1,18 @@
 //! The picker over the project's files.
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
-use super::source::{PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
 
+const FILES_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+
 /// The project's files, fuzzy-ranked.
 pub(crate) struct FilesSource {
-    index: FileIndex,
+    index: Option<Arc<FileIndex>>,
     ranker: Ranker,
     have_nerd_font: bool,
     /// Indices into `index`, best match first.
@@ -17,26 +20,36 @@ pub(crate) struct FilesSource {
 }
 
 impl FilesSource {
-    /// Scans the project at `root`.
-    pub(crate) fn new(root: &Path, have_nerd_font: bool) -> Self {
+    /// Creates a file source waiting for a background [`FileIndex::scan`].
+    pub(crate) fn new_pending(have_nerd_font: bool) -> Self {
         Self {
-            index: FileIndex::scan(root, false),
+            index: None,
             ranker: Ranker::new(),
             have_nerd_font,
             hits: Vec::new(),
         }
     }
 
+    /// Installs the scanned index and ranks it against `query`.
+    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
+        self.hits = self.ranker.rank(&index, query);
+        self.index = Some(index);
+    }
+
     /// Relative paths of the current matches, best first.
-    pub(crate) fn visible(&self) -> Vec<&str> {
+    pub(crate) fn visible(&self) -> Vec<String> {
+        let Some(index) = self.index.as_deref() else {
+            return Vec::new();
+        };
         self.hits
             .iter()
-            .filter_map(|&i| self.index.file(i))
+            .filter_map(|&i| index.file(i).map(str::to_owned))
             .collect()
     }
 
     fn path(&self, index: usize) -> Option<PathBuf> {
-        self.hits.get(index).and_then(|&i| self.index.path(i))
+        let files = self.index.as_deref()?;
+        self.hits.get(index).and_then(|&i| files.path(i))
     }
 
     fn row<'a>(&self, file: &'a str, query: &str, ranker: &mut Ranker) -> Row<'a> {
@@ -63,7 +76,7 @@ impl FilesSource {
 
 impl PickerSource for FilesSource {
     fn title(&self) -> &'static str {
-        if self.index.is_truncated() {
+        if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
             " Files (first 100000) "
         } else {
             " Files "
@@ -71,25 +84,48 @@ impl PickerSource for FilesSource {
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.index.len())
+        let Some(index) = self.index.as_deref() else {
+            return String::new();
+        };
+        format!("{}/{}", self.hits.len(), index.len())
     }
 
     fn len(&self) -> usize {
         self.hits.len()
     }
 
+    fn display_state(&self, query: &str) -> DisplayState {
+        let Some(index) = self.index.as_deref() else {
+            return DisplayState::Indexing;
+        };
+        if index.is_empty() && query.is_empty() {
+            DisplayState::Empty("No files found")
+        } else {
+            DisplayState::Ready
+        }
+    }
+
+    fn footer(&self) -> &'static str {
+        FILES_FOOTER
+    }
+
     fn filter(&mut self, query: &str) {
-        self.hits = self.ranker.rank(&self.index, query);
+        if let Some(index) = self.index.as_deref() {
+            self.hits = self.ranker.rank(index, query);
+        }
     }
 
     fn rows(&self, range: Range<usize>, query: &str) -> Vec<Row<'_>> {
+        let Some(index) = self.index.as_deref() else {
+            return Vec::new();
+        };
         // Highlighting needs a ranker of its own: drawing only borrows.
         let mut ranker = Ranker::new();
         self.hits
             .iter()
             .skip(range.start)
             .take(range.len())
-            .filter_map(|&i| self.index.file(i))
+            .filter_map(|&i| index.file(i))
             .map(|file| self.row(file, query, &mut ranker))
             .collect()
     }

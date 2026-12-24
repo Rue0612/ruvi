@@ -4,6 +4,7 @@ use ruvi_core::editor::{EditorState, FloatId};
 use ruvi_modal::{CommandId, KeyModifiers, KeymapRegistry};
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 struct Rig {
     _dir: tempfile::TempDir,
@@ -25,7 +26,7 @@ impl Rig {
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "").unwrap();
         let mut host = PluginHost::new();
-        host.register(plugin_spec(root.clone(), false));
+        host.register(plugin_spec(root.clone(), false, Hooks::default()));
         Self {
             _dir: dir,
             root,
@@ -43,6 +44,8 @@ impl Rig {
             (100, 30),
         );
         assert_eq!(reqs, Some(vec![]));
+        self.picker().set_grep_debounce(Duration::ZERO);
+        self.wait();
     }
 
     fn key(&mut self, key: KeyPress) -> Vec<HostRequest> {
@@ -59,12 +62,19 @@ impl Rig {
             (100, 30),
         );
         assert_eq!(reqs, Some(vec![]));
+        self.picker().set_grep_debounce(Duration::ZERO);
+        self.wait();
     }
 
     fn type_text(&mut self, text: &str) {
         for ch in text.chars() {
             self.key(KeyPress::char(ch));
         }
+        self.wait();
+    }
+
+    fn wait(&mut self) {
+        self.picker().wait_for_worker();
     }
 
     fn picker(&mut self) -> &mut Picker {
@@ -93,7 +103,10 @@ fn opens_with_all_unignored_files_and_filters_as_you_type() {
         ["Cargo.toml", "docs/guide.md", "src/lib.rs", "src/main.rs"]
     );
     rig.type_text("main");
-    assert_eq!(rig.picker().visible_files().first(), Some(&"src/main.rs"));
+    assert_eq!(
+        rig.picker().visible_files().first().map(String::as_str),
+        Some("src/main.rs")
+    );
     rig.key(special(KeyCode::Backspace));
     assert_eq!(rig.picker().query(), "mai");
     rig.key(KeyPress::ctrl('u'));
@@ -222,12 +235,12 @@ fn grep_searches_live_and_enter_jumps_to_the_line() {
     rig.type_text("run");
     assert_eq!(
         rig.picker().grep_lines(),
-        [("src/lib.rs", 1), ("src/main.rs", 2)]
+        [("src/lib.rs".to_owned(), 1), ("src/main.rs".to_owned(), 2)]
     );
     rig.type_text("()");
     assert_eq!(rig.picker().grep_lines().len(), 2);
     rig.type_text(";");
-    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 2)]);
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs".to_owned(), 2)]);
     let reqs = rig.key(special(KeyCode::Enter));
     assert_eq!(
         reqs,

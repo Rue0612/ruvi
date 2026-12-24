@@ -12,6 +12,21 @@ use ruvi_tui::ui::{FileIconKind, file_icon};
 
 use crate::plugin::HostRequest;
 
+/// What the list area shows when there are no rows to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DisplayState {
+    /// Background `FileIndex::scan` is still running.
+    Indexing,
+    /// Background `grep::search` (or its debounce) is in flight.
+    Searching,
+    /// Source is ready and waiting for the user to type a query.
+    IdlePrompt,
+    /// Source has no items at all (e.g. empty project or no pending items).
+    Empty(&'static str),
+    /// Source is ready to show matches (or a zero-matches message for a query).
+    Ready,
+}
+
 /// One use of the picker. The picker owns the query, the selection, the scroll
 /// and the keys; the source owns the items.
 pub(crate) trait PickerSource: Any {
@@ -23,6 +38,12 @@ pub(crate) trait PickerSource: Any {
 
     /// Number of matches.
     fn len(&self) -> usize;
+
+    /// Current display state for rendering empty/loading messages.
+    fn display_state(&self, query: &str) -> DisplayState;
+
+    /// Muted keybinding hint line shown at the bottom of the float.
+    fn footer(&self) -> &'static str;
 
     /// Matches the items against `query` again.
     fn filter(&mut self, query: &str);

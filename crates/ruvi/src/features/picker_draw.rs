@@ -6,12 +6,16 @@ use ruvi_tui::ui::{
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::Picker;
-use super::source::{PickerSource, Role, Row};
+use super::source::{DisplayState, PickerSource, Role, Row};
 
 /// Columns of a row's label, as wide as the longest one and a gap.
 const LABEL_COLS: usize = 14;
 /// Blank columns between a row's text and what sits at its right.
 const RIGHT_GAP: usize = 2;
+/// Leading ellipsis shown when the input query scrolls off the left edge.
+const SCROLL_ELLIPSIS: &str = "…";
+/// Left indentation for empty/loading state messages in the list area.
+const EMPTY_STATE_INDENT: usize = 2;
 
 /// One line of the float that is being written.
 struct Line<'g> {
@@ -92,10 +96,53 @@ fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
     )
 }
 
+/// Returns `(scrolled, visible_tail)` fitting within `max_cols` display columns.
+/// When `scrolled` is `true`, one column is reserved for the leading `…`.
+fn visible_query_tail(query: &str, max_cols: usize) -> (bool, &str) {
+    if display_width(query) <= max_cols {
+        return (false, query);
+    }
+    if max_cols == 0 {
+        return (false, "");
+    }
+    if max_cols == 1 {
+        return (true, "");
+    }
+    let budget = max_cols - 1;
+    let mut start = query.len();
+    for (idx, ch) in query.char_indices().rev() {
+        if display_width(&query[idx..]) > budget {
+            break;
+        }
+        if display_width(&query[idx..idx + ch.len_utf8()]) > 0 {
+            start = idx;
+        }
+    }
+    (true, &query[start..])
+}
+
+fn empty_state_message(state: DisplayState, query: &str) -> String {
+    match state {
+        DisplayState::Indexing => "Indexing files...".to_owned(),
+        DisplayState::Searching => "Searching...".to_owned(),
+        DisplayState::IdlePrompt => "Type to search project files".to_owned(),
+        DisplayState::Empty(msg) => msg.to_owned(),
+        DisplayState::Ready => {
+            if query.is_empty() {
+                "No items".to_owned()
+            } else {
+                format!("No matches for \"{query}\"")
+            }
+        }
+    }
+}
+
 impl Picker {
     /// Draws the picker into `grid`.
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        let Some(source) = self.source.as_deref() else {
+        self.sync_worker();
+        let source_guard = self.source.borrow();
+        let Some(source) = source_guard.as_deref() else {
             return;
         };
         let (cols, rows) = (grid.width(), grid.height());
@@ -125,16 +172,32 @@ impl Picker {
             bg: theme.float_bg,
         };
         self.draw_input(input, source, theme, inner_cols);
+        let show_footer = inner_rows >= 3;
+        let list_rows = if show_footer {
+            inner_rows - 2
+        } else {
+            inner_rows - 1
+        };
         self.draw_list(
             grid,
             source,
             theme,
             (top + 2, left + 1),
-            (inner_cols, inner_rows - 1),
+            (inner_cols, list_rows),
         );
+        if show_footer {
+            let footer_row = top + height - 2;
+            let footer = Line {
+                grid: &mut *grid,
+                row: footer_row,
+                base_col: left + 1,
+                bg: theme.float_bg,
+            };
+            Self::draw_footer(footer, source, theme, inner_cols);
+        }
     }
 
-    /// `> query` with the match count on the right, and the cursor.
+    /// `> query` with horizontal scrolling, the match count on the right, and the cursor.
     fn draw_input(
         &self,
         mut line: Line<'_>,
@@ -143,10 +206,29 @@ impl Picker {
         cols: usize,
     ) {
         let after_prompt = line.put(0, cols, "> ", theme.float_title_fg, true);
-        let query_end = line.put(after_prompt, cols, &self.query, theme.float_fg, false);
         let count = source.count();
         let count_w = display_width(&count);
-        if cols > query_end + count_w + 1 {
+        let show_count = count_w > 0 && cols >= after_prompt + count_w + 4;
+        let query_limit = if show_count {
+            cols - count_w - 1
+        } else {
+            cols.saturating_sub(1).max(after_prompt)
+        };
+        let avail = query_limit.saturating_sub(after_prompt);
+        let (scrolled, tail) = visible_query_tail(&self.query, avail);
+        let text_start = if scrolled {
+            line.put(
+                after_prompt,
+                query_limit,
+                SCROLL_ELLIPSIS,
+                theme.gutter_fg,
+                false,
+            )
+        } else {
+            after_prompt
+        };
+        let query_end = line.put(text_start, query_limit, tail, theme.float_fg, false);
+        if show_count {
             line.put(cols - count_w, cols, &count, theme.gutter_fg, false);
         }
         let cursor = u16::try_from(query_end.min(cols.saturating_sub(1))).unwrap_or(0);
@@ -162,11 +244,26 @@ impl Picker {
         (top, base_col): (u16, u16),
         (cols, rows): (usize, usize),
     ) {
-        let scroll = self.scroll_for(rows);
+        let scroll = self.scroll_for(rows, source.len());
         let visible = source.rows(scroll..scroll + rows, &self.query);
+        if visible.is_empty() {
+            if rows > 0 {
+                let message = empty_state_message(source.display_state(&self.query), &self.query);
+                let mut line = Line {
+                    grid,
+                    row: top,
+                    base_col,
+                    bg: theme.float_bg,
+                };
+                let indent = EMPTY_STATE_INDENT.min(cols.saturating_sub(1));
+                line.put(indent, cols, &message, theme.gutter_fg, false);
+            }
+            return;
+        }
+        let selected_idx = self.selected.get();
         for (vis, row) in visible.iter().enumerate() {
             let y = top.saturating_add(u16::try_from(vis).unwrap_or(0));
-            let selected = scroll + vis == self.selected;
+            let selected = scroll + vis == selected_idx;
             let bg = if selected {
                 theme.cursorline_bg
             } else {
@@ -185,5 +282,9 @@ impl Picker {
             };
             line.row(row, theme, cols.saturating_sub(marker_w), selected);
         }
+    }
+
+    fn draw_footer(mut line: Line<'_>, source: &dyn PickerSource, theme: &UiTheme, cols: usize) {
+        line.put(0, cols, source.footer(), theme.gutter_fg, false);
     }
 }
