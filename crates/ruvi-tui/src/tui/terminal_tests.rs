@@ -68,6 +68,19 @@ fn frame_serializer_no_color_omits_color_sgr_and_preserves_modifiers() {
     assert!(text.contains('A') && text.contains('B'));
 }
 
+/// Without colors a selection has only its background, which is not drawn.
+#[test]
+fn marked_cells_are_reversed_only_without_colors() {
+    let mut grid = CellGrid::new(2, 1);
+    let (fg, bg) = (Color::Rgb(1, 2, 3), Color::Rgb(4, 5, 6));
+    grid.set_cell(0, 0, "A", fg, bg, None, CellModifiers::MARKED);
+    for no_color in [true, false] {
+        let mut serializer = FrameSerializer::with_no_color(no_color);
+        let text = String::from_utf8_lossy(serializer.serialize(&grid)).into_owned();
+        assert_eq!(text.contains("\x1b[7m"), no_color, "{text:?}");
+    }
+}
+
 #[test]
 fn frame_serializer_steady_state_identical_frame_emits_minimal_wrapper() {
     let mut grid = CellGrid::new(4, 1);

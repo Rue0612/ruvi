@@ -253,13 +253,14 @@ impl LspSync {
         })
     }
 
-    fn trust(&mut self, root: &Path) -> String {
+    pub(super) fn trust(&mut self, root: &Path) -> String {
         let mut saved = Ok(());
         if let Ok(mut roots) = self.trusted.write() {
             roots.trust(root);
             saved = roots.save_to_path(&self.trusted_file);
         }
         self.tracker.forget_under(root);
+        self.completion.forget_unsupported();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => {

@@ -157,6 +157,12 @@ impl LspManager {
             .filter(move |d| d.languages.iter().any(|l| l == language))
     }
 
+    /// Position of `key`'s server among the definitions, which is the order
+    /// a file's servers are asked in.
+    pub(super) fn definition_index(&self, key: &ServerKey) -> Option<usize> {
+        self.definitions.iter().position(|d| d.name == key.name)
+    }
+
     /// Running servers.
     pub fn clients(&self) -> impl Iterator<Item = (&ServerKey, &Arc<LspClient>)> {
         self.clients.iter()

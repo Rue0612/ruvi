@@ -2,12 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lsp_types::{Diagnostic, PublishDiagnosticsParams, TextDocumentSyncKind};
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
 
+use super::LspClient;
 use super::complete::{self, CompletionRequest};
 use super::manager::{
     AttachState, LspManager, ServerDefinition, ServerKey, StartComplete, StartFinished,
@@ -15,28 +17,12 @@ use super::manager::{
 use super::navigate::{self, NavRequest};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
+use super::sync_pending::{PendingDoc, Question};
 use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes, full_text,
     latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
-
-/// A request for a file that arrived while its first server was still starting.
-enum PendingRequest {
-    Nav(NavRequest, Notifier),
-    Completion(CompletionRequest, Notifier),
-    Refactor(Box<RefactorRequest>, Notifier),
-}
-
-/// Latest buffer snapshot for an open file awaiting one or more starting servers.
-struct PendingDoc {
-    language: String,
-    version: BufferVersion,
-    text: Rope,
-    servers: Vec<ServerKey>,
-    /// Requests queued until a server attaches (or startup fails/cancels).
-    pending_requests: Vec<PendingRequest>,
-}
 
 /// Open documents and the servers each one is attached to (or awaiting).
 pub(super) struct Documents {
@@ -102,11 +88,11 @@ impl Documents {
     }
 
     /// Replaces server definitions, aborting in-flight startups and stopping
-    /// stale servers concurrently.
+    /// stale servers concurrently. Waiting questions stay until the editor
+    /// announces their files again.
     pub(super) async fn reload(&mut self, definitions: Vec<ServerDefinition>) {
-        let pending: Vec<PendingDoc> = self.pending.drain().map(|(_, doc)| doc).collect();
-        for doc in pending {
-            self.flush_pending_requests(doc.pending_requests, &[]);
+        for doc in self.pending.values_mut() {
+            doc.servers.clear();
         }
         let stale = self.manager.set_definitions(definitions).await;
         if !stale.is_empty() {
@@ -117,147 +103,105 @@ impl Documents {
         }
     }
 
-    /// Applies a completed background server startup and sends `didOpen` with
-    /// the latest buffered snapshot for every still-open pending document.
+    /// Applies a completed background server startup: sends `didOpen` with
+    /// the newest text of every file that waited for it, and answers the
+    /// questions that no longer need to wait.
     pub(super) fn finish_start(&mut self, finished: StartFinished) {
-        match self.manager.finish_start(finished) {
-            StartComplete::Ignored => {}
-            StartComplete::Failed(key) => {
-                self.drop_pending_key(&key);
+        let (key, client) = match self.manager.finish_start(finished) {
+            StartComplete::Ignored => return,
+            StartComplete::Failed(key) => (key, None),
+            StartComplete::Attached(key, client) => (key, Some(client)),
+        };
+        let waiting: Vec<PathBuf> = self
+            .pending
+            .iter()
+            .filter(|(_, doc)| doc.servers.contains(&key))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in waiting {
+            if let Some(client) = &client {
+                self.attach_started(&path, &key, client);
             }
-            StartComplete::Attached(key, client) => {
-                let waiting: Vec<PathBuf> = self
-                    .pending
-                    .iter()
-                    .filter(|(_, doc)| doc.servers.contains(&key))
-                    .map(|(path, _)| path.clone())
-                    .collect();
-                for path in waiting {
-                    let Some(doc) = self.pending.get_mut(&path) else {
-                        continue;
-                    };
-                    let language = doc.language.clone();
-                    let version = doc.version;
-                    let text = doc.text.to_string();
-                    let deferred = std::mem::take(&mut doc.pending_requests);
-                    doc.servers.retain(|k| k != &key);
-                    let done = doc.servers.is_empty();
-                    if done {
-                        self.pending.remove(&path);
-                    }
-                    let Some(uri) = path_to_uri(&path) else {
-                        self.flush_pending_requests(deferred, &[]);
-                        continue;
-                    };
-                    if client.did_open(uri, &language, version, text).is_ok() {
-                        let keys = self.open.entry(path.clone()).or_default();
-                        if !keys.contains(&key) {
-                            keys.push(key.clone());
-                        }
-                        self.versions.entry(path.clone()).or_insert(version);
-                        if !deferred.is_empty() {
-                            let clients = self.attached_clients(&path);
-                            self.flush_pending_requests(deferred, &clients);
-                        }
-                    } else if done {
-                        self.flush_pending_requests(deferred, &[]);
-                    } else if let Some(doc) = self.pending.get_mut(&path) {
-                        doc.pending_requests = deferred;
-                    }
-                }
+            if let Some(doc) = self.pending.get_mut(&path) {
+                doc.servers.retain(|k| k != &key);
             }
+            self.answer_ready(&path);
         }
     }
 
-    fn drop_pending_key(&mut self, key: &ServerKey) {
-        let mut finished = Vec::new();
-        for (path, doc) in &mut self.pending {
-            doc.servers.retain(|k| k != key);
-            if doc.servers.is_empty() {
-                finished.push(path.clone());
-            }
+    /// Opens the waiting file `path` on `client`. A file's servers keep the
+    /// order of the definitions, whichever starts first: the first one that
+    /// can answers.
+    fn attach_started(&mut self, path: &Path, key: &ServerKey, client: &LspClient) {
+        let (Some(doc), Some(uri)) = (self.pending.get(path), path_to_uri(path)) else {
+            return;
+        };
+        let opened = client.did_open(uri, &doc.language, doc.version, doc.text.to_string());
+        if opened.is_err() {
+            return;
         }
-        for path in finished {
-            if let Some(doc) = self.pending.remove(&path) {
-                self.flush_pending_requests(doc.pending_requests, &[]);
-            }
+        self.versions
+            .entry(path.to_path_buf())
+            .or_insert(doc.version);
+        let keys = self.open.entry(path.to_path_buf()).or_default();
+        if !keys.contains(key) {
+            keys.push(key.clone());
+            keys.sort_by_key(|k| self.manager.definition_index(k));
         }
     }
 
-    fn flush_pending_requests(
-        &self,
-        requests: Vec<PendingRequest>,
-        clients: &[std::sync::Arc<super::LspClient>],
-    ) {
-        for req in requests {
-            match req {
-                PendingRequest::Nav(request, notices) => {
+    /// Answers the questions about `path` that do not need to wait any more:
+    /// all of them once every server of the file started or failed.
+    fn answer_ready(&mut self, path: &Path) {
+        let clients = self.attached_clients(path);
+        let Some(doc) = self.pending.get_mut(path) else {
+            return;
+        };
+        let all_started = doc.servers.is_empty();
+        let (ready, waiting) = std::mem::take(&mut doc.questions)
+            .into_iter()
+            .partition(|q| all_started || q.answerable_by(&clients));
+        doc.questions = waiting;
+        if all_started {
+            self.pending.remove(path);
+        }
+        self.answer(ready, &clients);
+    }
+
+    fn answer(&self, questions: Vec<Question>, clients: &[Arc<LspClient>]) {
+        for question in questions {
+            match question {
+                Question::Nav(request, notices) => {
                     spawn_nav(clients.to_vec(), request, &notices);
                 }
-                PendingRequest::Completion(request, notices) => {
+                Question::Completion(request, notices) => {
                     spawn_completion(clients.to_vec(), request, &notices);
                 }
-                PendingRequest::Refactor(request, notices) => {
+                Question::Refactor(request, notices) => {
                     self.spawn_refactor(clients.to_vec(), request, &notices);
                 }
             }
         }
     }
 
-    /// Starts answering `request` in the background; the reply goes out as a
-    /// [`SyncNotice::Nav`] (also when no server is attached to the file).
-    pub(super) fn navigate(&mut self, request: NavRequest, notices: &Notifier) {
-        let clients = self.attached_clients(&request.path);
-        if clients.is_empty()
-            && let Some(abs) = absolute(&request.path)
-            && let Some(doc) = self.pending.get_mut(&abs)
+    /// Answers `question` in the background, also when no server is attached
+    /// to the file. While servers of the file are starting, it may wait for
+    /// them ([`Question::answerable_by`]).
+    pub(super) fn ask(&mut self, question: Question) {
+        let clients = self.attached_clients(question.path());
+        if !question.answerable_by(&clients)
+            && let Some(path) = absolute(question.path())
+            && let Some(doc) = self.pending.get_mut(&path)
         {
-            doc.pending_requests
-                .push(PendingRequest::Nav(request, notices.clone()));
+            doc.queue(question);
             return;
         }
-        spawn_nav(clients, request, notices);
-    }
-
-    /// Starts answering a completion request in the background; the reply
-    /// goes out as a [`SyncNotice::Completion`] (also when no server is
-    /// attached to the file). If the file has no attached servers yet while
-    /// its server is still initializing, defers the request until startup
-    /// finishes so completion is not permanently marked unsupported.
-    pub(super) fn complete(&mut self, request: CompletionRequest, notices: &Notifier) {
-        let clients = self.attached_clients(&request.path);
-        if clients.is_empty()
-            && let Some(abs) = absolute(&request.path)
-            && let Some(doc) = self.pending.get_mut(&abs)
-        {
-            doc.pending_requests
-                .retain(|r| !matches!(r, PendingRequest::Completion(..)));
-            doc.pending_requests
-                .push(PendingRequest::Completion(request, notices.clone()));
-            return;
-        }
-        spawn_completion(clients, request, notices);
-    }
-
-    /// Starts answering a rename or code action request in the background;
-    /// the reply goes out as a [`SyncNotice::Refactor`] (also when no server
-    /// is attached to the file).
-    pub(super) fn refactor(&mut self, request: Box<RefactorRequest>, notices: &Notifier) {
-        let clients = self.attached_clients(&request.path);
-        if clients.is_empty()
-            && let Some(abs) = absolute(&request.path)
-            && let Some(doc) = self.pending.get_mut(&abs)
-        {
-            doc.pending_requests
-                .push(PendingRequest::Refactor(request, notices.clone()));
-            return;
-        }
-        self.spawn_refactor(clients, request, notices);
+        self.answer(vec![question], &clients);
     }
 
     fn spawn_refactor(
         &self,
-        clients: Vec<std::sync::Arc<super::LspClient>>,
+        clients: Vec<Arc<LspClient>>,
         mut request: Box<RefactorRequest>,
         notices: &Notifier,
     ) {
@@ -276,7 +220,7 @@ impl Documents {
         });
     }
 
-    fn attached_clients(&self, path: &Path) -> Vec<std::sync::Arc<super::LspClient>> {
+    fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
         absolute(path)
             .and_then(|abs| self.open.get(&abs))
             .map(|keys| {
@@ -317,12 +261,14 @@ impl Documents {
     async fn open(&mut self, path: PathBuf, language: &str, version: BufferVersion, text: &Rope) {
         let Some(path) = absolute(&path) else { return };
         if self.open.contains_key(&path) {
-            self.each(&path, super::client::LspClient::did_close);
+            self.each(&path, LspClient::did_close);
             self.open.remove(&path);
         }
-        if let Some(old) = self.pending.remove(&path) {
-            self.flush_pending_requests(old.pending_requests, &[]);
-        }
+        let questions = self
+            .pending
+            .remove(&path)
+            .map(|doc| doc.questions)
+            .unwrap_or_default();
         let Some(uri) = path_to_uri(&path) else {
             return;
         };
@@ -358,23 +304,23 @@ impl Documents {
                 AttachState::Failed => {}
             }
         }
-        if !keys.is_empty() {
+        if !keys.is_empty() || !pending_keys.is_empty() {
             self.versions.insert(path.clone(), version);
+        }
+        if !keys.is_empty() {
             self.open.insert(path.clone(), keys);
         }
-        if !pending_keys.is_empty() {
-            self.versions.insert(path.clone(), version);
-            self.pending.insert(
-                path,
-                PendingDoc {
-                    language: language.to_owned(),
-                    version,
-                    text: text.clone(),
-                    servers: pending_keys,
-                    pending_requests: Vec::new(),
-                },
-            );
-        }
+        self.pending.insert(
+            path.clone(),
+            PendingDoc {
+                language: language.to_owned(),
+                version,
+                text: text.clone(),
+                servers: pending_keys,
+                questions,
+            },
+        );
+        self.answer_ready(&path);
     }
 
     fn handle_change(&mut self, path: &Path, version: BufferVersion, update: &DocUpdate) {
@@ -405,11 +351,11 @@ impl Documents {
     }
 
     fn handle_close(&mut self, path: &Path) {
-        self.each(path, super::client::LspClient::did_close);
+        self.each(path, LspClient::did_close);
         let key_path = absolute(path).unwrap_or_else(|| path.to_path_buf());
         self.open.remove(&key_path);
         if let Some(doc) = self.pending.remove(&key_path) {
-            self.flush_pending_requests(doc.pending_requests, &[]);
+            self.answer(doc.questions, &[]);
         }
         self.versions.remove(&key_path);
         self.published.retain(|(file, _), _| *file != key_path);
@@ -437,7 +383,7 @@ impl Documents {
     /// Runs `f` on every server the document is attached to.
     fn each<F>(&self, path: &Path, f: F)
     where
-        F: Fn(&super::LspClient, lsp_types::Uri) -> Result<(), super::RequestError>,
+        F: Fn(&LspClient, lsp_types::Uri) -> Result<(), super::RequestError>,
     {
         let Some(path) = absolute(path) else { return };
         let Some(keys) = self.open.get(&path) else {
@@ -456,11 +402,7 @@ impl Documents {
     }
 }
 
-fn spawn_nav(
-    clients: Vec<std::sync::Arc<super::LspClient>>,
-    request: NavRequest,
-    notices: &Notifier,
-) {
+fn spawn_nav(clients: Vec<Arc<LspClient>>, request: NavRequest, notices: &Notifier) {
     let notices = notices.clone();
     tokio::spawn(async move {
         let reply = navigate::run(clients, request).await;
@@ -468,11 +410,7 @@ fn spawn_nav(
     });
 }
 
-fn spawn_completion(
-    clients: Vec<std::sync::Arc<super::LspClient>>,
-    request: CompletionRequest,
-    notices: &Notifier,
-) {
+fn spawn_completion(clients: Vec<Arc<LspClient>>, request: CompletionRequest, notices: &Notifier) {
     let notices = notices.clone();
     tokio::spawn(async move {
         let reply = complete::run(clients, request).await;

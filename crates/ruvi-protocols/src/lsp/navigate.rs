@@ -224,7 +224,9 @@ async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcom
                 match asked {
                     Ok(Ok(NavOutcome::Nothing)) => Step::Fallback(NavOutcome::Nothing),
                     Ok(Ok(found)) => Step::Ready(found),
-                    Ok(Err(RequestError::Stale)) => Step::Abort(NavOutcome::Nothing),
+                    Ok(Err(RequestError::Stale)) => {
+                        Step::stale(&client, &uri, request.version, NavOutcome::Nothing)
+                    }
                     Ok(Err(err)) => Step::Fallback(NavOutcome::Failed(err.to_string())),
                     Err(_) => {
                         Step::Fallback(NavOutcome::Failed(format!("{} timed out", client.name())))

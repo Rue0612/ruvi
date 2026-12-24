@@ -25,6 +25,7 @@ use super::progress;
 pub(super) use super::sync_docs::Documents;
 #[cfg(not(test))]
 use super::sync_docs::Documents;
+use super::sync_pending::Question;
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
@@ -161,12 +162,14 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
-                    Some(Msg::Doc(SyncCommand::Nav(request))) => docs.navigate(request, notices),
+                    Some(Msg::Doc(SyncCommand::Nav(request))) => {
+                        docs.ask(Question::Nav(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
-                        docs.complete(request, notices);
+                        docs.ask(Question::Completion(request, notices.clone()));
                     }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
-                        docs.refactor(request, notices);
+                        docs.ask(Question::Refactor(request, notices.clone()));
                     }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.reload(definitions).await;
@@ -220,3 +223,7 @@ mod tests;
 #[cfg(test)]
 #[path = "sync_startup_tests.rs"]
 mod startup_tests;
+
+#[cfg(test)]
+#[path = "sync_pending_tests.rs"]
+mod pending_tests;

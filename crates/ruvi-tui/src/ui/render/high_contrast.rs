@@ -91,11 +91,11 @@ impl MapTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            node_bg: Color::Rgb(86, 90, 112),       // #565A70 (3.08:1 vs black)
-            selected_bg: Color::Rgb(82, 90, 124),   // #525A7C (3.10:1 vs black)
+            node_bg: Color::Rgb(36, 40, 54), // #242836 (2.2:1 vs selected_bg)
+            selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
             selected_fg: Color::Rgb(255, 255, 255), // #FFFFFF
-            group_fg: Color::Rgb(186, 255, 232),    // #BAFFE8
-            link_fg: Color::Rgb(176, 184, 204),     // #B0B8CC (10.3:1 vs black)
+            group_fg: Color::Rgb(186, 255, 232), // #BAFFE8
+            link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
         }
     }
 }
@@ -140,7 +140,7 @@ impl UiTheme {
         Self {
             fg: Color::Rgb(255, 255, 255),               // #FFFFFF (21:1 on black)
             bg: Color::Reset,                            // Transparent terminal bg
-            cursorline_bg: Color::Rgb(86, 90, 112),      // #565A70 (3.08:1 vs black)
+            cursorline_bg: Color::Rgb(36, 40, 54),       // #242836 (2.2:1 vs visual_bg)
             gutter_fg: Color::Rgb(255, 255, 255),        // #FFFFFF
             gutter_active_fg: Color::Rgb(255, 240, 128), // #FFF080
             sign_fg: Color::Rgb(255, 255, 255),          // #FFFFFF
@@ -191,7 +191,10 @@ impl UiTheme {
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
-            transcript: ChatColors::UNSET,
+            transcript: ChatColors {
+                panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
+                selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+            },
             map: MapTheme::high_contrast(),
             indent_guide_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
             indent_scope_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)

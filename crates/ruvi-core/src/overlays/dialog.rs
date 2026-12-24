@@ -9,8 +9,9 @@
 /// and feeds it [`DialogInput`]s; the renderer draws it on top of everything.
 ///
 /// Nothing but cancelling answers it until the whole question was on the
-/// screen ([`DialogSnapshot::shown`]). A question longer than the screen
-/// scrolls with the keys that move the selection.
+/// screen ([`DialogSnapshot::shown`]), and every answer too when they scroll
+/// with it. A question longer than the screen scrolls with the keys that move
+/// the selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogSnapshot {
     /// Border title.
@@ -63,16 +64,9 @@ impl DialogWindow {
         self.first + self.visible >= self.scroll_total()
     }
 
-    /// Range of question lines visible in this window.
-    const fn question_range(self) -> (usize, usize) {
-        let q_first = if self.first < self.lines {
-            self.first
-        } else {
-            self.lines
-        };
-        let end = self.first + self.visible;
-        let q_end = if end < self.lines { end } else { self.lines };
-        (q_first, q_end)
+    /// Whether scrollable row `row` is in the window.
+    const fn shows(self, row: usize) -> bool {
+        self.first <= row && row < self.first + self.visible
     }
 }
 
@@ -83,9 +77,10 @@ struct Reading {
     window: Option<DialogWindow>,
     /// Line the next window starts at.
     top: usize,
-    /// Lines shown so far without a gap, from the first one.
+    /// Scrollable rows shown so far without a gap, from the first one.
     seen: usize,
-    /// Every line was shown.
+    /// Every scrollable row was shown: the question, and the answers when
+    /// they share its viewport.
     done: bool,
 }
 
@@ -96,9 +91,8 @@ impl Reading {
             .window
             .is_some_and(|w| (w.width, w.lines) == (window.width, window.lines));
         let before = if same_lines { self.seen } else { 0 };
-        let (q_first, q_end) = window.question_range();
-        let seen = if q_first <= before {
-            before.max(q_end)
+        let seen = if window.first <= before {
+            before.max(window.first + window.visible)
         } else {
             before
         };
@@ -106,13 +100,13 @@ impl Reading {
             window: Some(window),
             top: window.first,
             seen,
-            done: self.done || seen >= window.lines,
+            done: self.done || seen >= window.scroll_total(),
         }
     }
 
     /// Moves one row down. `false` at the end of the scrollable region.
-    /// Never past a question line that was not drawn, however many keys come
-    /// before a frame.
+    /// Never past a row that was not drawn, however many keys come before a
+    /// frame.
     fn down(&mut self) -> bool {
         let Some(window) = self.window else {
             return false;
@@ -269,7 +263,7 @@ impl DialogSnapshot {
     }
 
     /// Whether the dialog takes an answer once `window` is on the screen:
-    /// the user could read the whole question.
+    /// the user could read the whole question and the answers under it.
     #[must_use]
     pub fn answerable_with(&self, window: DialogWindow) -> bool {
         self.reading.after(window).done
@@ -277,7 +271,8 @@ impl DialogSnapshot {
 
     /// Applies `input`. Unknown shortcuts, numbers out of range and answers
     /// to a question that was not shown whole leave the dialog open and
-    /// unchanged.
+    /// unchanged. Confirming an answer scrolled off the screen only brings it
+    /// back.
     pub fn input(&mut self, input: DialogInput) -> DialogOutcome {
         let len = self.choices.len();
         if len == 0 {
@@ -293,7 +288,12 @@ impl DialogSnapshot {
         match input {
             DialogInput::Next => self.step_next(len),
             DialogInput::Prev => self.step_prev(len),
-            DialogInput::Confirm => return DialogOutcome::Chosen(self.selected.min(len - 1)),
+            DialogInput::Confirm => {
+                let selected = self.selected.min(len - 1);
+                if self.selected_on_screen(selected) {
+                    return DialogOutcome::Chosen(selected);
+                }
+            }
             DialogInput::Cancel => return DialogOutcome::Chosen(self.cancel),
             DialogInput::Pick(index) if index < len => return DialogOutcome::Chosen(index),
             DialogInput::Pick(_) => {}
@@ -309,6 +309,18 @@ impl DialogSnapshot {
             }
         }
         DialogOutcome::Open
+    }
+
+    /// Whether the last frame drew the answer at `selected`; if not, scrolls
+    /// to it. Answers outside the scrollable region are always drawn.
+    fn selected_on_screen(&mut self, selected: usize) -> bool {
+        let Some(window) = self.reading.window.filter(|w| w.is_unified()) else {
+            return true;
+        };
+        let row = window.scroll_total().saturating_sub(self.choices.len()) + selected;
+        let shown = window.shows(row);
+        self.reading.follow_row(row);
+        shown
     }
 
     fn step_next(&mut self, len: usize) {

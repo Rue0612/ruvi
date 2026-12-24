@@ -23,8 +23,6 @@ use crate::ui::sanitize::sanitize_text;
 const TAB: &str = "\t";
 /// Sign of a deleted virtual line in the gutter.
 const DELETED_SIGN: char = '-';
-/// Sign of a diff filler row in the gutter.
-const FILLER_SIGN: char = '/';
 
 /// The rows a pane draws between buffer lines.
 #[derive(Clone, Copy, Debug, Default)]
@@ -95,18 +93,6 @@ pub(super) fn render_diff_filler_row(
             c,
             ' ',
             theme.gutter_fg,
-            theme.bg,
-            None,
-            CellModifiers::NONE,
-        );
-    }
-    if cols.start < cols.text {
-        let sign_col = cols.text - 1;
-        grid.set_cell_with_char(
-            row,
-            sign_col,
-            FILLER_SIGN,
-            theme.fg,
             theme.bg,
             None,
             CellModifiers::NONE,

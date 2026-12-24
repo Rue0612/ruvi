@@ -12,7 +12,10 @@
 
 use std::future::Future;
 
+use ruvi_core::tx::BufferVersion;
 use tokio::task::JoinSet;
+
+use super::LspClient;
 
 /// Outcome of one server task in [`first_in_order`].
 pub(crate) enum Step<T, F> {
@@ -20,8 +23,31 @@ pub(crate) enum Step<T, F> {
     Ready(T),
     /// Non-usable answer (empty, error, timeout); fold and continue to the next server.
     Fallback(F),
-    /// Request is no longer valid (e.g. `RequestError::Stale`); abort remaining servers now.
+    /// The text the request was about is gone; abort remaining servers now.
     Abort(T),
+}
+
+#[expect(
+    clippy::mismatching_type_param_order,
+    reason = "answers and fallbacks share one type here"
+)]
+impl<T> Step<T, T> {
+    /// What a [`RequestError::Stale`](super::RequestError::Stale) from
+    /// `client` means. When the text of `uri` moved on, no server's answer is
+    /// of use. When it did not, only this server gave up on its own answer
+    /// (`ContentModified`), and the others still count.
+    pub(crate) fn stale(
+        client: &LspClient,
+        uri: &lsp_types::Uri,
+        version: BufferVersion,
+        outcome: T,
+    ) -> Self {
+        if client.is_current(uri, version) {
+            Self::Fallback(outcome)
+        } else {
+            Self::Abort(outcome)
+        }
+    }
 }
 
 /// Runs `make_fut` for every item concurrently and returns all results in input order.

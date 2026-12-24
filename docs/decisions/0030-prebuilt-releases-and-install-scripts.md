@@ -25,4 +25,4 @@ Accepted, 2026-12-19
 - `ruvi --self-update`: fragile on Windows, and the scripts already update.
 - Writing `config.toml` or `PATH`, or system directories: duplicated work, silent changes, or administrator rights.
 
-**Trust:** the checksum catches a broken download, not a compromised release. Build attestations or signatures can come later without changing the assets.
+**Trust:** the checksum catches a broken download, not a compromised release. For that, each executable has a build provenance attestation: `gh attestation verify <asset> --repo Rue0612/ruvi`.

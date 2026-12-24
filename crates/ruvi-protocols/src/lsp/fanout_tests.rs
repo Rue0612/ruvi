@@ -413,6 +413,41 @@ async fn stale_error_aborts_secondary_and_sends_cancel() {
     wait_cancelled(&s1).await;
 }
 
+/// Regression: `ContentModified` from one server used to end the request,
+/// so the others' good answers were lost.
+#[tokio::test]
+async fn one_server_calling_its_answer_stale_leaves_the_others() {
+    const CONTENT_MODIFIED: i32 = -32801;
+    let caps = json!({"positionEncoding": "utf-8", "hoverProvider": true,
+        "completionProvider": {}, "documentFormattingProvider": true});
+    for (delay_stale, delay_good) in [(0, 40), (40, 0)] {
+        let pair = async |answer: Value| {
+            let reply = ScriptReply::Error(CONTENT_MODIFIED.into(), "modified".into());
+            let ver = BufferVersion(1);
+            let stale = fake_server("stale", caps.clone(), delay_stale, reply, ver).await;
+            let good = fake_ok("good", caps.clone(), delay_good, answer).await;
+            vec![Arc::clone(&stale.client), Arc::clone(&good.client)]
+        };
+        let clients = pair(json!({"contents": "good"})).await;
+        let hover = navigate::run(clients, nav_req(NavKind::Hover)).await;
+        assert_eq!(hover.outcome, NavOutcome::Hover("good".into()));
+
+        let clients = pair(json!([{"label": "good"}])).await;
+        let items = complete::run(clients, cmp_req()).await;
+        assert!(matches!(items.outcome, CompletionOutcome::Items { .. }));
+
+        let edit = json!([{"range": {"start": {"line": 0, "character": 0},
+            "end": {"line": 0, "character": 0}}, "newText": " "}]);
+        let settings = FormatSettings {
+            tab_size: 4,
+            insert_spaces: true,
+            timeout: Duration::from_secs(1),
+        };
+        let format = refactor::run(pair(edit).await, ref_req(RefactorOp::Format(settings))).await;
+        assert!(matches!(format.outcome, RefactorOutcome::Edit(_)));
+    }
+}
+
 #[tokio::test]
 async fn fallback_outcome_precedence_is_preserved() {
     let ver = BufferVersion(1);
