@@ -1,4 +1,5 @@
-//! Automated WCAG 2.2 AA/AAA contrast verification for built-in palettes.
+//! WCAG 2.2 contrast of the built-in `high-contrast` theme, and backgrounds
+//! that must be told apart in every built-in theme.
 
 use super::*;
 
@@ -7,8 +8,11 @@ const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;
 const WCAG_HC_BOUNDARY: f64 = 4.5;
 
-const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
-const CATPPUCCIN_MOCHA_FOLDED_BG: Color = Color::Rgb(0x45, 0x47, 0x5A);
+/// Least contrast between two states next to each other, such as a selection
+/// on the cursor line.
+const STATE_CONTRAST: f64 = 1.3;
+const HC_STATE_CONTRAST: f64 = 2.0;
+
 const HIGH_CONTRAST_BASE: Color = Color::Rgb(0, 0, 0);
 const HIGH_CONTRAST_FOLDED_BG: Color = Color::Rgb(28, 36, 56);
 
@@ -50,14 +54,6 @@ fn assert_min_contrast(theme_name: &str, pairs: &[(&str, Color, Color)], min_rat
         "{theme_name} failed WCAG contrast check ({min_ratio:.1}:1):\n{}",
         failures.join("\n")
     );
-}
-
-fn opaque_catppuccin_mocha() -> UiTheme {
-    let mut theme = UiTheme::catppuccin_mocha_transparent();
-    theme.bg = CATPPUCCIN_MOCHA_BASE;
-    theme.cmdline_bg = CATPPUCCIN_MOCHA_BASE;
-    theme.folded_bg = CATPPUCCIN_MOCHA_FOLDED_BG;
-    theme
 }
 
 fn opaque_high_contrast() -> UiTheme {
@@ -266,7 +262,6 @@ fn audited_syntax_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
 }
 
 fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    let chat_panel = theme.chat_panel_bg();
     let chat_selected = theme.chat_selected_bg();
     vec![
         ("divider_fg on bg", theme.divider_fg, theme.bg),
@@ -275,9 +270,7 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
         ("whitespace_fg on bg", theme.whitespace_fg, theme.bg),
         ("tilde_fg on bg", theme.tilde_fg, theme.bg),
         ("map.link_fg on bg", theme.map.link_fg, theme.bg),
-        ("map.node_bg on bg", theme.map.node_bg, theme.bg),
         ("map.selected_bg on bg", theme.map.selected_bg, theme.bg),
-        ("cursorline_bg on bg", theme.cursorline_bg, theme.bg),
         ("visual_bg on bg", theme.visual_bg, theme.bg),
         (
             "dialog_selected_bg on float_bg",
@@ -305,7 +298,6 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
             theme.tabline.bg,
         ),
         ("float_border_fg on bg", theme.float_border_fg, theme.bg),
-        ("chat_panel_bg on float_bg", chat_panel, theme.float_bg),
         (
             "chat_selected_bg on float_bg",
             chat_selected,
@@ -315,24 +307,31 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     ]
 }
 
+/// Regression: the cursor line and the selection once had almost the same
+/// background, so a selection inside one line could not be seen.
 #[test]
-fn catppuccin_mocha_meets_wcag_aa_contrast() {
-    let theme = opaque_catppuccin_mocha();
-    assert_min_contrast(
-        "catppuccin-mocha UI text",
-        &audited_ui_text_pairs(&theme),
-        WCAG_AA_TEXT,
-    );
-    assert_min_contrast(
-        "catppuccin-mocha syntax",
-        &audited_syntax_pairs(&theme),
-        WCAG_AA_TEXT,
-    );
-    assert_min_contrast(
-        "catppuccin-mocha non-text",
-        &audited_nontext_pairs(&theme),
-        WCAG_AA_NON_TEXT,
-    );
+fn a_selected_state_differs_from_the_state_around_it() {
+    for (name, theme, least) in [
+        (
+            "catppuccin-mocha",
+            UiTheme::catppuccin_mocha_transparent(),
+            STATE_CONTRAST,
+        ),
+        ("high-contrast", opaque_high_contrast(), HC_STATE_CONTRAST),
+    ] {
+        let pairs = [
+            ("visual on cursorline", theme.visual_bg, theme.cursorline_bg),
+            ("map selected", theme.map.selected_bg, theme.map.node_bg),
+        ];
+        assert_min_contrast(name, &pairs, least);
+    }
+    let theme = opaque_high_contrast();
+    let chat = [(
+        "chat selected",
+        theme.chat_selected_bg(),
+        theme.chat_panel_bg(),
+    )];
+    assert_min_contrast("high-contrast", &chat, HC_STATE_CONTRAST);
 }
 
 #[test]

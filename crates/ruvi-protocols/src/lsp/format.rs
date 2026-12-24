@@ -37,22 +37,7 @@ pub(super) fn supports(client: &LspClient) -> bool {
 
 /// Asks one server to format the file. `None` when the server cannot format
 /// documents, so the caller tries the next server.
-pub async fn run_one(
-    client: &LspClient,
-    uri: &lsp_types::Uri,
-    path: &Path,
-    request: &RefactorRequest,
-    settings: FormatSettings,
-) -> Option<RefactorOutcome> {
-    run_one_step(client, uri, path, request, settings)
-        .await
-        .map(|step| match step {
-            Step::Ready(out) | Step::Fallback(out) | Step::Abort(out) => out,
-        })
-}
-
-/// Like [`run_one`], distinguishing usable edits, fallbacks, and stale aborts.
-pub(super) async fn run_one_step(
+pub(super) async fn run_one(
     client: &LspClient,
     uri: &lsp_types::Uri,
     path: &Path,
@@ -67,7 +52,9 @@ pub(super) async fn run_one_step(
             "{} timed out",
             client.name()
         ))),
-        Err(FormatError::Request(RequestError::Stale)) => Step::Abort(RefactorOutcome::Nothing),
+        Err(FormatError::Request(RequestError::Stale)) => {
+            Step::stale(client, uri, request.version, RefactorOutcome::Nothing)
+        }
         Err(FormatError::Request(err)) => {
             Step::Fallback(RefactorOutcome::Failed(format!("{}: {err}", client.name())))
         }

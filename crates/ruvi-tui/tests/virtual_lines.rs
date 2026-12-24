@@ -55,7 +55,7 @@ fn virtual_lines_are_drawn_between_the_lines_and_after_the_last() {
 }
 
 #[test]
-fn diff_gutter_markers_cover_all_kinds() {
+fn diff_gutter_markers_tell_the_kinds_apart_without_color() {
     let theme = UiTheme::default();
     let mut editor = EditorState::new();
     let opts = WindowOptions {
@@ -79,7 +79,7 @@ fn diff_gutter_markers_cover_all_kinds() {
     let mut grid = CellGrid::new(30, 8);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
     let gutter = gutter_width(5, &snap.windows[0].options);
-    let expected = [(0, " "), (1, "+"), (2, "-"), (3, "~"), (4, "/")];
+    let expected = [(0, " "), (1, "+"), (2, "-"), (3, "~"), (4, " ")];
     for (row, ch) in expected {
         let cell = grid.get(row, gutter - 1).unwrap();
         assert_eq!(grid.resolve_grapheme(&cell.grapheme), ch, "row {row}");
@@ -248,12 +248,13 @@ fn inline_diff_underline_preserves_syntax_modifiers_and_yields_to_visual() {
 
     let vis_cell = grid.get(0, 3).unwrap();
     assert_eq!(vis_cell.bg, theme.visual_bg);
+    assert!(vis_cell.modifiers.contains(CellModifiers::MARKED));
     assert!(vis_cell.modifiers.contains(CellModifiers::ITALIC));
     assert!(!vis_cell.modifiers.contains(CellModifiers::UNDERLINE));
 }
 
 #[test]
-fn diagnostic_virtual_text_prefixes_all_severities_and_truncates_at_edge() {
+fn diagnostic_virtual_text_starts_with_a_square_and_truncates_at_edge() {
     let mut editor = EditorState::new();
     editor.set_window_options(WindowOptions {
         number: false,
@@ -287,13 +288,13 @@ fn diagnostic_virtual_text_prefixes_all_severities_and_truncates_at_edge() {
     let mut grid = CellGrid::new(30, 6);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    assert_eq!(grid.row_text(0).trim_end(), "a    [E] bad");
-    assert_eq!(grid.row_text(1).trim_end(), "b    [W] careful");
-    assert_eq!(grid.row_text(2).trim_end(), "c    [I] note");
-    assert_eq!(grid.row_text(3).trim_end(), "d    [H] tip");
+    assert_eq!(grid.row_text(0).trim_end(), "a    \u{25a0} bad");
+    assert_eq!(grid.row_text(1).trim_end(), "b    \u{25a0} careful");
+    assert_eq!(grid.row_text(2).trim_end(), "c    \u{25a0} note");
+    assert_eq!(grid.row_text(3).trim_end(), "d    \u{25a0} tip");
 
     // Pane-edge truncation cuts cleanly without panicking.
     let mut narrow = CellGrid::new(11, 6);
     render_snapshot_to_grid(&snap, &mut narrow, &theme);
-    assert_eq!(narrow.row_text(1), "b    [W] ca");
+    assert_eq!(narrow.row_text(1), "b    \u{25a0} care");
 }

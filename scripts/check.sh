@@ -25,7 +25,7 @@ Usage: ./scripts/check.sh [OPTIONS]
 Options:
   --fast                 Run fast checks only (fmt, 500-line file-size, clippy)
   --full                 Run all local-capable CI checks (default)
-  --strict               Fail if optional tools (nvim, Rust MSRV, cargo-deny) are missing (default)
+  --strict               Fail if optional tools (nvim, bwrap, Rust MSRV, cargo-deny) are missing (default)
   --allow-missing-tools  Warn and continue when optional tools are missing
   -h, --help             Show this help message
 EOF
@@ -74,46 +74,11 @@ note_missing_tool() {
   fi
 }
 
-check_file_sizes() {
-  git ls-files '*.rs' | (
-    status=0
-    while IFS= read -r file; do
-      [ -f "$file" ] || continue
-      lines="$(wc -l < "$file" | tr -d '[:space:]')"
-      rel="${file#crates/}"
-      limit="$(awk -v target="$rel" '
-        /const LEGACY_FILES/ { in_list = 1; next }
-        in_list && /\];/ { exit }
-        in_list {
-          q1 = index($0, "\"")
-          if (q1 == 0) next
-          rest = substr($0, q1 + 1)
-          q2 = index(rest, "\"")
-          if (q2 == 0) next
-          name = substr(rest, 1, q2 - 1)
-          if (name == target) {
-            num = substr(rest, q2 + 1)
-            gsub(/[^0-9]/, "", num)
-            print num
-            exit
-          }
-        }
-      ' crates/ruvi/tests/file_size_limits.rs)"
-      [ -n "$limit" ] || limit=500
-      if [ "$lines" -gt "$limit" ]; then
-        printf 'error: %s: %s lines (limit %s; AGENTS.md rule 9)\n' "$file" "$lines" "$limit" >&2
-        status=1
-      fi
-    done
-    exit "$status"
-  )
-}
-
 step "Rustfmt"
 cargo fmt --all --check
 
 step "File size limits (AGENTS.md rule 9)"
-check_file_sizes
+cargo test --quiet --locked -p ruvi --test file_size_limits
 
 step "Clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -126,14 +91,21 @@ fi
 step "Rustdoc"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
-step "Workspace tests (with Neovim oracle when nvim is installed)"
-if command -v nvim >/dev/null 2>&1; then
+# The version the oracle's expected values follow; ci.yml is the source.
+nvim_version="$(sed -n 's/^  NVIM_VERSION: *"\(.*\)"/\1/p' .github/workflows/ci.yml)"
+
+step "Workspace tests (with the Neovim $nvim_version oracle when installed)"
+# Without bubblewrap the sandbox tests skip themselves, which is easy to miss.
+if [ "$(uname -s)" = "Linux" ] && ! command -v bwrap >/dev/null 2>&1; then
+  note_missing_tool "bwrap" "Install bubblewrap; without it the sandbox tests are skipped"
+fi
+if nvim --version 2>/dev/null | head -n 1 | grep -qxF "NVIM v$nvim_version"; then
   RUVI_VIM_ORACLE=1 cargo test --workspace --locked
 else
   note_missing_tool \
-    "nvim" \
-    "Download official Neovim 0.13.0 release binary from https://github.com/neovim/neovim/releases/tag/v0.13.0 and add nvim to PATH"
-  printf 'Running workspace tests without Neovim oracle...\n'
+    "nvim $nvim_version" \
+    "Download it from https://github.com/neovim/neovim/releases/tag/v$nvim_version and add it to PATH"
+  printf 'Running workspace tests without the Neovim oracle...\n'
   cargo test --workspace --locked
 fi
 
