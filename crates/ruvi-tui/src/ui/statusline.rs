@@ -13,6 +13,14 @@ use crate::ui::responsive::{BudgetItem, WidthTier, allocate_horizontal_budget};
 const FILENAME_TRUNC: u16 = 140;
 /// Width at or above which diagnostics include the `Diag`/icon prefix.
 const DIAG_LABEL_MIN: u16 = 75;
+/// Fewest columns kept for the file name, with its padding.
+const FILENAME_MIN: usize = 6;
+/// Columns the file name gets before Git and the file type.
+const FILENAME_PREFERRED: usize = 13;
+/// Width below which a Git branch that does not fit is left out, not cut.
+const GIT_CUT_MIN: u16 = 40;
+/// Fewest columns worth showing of a cut Git branch.
+const GIT_HEAD_MIN: usize = 4;
 /// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
 const SEARCH_MAX_COUNT: usize = 99;
 
@@ -267,14 +275,36 @@ fn compact_git(
     if admitted && !full.is_empty() {
         return full;
     }
-    if let Some(head) = head.filter(|_| width >= 40) {
+    if let Some(head) = head.filter(|_| width >= GIT_CUT_MIN) {
         let pad = if diag_empty { 2 } else { 1 };
         let avail = remaining.saturating_sub(text_width(prefix) + pad);
-        if avail >= 4 {
+        if avail >= GIT_HEAD_MIN {
             return format!("{prefix}{}", truncate_start(head, avail));
         }
     }
     String::new()
+}
+
+/// `3/7` while search highlighting is on.
+fn format_search(input: &ModernInput<'_>) -> String {
+    match input.search {
+        Some((cur, tot)) if tot > 0 => format!("{}/{}", format_count(cur), format_count(tot)),
+        _ => String::new(),
+    }
+}
+
+/// The cursor's line and column, for a window with a file.
+fn format_location(input: &ModernInput<'_>) -> String {
+    if input.view {
+        String::new()
+    } else {
+        format!("{:>2}:{:<2}", input.line, input.virtual_col)
+    }
+}
+
+/// `text` when it fits, else nothing.
+fn keep_if(fits: bool, text: String) -> String {
+    if fits { text } else { String::new() }
 }
 
 fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
@@ -296,20 +326,13 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     } else {
         text_width(&raw_filename) + 2
     };
-    let fn_min = fn_full.min(6);
-    let fn_pref = fn_full.min(13).saturating_sub(fn_min);
+    let fn_min = fn_full.min(FILENAME_MIN);
+    let fn_pref = fn_full.min(FILENAME_PREFERRED).saturating_sub(fn_min);
 
     let fileinfo_short = format_fileinfo(input, false);
     let fileinfo_full = format_fileinfo(input, true);
-    let search_str = match input.search {
-        Some((cur, tot)) if tot > 0 => format!("{}/{}", format_count(cur), format_count(tot)),
-        _ => String::new(),
-    };
-    let location = if input.view {
-        String::new()
-    } else {
-        format!("{:>2}:{:<2}", input.line, input.virtual_col)
-    };
+    let search_str = format_search(input);
+    let location = format_location(input);
 
     let diag_lbl_w = if diag_compact.is_empty() || input.width < DIAG_LABEL_MIN {
         0
@@ -340,41 +363,48 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         BudgetItem::new(7, mode_ext),
         BudgetItem::new(8, fi_ext),
     ];
-    let (picked, remaining) = allocate_horizontal_budget(&items, width);
+    let (fits, remaining) = allocate_horizontal_budget(&items, width);
+    let [
+        _,
+        _,
+        search_fits,
+        diag_fits,
+        _,
+        _,
+        git_fits,
+        fileinfo_fits,
+        diag_label_fits,
+        mode_long_fits,
+        fileinfo_full_fits,
+    ] = fits;
 
-    let mode = if picked[9] && mode_ext > 0 {
+    let mode = if mode_long_fits && mode_ext > 0 {
         mode_long
     } else {
         mode_short
     };
-    let diag = if picked[3] && !diag_compact.is_empty() {
-        if picked[8] && diag_lbl_w > 0 {
-            format!("{diag_prefix}{diag_compact}")
-        } else {
-            diag_compact
-        }
+    let diag = if diag_label_fits && diag_lbl_w > 0 {
+        format!("{diag_prefix}{diag_compact}")
     } else {
-        String::new()
+        diag_compact
     };
+    let diag = keep_if(diag_fits, diag);
     let git = compact_git(
         git_full,
         git_head,
         git_prefix,
-        picked[6],
+        git_fits,
         input.width,
         diag.is_empty(),
         remaining,
     );
-    let fileinfo = if picked[7] && !fileinfo_short.is_empty() {
-        if picked[10] && fi_ext > 0 {
-            fileinfo_full
-        } else {
-            fileinfo_short
-        }
+    let fileinfo = if fileinfo_full_fits && fi_ext > 0 {
+        fileinfo_full
     } else {
-        String::new()
+        fileinfo_short
     };
-    let search = if picked[2] { search_str } else { String::new() };
+    let fileinfo = keep_if(fileinfo_fits, fileinfo);
+    let search = keep_if(search_fits, search_str);
     ModernSections {
         kind,
         mode,
