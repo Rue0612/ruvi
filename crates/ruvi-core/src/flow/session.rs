@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::card::{FlowLayout, FlowSpan};
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
@@ -33,6 +34,10 @@ pub struct FlowSession {
     pub active_filter: Option<String>,
     /// What group boxes count in `Map` mode.
     pub groups: Vec<FlowGroupState>,
+    /// How the map places the nodes.
+    pub layout: FlowLayout,
+    /// The line over an [`FlowLayout::Around`] map.
+    pub summary: Vec<FlowSpan>,
 }
 
 impl FlowSession {

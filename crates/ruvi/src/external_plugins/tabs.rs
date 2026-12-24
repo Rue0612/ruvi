@@ -9,11 +9,16 @@
 
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::{TabContext, TabContextMap, TabRootError, validate_tab_root};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{PERMISSION_DENIED, TabOpenParams, TabOpenResult, TabRef};
+use ruvi_protocols::plugin::{
+    PERMISSION_DENIED, TabFocusParams, TabOpenParams, TabOpenResult, TabRef,
+};
+
+/// Why `tab/focus` is refused.
+const NOT_YOURS: &str = "no open tab of this plugin has that id";
 
 /// Capabilities and filesystem boundaries of the plugin calling `tab/open`.
 #[derive(Clone, Copy, Debug)]
@@ -88,6 +93,26 @@ pub(crate) fn open(
         tab: TabRef(tab_id.0),
         buffer: None,
     })
+}
+
+/// Serves `tab/focus`: goes to a tab `plugin` opened.
+///
+/// # Errors
+///
+/// [`PERMISSION_DENIED`] when the tab is closed or not the plugin's.
+pub(crate) fn focus(
+    editor: &mut EditorState,
+    tabs: &TabContextMap,
+    plugin: &str,
+    params: TabFocusParams,
+) -> Result<(), ResponseError> {
+    let tab = TabId(params.tab.0);
+    let owner = tabs.get(tab).and_then(|t| t.owner_plugin.as_deref());
+    if owner != Some(plugin) || !editor.tabs().contains_key(&tab) {
+        return Err(ResponseError::new(PERMISSION_DENIED, NOT_YOURS));
+    }
+    let _ = editor.switch_tab(tab);
+    Ok(())
 }
 
 #[cfg(test)]

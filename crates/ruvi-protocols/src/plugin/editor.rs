@@ -264,6 +264,13 @@ pub struct EditorDiagnosticsResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TabRef(pub u64);
 
+/// `tab/focus` parameters (Plugin → Ruvi).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabFocusParams {
+    /// A tab the plugin opened.
+    pub tab: TabRef,
+}
+
 /// `tab/open` parameters (Plugin → Ruvi).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
