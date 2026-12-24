@@ -205,6 +205,24 @@ fn editor_open_diagnostics_selection_and_tab_round_trip() {
 }
 
 #[test]
+fn confirm_default_id_round_trip() {
+    let confirm_with_default: UiConfirmParams = serde_json::from_value(json!({
+        "title": "Pick format",
+        "message": "Choose output format.",
+        "choices": [
+            { "id": "json", "label": "JSON" },
+            { "id": "cancel", "label": "Cancel" }
+        ],
+        "cancelId": "cancel",
+        "defaultId": "json"
+    }))
+    .unwrap();
+    assert_eq!(confirm_with_default.default_id.as_deref(), Some("json"));
+    let wire = serde_json::to_value(&confirm_with_default).unwrap();
+    assert_eq!(wire["defaultId"], "json");
+}
+
+#[test]
 fn confirm_review_and_flow_round_trip() {
     let confirm: UiConfirmParams = serde_json::from_value(json!({
         "title": "Allow client?",
@@ -219,6 +237,7 @@ fn confirm_review_and_flow_round_trip() {
     .unwrap();
     assert_eq!(confirm.choices.len(), 3);
     assert_eq!(confirm.cancel_id.as_deref(), Some("no"));
+    assert_eq!(confirm.default_id, None);
 
     let review: ReviewProposeParams = serde_json::from_value(json!({
         "title": "Fix bug",

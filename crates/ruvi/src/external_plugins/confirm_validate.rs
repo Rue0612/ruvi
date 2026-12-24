@@ -1,0 +1,236 @@
+//! Validation and anti-spoofing sanitization for external plugin `ui/confirm`
+//! requests.
+
+use std::collections::BTreeSet;
+
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::visible_text::is_invisible;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams};
+use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
+
+use super::{
+    MAX_CONFIRM_CHOICES, MAX_ID_CHARS, MAX_LABEL_CHARS, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS,
+    MIN_CONFIRM_CHOICES, PLUGIN_TITLE_PREFIX, ValidatedConfirm,
+};
+
+const PLUGIN_TITLE_SEPARATOR: &str = ": ";
+const DEFAULT_CONFIRM_TITLE: &str = "Confirm";
+const UNKNOWN_PLUGIN_NAME: &str = "unknown";
+/// Keys hard-wired to navigation/cancel in every dialog (`j`, `k`, `q`).
+const RESERVED_SHORTCUTS: [char; 3] = ['j', 'k', 'q'];
+const DECIMAL_RADIX: u32 = 10;
+
+/// Validates and sanitizes a `ui/confirm` request into an anti-spoofed
+/// [`DialogSnapshot`].
+pub fn validate_confirm(
+    plugin: &str,
+    params: &UiConfirmParams,
+) -> Result<ValidatedConfirm, ResponseError> {
+    check_max_chars(&params.title, MAX_TITLE_CHARS, "title")?;
+    check_max_chars(&params.message, MAX_MESSAGE_CHARS, "message")?;
+    if !(MIN_CONFIRM_CHOICES..=MAX_CONFIRM_CHOICES).contains(&params.choices.len()) {
+        return Err(invalid(format!(
+            "`choices` must have {MIN_CONFIRM_CHOICES}..={MAX_CONFIRM_CHOICES} items"
+        )));
+    }
+    let (choices, choice_ids) = validate_choices(&params.choices)?;
+    let cancel_id = params
+        .cancel_id
+        .as_deref()
+        .map(|id| validate_identifier(id, "cancel_id").map(|()| id.to_owned()))
+        .transpose()?;
+    let cancel_index = cancel_id
+        .as_deref()
+        .and_then(|id| choice_ids.iter().position(|cid| cid == id))
+        .unwrap_or_else(|| choice_ids.len().saturating_sub(1));
+    let mut snapshot = DialogSnapshot::new(
+        build_prefixed_title(plugin, &params.title),
+        sanitize_message(&params.message),
+        choices,
+        cancel_index,
+    );
+    if let Some(default_id) = params.default_id.as_deref() {
+        validate_identifier(default_id, "default_id")?;
+        let Some(default_index) = choice_ids.iter().position(|cid| cid == default_id) else {
+            return Err(invalid(format!(
+                "`default_id` `{default_id}` does not match any choice"
+            )));
+        };
+        snapshot = snapshot.select(default_index);
+    }
+    Ok(ValidatedConfirm::new(
+        plugin.to_owned(),
+        snapshot,
+        choice_ids,
+        cancel_id,
+    ))
+}
+
+/// One line as the dialog shows it: control, `BiDi` and other invisible
+/// characters become their code, and a tab becomes a space.
+#[must_use]
+pub fn sanitize_line(input: &str) -> String {
+    sanitize_text(input).into_owned()
+}
+
+/// Sanitizes a multi-line message, preserving safe newlines (`\n`) as
+/// paragraph breaks. Each line goes through [`sanitize_line`].
+#[must_use]
+pub fn sanitize_message(input: &str) -> Vec<String> {
+    input
+        .replace("\r\n", "\n")
+        .split('\n')
+        .map(sanitize_line)
+        .filter(|line| !line.trim().is_empty())
+        .collect()
+}
+
+/// Whether `text` has only blanks and invisible characters.
+fn draws_nothing(text: &str) -> bool {
+    text.chars()
+        .all(|ch| ch.is_whitespace() || is_invisible(ch))
+}
+
+fn validate_choices(
+    raw_choices: &[ConfirmChoice],
+) -> Result<(Vec<DialogChoice>, Vec<String>), ResponseError> {
+    let mut seen_ids = BTreeSet::new();
+    let mut used_shortcuts = BTreeSet::new();
+    let mut dialog_choices = Vec::with_capacity(raw_choices.len());
+    let mut choice_ids = Vec::with_capacity(raw_choices.len());
+
+    for (idx, choice) in raw_choices.iter().enumerate() {
+        validate_identifier(&choice.id, "choice.id")?;
+        if !seen_ids.insert(choice.id.as_str()) {
+            return Err(invalid(format!("duplicate choice id `{}`", choice.id)));
+        }
+        check_max_chars(&choice.label, MAX_LABEL_CHARS, "choice.label")?;
+        let clean_label = sanitize_line(&choice.label).trim().to_owned();
+        if draws_nothing(&choice.label) {
+            return Err(invalid(format!("choice `{}` label is empty", choice.id)));
+        }
+        let shortcut = resolve_shortcut(choice.shortcut, idx, &mut used_shortcuts)?;
+        dialog_choices.push(DialogChoice::new(clean_label, shortcut));
+        choice_ids.push(choice.id.clone());
+    }
+    Ok((dialog_choices, choice_ids))
+}
+
+fn resolve_shortcut(
+    requested: Option<char>,
+    index: usize,
+    used_shortcuts: &mut BTreeSet<char>,
+) -> Result<Option<char>, ResponseError> {
+    let default_digit = u32::try_from(index + 1)
+        .ok()
+        .and_then(|n| char::from_digit(n, DECIMAL_RADIX));
+    let Some(ch) = requested else {
+        return Ok(default_digit);
+    };
+    if is_unsafe_control(ch) || ch.is_whitespace() {
+        return Err(invalid("choice shortcut must be printable non-whitespace"));
+    }
+    let lower = ch.to_ascii_lowercase();
+    let blocked = RESERVED_SHORTCUTS.contains(&lower)
+        || (ch.is_ascii_digit() && Some(ch) != default_digit)
+        || !used_shortcuts.insert(lower);
+    Ok(if blocked { default_digit } else { Some(ch) })
+}
+
+fn check_max_chars(text: &str, max: usize, field: &str) -> Result<(), ResponseError> {
+    if text.chars().count() > max {
+        return Err(invalid(format!("`{field}` exceeds {max} chars")));
+    }
+    Ok(())
+}
+
+fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
+    if id.trim().is_empty() {
+        return Err(invalid(format!("`{field}` must not be empty")));
+    }
+    check_max_chars(id, MAX_ID_CHARS, field)?;
+    if id.chars().any(is_unsafe_control) {
+        return Err(invalid(format!("`{field}` contains control characters")));
+    }
+    Ok(())
+}
+
+pub(in crate::external_plugins) fn build_prefixed_title(plugin: &str, raw_title: &str) -> String {
+    let (safe_plugin, safe_title) = (sanitize_line(plugin), sanitize_line(raw_title));
+    let plugin_label = non_empty(safe_plugin.trim(), UNKNOWN_PLUGIN_NAME);
+    let title_body = if draws_nothing(raw_title) {
+        DEFAULT_CONFIRM_TITLE
+    } else {
+        safe_title.trim()
+    };
+    format!("{PLUGIN_TITLE_PREFIX}{plugin_label}{PLUGIN_TITLE_SEPARATOR}{title_body}")
+}
+
+const fn non_empty<'a>(s: &'a str, fallback: &'static str) -> &'a str {
+    if s.is_empty() { fallback } else { s }
+}
+
+pub(super) fn invalid(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(id: &str, label: &str) -> ConfirmChoice {
+        ConfirmChoice {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            shortcut: None,
+        }
+    }
+
+    #[test]
+    fn default_selection_uses_cancel_index_unless_default_id_is_given() {
+        let params = UiConfirmParams {
+            title: "Approve?".to_owned(),
+            message: "Allow action?".to_owned(),
+            choices: vec![choice("allow", "Allow"), choice("deny", "Deny")],
+            cancel_id: Some("deny".to_owned()),
+            default_id: None,
+        };
+        let validated = validate_confirm("demo", &params).unwrap();
+        assert_eq!(validated.snapshot().selected, 1);
+
+        let explicit = UiConfirmParams {
+            default_id: Some("allow".to_owned()),
+            ..params.clone()
+        };
+        let validated = validate_confirm("demo", &explicit).unwrap();
+        assert_eq!(validated.snapshot().selected, 0);
+
+        let unknown = UiConfirmParams {
+            default_id: Some("missing".to_owned()),
+            ..params.clone()
+        };
+        assert_eq!(
+            validate_confirm("demo", &unknown).unwrap_err().code,
+            error_codes::INVALID_PARAMS
+        );
+
+        let bad = UiConfirmParams {
+            default_id: Some("bad\x1b".to_owned()),
+            ..params
+        };
+        assert_eq!(
+            validate_confirm("demo", &bad).unwrap_err().code,
+            error_codes::INVALID_PARAMS
+        );
+    }
+
+    #[test]
+    fn a_question_shows_the_code_of_an_invisible_character() {
+        assert_eq!(sanitize_line("rm\u{200B} a\tb"), "rm<U+200B> a b");
+        assert_eq!(
+            sanitize_message("a\r\nb\u{202E}c"),
+            ["a", "b<U+202E>c"].map(str::to_owned)
+        );
+    }
+}

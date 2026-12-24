@@ -59,7 +59,7 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
-use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
+use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
 #[cfg(all(test, unix))]
 use ruvi_protocols::jsonrpc::error_codes;
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
@@ -324,15 +324,15 @@ impl Externals {
         update
     }
 
-    /// The question to show the user now when a plugin asked for a package
-    /// change that needs their yes (once; `None` when nothing is new).
-    pub fn take_package_prompt(&mut self) -> Option<String> {
-        self.packages.take_prompt()
+    /// The confirmation dialog to show the user now when a plugin asked for a
+    /// package change that needs their yes (once; `None` when nothing is new).
+    pub fn take_package_dialog(&mut self) -> Option<ruvi_core::overlays::DialogSnapshot> {
+        self.packages.take_dialog()
     }
 
-    /// Feeds a key to that question. See [`PackageBridge::prompt_key`].
-    pub fn package_key(&mut self, key: KeyPress) -> Option<String> {
-        self.packages.prompt_key(key)
+    /// Applies the user's answer to that dialog. See [`PackageBridge::answer_dialog`].
+    pub fn answer_package_dialog(&mut self, allow: bool) -> Option<String> {
+        self.packages.answer_dialog(allow)
     }
 
     /// Whether any plugin is registered.

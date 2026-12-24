@@ -49,7 +49,7 @@ fn the_dialog_is_centered_with_its_question_and_answers() {
     assert!(text[top + 4].contains("It can run code"));
     let trust = &text[top + 6];
     let not_now = &text[top + 7];
-    assert!(trust.contains("❯ Trust"), "{trust:?}");
+    assert!(trust.contains("  Trust"), "{trust:?}");
     assert!(
         trust
             .trim_end()
@@ -57,7 +57,7 @@ fn the_dialog_is_centered_with_its_question_and_answers() {
             .trim_end()
             .ends_with('y')
     );
-    assert!(not_now.contains("  Not now"), "{not_now:?}");
+    assert!(not_now.contains("❯ Not now"), "{not_now:?}");
     assert!(text[bottom - 1].contains("j/k move · Enter choose · Esc cancel"));
     // Horizontally centered.
     let left = text[top].chars().position(|c| c == '╭').unwrap();
@@ -109,7 +109,7 @@ fn a_click_hits_the_answer_drawn_under_it() {
     let mut grid = CellGrid::new(100, 30);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let trust_row = text.iter().position(|l| l.contains("❯ Trust")).unwrap();
+    let trust_row = text.iter().position(|l| l.contains("  Trust")).unwrap();
     let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
     let col = u16::try_from(text[trust_row].chars().position(|c| c == 'T').unwrap()).unwrap();
     let hit = |row: usize, col: u16| dialog_hit_test(&d, 100, 30, u16::try_from(row).unwrap(), col);

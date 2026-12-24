@@ -156,8 +156,9 @@ pub enum DialogOutcome {
 }
 
 impl DialogSnapshot {
-    /// A dialog with the first answer selected. `cancel` is clamped to the
-    /// last answer. `choices` must not be empty.
+    /// A dialog with the `cancel` answer selected (safe by default).
+    /// `cancel` is clamped to the last answer. Call [`DialogSnapshot::select`]
+    /// to request another initial focus. `choices` must not be empty.
     #[must_use]
     pub fn new(
         title: impl Into<String>,
@@ -171,7 +172,7 @@ impl DialogSnapshot {
             title: title.into(),
             body,
             choices,
-            selected: 0,
+            selected: cancel,
             cancel,
             reading: Reading::default(),
         }
@@ -308,8 +309,10 @@ mod tests {
         assert!(!takes_answers(&d), "the last line is not on the screen yet");
         draw(&mut d, 5, 3);
         assert!(takes_answers(&d));
-        assert_eq!(d.selected, 0, "reading does not move the selection");
-        // Going back up keeps it answerable.
+        assert_eq!(d.selected, 1, "reading does not move the selection");
+        // Going back up from the first answer scrolls the question and keeps it answerable.
+        d.input(DialogInput::Prev);
+        assert_eq!(d.selected, 0);
         d.input(DialogInput::Prev);
         draw(&mut d, 5, 3);
         assert_eq!(d.first_line(40, 5, 3), 1);
@@ -355,14 +358,39 @@ mod tests {
     }
 
     #[test]
+    fn new_selects_clamped_cancel_and_select_overrides_it() {
+        let mut d = yes_no();
+        assert_eq!(d.selected, 1);
+        draw(&mut d, 1, 1);
+        assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+
+        let clamped = DialogSnapshot::new(
+            "Clamped",
+            vec!["q".into()],
+            vec![
+                DialogChoice::new("One", None),
+                DialogChoice::new("Two", None),
+            ],
+            99,
+        );
+        assert_eq!(clamped.cancel, 1);
+        assert_eq!(clamped.selected, 1);
+
+        let explicit = yes_no().select(0);
+        assert_eq!(explicit.selected, 0);
+    }
+
+    #[test]
     fn moving_wraps_and_confirm_answers_with_the_selection() {
         let mut d = yes_no();
         draw(&mut d, 1, 1);
-        assert_eq!(d.selected, 0);
-        assert_eq!(d.input(DialogInput::Next), DialogOutcome::Open);
         assert_eq!(d.selected, 1);
-        d.input(DialogInput::Next);
+        assert_eq!(d.input(DialogInput::Next), DialogOutcome::Open);
         assert_eq!(d.selected, 0, "wraps forward");
+        d.input(DialogInput::Next);
+        assert_eq!(d.selected, 1);
+        d.input(DialogInput::Prev);
+        assert_eq!(d.selected, 0);
         d.input(DialogInput::Prev);
         assert_eq!(d.selected, 1, "wraps backward");
         assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
@@ -380,6 +408,6 @@ mod tests {
         assert_eq!(d.input(DialogInput::Pick(1)), DialogOutcome::Chosen(1));
         assert_eq!(d.input(DialogInput::Pick(7)), DialogOutcome::Open);
         assert_eq!(d.input(DialogInput::Cancel), DialogOutcome::Chosen(1));
-        assert_eq!(d.selected, 0, "answering does not move the selection");
+        assert_eq!(d.selected, 1, "answering does not move the selection");
     }
 }

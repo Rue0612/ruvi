@@ -6,11 +6,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ruvi_core::overlays::DialogInput;
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::plugin_api::Capability;
-use ruvi_modal::KeyPress;
 
 use super::*;
+use crate::app::dialog::{DialogAction, DialogResolution, DialogState, draw_for_test};
 
 const FIXTURE: &str = r#"
 send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
@@ -124,27 +125,40 @@ request = [{request}]
 }
 
 impl Rig {
-    /// Runs `:Pkg <what>`. When the plugin's call makes Ruvi ask the user,
-    /// `answer` is the key pressed. Returns the question shown (if any) and
-    /// what the plugin reported.
-    fn run(&mut self, what: &str, answer: Option<char>) -> (Option<String>, String) {
+    /// Runs `:Pkg <what>`. When the plugin's call makes Ruvi open a modal
+    /// dialog, feeds `answer` through `DialogState`. Returns the opened dialog
+    /// (if any) and what the plugin reported.
+    fn run(
+        &mut self,
+        what: &str,
+        answer: Option<DialogInput>,
+    ) -> (Option<ruvi_core::overlays::DialogSnapshot>, String) {
         assert!(
             self.externals
                 .run_command(&command_id("demo", "Pkg"), what.to_owned())
         );
-        let (mut question, mut messages) = (None, Vec::new());
+        let mut dialog_state = DialogState::new();
+        let (mut opened, mut messages) = (None, Vec::new());
         let deadline = Instant::now() + Duration::from_secs(20);
         while messages.is_empty() && Instant::now() < deadline {
             messages.extend(self.externals.poll(&mut self.editor, &self.modal).messages);
-            if let Some(text) = self.externals.take_package_prompt() {
-                question = Some(text);
-                let key = answer.expect("the test did not expect a question");
-                let note = self.externals.package_key(KeyPress::char(key));
-                assert!(note.is_some(), "the question takes the key");
+            if let Some(dialog) = self.externals.take_package_dialog() {
+                opened = Some(dialog.clone());
+                assert!(dialog_state.open_package_confirm(&mut self.editor, dialog));
+                draw_for_test(&mut self.editor);
+                let input = answer.expect("the test did not expect a dialog");
+                let Some(DialogAction::Resolved { resolution, .. }) =
+                    dialog_state.feed_input(input, &mut self.editor)
+                else {
+                    panic!("expected dialog to resolve");
+                };
+                let allow = resolution == DialogResolution::Chosen(packages::ALLOW_CHOICE);
+                let note = self.externals.answer_package_dialog(allow);
+                assert!(note.is_some(), "the dialog answered the request");
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        (question, messages.join("\n"))
+        (opened, messages.join("\n"))
     }
 }
 
@@ -185,23 +199,24 @@ fn a_change_that_is_not_a_removal_runs_without_asking() {
 }
 
 #[test]
-fn removing_waits_for_the_user_and_a_no_denies_it() {
+fn removing_waits_for_the_user_and_enter_or_deny_declines_it() {
     let mut rig = rig(BOTH, BOTH_ALLOWED.to_vec());
-    let (question, answer) = rig.run("remove", Some('n'));
-    assert_eq!(
-        question.as_deref(),
-        Some("Plugin demo wants to remove server taplo. Allow? (y/n)")
-    );
+    let (dialog, answer) = rig.run("remove", Some(DialogInput::Confirm));
+    let dialog = dialog.expect("expected package confirmation dialog");
+    assert_eq!(dialog.title, "Plugin demo: Allow package change?");
+    assert_eq!(dialog.body[0], "Plugin demo wants to remove server:");
+    assert_eq!(dialog.body[1], "taplo");
+    assert_eq!(dialog.selected, packages::DENY_CHOICE);
     assert!(answer.contains("-32010"), "{answer}");
     assert!(answer.contains("declined"), "{answer}");
     rig.externals.shutdown();
 }
 
 #[test]
-fn a_yes_runs_the_removal_through_the_package_manager() {
+fn allowing_runs_the_removal_through_the_package_manager() {
     let mut rig = rig(BOTH, BOTH_ALLOWED.to_vec());
-    let (question, answer) = rig.run("remove", Some('y'));
-    assert!(question.is_some());
+    let (dialog, answer) = rig.run("remove", Some(DialogInput::Shortcut('a')));
+    assert!(dialog.is_some());
     // `taplo` is not installed here, so the manager reports a failure for it:
     // the plugin gets the manager's answer, not a denial.
     assert!(!answer.contains("-32010"), "{answer}");

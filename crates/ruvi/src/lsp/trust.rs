@@ -249,4 +249,23 @@ mod tests {
         assert!(!gate.is_off_limits(&project.join("src/main.rs")));
         assert!(!gate.is_off_limits(&tmp.path().join("ruvi/plugin-data-of-mine/a.rs")));
     }
+
+    #[test]
+    fn trust_prompt_dialog_preselects_not_now_so_enter_refuses() {
+        use ruvi_core::overlays::{DialogInput, DialogOutcome};
+
+        let prompt = TrustPrompt {
+            server: "rust-analyzer".to_owned(),
+            root: PathBuf::from("/tmp/untrusted"),
+        };
+        let mut dialog = prompt.dialog();
+        assert_eq!(dialog.selected, NOT_NOW_CHOICE);
+        assert_eq!(dialog.cancel, NOT_NOW_CHOICE);
+        let window = ruvi_tui::ui::dialog_window(&dialog, 100, 30).unwrap();
+        dialog.shown(window);
+        assert_eq!(
+            dialog.input(DialogInput::Confirm),
+            DialogOutcome::Chosen(NOT_NOW_CHOICE)
+        );
+    }
 }

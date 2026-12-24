@@ -222,6 +222,9 @@ pub struct UiConfirmParams {
     /// Choice id returned if the user cancels; `None` returns `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel_id: Option<String>,
+    /// Choice id selected initially; `None` selects the cancel choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_id: Option<String>,
 }
 
 /// `ui/confirm` result.
