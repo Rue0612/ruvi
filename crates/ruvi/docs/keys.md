@@ -117,7 +117,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 | Key | Does |
 | :--- | :--- |
-| `i`, `a` | Write a message (Insert); `<Esc>` leaves the box |
+| `i`, `a`, `I`, `A` | Write a message (Insert); `<Esc>` leaves the box |
 | `v`, `V`, `<C-v>` | Mark or unmark the message (Visual) |
 | `<Esc>` | Unmark all and clear the search highlight |
 | `<CR>` | Open the message: its review, file or question |

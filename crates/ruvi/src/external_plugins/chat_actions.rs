@@ -59,6 +59,8 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("yy", COPY_MESSAGE, "Copy the message"),
     key("i", INSERT, "Write a message"),
     key("a", INSERT, "Write a message"),
+    key("I", INSERT, "Write a message"),
+    key("A", INSERT, "Write a message"),
     key("v", MARK_MESSAGE, "Mark the message to reply to"),
     key("V", MARK_MESSAGE, "Mark the message to reply to"),
     key("<C-v>", MARK_MESSAGE, "Mark the message to reply to"),
