@@ -43,6 +43,7 @@ pub mod refactor;
 pub mod signature;
 pub mod sync;
 mod sync_docs;
+mod sync_pending;
 mod sync_types;
 pub mod uri;
 
