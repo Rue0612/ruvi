@@ -25,9 +25,8 @@ fn tree_root(host: &PluginHost) -> &Path {
     host.get::<FileTree>().unwrap().root()
 }
 
-fn picker_files(host: &PluginHost) -> Vec<String> {
-    let files = host.get::<Picker>().unwrap().visible_files();
-    files.into_iter().map(str::to_owned).collect()
+fn picker_files(host: &PluginHost) -> Vec<&str> {
+    host.get::<Picker>().unwrap().visible_files()
 }
 
 #[test]
@@ -44,7 +43,7 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     host.register(picker::plugin_spec(
         project.clone(),
         false,
-        std::sync::Arc::new(|| {}),
+        picker::Hooks::default(),
     ));
 
     // The plugin tab is active: both features show the worktree.

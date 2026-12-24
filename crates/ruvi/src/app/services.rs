@@ -265,14 +265,18 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
-    let picker_wake = wake_tx.clone();
-    plugins.register(features::picker::plugin_spec(
-        project_root.clone(),
-        config.have_nerd_font,
-        Arc::new(move || {
-            let _ = picker_wake.try_send(AppEvent::Redraw);
-        }),
-    ));
+    {
+        let picker_wake = wake_tx.clone();
+        plugins.register(features::picker::plugin_spec(
+            project_root.clone(),
+            config.have_nerd_font,
+            features::picker::Hooks {
+                wake: Arc::new(move || {
+                    let _ = picker_wake.try_send(AppEvent::Redraw);
+                }),
+            },
+        ));
+    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(

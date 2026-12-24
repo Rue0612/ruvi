@@ -31,7 +31,7 @@ Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
 
 ## Project Text Search (`<leader>sg`)
 
-The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
+The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
 ## Persistent Undo, Recovery & Session State
 
