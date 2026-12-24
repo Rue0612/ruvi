@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
 use ruvi_core::diff::DiffRowKind;
+use ruvi_core::disk_base::DiskBase;
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewLayout, ReviewSession};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
 
@@ -287,11 +288,25 @@ fn an_inline_review_follows_edits_of_the_proposal() {
 }
 
 /// A file that can run on its own is written only after the user confirms
-/// it; the question itself applies nothing.
+/// it; the question itself applies nothing. When the file changed on disk
+/// there is nothing to confirm.
 #[test]
 fn finishing_asks_first_when_an_accepted_file_can_run() {
-    let (mut ui, mut editor, id) = open(&[("build.rs", BEFORE, AFTER)]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("build.rs");
+    std::fs::write(&path, BEFORE).unwrap();
+    let (mut ui, mut editor, id) = open(&[(path.to_str().unwrap(), BEFORE, AFTER)]);
+    let session = ui.reviews.store.active_mut().unwrap();
+    session.root = path.parent().unwrap().to_path_buf();
+    session.files[0].disk = Some(DiskBase::of(&ruvi_core::io::load_file(&path).unwrap()));
     let _ = ui.review_command(ACCEPT_HUNK, "", &mut editor);
+    std::fs::write(&path, "mine\n").unwrap();
+    let why = "Review not applied: build.rs changed on disk";
+    assert_eq!(
+        ui.review_command(FINISH, "", &mut editor),
+        ReviewCommand::Done(Some(why.to_owned()))
+    );
+    std::fs::write(&path, BEFORE).unwrap();
     let asked = ui.review_command(FINISH, "", &mut editor);
     assert!(
         matches!(&asked, ReviewCommand::ConfirmFinish { review, files }

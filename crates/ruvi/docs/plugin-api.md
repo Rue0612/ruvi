@@ -334,7 +334,7 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Reviews
 
-`review/propose` shows edits as a diff in its own tab. The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. `layout` is the view it opens in. The plugin then gets `review/resolved`.
+`review/propose` shows edits as a diff in its own tab. The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. `layout` is the view it opens in. The plugin then gets `review/resolved`.
 
 ### Editor access
 
