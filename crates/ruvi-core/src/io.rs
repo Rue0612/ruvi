@@ -1,14 +1,17 @@
 //! Safe file loading, BOM/CRLF/UTF-8/binary/large-file guards, and atomic `tempfile` saves.
 
 use std::fs::{self, File};
-use std::io::{self, BufWriter, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use ropey::Rope;
-use tempfile::NamedTempFile;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
+
+mod write;
+
+pub(crate) use self::write::{mark_written, write_temp};
 
 /// Maximum file byte size before `large_file_guard` + `readonly` activates (`10 MiB`).
 pub const MAX_NORMAL_FILE_BYTES: u64 = 10 * 1024 * 1024;
@@ -235,22 +238,6 @@ fn resolve_symlink_target(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
-/// Creates the save temp file. On Unix it is requested with mode `0o666` so the
-/// process umask decides the final mode of a newly created file, as with any
-/// other editor; `tempfile`'s default `0o600` would leave new files private.
-#[cfg(unix)]
-fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
-    use std::os::unix::fs::PermissionsExt;
-    tempfile::Builder::new()
-        .permissions(fs::Permissions::from_mode(0o666))
-        .tempfile_in(dir)
-}
-
-#[cfg(not(unix))]
-fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
-    NamedTempFile::new_in(dir)
-}
-
 /// Atomically writes `buffer` to `path` (or `buffer.path()` if `None`).
 ///
 /// Resolves symlinks to target path, creates a temporary file in the target's
@@ -291,54 +278,11 @@ pub fn save_file(
         return Err(IoError::ChangedOnDisk(target_arg));
     }
 
-    let parent_dir = match resolved_target.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    };
-
-    let existing_perms = fs::metadata(&resolved_target).ok().map(|m| m.permissions());
-
-    let temp = new_temp_file(parent_dir)?;
-    if let Some(perms) = existing_perms {
-        temp.as_file().set_permissions(perms)?;
-    }
-
-    {
-        let mut writer = BufWriter::new(temp.as_file());
-        if buffer.has_bom() {
-            writer.write_all(&UTF8_BOM)?;
-        }
-
-        let use_crlf = buffer.line_ending() == LineEnding::CrLf;
-        let mut prev_was_cr = false;
-
-        for chunk in buffer.rope().chunks() {
-            if use_crlf {
-                for byte in chunk.as_bytes() {
-                    if *byte == b'\n' && !prev_was_cr {
-                        writer.write_all(b"\r\n")?;
-                    } else {
-                        writer.write_all(&[*byte])?;
-                    }
-                    prev_was_cr = *byte == b'\r';
-                }
-            } else {
-                writer.write_all(chunk.as_bytes())?;
-            }
-        }
-        writer.flush()?;
-    }
-
-    temp.as_file().sync_all()?;
-    temp.persist(&resolved_target)?;
-
-    let post_meta = fs::metadata(&resolved_target)?;
-    buffer.set_file_identity(Some(identity_from_metadata(&post_meta)));
+    write_temp(buffer, &resolved_target)?.persist(&resolved_target)?;
     if path.is_some() {
         buffer.set_path(Some(target_arg.clone()));
     }
-    buffer.mark_saved();
-
+    mark_written(buffer, &resolved_target)?;
     Ok(target_arg)
 }
 

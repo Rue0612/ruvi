@@ -109,6 +109,11 @@ fn to_value<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+/// What the user reads when a review stays open instead of being applied.
+pub(super) fn not_applied(err: &ResponseError) -> String {
+    format!("Review not applied: {}", err.message)
+}
+
 impl PluginUi {
     /// The roots `editor/open` and `review/propose` may reach for a plugin:
     /// the project root, its data directory and every plugin tab root.
@@ -301,7 +306,7 @@ impl PluginUi {
                 self.resolved.push(resolved);
                 None
             }
-            Err(err) => Some(format!("Review not applied: {}", err.message)),
+            Err(err) => Some(not_applied(&err)),
         }
     }
 

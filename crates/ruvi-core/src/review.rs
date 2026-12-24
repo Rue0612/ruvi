@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::diff::{DiffHunk, compute_hunks};
+use crate::disk_base::DiskBase;
 use crate::editor::BufferId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -44,6 +45,8 @@ pub struct ReviewFile {
     pub path: PathBuf,
     pub buffer: Option<BufferId>,
     pub base_version: Option<u64>,
+    /// What the file held on disk, when no buffer had it open.
+    pub disk: Option<DiskBase>,
     pub before_lines: Vec<String>,
     pub after_lines: Vec<String>,
     pub hunks: Vec<ReviewHunk>,
@@ -67,6 +70,7 @@ impl ReviewFile {
             path,
             buffer,
             base_version,
+            disk: None,
             before_lines: before.lines().map(str::to_owned).collect(),
             after_lines: after.lines().map(str::to_owned).collect(),
             hunks: compute_hunks(before, after)
