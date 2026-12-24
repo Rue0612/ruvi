@@ -12,6 +12,7 @@ mod pending_badge;
 pub mod render;
 pub mod review;
 pub mod sanitize;
+mod shown_text;
 mod statusline;
 mod tabline;
 

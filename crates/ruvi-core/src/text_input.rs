@@ -5,7 +5,9 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::visible_text::visible_width;
 
 /// Most earlier entries one input remembers for `<Up>` / `<Down>`.
 pub const INPUT_HISTORY_LEN: usize = 100;
@@ -29,10 +31,6 @@ pub struct InputLayout {
     pub rows: Vec<Range<usize>>,
     /// Cursor as (row, display column within the text area of that row).
     pub cursor: (usize, usize),
-}
-
-fn char_width(ch: char) -> usize {
-    ch.width().unwrap_or(0)
 }
 
 impl TextInput {
@@ -195,26 +193,29 @@ impl TextInput {
 
     /// Wraps the text into rows of at most `width` display columns. Every
     /// `\n` starts a row; a character that does not fit starts the next.
+    /// Invisible characters take the columns of their codes.
     #[must_use]
     pub fn layout(&self, width: usize) -> InputLayout {
         let width = width.max(1);
         let mut rows = Vec::new();
         let (mut start, mut used) = (0, 0);
         let mut cursor = None;
-        for (i, ch) in self.text.char_indices() {
-            if i == self.cursor {
+        for (i, grapheme) in self.text.grapheme_indices(true) {
+            // A cursor inside a cluster shows at the start of it.
+            let here = (i..i + grapheme.len()).contains(&self.cursor);
+            if here {
                 cursor = Some((rows.len(), used));
             }
-            if ch == '\n' {
+            if grapheme == "\n" {
                 rows.push(start..i);
                 (start, used) = (i + 1, 0);
                 continue;
             }
-            let w = char_width(ch);
+            let w = visible_width(grapheme);
             if used + w > width && used > 0 {
                 rows.push(start..i);
                 (start, used) = (i, 0);
-                if i == self.cursor {
+                if here {
                     cursor = Some((rows.len(), 0));
                 }
             }

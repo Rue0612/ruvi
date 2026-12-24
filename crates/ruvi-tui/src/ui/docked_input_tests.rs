@@ -75,3 +75,10 @@ fn prompt_wider_than_the_screen() {
     let (rows, _) = draw(&typed("xyz"), "> ", 1);
     assert_eq!(rows.len(), 4, "x, y, z and the cursor after them");
 }
+
+#[test]
+fn invisible_characters_show_their_code() {
+    let (rows, cursor) = draw(&typed("a\u{200B}b"), "> ", 20);
+    assert_eq!(rows[0], "> a<U+200B>b");
+    assert_eq!(cursor, Some((0, 12)));
+}

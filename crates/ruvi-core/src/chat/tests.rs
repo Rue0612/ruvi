@@ -146,3 +146,12 @@ fn blank_lines_around_a_block_are_not_drawn() {
     };
     assert_eq!(&chat.blocks()[0].text[start..end], "Reading");
 }
+
+/// An invisible character takes the columns of its code (decision 0037).
+#[test]
+fn wrapping_counts_the_codes_of_invisible_characters() {
+    let chat = log(&[(ChatBlockKind::Agent, "ab\u{200B}cd")]);
+    // "ab<U+200B>cd" is 12 cells; the text has 2 cells before it.
+    let layout = ChatLayout::new(chat.blocks(), 12);
+    assert_eq!(layout.rows.len(), 2);
+}
