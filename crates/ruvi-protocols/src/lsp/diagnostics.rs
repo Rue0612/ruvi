@@ -13,47 +13,17 @@ use ropey::Rope;
 use super::encoding::PositionEncoding;
 use super::position::range_to_bytes;
 
-/// Severity, ordered from worst (`Error`) to mildest (`Hint`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Severity {
-    /// Error.
-    Error,
-    /// Warning.
-    Warn,
-    /// Information.
-    Info,
-    /// Hint.
-    Hint,
-}
+pub use ruvi_core::diagnostics::DiagnosticSeverity as Severity;
 
-impl Severity {
-    /// From LSP; a missing severity counts as an error, as the spec says
-    /// clients should.
-    #[must_use]
-    pub fn from_lsp(severity: Option<DiagnosticSeverity>) -> Self {
-        match severity {
-            Some(DiagnosticSeverity::WARNING) => Self::Warn,
-            Some(DiagnosticSeverity::INFORMATION) => Self::Info,
-            Some(DiagnosticSeverity::HINT) => Self::Hint,
-            _ => Self::Error,
-        }
-    }
-
-    /// Whether the range gets an (under)curl: WARN and ERROR only.
-    #[must_use]
-    pub const fn underlined(self) -> bool {
-        matches!(self, Self::Error | Self::Warn)
-    }
-
-    /// The sign-column letter (Neovim's defaults: `E`, `W`, `I`, `H`).
-    #[must_use]
-    pub const fn sign(self) -> char {
-        match self {
-            Self::Error => 'E',
-            Self::Warn => 'W',
-            Self::Info => 'I',
-            Self::Hint => 'H',
-        }
+/// Converts an LSP diagnostic severity to [`Severity`]. A missing or
+/// unrecognized severity counts as an error, as the spec says clients should.
+#[must_use]
+pub fn severity_from_lsp(severity: Option<DiagnosticSeverity>) -> Severity {
+    match severity {
+        Some(DiagnosticSeverity::WARNING) => Severity::Warn,
+        Some(DiagnosticSeverity::INFORMATION) => Severity::Info,
+        Some(DiagnosticSeverity::HINT) => Severity::Hint,
+        _ => Severity::Error,
     }
 }
 
@@ -146,7 +116,7 @@ impl DiagnosticStore {
                 out.push(Diagnostic {
                     line: d.range.start.line,
                     range,
-                    severity: Severity::from_lsp(d.severity),
+                    severity: severity_from_lsp(d.severity),
                     message: d.message.clone(),
                     source: d.source.clone(),
                     code: d.code.as_ref().map(|c| match c {
@@ -434,5 +404,28 @@ mod tests {
             "wraps backward"
         );
         assert!(jump_target(&[], 0, true).is_none());
+    }
+
+    #[test]
+    fn severity_from_lsp_maps_all_variants_and_defaults_to_error() {
+        assert_eq!(
+            severity_from_lsp(Some(DiagnosticSeverity::ERROR)),
+            Severity::Error
+        );
+        assert_eq!(
+            severity_from_lsp(Some(DiagnosticSeverity::WARNING)),
+            Severity::Warn
+        );
+        assert_eq!(
+            severity_from_lsp(Some(DiagnosticSeverity::INFORMATION)),
+            Severity::Info
+        );
+        assert_eq!(
+            severity_from_lsp(Some(DiagnosticSeverity::HINT)),
+            Severity::Hint
+        );
+        assert_eq!(severity_from_lsp(None), Severity::Error);
+        let unknown: DiagnosticSeverity = serde_json::from_str("99").unwrap();
+        assert_eq!(severity_from_lsp(Some(unknown)), Severity::Error);
     }
 }

@@ -2,11 +2,11 @@
 //! of the screen.
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot, DialogWindow};
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::{BORDER, put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme, draw_rounded_box};
+use crate::ui::responsive::wrap_text as wrap;
 use crate::ui::selection::{SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING};
 
 /// Spaces between the dialog's border and its text.
@@ -17,40 +17,16 @@ const DIALOG_MAX_TEXT_WIDTH: usize = 64;
 const DIALOG_SHORTCUT_GAP: usize = 2;
 /// The dialog's last line: the keys every choice dialog reads.
 const DIALOG_HINT: &str = "j/k move · Enter choose · Esc cancel";
+/// Compact hint when the viewport is too narrow for the full hint line.
+const DIALOG_COMPACT_HINT: &str = "j/k · Enter · Esc";
 /// The dialog's last line while the question goes on below.
 const DIALOG_READ_HINT: &str = "j read on · Esc cancel";
-/// Shown instead of the dialog when the screen has no room for it.
+/// Shown only when a glyph cannot physically fit in the inner text width.
 const DIALOG_TOO_SMALL: &str = "Esc cancels · enlarge the window to answer";
 /// Rows under the answers: an empty one and the keys.
 const DIALOG_FOOTER_ROWS: usize = 2;
 /// Rows of the line count under a question that does not fit.
 const POSITION_ROWS: usize = 1;
-
-/// Splits `text` into lines at most `max` columns wide, at spaces where it
-/// can and inside a word (a long path) where it must.
-fn wrap(text: &str, max: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let sep = usize::from(!line.is_empty());
-        if !line.is_empty() && width(&line) + sep + width(word) > max {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        for g in word.graphemes(true) {
-            if !line.is_empty() && width(&line) + width(g) > max {
-                lines.push(std::mem::take(&mut line));
-            }
-            line.push_str(g);
-        }
-    }
-    if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
 
 /// One row inside the dialog's border.
 enum DialogRow {
@@ -108,8 +84,9 @@ fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<String> {
 }
 
 /// The dialog's inner rows for `room` rows, and the part of the question
-/// they show. Without room for a line of the question and every answer they
-/// only say so, and no part counts as shown.
+/// they show. When vertical room cannot fit a line of the question plus every
+/// answer at once, switches to a unified vertically scrollable viewport across
+/// question lines and choices instead of collapsing to `DIALOG_TOO_SMALL`.
 fn dialog_rows(
     dialog: &DialogSnapshot,
     question: Vec<String>,
@@ -119,6 +96,11 @@ fn dialog_rows(
     let answers = dialog.choices.len();
     let lines = question.len();
     let separator = usize::from(lines > 0);
+    let readable = question.iter().all(|line| width(line) <= text_width);
+    if !readable || room == 0 {
+        return (vec![DialogRow::TooSmall], None);
+    }
+
     let whole = lines + separator + answers + DIALOG_FOOTER_ROWS <= room;
     // A question that does not fit always keeps the row that counts its
     // lines; the footer goes first on a short screen.
@@ -130,13 +112,35 @@ fn dialog_rows(
         room.saturating_sub(POSITION_ROWS + answers + footer_rows)
             .min(lines)
     };
-    let readable = question.iter().all(|line| width(line) <= text_width);
-    if !readable || (visible == 0 && !whole) {
-        return (vec![DialogRow::TooSmall], None);
+
+    if visible == 0 && !whole {
+        let mut unified: Vec<DialogRow> = question.into_iter().map(DialogRow::Text).collect();
+        if separator > 0 {
+            unified.push(DialogRow::Blank);
+        }
+        unified.extend((0..answers).map(DialogRow::Choice));
+        let total = unified.len();
+        let show_status = room >= 2;
+        let content_rows = if show_status { room - 1 } else { room }.min(total);
+        let first = dialog.first_row(text_width, lines, total, content_rows);
+        let window = DialogWindow {
+            width: text_width,
+            lines,
+            total,
+            first,
+            visible: content_rows,
+        };
+        let mut rows: Vec<DialogRow> = unified.into_iter().skip(first).take(content_rows).collect();
+        if show_status {
+            rows.push(DialogRow::Position(window));
+        }
+        return (rows, Some(window));
     }
+
     let window = DialogWindow {
         width: text_width,
         lines,
+        total: lines,
         first: dialog.first_line(text_width, lines, visible),
         visible,
     };
@@ -222,14 +226,30 @@ pub fn dialog_hit_test(
 }
 
 /// `Lines 1-9 of 30`, and that the rest has to be read first.
-fn position_text(window: DialogWindow, answerable: bool) -> String {
-    let (first, last) = (window.first + 1, window.first + window.visible);
+fn position_text(window: DialogWindow, answerable: bool, text_width: usize) -> String {
+    if window.first >= window.lines {
+        return if text_width >= width(DIALOG_HINT) {
+            DIALOG_HINT.to_owned()
+        } else {
+            DIALOG_COMPACT_HINT.to_owned()
+        };
+    }
+    let q_end = (window.first + window.visible).min(window.lines);
+    let (first, last) = (window.first + 1, q_end.max(window.first + 1));
     let rest = if answerable {
         ""
     } else {
         " · read to the end to answer"
     };
-    format!("Lines {first}-{last} of {}{rest}", window.lines)
+    let full = format!("Lines {first}-{last} of {}{rest}", window.lines);
+    if width(&full) <= text_width {
+        return full;
+    }
+    if answerable {
+        format!("{first}-{last}/{} · j/k", window.lines)
+    } else {
+        format!("{first}-{last}/{} · j scroll", window.lines)
+    }
 }
 
 /// Draws the standard choice dialog centered on the screen: the question,
@@ -261,7 +281,10 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
         let (text, fg) = match line {
             DialogRow::Text(text) => (text.clone(), theme.float_fg),
             DialogRow::Blank => continue,
-            DialogRow::Position(window) => (position_text(*window, answerable), theme.more_msg_fg),
+            DialogRow::Position(window) => (
+                position_text(*window, answerable, layout.text_width),
+                theme.more_msg_fg,
+            ),
             DialogRow::Hint => (hint.to_owned(), theme.float_border_fg),
             DialogRow::TooSmall => (DIALOG_TOO_SMALL.to_owned(), theme.more_msg_fg),
             DialogRow::Choice(index) => {
@@ -313,20 +336,44 @@ fn draw_choice(
     } else {
         (SELECTION_PADDING, CellModifiers::NONE, CellModifiers::NONE)
     };
-    let mut spans = vec![
+    if let Some(shortcut) = choice.shortcut {
+        let key = shortcut.to_string();
+        let key_w = width(&key);
+        let used = SELECTION_MARKER_WIDTH + width(&choice.label);
+        if used + DIALOG_SHORTCUT_GAP + key_w <= layout.text_width {
+            let gap = layout.text_width.saturating_sub(used + key_w);
+            let spans = vec![
+                (marker.to_owned(), theme.dialog_key_fg, marker_mods),
+                (choice.label.clone(), label_fg, label_mods),
+                (" ".repeat(gap), theme.float_fg, CellModifiers::NONE),
+                (key, key_fg, CellModifiers::BOLD),
+            ];
+            put_spans(grid, row, layout.text_col(), &spans, layout.text_width, bg);
+            return;
+        }
+        if layout.text_width > SELECTION_MARKER_WIDTH + key_w + 1 {
+            let label_budget = layout.text_width - key_w - 1;
+            let spans = vec![
+                (marker.to_owned(), theme.dialog_key_fg, marker_mods),
+                (choice.label.clone(), label_fg, label_mods),
+            ];
+            put_spans(grid, row, layout.text_col(), &spans, label_budget, bg);
+            let key_col = layout.text_col() + u16::try_from(layout.text_width - key_w).unwrap_or(0);
+            put_spans(
+                grid,
+                row,
+                key_col,
+                &[(key, key_fg, CellModifiers::BOLD)],
+                key_w,
+                bg,
+            );
+            return;
+        }
+    }
+    let spans = vec![
         (marker.to_owned(), theme.dialog_key_fg, marker_mods),
         (choice.label.clone(), label_fg, label_mods),
     ];
-    if let Some(shortcut) = choice.shortcut {
-        let key = shortcut.to_string();
-        let used = SELECTION_MARKER_WIDTH + width(&choice.label);
-        let gap = layout
-            .text_width
-            .saturating_sub(used + width(&key))
-            .max(DIALOG_SHORTCUT_GAP);
-        spans.push((" ".repeat(gap), theme.float_fg, CellModifiers::NONE));
-        spans.push((key, key_fg, CellModifiers::BOLD));
-    }
     put_spans(grid, row, layout.text_col(), &spans, layout.text_width, bg);
 }
 
