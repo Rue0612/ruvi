@@ -131,6 +131,11 @@ impl HomeScreen {
         self.owner.is_some() && !self.finished
     }
 
+    /// Whether `plugin` was asked for the home and may still answer.
+    pub(super) fn waits_for(&self, plugin: &str) -> bool {
+        self.is_pending() && self.owner.as_deref() == Some(plugin)
+    }
+
     /// The plugin drawing the home, while it is on screen.
     #[must_use]
     pub fn owner(&self) -> Option<&str> {
@@ -230,7 +235,7 @@ pub fn show_params<'a>(plugin_commands: impl Iterator<Item = &'a CommandDecl>) -
 }
 
 /// Columns a line of spans takes once control characters are escaped.
-fn line_width(line: &[Span]) -> usize {
+pub(super) fn line_width(line: &[Span]) -> usize {
     line.iter()
         .map(|span| {
             sanitize_text(&span.text)
@@ -243,7 +248,7 @@ fn line_width(line: &[Span]) -> usize {
 
 /// The theme color of a style on the home: like in windows, except that
 /// normal text uses the editor's text color, since the home has no window.
-const fn home_color(style: Style, theme: &UiTheme) -> Color {
+pub(super) const fn home_color(style: Style, theme: &UiTheme) -> Color {
     match style {
         Style::Normal => theme.fg,
         other => style_color(other, theme),

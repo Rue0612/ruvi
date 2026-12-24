@@ -206,6 +206,8 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
 - `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
+- `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
+- `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
 - `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most)
 
@@ -230,12 +232,15 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only in the project, the data directory or a tab the plugin opened |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
 | `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
 | `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
-| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }` |
+| `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
+| `home/close` | `ui` | `{ "tab" }` → `null` |
+| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }] }` → `{ "input" }`. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
+| `ui/input/restore` | `ui` | `{ "input", "text" }` → `null`. Gives back a text that could not be used, unless the user already wrote another |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
@@ -284,6 +289,26 @@ Only the plugin that `home` names can draw it, once, after `home/show`:
 3. The home goes away for good when a file opens, the text changes or Insert starts. The plugin gets `ui/closed`.
 
 It fills the editor area and centers its lines. It has no border, title or keys, and never takes the keyboard. `keys` and `list` are refused. One larger than the screen isn't drawn.
+
+### Home tab
+
+`tab/open` with `"home": true` opens a start screen the user can write in, which Ruvi draws. A plugin has one: asking again goes to it.
+
+1. `home/update` sends all it shows. `logo` is a list of lines of styled text, as in a view. `status` is one such line, inside the box. `accent` is the style of the bar on the left. `message` is one styled text shown under the box, such as why something failed.
+2. `ui/input/open` adds the text box, drawn inside the home.
+3. When the box loses the keys (`<Esc>`), the `menu` takes its place, up to 12 lines: `{ "key", "desc", "kind"?, "action"?, "note"?, "noteStyle"? }`. `kind` is `action` (sends `home/action`), `write` (goes to the box) or `pending` (opens the list of what waits for the user, which Ruvi counts). A menu key wins over the same key in Normal mode.
+
+The other keys of the menu are the `home` table of `[keymaps]`:
+
+| Key | Does |
+| :--- | :--- |
+| `j`, `k`, `<Down>`, `<Up>` | Next and previous line |
+| `gg`, `G` | First and last line |
+| `<CR>` | Open the line |
+| `i`, `a`, `I`, `A` | Write, with the text you had |
+| `q` | Close the home |
+
+To be the first screen, the plugin `home` names answers `home/show` with `"atStart": true`. The home then takes the place of the empty tab. It is refused once the user started working.
 
 ### Chat screens
 

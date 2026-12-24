@@ -32,6 +32,7 @@
 mod chat;
 mod editor;
 mod flow;
+mod home;
 mod input;
 mod packages;
 mod review;
@@ -59,8 +60,12 @@ pub use self::flow::{
     FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::home::{
+    HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
+};
 pub use self::input::{
-    InputRef, UiInputOpenParams, UiInputOpenResult, UiInputRefParams, UiInputSubmitParams,
+    InputRef, UiInputKeyParams, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
+    UiInputRestoreParams, UiInputSubmitParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
@@ -181,6 +186,16 @@ pub mod methods {
     pub const CHAT_PENDING: &str = "chat/pending";
     /// Ruvi → plugin notification: the user opened a chat block.
     pub const CHAT_OPEN: &str = "chat/open";
+    /// Plugin → Ruvi request: replace what a home tab shows.
+    pub const HOME_UPDATE: &str = "home/update";
+    /// Plugin → Ruvi request: close a home tab.
+    pub const HOME_CLOSE: &str = "home/close";
+    /// Ruvi → plugin notification: the user chose a line of a home's menu.
+    pub const HOME_ACTION: &str = "home/action";
+    /// Plugin → Ruvi request: put a text back in a docked tab input.
+    pub const UI_INPUT_RESTORE: &str = "ui/input/restore";
+    /// Ruvi → plugin notification: the user pressed one of an input's keys.
+    pub const UI_INPUT_KEY: &str = "ui/input/key";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
     pub const PACKAGES_LIST: &str = "packages/list";
     /// Plugin → Ruvi request: install, update, remove or roll back packages.
@@ -240,7 +255,10 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::CHAT_APPEND
         | m::CHAT_WRITE
         | m::CHAT_UPDATE
-        | m::CHAT_PENDING => Access::Needs(UI),
+        | m::CHAT_PENDING
+        | m::HOME_UPDATE
+        | m::HOME_CLOSE
+        | m::UI_INPUT_RESTORE => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
@@ -288,6 +306,9 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
     methods::CHAT_PENDING,
+    methods::HOME_UPDATE,
+    methods::HOME_CLOSE,
+    methods::UI_INPUT_RESTORE,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,

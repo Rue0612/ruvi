@@ -1,6 +1,6 @@
 # 0019. The home screen is a plugin, listed in a shipped config.toml
 
-Accepted, 2026-12-15. First start changed 2026-12-16.
+Accepted, 2026-12-15. First start changed 2026-12-16. A home you write in: [0041](./0041-a-home-tab-you-write-in.md).
 
 **Decision:**
 - `home` in `config.toml` names the plugin that draws the home screen. The default in code is none.
