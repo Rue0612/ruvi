@@ -69,10 +69,13 @@ impl BudgetItem {
 /// Returns `(selected, remaining_width)` where `selected[i]` is `true` iff
 /// `items[i]` was admitted.
 #[must_use]
-pub fn allocate_horizontal_budget(items: &[BudgetItem], total_width: usize) -> (Vec<bool>, usize) {
-    let mut order: Vec<usize> = (0..items.len()).collect();
+pub fn allocate_horizontal_budget<const N: usize>(
+    items: &[BudgetItem; N],
+    total_width: usize,
+) -> ([bool; N], usize) {
+    let mut order: [usize; N] = std::array::from_fn(|i| i);
     order.sort_by_key(|&i| (items[i].priority, i));
-    let mut selected = vec![false; items.len()];
+    let mut selected = [false; N];
     let mut remaining = total_width;
     for idx in order {
         let width = items[idx].width;
@@ -240,11 +243,11 @@ mod tests {
             },
         ];
         let (picked, rem) = allocate_horizontal_budget(&items, 12);
-        assert_eq!(picked, vec![false, true, true, false]);
+        assert_eq!(picked, [false, true, true, false]);
         assert_eq!(rem, 1);
 
         let (picked, rem) = allocate_horizontal_budget(&items, 15);
-        assert_eq!(picked, vec![false, true, true, true]);
+        assert_eq!(picked, [false, true, true, true]);
         assert_eq!(rem, 0);
     }
 
