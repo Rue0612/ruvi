@@ -470,38 +470,5 @@ pub(crate) fn finish_open_file(
 }
 
 #[cfg(test)]
-impl RuntimeServices {
-    /// Services with nothing started: no files, LSP or external plugins.
-    pub(crate) fn bare(plugins: PluginHost) -> Self {
-        Self {
-            xdg_paths: None,
-            persistence: None,
-            persistent_state: PersistentState::default(),
-            watcher: None,
-            plugins,
-            externals: None,
-            plugin_events: Vec::new(),
-            key_hints: None,
-            theme: UiTheme::default(),
-            known_buffers: BTreeMap::new(),
-            ec_applied: BTreeSet::new(),
-            lsp: None,
-            progress: lsp::progress::ProgressOverlay::new(
-                Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
-                Instant::now(),
-            ),
-            tree_float: None,
-            dialog: app::dialog::DialogState::new(),
-            late_plugins: app::late_plugins::PluginLoader::new(
-                PathBuf::new(),
-                &mpsc::sync_channel(1).0,
-            ),
-            config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
-            event_tx: mpsc::sync_channel(1).0,
-        }
-    }
-}
-
-#[cfg(test)]
 #[path = "services_tests.rs"]
 mod tests;
