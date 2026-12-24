@@ -18,7 +18,7 @@ use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
-use crate::external_plugins::{CHAT_KEYS, MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
+use crate::external_plugins::{KEY_TABLES, REVIEW_GROUPS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
@@ -117,19 +117,16 @@ pub struct Features {
 
 const FIRST_ALWAYS_ON_TABLE: usize = 4;
 
-fn all_tables() -> [&'static [DefaultBinding]; 10] {
-    [
+fn all_tables() -> Vec<&'static [DefaultBinding]> {
+    let own = [
         BUILTIN_DEFAULTS,
         KEYS_GLOBAL,
         KEYS_POPUP,
         TERMINAL,
         PICKER,
         LSP,
-        REVIEW_KEYS,
-        MAP_TOGGLE_KEYS,
-        MAP_KEYS,
-        CHAT_KEYS,
-    ]
+    ];
+    own.into_iter().chain(KEY_TABLES).collect()
 }
 
 /// Whether some feature handles the command `id` (a typo in `[keymaps]` is not one).

@@ -17,6 +17,7 @@
 //! | `map` | in the map tab of a flow (Normal mode, key layer or filetype [`MAP_FILETYPE`]) |
 //! | `map_edit` | while editing a node's code in the map tab (Normal mode, key layer [`MAP_EDIT_FILETYPE`]) |
 //! | `chat` | in a plugin's chat tab (Normal mode, filetype [`CHAT_FILETYPE`]) |
+//! | `home` | in a plugin's home tab (Normal mode, filetype [`HOME_FILETYPE`]) |
 
 use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
@@ -39,6 +40,11 @@ pub const CHAT_CONTEXT: &str = "chat";
 /// The filetype of the empty buffer a chat tab's window shows, so the keys
 /// of [`CHAT_CONTEXT`] are active there and nowhere else.
 pub const CHAT_FILETYPE: &str = "ruvi-chat";
+/// The context of the keys of a plugin's home tab (decision 0041).
+pub const HOME_CONTEXT: &str = "home";
+/// The filetype of the empty buffer a home tab's window shows, so the keys
+/// of [`HOME_CONTEXT`] are active there and nowhere else.
+pub const HOME_FILETYPE: &str = "ruvi-home-tab";
 
 /// One row of a default key table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +299,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
         MAP_CONTEXT => Some(MAP_FILETYPE),
         MAP_EDIT_CONTEXT => Some(MAP_EDIT_FILETYPE),
         CHAT_CONTEXT => Some(CHAT_FILETYPE),
+        HOME_CONTEXT => Some(HOME_FILETYPE),
         _ => None,
     };
     if let Some(filetype) = layer {

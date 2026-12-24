@@ -4,9 +4,12 @@
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::text_input::TextInput;
-use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeySequence};
+use ruvi_protocols::jsonrpc::ResponseError;
+use ruvi_protocols::plugin::{UiInputKeyParams, ViewKey, methods};
 
-use super::docked::Docked;
+use super::docked::{Docked, invalid, to_value};
+use super::host_ui::Notice;
 
 /// What a key does in a focused box.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +56,27 @@ fn refocuses(key: KeyPress) -> bool {
     key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('i' | 'a') | KeyCode::Enter)
 }
 
+/// The one key `notation` names.
+pub(super) fn single_key(notation: &str) -> Result<KeyPress, ResponseError> {
+    match KeySequence::parse(notation) {
+        Ok(KeySequence(presses)) if presses.len() == 1 => Ok(presses[0].normalized()),
+        _ => Err(invalid(format!("`{notation}` is not a single key"))),
+    }
+}
+
+/// The keys a plugin wants from its box, none of which the box itself uses.
+pub(super) fn plugin_keys(keys: Vec<ViewKey>) -> Result<Vec<(KeyPress, ViewKey)>, ResponseError> {
+    let parse = |key: ViewKey| {
+        let press = single_key(&key.key)?;
+        if matches!(input_key(press), InputKey::Ignore) {
+            Ok((press, key))
+        } else {
+            Err(invalid(format!("the text box already uses `{}`", key.key)))
+        }
+    };
+    keys.into_iter().map(parse).collect()
+}
+
 impl Docked {
     /// Feeds `key` to the input of the active tab. A focused box takes every
     /// key; otherwise `i`, `a` or `<CR>` in the tab's transcript, in Normal
@@ -80,7 +104,19 @@ impl Docked {
             InputKey::Leave => input.focused = false,
             InputKey::Edit(edit) => edit(&mut input.text),
             InputKey::Insert(ch) => input.text.insert(ch.encode_utf8(&mut [0; 4])),
-            InputKey::Ignore => {}
+            InputKey::Ignore => {
+                let key = key.normalized();
+                if let Some((_, wanted)) = input.keys.iter().find(|(k, _)| *k == key) {
+                    self.outgoing.push(Notice {
+                        plugin: input.plugin.clone(),
+                        method: methods::UI_INPUT_KEY,
+                        params: to_value(&UiInputKeyParams {
+                            input: input.id,
+                            action: wanted.action.clone(),
+                        }),
+                    });
+                }
+            }
         }
         let _ = self.sync_rows(editor);
         true

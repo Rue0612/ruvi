@@ -42,6 +42,8 @@ fn rig(root: &Path) -> Rig {
         focus: true,
         transcript: true,
         chat: false,
+        home: false,
+        at_start: false,
     };
     let opened = tabs::open(&mut editor, &mut tabs, scope, &params).unwrap();
     let tab = TabId(opened.tab.0);
@@ -72,6 +74,7 @@ fn open_input(rig: &mut Rig) -> InputRef {
         tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
         prompt: Some("> ".into()),
         placeholder: Some("Ask\nanything".into()),
+        keys: Vec::new(),
     };
     rig.docked.open(PLUGIN, params, &rig.tabs).unwrap().input
 }
@@ -169,6 +172,7 @@ fn an_input_needs_an_own_tab_and_is_one_per_tab() {
         tab: ruvi_protocols::plugin::TabRef(tab),
         prompt: None,
         placeholder: None,
+        keys: Vec::new(),
     };
     let err = rig
         .docked

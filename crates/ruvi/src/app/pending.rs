@@ -4,14 +4,14 @@
 use ruvi_core::editor::TabId;
 use ruvi_tui::ui::pending_badge_width;
 
-use crate::external_plugins::{Externals, PENDING, is_chat_command};
+use crate::external_plugins::{Externals, PENDING, is_chat_command, is_home_command};
 use crate::features::picker::{self, Picker};
 use crate::*;
 
 /// Told when the list is asked for with nothing to show.
 const NOTHING_PENDING: &str = "Nothing pending";
 
-/// Runs chat or map command `id`, or opens the pending list. Returns the
+/// Runs chat, home or map command `id`, or opens the pending list. Returns the
 /// message to show, if any.
 pub(crate) fn command(
     id: &str,
@@ -25,7 +25,23 @@ pub(crate) fn command(
     if is_chat_command(id) {
         return ui.chat_command(id, editor);
     }
+    if is_home_command(id) {
+        return ui
+            .home_command(id, editor)
+            .or_else(|| open_if_asked(editor, services));
+    }
     ui.map_command(id, editor)
+}
+
+/// Opens the pending list when the user chose it in a home's menu.
+pub(crate) fn open_if_asked(
+    editor: &EditorState,
+    services: &mut RuntimeServices,
+) -> Option<String> {
+    let homes = &mut services.externals.as_mut()?.plugin_ui_mut().homes;
+    std::mem::take(&mut homes.wants_pending)
+        .then(|| open(editor, services))
+        .flatten()
 }
 
 /// Opens the pending list, when something waits.

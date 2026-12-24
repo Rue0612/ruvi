@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::TabRef;
+use super::{TabRef, ViewKey};
 
 /// A docked input, as plugins see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -21,6 +21,10 @@ pub struct UiInputOpenParams {
     /// Shown, dimmed, while the box is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
+    /// Keys the box sends as `ui/input/key` while the user writes, such as
+    /// `<Tab>`. Not the keys that edit, send or leave.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<ViewKey>,
 }
 
 /// `ui/input/open` result.
@@ -48,4 +52,23 @@ pub struct UiInputSubmitParams {
     /// Ids of the chat blocks the user marked to reply to, in chat order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marked: Vec<u64>,
+}
+
+/// `ui/input/key` notification (Ruvi → plugin): one of the box's `keys`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiInputKeyParams {
+    /// The input.
+    pub input: InputRef,
+    /// The `action` of the [`ViewKey`].
+    pub action: String,
+}
+
+/// `ui/input/restore` parameters (plugin → Ruvi): gives back a text that
+/// could not be used. Text the user wrote since then stays instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiInputRestoreParams {
+    /// The input.
+    pub input: InputRef,
+    /// The text to put back.
+    pub text: String,
 }

@@ -30,6 +30,12 @@ pub(crate) fn key(
     if externals.plugin_ui_mut().input_key(kp, editor, normal) {
         return Some(true);
     }
+    if normal && externals.plugin_ui_mut().home_key(kp, editor) {
+        if let Some(message) = super::pending::open_if_asked(editor, services) {
+            modal.set_status_message(Some(message));
+        }
+        return Some(true);
+    }
     externals.plugin_ui_key(kp, editor, normal).then_some(true)
 }
 
@@ -74,6 +80,10 @@ pub(crate) fn mouse(
                 super::pending::open(editor, services);
                 return true;
             }
+            if externals.plugin_ui_mut().home_click(editor, at) {
+                let _ = super::pending::open_if_asked(editor, services);
+                return true;
+            }
             externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }
@@ -102,6 +112,9 @@ pub(crate) fn tick(
         dropped.cancel_all();
     }
     redraw |= externals.flush_plugin_ui(editor).redraw;
+    externals
+        .plugin_ui_mut()
+        .sync_home_hints(editor, modal.registry());
     if modal.mode() == Mode::Normal && !modal.has_pending_confirm() {
         let confirms = &mut externals.plugin_ui_mut().confirms;
         redraw |= services.dialog.try_present_confirm(editor, confirms);
@@ -115,11 +128,14 @@ pub(crate) fn is_working(editor: &EditorState, modal: &ModalEngine) -> bool {
     modal.mode() == Mode::Insert || !is_blank(editor)
 }
 
-/// Whether the editor shows an empty, unnamed, unchanged buffer: the only
-/// state the home screen covers.
-fn is_blank(editor: &EditorState) -> bool {
+/// Whether the editor shows an empty, unnamed, unchanged buffer, and not a
+/// plugin's view: the only state the home screen covers.
+pub(crate) fn is_blank(editor: &EditorState) -> bool {
     let buffer = editor.active_buffer();
-    buffer.path().is_none() && !buffer.is_dirty() && buffer.len_bytes() == 0
+    !editor.is_view_buffer(editor.active_buffer_id())
+        && buffer.path().is_none()
+        && !buffer.is_dirty()
+        && buffer.len_bytes() == 0
 }
 
 /// The plugin to ask for the home screen (`home` in `config.toml`), or
@@ -160,6 +176,7 @@ fn draw_layers(
         render_docked(ui, editor, grid, theme);
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
+        ui.render_home(editor, grid, theme);
     }
     plugins.render(grid, theme);
     if let Some(ui) = ui {

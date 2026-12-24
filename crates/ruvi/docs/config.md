@@ -120,7 +120,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 "<leader>x" = "lsp.hover"
 ```
 
-- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`) and `filetype.<filetype>.<mode>`.
+- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`) and `filetype.<filetype>.<mode>`.
 - **Keys:** Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions:** a name below, `":command"`, or a plugin's command (`plugin.<name>.<Command>`).
 - **Priority:** popup, then filetype, then mode, then the built-in Vim keys. Yours win over the defaults.

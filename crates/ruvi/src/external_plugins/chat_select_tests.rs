@@ -79,6 +79,7 @@ fn a_sent_message_takes_the_marks_in_chat_order() {
         tab: TabRef(tab.0),
         prompt: None,
         placeholder: None,
+        keys: Vec::new(),
     };
     let mut tabs = ruvi_core::tab_context::TabContextMap::default();
     tabs.insert(

@@ -285,6 +285,14 @@ pub struct TabOpenParams {
     /// of a transcript.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// Show a home the plugin fills with `home/update` (decision 0041). A
+    /// plugin has one: asking again goes to it and answers with its tab.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home: bool,
+    /// The home answers `home/show`: it takes the place of the empty tab
+    /// Ruvi started with, and is refused once the user started working.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_start: bool,
 }
 
 /// `tab/open` result.
