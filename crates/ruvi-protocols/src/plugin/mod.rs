@@ -65,7 +65,7 @@ pub use self::home::{
 };
 pub use self::input::{
     InputRef, UiInputKeyParams, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
-    UiInputRestoreParams, UiInputSubmitParams,
+    UiInputRestoreParams, UiInputStatusParams, UiInputSubmitParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
@@ -194,6 +194,8 @@ pub mod methods {
     pub const HOME_ACTION: &str = "home/action";
     /// Plugin → Ruvi request: put a text back in a docked tab input.
     pub const UI_INPUT_RESTORE: &str = "ui/input/restore";
+    /// Plugin → Ruvi request: say what the statusline shows for a tab input.
+    pub const UI_INPUT_STATUS: &str = "ui/input/status";
     /// Ruvi → plugin notification: the user pressed one of an input's keys.
     pub const UI_INPUT_KEY: &str = "ui/input/key";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
@@ -258,7 +260,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::CHAT_PENDING
         | m::HOME_UPDATE
         | m::HOME_CLOSE
-        | m::UI_INPUT_RESTORE => Access::Needs(UI),
+        | m::UI_INPUT_RESTORE
+        | m::UI_INPUT_STATUS => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
@@ -309,6 +312,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::HOME_UPDATE,
     methods::HOME_CLOSE,
     methods::UI_INPUT_RESTORE,
+    methods::UI_INPUT_STATUS,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,

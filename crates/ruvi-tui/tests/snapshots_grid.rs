@@ -429,3 +429,21 @@ fn wrapped_exact_text_cols_eol_insert_keeps_bar_cursor_visible() {
     assert_eq!(grid.cursor_shape(), CursorShape::Bar);
     assert_eq!(grid.cursor_pos(), Some((0, gw + vcols - 1)));
 }
+
+/// A docked box under the only window, with no tabline, moves the statusline
+/// up instead of covering it.
+#[test]
+fn a_docked_box_leaves_the_statusline_of_a_single_window() {
+    const ROWS: u16 = 10;
+    const DOCKED: u16 = 2;
+    let mut editor = EditorState::new();
+    let mut grid = CellGrid::new(40, ROWS);
+    let theme = UiTheme::default();
+    for docked in [0, DOCKED] {
+        editor.set_tab_dock_rows(editor.active_tab_id(), docked);
+        let snapshot = editor.render_snapshot("NORMAL", None, None);
+        render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+        let statusline = grid.row_raw_text(ROWS - 2 - docked);
+        assert!(statusline.starts_with(" NORMAL "), "{statusline}");
+    }
+}

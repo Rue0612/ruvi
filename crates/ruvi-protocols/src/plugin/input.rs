@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ui::Span;
 use super::{TabRef, ViewKey};
 
 /// A docked input, as plugins see it.
@@ -71,4 +72,15 @@ pub struct UiInputRestoreParams {
     pub input: InputRef,
     /// The text to put back.
     pub text: String,
+}
+
+/// `ui/input/status` parameters (plugin → Ruvi): what the statusline shows
+/// after the tab's name, such as the mode the next message is sent in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiInputStatusParams {
+    /// The input.
+    pub input: InputRef,
+    /// One line of styled text, replacing the last one. Empty shows nothing.
+    #[serde(default)]
+    pub status: Vec<Span>,
 }

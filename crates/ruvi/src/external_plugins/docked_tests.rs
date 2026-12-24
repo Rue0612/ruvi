@@ -9,8 +9,8 @@ use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{
-    InputRef, PERMISSION_DENIED, Position, StreamOpenParams, StreamWriteParams, TabOpenParams,
-    UiInputOpenParams, methods,
+    InputRef, PERMISSION_DENIED, Position, Span, StreamOpenParams, StreamWriteParams, Style,
+    TabOpenParams, UiInputOpenParams, UiInputStatusParams, methods,
 };
 use serde_json::json;
 
@@ -304,4 +304,23 @@ fn rows_close_and_closed_notifications() {
     let closed = rig.docked.take_outgoing();
     assert_eq!(closed[0].method, methods::UI_INPUT_CLOSED);
     assert_eq!(closed[0].params, json!({ "input": input.0 }));
+}
+
+/// The status is the plugin's own to set, and the last one stays.
+#[test]
+fn only_the_owner_sets_the_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = rig(dir.path());
+    let input = open_input(&mut rig);
+    let says = |text: &str| UiInputStatusParams {
+        input,
+        status: vec![Span {
+            text: text.into(),
+            style: Style::Warn,
+            bg: None,
+        }],
+    };
+    rig.docked.set_status(PLUGIN, says("Plan")).unwrap();
+    assert!(rig.docked.set_status("spy", says("Build")).is_err());
+    assert_eq!(rig.docked.inputs[&rig.tab].status[0].text, "Plan");
 }

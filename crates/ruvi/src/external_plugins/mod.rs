@@ -24,6 +24,7 @@ pub(crate) mod confirm;
 mod dispatch;
 mod docked;
 mod docked_keys;
+pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
 pub(crate) mod home;

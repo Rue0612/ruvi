@@ -251,7 +251,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 row: 0,
                 col: 0,
                 width: term_cols,
-                height: pane_height,
+                height: pane_height.saturating_sub(snapshot.dock_rows),
             },
             rope: &snapshot.rope,
             display_map: &snapshot.display_map,
