@@ -41,7 +41,7 @@ pub fn dirs(paths: &XdgPaths) -> Dirs {
 
 mod background;
 mod plugin_entries;
-pub use background::{SyncEvents, spawn_sync};
+pub use background::{PROGRESS_GROUP, SyncEvents, spawn_sync};
 use plugin_entries::plugin_specs;
 pub use plugin_entries::{config_problems, declares_plugins};
 

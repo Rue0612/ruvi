@@ -3,7 +3,14 @@
 
 use crate::*;
 
-/// Sends buffer changes to the language servers, updates the progress
+pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
+    Arc::new(
+        GrammarRegistry::new(Some(paths.grammars_dir()))
+            .with_disabled(config.treesitter.disabled.iter().cloned()),
+    )
+}
+
+/// Sends buffer changes to the language servers, updates the shared progress
 /// window and shows a pending trust dialog (only in Normal mode and when no
 /// other prompt or dialog is open). Returns `true` when the screen needs a redraw.
 pub(crate) fn lsp_tick(
@@ -12,29 +19,40 @@ pub(crate) fn lsp_tick(
     config: &RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
-    let Some(lsp) = services.lsp.as_mut() else {
-        return false;
-    };
-    let typing = modal.mode() == Mode::Insert;
-    let mut redraw = lsp.sync(editor, typing);
-    redraw |= lsp.completion_tick(editor, &config.completion, typing);
-    redraw |= lsp.update_progress(editor, Instant::now());
-    if let Some(message) = lsp.take_message() {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    let now = Instant::now();
+    let mut redraw = false;
+    if let Some(lsp) = services.lsp.as_mut() {
+        let typing = modal.mode() == Mode::Insert;
+        redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        for event in lsp.drain_progress() {
+            if config.lsp_progress.enabled {
+                services.progress.apply(event, now);
+            }
+        }
+        if let Some(message) = lsp.take_message() {
+            modal.set_status_message(Some(message));
+            redraw = true;
+        }
+        if modal.mode() == Mode::Normal
+            && !modal.has_pending_confirm()
+            && editor.dialog().is_none()
+            && let Some(dialog) = lsp.take_prompt()
+        {
+            redraw |= services.dialog.open_lsp_trust(editor, dialog);
+        }
     }
-    if modal.mode() != Mode::Normal || modal.has_pending_confirm() || editor.dialog().is_some() {
-        return redraw;
-    }
-    match lsp.take_prompt() {
-        Some(dialog) => services.dialog.open_lsp_trust(editor, dialog) || redraw,
-        None => redraw,
-    }
+    redraw |= services.progress.update(editor, now);
+    redraw
 }
 
 /// Event mapping table used by [`packages::spawn_sync`].
-pub(crate) type AppSyncEvents =
-    packages::SyncEvents<AppEvent, fn(Vec<String>) -> AppEvent, fn(String) -> AppEvent>;
+pub(crate) type AppSyncEvents = packages::SyncEvents<
+    AppEvent,
+    fn(Vec<String>) -> AppEvent,
+    fn(String) -> AppEvent,
+    fn(ruvi_protocols::lsp::progress::ProgressEvent) -> AppEvent,
+>;
 
 /// The event mappings [`packages::spawn_sync`] uses for the main event loop.
 pub(crate) fn sync_events() -> AppSyncEvents {
@@ -43,6 +61,7 @@ pub(crate) fn sync_events() -> AppSyncEvents {
         servers: AppEvent::ServersChanged,
         plugins: AppEvent::PluginsInstalled,
         message: AppEvent::StatusMessage,
+        progress: AppEvent::Progress,
     }
 }
 
@@ -84,6 +103,11 @@ pub(crate) fn background_event(
         AppEvent::StatusMessage(message) => {
             modal.set_status_message(Some(message));
             true
+        }
+        AppEvent::Progress(progress_event) => {
+            let now = Instant::now();
+            services.progress.apply(progress_event, now);
+            services.progress.update(editor, now)
         }
         _ => false,
     }
@@ -291,7 +315,7 @@ pub(crate) fn init_post_frame1_services(
         }),
     ));
     if let Some(paths) = xdg_paths.clone() {
-        let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
+        let (wake_tx, change_tx, progress_tx) = (wake_tx.clone(), wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
@@ -301,6 +325,9 @@ pub(crate) fn init_post_frame1_services(
                 }),
                 on_changed: Arc::new(move |kind| {
                     let _ = change_tx.try_send(packages_changed_event(kind));
+                }),
+                on_progress: Arc::new(move |event| {
+                    let _ = progress_tx.send(AppEvent::Progress(event));
                 }),
             },
         ));
@@ -353,6 +380,10 @@ pub(crate) fn init_post_frame1_services(
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         lsp: None,
+        progress: lsp::progress::ProgressOverlay::new(
+            Duration::from_millis(config.lsp_progress.linger_ms),
+            Instant::now(),
+        ),
         late_plugins,
         config_reload,
         event_tx,
@@ -397,6 +428,22 @@ pub(crate) fn init_post_frame1_services(
     services
 }
 
+pub(crate) fn finish_open_file(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &CellGrid,
+    services: &mut RuntimeServices,
+) {
+    sync_buffer_services(editor, modal, services, config, false);
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    if let Some(warning) = editor.active_buffer().guard_warning() {
+        modal.set_status_message(Some(warning));
+    }
+}
+
 #[cfg(test)]
 impl RuntimeServices {
     /// Services with nothing started: no files, LSP or external plugins.
@@ -414,6 +461,10 @@ impl RuntimeServices {
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             lsp: None,
+            progress: lsp::progress::ProgressOverlay::new(
+                Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
+                Instant::now(),
+            ),
             tree_float: None,
             dialog: app::dialog::DialogState::new(),
             late_plugins: app::late_plugins::PluginLoader::new(
@@ -425,3 +476,7 @@ impl RuntimeServices {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "services_tests.rs"]
+mod tests;

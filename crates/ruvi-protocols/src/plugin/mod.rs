@@ -53,12 +53,14 @@ pub use self::editor::{
     EditorEditParams, EditorEditResult, EditorEventParams, EditorOpenParams, EditorOpenResult,
     EditorStateResult, EditorTextParams, EditorTextResult, OpenTarget, PluginDiagnostic,
     PluginSelection, Position, StreamCloseParams, StreamOpenParams, StreamOpenResult, StreamRef,
-    StreamWriteParams, SubscribeParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
+    StreamWriteParams, SubscribeParams, TabFocusParams, TabOpenParams, TabOpenResult, TabRef,
+    TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowEdge, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId, FlowNode, FlowNodeKind,
-    FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
-    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId,
+    FlowLayout, FlowNode, FlowNodeKind, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams,
+    UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
@@ -176,6 +178,8 @@ pub mod methods {
     pub const REVIEW_FOCUS: &str = "review/focus";
     /// Plugin → Ruvi request: open a tab rooted at a directory.
     pub const TAB_OPEN: &str = "tab/open";
+    /// Plugin → Ruvi request: go to a tab the plugin opened.
+    pub const TAB_FOCUS: &str = "tab/focus";
     /// Plugin → Ruvi request: add blocks at the end of a tab's chat.
     pub const CHAT_APPEND: &str = "chat/append";
     /// Plugin → Ruvi request: add text at the end of a chat block.
@@ -254,6 +258,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::UI_INPUT_CLOSE
         | m::COMMAND_REGISTER
         | m::TAB_OPEN
+        | m::TAB_FOCUS
         | m::CHAT_APPEND
         | m::CHAT_WRITE
         | m::CHAT_UPDATE
@@ -305,6 +310,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::REVIEW_PROPOSE,
     methods::REVIEW_FOCUS,
     methods::TAB_OPEN,
+    methods::TAB_FOCUS,
     methods::CHAT_APPEND,
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
