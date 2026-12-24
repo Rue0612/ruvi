@@ -327,7 +327,7 @@ A flow is a graph of cards, for a tour or a review:
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
-- **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
+- **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
 - **Limits:** 8 flows per plugin, 64 nodes, 128 edges, 8 actions and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label and group 48, edge label and tag 32, filter and count label 24.
 
 ### Reviews

@@ -60,33 +60,23 @@ impl FlowSession {
         self.edges.iter().filter(|e| e.from == node_id).collect()
     }
 
-    /// Advances to the first outgoing edge target, or the next node in list order.
+    /// Advances to the next node in the order the flow lists them, so that
+    /// no node is skipped. Links are followed with [`Self::follow_branch`].
     pub fn next_step(&mut self) -> bool {
         let next_id = self
-            .edges
-            .iter()
-            .find(|e| e.from == self.active_node && e.to != self.active_node)
-            .map(|e| e.to.clone())
-            .or_else(|| {
-                let idx = self.node_index(&self.active_node)?;
-                self.nodes.get(idx + 1).map(|n| n.id.clone())
-            });
+            .node_index(&self.active_node)
+            .and_then(|i| self.nodes.get(i + 1))
+            .map(|n| n.id.clone());
         next_id.is_some_and(|id| self.switch_active(id))
     }
 
-    /// Steps back along the first incoming edge, or to the previous node in list order.
+    /// Steps back to the previous node in the order the flow lists them.
     pub fn prev_step(&mut self) -> bool {
         let prev_id = self
-            .edges
-            .iter()
-            .find(|e| e.to == self.active_node && e.from != self.active_node)
-            .map(|e| e.from.clone())
-            .or_else(|| {
-                let idx = self.node_index(&self.active_node)?;
-                idx.checked_sub(1)
-                    .and_then(|i| self.nodes.get(i))
-                    .map(|n| n.id.clone())
-            });
+            .node_index(&self.active_node)
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| self.nodes.get(i))
+            .map(|n| n.id.clone());
         prev_id.is_some_and(|id| self.switch_active(id))
     }
 
@@ -403,16 +393,6 @@ impl FlowSession {
                 }
             })
             .collect();
-        let has_next = self
-            .edges
-            .iter()
-            .any(|e| e.from == active_node.id && e.to != active_node.id)
-            || active_index + 1 < self.nodes.len();
-        let has_prev = self
-            .edges
-            .iter()
-            .any(|e| e.to == active_node.id && e.from != active_node.id)
-            || active_index > 0;
         FlowSnapshot {
             id: self.id,
             plugin: self.plugin.clone(),
@@ -422,8 +402,8 @@ impl FlowSession {
             active_index,
             total_nodes: self.nodes.len(),
             branches,
-            has_prev,
-            has_next,
+            has_prev: active_index > 0,
+            has_next: active_index + 1 < self.nodes.len(),
             input: self.input.clone(),
             filters: self.filters.clone(),
             active_filter: self.active_filter.clone(),
