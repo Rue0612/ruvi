@@ -101,7 +101,7 @@ pub(crate) fn externals_tick(
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
     services.late_plugins.note_work(editor, modal);
-    let mut redraw = services
+    redraw |= services
         .dialog
         .dismiss_unsandboxed_home_if_working(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
