@@ -390,6 +390,22 @@ pub(crate) fn init_post_frame1_services(
     services
 }
 
+pub(crate) fn finish_open_file(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &CellGrid,
+    services: &mut RuntimeServices,
+) {
+    sync_buffer_services(editor, modal, services, config, false);
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    if let Some(warning) = editor.active_buffer().guard_warning() {
+        modal.set_status_message(Some(warning));
+    }
+}
+
 #[cfg(test)]
 impl RuntimeServices {
     /// Services with nothing started: no files, LSP or external plugins.
