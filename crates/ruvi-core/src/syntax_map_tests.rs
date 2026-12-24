@@ -317,3 +317,44 @@ fn a_buffer_with_no_file_goes_by_its_filetype() {
     assert!(!editor.sync_syntax(BUDGET));
     assert_eq!(editor.buffer_language(id), None);
 }
+
+#[test]
+fn sync_syntax_does_not_rebuild_display_map_after_folded_edit() {
+    let (_tmp, registry) = registry();
+    let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+    let (mut editor, id) = editor_with(text, "/x/a.json");
+    editor.set_grammar_registry(registry);
+    editor.sync_syntax(BUDGET);
+    editor.fold_close_all();
+    assert_eq!(editor.closed_folds(), [(0, 2), (3, 7), (4, 6)]);
+
+    // Commit shifts folds eagerly so sync_syntax does not rebuild DisplayMap again.
+    edit_bytes(&mut editor, id, 0, 0, "0\n");
+    assert_eq!(editor.closed_folds(), [(1, 3), (4, 8), (5, 7)]);
+    let dm_after_commit = editor.active_window().display_map().clone();
+    editor.sync_syntax(BUDGET);
+    assert!(
+        Arc::ptr_eq(&dm_after_commit, editor.active_window().display_map()),
+        "sync_syntax must not trigger a second DisplayMap rebuild after commit"
+    );
+
+    // Undo shifts folds eagerly and sync_syntax does not rebuild DisplayMap again.
+    editor.undo_active().unwrap();
+    assert_eq!(editor.closed_folds(), [(0, 2), (3, 7), (4, 6)]);
+    let dm_after_undo = editor.active_window().display_map().clone();
+    editor.sync_syntax(BUDGET);
+    assert!(
+        Arc::ptr_eq(&dm_after_undo, editor.active_window().display_map()),
+        "sync_syntax must not trigger a second DisplayMap rebuild after undo"
+    );
+
+    // Redo shifts folds eagerly and sync_syntax does not rebuild DisplayMap again.
+    editor.redo_active().unwrap();
+    assert_eq!(editor.closed_folds(), [(1, 3), (4, 8), (5, 7)]);
+    let dm_after_redo = editor.active_window().display_map().clone();
+    editor.sync_syntax(BUDGET);
+    assert!(
+        Arc::ptr_eq(&dm_after_redo, editor.active_window().display_map()),
+        "sync_syntax must not trigger a second DisplayMap rebuild after redo"
+    );
+}

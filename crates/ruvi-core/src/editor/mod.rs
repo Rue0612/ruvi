@@ -24,13 +24,14 @@ pub use self::substitute_preview::{
 };
 
 use self::diff::map_diff_row;
-#[cfg(feature = "treesitter")]
-use self::folds::shift_closed_folds;
-use self::folds::{fold_text, live_closed_folds, outermost_closed_fold};
+use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
-use self::viewport::ensure_cursor_visible_in_window;
+use self::viewport::{
+    ensure_cursor_visible_in_window, rebuild_window_display_map,
+    rebuild_window_display_map_with_edits,
+};
 pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -814,19 +815,7 @@ impl EditorState {
                 .filter_map(|w| self.windows.get(w).map(|w| w.buffer_id))
                 .collect();
             self.syntax_pending = self.syntax_map.sync(&mut self.buffers, &visible, budget);
-            for (id, edits) in self.syntax_map.take_drained_edits() {
-                let Some(buf) = self.buffers.get(&id) else {
-                    continue;
-                };
-                for win in self.windows.values_mut() {
-                    if win.buffer_id == id && !win.closed_folds.is_empty() {
-                        shift_closed_folds(&mut win.closed_folds, &edits, buf.len_lines());
-                        win.fold_version += 1;
-                        win.folds_buffer_version = buf.version();
-                        rebuild_window_display_map(win, buf);
-                    }
-                }
-            }
+            let _ = self.syntax_map.take_drained_edits();
         }
         self.syntax_pending
     }
@@ -1296,51 +1285,6 @@ pub struct YankEvent {
     pub register: Option<RegisterName>,
     /// The text and its kind.
     pub entry: RegisterEntry,
-}
-
-fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
-    if win.cached_buffer_id != win.buffer_id && !win.closed_folds.is_empty() {
-        // Folds belong to the buffer the window showed before.
-        win.closed_folds.clear();
-        win.fold_version += 1;
-    }
-    let params = (
-        win.viewport.0,
-        win.options.wrap,
-        win.options.breakindent,
-        win.options.tabstop,
-        win.fold_version,
-    );
-    if win.cached_buffer_id == win.buffer_id
-        && win.cached_version == buf.version()
-        && win.cached_params == params
-    {
-        return;
-    }
-
-    let folds = live_closed_folds(win, buf)
-        .iter()
-        .map(|&(start, end)| crate::display_map::FoldRegion {
-            start_row: BufferRow(start),
-            end_row: BufferRow(end),
-            text: fold_text(buf, start, end),
-        })
-        .collect();
-    // The render snapshot drops its `Arc` clone at the end of each frame, so the
-    // map is normally unique here and is updated in place. Cloning only happens
-    // while a snapshot is still alive, which keeps that snapshot unchanged.
-    let dm = Arc::make_mut(&mut win.display_map);
-    dm.set_folds(folds);
-    dm.rebuild(
-        buf.rope(),
-        win.viewport.0,
-        win.options.wrap,
-        win.options.breakindent,
-        win.options.tabstop,
-    );
-    win.cached_buffer_id = win.buffer_id;
-    win.cached_version = buf.version();
-    win.cached_params = params;
 }
 
 #[cfg(test)]
