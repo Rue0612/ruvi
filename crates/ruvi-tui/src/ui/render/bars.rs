@@ -292,7 +292,10 @@ pub(super) fn render_pane_statusline(
 }
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "statusline renderer receives pane, bounds, settings, and theme directly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,

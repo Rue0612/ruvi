@@ -4,7 +4,6 @@
 use super::read_only_view::open_messages;
 use crate::*;
 
-#[allow(clippy::too_many_arguments)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn execute_actions(
     actions: Vec<Action>,

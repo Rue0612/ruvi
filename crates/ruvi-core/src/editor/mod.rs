@@ -802,7 +802,10 @@ impl EditorState {
     ///
     /// Returns `true` when a parse is still unfinished and another frame
     /// should be rendered soon. Always `false` without the `treesitter` feature.
-    #[allow(clippy::missing_const_for_fn, unused_variables)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::missing_const_for_fn, unused_variables, reason = "stub")
+    )]
     pub fn sync_syntax(&mut self, budget: std::time::Duration) -> bool {
         #[cfg(feature = "treesitter")]
         {

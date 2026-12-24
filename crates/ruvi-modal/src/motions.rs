@@ -1282,7 +1282,6 @@ pub(crate) fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
 }
 
 /// `mini.ai` region of `id` as a charwise range (end exclusive; may be empty).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_ai_object(
     buf: &Buffer,
     id: char,

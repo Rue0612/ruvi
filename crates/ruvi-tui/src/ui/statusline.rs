@@ -111,7 +111,7 @@ pub(crate) fn mode_info(mode: &str) -> (String, String, ModeKind) {
 
 /// Human file size like mini.statusline: `512B`, `4.21KiB`, `1.50MiB`.
 pub(crate) fn format_size(bytes: usize) -> String {
-    #[allow(clippy::cast_precision_loss)] // display only
+    #[expect(clippy::cast_precision_loss, reason = "display only")]
     let size = bytes as f64;
     if bytes < 1024 {
         format!("{bytes}B")

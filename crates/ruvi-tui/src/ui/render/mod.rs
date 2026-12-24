@@ -112,7 +112,10 @@ pub fn viewport_text_size(
 ///
 /// Any unsafe control characters in `title` are stripped by the sanitizer. Out-of-bounds
 /// coordinates are clipped safely to `grid` dimensions.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "box drawing primitive takes explicit geometry, title, and colors"
+)]
 pub fn draw_rounded_box(
     grid: &mut CellGrid,
     row: u16,
@@ -510,7 +513,10 @@ struct PaneView<'a> {
     line_ending: LineEnding,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "span writer takes explicit grid bounds, text, and cell styling"
+)]
 fn write_span(
     grid: &mut CellGrid,
     row: u16,
