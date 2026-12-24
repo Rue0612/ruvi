@@ -27,6 +27,7 @@ fn sample_store() -> FlowStore {
         }],
         group: None,
         tags: Vec::new(),
+        card: None,
     };
     let risk = FlowNodeState {
         id: "risk".into(),
@@ -37,6 +38,7 @@ fn sample_store() -> FlowStore {
         actions: Vec::new(),
         group: None,
         tags: Vec::new(),
+        card: None,
     };
     let question = FlowNodeState {
         id: "ok".into(),
@@ -47,6 +49,7 @@ fn sample_store() -> FlowStore {
         actions: Vec::new(),
         group: None,
         tags: Vec::new(),
+        card: None,
     };
     store
         .open(
@@ -111,7 +114,10 @@ fn step_mode_renders_card_with_branches_actions_and_inline_input() {
 }
 
 /// Sizes for map layouts in these tests.
-const SIZES: MapSizes = MapSizes { textwidth: 40 };
+const SIZES: MapSizes = MapSizes {
+    textwidth: 40,
+    view: (100, 30),
+};
 
 fn draw_map(store: &FlowStore, (w, h): (u16, u16)) -> (CellGrid, MapLayout, MapPlacement, Rect) {
     let session = store.active().unwrap();

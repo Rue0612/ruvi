@@ -4,6 +4,7 @@
 //! anchors ("code as button"), and inline real-time replies without coupling to
 //! any terminal or protocol crate.
 
+mod card;
 pub mod map;
 mod session;
 mod types;
@@ -12,6 +13,10 @@ mod validate;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+pub use self::card::{
+    FlowBorder, FlowCardState, FlowLayout, FlowSpan, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES,
+    MAX_LINE_SPANS, MAX_SPAN_CHARS,
+};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
@@ -24,10 +29,17 @@ pub use self::types::{
 };
 pub use self::validate::format_flow_title;
 
+use self::card::validate_line;
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
     validate_edges, validate_filters, validate_groups, validate_nodes,
 };
+
+/// Whether `session` shows step cards. An [`FlowLayout::Around`] map lives
+/// only in its own tab.
+fn has_steps(session: &FlowSession) -> bool {
+    session.layout == FlowLayout::Tree
+}
 
 /// Store managing zero or more open plugin [`FlowSession`]s (topmost is active).
 #[derive(Clone, Debug, Default)]
@@ -65,6 +77,7 @@ impl FlowStore {
         let filters = validate_filters(spec.filters)?;
         let active_filter = validate_active_filter(spec.active_filter, &filters)?;
         let groups = validate_groups(spec.groups)?;
+        let summary = validate_line(spec.summary, "summary")?;
         let active_node = match spec.active {
             Some(id) => {
                 let id = sanitize_single_line(&id);
@@ -84,11 +97,16 @@ impl FlowStore {
             nodes,
             edges,
             active_node,
-            mode: spec.mode,
+            mode: match spec.layout {
+                FlowLayout::Tree => spec.mode,
+                FlowLayout::Around => FlowViewMode::Map,
+            },
             input: None,
             filters,
             active_filter,
             groups,
+            layout: spec.layout,
+            summary,
         });
         Ok(id)
     }
@@ -141,9 +159,10 @@ impl FlowStore {
         Ok(())
     }
 
-    /// Closes the active (topmost) flow, returning `(plugin, flow_id)`.
+    /// Closes the active flow, returning `(plugin, flow_id)`.
     pub fn close_active(&mut self) -> Option<(String, u64)> {
-        let session = self.sessions.pop()?;
+        let at = self.sessions.iter().rposition(has_steps)?;
+        let session = self.sessions.remove(at);
         Some((session.plugin, session.id))
     }
 
@@ -154,15 +173,15 @@ impl FlowStore {
         before - self.sessions.len()
     }
 
-    /// Returns the active (topmost) flow session.
+    /// Returns the active flow session: the topmost one with step cards.
     #[must_use]
     pub fn active(&self) -> Option<&FlowSession> {
-        self.sessions.last()
+        self.sessions.iter().rfind(|s| has_steps(s))
     }
 
-    /// Returns a mutable reference to the active (topmost) flow session.
+    /// Returns a mutable reference to the active flow session.
     pub fn active_mut(&mut self) -> Option<&mut FlowSession> {
-        self.sessions.last_mut()
+        self.sessions.iter_mut().rfind(|s| has_steps(s))
     }
 
     /// Looks up a flow session by id.
@@ -176,7 +195,7 @@ impl FlowStore {
         self.sessions.iter_mut().find(|s| s.id == flow_id)
     }
 
-    /// Every open flow, the active one last.
+    /// Every open flow, the topmost one last.
     #[must_use]
     pub fn sessions(&self) -> &[FlowSession] {
         &self.sessions
