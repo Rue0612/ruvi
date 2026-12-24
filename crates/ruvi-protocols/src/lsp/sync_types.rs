@@ -171,51 +171,6 @@ pub(super) async fn restart_servers(
     }
 }
 
-/// Builds `didChange` content change events for a server's sync kind.
-pub(super) fn build_change_events(
-    kind: lsp_types::TextDocumentSyncKind,
-    encoding: PositionEncoding,
-    update: &DocUpdate,
-) -> Option<Vec<TextDocumentContentChangeEvent>> {
-    match (kind, update) {
-        (lsp_types::TextDocumentSyncKind::NONE, _) => None,
-        (lsp_types::TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
-            Some(content_changes(changes, encoding))
-        }
-        (_, DocUpdate::Full(text)) => Some(vec![full_text(text)]),
-        // A server that wants full text: send the text after the last change.
-        (_, DocUpdate::Incremental(changes)) => {
-            let mut text = changes.first().map(|c| c.pre_image.clone());
-            if let Some(text) = text.as_mut() {
-                for change in changes {
-                    *text = change.pre_image.clone();
-                    apply_edits(text, change);
-                }
-            }
-            Some(vec![full_text(&text.unwrap_or_default())])
-        }
-    }
-}
-
-/// Applies `change` to `text` (which must be its `pre_image`).
-fn apply_edits(text: &mut Rope, change: &BufferChange) {
-    for edit in change.changes.edits().iter().rev() {
-        let start = text.byte_to_char(edit.start.0);
-        let end = text.byte_to_char(edit.old_end.0);
-        text.remove(start..end);
-        text.insert(start, &edit.replacement);
-    }
-}
-
-/// Full-document `didChange` payload for servers without incremental sync.
-fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
-    TextDocumentContentChangeEvent {
-        range: None,
-        range_length: None,
-        text: text.to_string(),
-    }
-}
-
 /// The `didChange` events for `changes`, in the order the server applies them.
 ///
 /// Each [`BufferChange`] holds sorted, non-overlapping edits in the
@@ -292,4 +247,34 @@ pub struct DiagnosticsUpdate {
     pub encoding: PositionEncoding,
     /// The complete new list; empty clears the file.
     pub items: Vec<lsp_types::Diagnostic>,
+}
+
+/// Computes the document text after the last [`BufferChange`] in `changes`.
+pub(super) fn latest_text_from_changes(changes: &[BufferChange]) -> Option<Rope> {
+    let last = changes.last()?;
+    let mut text = last.pre_image.clone();
+    apply_edits(&mut text, last);
+    Some(text)
+}
+
+/// Applies `change` to `text` (which must be its `pre_image`).
+fn apply_edits(text: &mut Rope, change: &BufferChange) {
+    for edit in change.changes.edits().iter().rev() {
+        let start = text.byte_to_char(edit.start.0);
+        let end = text.byte_to_char(edit.old_end.0);
+        text.remove(start..end);
+        text.insert(start, &edit.replacement);
+    }
+}
+
+pub(super) fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
+    TextDocumentContentChangeEvent {
+        range: None,
+        range_length: None,
+        text: text.to_string(),
+    }
+}
+
+pub(super) fn absolute(path: &std::path::Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok()
 }

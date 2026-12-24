@@ -18,6 +18,8 @@ pub use self::plugin_colors::{PluginColors, PluginRole};
 #[path = "chat_colors.rs"]
 mod chat_colors;
 pub use self::chat_colors::ChatColors;
+#[path = "high_contrast.rs"]
+mod high_contrast;
 
 /// Foreground color and text modifiers for one syntax [`HighlightGroup`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -450,3 +452,7 @@ impl Default for UiTheme {
         Self::catppuccin_mocha_transparent()
     }
 }
+
+#[cfg(test)]
+#[path = "theme_contrast_tests.rs"]
+mod contrast_tests;

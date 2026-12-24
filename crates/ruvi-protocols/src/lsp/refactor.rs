@@ -22,18 +22,19 @@ use lsp_types::request::{
 };
 use lsp_types::{
     CodeAction, CodeActionContext, CodeActionOrCommand, CodeActionParams, Command, Diagnostic,
-    DocumentChanges, ExecuteCommandParams, OneOf, PartialResultParams, Position, Range,
-    RenameParams, TextDocumentIdentifier, TextDocumentPositionParams, TextEdit,
-    WorkDoneProgressParams, WorkspaceEdit,
+    ExecuteCommandParams, PartialResultParams, Position, Range, RenameParams,
+    TextDocumentIdentifier, TextDocumentPositionParams, TextEdit, WorkDoneProgressParams,
+    WorkspaceEdit,
 };
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use serde::Serialize;
 
 use super::client::LspClient;
+use super::fanout::{self, Step};
 use super::format::{self, FormatSettings};
 use super::position::byte_to_position;
-use super::uri::{path_to_uri, uri_to_path};
+use super::uri::path_to_uri;
 use super::{PositionEncoding, RequestError};
 
 /// How long one server may take to answer.
@@ -176,77 +177,9 @@ fn supports_actions(client: &LspClient) -> bool {
 
 /// Does what `request` says with `clients` (the servers the file is attached to).
 pub async fn run(clients: Vec<Arc<LspClient>>, request: RefactorRequest) -> RefactorReply {
+    let request = Arc::new(request);
     let outcome = ask(&clients, &request).await;
     RefactorReply::new(&request, outcome)
-}
-
-async fn ask(clients: &[Arc<LspClient>], request: &RefactorRequest) -> RefactorOutcome {
-    let Some(path) = std::path::absolute(&request.path).ok() else {
-        return RefactorOutcome::Unsupported;
-    };
-    let Some(uri) = path_to_uri(&path) else {
-        return RefactorOutcome::Unsupported;
-    };
-    if let RefactorOp::RunAction(item) = &request.op {
-        let Some(client) = clients.iter().find(|c| c.name() == item.server) else {
-            return RefactorOutcome::Failed(format!("{} is not running", item.server));
-        };
-        return bounded(client, run_action(client, &uri, request, item)).await;
-    }
-    let mut outcome = RefactorOutcome::Unsupported;
-    let mut actions = Vec::new();
-    for client in clients {
-        let step = match &request.op {
-            RefactorOp::Rename(name) if supports_rename(client) => {
-                bounded(client, rename(client, &uri, request, name)).await
-            }
-            RefactorOp::ListActions { end } if supports_actions(client) => {
-                match bounded(client, list_actions(client, &uri, request, *end)).await {
-                    RefactorOutcome::Actions(found) => {
-                        actions.extend(found);
-                        continue;
-                    }
-                    other => other,
-                }
-            }
-            RefactorOp::Format(settings) => {
-                match format::run_one(client, &uri, &path, request, *settings).await {
-                    Some(step) => step,
-                    None => continue,
-                }
-            }
-            _ => continue,
-        };
-        match step {
-            RefactorOutcome::Nothing => outcome = RefactorOutcome::Nothing,
-            RefactorOutcome::Failed(why) => {
-                if matches!(outcome, RefactorOutcome::Unsupported) {
-                    outcome = RefactorOutcome::Failed(why);
-                }
-            }
-            found => return found,
-        }
-    }
-    if actions.is_empty() {
-        return outcome;
-    }
-    actions.truncate(MAX_ACTIONS);
-    RefactorOutcome::Actions(actions)
-}
-
-/// Waits for `work` at most [`REQUEST_TIMEOUT`].
-async fn bounded<F>(client: &LspClient, work: F) -> RefactorOutcome
-where
-    F: std::future::Future<Output = Result<RefactorOutcome, RequestError>>,
-{
-    match tokio::time::timeout(REQUEST_TIMEOUT, work).await {
-        Ok(Ok(outcome)) => outcome,
-        // The text moved on while the server worked; the editor drops stale
-        // answers anyway.
-        Ok(Err(RequestError::Stale)) => RefactorOutcome::Nothing,
-        Ok(Err(err)) => RefactorOutcome::Failed(format!("{}: {err}", client.name())),
-        Err(_) => RefactorOutcome::Failed(format!("{} timed out", client.name())),
-    }
 }
 
 async fn rename(
@@ -415,76 +348,12 @@ fn plan_outcome(
     }
 }
 
-/// Groups the text edits of `edit` per file.
-///
-/// # Errors
-/// A message when `edit` creates, renames or deletes files, or names a file
-/// that is not a local path.
-pub fn plan_of<S: ::std::hash::BuildHasher>(
-    edit: WorkspaceEdit,
-    encoding: PositionEncoding,
-    open_versions: &HashMap<PathBuf, BufferVersion, S>,
-) -> Result<EditPlan, String> {
-    let mut per_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    let mut add = |uri: &lsp_types::Uri, edits: Vec<TextEdit>| -> Result<(), String> {
-        let path = uri_to_path(uri).ok_or_else(|| format!("not a local file: {}", uri.as_str()))?;
-        let path = std::path::absolute(&path).unwrap_or(path);
-        per_file.entry(path).or_default().extend(edits);
-        Ok(())
-    };
-    if let Some(changes) = edit.changes {
-        for (uri, edits) in changes {
-            add(&uri, edits)?;
-        }
-    }
-    match edit.document_changes {
-        None => {}
-        Some(DocumentChanges::Edits(documents)) => {
-            for document in documents {
-                add(&document.text_document.uri, plain_edits(document.edits))?;
-            }
-        }
-        Some(DocumentChanges::Operations(operations)) => {
-            for operation in operations {
-                match operation {
-                    lsp_types::DocumentChangeOperation::Edit(document) => {
-                        add(&document.text_document.uri, plain_edits(document.edits))?;
-                    }
-                    lsp_types::DocumentChangeOperation::Op(_) => {
-                        return Err(
-                            "the server wants to create, rename or delete files, which Ruvi does not do yet"
-                                .to_owned(),
-                        );
-                    }
-                }
-            }
-        }
-    }
-    let files: Vec<FileEdits> = per_file
-        .into_iter()
-        .filter(|(_, edits)| !edits.is_empty())
-        .map(|(path, edits)| FileEdits { path, edits })
-        .collect();
-    let versions = files
-        .iter()
-        .filter_map(|f| open_versions.get(&f.path).map(|v| (f.path.clone(), *v)))
-        .collect();
-    Ok(EditPlan {
-        files,
-        encoding,
-        versions,
-    })
-}
-
-fn plain_edits(edits: Vec<OneOf<TextEdit, lsp_types::AnnotatedTextEdit>>) -> Vec<TextEdit> {
-    edits
-        .into_iter()
-        .map(|e| match e {
-            OneOf::Left(edit) => edit,
-            OneOf::Right(annotated) => annotated.text_edit,
-        })
-        .collect()
-}
+#[path = "refactor_ask.rs"]
+mod ask;
+use ask::ask;
+#[path = "refactor_plan.rs"]
+mod plan;
+pub use plan::plan_of;
 
 #[cfg(test)]
 #[path = "refactor_tests.rs"]

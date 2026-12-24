@@ -1,6 +1,10 @@
 //! Path normalization shared by the watcher and the editor.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+use crate::path_util::strip_windows_verbatim;
+use crate::path_util::{lexical_normalize, resolve_against_cwd};
 
 /// Normalizes a filesystem path for consistent matching between `EditorState` and `notify`.
 ///
@@ -9,14 +13,7 @@ use std::path::{Component, Path, PathBuf};
 /// Windows strips `\\?\` verbatim prefixes.
 #[must_use]
 pub fn normalize_watch_path(path: &Path) -> PathBuf {
-    let abs = if path.is_relative() {
-        match std::env::current_dir() {
-            Ok(cwd) => cwd.join(path),
-            Err(_) => path.to_path_buf(),
-        }
-    } else {
-        path.to_path_buf()
-    };
+    let abs = resolve_against_cwd(path);
 
     let lexical = lexical_normalize(&abs);
 
@@ -55,41 +52,4 @@ pub fn normalize_watch_path(path: &Path) -> PathBuf {
     let resolved = strip_windows_verbatim(&resolved);
 
     resolved
-}
-
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(Component::RootDir.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_)) | None
-                ) {
-                    out.pop();
-                }
-            }
-            Component::Normal(part) => out.push(part),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
-    }
-}
-
-#[cfg(windows)]
-fn strip_windows_verbatim(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy();
-    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{unc}"))
-    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
-        PathBuf::from(stripped)
-    } else {
-        path.to_path_buf()
-    }
 }

@@ -171,7 +171,7 @@ pub struct GrammarManifest {
 /// (`url`, `rev`, `queries_rev`) for `packages.lock`.
 pub const PACKAGE_FORMAT: u32 = 3;
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde signature")]
 const fn is_zero(n: &u32) -> bool {
     *n == 0
 }

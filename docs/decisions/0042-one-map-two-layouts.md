@@ -1,0 +1,20 @@
+# 0042. One map, two layouts
+
+Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and [0031](./0031-review-code-and-map-views.md).
+
+**Decision:** `ui/flow` is Ruvi's only map. Optional fields, so old plugins keep working:
+- **`layout`:** `tree` is the map of a review, unchanged. `around` puts each hub (a node no edge reaches) in the middle and its nodes around it, as cards.
+- **`card` on a node:** the name of its kind, a border, a status and up to four lines. The border tells one kind from another: double, rounded, dashed, or a filled card with none.
+- **Several hubs:** each has a column on the whole map, and a map of its own. `<CR>` goes in; `-`, `gg` or moving past the edge goes out.
+- **`<CR>` runs a card's first action.** An action may have a letter or digit as its key, but never one the map uses.
+- **`q` goes back** in both layouts: it closes a map of cards, and goes from a review's map to its code.
+- An `around` map lives only in its tab: it has no step card and never takes the place of one. `ui/flow/focus` goes to that tab.
+- **`tab/focus` goes to a tab the plugin opened,** so opening an agent leads to its open chat, not to a second, empty one.
+
+**Why:** the agents' map needs a project in the middle, not a tree. With one map, keys, colors, clicks and scrolling work the same in both.
+
+**Rejected:**
+- A second kind of map with its own message: two interfaces to keep alike.
+- The tree for agents: with many, it is one long column.
+- The plugin draws it: each plugin would rebuild moving, scrolling and colors.
+- A second ring all around the hub: the links to it would run behind cards. More nodes go above and below, in the side columns.

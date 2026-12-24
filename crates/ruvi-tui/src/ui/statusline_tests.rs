@@ -1,3 +1,5 @@
+//! Unit tests for the responsive modern statusline layout.
+
 use super::*;
 
 #[test]
@@ -52,6 +54,7 @@ fn diagnostics_counts_show_after_git_when_there_is_room() {
     i.diagnostics = [1, 0, 0, 0];
     i.width = 60;
     assert!(!line(&modern_pieces(&i)).contains("Diag"));
+    assert!(line(&modern_pieces(&i)).contains("E1"));
 }
 
 #[test]
@@ -85,12 +88,26 @@ fn narrow_window_shortens_and_hides_sections() {
     let mut i = input(60);
     i.search = Some((3, 7));
     let text = line(&modern_pieces(&i));
-    assert!(text.ends_with(" rust  12:5  "), "{text:?}");
+    assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
     assert_eq!(text_width(&text), 60);
 
     let text = line(&modern_pieces(&input(30)));
     assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
     assert_eq!(text_width(&text), 30);
+}
+
+#[test]
+fn narrow_windows_keep_compact_diagnostics_and_search_counts() {
+    for width in [30, 50, 70] {
+        let mut i = input(width);
+        i.diagnostics = [2, 1, 0, 0];
+        i.search = Some((3, 7));
+        let text = line(&modern_pieces(&i));
+        assert_eq!(text_width(&text), usize::from(width), "{width}: {text:?}");
+        assert!(text.contains("E2 W1"), "{width}: {text:?}");
+        assert!(text.contains("3/7"), "{width}: {text:?}");
+        assert!(text.ends_with(" 3/7 12:5  "), "{width}: {text:?}");
+    }
 }
 
 #[test]

@@ -14,12 +14,12 @@ use ruvi_core::coords::ByteIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::extmarks::{ExtmarkId, NamespaceId};
 use ruvi_core::tx::{ChangeSet, Edit, Gravity, TxOrigin, UndoGroupId};
-use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
     StreamCloseParams, StreamOpenParams, StreamOpenResult, StreamRef, StreamWriteParams,
 };
 
-use super::editor;
+use super::{editor, invalid};
 
 /// Extmark namespace of stream ranges. Nothing draws it.
 const STREAM_NAMESPACE: NamespaceId = NamespaceId(0x5354_524d);
@@ -44,10 +44,6 @@ struct Stream {
 pub struct Streams {
     open: BTreeMap<StreamRef, Stream>,
     next: u64,
-}
-
-fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
 }
 
 fn gone(stream: StreamRef) -> ResponseError {
@@ -241,6 +237,7 @@ impl Streams {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruvi_protocols::jsonrpc::error_codes;
     use ruvi_protocols::plugin::{BufferRef, Position};
 
     fn open_buffer(text: &str) -> (EditorState, BufferId) {

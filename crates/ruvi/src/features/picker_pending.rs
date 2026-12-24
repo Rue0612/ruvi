@@ -3,10 +3,12 @@
 
 use std::ops::Range;
 
-use super::source::{PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::external_plugins::PendingItem;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+
+const PENDING_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
 
 /// The blocks that wait for the user.
 pub(crate) struct PendingSource {
@@ -37,6 +39,18 @@ impl PickerSource for PendingSource {
 
     fn len(&self) -> usize {
         self.hits.len()
+    }
+
+    fn display_state(&self, query: &str) -> DisplayState {
+        if self.items.is_empty() && query.is_empty() {
+            DisplayState::Empty("No pending items")
+        } else {
+            DisplayState::Ready
+        }
+    }
+
+    fn footer(&self) -> &'static str {
+        PENDING_FOOTER
     }
 
     /// Best first; all of them, in order, when the query is empty.

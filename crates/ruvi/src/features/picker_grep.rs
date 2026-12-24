@@ -4,10 +4,12 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::source::{PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::FileIndex;
 use crate::grep::{GrepHit, GrepResults, Needle};
 use crate::plugin::HostRequest;
+
+const GREP_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
 
 /// A background grep search queued by [`GrepSource::filter`].
 pub(crate) struct PendingGrep {
@@ -16,15 +18,23 @@ pub(crate) struct PendingGrep {
     pub(crate) only: Option<Vec<usize>>,
 }
 
+/// The last search that finished.
+struct Finished {
+    /// The files that `results` counts, which a rescan may since have replaced.
+    index: Arc<FileIndex>,
+    needle: Needle,
+    results: GrepResults,
+}
+
 /// The lines of the project's files that contain the query.
 pub(crate) struct GrepSource {
     index: Option<Arc<FileIndex>>,
     scanning: bool,
+    /// A newer search is on its way: what `finished` found is drawn muted and
+    /// can't be opened.
     searching: bool,
     have_nerd_font: bool,
-    needle: Option<Needle>,
-    results_needle: Option<Needle>,
-    results: GrepResults,
+    finished: Option<Finished>,
     active_gen: u64,
     pending_search: Option<PendingGrep>,
     needs_cancel: bool,
@@ -38,9 +48,7 @@ impl GrepSource {
             scanning,
             searching: false,
             have_nerd_font,
-            needle: None,
-            results_needle: None,
-            results: GrepResults::default(),
+            finished: None,
             active_gen: 0,
             pending_search: None,
             needs_cancel: false,
@@ -51,8 +59,6 @@ impl GrepSource {
     pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
         self.index = Some(index);
         self.scanning = false;
-        self.results = GrepResults::default();
-        self.results_needle = None;
         self.filter(query);
     }
 
@@ -80,29 +86,45 @@ impl GrepSource {
         results: GrepResults,
         generation: u64,
     ) -> bool {
+        let Some(index) = self.index.as_ref() else {
+            return false;
+        };
         if generation != self.active_gen {
             return false;
         }
-        self.results = results;
-        self.results_needle = Some(needle);
+        self.finished = Some(Finished {
+            index: Arc::clone(index),
+            needle,
+            results,
+        });
         self.searching = false;
         true
     }
 
+    fn hits(&self) -> &[GrepHit] {
+        self.finished
+            .as_ref()
+            .map_or(&[], |f| f.results.hits.as_slice())
+    }
+
+    /// The hit at `at` and its files, once no newer search is on its way.
+    fn openable(&self, at: usize) -> Option<(&FileIndex, &GrepHit)> {
+        let finished = self.finished.as_ref().filter(|_| !self.searching)?;
+        Some((&finished.index, finished.results.hits.get(at)?))
+    }
+
     /// Matching lines as `(path, 1-based line)`, in order.
     pub(crate) fn lines(&self) -> Vec<(&str, usize)> {
-        let Some(index) = self.index.as_deref() else {
+        let Some(finished) = self.finished.as_ref() else {
             return Vec::new();
         };
-        self.results
-            .hits
-            .iter()
-            .filter_map(|h| index.file(h.file).map(|f| (f, h.row + 1)))
+        let hits = finished.results.hits.iter();
+        hits.filter_map(|h| finished.index.file(h.file).map(|f| (f, h.row + 1)))
             .collect()
     }
 
-    fn row<'a>(&'a self, hit: &'a GrepHit) -> Row<'a> {
-        let Some(file) = self.index.as_deref().and_then(|idx| idx.file(hit.file)) else {
+    fn row<'a>(&'a self, finished: &'a Finished, hit: &'a GrepHit) -> Row<'a> {
+        let Some(file) = finished.index.file(hit.file) else {
             return Row::default();
         };
         let mut spans = Vec::new();
@@ -112,24 +134,28 @@ impl GrepSource {
         }
         spans.push(Span::new(file, Role::Text));
         spans.push(Span::new(format!(":{}  ", hit.row + 1), Role::Muted));
-        self.push_line(hit, &mut spans);
+        push_line(hit, finished.needle.len(), &mut spans);
+        if self.searching {
+            for span in &mut spans {
+                span.role = Role::Muted;
+            }
+        }
         Row {
             spans,
             ..Row::default()
         }
     }
+}
 
-    /// The matching line, with what matched set apart.
-    fn push_line<'a>(&self, hit: &'a GrepHit, spans: &mut Vec<Span<'a>>) {
-        let len = self.results_needle.as_ref().map_or(0, Needle::len);
-        match hit.match_start {
-            Some(start) if len > 0 && start + len <= hit.text.len() => {
-                spans.push(Span::new(&hit.text[..start], Role::Text));
-                spans.push(Span::new(&hit.text[start..start + len], Role::Match));
-                spans.push(Span::new(&hit.text[start + len..], Role::Text));
-            }
-            _ => spans.push(Span::new(hit.text.as_str(), Role::Text)),
+/// The matching line, with the `len` bytes that matched set apart.
+fn push_line<'a>(hit: &'a GrepHit, len: usize, spans: &mut Vec<Span<'a>>) {
+    match hit.match_start {
+        Some(start) if len > 0 && start + len <= hit.text.len() => {
+            spans.push(Span::new(&hit.text[..start], Role::Text));
+            spans.push(Span::new(&hit.text[start..start + len], Role::Match));
+            spans.push(Span::new(&hit.text[start + len..], Role::Text));
         }
+        _ => spans.push(Span::new(hit.text.as_str(), Role::Text)),
     }
 }
 
@@ -149,25 +175,40 @@ impl PickerSource for GrepSource {
         if self.searching {
             return "searching...".to_owned();
         }
-        let more = if self.results.truncated { "+" } else { "" };
-        format!("{}{more}", self.results.hits.len())
+        self.finished.as_ref().map_or_else(String::new, |f| {
+            let more = if f.results.truncated { "+" } else { "" };
+            format!("{}{more}", f.results.hits.len())
+        })
     }
 
     fn len(&self) -> usize {
-        self.results.hits.len()
+        self.hits().len()
+    }
+
+    fn display_state(&self, query: &str) -> DisplayState {
+        if self.index.is_none() {
+            DisplayState::Indexing
+        } else if query.is_empty() {
+            DisplayState::IdlePrompt
+        } else if self.searching {
+            DisplayState::Searching
+        } else {
+            DisplayState::Ready
+        }
+    }
+
+    fn footer(&self) -> &'static str {
+        GREP_FOOTER
     }
 
     fn filter(&mut self, query: &str) {
         let Some(needle) = Needle::new(query) else {
-            self.needle = None;
-            self.results_needle = None;
-            self.results = GrepResults::default();
+            self.finished = None;
             self.searching = false;
             self.pending_search = None;
             self.needs_cancel = true;
             return;
         };
-        self.needle = Some(needle.clone());
         let Some(index) = self.index.as_ref() else {
             self.searching = false;
             self.pending_search = None;
@@ -175,11 +216,12 @@ impl PickerSource for GrepSource {
         };
         // A longer query can only match where the shorter one did, unless that
         // search was cut short.
-        let narrow = self
-            .results_needle
+        let only = self
+            .finished
             .as_ref()
-            .is_some_and(|old| old.narrows_to(&needle) && !self.results.truncated);
-        let only = narrow.then(|| self.results.files.clone());
+            .filter(|f| Arc::ptr_eq(&f.index, index))
+            .filter(|f| !f.results.truncated && f.needle.narrows_to(&needle))
+            .map(|f| f.results.files.clone());
         self.searching = true;
         self.needs_cancel = false;
         self.pending_search = Some(PendingGrep {
@@ -190,28 +232,27 @@ impl PickerSource for GrepSource {
     }
 
     fn rows(&self, range: Range<usize>, _query: &str) -> Vec<Row<'_>> {
-        self.results
-            .hits
-            .iter()
-            .skip(range.start)
+        let Some(finished) = self.finished.as_ref() else {
+            return Vec::new();
+        };
+        let shown = finished.results.hits.iter().skip(range.start);
+        shown
             .take(range.len())
-            .map(|hit| self.row(hit))
+            .map(|hit| self.row(finished, hit))
             .collect()
     }
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
-        let file_index = self.index.as_deref()?;
-        let hit = self.results.hits.get(index)?;
+        let (files, hit) = self.openable(index)?;
         Some(HostRequest::OpenFileAt {
-            path: file_index.path(hit.file)?,
+            path: files.path(hit.file)?,
             row: hit.row,
             col: hit.col,
         })
     }
 
     fn reveal(&self, index: usize) -> Option<PathBuf> {
-        let file_index = self.index.as_deref()?;
-        let hit = self.results.hits.get(index)?;
-        file_index.path(hit.file)
+        let (files, hit) = self.openable(index)?;
+        files.path(hit.file)
     }
 }
