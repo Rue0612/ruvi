@@ -1,7 +1,7 @@
 //! The pending list (decision 0032): the blocks a plugin said wait for the
 //! user (`chat/pending`), from every chat.
 
-use ruvi_core::chat::{ChatBlockKind, ChatError, ChatLayout};
+use ruvi_core::chat::{ChatBlockKind, ChatError};
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::ChatPendingParams;
@@ -94,10 +94,14 @@ impl ChatTabs {
             return false;
         }
         let area = chat_area(editor);
-        let layout = ChatLayout::new(chat.log.blocks(), area.width);
-        chat.view.select_row(&layout, layout.starts[index]);
-        chat.view.settle(&layout, area.height);
-        chat.place_cursor(editor, &layout);
+        let mut view = chat.view;
+        {
+            let layout = chat.layout_for(area.width);
+            view.select_row(&layout, layout.starts[index]);
+            view.settle(&layout, area.height);
+        }
+        chat.view = view;
+        chat.place_cursor(editor, area.width);
         let notice = chat.open_notice(block);
         self.outgoing.push(notice);
         true
