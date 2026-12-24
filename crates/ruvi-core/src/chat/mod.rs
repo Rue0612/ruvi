@@ -53,6 +53,19 @@ impl ChatBlockKind {
     }
 }
 
+/// A search match in a chat: a byte range of one block's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatMatch {
+    /// The block's index in the log.
+    pub block: usize,
+    /// Start byte in the block's text.
+    pub start: usize,
+    /// End byte in the block's text.
+    pub end: usize,
+    /// Whether it is the match the search is on (`CurSearch`).
+    pub current: bool,
+}
+
 /// One block of a chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatBlock {

@@ -36,10 +36,11 @@ fn the_chat_buffer_is_a_named_scratch_of_the_chat_filetype() {
 #[test]
 fn only_the_owner_changes_its_chat() {
     let mut chats = ChatTabs::default();
-    let (_, tab) = editor_with_chat(&mut chats);
+    let (mut editor, tab) = editor_with_chat(&mut chats);
     let blocks = vec![block(1, wire::ChatBlockKind::Agent, "Read")];
     chats
         .append(
+            &mut editor,
             "harness",
             ChatAppendParams {
                 tab,
@@ -47,10 +48,11 @@ fn only_the_owner_changes_its_chat() {
             },
         )
         .unwrap();
-    let other = chats.append("other", ChatAppendParams { tab, blocks });
+    let other = chats.append(&mut editor, "other", ChatAppendParams { tab, blocks });
     assert_eq!(other.unwrap_err().code, PERMISSION_DENIED);
     chats
         .write(
+            &mut editor,
             "harness",
             &ChatWriteParams {
                 tab,
@@ -61,6 +63,7 @@ fn only_the_owner_changes_its_chat() {
         .unwrap();
     chats
         .update(
+            &mut editor,
             "harness",
             &ChatUpdateParams {
                 tab,
@@ -75,14 +78,14 @@ fn only_the_owner_changes_its_chat() {
 #[test]
 fn a_bad_block_adds_none_of_the_batch() {
     let mut chats = ChatTabs::default();
-    let (_, tab) = editor_with_chat(&mut chats);
+    let (mut editor, tab) = editor_with_chat(&mut chats);
     let blocks = vec![
         block(1, wire::ChatBlockKind::User, "hi"),
         block(1, wire::ChatBlockKind::Agent, "dup"),
     ];
     assert!(
         chats
-            .append("harness", ChatAppendParams { tab, blocks })
+            .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
             .is_err()
     );
     assert_eq!(chats.tabs[0].log.blocks(), []);
@@ -96,12 +99,91 @@ fn steps_move_only_in_a_chat_tab() {
         .map(|id| block(id, wire::ChatBlockKind::Agent, "line"))
         .collect();
     chats
-        .append("harness", ChatAppendParams { tab, blocks })
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
         .unwrap();
-    assert!(chats.step(&editor, ChatStep::First));
-    assert!(chats.step(&editor, ChatStep::Down));
+    assert!(chats.step(&mut editor, ChatStep::First));
+    assert!(chats.step(&mut editor, ChatStep::Down));
     assert!(!chats.tabs[0].view.follow);
     let first = editor.tab_order()[0];
     let _ = editor.switch_tab(first);
-    assert!(!chats.step(&editor, ChatStep::Down));
+    assert!(!chats.step(&mut editor, ChatStep::Down));
+}
+
+#[test]
+fn yy_copies_the_selected_message_line_wise() {
+    use ruvi_core::registers::{RegisterKind, RegisterName};
+
+    let mut ui = super::super::host_ui::PluginUi::default();
+    let (mut editor, tab) = editor_with_chat(&mut ui.chats);
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::Agent, "first\nsecond\nthird"),
+        block(2, wire::ChatBlockKind::Agent, "last"),
+    ];
+    ui.chats
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+    assert!(ui.chats.step(&mut editor, ChatStep::First));
+    let told = ui.chat_command(super::super::chat_actions::COPY_MESSAGE, &mut editor);
+    assert_eq!(told.as_deref(), Some("3 lines yanked"));
+    let entry = editor
+        .read_register_with(RegisterName::Unnamed, None, None, None)
+        .unwrap();
+    assert_eq!(entry.text, "first\nsecond\nthird\n");
+    assert_eq!(entry.kind, RegisterKind::Linewise);
+}
+
+#[test]
+fn a_search_in_the_chat_buffer_selects_the_block_it_found() {
+    let mut chats = ChatTabs::default();
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::User, "count words"),
+        block(2, wire::ChatBlockKind::Agent, "Reading src/lib.rs"),
+        block(3, wire::ChatBlockKind::Agent, "Done"),
+    ];
+    chats
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+    assert_eq!(editor.cursor().0, 33, "following: on the last block");
+    editor.set_cursor(ruvi_core::coords::CharIdx(21));
+    assert_eq!(
+        chats.selected_text(&mut editor).as_deref(),
+        Some("Reading src/lib.rs")
+    );
+    assert!(chats.step(&mut editor, ChatStep::Up));
+    assert_eq!(editor.cursor().0, 0, "the cursor follows j and k");
+}
+
+#[test]
+fn a_search_keeps_its_place_while_the_agent_writes() {
+    use ruvi_core::coords::CharIdx;
+
+    let mut chats = ChatTabs::default();
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::User, "count words"),
+        block(2, wire::ChatBlockKind::Agent, "Reading"),
+    ];
+    chats
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+    // A search lands on "words", in the first block.
+    editor.set_cursor(CharIdx(6));
+    chats
+        .write(
+            &mut editor,
+            "harness",
+            &ChatWriteParams {
+                tab,
+                block: 2,
+                text: " src/lib.rs".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(editor.cursor(), CharIdx(6), "still on the match");
+    assert_eq!(
+        chats.selected_text(&mut editor).as_deref(),
+        Some("count words")
+    );
+    assert_eq!(editor.cursor(), CharIdx(6), "yy does not move it");
 }

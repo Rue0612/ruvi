@@ -183,13 +183,13 @@ impl PluginUi {
                     to_value(&result)
                 }),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
-                .and_then(|p| self.chats.append(&plugin, p))
+                .and_then(|p| self.chats.append(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_WRITE => take_params::<ChatWriteParams>(params)
-                .and_then(|p| self.chats.write(&plugin, &p))
+                .and_then(|p| self.chats.write(editor, &plugin, &p))
                 .map(|()| Value::Null),
             methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
-                .and_then(|p| self.chats.update(&plugin, &p))
+                .and_then(|p| self.chats.update(editor, &plugin, &p))
                 .map(|()| Value::Null),
             methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
                 .and_then(|p| self.docked.close(editor, &plugin, p.input))

@@ -119,6 +119,8 @@ A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, question
 | `k`, `<Up>` | Previous message |
 | `gg` | First message |
 | `G` | Last message, following new ones |
+| `yy` | Copy the message, line-wise, as `yy` copies a line |
+| `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
 

@@ -111,6 +111,23 @@ impl ChatLayout {
         self.ends[index] - self.starts[index]
     }
 
+    /// The text row of block `index` that holds byte `byte` of its text:
+    /// the first or last one for a byte in the blank lines around it.
+    #[must_use]
+    pub fn row_of(&self, index: usize, byte: usize) -> Option<usize> {
+        let rows = *self.starts.get(index)?..*self.ends.get(index)?;
+        let mut found = None;
+        for row in rows {
+            if let ChatRowKind::Text { start, .. } = self.rows[row].kind {
+                if found.is_some() && start > byte {
+                    break;
+                }
+                found = Some(row);
+            }
+        }
+        found
+    }
+
     /// The block row `row` belongs to, `None` on a gap.
     #[must_use]
     pub fn block_at(&self, row: usize) -> Option<usize> {

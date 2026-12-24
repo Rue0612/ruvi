@@ -17,6 +17,7 @@ mod viewport;
 mod virtual_lines;
 mod windows;
 
+pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
     SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
     project_syntax_spans,

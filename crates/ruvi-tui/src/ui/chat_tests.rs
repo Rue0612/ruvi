@@ -1,9 +1,20 @@
-use ruvi_core::chat::{ChatBlockKind, ChatLayout, ChatLog, ChatView};
+use std::collections::BTreeMap;
+
+use ruvi_core::chat::{ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatView};
 use ruvi_core::layout::Rect;
 
 use super::*;
 
 fn draw(log: &ChatLog, view: ChatView, width: u16, height: u16) -> (CellGrid, UiTheme) {
+    draw_found(log, view, (width, height), &BTreeMap::new())
+}
+
+fn draw_found(
+    log: &ChatLog,
+    view: ChatView,
+    (width, height): (u16, u16),
+    matches: &BTreeMap<usize, Vec<ChatMatch>>,
+) -> (CellGrid, UiTheme) {
     let theme = UiTheme::default();
     let layout = ChatLayout::new(log.blocks(), width);
     let mut view = view;
@@ -15,7 +26,13 @@ fn draw(log: &ChatLog, view: ChatView, width: u16, height: u16) -> (CellGrid, Ui
         width,
         height,
     };
-    render_chat(&mut grid, area, log.blocks(), &layout, &view, &theme);
+    let frame = ChatFrame {
+        blocks: log.blocks(),
+        layout: &layout,
+        view: &view,
+        matches,
+    };
+    render_chat(&mut grid, area, &frame, &theme);
     (grid, theme)
 }
 
@@ -61,4 +78,22 @@ fn plugin_text_cannot_draw_escapes() {
     log.append(1, ChatBlockKind::Agent, "\x1b[2Jboom").unwrap();
     let (grid, _) = draw(&log, ChatView::default(), 30, 2);
     assert_eq!(grid.row_text(0).trim_end(), "  [2Jboom");
+}
+
+#[test]
+fn search_matches_use_the_search_colors() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "count words, count lines")
+        .unwrap();
+    let found = |start, end, current| ChatMatch {
+        block: 0,
+        start,
+        end,
+        current,
+    };
+    let matches = BTreeMap::from([(0, vec![found(0, 5, true), found(13, 18, false)])]);
+    let (grid, theme) = draw_found(&log, ChatView::default(), (40, 2), &matches);
+    assert_eq!(grid.get(0, 2).unwrap().bg, theme.cursearch_bg);
+    assert_eq!(grid.get(0, 15).unwrap().bg, theme.search_bg);
+    assert_eq!(grid.get(0, 8).unwrap().bg, theme.chat_selected_bg());
 }

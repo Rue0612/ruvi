@@ -2,6 +2,7 @@
 //! `chat` context of `[keymaps]`, active only in a plugin's chat tab.
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_modal::keymap_spec::{CHAT_CONTEXT, DefaultBinding};
 
 use super::chat_tab::ChatStep;
@@ -15,6 +16,8 @@ pub(crate) const PREV_MESSAGE: &str = "chat.prev_message";
 pub(crate) const FIRST_MESSAGE: &str = "chat.first_message";
 /// Selects the last message and follows new ones.
 pub(crate) const LAST_MESSAGE: &str = "chat.last_message";
+/// Copies the selected message, as `yy` copies a line.
+pub(crate) const COPY_MESSAGE: &str = "chat.copy_message";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -42,6 +45,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<Up>", PREV_MESSAGE, "Previous message"),
     key("gg", FIRST_MESSAGE, "First message"),
     key("G", LAST_MESSAGE, "Last message, following new ones"),
+    key("yy", COPY_MESSAGE, "Copy the message"),
     key("<C-e>", SCROLL_DOWN, "Scroll one line down"),
     key("<C-y>", SCROLL_UP, "Scroll one line up"),
     key("<C-d>", HALF_PAGE_DOWN, "Scroll half the chat down"),
@@ -57,10 +61,16 @@ pub(crate) fn is_chat_command(id: &str) -> bool {
 /// Told when a chat key runs outside a chat tab.
 const NO_CHAT: &str = "No chat in this tab";
 
+/// Copies of more lines than this are told, as Vim's `report` option.
+const REPORT_LINES: usize = 2;
+
 impl PluginUi {
     /// Runs chat command `id` in the chat of the active tab. Returns the
     /// message to show, if any.
-    pub(crate) fn chat_command(&mut self, id: &str, editor: &EditorState) -> Option<String> {
+    pub(crate) fn chat_command(&mut self, id: &str, editor: &mut EditorState) -> Option<String> {
+        if id == COPY_MESSAGE {
+            return self.copy_message(editor);
+        }
         let step = match id {
             NEXT_MESSAGE => ChatStep::Down,
             PREV_MESSAGE => ChatStep::Up,
@@ -75,9 +85,30 @@ impl PluginUi {
         (!self.chats.step(editor, step)).then(|| NO_CHAT.to_owned())
     }
 
+    /// Copies the selected message to the unnamed register, line-wise.
+    fn copy_message(&mut self, editor: &mut EditorState) -> Option<String> {
+        if !self.chats.here(editor) {
+            return Some(NO_CHAT.to_owned());
+        }
+        let mut text = self.chats.selected_text(editor)?;
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let lines = text.lines().count();
+        editor.yank_to_register(
+            None,
+            RegisterEntry {
+                text,
+                kind: RegisterKind::Linewise,
+                block_width: None,
+            },
+        );
+        (lines > REPORT_LINES).then(|| format!("{lines} lines yanked"))
+    }
+
     /// The mouse wheel over the chat of the active tab scrolls it by
     /// `rows`. Returns whether the active tab is a chat tab.
-    pub(crate) fn chat_wheel(&mut self, editor: &EditorState, rows: isize) -> bool {
+    pub(crate) fn chat_wheel(&mut self, editor: &mut EditorState, rows: isize) -> bool {
         self.chats.step(editor, ChatStep::Scroll(rows))
     }
 }
