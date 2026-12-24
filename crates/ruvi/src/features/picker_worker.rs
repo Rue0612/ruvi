@@ -319,19 +319,12 @@ fn take_next_work(shared: &WorkerShared) -> NextWork {
 }
 
 fn finish_work(shared: &WorkerShared, result: Option<WorkerResult>) {
-    let mut notify_ui = false;
     if let Some(result) = result {
         lock(&shared.outbox).push(result);
-        notify_ui = true;
-    }
-    {
-        let mut inbox = lock(&shared.inbox);
-        inbox.busy = false;
-        shared.cond.notify_all();
-    }
-    if notify_ui {
         (shared.wake)();
     }
+    lock(&shared.inbox).busy = false;
+    shared.cond.notify_all();
 }
 
 fn worker_main(shared: &WorkerShared) {

@@ -262,3 +262,43 @@ fn closing_cancels_in_flight_work_and_debounce_coalesces_grep() {
     rig.picker().wait_for_idle();
     assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 2)]);
 }
+
+#[test]
+fn old_grep_results_stay_muted_and_closed_to_enter_until_the_new_ones_arrive() {
+    let mut rig = AsyncRig::new();
+    rig.load_picker();
+    rig.picker().set_grep_debounce(Duration::ZERO);
+    rig.dispatch(GREP_COMMAND);
+    rig.type_raw("alp");
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 2)]);
+
+    rig.picker().set_worker_paused(true);
+    rig.type_raw("h");
+    let muted = UiTheme::default().gutter_fg;
+    let colors = |rig: &AsyncRig| {
+        let (grid, screen) = rig.render_screen(100, 30);
+        let row = (0..30)
+            .find(|&r| grid.row_text(r).contains("src/main.rs:2"))
+            .unwrap_or_else(|| panic!("the old result left the screen:\n{screen}"));
+        let text = grid.row_text(row);
+        let start = text[..text.find("src/main.rs").unwrap()].chars().count();
+        let end = text[..text.find("alpha();").unwrap()].chars().count();
+        [start, end].map(|col| grid.get(row, u16::try_from(col).unwrap()).unwrap().fg)
+    };
+    assert_eq!(colors(&rig), [muted, muted]);
+
+    let enter = KeyPress::new(KeyCode::Enter, KeyModifiers::NONE);
+    let press = |rig: &mut AsyncRig| {
+        rig.host
+            .handle_key(enter, &rig.editor, &rig.registry, (100, 30))
+            .expect("picker has focus")
+    };
+    assert_eq!(press(&mut rig), [], "an old result opened");
+    assert!(rig.picker().is_open());
+
+    rig.picker().set_worker_paused(false);
+    rig.picker().wait_for_idle();
+    assert!(!colors(&rig).contains(&muted));
+    assert_eq!(press(&mut rig).len(), 1);
+}
