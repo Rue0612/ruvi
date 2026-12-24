@@ -18,7 +18,7 @@ use crate::codec::{FrameReader, FrameWriter};
 use crate::jsonrpc::{Message, RequestId, ResponseError, error_codes};
 
 /// The server end of an in-memory pipe, driven step by step by the test.
-struct MockServer {
+pub struct MockServer {
     reader: FrameReader<ReadHalf<DuplexStream>>,
     writer: FrameWriter<WriteHalf<DuplexStream>>,
 }
@@ -66,7 +66,7 @@ fn options() -> ClientOptions {
 
 /// Starts a client against a mock server answering `initialize` with
 /// `capabilities`, and returns both ends after the handshake.
-async fn connect(capabilities: Value) -> (LspClient, IncomingReceiver, MockServer, Value) {
+pub async fn connect(capabilities: Value) -> (LspClient, IncomingReceiver, MockServer, Value) {
     let (client_end, server_end) = tokio::io::duplex(1024);
     let (client_read, client_write) = tokio::io::split(client_end);
     let (server_read, server_write) = tokio::io::split(server_end);

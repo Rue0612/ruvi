@@ -100,7 +100,10 @@ impl DocTracker {
     /// Forgets the files under `root`, so the next [`poll`](Self::poll)
     /// announces them again (their servers could not start before).
     pub fn forget_under(&mut self, root: &Path) {
-        self.docs.retain(|_, doc| !doc.path.starts_with(root));
+        self.docs.retain(|_, doc| {
+            let path = std::path::absolute(&doc.path);
+            !path.as_ref().unwrap_or(&doc.path).starts_with(root)
+        });
     }
 
     /// Events for a buffer that was just written: pending changes, then `didSave`.

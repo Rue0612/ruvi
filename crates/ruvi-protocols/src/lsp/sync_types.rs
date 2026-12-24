@@ -116,6 +116,12 @@ pub enum SyncNotice {
         /// Workspace root the server would run in.
         root: PathBuf,
     },
+    /// No server may run for a file, so nothing was started and there is
+    /// nothing to ask.
+    OffLimits {
+        /// Workspace root a server would run in.
+        root: PathBuf,
+    },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
