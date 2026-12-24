@@ -200,7 +200,7 @@ A small window in the bottom-right corner shows what a server is doing. It goes 
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
-- `<C-k>` in Insert mode — Signature of the call you are typing, with the active parameter marked `▸`; it closes when you type or move
+- `<C-k>` in Insert mode — Signature of the call you are typing, with the active parameter marked `▸`; it closes when you type, move or press `<C-k>` again
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
 

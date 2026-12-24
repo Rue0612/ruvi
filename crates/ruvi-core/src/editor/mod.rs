@@ -548,6 +548,8 @@ pub struct WindowState {
     virtual_lines: Option<Arc<WindowVirtualLines>>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<CompactString>,
+    /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
+    gutter_hidden: bool,
     /// Text viewport dimensions `(cols, rows)`.
     viewport: (u16, u16),
     display_map: Arc<DisplayMap>,
@@ -586,6 +588,7 @@ impl WindowState {
             qf_origin_window: None,
             virtual_lines: None,
             key_layer: None,
+            gutter_hidden: false,
             viewport,
             display_map: Arc::new(DisplayMap::new()),
             closed_folds: Vec::new(),

@@ -387,6 +387,7 @@ impl EditorState {
                 win.alternate_buffer = Some(win.buffer_id);
             }
             win.buffer_id = buffer_id;
+            win.restore_gutter(&self.default_options);
             win.cursor = CharIdx(0);
             win.top_visual_row = VisualRow(0);
             win.left_col = DisplayCol(0);
