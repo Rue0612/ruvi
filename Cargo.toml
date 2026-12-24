@@ -65,10 +65,7 @@ unicode-segmentation = "1.13"
 unicode-width = "0.2"
 
 # Search / FS / Git
-grep-searcher = "0.1"
-grep-regex = "0.1"
 ignore = { version = "0.4", default-features = false }
-gix = { version = "0.90", default-features = false }
 notify = "8"
 tempfile = "3.27"
 trash = "5.4"
@@ -97,7 +94,6 @@ tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "io-util", 
 tree-sitter = "0.25"
 tree-sitter-loader = { version = "0.25", default-features = false }
 lsp-types = { version = "0.97", features = ["proposed"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 landlock = "0.4"
 # System call filter of the plugin sandbox (decision 0034); `libc` only names
 # the calls.
