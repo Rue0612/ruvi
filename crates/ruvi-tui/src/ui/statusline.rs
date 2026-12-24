@@ -71,6 +71,10 @@ pub(crate) struct ModernInput<'a> {
     pub view: bool,
     pub dirty: bool,
     pub readonly: bool,
+    pub truncated: bool,
+    pub large_file_guard: bool,
+    pub binary_guard: bool,
+    pub encoding_lossy: bool,
     pub filetype: Option<&'a str>,
     pub line_ending: LineEnding,
     pub size_bytes: usize,
@@ -234,6 +238,17 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     if input.readonly {
         filename.push_str("[RO]");
     }
+    if input.truncated {
+        filename.push_str("[TRUNC 10MiB]");
+    } else if input.large_file_guard {
+        filename.push_str("[LARGE]");
+    }
+    if input.binary_guard {
+        filename.push_str("[BIN]");
+    }
+    if input.encoding_lossy {
+        filename.push_str("[LOSSY]");
+    }
 
     let fileinfo = match input.filetype {
         _ if input.view => String::new(),
@@ -325,170 +340,5 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_view_shows_only_its_name() {
-        let mut view = input(120);
-        view.view = true;
-        view.git_head = None;
-        view.full_path = Some("Chat demo-1");
-        view.relative_path = Some("Chat demo-1");
-        let text: String = modern_pieces(&view).into_iter().map(|p| p.text).collect();
-        assert!(text.contains("Chat demo-1"), "{text:?}");
-        assert!(!text.contains("rust") && !text.contains("12:"), "{text:?}");
-    }
-
-    fn input(width: u16) -> ModernInput<'static> {
-        ModernInput {
-            width,
-            active: true,
-            mode: "NORMAL",
-            icons: false,
-            git_head: Some("main"),
-            diagnostics: [0; 4],
-            full_path: Some("/home/rue/ruvi/src/main.rs"),
-            relative_path: Some("src/main.rs"),
-            view: false,
-            dirty: false,
-            readonly: false,
-            filetype: Some("rust"),
-            line_ending: LineEnding::Lf,
-            size_bytes: 4311,
-            search: None,
-            line: 12,
-            virtual_col: 5,
-        }
-    }
-
-    fn line(pieces: &[Piece]) -> String {
-        pieces.iter().map(|p| p.text.as_str()).collect()
-    }
-
-    #[test]
-    fn diagnostics_counts_show_after_git_when_there_is_room() {
-        let mut i = input(150);
-        i.diagnostics = [2, 0, 1, 0];
-        assert!(line(&modern_pieces(&i)).contains(" Git main Diag E2 I1 "));
-        i.diagnostics = [0; 4];
-        assert!(!line(&modern_pieces(&i)).contains("Diag"));
-        i.diagnostics = [1, 0, 0, 0];
-        i.width = 60;
-        assert!(!line(&modern_pieces(&i)).contains("Diag"));
-    }
-
-    #[test]
-    fn wide_window_shows_every_section() {
-        let mut i = input(150);
-        i.dirty = true;
-        i.search = Some((3, 7));
-        let pieces = modern_pieces(&i);
-        let text = line(&pieces);
-        assert_eq!(text_width(&text), 150);
-        assert!(
-            text.starts_with(" Normal  Git main  /home/rue/ruvi/src/main.rs[+] "),
-            "{text:?}"
-        );
-        assert!(
-            text.ends_with(" rust utf-8[unix] 4.21KiB  3/7 12:5  "),
-            "{text:?}"
-        );
-        assert_eq!(pieces[0].role, Role::Mode(ModeKind::Normal));
-        assert_eq!(pieces.last().unwrap().role, Role::Mode(ModeKind::Normal));
-    }
-
-    #[test]
-    fn narrow_window_shortens_and_hides_sections() {
-        let mut i = input(80);
-        i.search = Some((3, 7));
-        let text = line(&modern_pieces(&i));
-        assert!(text.starts_with(" N  Git main  src/main.rs "), "{text:?}");
-        assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
-
-        let mut i = input(60);
-        i.search = Some((3, 7));
-        let text = line(&modern_pieces(&i));
-        assert!(text.ends_with(" rust  12:5  "), "{text:?}");
-        assert_eq!(text_width(&text), 60);
-
-        let text = line(&modern_pieces(&input(30)));
-        assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
-        assert_eq!(text_width(&text), 30);
-    }
-
-    #[test]
-    fn very_narrow_window_keeps_the_location() {
-        let mut i = input(40);
-        i.git_head = Some("feature/statusline-wide");
-        let text = line(&modern_pieces(&i));
-        assert_eq!(text_width(&text), 40);
-        assert!(text.ends_with(" 12:5  "), "{text:?}");
-        assert!(text.contains('<'), "{text:?}");
-    }
-
-    #[test]
-    fn long_file_name_is_cut_from_the_start() {
-        let mut i = input(40);
-        i.relative_path = Some("a/very/long/path/to/some/deeply/nested/file.rs");
-        let text = line(&modern_pieces(&i));
-        assert_eq!(text_width(&text), 40);
-        assert!(text.contains(" <"), "{text:?}");
-        assert!(text.contains("file.rs "), "{text:?}");
-    }
-
-    #[test]
-    fn mode_colors_and_labels() {
-        assert_eq!(mode_info("INSERT").2, ModeKind::Insert);
-        assert_eq!(mode_info("V-BLOCK").0, "V-Block");
-        assert_eq!(mode_info("V-BLOCK").1, "V-B");
-        assert_eq!(mode_info("COMMAND").2, ModeKind::Command);
-        assert_eq!(mode_info("O-PENDING").0, "Normal");
-        assert_eq!(mode_info("SELECT").2, ModeKind::Other);
-        assert_eq!(mode_info("WEIRD").0, "Weird");
-    }
-
-    #[test]
-    fn unnamed_buffer_and_no_filetype_and_no_repo() {
-        let mut i = input(150);
-        i.full_path = None;
-        i.relative_path = None;
-        i.filetype = None;
-        i.git_head = None;
-        let pieces = modern_pieces(&i);
-        let text = line(&pieces);
-        assert!(text.starts_with(" Normal  [No Name] "), "{text:?}");
-        assert!(text.ends_with(" 12:5  "), "{text:?}");
-        assert!(
-            !pieces
-                .iter()
-                .any(|p| p.role == Role::Devinfo || p.role == Role::Fileinfo)
-        );
-    }
-
-    #[test]
-    fn icons_counts_and_sizes() {
-        let mut i = input(150);
-        i.icons = true;
-        i.search = Some((150, 300));
-        i.line_ending = LineEnding::CrLf;
-        let text = line(&modern_pieces(&i));
-        assert!(text.contains("\u{e725} main"), "{text:?}");
-        assert!(text.contains("\u{e7a8} rust utf-8[dos]"), "{text:?}");
-        assert!(text.contains(">99/>99"), "{text:?}");
-        assert_eq!(format_size(512), "512B");
-        assert_eq!(format_size(1536), "1.50KiB");
-        assert_eq!(format_size(3 * 1024 * 1024), "3.00MiB");
-    }
-
-    #[test]
-    fn inactive_window_shows_full_path_on_one_bar() {
-        let mut i = input(50);
-        i.active = false;
-        let pieces = modern_pieces(&i);
-        assert_eq!(pieces.len(), 1);
-        assert_eq!(pieces[0].role, Role::Inactive);
-        assert!(pieces[0].text.starts_with("/home/rue/ruvi/src/main.rs "));
-        assert_eq!(text_width(&pieces[0].text), 50);
-    }
-}
+#[path = "statusline_tests.rs"]
+mod tests;
