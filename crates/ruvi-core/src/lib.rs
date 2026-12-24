@@ -27,6 +27,7 @@ pub mod message_pager;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
+pub(crate) mod path_util;
 pub mod persistence;
 pub mod placement;
 pub mod plugin_api;
