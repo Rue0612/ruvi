@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
+use ruvi_core::disk_base::DiskBase;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io;
 use ruvi_core::review::{
@@ -112,21 +113,26 @@ impl PluginReviews {
         self.show(editor, id, file, Some(hunk));
         Ok(())
     }
-    /// Finishes session `id`: checks `STALE_VERSION`, applies accepted hunks as
-    /// one atomic undoable [`Transaction`] per file (or atomic save for unopened
-    /// files), removes the session, and returns `review/resolved`.
+    /// Why review `id` can't be applied now, if so.
+    pub(crate) fn blocked(&mut self, id: u64, editor: &EditorState) -> Option<ResponseError> {
+        plan_apply(self.store.get_mut(id)?, editor).err()
+    }
+    /// Finishes session `id`: checks that no file changed since it was
+    /// proposed, saves the accepted hunks of unopened files, then applies
+    /// those of open ones as one undoable [`Transaction`] per file. When a
+    /// file can't be saved, the review stays open (decision 0039).
     pub(crate) fn finish(
         &mut self,
         id: u64,
         editor: &mut EditorState,
     ) -> Result<ResolvedReview, ResponseError> {
         let _ = self.sync(editor);
-        let plans = plan_apply(
-            self.store
-                .get_mut(id)
-                .ok_or_else(|| invalid(format!("no review {id}")))?,
-            editor,
-        )?;
+        let session = self
+            .store
+            .get_mut(id)
+            .ok_or_else(|| invalid(format!("no review {id}")))?;
+        let mut plans = plan_apply(session, editor)?;
+        save_unopened(&mut plans, session, editor)?;
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
         let decision = match session.summary_decision() {
@@ -240,36 +246,25 @@ fn prepare_review_file(
         }
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
-    let (path, buffer, base_version, before_buf) = if let Some(bid) = open_id {
+    let (path, buffer, before_buf) = if let Some(bid) = open_id {
         let buf = editor.buffer(bid).expect("validated buffer");
         check_version(bid, buf, change.version)?;
         let path = checked
             .or_else(|| buf.path().cloned())
             .unwrap_or_else(|| PathBuf::from(format!("[buffer {}]", bid.0)));
-        (
-            path,
-            Some(bid),
-            Some(buf.version().0),
-            Buffer::from_rope(buf.rope().clone()),
-        )
+        let open = Some((bid, buf.version().0));
+        (path, open, Buffer::from_rope(buf.rope().clone()))
     } else {
         let resolved = checked.expect("validated path");
-        (
-            resolved.clone(),
-            None,
-            None,
-            io::load_file(&resolved).map_err(req_failed)?,
-        )
+        let on_disk = io::load_file(&resolved).map_err(req_failed)?;
+        (resolved, None, on_disk)
     };
     let before = before_buf.rope().to_string();
     let after = apply_edits_in_memory(idx, &before_buf, &change.edits)?;
-    Ok(ReviewFile::from_texts(
-        path,
-        buffer,
-        base_version,
-        &before,
-        &after,
-    ))
+    let (buffer, version) = buffer.unzip();
+    let mut file = ReviewFile::from_texts(path, buffer, version, &before, &after);
+    file.disk = buffer.is_none().then(|| DiskBase::of(&before_buf));
+    Ok(file)
 }
 
 fn apply_edits_in_memory(
@@ -384,8 +379,11 @@ fn req_failed(err: impl std::fmt::Display) -> ResponseError {
 
 #[path = "review_apply.rs"]
 mod apply;
-use apply::{execute_apply, plan_apply};
+use apply::{execute_apply, plan_apply, save_unopened};
 
+#[cfg(test)]
+#[path = "review_disk_tests.rs"]
+mod disk_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod tests;

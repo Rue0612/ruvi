@@ -10,6 +10,7 @@ pub mod chat;
 pub mod coords;
 pub mod diagnostics;
 pub mod diff;
+pub mod disk_base;
 pub mod display_map;
 pub mod editor;
 pub mod extmarks;
