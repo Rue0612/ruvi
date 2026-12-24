@@ -1,12 +1,42 @@
 //! Tests of the sync thread against fake language servers.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use ropey::Rope;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
-use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
 
+use super::startup_tests::{FAKE_SERVER, TIMED_SERVER};
 use super::*;
-use crate::lsp::PositionEncoding;
+use crate::lsp::complete::CompletionRequest;
+use crate::lsp::manager::AttachOutcome;
+use crate::lsp::navigate::{self, NavRequest};
 use crate::lsp::progress::ProgressKind;
+use crate::lsp::refactor::RefactorRequest;
+
+pub(super) fn python_def(
+    name: &str,
+    python: &Path,
+    script: &Path,
+    language: &str,
+    extra_args: &[&str],
+) -> ServerDefinition {
+    let mut args = vec!["-I".into(), script.display().to_string()];
+    args.extend(extra_args.iter().map(|s| (*s).to_owned()));
+    ServerDefinition {
+        name: name.into(),
+        command: super::super::ServerCommand {
+            program: python.to_path_buf(),
+            args,
+        },
+        languages: vec![language.into()],
+        root_markers: vec![],
+        initialization_options: None,
+        settings: None,
+    }
+}
 
 fn edit(buf: &mut Buffer, edits: Vec<(usize, usize, &str)>) {
     let edits = edits
@@ -18,108 +48,6 @@ fn edit(buf: &mut Buffer, edits: Vec<(usize, usize, &str)>) {
         .unwrap();
 }
 
-/// Applies LSP events the way a server does.
-fn apply(
-    mut text: Rope,
-    events: &[TextDocumentContentChangeEvent],
-    enc: PositionEncoding,
-) -> String {
-    for ev in events {
-        let range = ev.range.unwrap();
-        let r = super::super::position::range_to_bytes(&text, range, enc);
-        let start = text.byte_to_char(r.start);
-        let end = text.byte_to_char(r.end);
-        text.remove(start..end);
-        text.insert(start, &ev.text);
-    }
-    text.to_string()
-}
-
-#[test]
-fn events_replay_to_the_current_text_for_every_encoding() {
-    for enc in [
-        PositionEncoding::Utf8,
-        PositionEncoding::Utf16,
-        PositionEncoding::Utf32,
-    ] {
-        let mut buf = Buffer::from_text("héllo 😀 wörld\nsecond line\nthird");
-        let v0 = buf.version();
-        let start = buf.rope().clone();
-        edit(&mut buf, vec![(0, 1, "H"), (15, 20, "WÖRLD!")]);
-        edit(&mut buf, vec![(0, 0, "new\n")]);
-        edit(&mut buf, vec![(30, 36, "")]);
-        let changes: Vec<BufferChange> = buf.changes_since(v0).unwrap().cloned().collect();
-        let events = content_changes(&changes, enc);
-        assert_eq!(
-            apply(start, &events, enc),
-            buf.rope().to_string(),
-            "{enc:?}"
-        );
-    }
-}
-
-/// A language server in Python: answers `initialize` and reports one
-/// warning for every document it opens, then exits on `exit`.
-const FAKE_SERVER: &str = r#"
-import json, sys
-def read():
-    n = 0
-    while True:
-        line = sys.stdin.buffer.readline()
-        if not line:
-            return None
-        if line in (b"\r\n", b"\n"):
-            break
-        if line.lower().startswith(b"content-length:"):
-            n = int(line.split(b":")[1])
-    return json.loads(sys.stdin.buffer.read(n))
-def send(m):
-    b = json.dumps(m).encode()
-    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(b) + b)
-    sys.stdout.buffer.flush()
-while True:
-    m = read()
-    if m is None or m.get("method") == "exit":
-        break
-    if m.get("method") == "initialize":
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {
-            "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 2},
-            "hoverProvider": True, "definitionProvider": True,
-            "renameProvider": True, "codeActionProvider": True}}})
-    elif m.get("method") == "textDocument/rename":
-        uri = m["params"]["textDocument"]["uri"]
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"documentChanges": [{
-            "textDocument": {"uri": uri, "version": None},
-            "edits": [{"range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 5}},
-                       "newText": m["params"]["newName"]}]}]}})
-    elif m.get("method") == "textDocument/codeAction":
-        uri = m["params"]["textDocument"]["uri"]
-        n = len(m["params"]["context"]["diagnostics"])
-        send({"jsonrpc": "2.0", "id": m["id"], "result": [
-            {"title": "fix %d" % n, "kind": "quickfix", "edit": {"changes": {uri: [
-                {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
-                 "newText": "// "}]}}},
-            {"title": "off", "disabled": {"reason": "no"}}]})
-    elif m.get("method") == "textDocument/hover":
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"contents": {"kind": "markdown",
-            "value": "line %d col %d" % (m["params"]["position"]["line"], m["params"]["position"]["character"])}}})
-    elif m.get("method") == "textDocument/definition":
-        send({"jsonrpc": "2.0", "id": m["id"], "result": [{"uri": m["params"]["textDocument"]["uri"],
-            "range": {"start": {"line": 1, "character": 3}, "end": {"line": 1, "character": 4}}}]})
-    elif m.get("method") == "shutdown":
-        send({"jsonrpc": "2.0", "id": m["id"], "result": None})
-    elif m.get("method") == "textDocument/didOpen":
-        d = m["params"]["textDocument"]
-        for value in ({"kind": "begin", "title": "cargo clippy", "percentage": 0},
-                      {"kind": "report", "message": "1/2", "percentage": 50},
-                      {"kind": "end"}):
-            send({"jsonrpc": "2.0", "method": "$/progress",
-                  "params": {"token": "fake/check", "value": value}})
-        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {
-            "uri": d["uri"], "diagnostics": [{"range": {"start": {"line": 0, "character": 0},
-            "end": {"line": 0, "character": 2}}, "severity": 2, "message": "fake warning"}]}})
-"#;
-
 #[test]
 fn server_progress_reaches_the_editor_thread_and_wakes_it() {
     // Regression: `$/progress` used to be dropped by the sync thread, so
@@ -130,18 +58,10 @@ fn server_progress_reaches_the_editor_thread_and_wakes_it() {
     std::fs::write(&script, FAKE_SERVER).unwrap();
     let root = dir.path().to_path_buf();
     let setup: Setup = Box::new(move || {
-        let definition = ServerDefinition {
-            name: "fake".into(),
-            command: super::super::ServerCommand {
-                program: python,
-                args: vec!["-I".into(), script.display().to_string()],
-            },
-            languages: vec!["rust".into()],
-            root_markers: vec![],
-            initialization_options: None,
-            settings: None,
-        };
-        (vec![definition], Arc::new(|_: &Path| true))
+        (
+            vec![python_def("fake", &python, &script, "rust", &[])],
+            Arc::new(|_: &Path| true),
+        )
     });
     let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = Arc::clone(&wakes);
@@ -185,18 +105,10 @@ fn server_diagnostics_reach_the_editor_thread() {
     std::fs::write(&script, FAKE_SERVER).unwrap();
     let root = dir.path().to_path_buf();
     let setup: Setup = Box::new(move || {
-        let definition = ServerDefinition {
-            name: "fake".into(),
-            command: super::super::ServerCommand {
-                program: python,
-                args: vec!["-I".into(), script.display().to_string()],
-            },
-            languages: vec!["rust".into()],
-            root_markers: vec![],
-            initialization_options: None,
-            settings: None,
-        };
-        (vec![definition], Arc::new(|_: &Path| true))
+        (
+            vec![python_def("fake", &python, &script, "rust", &[])],
+            Arc::new(|_: &Path| true),
+        )
     });
     let handle = SyncHandle::spawn(setup).unwrap();
     let file = root.join("a.rs");
@@ -273,17 +185,7 @@ fn a_server_installed_later_attaches_after_a_reload() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("server.py");
     std::fs::write(&script, FAKE_SERVER).unwrap();
-    let definition = ServerDefinition {
-        name: "fake".into(),
-        command: super::super::ServerCommand {
-            program: python,
-            args: vec!["-I".into(), script.display().to_string()],
-        },
-        languages: vec!["rust".into()],
-        root_markers: vec![],
-        initialization_options: None,
-        settings: None,
-    };
+    let definition = python_def("fake", &python, &script, "rust", &[]);
     let setup: Setup = Box::new(|| (Vec::new(), Arc::new(|_: &Path| true)));
     let handle = SyncHandle::spawn(setup).unwrap();
     let file = dir.path().join("a.rs");
@@ -369,18 +271,10 @@ fn rename_and_code_actions_round_trip() {
     std::fs::write(&script, FAKE_SERVER).unwrap();
     let root = dir.path().to_path_buf();
     let setup: Setup = Box::new(move || {
-        let definition = ServerDefinition {
-            name: "fake".into(),
-            command: super::super::ServerCommand {
-                program: python,
-                args: vec!["-I".into(), script.display().to_string()],
-            },
-            languages: vec!["rust".into()],
-            root_markers: vec![],
-            initialization_options: None,
-            settings: None,
-        };
-        (vec![definition], Arc::new(|_: &Path| true))
+        (
+            vec![python_def("fake", &python, &script, "rust", &[])],
+            Arc::new(|_: &Path| true),
+        )
     });
     let handle = SyncHandle::spawn(setup).unwrap();
     let file = root.join("a.rs");
@@ -456,7 +350,7 @@ fn rename_and_code_actions_round_trip() {
     assert_eq!(plan.files[0].edits[0].new_text, "// ");
     handle.shutdown();
 }
-fn which_python() -> Result<PathBuf, ()> {
+pub(super) fn which_python() -> Result<PathBuf, ()> {
     ["/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3"]
         .iter()
         .map(PathBuf::from)
@@ -465,11 +359,141 @@ fn which_python() -> Result<PathBuf, ()> {
 }
 
 #[test]
-fn no_op_edits_send_nothing() {
-    let mut buf = Buffer::from_text("abc");
+fn opening_a_slow_server_does_not_stall_an_already_running_server() {
+    let Ok(python) = which_python() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("timed_server.py");
+    std::fs::write(&script, TIMED_SERVER).unwrap();
+    let (ws_fast, ws_slow) = (dir.path().join("fast"), dir.path().join("slow"));
+    std::fs::create_dir_all(&ws_fast).unwrap();
+    std::fs::create_dir_all(&ws_slow).unwrap();
+
+    let setup: Setup = Box::new(move || {
+        let fast = python_def("fast", &python, &script, "rust", &["0", "0"]);
+        let slow = python_def("slow", &python, &script, "python", &["1.5", "0"]);
+        (vec![fast, slow], Arc::new(|_: &Path| true))
+    });
+    let handle = SyncHandle::spawn(setup).unwrap();
+    let fast_file = ws_fast.join("a.rs");
+    let mut buf = Buffer::from_text("fn main() {}\n");
+    handle.send(SyncCommand::Open {
+        path: fast_file.clone(),
+        language: "rust".into(),
+        version: buf.version(),
+        text: buf.rope().clone(),
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(SyncNotice::Diagnostics(u)) = handle.try_notice()
+            && u.server == "fast"
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fast server did not attach"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Open a file whose server takes 1.5s to initialize, then immediately exercise
+    // Change, publishDiagnostics, Nav, and Completion on the fast server.
+    let started = std::time::Instant::now();
+    handle.send(SyncCommand::Open {
+        path: ws_slow.join("b.py"),
+        language: "python".into(),
+        version: buf.version(),
+        text: buf.rope().clone(),
+    });
     let v0 = buf.version();
-    edit(&mut buf, vec![(1, 1, "x")]);
-    let changes: Vec<BufferChange> = buf.changes_since(v0).unwrap().cloned().collect();
-    assert_eq!(content_changes(&changes, PositionEncoding::Utf8).len(), 1);
-    assert_eq!(content_changes(&[], PositionEncoding::Utf8), [] as [_; 0]);
+    edit(&mut buf, vec![(0, 0, "// ")]);
+    handle.send(SyncCommand::Change {
+        path: fast_file.clone(),
+        version: buf.version(),
+        update: DocUpdate::Incremental(buf.changes_since(v0).unwrap().cloned().collect()),
+    });
+    handle.send(SyncCommand::Nav(NavRequest {
+        id: 1,
+        kind: navigate::NavKind::Hover,
+        path: fast_file.clone(),
+        version: buf.version(),
+        text: buf.rope().clone(),
+        byte: 0,
+    }));
+    handle.send(SyncCommand::Completion(CompletionRequest {
+        id: 2,
+        path: fast_file,
+        version: buf.version(),
+        text: buf.rope().clone(),
+        byte: 0,
+        trigger: None,
+    }));
+    let (mut got_nav, mut got_comp, mut got_diag) = (false, false, false);
+    while !(got_nav && got_comp && got_diag) {
+        match handle.try_notice() {
+            Some(SyncNotice::Nav(r)) => {
+                assert_eq!(r.outcome, navigate::NavOutcome::Hover("ok".into()));
+                got_nav = true;
+            }
+            Some(SyncNotice::Completion(_)) => got_comp = true,
+            Some(SyncNotice::Diagnostics(u))
+                if u.server == "fast" && u.items[0].message == "changed" =>
+            {
+                got_diag = true;
+            }
+            _ => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out waiting for fast server"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    let elapsed = started.elapsed();
+    eprintln!(
+        "[timing] fast server Change+Diagnostics+Nav+Completion while slow server starts: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(750),
+        "fast server was stalled by slow server startup: {elapsed:?}"
+    );
+    handle.shutdown();
+}
+
+#[tokio::test]
+async fn stop_all_shuts_down_multiple_servers_concurrently() {
+    let Ok(python) = which_python() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("timed_server.py");
+    std::fs::write(&script, TIMED_SERVER).unwrap();
+    let (mut defs, mut files) = (Vec::new(), Vec::new());
+    for i in 0..3 {
+        let ws = dir.path().join(format!("ws{i}"));
+        std::fs::create_dir_all(&ws).unwrap();
+        let file = ws.join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        let lang = format!("lang{i}");
+        defs.push(python_def(
+            &format!("srv{i}"),
+            &python,
+            &script,
+            &lang,
+            &["0", "0.4"],
+        ));
+        files.push((file, lang));
+    }
+    let (mut manager, _events) = LspManager::new(defs, Arc::new(|_: &Path| true));
+    for (file, lang) in &files {
+        let outcomes = manager.attach(file, lang).await;
+        assert!(matches!(outcomes.as_slice(), [AttachOutcome::Attached(..)]));
+    }
+    let started = std::time::Instant::now();
+    manager.stop_all().await;
+    let elapsed = started.elapsed();
+    eprintln!("[timing] stop_all for 3 servers (400ms shutdown each): {elapsed:?}");
+    assert!(
+        elapsed < Duration::from_millis(900),
+        "stop_all took {elapsed:?}, expected concurrent shutdown (< 900ms)"
+    );
 }

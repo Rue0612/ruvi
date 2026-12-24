@@ -35,12 +35,14 @@ pub mod format;
 pub mod hover;
 pub mod mailbox;
 pub mod manager;
+mod manager_roots;
 pub mod navigate;
 pub mod position;
 pub mod progress;
 pub mod refactor;
 pub mod signature;
 pub mod sync;
+mod sync_docs;
 mod sync_types;
 pub mod uri;
 
