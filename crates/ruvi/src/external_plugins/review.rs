@@ -10,6 +10,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::disk_base::DiskBase;
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::io;
 use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
@@ -246,6 +247,10 @@ fn prepare_review_file(
         }
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
+    // The buffer is what changes, whatever path came with it.
+    if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
+        refuse_git(&path.display().to_string(), &resolve_path(path))?;
+    }
     let (path, buffer, before_buf) = if let Some(bid) = open_id {
         let buf = editor.buffer(bid).expect("validated buffer");
         check_version(bid, buf, change.version)?;
@@ -311,7 +316,23 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf,
         let msg = format!("path `{raw}` is outside the allowed workspace roots");
         return Err(ResponseError::new(PERMISSION_DENIED, msg));
     }
+    refuse_git(raw, &resolved)?;
     Ok(resolved)
+}
+
+/// Refuses Git's own files, whose settings and hooks name programs that Git
+/// runs (decision 0040). `resolved` is `name` with its links followed: one
+/// still in it leads nowhere, so what it would create is unknown.
+fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
+    let why = if is_git_internal(resolved) {
+        "belongs to Git"
+    } else if resolved.ancestors().any(Path::is_symlink) {
+        "is behind a link that leads nowhere"
+    } else {
+        return Ok(());
+    };
+    let msg = format!("`{name}` {why}: a review can't change it");
+    Err(ResponseError::new(PERMISSION_DENIED, msg))
 }
 
 fn resolve_path(path: &Path) -> PathBuf {
@@ -384,6 +405,9 @@ use apply::{execute_apply, plan_apply, save_unopened};
 #[cfg(test)]
 #[path = "review_disk_tests.rs"]
 mod disk_tests;
+#[cfg(test)]
+#[path = "review_git_tests.rs"]
+mod git_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod tests;
