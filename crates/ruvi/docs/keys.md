@@ -107,7 +107,7 @@ A review opens in its own tab: the old text on the left, read-only, and the prop
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish: apply what you accepted
+- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
 ## Chat tab (`harness-chat`)

@@ -7,6 +7,7 @@ use ruvi_core::review::HunkDecision;
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::PluginUi;
+use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
 pub(crate) const ACCEPT_HUNK: &str = "review.accept_hunk";
@@ -85,6 +86,12 @@ pub(crate) enum ReviewCommand {
         path: String,
         unopened: usize,
     },
+    /// Applying the review waits for the user to confirm it, because
+    /// `files` were accepted and can run on their own (decision 0038).
+    ConfirmFinish {
+        review: u64,
+        files: Vec<RunningFile>,
+    },
 }
 
 impl PluginUi {
@@ -100,7 +107,7 @@ impl PluginUi {
             return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
         };
         match id {
-            FINISH => return ReviewCommand::Done(self.finish_review(editor)),
+            FINISH => return self.ask_or_finish(review, editor),
             QUIT => {
                 self.cancel_review(editor);
                 return ReviewCommand::Done(None);
@@ -137,6 +144,23 @@ impl PluginUi {
         }
         self.decide_file(review, file, HunkDecision::Accepted);
         ReviewCommand::Done(None)
+    }
+
+    /// Applies review `review`, or asks first when an accepted file can run
+    /// on its own.
+    fn ask_or_finish(&mut self, review: u64, editor: &mut EditorState) -> ReviewCommand {
+        // The user's last edits count too.
+        let _ = self.sync_reviews(editor);
+        let files = self
+            .reviews
+            .store
+            .get_mut(review)
+            .map(|session| running_files(session))
+            .unwrap_or_default();
+        if files.is_empty() {
+            return ReviewCommand::Done(self.finish_review(review, editor));
+        }
+        ReviewCommand::ConfirmFinish { review, files }
     }
 
     /// Accepts every hunk of file `file` of review `review`, after the user
