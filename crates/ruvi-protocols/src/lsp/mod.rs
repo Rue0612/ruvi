@@ -48,6 +48,8 @@ pub mod uri;
 mod complete_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;
 
 pub use client::{ClientOptions, LspClient, ServerCommand, StartError};
 pub use connection::{Connection, Incoming, RequestError};

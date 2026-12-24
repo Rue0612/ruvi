@@ -15,6 +15,7 @@
 //! What the servers report with `$/progress` goes to the progress window
 //! ([`ProgressTracker`]).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -33,9 +34,13 @@ pub use super::doc_tracker::DocTracker;
 use super::progress::ProgressTracker;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
-use super::trust::{TrustAnswer, TrustPrompts};
+use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
 use crate::config::{LspProgressConfig, TrustedRoots, XdgPaths};
 use crate::servers::load_catalog;
+
+/// Shown once per folder that belongs to a plugin.
+const OFF_LIMITS_MESSAGE: &str =
+    "No language server here: plugins and agents write this folder without your review";
 
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
@@ -46,6 +51,8 @@ pub struct LspSync {
     trusted_file: PathBuf,
     paths: XdgPaths,
     prompts: TrustPrompts,
+    /// Folders where Ruvi already said that no server runs.
+    off_limits: BTreeSet<PathBuf>,
     /// Whether the current prompt is on the screen.
     shown: bool,
     /// Diagnostics that arrived while typing in Insert mode: the newest per
@@ -84,10 +91,9 @@ impl LspSync {
         let shared = Arc::clone(&trusted);
         let reload_paths = paths.clone();
         let setup: Setup = Box::new(move || {
-            let trust: Arc<dyn WorkspaceTrust> = Arc::new(move |root: &Path| {
-                shared
-                    .read()
-                    .is_ok_and(|roots| super::trust::is_tab_root_trusted(&roots, root))
+            let trust: Arc<dyn WorkspaceTrust> = Arc::new(ServerGate {
+                roots: shared,
+                plugin_data: paths.plugin_data_root(),
             });
             (definitions(&paths), trust)
         });
@@ -98,6 +104,7 @@ impl LspSync {
             trusted_file,
             paths: reload_paths,
             prompts: TrustPrompts::default(),
+            off_limits: BTreeSet::new(),
             shown: false,
             pending_diagnostics: Vec::new(),
             pending_nav: None,
@@ -125,6 +132,7 @@ impl LspSync {
             trusted_file: PathBuf::new(),
             paths: XdgPaths::from_dirs(PathBuf::new(), PathBuf::new(), PathBuf::new()),
             prompts: TrustPrompts::default(),
+            off_limits: BTreeSet::new(),
             shown: false,
             pending_diagnostics: Vec::new(),
             pending_nav: None,
@@ -150,6 +158,11 @@ impl LspSync {
         while let Some(notice) = self.handle.try_notice() {
             match notice {
                 SyncNotice::Untrusted { server, root } => self.prompts.push(server, root),
+                SyncNotice::OffLimits { root } => {
+                    if self.off_limits.insert(root) {
+                        self.message = Some(OFF_LIMITS_MESSAGE.to_owned());
+                    }
+                }
                 SyncNotice::Diagnostics(update) => {
                     self.pending_diagnostics
                         .retain(|old| old.path != update.path || old.server != update.server);

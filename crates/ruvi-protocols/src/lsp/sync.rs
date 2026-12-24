@@ -188,6 +188,9 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
                                 root: key.root,
                             });
                         }
+                        for key in docs.off_limits.drain(..) {
+                            notices.send(SyncNotice::OffLimits { root: key.root });
+                        }
                     }
                     Some(Msg::Shutdown) | None => break,
                 },
@@ -226,6 +229,8 @@ pub(super) struct Documents {
     published: HashMap<(PathBuf, String), Vec<Diagnostic>>,
     /// Servers refused for an untrusted root since the last drain.
     pub(super) untrusted: Vec<ServerKey>,
+    /// Servers refused for off-limits files since the last drain.
+    pub(super) off_limits: Vec<ServerKey>,
 }
 
 impl Documents {
@@ -236,6 +241,7 @@ impl Documents {
             versions: HashMap::new(),
             published: HashMap::new(),
             untrusted: Vec::new(),
+            off_limits: Vec::new(),
         }
     }
 
@@ -389,6 +395,10 @@ impl Documents {
                 AttachOutcome::Untrusted(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
                     self.untrusted.push(key);
+                }
+                AttachOutcome::OffLimits(key) => {
+                    tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    self.off_limits.push(key);
                 }
                 AttachOutcome::Failed(..) => {}
             }

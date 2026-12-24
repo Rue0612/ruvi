@@ -124,6 +124,16 @@ fn forgetting_a_root_announces_its_files_again() {
 }
 
 #[test]
+fn files_opened_by_a_relative_path_start_after_the_answer_too() {
+    let mut ed = editor();
+    let mut tracker = DocTracker::default();
+    ed.open_text("a", Some(PathBuf::from("src/a.lua")));
+    assert_eq!(tracker.poll(&ed).len(), 1);
+    tracker.forget_under(&std::env::current_dir().unwrap());
+    assert_eq!(tracker.poll(&ed).len(), 1, "announced again");
+}
+
+#[test]
 fn a_long_burst_falls_back_to_the_full_text() {
     let mut ed = editor();
     let mut tracker = DocTracker::default();
