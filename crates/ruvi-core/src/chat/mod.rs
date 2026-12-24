@@ -14,6 +14,36 @@ pub mod layout_cols {
 pub use self::layout::{ChatLayout, ChatRow, ChatRowKind};
 pub use self::view::{ChatMove, ChatView};
 
+/// What a [`ChatLog`] mutation changed, so layouts and mirrors can update
+/// incrementally instead of rebuilding from scratch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatDelta {
+    /// No blocks changed (for example, an empty batch append).
+    None,
+    /// `evicted` oldest blocks were dropped from the front and `added` new
+    /// blocks were pushed at the end.
+    Appended {
+        /// Number of oldest blocks evicted from the front.
+        evicted: usize,
+        /// Number of new blocks now at the end of the log.
+        added: usize,
+    },
+    /// Text was appended to block `index` starting at byte `old_len`.
+    Written {
+        /// Index of the updated block in the log.
+        index: usize,
+        /// Byte length of the block's text before this write.
+        old_len: usize,
+    },
+    /// Text of block `index` was replaced (previous byte length `old_len`).
+    Updated {
+        /// Index of the updated block in the log.
+        index: usize,
+        /// Byte length of the block's text before this update.
+        old_len: usize,
+    },
+}
+
 /// Most blocks a chat keeps; the oldest go first past it.
 pub const MAX_CHAT_BLOCKS: usize = 2_000;
 /// Most characters of one block's text.
@@ -142,7 +172,12 @@ impl ChatLog {
     }
 
     /// Adds a block at the end; the oldest goes past [`MAX_CHAT_BLOCKS`].
-    pub fn append(&mut self, id: u64, kind: ChatBlockKind, text: &str) -> Result<(), ChatError> {
+    pub fn append(
+        &mut self,
+        id: u64,
+        kind: ChatBlockKind,
+        text: &str,
+    ) -> Result<ChatDelta, ChatError> {
         if self.blocks.iter().any(|b| b.id == id) {
             return Err(ChatError::DuplicateBlock(id));
         }
@@ -150,41 +185,94 @@ impl ChatLog {
         if text.chars().count() > MAX_BLOCK_CHARS {
             return Err(ChatError::TextTooLong);
         }
-        if self.blocks.len() == MAX_CHAT_BLOCKS {
+        let evicted = usize::from(self.blocks.len() == MAX_CHAT_BLOCKS);
+        if evicted > 0 {
             self.blocks.remove(0);
         }
         self.blocks.push(ChatBlock { id, kind, text });
         self.version += 1;
-        Ok(())
+        Ok(ChatDelta::Appended { evicted, added: 1 })
+    }
+
+    /// Adds a batch of blocks atomically without cloning the existing log.
+    /// Rejects the entire batch if any block has a duplicate id or exceeds
+    /// [`MAX_BLOCK_CHARS`].
+    pub fn append_batch<S: AsRef<str>>(
+        &mut self,
+        blocks: impl IntoIterator<Item = (u64, ChatBlockKind, S)>,
+    ) -> Result<ChatDelta, ChatError> {
+        let mut evicted_existing = 0usize;
+        let mut prepared: Vec<ChatBlock> = Vec::new();
+        let mut prepared_start = 0usize;
+
+        for (id, kind, raw_text) in blocks {
+            if self.blocks[evicted_existing..].iter().any(|b| b.id == id)
+                || prepared[prepared_start..].iter().any(|b| b.id == id)
+            {
+                return Err(ChatError::DuplicateBlock(id));
+            }
+            let text = sanitize_text(raw_text.as_ref());
+            if text.chars().count() > MAX_BLOCK_CHARS {
+                return Err(ChatError::TextTooLong);
+            }
+            let active = (self.blocks.len() - evicted_existing) + (prepared.len() - prepared_start);
+            if active == MAX_CHAT_BLOCKS {
+                if evicted_existing < self.blocks.len() {
+                    evicted_existing += 1;
+                } else {
+                    prepared_start += 1;
+                }
+            }
+            prepared.push(ChatBlock { id, kind, text });
+        }
+
+        if prepared.is_empty() {
+            return Ok(ChatDelta::None);
+        }
+        if evicted_existing > 0 {
+            self.blocks.drain(..evicted_existing);
+        }
+        let added = prepared.len() - prepared_start;
+        self.blocks.extend(prepared.drain(prepared_start..));
+        self.version += 1;
+        Ok(ChatDelta::Appended {
+            evicted: evicted_existing,
+            added,
+        })
     }
 
     /// Writes `text` at the end of block `id`, as an agent's answer streams in.
-    pub fn write(&mut self, id: u64, text: &str) -> Result<(), ChatError> {
-        let block = self.block_mut(id)?;
+    pub fn write(&mut self, id: u64, text: &str) -> Result<ChatDelta, ChatError> {
+        let index = self.block_index(id)?;
         let more = sanitize_text(text);
+        let block = &mut self.blocks[index];
         if block.text.chars().count() + more.chars().count() > MAX_BLOCK_CHARS {
             return Err(ChatError::TextTooLong);
         }
+        let old_len = block.text.len();
         block.text.push_str(&more);
         self.version += 1;
-        Ok(())
+        Ok(ChatDelta::Written { index, old_len })
     }
 
     /// Replaces the text of block `id`.
-    pub fn update(&mut self, id: u64, text: &str) -> Result<(), ChatError> {
+    pub fn update(&mut self, id: u64, text: &str) -> Result<ChatDelta, ChatError> {
         let text = sanitize_text(text);
         if text.chars().count() > MAX_BLOCK_CHARS {
             return Err(ChatError::TextTooLong);
         }
-        self.block_mut(id)?.text = text;
+        let index = self.block_index(id)?;
+        let block = &mut self.blocks[index];
+        let old_len = block.text.len();
+        block.text = text;
         self.version += 1;
-        Ok(())
+        Ok(ChatDelta::Updated { index, old_len })
     }
 
-    fn block_mut(&mut self, id: u64) -> Result<&mut ChatBlock, ChatError> {
+    fn block_index(&self, id: u64) -> Result<usize, ChatError> {
         self.blocks
-            .iter_mut()
-            .find(|b| b.id == id)
+            .iter()
+            .position(|b| b.id == id)
             .ok_or(ChatError::UnknownBlock(id))
     }
 }
