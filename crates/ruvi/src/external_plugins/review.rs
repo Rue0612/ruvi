@@ -25,6 +25,7 @@ use ruvi_protocols::plugin::{
 };
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
+use super::invalid;
 use super::review_view::ReviewView;
 
 /// Default title when a plugin omits `title` in `review/propose`.
@@ -388,9 +389,6 @@ const fn from_proto_layout(layout: ReviewLayout) -> CoreLayout {
     }
 }
 
-fn invalid(msg: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, msg)
-}
 fn stale(msg: impl Into<String>) -> ResponseError {
     ResponseError::new(STALE_VERSION, msg)
 }
