@@ -2,13 +2,14 @@
 
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ec4rs::property as ec_prop;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, LineEnding};
 use crate::editor::WindowOptions;
+use crate::path_util::{lexical_normalize, resolve_against_cwd};
 
 /// Errors returned by project and `.editorconfig` resolution helpers.
 #[derive(Debug, Error)]
@@ -120,14 +121,7 @@ fn resolve_start_dir(start: &Path) -> PathBuf {
         }
     };
 
-    if candidate.is_relative() {
-        match std::env::current_dir() {
-            Ok(cwd) => lexical_normalize(&cwd.join(candidate)),
-            Err(_) => lexical_normalize(&candidate),
-        }
-    } else {
-        lexical_normalize(&candidate)
-    }
+    lexical_normalize(&resolve_against_cwd(&candidate))
 }
 
 fn find_nearest_ancestor<F>(start_dir: &Path, predicate: F) -> Option<PathBuf>
@@ -327,30 +321,5 @@ fn clamp_width(raw: usize) -> Option<u8> {
         None
     } else {
         u8::try_from(raw.min(64)).ok()
-    }
-}
-
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(Component::RootDir.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_)) | None
-                ) {
-                    out.pop();
-                }
-            }
-            Component::Normal(part) => out.push(part),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
     }
 }

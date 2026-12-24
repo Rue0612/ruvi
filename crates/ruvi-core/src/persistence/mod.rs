@@ -4,7 +4,6 @@ pub mod recovery;
 pub mod state;
 pub mod undofile;
 
-use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
@@ -14,6 +13,12 @@ use ropey::Rope;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use thiserror::Error;
+
+#[cfg(windows)]
+use crate::path_util::strip_windows_verbatim;
+use crate::path_util::{lexical_normalize, resolve_against_cwd};
+
+pub use crate::path_util::strip_windows_verbatim_str;
 
 pub use recovery::{
     RecoveryLiveness, RecoveryRecord, current_hostname, list_recovery_snapshots,
@@ -148,14 +153,7 @@ pub fn path_hash_hex(path: &Path) -> String {
 /// Normalizes `path` for deterministic persistence key generation across platforms.
 #[must_use]
 pub fn normalize_persistence_path(path: &Path) -> PathBuf {
-    let resolved = if path.is_relative() {
-        match std::env::current_dir() {
-            Ok(cwd) => cwd.join(path),
-            Err(_) => path.to_path_buf(),
-        }
-    } else {
-        path.to_path_buf()
-    };
+    let resolved = resolve_against_cwd(path);
 
     let normalized = canonicalize_with_tail(&resolved);
 
@@ -193,49 +191,6 @@ fn canonicalize_with_tail(resolved: &Path) -> PathBuf {
     }
 
     lexical_normalize(resolved)
-}
-
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(Component::RootDir.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_)) | None
-                ) {
-                    out.pop();
-                }
-            }
-            Component::Normal(seg) => out.push(seg),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
-    }
-}
-
-/// Strips Windows `\\?\` and `\\?\UNC\` verbatim path prefixes from a string path.
-#[must_use]
-pub fn strip_windows_verbatim_str(raw: &str) -> Cow<'_, str> {
-    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
-        Cow::Owned(format!(r"\\{unc}"))
-    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
-        Cow::Borrowed(stripped)
-    } else {
-        Cow::Borrowed(raw)
-    }
-}
-
-#[cfg(windows)]
-fn strip_windows_verbatim(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy();
-    PathBuf::from(strip_windows_verbatim_str(raw.as_ref()).as_ref())
 }
 
 /// Computes the SHA-256 digest of `rope` by streaming chunks without allocating a full `String`.
