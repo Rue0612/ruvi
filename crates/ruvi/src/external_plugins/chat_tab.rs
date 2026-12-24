@@ -38,15 +38,30 @@ impl ChatTab {
         {
             return;
         }
-        let rope = editor.active_buffer().rope();
-        let byte = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
-        if let Some(row) = self
-            .mirror
-            .locate(byte)
-            .and_then(|(block, offset)| layout.row_of(block, offset))
-        {
+        if let Some(row) = self.row_at_cursor(editor, layout) {
             view.select_row(layout, row);
         }
+    }
+
+    /// The chat row the cursor of its buffer, the active one, is on.
+    fn row_at_cursor(&self, editor: &EditorState, layout: &ChatLayout) -> Option<usize> {
+        let rope = editor.active_buffer().rope();
+        let byte = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
+        let (block, offset) = self.mirror.locate(byte)?;
+        layout.row_of(block, offset)
+    }
+
+    /// Keeps a search's move before new text arrives, which would otherwise
+    /// be taken for the selection's own cursor.
+    fn take_search(&mut self, editor: &EditorState) {
+        if editor.active_buffer_id() != self.mirror.buffer {
+            return;
+        }
+        let layout = ChatLayout::new(self.log.blocks(), chat_area(editor).width);
+        let mut view = self.view;
+        self.reconcile(&mut view, editor, &layout);
+        self.view = view;
+        self.mirror.cursor = editor.cursor();
     }
 
     /// Takes in a search's move, then puts the buffer's cursor on the
@@ -63,6 +78,11 @@ impl ChatTab {
 
     fn place_cursor(&mut self, editor: &mut EditorState, layout: &ChatLayout) {
         if editor.active_buffer_id() != self.mirror.buffer {
+            return;
+        }
+        // A cursor already on the selected row stays, on its match.
+        if self.row_at_cursor(editor, layout) == Some(self.view.cursor) {
+            self.mirror.cursor = editor.cursor();
             return;
         }
         let at = layout
@@ -202,6 +222,7 @@ impl ChatTabs {
         p: wire::ChatAppendParams,
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
+        chat.take_search(editor);
         let mut log = chat.log.clone();
         for block in p.blocks {
             log.append(block.id, kind(block.kind), &block.text)
@@ -231,6 +252,7 @@ impl ChatTabs {
         p: &wire::ChatWriteParams,
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
+        chat.take_search(editor);
         chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor)
     }
@@ -243,6 +265,7 @@ impl ChatTabs {
         p: &wire::ChatUpdateParams,
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
+        chat.take_search(editor);
         chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor)
     }

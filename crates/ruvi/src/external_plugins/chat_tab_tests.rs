@@ -153,3 +153,37 @@ fn a_search_in_the_chat_buffer_selects_the_block_it_found() {
     assert!(chats.step(&mut editor, ChatStep::Up));
     assert_eq!(editor.cursor().0, 0, "the cursor follows j and k");
 }
+
+#[test]
+fn a_search_keeps_its_place_while_the_agent_writes() {
+    use ruvi_core::coords::CharIdx;
+
+    let mut chats = ChatTabs::default();
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::User, "count words"),
+        block(2, wire::ChatBlockKind::Agent, "Reading"),
+    ];
+    chats
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+    // A search lands on "words", in the first block.
+    editor.set_cursor(CharIdx(6));
+    chats
+        .write(
+            &mut editor,
+            "harness",
+            &ChatWriteParams {
+                tab,
+                block: 2,
+                text: " src/lib.rs".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(editor.cursor(), CharIdx(6), "still on the match");
+    assert_eq!(
+        chats.selected_text(&mut editor).as_deref(),
+        Some("count words")
+    );
+    assert_eq!(editor.cursor(), CharIdx(6), "yy does not move it");
+}
