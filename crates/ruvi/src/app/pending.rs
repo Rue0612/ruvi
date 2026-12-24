@@ -74,7 +74,11 @@ pub(crate) fn go_to(
     let Some(externals) = services.externals.as_mut() else {
         return;
     };
-    externals.plugin_ui_mut().chats.go_to(editor, tab, block);
+    let ui = externals.plugin_ui_mut();
+    if ui.chats.go_to(editor, tab, block) {
+        // The chat takes the keys, not its text box.
+        ui.docked.set_focus(tab, false);
+    }
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
     }

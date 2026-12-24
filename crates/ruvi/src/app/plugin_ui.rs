@@ -7,6 +7,7 @@ use ruvi_tui::ui::review::render_review_bar;
 use ruvi_tui::ui::{CursorShape, MouseButton, MouseEvent, MouseKind, render_dialog};
 
 use crate::external_plugins::{Externals, PluginUi, dock_area};
+use crate::plugin::PluginHost;
 use crate::*;
 
 /// Feeds a key to the package question, the review or the flow on screen.
@@ -133,9 +134,9 @@ pub(crate) fn home_plugin<'a>(
     (asked && !config.home.is_empty()).then_some(config.home.as_str())
 }
 
-/// Draws the home screen, the review bar, then the plugin views and the
-/// flow over the editor. The dialog goes on top again, so a question is never
-/// hidden.
+/// Draws the home screen, the review bar or the chat, then the plugin views
+/// and the flow over the editor. The dialog goes on top again, so a question
+/// is never hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
     editor: &EditorState,
@@ -143,16 +144,36 @@ pub(crate) fn render(
     theme: &UiTheme,
 ) {
     let ui = services.externals.as_ref().map(Externals::plugin_ui);
+    draw_layers(ui, &services.plugins, editor, grid, theme);
+}
+
+/// The layers of [`render`], bottom to top. The chat is the tab's content,
+/// so ruvi's own floats (the pickers) go over it.
+fn draw_layers(
+    ui: Option<&PluginUi>,
+    plugins: &PluginHost,
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     if let Some(ui) = ui {
         render_docked(ui, editor, grid, theme);
         ui.home.render(grid, theme);
+        render_chat_tab(ui, editor, grid, theme);
     }
-    services.plugins.render(grid, theme);
+    plugins.render(grid, theme);
     if let Some(ui) = ui {
         render_on_top(ui, editor, grid, theme);
     }
     if let Some(dialog) = editor.dialog() {
         render_dialog(dialog, grid, theme);
+    }
+}
+
+fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+    if ui.chats.here(editor) {
+        let focused = ui.docked.has_focus(editor.active_tab_id());
+        ui.chats.render(editor, grid, theme, focused);
     }
 }
 
@@ -163,14 +184,7 @@ pub(crate) fn render_on_top(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    if ui.chats.here(editor) {
-        let focused = ui
-            .docked
-            .inputs
-            .get(&editor.active_tab_id())
-            .is_some_and(|i| i.focused);
-        ui.chats.render(editor, grid, theme, focused);
-    } else if ui.in_map_tab(editor) {
+    if ui.in_map_tab(editor) {
         ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
     } else if ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
@@ -200,3 +214,7 @@ pub(crate) fn render_docked(
         grid.set_cursor(Some(cursor), CursorShape::Bar);
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_ui_tests.rs"]
+mod tests;
