@@ -2,7 +2,7 @@
 
 A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. The built-in themes are `catppuccin-mocha` (default) and `high-contrast` (dark high-contrast palette). Themes reload when saved.
 
-When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability.
+When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and search matches are then drawn in reverse video.
 
 Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color.
 
@@ -84,7 +84,7 @@ rust = "#fab387"
 - `tabline_active_bg` — Current tab, background
 - `statusline_inactive_fg` — Statusline of other windows, text
 - `statusline_inactive_bg` — Statusline of other windows, background
-- `diff_add_bg` — Added lines
+- `diff_add_bg` — Added lines. The gutter also marks each changed line, so color is not needed: `+` added, `-` deleted, `~` changed, with the changed words underlined
 - `diff_delete_bg` — Deleted lines
 - `diff_filler_bg` — Empty rows that keep the two sides of a diff aligned
 - `diff_change_bg` — Changed lines
@@ -98,7 +98,7 @@ rust = "#fab387"
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages`: installed, update available, failed, running
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — Map tab: box, selected box, its line and title, groups, links. Left out of a theme, each takes a general color the theme sets: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
-- `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 38% and 39.5% toward `fg`; with only one, Ruvi warns and ignores it
+- `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it
 - `indent_guide_fg` — Indent guides
 - `indent_scope_fg` — Guide and underline of the current scope
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — Todo badges (`:help todo_comments`)
@@ -107,7 +107,7 @@ rust = "#fab387"
 
 - **Set all seven styles or none:** `accent`, `key`, `muted`, `ok`, `warn`, `error` and `info`. With only some, Ruvi warns which ones are missing and ignores them all.
 - **With none,** they come from the theme's own colors: `accent` = `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`.
-- **The brand colors are optional.** They draw the logo, and default to ruvi's orange (`#E2622A`, `#D66C38`).
+- **The brand colors are optional.** They draw the logo, and default to ruvi's orange (`#E2622A`, `#A8431A`).
 
 A `[plugin.<name>]` table styles one plugin alone. It follows the same rules, wins over the `plugin_*` keys, and adds to the parent theme's table:
 
