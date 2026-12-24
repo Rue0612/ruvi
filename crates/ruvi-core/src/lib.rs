@@ -48,9 +48,3 @@ pub mod tx;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
-
-/// Returns the crate version string for `ruvi-core`.
-#[must_use]
-pub const fn core_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}

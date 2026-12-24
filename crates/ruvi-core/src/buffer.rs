@@ -35,15 +35,6 @@ pub struct FileIdentity {
     pub ino: u64,
 }
 
-/// Position of a buffer-local or special mark in `(row, byte_col)` coordinates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct BufferMark {
-    /// 0-based buffer row.
-    pub row: BufferRow,
-    /// 0-based UTF-8 byte column within `row`.
-    pub byte_col: usize,
-}
-
 /// Result returned from [`Buffer::undo`] or [`Buffer::redo`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndoOutcome {
