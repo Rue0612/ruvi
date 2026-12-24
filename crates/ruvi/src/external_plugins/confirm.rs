@@ -11,6 +11,8 @@ use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams, UiConfirmResult};
 use ruvi_protocols::plugin_host::HostCall;
 use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
+use super::invalid;
+
 /// Fewest choices a `ui/confirm` request may offer.
 pub const MIN_CONFIRM_CHOICES: usize = 1;
 /// Most choices a `ui/confirm` request may offer (keys `1`..=`9`).
@@ -486,10 +488,6 @@ fn queue_full_error(plugin: &str) -> ResponseError {
         error_codes::REQUEST_FAILED,
         format!("plugin `{plugin}` reached {MAX_PENDING_PER_PLUGIN} pending confirms"),
     )
-}
-
-fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
 }
 
 #[cfg(test)]
