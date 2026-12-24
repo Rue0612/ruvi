@@ -23,13 +23,14 @@ use ruvi_core::packages::manager::{Dirs, Kind, Manager, Outcome, Report, Wanted}
 use ruvi_core::packages::status::{self, Entry, State};
 use ruvi_core::packages::{Catalog, PackageError, servers::ServerCatalog};
 use ruvi_modal::{CommandId, KeyCode, KeyPress};
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
-};
+use ruvi_tui::ui::{CellGrid, Color, MouseEvent, MouseKind, UiTheme};
 
-use super::file_tree::{display_width, write_sanitized_graphemes};
+use super::file_tree::display_width;
 use crate::config::XdgPaths;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+
+#[path = "packages_render.rs"]
+mod render;
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "packages";
@@ -602,200 +603,6 @@ fn kind_label(kind: Kind) -> &'static str {
 
 const HINTS: &str = "i install  u update  U update all  X remove  r rollback  q close";
 
-impl Packages {
-    fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
-        let width = (u32::from(cols) * 85 / 100)
-            .clamp(20, 130)
-            .min(u32::from(cols)) as u16;
-        let height = (u32::from(rows) * 80 / 100)
-            .clamp(8, 40)
-            .min(u32::from(rows)) as u16;
-        (
-            rows.saturating_sub(height) / 2,
-            cols.saturating_sub(width) / 2,
-            width,
-            height,
-        )
-    }
-
-    /// Draws the screen on top of the editor.
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-    pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        if !self.open {
-            return;
-        }
-        let (cols, rows) = (grid.width(), grid.height());
-        if cols < 20 || rows < 8 {
-            return;
-        }
-        let (top, left, width, height) = Self::geometry(cols, rows);
-        draw_rounded_box(
-            grid,
-            top,
-            left,
-            width,
-            height,
-            Some("Packages"),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-        let inner_cols = usize::from(width.saturating_sub(2));
-        let inner_rows = usize::from(height.saturating_sub(2));
-        let base_col = left + 1;
-        let shared = lock(&self.shared);
-        let put = |grid: &mut CellGrid, row: u16, off: usize, text: &str, fg, bg, m| {
-            write_sanitized_graphemes(grid, row, base_col, off, inner_cols, text, fg, bg, m)
-        };
-
-        // Header: counts, or what the running job is doing.
-        let installed = shared.entries.iter().filter(|e| e.is_installed()).count();
-        let outdated = shared
-            .entries
-            .iter()
-            .filter(|e| e.state == State::Outdated)
-            .count();
-        let (header, header_fg) = match &shared.busy {
-            Some(busy) => (format!("Working: {busy}"), theme.packages_busy_fg),
-            None if shared.entries.is_empty() => {
-                ("Reading packages...".to_owned(), theme.gutter_fg)
-            }
-            None => (
-                format!(
-                    "{installed} installed, {outdated} with updates, {} known",
-                    shared.entries.len()
-                ),
-                theme.float_title_fg,
-            ),
-        };
-        put(
-            grid,
-            top + 1,
-            0,
-            &header,
-            header_fg,
-            theme.float_bg,
-            CellModifiers::BOLD,
-        );
-
-        // Footer: a message, else the selected package's last error, else the keys.
-        let footer_row = top + height - 2;
-        let failure = shared
-            .entries
-            .get(self.selected)
-            .and_then(|e| shared.failures.get(&(e.kind, e.name.clone())));
-        let (footer, footer_fg) = match (&shared.notice, failure) {
-            (Some(n), _) if n.error => (n.text.clone(), theme.packages_failed_fg),
-            (Some(n), _) => (n.text.clone(), theme.float_fg),
-            (None, Some(f)) => (f.clone(), theme.packages_failed_fg),
-            (None, None) => (HINTS.to_owned(), theme.gutter_fg),
-        };
-        put(
-            grid,
-            footer_row,
-            0,
-            &footer,
-            footer_fg,
-            theme.float_bg,
-            CellModifiers::NONE,
-        );
-
-        // List.
-        let list_rows = inner_rows.saturating_sub(3);
-        let name_w = shared
-            .entries
-            .iter()
-            .map(|e| display_width(&e.name))
-            .max()
-            .unwrap_or(0)
-            .clamp(8, 28);
-        let scroll = list_scroll(self.scroll, self.selected, shared.entries.len(), list_rows);
-        for (vis, entry) in shared
-            .entries
-            .iter()
-            .skip(scroll)
-            .take(list_rows)
-            .enumerate()
-        {
-            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
-            let selected = scroll + vis == self.selected;
-            let bg = if selected {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            for off in 0..inner_cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
-                grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
-            }
-            let failed = shared
-                .failures
-                .contains_key(&(entry.kind, entry.name.clone()));
-            let text = row_text(entry, failed, theme);
-            // Columns: name, kind, state, version.
-            let kind_col = 1 + name_w + 2;
-            let state_col = kind_col + 9;
-            let version_col = state_col + 27;
-            write_sanitized_graphemes(
-                grid,
-                row,
-                base_col,
-                1,
-                kind_col - 1,
-                &entry.name,
-                theme.float_fg,
-                bg,
-                CellModifiers::NONE,
-            );
-            put(
-                grid,
-                row,
-                kind_col,
-                kind_label(entry.kind),
-                theme.gutter_fg,
-                bg,
-                CellModifiers::NONE,
-            );
-            put(
-                grid,
-                row,
-                state_col,
-                text.label,
-                text.color,
-                bg,
-                CellModifiers::NONE,
-            );
-            if !text.version.is_empty() {
-                put(
-                    grid,
-                    row,
-                    version_col,
-                    &text.version,
-                    theme.float_fg,
-                    bg,
-                    CellModifiers::NONE,
-                );
-            }
-        }
-    }
-}
-
-const fn list_scroll(stored: usize, selected: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + rows {
-        scroll = selected + 1 - rows;
-    }
-    scroll
-}
-
 impl Plugin for Packages {
     fn name(&self) -> &'static str {
         PLUGIN_NAME
@@ -1288,5 +1095,42 @@ mod tests {
         rig.press('u');
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("nothing to update"), "{notice}");
+    }
+
+    #[test]
+    fn narrow_viewports_render_stacked_cards_and_wrapped_hints() {
+        let mut rig = Rig::new(Wanted::default());
+        install_alpha(&rig.dirs);
+        rig.open();
+
+        for (cols, rows) in [(30, 10), (50, 14)] {
+            let mut grid = CellGrid::new(cols, rows);
+            rig.screen.render_into_grid(&mut grid, &UiTheme::default());
+            let text = (0..rows)
+                .map(|r| grid.row_text(r))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(text.contains("Packages"), "{cols}x{rows}:\n{text}");
+            assert!(text.contains("alpha"), "{cols}x{rows}:\n{text}");
+            assert!(text.contains("server"), "{cols}x{rows}:\n{text}");
+            assert!(text.contains("installed"), "{cols}x{rows}:\n{text}");
+            assert!(text.contains("1.0.0"), "{cols}x{rows}:\n{text}");
+            assert!(
+                text.contains("i install") && text.contains("q close"),
+                "{cols}x{rows}:\n{text}"
+            );
+        }
+
+        // 20x6 minimum usable viewport must not return blank and keeps selected card info.
+        let mut grid = CellGrid::new(20, 6);
+        rig.screen.render_into_grid(&mut grid, &UiTheme::default());
+        let text = (0..6)
+            .map(|r| grid.row_text(r))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("alpha"), "20x6:\n{text}");
+        assert!(text.contains("server"), "20x6:\n{text}");
+        assert!(text.contains("installed"), "20x6:\n{text}");
+        assert!(text.contains("1.0.0"), "20x6:\n{text}");
     }
 }
