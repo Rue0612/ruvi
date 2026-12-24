@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-#[allow(dead_code)]
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/features/file_tree.rs"]
 mod file_tree;
-#[allow(dead_code)]
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/plugin.rs"]
 mod plugin;
 

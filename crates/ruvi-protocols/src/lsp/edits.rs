@@ -21,9 +21,6 @@ use super::connection::RequestError;
 use super::encoding::PositionEncoding;
 use super::position::position_to_byte;
 
-/// Format-on-save timeout, as `timeout_ms = 500` in Rue's conform setup.
-pub const FORMAT_ON_SAVE_TIMEOUT: Duration = Duration::from_millis(500);
-
 /// Why edits could not be applied.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum EditError {

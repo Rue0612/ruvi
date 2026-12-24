@@ -523,7 +523,7 @@ impl ModalEngine {
                 };
                 editor.open_window(WindowKind::Split, axis, place_second);
                 if let Some(p) = path {
-                    editor.open_file(Path::new(&p))?;
+                    self.open_file_and_warn(editor, Path::new(&p))?;
                 }
                 Ok(DispatchOutcome::Continue)
             }

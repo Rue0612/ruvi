@@ -332,7 +332,7 @@ fn render_frame_projects_visual_selection_highlight_and_clears_on_exit() {
     editor.open_text("hello world\n", None);
     let mut modal = ModalEngine::new();
     let ctx = build_scope_context(&editor);
-    let theme = builtin_catppuccin_mocha(true);
+    let theme = crate::theme::builtin_catppuccin_mocha(true);
     let mut grid = CellGrid::new(40, 10);
     let mut frontend = MockFrontend {
         cols: 40,

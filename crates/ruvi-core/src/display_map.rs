@@ -120,27 +120,10 @@ impl DisplayMap {
         &self.inlays
     }
 
-    /// Sets inlay spans for future rebuilds.
-    pub fn set_inlays(&mut self, inlays: Vec<InlaySpan>) {
-        self.inlays = inlays;
-    }
-
     /// Returns the configured viewport width from the last rebuild.
     #[must_use]
     pub const fn viewport_width(&self) -> u16 {
         self.width
-    }
-
-    /// Returns whether soft-wrapping was enabled on the last rebuild.
-    #[must_use]
-    pub const fn wrap_enabled(&self) -> bool {
-        self.wrap
-    }
-
-    /// Returns whether `breakindent` was enabled on the last rebuild.
-    #[must_use]
-    pub const fn breakindent_enabled(&self) -> bool {
-        self.breakindent
     }
 
     /// Returns the tabstop width used on the last rebuild.

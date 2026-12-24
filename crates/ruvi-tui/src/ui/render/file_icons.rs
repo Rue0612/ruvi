@@ -159,4 +159,39 @@ impl FileIconPalette {
         p.set(FileIconKind::License, YELLOW);
         p
     }
+
+    /// High-contrast file explorer icon colors.
+    #[must_use]
+    pub const fn high_contrast() -> Self {
+        const WHITE: Color = Color::Rgb(255, 255, 255);
+        const YELLOW: Color = Color::Rgb(255, 240, 128);
+        const GREEN: Color = Color::Rgb(166, 255, 178);
+        const CYAN: Color = Color::Rgb(166, 248, 255);
+        const BLUE: Color = Color::Rgb(204, 226, 255);
+        const MAGENTA: Color = Color::Rgb(245, 212, 255);
+        const ORANGE: Color = Color::Rgb(255, 220, 176);
+        const CORAL: Color = Color::Rgb(255, 206, 214);
+
+        let mut p = Self([WHITE; FileIconKind::ALL.len()]);
+        p.set(FileIconKind::Rust, ORANGE);
+        p.set(FileIconKind::Config, CORAL);
+        p.set(FileIconKind::Markdown, CYAN);
+        p.set(FileIconKind::Json, YELLOW);
+        p.set(FileIconKind::Lock, WHITE);
+        p.set(FileIconKind::Shell, GREEN);
+        p.set(FileIconKind::Python, YELLOW);
+        p.set(FileIconKind::Lua, BLUE);
+        p.set(FileIconKind::JavaScript, YELLOW);
+        p.set(FileIconKind::TypeScript, BLUE);
+        p.set(FileIconKind::Html, ORANGE);
+        p.set(FileIconKind::Css, BLUE);
+        p.set(FileIconKind::C, BLUE);
+        p.set(FileIconKind::Go, CYAN);
+        p.set(FileIconKind::Nix, CYAN);
+        p.set(FileIconKind::Git, CORAL);
+        p.set(FileIconKind::Image, MAGENTA);
+        p.set(FileIconKind::Text, WHITE);
+        p.set(FileIconKind::License, YELLOW);
+        p
+    }
 }

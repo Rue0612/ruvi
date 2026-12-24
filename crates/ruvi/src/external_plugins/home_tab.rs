@@ -12,9 +12,9 @@ use ruvi_protocols::plugin::{
     HomeActionParams, HomeContent, HomeItemKind, PERMISSION_DENIED, TabRef, methods,
 };
 
-use super::docked::invalid;
 use super::docked_keys::single_key;
 use super::host_ui::Notice;
+use super::invalid;
 
 /// Most lines a home's menu may have.
 pub(crate) const MAX_MENU_ITEMS: usize = 12;

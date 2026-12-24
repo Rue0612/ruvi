@@ -14,11 +14,6 @@ impl EditorState {
         &mut self.registers
     }
 
-    /// Returns simultaneous mutable references to [`RegisterStore`] and [`Clipboard`].
-    pub fn registers_and_clipboard(&mut self) -> (&mut RegisterStore, &mut dyn Clipboard) {
-        (&mut self.registers, &mut *self.clipboard)
-    }
-
     /// Enables or disables `unnamedplus` synchronization with the system clipboard.
     pub const fn set_unnamedplus(&mut self, enabled: bool) {
         self.registers.set_unnamedplus(enabled);
@@ -84,15 +79,6 @@ impl EditorState {
             is_linewise_or_multiline,
             &mut *self.clipboard,
         );
-    }
-
-    /// Reads a register entry, consulting the system clipboard when appropriate.
-    pub fn read_register(
-        &mut self,
-        name: RegisterName,
-        ctx: &RegisterReadContext<'_>,
-    ) -> Option<RegisterEntry> {
-        self.registers.read(name, &mut *self.clipboard, ctx)
     }
 
     /// Reads a register entry using automatically populated current/alternate file names
