@@ -1,51 +1,15 @@
 #!/bin/sh
-# Opt-in pre-commit hook for Ruvi.
-# Enable locally with: git config core.hooksPath .githooks
-# Runs fast checks (formatting, 500-line Rust file-size limit, strict clippy).
+# Opt-in pre-commit hook: formatting, file sizes and Clippy.
+#
+# Install a copy, and again after a change you have read:
+#   install -m 755 .githooks/pre-commit "$(git rev-parse --git-path hooks)/pre-commit"
+# Never point `core.hooksPath` here: Git would run every hook that a branch
+# you check out brings, such as `post-checkout`, before you read it.
 
 set -eu
 
-repo_root="$(git rev-parse --show-toplevel)"
-cd "$repo_root"
+cd "$(git rev-parse --show-toplevel)"
 
-printf '[pre-commit] Checking formatting (cargo fmt --all --check)...\n'
 cargo fmt --all --check
-
-printf '[pre-commit] Checking Rust file-size limits (AGENTS.md rule 9)...\n'
-git ls-files '*.rs' | (
-  status=0
-  while IFS= read -r file; do
-    [ -f "$file" ] || continue
-    lines="$(wc -l < "$file" | tr -d '[:space:]')"
-    rel="${file#crates/}"
-    limit="$(awk -v target="$rel" '
-      /const LEGACY_FILES/ { in_list = 1; next }
-      in_list && /\];/ { exit }
-      in_list {
-        q1 = index($0, "\"")
-        if (q1 == 0) next
-        rest = substr($0, q1 + 1)
-        q2 = index(rest, "\"")
-        if (q2 == 0) next
-        name = substr(rest, 1, q2 - 1)
-        if (name == target) {
-          num = substr(rest, q2 + 1)
-          gsub(/[^0-9]/, "", num)
-          print num
-          exit
-        }
-      }
-    ' crates/ruvi/tests/file_size_limits.rs)"
-    [ -n "$limit" ] || limit=500
-    if [ "$lines" -gt "$limit" ]; then
-      printf 'error: %s: %s lines (limit %s; AGENTS.md rule 9)\n' "$file" "$lines" "$limit" >&2
-      status=1
-    fi
-  done
-  exit "$status"
-)
-
-printf '[pre-commit] Running clippy (strict, -D warnings)...\n'
+cargo test --quiet --locked -p ruvi --test file_size_limits
 cargo clippy --workspace --all-targets --locked -- -D warnings
-
-printf '[pre-commit] All fast checks passed.\n'

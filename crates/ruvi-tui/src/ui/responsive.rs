@@ -1,5 +1,5 @@
-//! Shared responsive layout and single-axis vertical scroll primitives
-//! following WCAG 2.2 SC 1.4.10 Reflow and Technique SCR34.
+//! Shared responsive layout helpers: width tiers, a horizontal budget and
+//! text wrapping (WCAG 2.2 SC 1.4.10, Reflow).
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -69,10 +69,13 @@ impl BudgetItem {
 /// Returns `(selected, remaining_width)` where `selected[i]` is `true` iff
 /// `items[i]` was admitted.
 #[must_use]
-pub fn allocate_horizontal_budget(items: &[BudgetItem], total_width: usize) -> (Vec<bool>, usize) {
-    let mut order: Vec<usize> = (0..items.len()).collect();
+pub fn allocate_horizontal_budget<const N: usize>(
+    items: &[BudgetItem; N],
+    total_width: usize,
+) -> ([bool; N], usize) {
+    let mut order: [usize; N] = std::array::from_fn(|i| i);
     order.sort_by_key(|&i| (items[i].priority, i));
-    let mut selected = vec![false; items.len()];
+    let mut selected = [false; N];
     let mut remaining = total_width;
     for idx in order {
         let width = items[idx].width;
@@ -82,92 +85,6 @@ pub fn allocate_horizontal_budget(items: &[BudgetItem], total_width: usize) -> (
         }
     }
     (selected, remaining)
-}
-
-/// A single-axis vertical scroll window over `total` logical rows inside a
-/// viewport of `viewport` rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScrollWindow {
-    /// First visible logical row (0-based).
-    pub offset: usize,
-    /// Number of visible logical rows (`<= viewport`, `<= total`).
-    pub visible: usize,
-    /// Total number of logical rows.
-    pub total: usize,
-}
-
-impl ScrollWindow {
-    /// Clamps `offset` into the valid range for `total` rows and `viewport` height.
-    #[must_use]
-    pub const fn clamped(offset: usize, total: usize, viewport: usize) -> Self {
-        let visible = if total < viewport { total } else { viewport };
-        let max_offset = total.saturating_sub(visible);
-        let offset = if offset > max_offset {
-            max_offset
-        } else {
-            offset
-        };
-        Self {
-            offset,
-            visible,
-            total,
-        }
-    }
-
-    /// Computes a scroll window that keeps the contiguous range
-    /// `focus_start..focus_start + focus_len` visible, preferring minimal
-    /// movement from `stored_offset`. If the focused range is taller than
-    /// `viewport`, aligns the top of the window to `focus_start`.
-    #[must_use]
-    pub const fn following_range(
-        stored_offset: usize,
-        focus_start: usize,
-        focus_len: usize,
-        total: usize,
-        viewport: usize,
-    ) -> Self {
-        let base = Self::clamped(stored_offset, total, viewport);
-        if base.visible == 0 || total <= base.visible {
-            return base;
-        }
-        let len = if focus_len == 0 { 1 } else { focus_len };
-        let focus_end = focus_start.saturating_add(len);
-        let mut offset = base.offset;
-        if focus_start < offset {
-            offset = focus_start;
-        } else if focus_end > offset.saturating_add(base.visible) {
-            let bottom_aligned = focus_end.saturating_sub(base.visible);
-            offset = if bottom_aligned > focus_start {
-                focus_start
-            } else {
-                bottom_aligned
-            };
-        }
-        Self::clamped(offset, total, viewport)
-    }
-
-    /// Convenience wrapper for single-row items.
-    #[must_use]
-    pub const fn following_index(
-        stored_offset: usize,
-        selected: usize,
-        total: usize,
-        viewport: usize,
-    ) -> Self {
-        Self::following_range(stored_offset, selected, 1, total, viewport)
-    }
-
-    /// Returns `true` when there are more rows than fit in the viewport.
-    #[must_use]
-    pub const fn is_scrollable(self) -> bool {
-        self.total > self.visible
-    }
-
-    /// Returns `true` when the last row is visible.
-    #[must_use]
-    pub const fn at_end(self) -> bool {
-        self.offset.saturating_add(self.visible) >= self.total
-    }
 }
 
 /// Splits `text` into lines at most `max` display columns wide, breaking at
@@ -240,49 +157,12 @@ mod tests {
             },
         ];
         let (picked, rem) = allocate_horizontal_budget(&items, 12);
-        assert_eq!(picked, vec![false, true, true, false]);
+        assert_eq!(picked, [false, true, true, false]);
         assert_eq!(rem, 1);
 
         let (picked, rem) = allocate_horizontal_budget(&items, 15);
-        assert_eq!(picked, vec![false, true, true, true]);
+        assert_eq!(picked, [false, true, true, true]);
         assert_eq!(rem, 0);
-    }
-
-    #[test]
-    fn scroll_window_follows_single_and_multi_row_items() {
-        let w = ScrollWindow::following_index(0, 5, 10, 4);
-        assert_eq!(
-            w,
-            ScrollWindow {
-                offset: 2,
-                visible: 4,
-                total: 10
-            }
-        );
-        assert!(w.is_scrollable());
-        assert!(!w.at_end());
-
-        // Multi-row card taller than viewport aligns to top of card.
-        let tall = ScrollWindow::following_range(0, 4, 6, 12, 3);
-        assert_eq!(
-            tall,
-            ScrollWindow {
-                offset: 4,
-                visible: 3,
-                total: 12
-            }
-        );
-
-        // Multi-row card that fits aligns bottom when scrolled down.
-        let card = ScrollWindow::following_range(0, 6, 3, 12, 5);
-        assert_eq!(
-            card,
-            ScrollWindow {
-                offset: 4,
-                visible: 5,
-                total: 12
-            }
-        );
     }
 
     #[test]
