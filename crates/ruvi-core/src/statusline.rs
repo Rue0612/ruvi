@@ -30,6 +30,9 @@ pub struct StatuslineSettings {
     pub git_root: Option<PathBuf>,
     /// Working directory, used to show file names relative to it.
     pub cwd: Option<PathBuf>,
+    /// How many things wait for the user in the plugins' chats; the active
+    /// window's statusline shows it.
+    pub pending: usize,
 }
 
 /// Reads the branch name from `git_dir/HEAD`, or the first 7 hex digits of the

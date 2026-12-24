@@ -17,7 +17,7 @@
 use std::any::Any;
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::{BufferId, EditorState, YankEvent};
+use ruvi_core::editor::{BufferId, EditorState, TabId, YankEvent};
 use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme};
 
@@ -114,6 +114,13 @@ pub enum HostRequest {
         row: usize,
         /// 0-based byte column.
         col: usize,
+    },
+    /// Go to this waiting block of a plugin's chat and open it.
+    OpenPending {
+        /// The chat's tab.
+        tab: TabId,
+        /// The block's id.
+        block: u64,
     },
     /// Open the file tree with this file selected.
     RevealInTree(PathBuf),

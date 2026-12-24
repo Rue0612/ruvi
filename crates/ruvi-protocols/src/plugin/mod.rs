@@ -44,7 +44,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatOpenParams, ChatUpdateParams, ChatWriteParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatOpenParams, ChatPendingParams,
+    ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -176,6 +177,8 @@ pub mod methods {
     pub const CHAT_WRITE: &str = "chat/write";
     /// Plugin → Ruvi request: replace a chat block's text.
     pub const CHAT_UPDATE: &str = "chat/update";
+    /// Plugin → Ruvi request: say which chat blocks wait for the user.
+    pub const CHAT_PENDING: &str = "chat/pending";
     /// Ruvi → plugin notification: the user opened a chat block.
     pub const CHAT_OPEN: &str = "chat/open";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
@@ -236,7 +239,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::TAB_OPEN
         | m::CHAT_APPEND
         | m::CHAT_WRITE
-        | m::CHAT_UPDATE => Access::Needs(UI),
+        | m::CHAT_UPDATE
+        | m::CHAT_PENDING => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
@@ -283,6 +287,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::CHAT_APPEND,
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
+    methods::CHAT_PENDING,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,
     methods::LOG,

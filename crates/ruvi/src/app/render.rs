@@ -35,11 +35,14 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
         .and_then(|services| services.externals.as_ref())
         .and_then(|ext| ext.plugin_ui().chat_mode_label(editor))
         .filter(|_| modal.mode() == Mode::Normal);
-    let snapshot = editor.render_snapshot(
+    let mut snapshot = editor.render_snapshot(
         chat_label.unwrap_or_else(|| modal.mode().label()),
         modal.cmdline_snapshot(),
         modal.status_message(),
     );
+    snapshot.statusline.pending = overlay
+        .and_then(|services| services.externals.as_ref())
+        .map_or(0, |ext| ext.plugin_ui().chats.pending_count());
     render_snapshot_to_grid(&snapshot, grid, theme);
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);

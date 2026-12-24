@@ -688,7 +688,7 @@ fn event_loop(
                             ) {
                                 needs_redraw |= app::dialog::feed(input, editor, modal, services);
                             }
-                        } else if app::plugin_ui::mouse(mouse, editor, services) {
+                        } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
                             needs_redraw = true;
                         } else if services.plugins.has_focus() {
                             let term = (grid.width(), grid.height());
