@@ -38,6 +38,12 @@ pub fn kind_of_command(command: &str) -> Option<NavKind> {
         .map(|(_, kind)| *kind)
 }
 
+/// A second signature request closes the signature window, as in Neovim.
+/// Returns whether `kind` was handled that way, so no server is asked.
+pub fn close_signature(editor: &mut EditorState, kind: NavKind) -> bool {
+    kind == NavKind::SignatureHelp && editor.close_cursor_float(FloatMode::Insert)
+}
+
 /// Hover Markdown as float lines: code fences are dropped, rules become a
 /// line of dashes and long lines wrap at word boundaries.
 #[must_use]
@@ -202,6 +208,32 @@ mod tests {
             }
             assert_eq!(got, Some(want), "{keys}");
         }
+    }
+
+    #[test]
+    fn a_second_signature_request_closes_the_window() {
+        let mut editor = EditorState::new();
+        editor.open_text("f(\n", None);
+        let kind = NavKind::SignatureHelp;
+        assert!(!close_signature(&mut editor, kind), "nothing is open yet");
+        show(&mut editor, kind, NavOutcome::Hover("fn f()".to_owned()));
+        assert!(!close_signature(&mut editor, NavKind::Hover));
+        assert!(close_signature(&mut editor, kind));
+        assert!(
+            !close_signature(&mut editor, kind),
+            "the next one asks again"
+        );
+    }
+
+    #[test]
+    fn a_hover_window_is_not_a_signature_window() {
+        let mut editor = EditorState::new();
+        show(
+            &mut editor,
+            NavKind::Hover,
+            NavOutcome::Hover("docs".to_owned()),
+        );
+        assert!(!close_signature(&mut editor, NavKind::SignatureHelp));
     }
 
     #[test]

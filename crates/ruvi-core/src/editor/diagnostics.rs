@@ -216,6 +216,17 @@ impl EditorState {
         });
     }
 
+    /// Closes the cursor float of `mode` if it is the one on screen (the
+    /// completion menu covers it). Returns whether it closed.
+    pub fn close_cursor_float(&mut self, mode: FloatMode) -> bool {
+        let shown = self.completion_menu.is_none()
+            && self.cursor_float.as_ref().is_some_and(|f| f.mode == mode);
+        if shown {
+            self.cursor_float = None;
+        }
+        shown
+    }
+
     /// Shows (`Some`) or hides (`None`) the completion menu under the cursor.
     pub fn set_completion_menu(&mut self, menu: Option<CursorFloatSnapshot>) {
         self.completion_menu = menu;
