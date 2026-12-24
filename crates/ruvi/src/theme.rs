@@ -12,7 +12,9 @@ use thiserror::Error;
 #[path = "theme_builtin.rs"]
 mod theme_builtin;
 use self::theme_builtin::catppuccin_mocha_base;
-pub use self::theme_builtin::{builtin_catppuccin_mocha, builtin_high_contrast, builtin_theme};
+pub use self::theme_builtin::{
+    builtin_catppuccin_mocha, builtin_high_contrast, builtin_theme, builtin_theme_or_default,
+};
 #[path = "theme_file.rs"]
 mod theme_file;
 pub use self::theme_file::ThemeFile;
