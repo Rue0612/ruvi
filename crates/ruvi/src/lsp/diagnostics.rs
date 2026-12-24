@@ -10,9 +10,10 @@
 use std::path::Path;
 
 use ruvi_core::buffer::Buffer;
-use ruvi_core::diagnostics::{Diagnostic, DiagnosticSeverity};
+use ruvi_core::diagnostics::Diagnostic;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_protocols::lsp::lsp_types::{self, DiagnosticSeverity as Lsp, NumberOrString};
+use ruvi_protocols::lsp::diagnostics::severity_from_lsp;
+use ruvi_protocols::lsp::lsp_types::NumberOrString;
 use ruvi_protocols::lsp::position::range_to_bytes;
 use ruvi_protocols::lsp::sync::DiagnosticsUpdate;
 
@@ -55,7 +56,7 @@ fn convert(buf: &Buffer, update: &DiagnosticsUpdate) -> Option<Vec<Diagnostic>> 
             .iter()
             .map(|d| Diagnostic {
                 range: range_to_bytes(&text, d.range, update.encoding),
-                severity: severity(d.severity),
+                severity: severity_from_lsp(d.severity),
                 message: d.message.clone(),
                 source: d.source.clone(),
                 code: d.code.as_ref().map(|c| match c {
@@ -68,26 +69,17 @@ fn convert(buf: &Buffer, update: &DiagnosticsUpdate) -> Option<Vec<Diagnostic>> 
     )
 }
 
-/// A missing severity counts as an error, as the LSP spec suggests.
-fn severity(severity: Option<lsp_types::DiagnosticSeverity>) -> DiagnosticSeverity {
-    match severity {
-        Some(Lsp::WARNING) => DiagnosticSeverity::Warn,
-        Some(Lsp::INFORMATION) => DiagnosticSeverity::Info,
-        Some(Lsp::HINT) => DiagnosticSeverity::Hint,
-        _ => DiagnosticSeverity::Error,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use ruvi_core::coords::ByteIdx;
+    use ruvi_core::diagnostics::DiagnosticSeverity;
     use ruvi_core::editor::MemoryClipboard;
     use ruvi_core::editor::diagnostics::FloatMode;
     use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
     use ruvi_protocols::lsp::PositionEncoding;
-    use ruvi_protocols::lsp::lsp_types::{Position, Range};
+    use ruvi_protocols::lsp::lsp_types::{self, DiagnosticSeverity as Lsp, Position, Range};
 
     use super::*;
 
