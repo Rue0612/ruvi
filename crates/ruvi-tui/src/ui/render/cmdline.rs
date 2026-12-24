@@ -1,5 +1,8 @@
 //! Drawing of the command line and its Ex completion popup.
 
+use compact_str::CompactString;
+use ruvi_core::visible_text::visible_grapheme;
+
 use super::*;
 
 /// Drawn in the last column when a double-width glyph does not fit there and
@@ -13,19 +16,20 @@ const TEXT_START_COL: usize = 1;
 /// screen column.
 type LayoutPos = (usize, usize);
 
-/// One visible grapheme of the command line, placed on its wrapped row.
-struct PlacedGlyph<'a> {
+/// One grapheme of the command line, or one letter of an invisible
+/// character's code, placed on its wrapped row.
+struct PlacedGlyph {
     /// Byte offset of the grapheme in the command-line text.
     byte: usize,
     pos: LayoutPos,
-    glyph: Cow<'a, str>,
+    glyph: CompactString,
     width: usize,
 }
 
 /// The command line (prompt and text) wrapped to the screen width, cell by
 /// cell, like Vim's command line: it uses as many rows as the text needs.
-struct CmdlineLayout<'a> {
-    glyphs: Vec<PlacedGlyph<'a>>,
+struct CmdlineLayout {
+    glyphs: Vec<PlacedGlyph>,
     /// Cells left empty at a row end by a wide glyph that wrapped.
     fillers: Vec<LayoutPos>,
     /// Where the cursor goes after the last glyph. A text that exactly fills
@@ -33,29 +37,30 @@ struct CmdlineLayout<'a> {
     end: LayoutPos,
 }
 
-impl<'a> CmdlineLayout<'a> {
-    fn new(text: &'a str, width: usize) -> Self {
+impl CmdlineLayout {
+    fn new(text: &str, width: usize) -> Self {
         let mut glyphs = Vec::new();
         let mut fillers = Vec::new();
         let (mut row, mut col) = (0, TEXT_START_COL);
         for (byte, raw) in text.grapheme_indices(true) {
-            let glyph = sanitize_grapheme(raw);
-            let glyph_width = UnicodeWidthStr::width(glyph.as_ref());
-            if glyph_width == 0 || glyph_width > width {
-                continue;
+            for glyph in visible_grapheme(raw).graphemes(true) {
+                let glyph_width = UnicodeWidthStr::width(glyph);
+                if glyph_width > width {
+                    continue;
+                }
+                if col + glyph_width > width {
+                    fillers.extend((col..width).map(|c| (row, c)));
+                    row += 1;
+                    col = 0;
+                }
+                glyphs.push(PlacedGlyph {
+                    byte,
+                    pos: (row, col),
+                    glyph: glyph.into(),
+                    width: glyph_width,
+                });
+                col += glyph_width;
             }
-            if col + glyph_width > width {
-                fillers.extend((col..width).map(|c| (row, c)));
-                row += 1;
-                col = 0;
-            }
-            glyphs.push(PlacedGlyph {
-                byte,
-                pos: (row, col),
-                glyph,
-                width: glyph_width,
-            });
-            col += glyph_width;
         }
         let end = if col >= width {
             (row + 1, 0)
@@ -95,7 +100,7 @@ struct CmdlineWindow {
 }
 
 impl CmdlineWindow {
-    fn new(layout: &CmdlineLayout<'_>, cursor_row: usize, bottom_row: u16) -> Self {
+    fn new(layout: &CmdlineLayout, cursor_row: usize, bottom_row: u16) -> Self {
         let rows = layout.rows().min(usize::from(bottom_row) + 1);
         let scroll = (cursor_row + 1).saturating_sub(rows);
         let top = bottom_row + 1 - u16::try_from(rows).unwrap_or(bottom_row + 1);
@@ -164,7 +169,7 @@ pub(super) fn render_cmdline(
         let Some((row, col)) = window.screen(placed.pos) else {
             continue;
         };
-        grid.set_cell(row, col, placed.glyph.as_ref(), fg, bg, None, mods);
+        grid.set_cell(row, col, &placed.glyph, fg, bg, None, mods);
         if placed.width == 2 {
             grid.set_continuation(row, col + 1, fg, bg, None, mods);
         }

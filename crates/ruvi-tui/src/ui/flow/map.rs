@@ -8,6 +8,7 @@ use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
 use ruvi_core::flow::map::{
     GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
+    text_width,
 };
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
@@ -169,7 +170,7 @@ pub fn hit_test_map_tab<'a>(
         return None;
     }
     if row == area.row {
-        let title_w = UnicodeWidthStr::width(heading_text(snapshot, map).as_str());
+        let title_w = text_width(&heading_text(snapshot, map));
         let start = title_w + TITLE_PILLS_GAP;
         let width = usize::from(area.width).saturating_sub(start);
         return hit_test_filter_bar(snapshot, rel_col.checked_sub(start)?, width);

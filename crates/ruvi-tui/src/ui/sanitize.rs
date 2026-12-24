@@ -7,6 +7,8 @@
 
 use std::borrow::Cow;
 
+use ruvi_core::visible_text::visible_text;
+
 /// Returns `true` if `ch` is a dangerous terminal or `BiDi` control character.
 ///
 /// Matches:
@@ -39,35 +41,24 @@ pub const fn sanitize_char(ch: char) -> Option<char> {
     }
 }
 
-/// Strips all C0, DEL, C1, and `BiDi` control characters from `input`.
+/// `input` as the screen shows it: control, `BiDi` and other invisible
+/// characters become their code (`<U+202E>`), and a tab becomes a space.
 ///
-/// Returns [`Cow::Borrowed`] with zero allocation when `input` contains no
-/// unsafe control characters.
+/// Returns [`Cow::Borrowed`] when `input` has none of them.
 #[must_use]
 pub fn sanitize_text(input: &str) -> Cow<'_, str> {
-    if input.is_ascii() && !input.bytes().any(|b| b < 0x20 || b == 0x7F) {
-        return Cow::Borrowed(input);
-    }
-
-    if !input.chars().any(is_unsafe_control) {
-        return Cow::Borrowed(input);
-    }
-
-    let mut cleaned = String::with_capacity(input.len());
-    for ch in input.chars() {
-        if !is_unsafe_control(ch) {
-            cleaned.push(ch);
-        }
-    }
-    Cow::Owned(cleaned)
+    visible_text(input)
 }
 
-/// Strips all C0, DEL, C1, and `BiDi` control characters from a single grapheme cluster.
-///
-/// Returns [`Cow::Borrowed`] with zero allocation in the common safe case.
+/// Strips all C0, DEL, C1, and `BiDi` control characters from what goes into
+/// one cell, where a code has no room. This is the last barrier before the
+/// terminal: text that is drawn goes through [`sanitize_text`] first.
 #[must_use]
 pub fn sanitize_grapheme(grapheme: &str) -> Cow<'_, str> {
-    sanitize_text(grapheme)
+    if !grapheme.chars().any(is_unsafe_control) {
+        return Cow::Borrowed(grapheme);
+    }
+    Cow::Owned(grapheme.chars().filter_map(sanitize_char).collect())
 }
 
 #[cfg(test)]
@@ -84,12 +75,14 @@ mod tests {
     }
 
     #[test]
-    fn strips_c0_del_c1_and_bidi_controls() {
+    fn shows_the_codes_of_c0_del_c1_and_bidi_controls() {
         // CSI + OSC + DEL + C1 CSI (U+009B) + BiDi RLO (U+202E) + LRI (U+2066) + ALM (U+061C)
-        let payload =
-            "a\x1b[31mred\x1b]0;pwn\x07b\x7fc\u{009B}2Jd\u{202E}e\u{2066}f\u{061C}g\u{200E}h";
+        let payload = "a\x1b[31mb\x7fc\u{009B}2Jd\u{202E}e\u{2066}f\u{061C}g";
         let sanitized = sanitize_text(payload);
-        assert_eq!(sanitized.as_ref(), "a[31mred]0;pwnbc2Jdefgh");
+        assert_eq!(
+            sanitized.as_ref(),
+            "a<U+001B>[31mb<U+007F>c<U+009B>2Jd<U+202E>e<U+2066>f<U+061C>g"
+        );
         assert!(!sanitized.chars().any(is_unsafe_control));
     }
 

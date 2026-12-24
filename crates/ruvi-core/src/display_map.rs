@@ -669,14 +669,14 @@ fn trim_line_ending(s: &str) -> &str {
     s.strip_suffix('\r').unwrap_or(s)
 }
 
-/// Computes the terminal display width of grapheme `g` at `logical_col` using `tabstop`.
+/// Display width of grapheme `g` at `logical_col`. An invisible one is as wide as its code.
 #[must_use]
 pub fn grapheme_display_width(g: &str, logical_col: usize, tabstop: usize) -> usize {
     let ts = tabstop.max(1);
     if g == "\t" {
         ts - (logical_col % ts)
     } else {
-        UnicodeWidthStr::width(g)
+        UnicodeWidthStr::width(crate::visible_text::visible_grapheme(g).as_ref())
     }
 }
 
