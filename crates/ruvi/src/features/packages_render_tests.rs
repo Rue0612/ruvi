@@ -1,6 +1,7 @@
 use super::tests::Rig;
 use super::*;
-use ruvi_tui::ui::SELECTION_GLYPH;
+use ruvi_modal::KeyModifiers;
+use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
 
 #[test]
 fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
@@ -83,4 +84,240 @@ fn selected_package_renders_marker_bold_name_and_aligned_columns() {
         text_unsel.contains("server") && text_unsel.contains("no build for this platform"),
         "{text_unsel:?}"
     );
+}
+
+fn install_server(dirs: &Dirs, name: &str, version: &str) {
+    let pkg = dirs.servers.join(name);
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join(name), "").unwrap();
+    std::fs::write(
+        pkg.join("server.toml"),
+        format!(
+            "name = \"{name}\"\nversion = \"{version}\"\nbin = \"{name}\"\n\
+             [cargo]\ncrate = \"{name}\"\nversion = \"{version}\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+const NARROW_CATALOG: &str = r#"
+    [[server]]
+    name = "typescript_language_server"
+    command = ["ruvi-test-no-such-tsls"]
+    version = "0.3.2100-alpha.1"
+    [server.cargo]
+    crate = "tsls"
+    version = "0.3.2100-alpha.1"
+
+    [[server]]
+    name = "rust_analyzer"
+    command = ["ruvi-test-no-such-ra"]
+    version = "2026-04-01-dev"
+    [server.cargo]
+    crate = "ra"
+    version = "2026-04-01-dev"
+
+    [[server]]
+    name = "omega"
+    command = ["ruvi-test-no-such-omega"]
+    version = "1.0.0"
+"#;
+
+#[test]
+fn narrow_80x24_layout_reserves_version_columns_without_overlap_or_border_clip() {
+    let mut rig = Rig::with_catalogs(Wanted::default(), NARROW_CATALOG);
+    install_server(&rig.dirs, "typescript_language_server", "0.3.2100-alpha.1");
+    install_server(&rig.dirs, "rust_analyzer", "2026-04-01-dev");
+    rig.open();
+
+    let mut grid = CellGrid::new(80, 24);
+    rig.screen.render_into_grid(&mut grid, &UiTheme::default());
+    let rows: Vec<String> = (0..24).map(|r| grid.row_text(r)).collect();
+
+    let tsls_row = rows
+        .iter()
+        .find(|r| r.contains("typescript_language_server"))
+        .unwrap_or_else(|| panic!("tsls row missing:\n{}", rows.join("\n")));
+    assert!(tsls_row.contains("srv"), "{tsls_row:?}");
+    assert!(tsls_row.contains("installed"), "{tsls_row:?}");
+    // At least 12 characters of the 16-char version string must be visible.
+    assert!(tsls_row.contains("0.3.2100-alp"), "{tsls_row:?}");
+    // Right border box-drawing character must remain intact (not overwritten).
+    assert_eq!(
+        tsls_row.trim_end().chars().last(),
+        Some('│'),
+        "{tsls_row:?}"
+    );
+
+    let ra_row = rows
+        .iter()
+        .find(|r| r.contains("rust_analyzer"))
+        .unwrap_or_else(|| panic!("ra row missing:\n{}", rows.join("\n")));
+    assert!(ra_row.contains("srv"), "{ra_row:?}");
+    assert!(ra_row.contains("installed"), "{ra_row:?}");
+    assert!(ra_row.contains("2026-04-01-d"), "{ra_row:?}");
+    assert_eq!(ra_row.trim_end().chars().last(), Some('│'), "{ra_row:?}");
+}
+
+#[test]
+fn empty_catalog_transitions_from_loading_to_empty_state() {
+    let mut rig = Rig::with_catalogs(Wanted::default(), "");
+    // Before refresh completes, `loaded` is false and the header shows loading.
+    rig.screen.open = true;
+    let loading = rig.text();
+    assert!(loading.contains("Reading packages..."), "{loading}");
+
+    // Once `read_entries` completes with zero entries, an empty-state message shows.
+    rig.open();
+    let empty = rig.text();
+    assert!(!empty.contains("Reading packages..."), "{empty}");
+    assert!(empty.contains("No packages found."), "{empty}");
+}
+
+#[test]
+fn remove_requires_inline_confirmation_and_supports_cancel_and_enter() {
+    let mut rig = Rig::new(Wanted::default());
+    install_server(&rig.dirs, "alpha", "1.0.0");
+    rig.open();
+
+    // Pressing `X` prompts in the footer without starting `Job::Remove`.
+    rig.press('X');
+    assert!(!rig.screen.is_busy());
+    assert_eq!(rig.state_of("alpha"), State::Installed);
+    let prompt = rig.text();
+    assert!(prompt.contains("Remove server alpha?"), "{prompt}");
+
+    // `n` cancels the confirmation.
+    rig.press('n');
+    assert_eq!(rig.state_of("alpha"), State::Installed);
+    assert!(!rig.text().contains("Remove server alpha?"));
+
+    // `Esc` cancels confirmation without closing `:Packages`.
+    rig.press('X');
+    assert!(rig.text().contains("Remove server alpha?"));
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(rig.screen.is_open());
+    assert_eq!(rig.state_of("alpha"), State::Installed);
+
+    // `Enter` confirms and starts removal.
+    rig.press('X');
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    rig.wait_idle();
+    assert_eq!(rig.state_of("alpha"), State::Available);
+}
+
+#[test]
+fn cursor_movement_preserves_notice_until_new_action_or_dismiss() {
+    let mut rig = Rig::new(Wanted::default());
+    install_server(&rig.dirs, "alpha", "1.0.0");
+    rig.open();
+
+    // Trigger an error notice on `omega`.
+    rig.press('j');
+    rig.press('i');
+    let expected = rig.screen.notice().expect("error notice");
+    assert!(expected.contains("no build of omega"), "{expected}");
+
+    // Cursor movements must keep the notice visible in the footer.
+    for key in [
+        KeyPress::char('k'),
+        KeyPress::char('j'),
+        KeyPress::new(KeyCode::Up, KeyModifiers::NONE),
+        KeyPress::new(KeyCode::Down, KeyModifiers::NONE),
+        KeyPress::char('g'),
+        KeyPress::char('G'),
+    ] {
+        rig.screen.handle_key_inner(key);
+        assert_eq!(rig.screen.notice().as_deref(), Some(expected.as_str()));
+        assert!(rig.text().contains(&expected));
+    }
+
+    // `Esc` dismisses the notice first without closing; second `Esc` closes.
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(rig.screen.is_open());
+    assert_eq!(rig.screen.notice(), None);
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(!rig.screen.is_open());
+}
+
+#[test]
+fn slash_filter_narrows_rows_by_name_kind_or_status_and_clamps_selection() {
+    let wanted = Wanted {
+        plugins: vec![ruvi_core::packages::plugins::PluginSpec {
+            name: "toy".to_owned(),
+            url: "https://example.invalid/toy".to_owned(),
+            version: Some("1".to_owned()),
+            rev: None,
+            ..Default::default()
+        }],
+        ..Wanted::default()
+    };
+    let mut rig = Rig::new(wanted);
+    install_server(&rig.dirs, "alpha", "1.0.0");
+    rig.open();
+    rig.press('G');
+    assert_eq!(rig.screen.selected(), 2);
+
+    // Filter by name: narrows to 1 row and clamps selection from 2 -> 0.
+    rig.press('/');
+    for ch in "alpha".chars() {
+        rig.press(ch);
+    }
+    assert_eq!(rig.screen.selected(), 0);
+    let text = rig.text();
+    assert!(text.contains("alpha"), "{text}");
+    assert!(!text.contains("omega"), "{text}");
+    assert!(!text.contains("toy"), "{text}");
+    assert!(text.contains("[/alpha: 1/3]"), "{text}");
+
+    // `Enter` keeps the filter active; `Esc` clears it.
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(rig.text().contains("[/alpha: 1/3]"));
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(rig.text().contains("omega"));
+
+    // Filter by kind ("plugin").
+    rig.press('/');
+    for ch in "plugin".chars() {
+        rig.press(ch);
+    }
+    let by_kind = rig.text();
+    assert!(by_kind.contains("toy"), "{by_kind}");
+    assert!(!by_kind.contains("alpha"), "{by_kind}");
+
+    // Clear via Esc while typing, then filter by status ("installed").
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    rig.press('/');
+    for ch in "installed".chars() {
+        rig.press(ch);
+    }
+    let by_status = rig.text();
+    assert!(by_status.contains("alpha"), "{by_status}");
+    assert!(!by_status.contains("omega"), "{by_status}");
+}
+
+#[test]
+fn closing_screen_keeps_interactive_job_progress_events_flowing() {
+    let mut rig = Rig::new(Wanted::default());
+    install_server(&rig.dirs, "alpha", "1.0.0");
+    rig.open();
+
+    rig.press('X');
+    rig.press('y');
+    rig.press('q');
+    assert!(!rig.screen.is_open());
+    rig.wait_idle();
+
+    let events = rig.progress.lock().unwrap().clone();
+    assert_eq!(events.len(), 2, "expected Begin and End: {events:?}");
+    assert!(events.iter().all(|e| e.server == PROGRESS_GROUP));
+    assert!(matches!(events[0].kind, ProgressKind::Begin { .. }));
+    assert!(matches!(events[1].kind, ProgressKind::End { .. }));
 }

@@ -10,8 +10,10 @@
 //! old value and is named in the message (`restart to apply: ...`); see
 //! [`pin_running`]. `:help config-reload` lists them.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
+use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
 use crate::config::report::Reload;
@@ -75,8 +77,11 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
 }
 
 /// Copies the options that cannot change while Ruvi runs from `old` into
-/// `new`, and returns their names (the ones the user changed).
-fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> Vec<&'static str> {
+/// `new`, and returns `(pinned_names, newly_allowed_unsandboxed_plugins)`.
+///
+/// Enabling `allow_unsandboxed = true` on a declared plugin is allowed during
+/// hot-reload so the user does not have to restart Ruvi after opting in.
+fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Vec<String>) {
     let mut pinned = Vec::new();
     macro_rules! pin {
         ($($field:ident),+ $(,)?) => {$(
@@ -89,8 +94,8 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> Vec<&'static str> {
     // `leader` and `localleader`: the built-in keys were written with them.
     // `file_tree`, `external_terminal`, `have_nerd_font`: built into the
     // plugins and keys registered at startup. `lsp`, `lsp_progress`, `servers`,
-    // `treesitter`, `plugin`, `plugin_host`, `home`: processes, installs and
-    // plugin loading that run once.
+    // `treesitter`, `plugin_host`, `home`: processes, installs and startup
+    // settings that run once.
     pin!(
         leader,
         localleader,
@@ -101,11 +106,100 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> Vec<&'static str> {
         lsp_progress,
         servers,
         treesitter,
-        plugin,
-        plugin_host,
-        home,
     );
-    pinned
+    let (newly_allowed, plugin_pinned) = pin_plugins(&mut new.plugin, &old.plugin);
+    if plugin_pinned {
+        pinned.push("plugin");
+    }
+    pin!(plugin_host, home);
+    (pinned, newly_allowed)
+}
+
+/// Reconciles `[plugin.*]` tables across hot-reload. A declared plugin whose
+/// only change is `allow_unsandboxed: false -> true` is kept and returned so
+/// hot-reload can activate it immediately; all other plugin table edits are
+/// pinned to `old` until restart.
+fn pin_plugins(
+    new: &mut BTreeMap<String, PluginSpec>,
+    old: &BTreeMap<String, PluginSpec>,
+) -> (Vec<String>, bool) {
+    if new == old {
+        return (Vec::new(), false);
+    }
+    let mut newly_allowed = Vec::new();
+    let mut plugin_pinned = false;
+    let mut reconciled = old.clone();
+
+    for (name, old_spec) in old {
+        match new.get(name) {
+            Some(new_spec) if new_spec == old_spec => {}
+            Some(new_spec) if is_only_unsandboxed_opt_in(old_spec, new_spec) => {
+                reconciled.insert(name.clone(), new_spec.clone());
+                newly_allowed.push(name.clone());
+            }
+            _ => {
+                plugin_pinned = true;
+            }
+        }
+    }
+    if new.keys().any(|name| !old.contains_key(name)) {
+        plugin_pinned = true;
+    }
+
+    *new = reconciled;
+    (newly_allowed, plugin_pinned)
+}
+
+/// Returns `true` when `new` differs from `old` only by enabling
+/// `allow_unsandboxed = true`.
+fn is_only_unsandboxed_opt_in(old: &PluginSpec, new: &PluginSpec) -> bool {
+    !old.allow_unsandboxed
+        && new.allow_unsandboxed
+        && *new
+            == PluginSpec {
+                allow_unsandboxed: true,
+                ..old.clone()
+            }
+}
+
+/// Activates plugins whose `allow_unsandboxed` flag was just enabled during
+/// hot-reload: already-installed ones load and start immediately, while
+/// not-yet-installed ones are fetched via background sync.
+fn activate_newly_allowed(
+    names: &[String],
+    paths: &XdgPaths,
+    editor: &EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) {
+    if names.is_empty() {
+        return;
+    }
+    if !config.home.is_empty()
+        && names.iter().any(|n| n == &config.home)
+        && !app::plugin_ui::is_working(editor, modal)
+    {
+        services
+            .late_plugins
+            .wait_for_home(Some(&config.home), services.externals.as_ref());
+    }
+    let plugins_dir = paths.plugins_dir();
+    let (installed, missing): (Vec<String>, Vec<String>) = names
+        .iter()
+        .cloned()
+        .partition(|name| plugins::read_manifest(&plugins_dir, name).is_some());
+    if !installed.is_empty() {
+        app::late_plugins::plugins_installed(&installed, editor, modal, config, services);
+    }
+    if !missing.is_empty() {
+        packages::spawn_sync(
+            paths.clone(),
+            config,
+            services.event_tx.clone(),
+            app::services::sync_events(),
+        );
+    }
 }
 
 /// Reads `config.toml` again and applies it. Returns `true` when the screen must be redrawn.
@@ -126,12 +220,13 @@ pub(crate) fn reload_config(
         }
         Reload::Loaded(new, problem) => (*new, problem),
     };
-    let pinned = pin_running(&mut new, config);
+    let (pinned, newly_allowed) = pin_running(&mut new, config);
     if new == *config && problem.is_none() {
         return false;
     }
     let old = std::mem::replace(config, new);
     let theme_warning = apply_changes(&old, config, editor, modal, frontend, services);
+    activate_newly_allowed(&newly_allowed, &paths, editor, modal, config, services);
     let keymap_problem = reapply_keymaps(
         config,
         modal,

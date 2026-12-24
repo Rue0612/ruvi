@@ -404,11 +404,15 @@ fn find_program_rules() {
 
 /// Native Windows has no plugin sandbox, so decision 0006 asks for an
 /// explicit opt-in: without it the plugin must not start, and the reason
-/// names the setting and WSL.
+/// names the setting, the plugin's exact table, and WSL.
 #[test]
 fn windows_refuses_an_unsandboxed_plugin_without_the_opt_in() {
-    let refused = Unsandboxed::Windows.check(false).expect_err("must refuse");
+    let refused = Unsandboxed::Windows
+        .check(false, "ruvi-home")
+        .expect_err("must refuse");
     assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains("[plugin.ruvi-home]"), "{refused}");
+    assert!(!refused.contains("[plugin.<name>]"), "{refused}");
     assert!(refused.contains("WSL"), "{refused}");
 }
 
@@ -416,7 +420,9 @@ fn windows_refuses_an_unsandboxed_plugin_without_the_opt_in() {
 /// that it runs without a sandbox.
 #[test]
 fn windows_with_the_opt_in_starts_with_a_warning() {
-    let warning = Unsandboxed::Windows.check(true).expect("may start");
+    let warning = Unsandboxed::Windows
+        .check(true, "ruvi-home")
+        .expect("may start");
     assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
     assert!(warning.contains("WSL"), "{warning}");
 }
@@ -424,10 +430,16 @@ fn windows_with_the_opt_in_starts_with_a_warning() {
 /// Other systems without the sandbox (macOS) need the same opt-in.
 #[test]
 fn other_systems_need_the_opt_in_too() {
-    let refused = Unsandboxed::Other.check(false).expect_err("must refuse");
+    let refused = Unsandboxed::Other
+        .check(false, "ruvi-home")
+        .expect_err("must refuse");
     assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains("[plugin.ruvi-home]"), "{refused}");
+    assert!(!refused.contains("[plugin.<name>]"), "{refused}");
     assert!(!refused.contains("WSL"), "{refused}");
-    let warning = Unsandboxed::Other.check(true).expect("may start");
+    let warning = Unsandboxed::Other
+        .check(true, "ruvi-home")
+        .expect("may start");
     assert!(warning.contains("WITHOUT a sandbox"), "{warning}");
 }
 
@@ -440,13 +452,22 @@ fn a_kernel_without_landlock_is_refused_when_required() {
     let relaxed = SandboxPolicy::default();
     let strict = SandboxPolicy {
         require_landlock: true,
+        plugin: Some("ruvi-home".to_owned()),
         ..SandboxPolicy::default()
     };
-    let refused = none.check(&strict).expect_err("must refuse");
+    let refused = none.check(&strict, "ruvi-home").expect_err("must refuse");
     assert!(refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    assert!(refused.contains("[plugin.ruvi-home]"), "{refused}");
+    assert!(!refused.contains("[plugin.<name>]"), "{refused}");
     assert!(refused.contains(BUBBLEWRAP_PROGRAM), "{refused}");
-    assert_eq!(none.check(&relaxed), Ok(none));
-    assert_eq!(some.check(&strict), Ok(some));
+    assert_eq!(none.check(&relaxed, "ruvi-home"), Ok(none));
+    assert_eq!(some.check(&strict, "ruvi-home"), Ok(some));
+
+    // Round-trip `--plugin` through trampoline arguments.
+    let mut args = strict.to_args();
+    args.push(OsString::from("/bin/true"));
+    let parsed = SandboxPolicy::parse_args(args).expect("valid args");
+    assert_eq!(parsed.policy.plugin.as_deref(), Some("ruvi-home"));
 }
 
 /// `current` is `None` on Linux (it has the sandbox) and Windows only on

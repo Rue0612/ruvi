@@ -9,6 +9,7 @@
 //! keys that move, and only cancelling answers it before its last line.
 
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
+use ruvi_core::sandbox::Unsandboxed;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, dialog_hit_test};
 
@@ -37,6 +38,9 @@ pub(crate) enum DialogOwner {
     /// Applying the review with this id, when a file it writes can run on
     /// its own (decision 0038).
     ReviewFinish(u64),
+    /// First-run consent prompt to enable `ruvi-home` without a sandbox on
+    /// macOS/Windows (decision 0006 & decision 0019).
+    UnsandboxedHome(Unsandboxed),
 }
 
 /// How the user answered a dialog.
@@ -144,12 +148,49 @@ impl DialogState {
         true
     }
 
-    /// Whether the open dialog is a review's question.
+    /// Opens a first-run unsandboxed home consent dialog if no dialog is open.
+    pub(crate) fn open_unsandboxed_home(
+        &mut self,
+        editor: &mut EditorState,
+        os: Unsandboxed,
+        dialog: DialogSnapshot,
+    ) -> bool {
+        if self.is_open() || editor.dialog().is_some() {
+            return false;
+        }
+        self.owner = Some(DialogOwner::UnsandboxedHome(os));
+        editor.set_dialog(Some(dialog));
+        true
+    }
+
+    /// Dismisses an open first-run unsandboxed home dialog if the user has
+    /// started working (editing, opening a file, or entering Insert mode).
+    pub(crate) fn dismiss_unsandboxed_home_if_working(
+        &mut self,
+        editor: &mut EditorState,
+        modal: &ModalEngine,
+    ) -> bool {
+        if matches!(self.owner, Some(DialogOwner::UnsandboxedHome(_)))
+            && super::plugin_ui::is_working(editor, modal)
+        {
+            self.owner = None;
+            editor.set_dialog(None);
+            return true;
+        }
+        false
+    }
+
+    /// Whether the open dialog is handled directly in `feed` (reviews or
+    /// first-run unsandboxed home consent).
     #[must_use]
-    pub(crate) const fn is_review_question(&self) -> bool {
+    pub(crate) const fn is_host_question(&self) -> bool {
         matches!(
             self.owner,
-            Some(DialogOwner::ReviewAcceptFile(_) | DialogOwner::ReviewFinish(_))
+            Some(
+                DialogOwner::ReviewAcceptFile(_)
+                    | DialogOwner::ReviewFinish(_)
+                    | DialogOwner::UnsandboxedHome(_)
+            )
         )
     }
 
@@ -278,8 +319,10 @@ pub(crate) fn feed_with_state<R>(
                 let reply = apply_confirm_resolution(confirms, active.token, resolution);
                 (true, reply)
             }
-            // Answered in `feed`, which owns the review.
-            DialogOwner::ReviewAcceptFile(_) | DialogOwner::ReviewFinish(_) => (true, None),
+            // Answered in `feed`, which owns the review and host config.
+            DialogOwner::ReviewAcceptFile(_)
+            | DialogOwner::ReviewFinish(_)
+            | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
 }
@@ -333,9 +376,10 @@ pub(crate) fn feed(
     input: DialogInput,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
+    config: &mut RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
-    if services.dialog.is_review_question() {
+    if services.dialog.is_host_question() {
         return match services.dialog.feed_input(input, editor) {
             None => false,
             Some(DialogAction::StillOpen { changed }) => changed,
@@ -346,6 +390,11 @@ pub(crate) fn feed(
                     }
                     DialogOwner::ReviewFinish(review) => {
                         super::review::answer_finish(review, resolution, editor, modal, services);
+                    }
+                    DialogOwner::UnsandboxedHome(os) => {
+                        super::unsandboxed_home::answer(
+                            os, resolution, editor, modal, config, services,
+                        );
                     }
                     DialogOwner::LspTrust(_) | DialogOwner::PluginConfirm(_) => {}
                 }
@@ -382,109 +431,5 @@ pub(crate) fn draw_for_test(editor: &mut EditorState) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruvi_core::overlays::DialogChoice;
-    use ruvi_modal::KeyModifiers;
-
-    fn press(code: KeyCode) -> KeyPress {
-        KeyPress::new(code, KeyModifiers::default())
-    }
-
-    fn ctrl(c: char) -> KeyPress {
-        KeyPress::new(
-            KeyCode::Char(c),
-            KeyModifiers {
-                ctrl: true,
-                ..KeyModifiers::default()
-            },
-        )
-    }
-
-    fn trust_dialog() -> DialogSnapshot {
-        DialogSnapshot::new(
-            "Trust this folder?",
-            vec!["Allow rust-analyzer?".into()],
-            vec![
-                DialogChoice::new("Trust", Some('y')),
-                DialogChoice::new("Not now", Some('n')),
-            ],
-            1,
-        )
-    }
-
-    #[test]
-    fn keys_move_choose_pick_and_cancel() {
-        let cases = [
-            (press(KeyCode::Char('j')), Some(DialogInput::Next)),
-            (press(KeyCode::Down), Some(DialogInput::Next)),
-            (ctrl('n'), Some(DialogInput::Next)),
-            (press(KeyCode::Tab), Some(DialogInput::Next)),
-            (press(KeyCode::Char('k')), Some(DialogInput::Prev)),
-            (press(KeyCode::Up), Some(DialogInput::Prev)),
-            (ctrl('p'), Some(DialogInput::Prev)),
-            (press(KeyCode::BackTab), Some(DialogInput::Prev)),
-            (press(KeyCode::Enter), Some(DialogInput::Confirm)),
-            (press(KeyCode::Esc), Some(DialogInput::Cancel)),
-            (press(KeyCode::Char('q')), Some(DialogInput::Cancel)),
-            (ctrl('c'), Some(DialogInput::Cancel)),
-            (press(KeyCode::Char('2')), Some(DialogInput::Pick(1))),
-            (press(KeyCode::Char('y')), Some(DialogInput::Shortcut('y'))),
-            (press(KeyCode::Left), None),
-            (ctrl('x'), None),
-        ];
-        for (key, want) in cases {
-            assert_eq!(input_for_key(key), want, "{key:?}");
-        }
-    }
-
-    #[test]
-    fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
-        let mut editor = EditorState::new();
-        let mut state = DialogState::new();
-        assert!(!state.is_open());
-
-        assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
-        assert!(state.is_open());
-        assert_eq!(state.owner(), Some(&DialogOwner::LspTrust(LspTrustPrompt)));
-        // Opening another dialog while one is active is refused.
-        assert!(!state.open_lsp_trust(&mut editor, trust_dialog()));
-
-        // A question that was not drawn takes no answer.
-        assert_eq!(
-            state.feed_input(DialogInput::Confirm, &mut editor),
-            Some(DialogAction::StillOpen { changed: false })
-        );
-        draw_for_test(&mut editor);
-
-        // Moving selection keeps it open.
-        assert_eq!(
-            state.feed_input(DialogInput::Next, &mut editor),
-            Some(DialogAction::StillOpen { changed: true })
-        );
-        // Pressing Enter picks index 1.
-        assert_eq!(
-            state.feed_input(DialogInput::Confirm, &mut editor),
-            Some(DialogAction::Resolved {
-                owner: DialogOwner::LspTrust(LspTrustPrompt),
-                resolution: DialogResolution::Chosen(1),
-            })
-        );
-        assert!(!state.is_open());
-        assert!(editor.dialog().is_none());
-
-        // Re-open and cancel via Esc -> maps to LSP trust fallback choice (1).
-        assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
-        let action = state.feed_input(DialogInput::Cancel, &mut editor).unwrap();
-        assert_eq!(
-            action,
-            DialogAction::Resolved {
-                owner: DialogOwner::LspTrust(LspTrustPrompt),
-                resolution: DialogResolution::Cancelled { fallback_choice: 1 },
-            }
-        );
-        if let DialogAction::Resolved { resolution, .. } = action {
-            assert_eq!(resolution.lsp_choice(), 1);
-        }
-    }
-}
+#[path = "dialog_tests.rs"]
+mod tests;

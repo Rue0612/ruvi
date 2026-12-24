@@ -8,8 +8,9 @@ use thiserror::Error;
 
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
-    LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
-    REQUIRE_LANDLOCK_FLAG, RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
+    LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR,
+    READ_FLAG, REQUIRE_LANDLOCK_FLAG, RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG,
+    git,
 };
 use crate::plugin_api::Capability;
 
@@ -35,6 +36,9 @@ pub struct SandboxPolicy {
     /// Refuse to run the program when the kernel has no Landlock: nothing
     /// else would confine it.
     pub require_landlock: bool,
+    /// Optional plugin name, used to name its `[plugin.<name>]` table in
+    /// refusal messages.
+    pub plugin: Option<String>,
     /// Existing paths kept read-only even inside a `write` path, while the
     /// `write` paths inside them stay writable. Landlock cannot express this,
     /// so only bubblewrap enforces it; it is not part of the trampoline
@@ -101,6 +105,10 @@ impl SandboxPolicy {
         if self.require_landlock {
             args.push(OsString::from(REQUIRE_LANDLOCK_FLAG));
         }
+        if let Some(plugin) = &self.plugin {
+            args.push(OsString::from(PLUGIN_FLAG));
+            args.push(OsString::from(plugin));
+        }
         args.push(OsString::from(PROGRAM_SEPARATOR));
         args
     }
@@ -132,6 +140,13 @@ impl SandboxPolicy {
                 }
                 Some(REQUIRE_LANDLOCK_FLAG) => {
                     policy.require_landlock = true;
+                    continue;
+                }
+                Some(PLUGIN_FLAG) => {
+                    let name = args.next().ok_or_else(|| {
+                        ArgsError::MissingPath(arg.to_string_lossy().into_owned())
+                    })?;
+                    policy.plugin = Some(name.to_string_lossy().into_owned());
                     continue;
                 }
                 Some(READ_FLAG) => &mut policy.read,
