@@ -137,7 +137,10 @@ pub(crate) fn externals_tick(
     redraw
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "post-frame-1 service bootstrapper takes each initialized subsystem explicitly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn init_post_frame1_services(
     parsed_cli: &ParsedCli,
@@ -362,6 +365,22 @@ pub(crate) fn init_post_frame1_services(
     }
 
     services
+}
+
+pub(crate) fn finish_open_file(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &CellGrid,
+    services: &mut RuntimeServices,
+) {
+    sync_buffer_services(editor, modal, services, config, false);
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    if let Some(warning) = editor.active_buffer().guard_warning() {
+        modal.set_status_message(Some(warning));
+    }
 }
 
 #[cfg(test)]

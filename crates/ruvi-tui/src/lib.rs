@@ -6,9 +6,3 @@
 
 pub mod tui;
 pub mod ui;
-
-/// Returns the crate version string for `ruvi-tui`.
-#[must_use]
-pub const fn tui_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}

@@ -109,7 +109,10 @@ impl QuickfixList {
     }
 
     /// Advances to the next entry (`:cnext` / `:lnext`) if available.
-    #[allow(clippy::should_implement_trait)]
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "cursor navigation paired with prev(), not a consuming Iterator"
+    )]
     pub fn next(&mut self) -> Option<&QuickfixEntry> {
         if self.current + 1 >= self.entries.len() {
             return None;

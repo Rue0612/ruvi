@@ -413,38 +413,35 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
     let left_gutter = gutter_width(4, &snap.windows[0].options);
-    let right_pane_col = snap.windows[1].rect.col;
-    let right_gutter = gutter_width(3, &snap.windows[1].options);
+    let right_col = snap.windows[1].rect.col + gutter_width(3, &snap.windows[1].options);
+    let cell = |r, c| grid.get(r, c).unwrap();
+    let mark = |r, c| (grid.resolve_grapheme(&cell(r, c).grapheme), cell(r, c).fg);
 
-    // Left pane row 1 ("deleted line") gets diff_delete_bg
-    assert_eq!(grid.get(1, left_gutter).unwrap().bg, theme.diff.delete_bg);
+    // Left pane row 1 ("deleted line") gets diff_delete_bg and '-' marker.
+    assert_eq!(cell(1, left_gutter).bg, theme.diff.delete_bg);
+    assert_eq!(mark(1, left_gutter - 1), ("-", theme.fg));
 
-    // Right pane row 1 is a virtual filler row (blank, diff_filler_bg)
-    assert_eq!(
-        grid.resolve_grapheme(&grid.get(1, right_pane_col + right_gutter).unwrap().grapheme),
-        " "
-    );
-    assert_eq!(
-        grid.get(1, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff.filler_bg
-    );
+    // Right pane row 1 is a virtual filler row (blank text, diff_filler_bg, '/' gutter marker).
+    assert_eq!(grid.resolve_grapheme(&cell(1, right_col).grapheme), " ");
+    assert_eq!(cell(1, right_col).bg, theme.diff.filler_bg);
+    assert_eq!(mark(1, right_col - 1), ("/", theme.fg));
 
-    // Right pane row 3 is buffer row 2 ("café+"): "caf" gets diff_change_bg, "é+" gets diff_text_bg
-    assert_eq!(
-        grid.get(3, right_pane_col + right_gutter).unwrap().bg,
-        theme.diff.change_bg
+    // Right pane row 3 is buffer row 2 ("café+"): '~' marker, "caf" change_bg, "é+" text_bg + UNDERLINE.
+    assert_eq!(mark(3, right_col - 1), ("~", theme.fg));
+    assert_eq!(cell(3, right_col).bg, theme.diff.change_bg);
+    assert!(
+        !cell(3, right_col)
+            .modifiers
+            .contains(CellModifiers::UNDERLINE)
     );
-    assert_eq!(
-        grid.get(3, right_pane_col + right_gutter + 3).unwrap().bg,
-        theme.diff.text_bg
-    );
-    assert_eq!(
-        grid.get(3, right_pane_col + right_gutter + 4).unwrap().bg,
-        theme.diff.text_bg
-    );
+    for offset in [3, 4] {
+        let c = cell(3, right_col + offset);
+        assert_eq!(c.bg, theme.diff.text_bg);
+        assert!(c.modifiers.contains(CellModifiers::UNDERLINE));
+    }
 
     // Cursor in right pane ("end" at buffer row 1) MUST be on screen row 2 (after the 1 filler row), not row 1!
-    assert_eq!(grid.cursor_pos(), Some((2, right_pane_col + right_gutter)));
+    assert_eq!(grid.cursor_pos(), Some((2, right_col)));
 }
 
 #[test]
@@ -854,14 +851,14 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
     let theme = UiTheme::default();
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    // [sign 2][number 4]text, then 4 spaces, then `■ message`.
+    // [sign 2][number 4]text, then 4 spaces, then `[E]/[H] message`.
     assert_eq!(
         grid.row_text(0).trim_end(),
-        "Eq  1 let x = 1;    \u{25a0} unused `x`"
+        "Eq  1 let x = 1;    [E] unused `x`"
     );
     assert_eq!(
         grid.row_text(1).trim_end(),
-        "H   2 let y = 2;    \u{25a0} hint here"
+        "H   2 let y = 2;    [H] hint here"
     );
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.diagnostic_hint_fg);
