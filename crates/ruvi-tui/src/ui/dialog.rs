@@ -21,6 +21,8 @@ const DIALOG_HINT: &str = "j/k move · Enter choose · Esc cancel";
 const DIALOG_COMPACT_HINT: &str = "j/k · Enter · Esc";
 /// The dialog's last line while the question goes on below.
 const DIALOG_READ_HINT: &str = "j read on · Esc cancel";
+/// Compact [`DIALOG_READ_HINT`].
+const DIALOG_COMPACT_READ_HINT: &str = "j · Esc";
 /// Shown only when a glyph cannot physically fit in the inner text width.
 const DIALOG_TOO_SMALL: &str = "Esc cancels · enlarge the window to answer";
 /// Rows under the answers: an empty one and the keys.
@@ -228,11 +230,13 @@ pub fn dialog_hit_test(
 /// `Lines 1-9 of 30`, and that the rest has to be read first.
 fn position_text(window: DialogWindow, answerable: bool, text_width: usize) -> String {
     if window.first >= window.lines {
-        return if text_width >= width(DIALOG_HINT) {
-            DIALOG_HINT.to_owned()
+        let (hint, compact) = if answerable {
+            (DIALOG_HINT, DIALOG_COMPACT_HINT)
         } else {
-            DIALOG_COMPACT_HINT.to_owned()
+            (DIALOG_READ_HINT, DIALOG_COMPACT_READ_HINT)
         };
+        let fits = text_width >= width(hint);
+        return if fits { hint } else { compact }.to_owned();
     }
     let q_end = (window.first + window.visible).min(window.lines);
     let (first, last) = (window.first + 1, q_end.max(window.first + 1));

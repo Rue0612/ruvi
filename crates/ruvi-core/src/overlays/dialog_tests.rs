@@ -131,35 +131,65 @@ fn shortcuts_numbers_and_cancel_answer_at_once() {
     assert_eq!(d.selected, 0, "answering does not move the selection");
 }
 
+/// Draws a frame where 5 question lines, a blank one and the 2 answers share
+/// a viewport of 3 rows.
+fn draw_unified(d: &mut DialogSnapshot) {
+    let (lines, total, visible) = (5, 8, 3);
+    let first = d.first_row(20, lines, total, visible);
+    d.shown(DialogWindow {
+        width: 20,
+        lines,
+        total,
+        first,
+        visible,
+    });
+}
+
+/// Regression: the last question line alone used to unlock the answers, so
+/// Enter or a shortcut picked one that was never on the screen.
 #[test]
-fn unified_viewport_scrolls_question_then_reveals_and_confirms_choices() {
+fn answers_below_the_question_work_only_after_they_were_drawn() {
     let mut d = yes_no();
-    let (lines, total, visible) = (5, 8, 3); // 5 question + 1 blank + 2 choices
-    let draw_unified = |d: &mut DialogSnapshot| {
-        let first = d.first_row(20, lines, total, visible);
-        d.shown(DialogWindow {
-            width: 20,
-            lines,
-            total,
-            first,
-            visible,
-        });
-    };
     draw_unified(&mut d);
-    assert!(!takes_answers(&d));
     for _ in 0..2 {
         d.input(DialogInput::Next);
         draw_unified(&mut d);
     }
-    assert!(takes_answers(&d), "last question line reached");
-    assert_eq!(d.selected, 0);
-    // Next scrolls down to reveal choice 0 before advancing selection.
-    while d.first_row(20, lines, total, visible) + visible <= 6 {
+    assert_eq!(d.first_row(20, 5, 8, 3), 2, "the last question line shows");
+    for answer in [
+        DialogInput::Confirm,
+        DialogInput::Pick(0),
+        DialogInput::Shortcut('y'),
+    ] {
+        assert_eq!(d.input(answer), DialogOutcome::Open, "{answer:?}");
+    }
+    for _ in 0..3 {
+        assert!(!takes_answers(&d));
         d.input(DialogInput::Next);
         draw_unified(&mut d);
     }
+    assert!(takes_answers(&d), "both answers were drawn");
     assert_eq!(d.selected, 0);
     d.input(DialogInput::Next);
     assert_eq!(d.selected, 1);
     assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+}
+
+#[test]
+fn confirming_an_answer_scrolled_away_only_brings_it_back() {
+    let mut d = yes_no();
+    for _ in 0..6 {
+        draw_unified(&mut d);
+        d.input(DialogInput::Next);
+    }
+    while d.first_row(20, 5, 8, 3) > 0 {
+        d.input(DialogInput::Prev);
+        draw_unified(&mut d);
+    }
+    assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Open);
+    draw_unified(&mut d);
+    assert_eq!(
+        d.input(DialogInput::Confirm),
+        DialogOutcome::Chosen(d.selected)
+    );
 }
