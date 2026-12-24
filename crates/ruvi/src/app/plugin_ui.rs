@@ -2,12 +2,11 @@
 //! event loop: their keys, clicks, tick and drawing. The state lives in
 //! [`crate::external_plugins::PluginUi`].
 
-use ruvi_core::layout::Rect;
 use ruvi_tui::ui::docked_input::render_docked_input;
 use ruvi_tui::ui::review::render_review_bar;
 use ruvi_tui::ui::{CursorShape, MouseButton, MouseEvent, MouseKind, render_dialog};
 
-use crate::external_plugins::{Externals, PluginUi};
+use crate::external_plugins::{Externals, PluginUi, dock_area};
 use crate::*;
 
 /// Feeds a key to the package question, the review or the flow on screen.
@@ -27,7 +26,7 @@ pub(crate) fn key(
         return Some(true);
     }
     let normal = modal.mode() == Mode::Normal && modal.pending_keys().is_empty();
-    if externals.plugin_ui_mut().docked.key(kp, editor, normal) {
+    if externals.plugin_ui_mut().input_key(kp, editor, normal) {
         return Some(true);
     }
     externals.plugin_ui_key(kp, editor, normal).then_some(true)
@@ -48,7 +47,7 @@ pub(crate) fn editor_takes_paste(
 }
 
 /// Feeds a mouse event to the map tab or the chat on screen: the map takes
-/// left clicks, the chat the wheel. Returns whether the event was taken.
+/// left clicks, the chat clicks and the wheel. Returns whether the event was taken.
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
@@ -66,8 +65,15 @@ pub(crate) fn mouse(
     if let Some(rows) = wheel {
         return externals.plugin_ui_mut().chat_wheel(editor, rows);
     }
-    mouse.kind == MouseKind::Down(MouseButton::Left)
-        && externals.plugin_ui_click(editor, (mouse.column, mouse.row))
+    let at = (mouse.column, mouse.row);
+    match mouse.kind {
+        MouseKind::Down(MouseButton::Left) => {
+            externals.plugin_ui_mut().chat_click(editor, at)
+                || externals.plugin_ui_click(editor, at)
+        }
+        MouseKind::Drag(_) | MouseKind::Up(_) => externals.plugin_ui().over_chat(editor, at),
+        _ => false,
+    }
 }
 
 /// After the plugins' calls were served: closes the dialog of a plugin that
@@ -179,13 +185,7 @@ pub(crate) fn render_docked(
     theme: &UiTheme,
 ) {
     let tab = editor.active_tab_id();
-    let content = editor.last_layout_area();
-    let area = Rect {
-        row: content.row + content.height,
-        col: content.col,
-        width: content.width,
-        height: editor.tab_dock_rows(tab),
-    };
+    let area = dock_area(editor);
     if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
         let owner = ui.reviews.owner_in_tab(tab).unwrap_or_default();
         render_review_bar(&snapshot, area, grid, &theme.for_plugin(owner));

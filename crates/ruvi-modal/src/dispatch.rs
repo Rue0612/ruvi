@@ -358,11 +358,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::ClearSearchHighlight => {
-                self.search_engine.clear_highlight();
-                self.search_highlight_active = false;
-                self.last_current_match = None;
-                editor.clear_search_highlights();
-                self.status_message.clear();
+                self.clear_search_highlight(editor);
                 Ok(DispatchOutcome::Continue)
             }
             Action::EnterSearch(dir) => {

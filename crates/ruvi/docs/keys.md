@@ -111,10 +111,16 @@ A review opens in its own tab: the old text on the left, read-only, and the prop
 
 ## Chat tab (`harness-chat`)
 
-A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text is plain; tools and turn ends start with a mark. The chat follows new blocks until you move. Keys are in `[keymaps.chat]`, and the mouse wheel scrolls.
+A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text is plain; tools and turn ends start with a mark. The chat follows new blocks until you move. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review it also opens it), and a click in the text box writes there.
+
+There are three modes, named in the statusline: **Normal** moves over messages, **Insert** writes in the text box, and **Visual** has messages marked, which your next message replies to.
 
 | Key | Does |
 | :--- | :--- |
+| `i`, `a`, `I`, `A` | Write a message (Insert); `<Esc>` leaves the box |
+| `v`, `V`, `<C-v>` | Mark or unmark the message (Visual) |
+| `<Esc>` | Unmark all and clear the search highlight |
+| `<CR>` | Open the message: its review, file or question |
 | `j`, `<Down>` | Next message (`chat_move`, `:help options`) |
 | `k`, `<Up>` | Previous message |
 | `gg` | First message |
