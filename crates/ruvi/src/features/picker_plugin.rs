@@ -28,7 +28,7 @@ impl Plugin for Picker {
     }
 
     fn has_focus(&self) -> bool {
-        self.open
+        self.is_open()
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {

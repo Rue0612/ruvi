@@ -1,0 +1,82 @@
+//! What a use of the picker supplies: its items and what a key does with one.
+//!
+//! Rows are data with theme roles, not colors, so this stays independent of the
+//! frontend; [`super::draw`] turns them into terminal cells.
+
+use std::any::Any;
+use std::borrow::Cow;
+use std::ops::Range;
+use std::path::PathBuf;
+
+use ruvi_tui::ui::{FileIconKind, file_icon};
+
+use crate::plugin::HostRequest;
+
+/// One use of the picker. The picker owns the query, the selection, the scroll
+/// and the keys; the source owns the items.
+pub(crate) trait PickerSource: Any {
+    /// Title of the float.
+    fn title(&self) -> &'static str;
+
+    /// Matches and items, as shown right of the query.
+    fn count(&self) -> String;
+
+    /// Number of matches.
+    fn len(&self) -> usize;
+
+    /// Matches the items against `query` again.
+    fn filter(&mut self, query: &str);
+
+    /// The matches in `range`, ready to draw.
+    fn rows(&self, range: Range<usize>, query: &str) -> Vec<Row<'_>>;
+
+    /// What `<CR>` on the match at `index` asks the host to do.
+    fn accept(&self, index: usize) -> Option<HostRequest>;
+
+    /// The file `<C-t>` reveals in the file tree.
+    fn reveal(&self, _index: usize) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// The part of the theme a piece of a row is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Text,
+    Muted,
+    /// What the query matched.
+    Match,
+    Icon(FileIconKind),
+}
+
+/// Text drawn in one role.
+pub(crate) struct Span<'a> {
+    pub(crate) text: Cow<'a, str>,
+    pub(crate) role: Role,
+}
+
+impl<'a> Span<'a> {
+    pub(crate) fn new(text: impl Into<Cow<'a, str>>, role: Role) -> Self {
+        Self {
+            text: text.into(),
+            role,
+        }
+    }
+
+    /// The icon of the file `name` and the blank after it.
+    pub(crate) fn file_icon(name: &str) -> Self {
+        let (glyph, kind) = file_icon(name);
+        Self::new(format!("{glyph} "), Role::Icon(kind))
+    }
+}
+
+/// One match in the list.
+#[derive(Default)]
+pub(crate) struct Row<'a> {
+    /// A first column of fixed width.
+    pub(crate) label: Option<Span<'a>>,
+    /// The row itself, after the label.
+    pub(crate) spans: Vec<Span<'a>>,
+    /// Kept whole at the right edge; `spans` are cut before it.
+    pub(crate) right: Option<Span<'a>>,
+}

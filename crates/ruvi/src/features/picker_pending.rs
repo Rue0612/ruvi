@@ -1,36 +1,49 @@
 //! The pending list: what waits for the user in the plugins' chats, in the
 //! picker's float.
 
-use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme};
+use std::ops::Range;
 
-use super::super::file_tree::{display_width, write_sanitized_graphemes};
-use super::{Picker, Source};
+use super::source::{PickerSource, Role, Row, Span};
 use crate::external_plugins::PendingItem;
-use crate::plugin::{HostRequest, PluginContext};
+use crate::file_index::Ranker;
+use crate::plugin::HostRequest;
 
-/// Columns of the kind, as wide as the longest one and a gap.
-const KIND_COLS: usize = 14;
-/// Blank columns between the text and the chat's name.
-const CHAT_GAP: usize = 2;
+/// The blocks that wait for the user.
+pub(crate) struct PendingSource {
+    items: Vec<PendingItem>,
+    ranker: Ranker,
+    /// Indices into `items`, best match first.
+    hits: Vec<usize>,
+}
 
-impl Picker {
-    /// Shows the picker over `items`, with an empty query.
-    pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
-        self.close();
-        self.source = Source::Pending;
-        self.pending = items;
-        self.query.clear();
-        self.open = true;
-        self.refilter();
+impl PendingSource {
+    pub(crate) fn new(items: Vec<PendingItem>) -> Self {
+        Self {
+            items,
+            ranker: Ranker::new(),
+            hits: Vec::new(),
+        }
+    }
+}
+
+impl PickerSource for PendingSource {
+    fn title(&self) -> &'static str {
+        " Pending "
     }
 
-    /// Indices of the items matching the query, best first; all of them, in
-    /// order, when it is empty.
-    pub(super) fn rank_pending(&mut self) -> Vec<usize> {
+    fn count(&self) -> String {
+        format!("{}/{}", self.hits.len(), self.items.len())
+    }
+
+    fn len(&self) -> usize {
+        self.hits.len()
+    }
+
+    /// Best first; all of them, in order, when the query is empty.
+    fn filter(&mut self, query: &str) {
         let ranker = &mut self.ranker;
-        let query = &self.query;
         let mut scored: Vec<(i32, usize)> = self
-            .pending
+            .items
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
@@ -39,66 +52,28 @@ impl Picker {
             })
             .collect();
         scored.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
-        scored.into_iter().map(|(_, i)| i).collect()
+        self.hits = scored.into_iter().map(|(_, i)| i).collect();
     }
 
-    pub(super) fn open_selected_pending(&mut self, cx: &mut PluginContext<'_>) {
-        let chosen = self
-            .hits
-            .get(self.selected)
-            .and_then(|&i| self.pending.get(i));
-        let Some((tab, block)) = chosen.map(|p| (p.tab, p.block)) else {
-            return;
-        };
-        self.close();
-        cx.request(HostRequest::OpenPending { tab, block });
+    fn rows(&self, range: Range<usize>, _query: &str) -> Vec<Row<'_>> {
+        self.hits
+            .iter()
+            .skip(range.start)
+            .take(range.len())
+            .filter_map(|&i| self.items.get(i))
+            .map(|item| Row {
+                label: Some(Span::new(item.kind, Role::Muted)),
+                spans: vec![Span::new(item.text.as_str(), Role::Text)],
+                right: Some(Span::new(item.chat.as_str(), Role::Muted)),
+            })
+            .collect()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_pending_rows(
-        &self,
-        grid: &mut CellGrid,
-        theme: &UiTheme,
-        (top, base_col): (u16, u16),
-        inner_cols: usize,
-        list_rows: usize,
-        scroll: usize,
-    ) {
-        let items = self.hits.iter().skip(scroll).take(list_rows);
-        for (vis, item) in items.filter_map(|&i| self.pending.get(i)).enumerate() {
-            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
-            let bg = if scroll + vis == self.selected {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            for off in 0..inner_cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
-                grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
-            }
-            let mut put = |from: usize, to: usize, text: &str, fg| {
-                write_sanitized_graphemes(
-                    grid,
-                    row,
-                    base_col,
-                    from,
-                    to,
-                    text,
-                    fg,
-                    bg,
-                    CellModifiers::NONE,
-                );
-            };
-            // The chat's name sits at the right; the text is cut before it.
-            let chat_at = inner_cols.saturating_sub(display_width(&item.chat));
-            put(0, inner_cols, item.kind, theme.gutter_fg);
-            put(
-                KIND_COLS,
-                chat_at.saturating_sub(CHAT_GAP),
-                &item.text,
-                theme.float_fg,
-            );
-            put(chat_at, inner_cols, &item.chat, theme.gutter_fg);
-        }
+    fn accept(&self, index: usize) -> Option<HostRequest> {
+        let item = self.items.get(*self.hits.get(index)?)?;
+        Some(HostRequest::OpenPending {
+            tab: item.tab,
+            block: item.block,
+        })
     }
 }
