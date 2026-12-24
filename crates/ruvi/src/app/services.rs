@@ -32,6 +32,20 @@ pub(crate) fn lsp_tick(
     }
 }
 
+/// Event mapping table used by [`packages::spawn_sync`].
+pub(crate) type AppSyncEvents =
+    packages::SyncEvents<AppEvent, fn(Vec<String>) -> AppEvent, fn(String) -> AppEvent>;
+
+/// The event mappings [`packages::spawn_sync`] uses for the main event loop.
+pub(crate) fn sync_events() -> AppSyncEvents {
+    packages::SyncEvents {
+        grammars: AppEvent::GrammarsChanged,
+        servers: AppEvent::ServersChanged,
+        plugins: AppEvent::PluginsInstalled,
+        message: AppEvent::StatusMessage,
+    }
+}
+
 /// What the editor does after packages of `kind` changed on disk.
 pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
     use ruvi_core::packages::manager::Kind;
@@ -83,12 +97,14 @@ pub(crate) fn externals_tick(
     services: &mut RuntimeServices,
 ) -> bool {
     services.late_plugins.note_work(editor, modal);
+    let mut redraw = services
+        .dialog
+        .dismiss_unsandboxed_home_if_working(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
-        return false;
+        return redraw;
     };
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
-    let mut redraw = false;
     // `:` completion of plugin command arguments (`:help plugin-completion`).
     if let Some(query) = modal.take_completion_query()
         && let Some(answer) = externals.request_completion(&query)
@@ -146,6 +162,9 @@ pub(crate) fn init_post_frame1_services(
     wake_tx: mpsc::SyncSender<AppEvent>,
     can_show_recovery_notice: bool,
 ) -> RuntimeServices {
+    let first_start = xdg_paths
+        .as_ref()
+        .is_some_and(|p| !p.config_file().exists());
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
@@ -290,6 +309,7 @@ pub(crate) fn init_post_frame1_services(
         }
     }
 
+    let event_tx = wake_tx.clone();
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -327,7 +347,19 @@ pub(crate) fn init_post_frame1_services(
         lsp: None,
         late_plugins,
         config_reload,
+        event_tx,
     };
+
+    if let Some(os) = app::unsandboxed_home::should_prompt(
+        first_start,
+        ruvi_core::sandbox::Unsandboxed::current(),
+        parsed_cli,
+        editor,
+    ) {
+        services
+            .dialog
+            .open_unsandboxed_home(editor, os, app::unsandboxed_home::dialog(os));
+    }
 
     sync_buffer_services(
         editor,
@@ -381,6 +413,7 @@ impl RuntimeServices {
                 &mpsc::sync_channel(1).0,
             ),
             config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
+            event_tx: mpsc::sync_channel(1).0,
         }
     }
 }

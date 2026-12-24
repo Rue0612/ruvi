@@ -71,6 +71,8 @@ pub const LISTEN_LOCAL_FLAG: &str = "--listen-local";
 pub const NETWORK_FLAG: &str = "--network";
 /// Trampoline option: do not run the program on a kernel without Landlock.
 pub const REQUIRE_LANDLOCK_FLAG: &str = "--require-landlock";
+/// Trampoline option: name of the plugin being launched (for refusal messages).
+pub const PLUGIN_FLAG: &str = "--plugin";
 /// Separates the trampoline options from the program and its arguments.
 pub const PROGRAM_SEPARATOR: &str = "--";
 

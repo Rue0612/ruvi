@@ -17,3 +17,4 @@ pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod review;
 pub(crate) mod services;
+pub(crate) mod unsandboxed_home;
