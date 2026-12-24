@@ -187,3 +187,210 @@ fn a_search_keeps_its_place_while_the_agent_writes() {
     );
     assert_eq!(editor.cursor(), CharIdx(6), "yy does not move it");
 }
+
+fn stream_and_render(
+    chats: &mut ChatTabs,
+    editor: &mut EditorState,
+    target: (TabRef, u64),
+    grid: &mut CellGrid,
+    prefix: &str,
+    count: usize,
+) {
+    let theme = UiTheme::default();
+    for i in 0..count {
+        chats
+            .write(
+                editor,
+                "harness",
+                &ChatWriteParams {
+                    tab: target.0,
+                    block: target.1,
+                    text: format!(" {prefix}-{i}"),
+                },
+            )
+            .unwrap();
+        chats.render(editor, grid, &theme, false);
+    }
+}
+
+#[test]
+fn streaming_write_and_render_reuse_cached_layout() {
+    let mut chats = ChatTabs::default();
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    let _ = editor.compute_tab_layout(80, 24);
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(80, 24);
+
+    let initial: Vec<ChatBlock> = (1..=20)
+        .map(|id| {
+            block(
+                id,
+                wire::ChatBlockKind::Agent,
+                "Initial message with enough text to wrap cleanly.",
+            )
+        })
+        .collect();
+    chats
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams {
+                tab,
+                blocks: initial,
+            },
+        )
+        .unwrap();
+
+    let rebuilds_after_init = chats.tabs[0].layout_cache.borrow().full_rebuilds;
+    assert_eq!(rebuilds_after_init, 1, "one initial build at width 80");
+
+    for _ in 0..5 {
+        chats.render(&editor, &mut grid, &theme, false);
+    }
+    assert_eq!(
+        chats.tabs[0].layout_cache.borrow().full_rebuilds,
+        rebuilds_after_init,
+        "render must reuse cached layout"
+    );
+
+    let inc_before = chats.tabs[0].layout_cache.borrow().incremental_updates;
+    stream_and_render(&mut chats, &mut editor, (tab, 20), &mut grid, "c", 50);
+    {
+        let cache = chats.tabs[0].layout_cache.borrow();
+        assert_eq!(cache.full_rebuilds, rebuilds_after_init);
+        assert_eq!(cache.incremental_updates, inc_before + 50);
+        assert_eq!(
+            cache.layout,
+            ChatLayout::new(chats.tabs[0].log.blocks(), chat_area(&editor).width)
+        );
+    }
+
+    assert!(chats.step(&mut editor, ChatStep::First));
+    assert!(chats.selected_text(&mut editor).is_some());
+    assert_eq!(
+        chats.tabs[0].layout_cache.borrow().full_rebuilds,
+        rebuilds_after_init
+    );
+
+    // Resizing triggers exactly one full rebuild, then returns to incremental updates.
+    editor.set_last_layout_area(Rect {
+        row: 0,
+        col: 0,
+        width: 50,
+        height: 24,
+    });
+    let mut narrow_grid = CellGrid::new(50, 24);
+    chats.render(&editor, &mut narrow_grid, &theme, false);
+    assert_eq!(
+        chats.tabs[0].layout_cache.borrow().full_rebuilds,
+        rebuilds_after_init + 1,
+        "width change triggers exactly one rebuild"
+    );
+    stream_and_render(
+        &mut chats,
+        &mut editor,
+        (tab, 20),
+        &mut narrow_grid,
+        "n",
+        10,
+    );
+    let cache = chats.tabs[0].layout_cache.borrow();
+    assert_eq!(cache.full_rebuilds, rebuilds_after_init + 1);
+    assert_eq!(cache.incremental_updates, inc_before + 60);
+    assert_eq!(
+        cache.layout,
+        ChatLayout::new(chats.tabs[0].log.blocks(), chat_area(&editor).width)
+    );
+}
+
+#[test]
+fn streaming_1000_chunks_into_1000_blocks_is_sublinear_and_fast() {
+    use std::time::Instant;
+
+    let mut chats = ChatTabs::default();
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    let _ = editor.compute_tab_layout(80, 24);
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(80, 24);
+
+    let seed: Vec<ChatBlock> = (1..=1_000)
+        .map(|id| {
+            block(
+                id,
+                wire::ChatBlockKind::Agent,
+                "Agent message line with several words so wrapping exercises real line breaks across a realistic chat transcript.",
+            )
+        })
+        .collect();
+    chats
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams { tab, blocks: seed },
+        )
+        .unwrap();
+    chats.render(&editor, &mut grid, &theme, false);
+
+    // Measure 1,000 streaming writes + interleaved renders on the incremental path.
+    let mut chunk_nanos = Vec::with_capacity(1_000);
+    let inc_start = Instant::now();
+    for i in 0..1_000u64 {
+        let t0 = Instant::now();
+        chats
+            .write(
+                &mut editor,
+                "harness",
+                &ChatWriteParams {
+                    tab,
+                    block: 1_000,
+                    text: format!(" tok{i}"),
+                },
+            )
+            .unwrap();
+        chats.render(&editor, &mut grid, &theme, false);
+        chunk_nanos.push(t0.elapsed().as_nanos());
+    }
+    let inc_total = inc_start.elapsed();
+    chunk_nanos.sort_unstable();
+    let inc_p50_us = chunk_nanos[chunk_nanos.len() / 2] / 1_000;
+    let inc_p99_us = chunk_nanos[(chunk_nanos.len() * 99) / 100] / 1_000;
+    let inc_per_chunk_ns = inc_total.as_nanos() / 1_000;
+
+    // Measure the old full-rebuild work per chunk (2x ChatLayout::new + full-string mirror rebuild).
+    let width = chat_area(&editor).width;
+    let baseline_iters = 20u128;
+    let base_start = Instant::now();
+    for _ in 0..baseline_iters {
+        let blocks = chats.tabs[0].log.blocks();
+        let mut full = String::new();
+        for b in blocks {
+            full.push_str(&b.text);
+            full.push_str("\n\n");
+        }
+        let l1 = ChatLayout::new(blocks, width);
+        let l2 = ChatLayout::new(blocks, width);
+        std::hint::black_box((full.len(), l1.rows.len(), l2.rows.len()));
+    }
+    let base_per_chunk_ns = base_start.elapsed().as_nanos() / baseline_iters;
+    let speedup = base_per_chunk_ns / inc_per_chunk_ns.max(1);
+
+    eprintln!(
+        "chat streaming (1000 chunks into 1000 blocks): incremental total={inc_total:?} \
+         mean={}us p50={inc_p50_us}us p99={inc_p99_us}us | baseline mean={}us | speedup={speedup}x",
+        inc_per_chunk_ns / 1_000,
+        base_per_chunk_ns / 1_000,
+    );
+
+    assert_eq!(
+        chats.tabs[0].layout_cache.borrow().full_rebuilds,
+        1,
+        "zero full rebuilds during 1,000 streaming chunks"
+    );
+    assert!(
+        speedup >= 5,
+        "expected >=5x speedup over full-rebuild baseline, got {speedup}x \
+         (inc={}us/chunk vs base={}us/chunk)",
+        inc_per_chunk_ns / 1_000,
+        base_per_chunk_ns / 1_000
+    );
+}

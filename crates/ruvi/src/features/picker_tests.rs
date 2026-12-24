@@ -4,6 +4,7 @@ use ruvi_core::editor::{EditorState, FloatId};
 use ruvi_modal::{CommandId, KeyModifiers, KeymapRegistry};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Rig {
     _dir: tempfile::TempDir,
@@ -11,6 +12,7 @@ struct Rig {
     host: PluginHost,
     editor: EditorState,
     registry: KeymapRegistry,
+    wakes: Arc<AtomicUsize>,
 }
 
 impl Rig {
@@ -24,18 +26,27 @@ impl Rig {
         }
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "").unwrap();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let wake_count = Arc::clone(&wakes);
         let mut host = PluginHost::new();
-        host.register(plugin_spec(root.clone(), false));
+        host.register(plugin_spec(
+            root.clone(),
+            false,
+            Arc::new(move || {
+                wake_count.fetch_add(1, Ordering::Relaxed);
+            }),
+        ));
         Self {
             _dir: dir,
             root,
             host,
             editor: EditorState::new(),
             registry: KeymapRegistry::new(),
+            wakes,
         }
     }
 
-    fn open(&mut self) {
+    fn open_nowait(&mut self) {
         let reqs = self.host.dispatch_command(
             &CommandId::new(FILES_COMMAND),
             &self.editor,
@@ -45,13 +56,18 @@ impl Rig {
         assert_eq!(reqs, Some(vec![]));
     }
 
+    fn open(&mut self) {
+        self.open_nowait();
+        self.picker().wait_for_idle();
+    }
+
     fn key(&mut self, key: KeyPress) -> Vec<HostRequest> {
         self.host
             .handle_key(key, &self.editor, &self.registry, (100, 30))
             .expect("picker has focus")
     }
 
-    fn open_grep(&mut self) {
+    fn open_grep_nowait(&mut self) {
         let reqs = self.host.dispatch_command(
             &CommandId::new(GREP_COMMAND),
             &self.editor,
@@ -61,10 +77,25 @@ impl Rig {
         assert_eq!(reqs, Some(vec![]));
     }
 
+    fn open_grep(&mut self) {
+        self.open_grep_nowait();
+        self.picker().wait_for_idle();
+    }
+
     fn type_text(&mut self, text: &str) {
         for ch in text.chars() {
             self.key(KeyPress::char(ch));
         }
+        self.picker().wait_for_idle();
+    }
+
+    fn render_text(&self) -> String {
+        let mut grid = CellGrid::new(100, 30);
+        self.host.render(&mut grid, &UiTheme::default());
+        (0..30)
+            .map(|r| grid.row_text(r))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn picker(&mut self) -> &mut Picker {
@@ -258,4 +289,167 @@ fn grep_renders_path_line_and_text_and_files_mode_is_unaffected() {
     rig.open();
     assert!(!rig.picker().is_grep());
     assert_eq!(rig.picker().visible_files().len(), 4);
+}
+
+#[test]
+fn open_is_non_blocking_shows_scanning_status_and_wakes_on_completion() {
+    let mut rig = Rig::new();
+    rig.open_nowait();
+    assert!(rig.host.has_focus());
+    let screen = rig.render_text();
+    assert!(screen.contains("scanning..."), "{screen}");
+    // Typing while scanning is accepted immediately and applied once scan finishes.
+    for ch in "guide".chars() {
+        rig.key(KeyPress::char(ch));
+    }
+    assert_eq!(rig.picker().query(), "guide");
+    rig.picker().wait_for_idle();
+    assert!(rig.wakes.load(Ordering::Relaxed) >= 1);
+    assert_eq!(rig.picker().visible_files(), ["docs/guide.md"]);
+}
+
+#[test]
+fn reopening_same_root_reuses_cache_and_invalidation_refreshes_in_background() {
+    let mut rig = Rig::new();
+    rig.open();
+    let wakes_after_first = rig.wakes.load(Ordering::Relaxed);
+    assert!(wakes_after_first >= 1);
+    rig.key(special(KeyCode::Esc));
+
+    // Reopening the same root reuses the cached index immediately with no new scan.
+    rig.open_nowait();
+    assert_eq!(rig.picker().visible_files().len(), 4);
+    assert_eq!(rig.wakes.load(Ordering::Relaxed), wakes_after_first);
+    rig.key(special(KeyCode::Esc));
+
+    // Adding a file on disk and invalidating triggers a background refresh on next open.
+    let added = rig.root.join("src/new_mod.rs");
+    fs::write(&added, "pub fn fresh() {}\n").unwrap();
+    rig.picker().invalidate_path(&added);
+    rig.open_nowait();
+    // Cached files are still shown immediately while the refresh runs.
+    assert_eq!(rig.picker().visible_files().len(), 4);
+    assert!(rig.render_text().contains("scanning..."));
+    rig.picker().wait_for_idle();
+    assert!(rig.picker().visible_files().contains(&"src/new_mod.rs"));
+}
+
+#[test]
+fn live_grep_rapid_edits_cancel_stale_jobs_and_show_only_latest_matches() {
+    let mut rig = Rig::new();
+    fs::write(rig.root.join("src/main.rs"), "alpha\nbeta\ngamma\n").unwrap();
+    fs::write(rig.root.join("src/lib.rs"), "alpha\ndelta\n").unwrap();
+    rig.open_grep();
+
+    // Send rapid consecutive edits without waiting between keystrokes.
+    rig.key(KeyPress::char('a'));
+    assert!(rig.render_text().contains("searching..."));
+    rig.key(KeyPress::char('l'));
+    rig.key(KeyPress::ctrl('u'));
+    for ch in "gamma".chars() {
+        rig.key(KeyPress::char(ch));
+    }
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 3)]);
+
+    // Stale generation results are discarded even if applied directly.
+    let stale_applied = rig
+        .picker()
+        .source_as_mut::<GrepSource>()
+        .unwrap()
+        .apply_results(
+            crate::grep::Needle::new("alpha").unwrap(),
+            crate::grep::GrepResults::default(),
+            0,
+        );
+    assert!(!stale_applied);
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 3)]);
+
+    // Backspace and Ctrl-W remain non-blocking and update results accurately.
+    rig.key(special(KeyCode::Backspace));
+    rig.key(KeyPress::ctrl('w'));
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().query(), "");
+    assert_eq!(rig.picker().grep_lines(), [] as [_; 0]);
+}
+
+#[test]
+fn open_pending_does_not_spawn_worker_thread() {
+    let mut rig = Rig::new();
+    assert!(rig.host.load(PLUGIN_NAME));
+    rig.picker().open_pending(Vec::new());
+    assert!(!rig.picker().worker_started());
+}
+
+#[test]
+fn open_grep_typing_while_scanning_searches_once_scan_completes() {
+    let mut rig = Rig::new();
+    fs::write(rig.root.join("src/main.rs"), "pub fn target_fn() {}\n").unwrap();
+    rig.open_grep_nowait();
+    assert!(rig.render_text().contains("scanning..."));
+    for ch in "target_fn".chars() {
+        rig.key(KeyPress::char(ch));
+    }
+    rig.picker().wait_for_idle();
+    assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 1)]);
+}
+
+#[test]
+fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
+    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
+
+    let mut rig = Rig::new();
+    rig.open();
+    rig.key(KeyPress::ctrl('n')); // select second item (docs/guide.md)
+    let mut grid = CellGrid::new(100, 30);
+    let theme = UiTheme::default();
+    rig.host.render(&mut grid, &theme);
+
+    let find_row = |needle: &str| -> u16 {
+        (0..30)
+            .find(|&r| grid.row_text(r).contains(needle))
+            .unwrap_or_else(|| panic!("{needle} not found"))
+    };
+    let row0 = find_row("Cargo.toml");
+    let row1 = find_row("docs/guide.md");
+    let text0 = grid.row_text(row0);
+    let text1 = grid.row_text(row1);
+    assert!(text0.contains("│  Cargo.toml"), "{text0:?}");
+    assert!(text1.contains("│❯ docs/guide.md"), "{text1:?}");
+
+    let marker_col = u16::try_from(text1.chars().position(|c| c == '❯').unwrap()).unwrap();
+    let marker = grid.get(row1, marker_col).unwrap();
+    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
+    assert_eq!(marker.fg, theme.dialog_key_fg);
+    assert_eq!(marker.bg, theme.cursorline_bg);
+    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+
+    // Primary filename text ("guide.md") is bold on the selected row; unselected row is not.
+    let sel_text_col = u16::try_from(text1.chars().position(|c| c == 'g').unwrap()).unwrap();
+    assert!(
+        grid.get(row1, sel_text_col)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    let unsel_text_col = u16::try_from(text0.chars().position(|c| c == 'C').unwrap()).unwrap();
+    assert_eq!(
+        grid.get(row0, unsel_text_col).unwrap().modifiers,
+        CellModifiers::NONE
+    );
+
+    // Fuzzy match highlights keep Role::Match color on the selected row.
+    rig.type_text("lib");
+    let mut grid = CellGrid::new(100, 30);
+    rig.host.render(&mut grid, &theme);
+    let row_lib = (0..30)
+        .find(|&r| grid.row_text(r).contains("src/lib.rs"))
+        .unwrap();
+    let lib_text = grid.row_text(row_lib);
+    assert!(lib_text.contains("│❯ src/lib.rs"), "{lib_text:?}");
+    let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
+    assert_eq!(
+        grid.get(row_lib, l_col).unwrap().fg,
+        theme.statusline_mode_bg
+    );
 }

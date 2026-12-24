@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::selection::SELECTION_GLYPH;
 use crate::ui::shown_text::{cells, shown_cells};
 use crate::ui::{Color, PluginRole, UiTheme};
 
@@ -85,9 +86,10 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
             continue;
         };
         let block = &blocks[line.block];
+        let is_selected = selected == Some(line.block);
         let bg = if line.kind == ChatRowKind::Gap {
             theme.bg
-        } else if selected == Some(line.block) {
+        } else if is_selected {
             theme.chat_selected_bg()
         } else if block.kind.is_panel() {
             theme.chat_panel_bg()
@@ -104,19 +106,41 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
         } else {
             block.kind.is_panel().then_some((PANEL_BAR, accent))
         };
-        if let Some((bar, color)) = bar {
+        if let Some((bar, color)) = bar
+            && area.width > 0
+        {
             grid.set_cell(row, area.col, bar, color, bg, None, CellModifiers::NONE);
         }
         if let ChatRowKind::Text { first, start, end } = line.kind {
+            if is_selected && first {
+                let marker_col = if bar.is_some() {
+                    area.col.saturating_add(1)
+                } else {
+                    area.col
+                };
+                if marker_col < area.col.saturating_add(area.width) {
+                    grid.set_cell(
+                        row,
+                        marker_col,
+                        SELECTION_GLYPH,
+                        theme.dialog_key_fg,
+                        bg,
+                        None,
+                        CellModifiers::BOLD,
+                    );
+                }
+            }
             let mark = match block.kind {
                 ChatBlockKind::Tool => Some(TOOL_MARK),
                 ChatBlockKind::TurnMeta => Some(TURN_MARK),
                 _ => None,
             };
-            if let (Some(mark), true) = (mark, first) {
+            if let (Some(mark), true) = (mark, first)
+                && area.width > LEAD_COLS
+            {
                 grid.set_cell(
                     row,
-                    area.col + LEAD_COLS,
+                    area.col.saturating_add(LEAD_COLS),
                     mark,
                     accent,
                     bg,
@@ -124,8 +148,11 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                     CellModifiers::NONE,
                 );
             }
-            let (fg, mods) = text_style(block.kind, first, theme);
-            let col = area.col + text_col(block.kind);
+            let (fg, mut mods) = text_style(block.kind, first, theme);
+            if is_selected && first {
+                mods |= CellModifiers::BOLD;
+            }
+            let col = area.col.saturating_add(text_col(block.kind));
             let found = matches.get(&line.block).map_or(&[][..], Vec::as_slice);
             put_text(
                 grid,

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use ruvi_core::chat::{ChatBlockKind, ChatLayout};
+use ruvi_core::chat::ChatBlockKind;
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_protocols::plugin::{ChatOpenParams, TabRef, methods};
 
@@ -22,7 +22,8 @@ impl ChatTab {
     /// The index of the selected block, after taking in a search's move.
     fn selected(&mut self, editor: &mut EditorState) -> Option<usize> {
         let area = chat_area(editor);
-        let layout = self.settle(editor, area);
+        self.settle(editor, area);
+        let layout = self.layout_for(area.width);
         self.view.selected(&layout)
     }
 
@@ -104,13 +105,19 @@ impl ChatTabs {
         let Some(chat) = self.active_mut(editor) else {
             return;
         };
-        let layout: ChatLayout = chat.settle(editor, area);
+        chat.settle(editor, area);
         let at = chat.view.top + usize::from(row.saturating_sub(area.row));
-        let Some(index) = layout.block_at(at) else {
-            return;
+        let mut view = chat.view;
+        let index = {
+            let layout = chat.layout_for(area.width);
+            let Some(index) = layout.block_at(at) else {
+                return;
+            };
+            view.select_row(&layout, at);
+            index
         };
-        chat.view.select_row(&layout, at);
-        chat.place_cursor(editor, &layout);
+        chat.view = view;
+        chat.place_cursor(editor, area.width);
         let block = &chat.log.blocks()[index];
         if block.kind == ChatBlockKind::Review {
             let notice = chat.open_notice(block.id);

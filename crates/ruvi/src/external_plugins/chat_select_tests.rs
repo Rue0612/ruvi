@@ -1,3 +1,4 @@
+use ruvi_core::chat::ChatLayout;
 use ruvi_core::editor::{EditorState, MemoryClipboard, WindowOptions};
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{self as wire, ChatAppendParams, ChatBlock, TabRef};

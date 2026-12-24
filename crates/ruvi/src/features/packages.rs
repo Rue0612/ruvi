@@ -25,6 +25,7 @@ use ruvi_core::packages::{Catalog, PackageError, servers::ServerCatalog};
 use ruvi_modal::{CommandId, KeyCode, KeyPress};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
+    draw_selection_marker,
 };
 
 use super::file_tree::{display_width, write_sanitized_graphemes};
@@ -716,7 +717,9 @@ impl Packages {
             .take(list_rows)
             .enumerate()
         {
-            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
+            let row = top
+                .saturating_add(2)
+                .saturating_add(u16::try_from(vis).unwrap_or(0));
             let selected = scroll + vis == self.selected;
             let bg = if selected {
                 theme.cursorline_bg
@@ -724,27 +727,35 @@ impl Packages {
                 theme.float_bg
             };
             for off in 0..inner_cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
+                let c = base_col.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
                 grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
             }
+            let marker_w =
+                draw_selection_marker(grid, row, base_col, inner_cols, selected, bg, theme);
             let failed = shared
                 .failures
                 .contains_key(&(entry.kind, entry.name.clone()));
             let text = row_text(entry, failed, theme);
-            // Columns: name, kind, state, version.
-            let kind_col = 1 + name_w + 2;
-            let state_col = kind_col + 9;
-            let version_col = state_col + 27;
+            // Columns: marker, name, kind, state, version.
+            let name_col = marker_w;
+            let kind_col = name_col.saturating_add(name_w).saturating_add(2);
+            let state_col = kind_col.saturating_add(9);
+            let version_col = state_col.saturating_add(27);
+            let name_mods = if selected {
+                CellModifiers::BOLD
+            } else {
+                CellModifiers::NONE
+            };
             write_sanitized_graphemes(
                 grid,
                 row,
                 base_col,
-                1,
-                kind_col - 1,
+                name_col,
+                kind_col.saturating_sub(1).min(inner_cols),
                 &entry.name,
                 theme.float_fg,
                 bg,
-                CellModifiers::NONE,
+                name_mods,
             );
             put(
                 grid,
@@ -857,10 +868,10 @@ mod tests {
         version = "1.0.0"
     "#;
 
-    struct Rig {
+    pub(super) struct Rig {
         _tmp: tempfile::TempDir,
-        dirs: Dirs,
-        screen: Packages,
+        pub(super) dirs: Dirs,
+        pub(super) screen: Packages,
         wakes: Arc<AtomicUsize>,
         changed: Arc<Mutex<Vec<Kind>>>,
     }
@@ -888,7 +899,7 @@ mod tests {
     }
 
     impl Rig {
-        fn new(wanted: Wanted) -> Self {
+        pub(super) fn new(wanted: Wanted) -> Self {
             let tmp = tempfile::tempdir().unwrap();
             let dirs = dirs(tmp.path());
             let wakes = Arc::new(AtomicUsize::new(0));
@@ -936,12 +947,12 @@ mod tests {
             }
         }
 
-        fn open(&mut self) {
+        pub(super) fn open(&mut self) {
             self.screen.open();
             self.wait_idle();
         }
 
-        fn press(&mut self, ch: char) {
+        pub(super) fn press(&mut self, ch: char) {
             self.screen.handle_key_inner(KeyPress::char(ch));
         }
 
@@ -949,7 +960,7 @@ mod tests {
             self.screen.entries().into_iter().map(|e| e.name).collect()
         }
 
-        fn state_of(&self, name: &str) -> State {
+        pub(super) fn state_of(&self, name: &str) -> State {
             self.screen
                 .entries()
                 .into_iter()
@@ -958,7 +969,7 @@ mod tests {
                 .state
         }
 
-        fn text(&self) -> String {
+        pub(super) fn text(&self) -> String {
             let mut grid = CellGrid::new(110, 30);
             self.screen.render_into_grid(&mut grid, &UiTheme::default());
             (0..30)
@@ -1264,29 +1275,8 @@ mod tests {
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("[plugin.<name>]"), "{notice}");
     }
-
-    #[test]
-    fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
-        let mut rig = Rig::new(Wanted::default());
-        let pkg = rig.dirs.plugins.join("old");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::write(
-            pkg.join("installed.toml"),
-            format!(
-                "format = 1\nname = \"old\"\nurl = \"https://example.invalid/old\"\nrev = \"{}\"\n",
-                "e".repeat(40)
-            ),
-        )
-        .unwrap();
-        rig.open();
-        assert_eq!(rig.state_of("old"), State::Unlisted);
-        assert!(rig.text().contains("not in config"));
-        rig.press('G');
-        rig.press('i');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("[plugin.<name>]"), "{notice}");
-        rig.press('u');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("nothing to update"), "{notice}");
-    }
 }
+
+#[cfg(test)]
+#[path = "packages_render_tests.rs"]
+mod render_tests;

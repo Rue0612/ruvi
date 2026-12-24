@@ -24,7 +24,7 @@ use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, 
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, CursorShape, MouseButton, MouseEvent, MouseKind, UiTheme,
-    draw_rounded_box, sanitize_text,
+    draw_rounded_box, draw_selection_marker, sanitize_text,
 };
 
 const MAX_RENDER_WIDTH: u16 = 64;
@@ -905,6 +905,7 @@ impl FileTree {
         };
 
         let scroll = self.scroll_for(list_rows);
+        let start_col = geom.col.saturating_add(1);
 
         for (vis_idx, entry) in self.entries.iter().skip(scroll).take(list_rows).enumerate() {
             let entry_idx = scroll + vis_idx;
@@ -921,24 +922,7 @@ impl FileTree {
             } else {
                 theme.float_bg
             };
-
-            for offset in 0..inner_cols {
-                let c = geom
-                    .col
-                    .saturating_add(1 + u16::try_from(offset).unwrap_or(0));
-                if c >= grid.width() {
-                    break;
-                }
-                grid.set_cell_with_char(
-                    row,
-                    c,
-                    ' ',
-                    theme.float_fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
+            fill_row(grid, row, start_col, inner_cols, theme.float_fg, row_bg);
 
             let badge = self.highest_priority_badge(&entry.path, entry.is_dir);
             let badge_text = badge
@@ -952,8 +936,18 @@ impl FileTree {
                 0
             };
             let max_text_cols = inner_cols.saturating_sub(reserved_right);
-
-            let mut col_off = (entry.depth * 2).min(max_text_cols);
+            let marker_w = draw_selection_marker(
+                grid,
+                row,
+                start_col,
+                max_text_cols,
+                is_selected,
+                row_bg,
+                theme,
+            );
+            let mut col_off = marker_w
+                .saturating_add(entry.depth.saturating_mul(2))
+                .min(max_text_cols);
 
             let icon = self.entry_icon(entry);
             let icon_fg = if entry.is_dir {
@@ -1029,22 +1023,14 @@ impl FileTree {
                 .row
                 .saturating_add(1 + u16::try_from(list_rows).unwrap_or(0));
             if bottom_row < grid.height() {
-                for offset in 0..inner_cols {
-                    let c = geom
-                        .col
-                        .saturating_add(1 + u16::try_from(offset).unwrap_or(0));
-                    if c < grid.width() {
-                        grid.set_cell_with_char(
-                            bottom_row,
-                            c,
-                            ' ',
-                            theme.cmdline_fg,
-                            theme.float_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    }
-                }
+                fill_row(
+                    grid,
+                    bottom_row,
+                    start_col,
+                    inner_cols,
+                    theme.cmdline_fg,
+                    theme.float_bg,
+                );
                 let bar_text = self.format_bottom_bar_text();
                 let _ = write_sanitized_graphemes(
                     grid,
@@ -1622,6 +1608,16 @@ fn compute_float_geometry(term_cols: u16, term_rows: u16) -> FloatGeometry {
         col,
         width,
         height,
+    }
+}
+
+fn fill_row(grid: &mut CellGrid, row: u16, start_col: u16, cols: usize, fg: Color, bg: Color) {
+    for offset in 0..cols {
+        let c = start_col.saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
+        if c >= grid.width() {
+            break;
+        }
+        grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
     }
 }
 
