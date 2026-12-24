@@ -3,16 +3,18 @@
 use std::path::PathBuf;
 
 use ruvi_core::flow::{
-    FlowActionState, FlowEdgeState, FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState,
-    FlowNodeKind, FlowNodeState, FlowReviewLayout, FlowStyle, FlowTarget, FlowViewMode,
+    FlowActionState, FlowBorder, FlowCardState, FlowEdgeState, FlowError, FlowFilterState,
+    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowNodeKind, FlowNodeState, FlowReviewLayout,
+    FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    FlowAction as ProtoFlowAction, FlowEdge as ProtoFlowEdge, FlowFilter as ProtoFlowFilter,
+    FlowAction as ProtoFlowAction, FlowBorder as ProtoFlowBorder, FlowCard as ProtoFlowCard,
+    FlowEdge as ProtoFlowEdge, FlowFilter as ProtoFlowFilter,
     FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
-    FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowStyle as ProtoFlowStyle,
-    FlowTarget as ProtoFlowTarget, FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout,
-    ViewId,
+    FlowLayout as ProtoFlowLayout, FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind,
+    FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
+    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ViewId,
 };
 
 use super::FlowJumpTarget;
@@ -36,6 +38,40 @@ pub(super) const fn from_proto_style(style: ProtoFlowStyle) -> FlowStyle {
         ProtoFlowStyle::Info => FlowStyle::Info,
         ProtoFlowStyle::Warn => FlowStyle::Warn,
         ProtoFlowStyle::Risk => FlowStyle::Risk,
+        ProtoFlowStyle::Muted => FlowStyle::Muted,
+    }
+}
+
+pub(super) const fn from_proto_layout(layout: ProtoFlowLayout) -> FlowLayout {
+    match layout {
+        ProtoFlowLayout::Tree => FlowLayout::Tree,
+        ProtoFlowLayout::Around => FlowLayout::Around,
+    }
+}
+
+fn from_proto_span(span: ProtoFlowSpan) -> FlowSpan {
+    FlowSpan {
+        text: span.text,
+        style: from_proto_style(span.style),
+    }
+}
+
+pub(super) fn map_spans(spans: Vec<ProtoFlowSpan>) -> Vec<FlowSpan> {
+    spans.into_iter().map(from_proto_span).collect()
+}
+
+fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
+    FlowCardState {
+        label: card.label,
+        border: match card.border {
+            ProtoFlowBorder::None => FlowBorder::None,
+            ProtoFlowBorder::Double => FlowBorder::Double,
+            ProtoFlowBorder::Rounded => FlowBorder::Rounded,
+            ProtoFlowBorder::Dashed => FlowBorder::Dashed,
+        },
+        style: from_proto_style(card.style),
+        status: card.status.map(from_proto_span),
+        lines: card.lines.into_iter().map(map_spans).collect(),
     }
 }
 
@@ -171,5 +207,6 @@ fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
             .collect(),
         group: node.group,
         tags: node.tags,
+        card: node.card.map(from_proto_card),
     }
 }

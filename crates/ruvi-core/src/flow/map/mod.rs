@@ -7,16 +7,19 @@
 //! in cells, and a frontend only draws it. The map is built from any flow's
 //! nodes and edges, whatever made them.
 
+mod around;
 mod build;
 mod nav;
 mod place;
 mod tidy;
 mod wrap;
 
+pub use self::around::CARD_COLUMN_GAP;
 pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
+use super::card::{FlowCardState, FlowLayout};
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -111,6 +114,8 @@ pub struct MapBox {
     pub selected: bool,
     /// Whether the active layer filter leaves the box out.
     pub dimmed: bool,
+    /// What the box shows as a card of an [`FlowLayout::Around`] map.
+    pub card: Option<FlowCardState>,
 }
 
 impl MapBox {
@@ -156,9 +161,11 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
-    /// The group whose own map this is, for the breadcrumb trail; `None`
-    /// on the whole flow's map.
+    /// The group or hub whose own map this is, for the breadcrumb trail;
+    /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// How the boxes are placed, and so how the links run.
+    pub shape: FlowLayout,
 }
 
 impl MapLayout {
@@ -190,6 +197,9 @@ pub struct MapSizes {
     /// The widest a paragraph gets (`textwidth`): a growing box wraps its
     /// explanation at this width.
     pub textwidth: usize,
+    /// Columns and rows of the view: the cards of an
+    /// [`FlowLayout::Around`] map take their size from it.
+    pub view: (usize, usize),
 }
 
 /// What the user sees of one map: how close, which box, and where the
@@ -203,7 +213,8 @@ pub struct MapView {
     /// Top-left map cell of the view, when the map is wider or taller
     /// than the view.
     pub scroll: (usize, usize),
-    /// The group entered (its label): the map shows that group's own map.
+    /// The group (its label) or hub (its id) entered: the map shows its own
+    /// map.
     pub level: Option<String>,
 }
 

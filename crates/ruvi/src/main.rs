@@ -87,7 +87,7 @@ use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
+use crate::theme::{builtin_theme_or_default, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
@@ -284,7 +284,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             (Some(paths), cfg, theme, trust, problem.or(warning))
         } else {
             let cfg = RuviConfig::default();
-            let theme = builtin_catppuccin_mocha(cfg.transparent_background);
+            let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
             (None, cfg, theme, TrustedRoots::default(), None)
         };
 
@@ -319,7 +319,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
 
-    modal.set_status_message(startup_error.clone());
+    let startup_notice = startup_error.or_else(|| editor.active_buffer().guard_warning());
+    modal.set_status_message(startup_notice.clone());
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;
@@ -352,7 +353,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut editor,
         &mut modal,
         event_tx.clone(),
-        startup_error.is_none(),
+        startup_notice.is_none(),
     );
     if config.lsp
         && let Some(paths) = services.xdg_paths.clone()
@@ -450,7 +451,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     Ok(exit_code)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "borrows runtime subsystems")]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn event_loop(
     editor: &mut EditorState,

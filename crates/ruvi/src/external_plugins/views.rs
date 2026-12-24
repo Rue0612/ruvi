@@ -510,7 +510,10 @@ fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "thin wrapper forwarding grid coordinates, span, and theme to write_sanitized_graphemes"
+)]
 fn put_span(
     grid: &mut CellGrid,
     row: u16,

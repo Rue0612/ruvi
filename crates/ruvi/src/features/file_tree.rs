@@ -1621,7 +1621,10 @@ fn fill_row(grid: &mut CellGrid, row: u16, start_col: u16, cols: usize, fg: Colo
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "grid writer takes explicit coordinates, column budget, text, and cell styling"
+)]
 pub(crate) fn write_sanitized_graphemes(
     grid: &mut CellGrid,
     row: u16,

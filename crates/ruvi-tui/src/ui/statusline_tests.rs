@@ -1,0 +1,254 @@
+//! Unit tests for the responsive modern statusline layout.
+
+use super::*;
+
+#[test]
+fn a_view_shows_only_its_name() {
+    let mut view = input(120);
+    view.view = true;
+    view.git_head = None;
+    view.full_path = Some("Chat demo-1");
+    view.relative_path = Some("Chat demo-1");
+    let text: String = modern_pieces(&view).into_iter().map(|p| p.text).collect();
+    assert!(text.contains("Chat demo-1"), "{text:?}");
+    assert!(!text.contains("rust") && !text.contains("12:"), "{text:?}");
+}
+
+fn input(width: u16) -> ModernInput<'static> {
+    ModernInput {
+        width,
+        active: true,
+        mode: "NORMAL",
+        icons: false,
+        git_head: Some("main"),
+        diagnostics: [0; 4],
+        full_path: Some("/home/rue/ruvi/src/main.rs"),
+        relative_path: Some("src/main.rs"),
+        view: false,
+        dirty: false,
+        readonly: false,
+        truncated: false,
+        large_file_guard: false,
+        binary_guard: false,
+        encoding_lossy: false,
+        filetype: Some("rust"),
+        line_ending: LineEnding::Lf,
+        size_bytes: 4311,
+        search: None,
+        line: 12,
+        virtual_col: 5,
+    }
+}
+
+fn line(pieces: &[Piece]) -> String {
+    pieces.iter().map(|p| p.text.as_str()).collect()
+}
+
+#[test]
+fn diagnostics_counts_show_after_git_when_there_is_room() {
+    let mut i = input(150);
+    i.diagnostics = [2, 0, 1, 0];
+    assert!(line(&modern_pieces(&i)).contains(" Git main Diag E2 I1 "));
+    i.diagnostics = [0; 4];
+    assert!(!line(&modern_pieces(&i)).contains("Diag"));
+    i.diagnostics = [1, 0, 0, 0];
+    i.width = 60;
+    assert!(!line(&modern_pieces(&i)).contains("Diag"));
+    assert!(line(&modern_pieces(&i)).contains("E1"));
+}
+
+#[test]
+fn wide_window_shows_every_section() {
+    let mut i = input(150);
+    i.dirty = true;
+    i.search = Some((3, 7));
+    let pieces = modern_pieces(&i);
+    let text = line(&pieces);
+    assert_eq!(text_width(&text), 150);
+    assert!(
+        text.starts_with(" Normal  Git main  /home/rue/ruvi/src/main.rs[+] "),
+        "{text:?}"
+    );
+    assert!(
+        text.ends_with(" rust utf-8[unix] 4.21KiB  3/7 12:5  "),
+        "{text:?}"
+    );
+    assert_eq!(pieces[0].role, Role::Mode(ModeKind::Normal));
+    assert_eq!(pieces.last().unwrap().role, Role::Mode(ModeKind::Normal));
+}
+
+#[test]
+fn narrow_window_shortens_and_hides_sections() {
+    let mut i = input(80);
+    i.search = Some((3, 7));
+    let text = line(&modern_pieces(&i));
+    assert!(text.starts_with(" N  Git main  src/main.rs "), "{text:?}");
+    assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
+
+    let mut i = input(60);
+    i.search = Some((3, 7));
+    let text = line(&modern_pieces(&i));
+    assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
+    assert_eq!(text_width(&text), 60);
+
+    let text = line(&modern_pieces(&input(30)));
+    assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
+    assert_eq!(text_width(&text), 30);
+}
+
+#[test]
+fn narrow_windows_keep_compact_diagnostics_and_search_counts() {
+    for width in [30, 50, 70] {
+        let mut i = input(width);
+        i.diagnostics = [2, 1, 0, 0];
+        i.search = Some((3, 7));
+        let text = line(&modern_pieces(&i));
+        assert_eq!(text_width(&text), usize::from(width), "{width}: {text:?}");
+        assert!(text.contains("E2 W1"), "{width}: {text:?}");
+        assert!(text.contains("3/7"), "{width}: {text:?}");
+        assert!(text.ends_with(" 3/7 12:5  "), "{width}: {text:?}");
+    }
+}
+
+#[test]
+fn very_narrow_window_keeps_the_location() {
+    let mut i = input(40);
+    i.git_head = Some("feature/statusline-wide");
+    let text = line(&modern_pieces(&i));
+    assert_eq!(text_width(&text), 40);
+    assert!(text.ends_with(" 12:5  "), "{text:?}");
+    assert!(text.contains('<'), "{text:?}");
+}
+
+#[test]
+fn long_file_name_is_cut_from_the_start() {
+    let mut i = input(40);
+    i.relative_path = Some("a/very/long/path/to/some/deeply/nested/file.rs");
+    let text = line(&modern_pieces(&i));
+    assert_eq!(text_width(&text), 40);
+    assert!(text.contains(" <"), "{text:?}");
+    assert!(text.contains("file.rs "), "{text:?}");
+}
+
+#[test]
+fn mode_colors_and_labels() {
+    assert_eq!(mode_info("INSERT").2, ModeKind::Insert);
+    assert_eq!(mode_info("V-BLOCK").0, "V-Block");
+    assert_eq!(mode_info("V-BLOCK").1, "V-B");
+    assert_eq!(mode_info("COMMAND").2, ModeKind::Command);
+    assert_eq!(mode_info("O-PENDING").0, "Normal");
+    assert_eq!(mode_info("SELECT").2, ModeKind::Other);
+    assert_eq!(mode_info("WEIRD").0, "Weird");
+}
+
+#[test]
+fn unnamed_buffer_and_no_filetype_and_no_repo() {
+    let mut i = input(150);
+    i.full_path = None;
+    i.relative_path = None;
+    i.filetype = None;
+    i.git_head = None;
+    let pieces = modern_pieces(&i);
+    let text = line(&pieces);
+    assert!(text.starts_with(" Normal  [No Name] "), "{text:?}");
+    assert!(text.ends_with(" 12:5  "), "{text:?}");
+    assert!(
+        !pieces
+            .iter()
+            .any(|p| p.role == Role::Devinfo || p.role == Role::Fileinfo)
+    );
+}
+
+#[test]
+fn icons_counts_and_sizes() {
+    let mut i = input(150);
+    i.icons = true;
+    i.search = Some((150, 300));
+    i.line_ending = LineEnding::CrLf;
+    let text = line(&modern_pieces(&i));
+    assert!(text.contains("\u{e725} main"), "{text:?}");
+    assert!(text.contains("\u{e7a8} rust utf-8[dos]"), "{text:?}");
+    assert!(text.contains(">99/>99"), "{text:?}");
+    assert_eq!(format_size(512), "512B");
+    assert_eq!(format_size(1536), "1.50KiB");
+    assert_eq!(format_size(3 * 1024 * 1024), "3.00MiB");
+}
+
+#[test]
+fn inactive_window_shows_full_path_on_one_bar() {
+    let mut i = input(50);
+    i.active = false;
+    let pieces = modern_pieces(&i);
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].role, Role::Inactive);
+    assert!(pieces[0].text.starts_with("/home/rue/ruvi/src/main.rs "));
+    assert_eq!(text_width(&pieces[0].text), 50);
+}
+
+#[test]
+fn guard_badges_render_for_each_flag() {
+    let mut trunc = input(150);
+    trunc.readonly = true;
+    trunc.truncated = true;
+    trunc.large_file_guard = true;
+    let text = line(&modern_pieces(&trunc));
+    assert!(text.contains("[RO][TRUNC 10MiB]"), "{text:?}");
+    assert!(!text.contains("[LARGE]"), "{text:?}");
+
+    let mut large = input(150);
+    large.readonly = true;
+    large.large_file_guard = true;
+    let text = line(&modern_pieces(&large));
+    assert!(text.contains("[RO][LARGE]"), "{text:?}");
+    assert!(!text.contains("[TRUNC 10MiB]"), "{text:?}");
+
+    let mut bin = input(150);
+    bin.readonly = true;
+    bin.binary_guard = true;
+    let text = line(&modern_pieces(&bin));
+    assert!(text.contains("[RO][BIN]"), "{text:?}");
+
+    let mut lossy = input(150);
+    lossy.readonly = true;
+    lossy.encoding_lossy = true;
+    let text = line(&modern_pieces(&lossy));
+    assert!(text.contains("[RO][LOSSY]"), "{text:?}");
+
+    let mut all = input(160);
+    all.readonly = true;
+    all.truncated = true;
+    all.large_file_guard = true;
+    all.binary_guard = true;
+    all.encoding_lossy = true;
+    let text = line(&modern_pieces(&all));
+    assert!(text.contains("[RO][TRUNC 10MiB][BIN][LOSSY]"), "{text:?}");
+}
+
+#[test]
+fn classic_statusline_renders_guard_badges_from_snapshot() {
+    use crate::ui::UiTheme;
+    use crate::ui::grid::CellGrid;
+    use crate::ui::render::render_snapshot_to_grid;
+    use ruvi_core::editor::EditorState;
+    use ruvi_core::statusline::StatuslineStyle;
+
+    let mut editor = EditorState::new();
+    let mut settings = editor.statusline_settings().clone();
+    settings.style = StatuslineStyle::Classic;
+    editor.set_statusline_settings(settings);
+    editor.open_bytes(b"abc\0\xFFdef", Some(std::path::PathBuf::from("data.bin")));
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.truncated = true;
+    if let Some(win) = snap.windows.first_mut() {
+        win.truncated = true;
+    }
+
+    let mut grid = CellGrid::new(100, 6);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    // Statusline is on row height - 2 (row 4)
+    let row_text = grid.row_text(4);
+    assert!(
+        row_text.contains("[RO] [TRUNC 10MiB] [BIN] [LOSSY]"),
+        "{row_text:?}"
+    );
+}
