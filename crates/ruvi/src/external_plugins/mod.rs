@@ -27,6 +27,9 @@ mod docked_keys;
 pub mod editor;
 pub(crate) mod flow;
 pub(crate) mod home;
+mod home_actions;
+mod home_draw;
+mod home_tab;
 mod host_ui;
 mod keybind;
 mod load;
@@ -54,24 +57,22 @@ use std::path::{Path, PathBuf};
 use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
+use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
 #[cfg(all(test, unix))]
 use ruvi_protocols::jsonrpc::error_codes;
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 
-pub(crate) use self::chat_actions::{CLEAR_MARKS, KEYS as CHAT_KEYS, PENDING, is_chat_command};
+pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
 pub(crate) use self::chat_tab::PendingItem;
 pub(crate) use self::docked::dock_area;
+pub(crate) use self::home_actions::is_home_command;
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
-pub(crate) use self::map_actions::{
-    KEYS as MAP_KEYS, TOGGLE_KEYS as MAP_TOGGLE_KEYS, is_map_command,
-};
+pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
-pub(crate) use self::review_actions::{
-    GROUPS as REVIEW_GROUPS, KEYS as REVIEW_KEYS, ReviewCommand, is_review_command,
-};
+pub(crate) use self::review_actions::{GROUPS as REVIEW_GROUPS, ReviewCommand, is_review_command};
 pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
@@ -80,6 +81,15 @@ use crate::config::RuviConfig;
 #[cfg(test)]
 use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
+
+/// The default keys of what plugins show.
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
+    review_actions::KEYS,
+    map_actions::TOGGLE_KEYS,
+    map_actions::KEYS,
+    chat_actions::KEYS,
+    home_actions::KEYS,
+];
 
 /// What [`Externals::poll`] asks the editor to do.
 #[derive(Debug, Default)]

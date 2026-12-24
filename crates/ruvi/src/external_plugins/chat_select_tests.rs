@@ -59,6 +59,7 @@ fn open_input(ui: &mut PluginUi, tab: TabId) {
         tab: TabRef(tab.0),
         prompt: None,
         placeholder: None,
+        keys: Vec::new(),
     };
     let mut tabs = ruvi_core::tab_context::TabContextMap::default();
     tabs.insert(

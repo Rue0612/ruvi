@@ -15,9 +15,10 @@ use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
-    OpenTarget, ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams, UiFlowCloseParams,
-    UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
-    ViewRef, methods,
+    HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
+    ReviewProposeParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
+    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams, ViewRef,
+    methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::Serialize;
@@ -29,6 +30,7 @@ use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
+use super::home_tab::HomeTabs;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
 use super::{open, tabs};
@@ -48,6 +50,9 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
+            | methods::UI_INPUT_RESTORE
+            | methods::HOME_UPDATE
+            | methods::HOME_CLOSE
             | methods::CHAT_APPEND
             | methods::CHAT_WRITE
             | methods::CHAT_UPDATE
@@ -91,6 +96,8 @@ pub struct PluginUi {
     pub(crate) docked: Docked,
     /// The chat tabs plugins opened (decision 0032).
     pub(crate) chats: ChatTabs,
+    /// The home tabs plugins opened (decision 0041).
+    pub(crate) homes: HomeTabs,
     /// `review/resolved` notifications waiting to be sent.
     resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
@@ -164,30 +171,28 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
+                    let granted: Vec<_> = call.granted.iter().copied().collect();
                     let tab_scope = tabs::TabOpenScope {
                         plugin: &plugin,
                         project_root: scope.project_root,
                         plugin_data_dir: scope.data_dir,
-                        can_access_worktrees: tabs::can_access_worktrees(
-                            &call.granted.iter().copied().collect::<Vec<_>>(),
-                        ),
+                        can_access_worktrees: tabs::can_access_worktrees(&granted),
                     };
-                    let mut result = tabs::open(editor, &mut self.tabs, tab_scope, &p)?;
-                    let tab = ruvi_core::editor::TabId(result.tab.0);
-                    if p.chat {
-                        self.chats.open(editor, tab, &plugin, p.title.as_deref());
-                    } else if p.transcript {
-                        result.buffer = self.docked.add_transcript(editor, tab, &plugin);
-                    }
-                    Ok(result)
+                    self.open_tab(editor, tab_scope, &p)
                 })
                 .map(|result| to_value(&result)),
+            methods::HOME_UPDATE => take_params::<HomeUpdateParams>(params)
+                .and_then(|p| self.homes.update(&plugin, p.tab, p.content))
+                .map(|()| Value::Null),
+            methods::HOME_CLOSE => take_params::<HomeCloseParams>(params)
+                .and_then(|p| self.close_home(editor, &plugin, p))
+                .map(|()| Value::Null),
             methods::UI_INPUT_OPEN => take_params::<UiInputOpenParams>(params)
-                .and_then(|p| self.docked.open(&plugin, p, &self.tabs))
-                .map(|result| {
-                    let _ = self.docked.sync_rows(editor);
-                    to_value(&result)
-                }),
+                .and_then(|p| self.open_input(editor, &plugin, p))
+                .map(|result| to_value(&result)),
+            methods::UI_INPUT_RESTORE => take_params::<UiInputRestoreParams>(params)
+                .and_then(|p| self.docked.restore(&plugin, &p))
+                .map(|()| Value::Null),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
                 .and_then(|p| self.chats.append(editor, &plugin, p))
                 .map(|()| Value::Null),
@@ -383,10 +388,11 @@ impl PluginUi {
             tabs::drop_plugin_tabs(&mut self.tabs, plugin);
             self.home.drop_plugin(plugin);
         }
+        let names: Vec<String> = running.iter().cloned().collect();
+        self.homes.retain(editor, &names);
         let tabs_before = self.tabs.len();
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
-        let names: Vec<String> = running.iter().cloned().collect();
         self.chats.retain(editor, &names);
         !gone.is_empty() || self.tabs.len() != tabs_before || docked
     }
@@ -452,7 +458,8 @@ impl PluginUi {
         });
         let docked = self.docked.take_outgoing();
         let chats = self.chats.take_outgoing();
-        let inputs = docked.into_iter().chain(chats);
+        let homes = self.homes.take_outgoing();
+        let inputs = docked.into_iter().chain(chats).chain(homes);
         flows.chain(reviews).chain(home).chain(inputs).collect()
     }
 }

@@ -196,10 +196,13 @@ impl PluginUi {
             && (rect_has(chat_area(editor), at) || rect_has(dock_area(editor), at))
     }
 
-    /// The mode the statusline names in a chat: the text box is Insert,
+    /// The mode the statusline names in a chat or a home: the text box is Insert,
     /// marked messages are Visual.
     pub(crate) fn chat_mode_label(&self, editor: &EditorState) -> Option<&'static str> {
-        if !self.chats.here(editor) {
+        if self.homes.here(editor).is_some() {
+            let focused = self.docked.has_focus(editor.active_tab_id());
+            focused.then_some("INSERT")
+        } else if !self.chats.here(editor) {
             None
         } else if self.docked.has_focus(editor.active_tab_id()) {
             Some("INSERT")

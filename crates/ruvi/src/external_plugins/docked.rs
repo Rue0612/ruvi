@@ -13,15 +13,17 @@ use ruvi_core::layout::Rect;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_core::text_input::TextInput;
+use ruvi_modal::KeyPress;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, InputRef, PERMISSION_DENIED, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
-    UiInputSubmitParams, methods,
+    UiInputRestoreParams, UiInputSubmitParams, ViewKey, methods,
 };
 use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
 use serde::Serialize;
 
+use super::docked_keys::plugin_keys;
 use super::host_ui::Notice;
 
 /// One docked input.
@@ -34,6 +36,10 @@ pub(crate) struct DockedInput {
     pub(crate) text: TextInput,
     /// Whether keys go to the box instead of the tab's window.
     pub(crate) focused: bool,
+    /// Keys the plugin asked to hear about.
+    pub(crate) keys: Vec<(KeyPress, ViewKey)>,
+    /// Drawn inside the tab's home, so it takes no rows below the window.
+    floating: bool,
 }
 
 impl DockedInput {
@@ -61,18 +67,18 @@ pub struct Docked {
     pub(crate) inputs: BTreeMap<TabId, DockedInput>,
     transcripts: BTreeMap<TabId, Transcript>,
     next: u64,
-    outgoing: Vec<Notice>,
+    pub(super) outgoing: Vec<Notice>,
 }
 
 fn denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
 }
 
-fn invalid(message: impl Into<String>) -> ResponseError {
+pub(super) fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
 }
 
-fn to_value<T: Serialize>(value: &T) -> serde_json::Value {
+pub(super) fn to_value<T: Serialize>(value: &T) -> serde_json::Value {
     serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
 }
 
@@ -161,6 +167,7 @@ impl Docked {
         if self.inputs.contains_key(&tab) {
             return Err(invalid(format!("tab {} already has an input", tab.0)));
         }
+        let keys = plugin_keys(params.keys)?;
         self.next += 1;
         let id = InputRef(self.next);
         let input = DockedInput {
@@ -170,6 +177,8 @@ impl Docked {
             placeholder: one_line(params.placeholder),
             text: TextInput::default(),
             focused: true,
+            keys,
+            floating: false,
         };
         self.inputs.insert(tab, input);
         Ok(UiInputOpenResult { input: id })
@@ -190,6 +199,31 @@ impl Docked {
             .ok_or_else(|| invalid(format!("no input {}", input.0)))?;
         self.inputs.remove(&tab);
         editor.set_tab_dock_rows(tab, 0);
+        Ok(())
+    }
+
+    /// Draws the input of `tab` inside its home instead of docking it.
+    pub(crate) fn float(&mut self, tab: TabId) {
+        if let Some(input) = self.inputs.get_mut(&tab) {
+            input.floating = true;
+        }
+    }
+
+    /// `ui/input/restore`: gives a text back to one of `plugin`'s inputs,
+    /// unless the user already wrote another.
+    pub(crate) fn restore(
+        &mut self,
+        plugin: &str,
+        p: &UiInputRestoreParams,
+    ) -> Result<(), ResponseError> {
+        let input = self
+            .inputs
+            .values_mut()
+            .find(|i| i.id == p.input && i.plugin == plugin)
+            .ok_or_else(|| invalid(format!("no input {}", p.input.0)))?;
+        if input.text.text().is_empty() {
+            input.text.insert(&p.text);
+        }
         Ok(())
     }
 
@@ -283,7 +317,7 @@ impl Docked {
     pub(crate) fn sync_rows(&self, editor: &mut EditorState) -> bool {
         let width = editor.last_layout_area().width;
         let mut changed = false;
-        for (tab, input) in &self.inputs {
+        for (tab, input) in self.inputs.iter().filter(|(_, i)| !i.floating) {
             changed |= editor.set_tab_dock_rows(*tab, docked_input_rows(&input.view(), width));
         }
         changed
