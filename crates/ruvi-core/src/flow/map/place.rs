@@ -10,7 +10,7 @@ use super::wrap::{width, wrap};
 use super::{
     GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom,
 };
-use crate::flow::{FlowNodeKind, FlowStyle};
+use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle};
 
 /// Cells a box takes beside its title: the left line, and one space of
 /// padding on each side of the text.
@@ -100,6 +100,7 @@ pub(super) fn layout(
         boxes,
         links,
         level: level.map(str::to_owned),
+        shape: FlowLayout::Tree,
     }
 }
 
@@ -204,6 +205,7 @@ fn make_box(
         width: widest + BOX_FRAME_CELLS,
         selected: false,
         dimmed: false,
+        card: None,
     }
 }
 

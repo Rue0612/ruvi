@@ -1,7 +1,9 @@
 //! Moving around a map: node to node by position or in the lesson order,
 //! zooming, panning, the whole map and framing the selected node.
 
+use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
+use super::around;
 use super::place::{Density, layout};
 use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
 
@@ -69,11 +71,27 @@ fn center(b: &MapBox) -> (usize, usize) {
     (b.x + b.width / 2, b.middle_row())
 }
 
+impl MapLayout {
+    /// Whether the selected card is a hub that opens its own map: on the
+    /// whole map, when there is more than one.
+    #[must_use]
+    pub fn goes_in(&self, session: &FlowSession) -> bool {
+        self.level.is_none()
+            && around::has_levels(session)
+            && self
+                .selected()
+                .is_some_and(|b| around::hub_id(session, &b.id).as_ref() == Some(&b.id))
+    }
+}
+
 impl MapView {
     /// The map of `session` as this view shows it.
     #[must_use]
     pub fn layout(&self, session: &FlowSession, sizes: MapSizes) -> MapLayout {
-        layout(session, self, sizes, Density::Full)
+        match session.layout {
+            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
+            FlowLayout::Around => around::layout(session, self, sizes),
+        }
     }
 
     /// The minimap of this view: titles only, cut short, with the same
@@ -244,8 +262,23 @@ impl MapView {
 
     /// Shows the whole map, titles only; when that does not fit the view,
     /// each group collapses into one box.
-    pub fn whole(&mut self, session: &FlowSession, sizes: MapSizes, view: (usize, usize)) {
+    ///
+    /// On an [`FlowLayout::Around`] map, selects the hub instead: all of it
+    /// always shows.
+    pub fn whole(&mut self, session: &mut FlowSession, sizes: MapSizes, view: (usize, usize)) {
         self.zoom = MapZoom::Titles;
+        if session.layout == FlowLayout::Around {
+            self.level = None;
+            let map = self.layout(session, sizes);
+            let hub = map.selected().and_then(|b| around::hub_id(session, &b.id));
+            if let Some(hub) = hub {
+                let _ = self.select(session, &hub);
+            }
+            self.scroll = (0, 0);
+            let map = self.layout(session, sizes);
+            self.keep_visible(&map, view);
+            return;
+        }
         let map = self.layout(session, sizes);
         if map.width > view.0 || map.height > view.1 {
             let _ = self.zoom_out(session);
@@ -314,8 +347,11 @@ impl MapView {
     }
 
     /// Opens the own map of the selected group box, with its first node
-    /// selected. Returns whether a group was entered.
+    /// selected, or of the selected hub. Returns whether one was entered.
     pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
+        if session.layout == FlowLayout::Around {
+            return self.enter_hub(session, map);
+        }
         let Some(label) = map
             .selected()
             .filter(|b| matches!(b.kind, MapBoxKind::Group { .. }))
@@ -339,12 +375,31 @@ impl MapView {
         true
     }
 
-    /// Goes back from a group's own map to the whole map, with the group
-    /// selected. Returns whether there was a level to leave.
-    pub fn leave_group(&mut self) -> bool {
+    fn enter_hub(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
+        let Some(hub) = map.selected().map(|b| b.id.clone()) else {
+            return false;
+        };
+        if !map.goes_in(session) {
+            return false;
+        }
+        let first = around::first_to_see(session, &hub);
+        let _ = self.select(session, &first);
+        self.level = Some(hub);
+        self.scroll = (0, 0);
+        true
+    }
+
+    /// Goes back from the own map of a group or hub to the whole map, with
+    /// it selected. Returns whether there was a level to leave.
+    pub fn leave_group(&mut self, session: &mut FlowSession) -> bool {
         let Some(label) = self.level.take() else {
             return false;
         };
+        if session.layout == FlowLayout::Around {
+            let _ = self.select(session, &label);
+            self.scroll = (0, 0);
+            return true;
+        }
         self.selected = Some(format!("{}{label}", super::GROUP_ID_PREFIX));
         self.scroll = (0, 0);
         true
