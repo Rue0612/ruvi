@@ -143,8 +143,9 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | TCP | blocked | `network` |
 | UDP and DNS | blocked (bubblewrap) | `network` |
 | Signals to other processes | blocked | |
+| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | |
 
-It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it from creating user namespaces, so a program with its own sandbox (another `bwrap`, Chromium) doesn't start in a plugin.
+It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. Programs that need a blocked kernel feature don't work in a plugin: `perf`, 32-bit programs, and those with their own sandbox (another `bwrap`, Chromium).
 
 - **Install bubblewrap** with your system's package manager. Without it, Ruvi warns what stays open: the rows marked (bubblewrap), and TCP on kernels older than 6.7.
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
@@ -228,7 +229,10 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only in the project, the data directory or a tab the plugin opened |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
+| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
+| `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
+| `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"? }` → `{ "input" }` |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"? }` → `{ "choice" }` |
@@ -282,7 +286,8 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript stays.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission` or `notice`, and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |
 | :--- | :--- |

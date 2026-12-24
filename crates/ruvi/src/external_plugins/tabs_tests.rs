@@ -86,6 +86,7 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
             title: Some("  Crate A  ".to_owned()),
             focus: false,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap();
@@ -125,6 +126,7 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
             title: Some("   ".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap();
@@ -169,6 +171,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             title: Some("Scratch".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap();
@@ -188,6 +191,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -208,6 +212,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -224,6 +229,7 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -272,6 +278,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -301,6 +308,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             title: Some("agent-1".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap();
@@ -319,6 +327,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -334,6 +343,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
             title: None,
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap_err();
@@ -375,6 +385,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             title: Some("A1".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap()
@@ -388,6 +399,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             title: Some("A2".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap()
@@ -401,6 +413,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             title: Some("B".to_owned()),
             focus: true,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap()
@@ -430,6 +443,7 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
             title: None,
             focus: false,
             transcript: false,
+            chat: false,
         },
     )
     .unwrap()

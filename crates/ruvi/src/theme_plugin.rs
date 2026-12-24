@@ -103,6 +103,16 @@ pub(super) fn apply_plugin_colors(theme: &mut UiTheme, file: &ThemeFile) -> Resu
             "plugin_brand_dark_fg",
         ],
     )?;
+    set(
+        &mut theme.transcript.panel_bg,
+        file.transcript_panel_bg.as_ref(),
+        "transcript_panel_bg",
+    )?;
+    set(
+        &mut theme.transcript.selected_bg,
+        file.transcript_selected_bg.as_ref(),
+        "transcript_selected_bg",
+    )?;
     for (name, table) in file.plugin.iter().flatten() {
         let colors = theme.plugin_themes.entry(name.clone()).or_default();
         apply_roles(
@@ -167,6 +177,18 @@ pub(super) fn drop_incomplete(theme: &mut UiTheme, name: &str) -> Option<String>
         parts.push(format!(
             "plugin_* keys lack {}, so the shared plugin colors are ignored",
             keys.join(", ")
+        ));
+    }
+    let chat = &theme.transcript;
+    if chat.panel_bg.is_some() != chat.selected_bg.is_some() {
+        let missing = if chat.panel_bg.is_none() {
+            "transcript_panel_bg"
+        } else {
+            "transcript_selected_bg"
+        };
+        theme.transcript = ruvi_tui::ui::ChatColors::UNSET;
+        parts.push(format!(
+            "transcript_* keys lack {missing}, so the chat colors are ignored"
         ));
     }
     theme.plugin_themes.retain(|plugin, colors| {

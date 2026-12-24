@@ -250,6 +250,23 @@ pub enum DefaultMinimap {
     WholeMap,
 }
 
+/// The default `chat_block_max_height`: half the chat's height.
+pub const DEFAULT_CHAT_BLOCK_MAX_HEIGHT: f64 = 0.5;
+
+/// How j and k move in a plugin's chat (`chat_move`, decision 0032).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatMoveName {
+    /// A block that fits in `chat_block_max_height` is one step; a taller
+    /// one is walked line by line.
+    #[default]
+    Mixed,
+    /// Always one block.
+    Block,
+    /// Always one line.
+    Line,
+}
+
 /// Statusline settings (`[statusline]` in `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -692,6 +709,11 @@ pub struct RuviConfig {
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// How j and k move in a plugin's chat (`"mixed"`).
+    pub chat_move: ChatMoveName,
+    /// The tallest block j and k skip in one step with `"mixed"`, as a
+    /// share of the chat's height (`0.5`).
+    pub chat_block_max_height: f64,
     /// Prompt before discarding dirty buffers (`true`).
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
@@ -790,6 +812,8 @@ impl Default for RuviConfig {
             textwidth: 80,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            chat_move: ChatMoveName::Mixed,
+            chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
             autoread: true,
             theme: "catppuccin-mocha".to_owned(),

@@ -99,4 +99,8 @@ tree-sitter-loader = { version = "0.25", default-features = false }
 lsp-types = { version = "0.97", features = ["proposed"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 landlock = "0.4"
+# System call filter of the plugin sandbox (decision 0034); `libc` only names
+# the calls.
+seccompiler = { version = "0.5", default-features = false }
+libc = { version = "0.2", default-features = false }
 proptest = "1.12"
