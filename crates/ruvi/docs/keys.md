@@ -147,11 +147,22 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `zz` — Frame the node and its neighbors
 - `<CR>` — Open the node: a group's own map, or the node's code
 - `-` — Back from a group to the whole map
+- `q` — Back to the review
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
 
 Click a box or filter to select it. Closing the tab ends the walkthrough.
+
+### A map of cards (`map-cards`)
+
+Some plugins send a map with a project in the middle and its cards around it, such as the agents of `ruvi-harness`. It uses the same keys, with these differences:
+
+- `<CR>` — Open the card. With several projects, a project opens its own map
+- `-`, `gg`, or moving past the edge — Back to all projects
+- `q` — Close the map
+
+A card can have keys of its own. The last line shows every key that works on the selected card. Zoom and filters do nothing here.
 
 ### Code in the map tab (`map-code`)
 

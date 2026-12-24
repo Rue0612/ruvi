@@ -17,11 +17,12 @@ use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
 use ruvi_core::flow::{FlowSession, FlowTarget, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
-use ruvi_tui::ui::flow::{FlowMapHit, hit_test_map_tab, map_canvas, render_map_tab};
+use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
 use ruvi_tui::ui::review::{MapCodeBar, render_map_code_bar};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::flow::PluginFlows;
+use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
 use super::review::PluginReviews;
@@ -31,9 +32,9 @@ const TAB_LABEL_PREFIX: &str = "map: ";
 
 /// The map tab of one flow.
 #[derive(Clone, Debug)]
-struct MapTab {
-    flow: u64,
-    tab: TabId,
+pub(super) struct MapTab {
+    pub(super) flow: u64,
+    pub(super) tab: TabId,
     /// The tab's one window.
     win: WindowId,
     buffer: BufferId,
@@ -42,16 +43,20 @@ struct MapTab {
     code: Option<MapCode>,
     /// The mode the flow had when last synced.
     mode: FlowViewMode,
+    /// The tab the user was in when it opened.
+    pub(super) came_from: TabId,
 }
 
 /// The map tabs of the open flows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MapTabs {
-    tabs: Vec<MapTab>,
+    pub(super) tabs: Vec<MapTab>,
     /// The minimap settings of `config.toml`.
     options: MinimapOptions,
     /// The minimap shown first now (`<leader>hto` switches it).
     minimap: MinimapScope,
+    /// The keys shown under a map of cards.
+    pub(super) card_keys: CardKeys,
 }
 
 /// The review a flow points into: the one its first review target names.
@@ -220,6 +225,29 @@ impl MapTabs {
         self.tabs.iter().find(|t| t.tab == tab).map(|t| t.flow)
     }
 
+    /// Whether tab `tab` shows a map of cards.
+    pub(crate) fn shows_cards(&self, tab: TabId, flows: &PluginFlows) -> bool {
+        let flow = self.flow_in(tab);
+        let mut sessions = flows.sessions().iter();
+        sessions.any(|s| Some(s.id) == flow && is_cards(s))
+    }
+
+    /// Closes the map tab the user is in and goes back to the tab they came
+    /// from. The next [`Self::sync`] closes its flow.
+    pub(crate) fn close_here(&mut self, editor: &mut EditorState) {
+        let here = editor.active_tab_id();
+        let Some(tab) = self.tabs.iter().find(|t| t.tab == here) else {
+            return;
+        };
+        if editor.tab_order() == [here] {
+            let _ = editor.new_tab();
+        } else if editor.tab_order().contains(&tab.came_from) {
+            let _ = editor.switch_tab(tab.came_from);
+        }
+        let _ = editor.close_tab_by_id(here);
+        let _ = editor.delete_buffer(tab.buffer, true);
+    }
+
     /// The map tab of flow `flow`.
     pub(crate) fn tab_of(&self, flow: u64) -> Option<TabId> {
         self.tabs.iter().find(|t| t.flow == flow).map(|t| t.tab)
@@ -258,9 +286,14 @@ impl MapTabs {
             return;
         }
         let map = tab.view.layout(session, sizes(editor));
-        let placement = tab.view.placement(&map, canvas_size(area));
+        let placement = tab.view.placement(&map, canvas_size(area, session));
         let theme = theme.for_plugin(&session.plugin);
-        render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
+        if is_cards(session) {
+            let keys = &self.card_keys;
+            map_cards::render((session, &map), placement, keys, editor, grid, &theme);
+        } else {
+            render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
+        }
         grid.set_cursor(None, grid.cursor_shape());
     }
 
@@ -285,7 +318,13 @@ impl MapTabs {
             return true;
         };
         let map = view.layout(session, sizes(editor));
-        let placement = view.placement(&map, canvas_size(area));
+        let placement = view.placement(&map, canvas_size(area, session));
+        if is_cards(session) {
+            if let Some(id) = map_cards::card_at(&map, placement, editor, at) {
+                let _ = view.select(session, &id);
+            }
+            return true;
+        }
         let snapshot = session.snapshot();
         match hit_test_map_tab(&snapshot, &map, placement, area, at) {
             Some(FlowMapHit::Node(id)) => {
@@ -306,6 +345,7 @@ impl MapTabs {
 pub(crate) fn sizes(editor: &EditorState) -> MapSizes {
     MapSizes {
         textwidth: usize::from(editor.active_window().options.textwidth),
+        view: cells(cards_canvas(map_area(editor))),
     }
 }
 
@@ -322,9 +362,16 @@ pub(crate) fn map_area(editor: &EditorState) -> Rect {
     }
 }
 
-/// The size, in cells, of the map under the tab's header in `area`.
-pub(crate) fn canvas_size(area: Rect) -> (usize, usize) {
-    let canvas = map_canvas(area);
+/// The size, in cells, of the map of `session` in `area`.
+pub(crate) fn canvas_size(area: Rect, session: &FlowSession) -> (usize, usize) {
+    cells(if is_cards(session) {
+        cards_canvas(area)
+    } else {
+        map_canvas(area)
+    })
+}
+
+fn cells(canvas: Rect) -> (usize, usize) {
     (usize::from(canvas.width), usize::from(canvas.height))
 }
 
@@ -384,7 +431,12 @@ fn open_tab(editor: &mut EditorState, session: &FlowSession, reviews: &PluginRev
     if let Some(buf) = editor.buffer_mut(buffer) {
         buf.set_filetype(Some(CompactString::new(MAP_FILETYPE)));
     }
-    let _ = editor.set_tab_label(tab, Some(format!("{TAB_LABEL_PREFIX}{name}")));
+    let label = if is_cards(session) {
+        name.to_owned()
+    } else {
+        format!("{TAB_LABEL_PREFIX}{name}")
+    };
+    let _ = editor.set_tab_label(tab, Some(label));
     let mode = if session.mode == FlowViewMode::Map {
         FlowViewMode::Map
     } else {
@@ -399,6 +451,7 @@ fn open_tab(editor: &mut EditorState, session: &FlowSession, reviews: &PluginRev
         view: MapView::default(),
         code: None,
         mode,
+        came_from,
     }
 }
 

@@ -47,13 +47,13 @@ pub const fn map_canvas(area: Rect) -> Rect {
     }
 }
 
-type Style = (Color, Color, CellModifiers);
+pub(super) type Style = (Color, Color, CellModifiers);
 
 /// Where the map draws on screen.
 #[derive(Clone, Copy)]
-struct Canvas {
-    rect: Rect,
-    placement: MapPlacement,
+pub(super) struct Canvas {
+    pub(super) rect: Rect,
+    pub(super) placement: MapPlacement,
 }
 
 impl Canvas {
@@ -67,6 +67,15 @@ impl Canvas {
     }
 }
 
+/// Blanks `area`.
+pub(super) fn clear(grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
+    for row in area.row..area.row + area.height {
+        for col in area.col..area.col + area.width {
+            grid.set_cell(row, col, " ", theme.fg, theme.bg, None, CellModifiers::NONE);
+        }
+    }
+}
+
 /// Draws the map tab of `snapshot` in `area`, with `map` placed as
 /// `placement` says.
 pub fn render_map_tab(
@@ -77,12 +86,7 @@ pub fn render_map_tab(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let blank = (theme.fg, theme.bg, CellModifiers::NONE);
-    for row in area.row..area.row + area.height {
-        for col in area.col..area.col + area.width {
-            grid.set_cell(row, col, " ", blank.0, blank.1, None, blank.2);
-        }
-    }
+    clear(grid, area, theme);
     let title = heading_text(snapshot, map);
     let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
     let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
@@ -289,10 +293,10 @@ fn draw_tree_link(
     put(grid, canvas, (to.x - 1, row_to), LINK_ARROW, style);
 }
 
-const PIPE_UP: u8 = 0b0001;
-const PIPE_DOWN: u8 = 0b0010;
-const PIPE_LEFT: u8 = 0b0100;
-const PIPE_RIGHT: u8 = 0b1000;
+pub(super) const PIPE_UP: u8 = 0b0001;
+pub(super) const PIPE_DOWN: u8 = 0b0010;
+pub(super) const PIPE_LEFT: u8 = 0b0100;
+pub(super) const PIPE_RIGHT: u8 = 0b1000;
 
 /// Box-drawing pipe glyphs indexed by `PIPE_UP | PIPE_DOWN | PIPE_LEFT | PIPE_RIGHT`.
 const PIPE_GLYPHS: [Option<&str>; 16] = [
@@ -330,7 +334,13 @@ fn pipe_arms(glyph: &str) -> u8 {
 
 /// Merges `arms` with the pipe already at map cell `(x, y)`, so tees and
 /// crossings stay connected whatever order the links draw in.
-fn put_pipe(grid: &mut CellGrid, canvas: Canvas, (x, y): (usize, usize), arms: u8, style: Style) {
+pub(super) fn put_pipe(
+    grid: &mut CellGrid,
+    canvas: Canvas,
+    (x, y): (usize, usize),
+    arms: u8,
+    style: Style,
+) {
     let Some((row, col)) = canvas.cell(x, y) else {
         return;
     };
@@ -342,7 +352,13 @@ fn put_pipe(grid: &mut CellGrid, canvas: Canvas, (x, y): (usize, usize), arms: u
     }
 }
 
-fn put(grid: &mut CellGrid, canvas: Canvas, (x, y): (usize, usize), glyph: &str, style: Style) {
+pub(super) fn put(
+    grid: &mut CellGrid,
+    canvas: Canvas,
+    (x, y): (usize, usize),
+    glyph: &str,
+    style: Style,
+) {
     if let Some((row, col)) = canvas.cell(x, y) {
         grid.set_cell(row, col, glyph, style.0, style.1, None, style.2);
     }
@@ -370,7 +386,7 @@ fn put_map_text(
 
 /// Puts `text` at screen `(row, col)`, at most `max` cells; returns its
 /// width.
-fn put_text(
+pub(super) fn put_text(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
     text: &str,
