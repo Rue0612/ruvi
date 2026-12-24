@@ -7,13 +7,12 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::{BORDER, put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme, draw_rounded_box};
+use crate::ui::selection::{SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING};
 
 /// Spaces between the dialog's border and its text.
 const DIALOG_PADDING: u16 = 1;
 /// Widest dialog text, without border and padding.
 const DIALOG_MAX_TEXT_WIDTH: usize = 64;
-/// Drawn before the selected answer.
-const DIALOG_MARKER: &str = "❯ ";
 /// Fewest columns between an answer and its shortcut letter.
 const DIALOG_SHORTCUT_GAP: usize = 2;
 /// The dialog's last line: the keys every choice dialog reads.
@@ -92,7 +91,7 @@ fn choice_width(choice: &DialogChoice) -> usize {
     let shortcut = choice
         .shortcut
         .map_or(0, |s| DIALOG_SHORTCUT_GAP + width(&s.to_string()));
-    width(DIALOG_MARKER) + width(&choice.label) + shortcut
+    SELECTION_MARKER_WIDTH + width(&choice.label) + shortcut
 }
 
 /// The lines of the question, wrapped at `text_width`; an empty string
@@ -309,18 +308,18 @@ fn draw_choice(
     for c in layout.left + 1..layout.left + layout.width - 1 {
         grid.set_cell(row, c, " ", theme.float_fg, bg, None, CellModifiers::NONE);
     }
-    let (marker, label_mods) = if selected {
-        (DIALOG_MARKER.to_owned(), CellModifiers::BOLD)
+    let (marker, marker_mods, label_mods) = if selected {
+        (SELECTION_MARKER, CellModifiers::BOLD, CellModifiers::BOLD)
     } else {
-        (" ".repeat(width(DIALOG_MARKER)), CellModifiers::NONE)
+        (SELECTION_PADDING, CellModifiers::NONE, CellModifiers::NONE)
     };
     let mut spans = vec![
-        (marker, theme.dialog_key_fg, CellModifiers::BOLD),
+        (marker.to_owned(), theme.dialog_key_fg, marker_mods),
         (choice.label.clone(), label_fg, label_mods),
     ];
     if let Some(shortcut) = choice.shortcut {
         let key = shortcut.to_string();
-        let used = width(DIALOG_MARKER) + width(&choice.label);
+        let used = SELECTION_MARKER_WIDTH + width(&choice.label);
         let gap = layout
             .text_width
             .saturating_sub(used + width(&key))
