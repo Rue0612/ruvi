@@ -83,22 +83,7 @@ impl ModalEngine {
     ) -> Result<DispatchOutcome, ModalError> {
         match cmd {
             ExCommand::NoOp => Ok(DispatchOutcome::Continue),
-            ExCommand::Quit => {
-                if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
-                    self.exit_visual_on_focus_change();
-                    editor.close_active_window().map_err(map_layout_error)?;
-                    Ok(DispatchOutcome::Continue)
-                } else if editor.any_dirty() {
-                    if self.confirm_on_ex {
-                        self.start_confirm_prompt(ExCommand::Quit, editor);
-                        Ok(DispatchOutcome::Continue)
-                    } else {
-                        Err(ModalError::DirtyBuffer)
-                    }
-                } else {
-                    Ok(DispatchOutcome::Quit)
-                }
-            }
+            ExCommand::Quit => self.quit_or_close_window(editor),
             ExCommand::ForceQuit => {
                 if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
                     self.exit_visual_on_focus_change();
@@ -118,27 +103,23 @@ impl ModalEngine {
             }
             ExCommand::WriteQuit => {
                 self.save_buffer(editor, None, false)?;
-                Ok(DispatchOutcome::Quit)
+                self.quit_or_close_window(editor)
             }
             ExCommand::ForceWriteQuit => {
                 self.save_buffer(editor, None, true)?;
-                Ok(DispatchOutcome::Quit)
+                self.quit_or_close_window(editor)
             }
             ExCommand::Exit => {
                 if editor.active_buffer().is_dirty() {
                     self.save_buffer(editor, None, false)?;
                 }
-                if editor.any_dirty() {
-                    Err(ModalError::DirtyBuffer)
-                } else {
-                    Ok(DispatchOutcome::Quit)
-                }
+                self.quit_or_close_window(editor)
             }
             ExCommand::ForceExit => {
                 if editor.active_buffer().is_dirty() {
                     self.save_buffer(editor, None, true)?;
                 }
-                Ok(DispatchOutcome::Quit)
+                self.quit_or_close_window(editor)
             }
             ExCommand::CQuit => Ok(DispatchOutcome::CQuit),
             ExCommand::NoHighlight => {
@@ -154,9 +135,16 @@ impl ModalEngine {
                     self.start_confirm_prompt(ExCommand::Edit(path), editor);
                     return Ok(DispatchOutcome::Continue);
                 }
-                self.exit_visual_on_focus_change();
                 if let Some(p) = path {
+                    self.exit_visual_on_focus_change();
                     editor.open_file(Path::new(&p))?;
+                } else {
+                    if editor.active_buffer().is_dirty() {
+                        return Err(ModalError::DirtyBuffer);
+                    }
+                    self.exit_visual_on_focus_change();
+                    let bid = editor.active_buffer_id();
+                    editor.reload_buffer_from_disk(bid)?;
                 }
                 self.sync_search_highlights(editor, None);
                 Ok(DispatchOutcome::Continue)
@@ -485,9 +473,12 @@ impl ModalEngine {
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {
-                if needs_confirm_prompt(&inner, editor) {
-                    self.start_confirm_prompt(*inner, editor);
-                    Ok(DispatchOutcome::Continue)
+                if crate::ex_guards::needs_confirm_prompt(&inner, editor) {
+                    let prev_confirm = self.confirm_on_ex;
+                    self.confirm_on_ex = true;
+                    let result = self.execute_ex_command(*inner, editor);
+                    self.confirm_on_ex = prev_confirm;
+                    result
                 } else {
                     self.execute_ex_command(*inner, editor)
                 }

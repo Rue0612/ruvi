@@ -393,3 +393,63 @@ fn open_grep_typing_while_scanning_searches_once_scan_completes() {
     rig.picker().wait_for_idle();
     assert_eq!(rig.picker().grep_lines(), [("src/main.rs", 1)]);
 }
+
+#[test]
+fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
+    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
+
+    let mut rig = Rig::new();
+    rig.open();
+    rig.key(KeyPress::ctrl('n')); // select second item (docs/guide.md)
+    let mut grid = CellGrid::new(100, 30);
+    let theme = UiTheme::default();
+    rig.host.render(&mut grid, &theme);
+
+    let find_row = |needle: &str| -> u16 {
+        (0..30)
+            .find(|&r| grid.row_text(r).contains(needle))
+            .unwrap_or_else(|| panic!("{needle} not found"))
+    };
+    let row0 = find_row("Cargo.toml");
+    let row1 = find_row("docs/guide.md");
+    let text0 = grid.row_text(row0);
+    let text1 = grid.row_text(row1);
+    assert!(text0.contains("│  Cargo.toml"), "{text0:?}");
+    assert!(text1.contains("│❯ docs/guide.md"), "{text1:?}");
+
+    let marker_col = u16::try_from(text1.chars().position(|c| c == '❯').unwrap()).unwrap();
+    let marker = grid.get(row1, marker_col).unwrap();
+    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
+    assert_eq!(marker.fg, theme.dialog_key_fg);
+    assert_eq!(marker.bg, theme.cursorline_bg);
+    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+
+    // Primary filename text ("guide.md") is bold on the selected row; unselected row is not.
+    let sel_text_col = u16::try_from(text1.chars().position(|c| c == 'g').unwrap()).unwrap();
+    assert!(
+        grid.get(row1, sel_text_col)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    let unsel_text_col = u16::try_from(text0.chars().position(|c| c == 'C').unwrap()).unwrap();
+    assert_eq!(
+        grid.get(row0, unsel_text_col).unwrap().modifiers,
+        CellModifiers::NONE
+    );
+
+    // Fuzzy match highlights keep Role::Match color on the selected row.
+    rig.type_text("lib");
+    let mut grid = CellGrid::new(100, 30);
+    rig.host.render(&mut grid, &theme);
+    let row_lib = (0..30)
+        .find(|&r| grid.row_text(r).contains("src/lib.rs"))
+        .unwrap();
+    let lib_text = grid.row_text(row_lib);
+    assert!(lib_text.contains("│❯ src/lib.rs"), "{lib_text:?}");
+    let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
+    assert_eq!(
+        grid.get(row_lib, l_col).unwrap().fg,
+        theme.statusline_mode_bg
+    );
+}
