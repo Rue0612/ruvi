@@ -18,6 +18,7 @@ mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
+mod ex_guards;
 pub mod grammar;
 pub mod hints;
 mod insert;
@@ -704,20 +705,6 @@ fn map_layout_error(err: LayoutError) -> ModalError {
     match err {
         LayoutError::CannotCloseLastWindow => ModalError::CannotCloseLastWindow,
         other @ LayoutError::WindowNotFound(_) => ModalError::Layout(other),
-    }
-}
-
-fn needs_confirm_prompt(cmd: &ExCommand, editor: &EditorState) -> bool {
-    match cmd {
-        ExCommand::Quit => {
-            editor.active_tab_window_count() <= 1 && editor.tab_count() <= 1 && editor.any_dirty()
-        }
-        ExCommand::QuitAll => editor.any_dirty(),
-        ExCommand::BufDelete { force: false } | ExCommand::Edit(_) => {
-            editor.active_buffer().is_dirty()
-        }
-        ExCommand::Confirm(inner) => needs_confirm_prompt(inner, editor),
-        _ => false,
     }
 }
 
