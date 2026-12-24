@@ -1,6 +1,7 @@
 //! Navigation, rename and code-action requests handled by [`LspSync`].
 
 use ruvi_core::coords::CharIdx;
+use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::KeyPress;
@@ -189,7 +190,7 @@ impl LspSync {
             RefactorOutcome::Actions(_) if moved => return false,
             RefactorOutcome::Actions(items) => {
                 let menu = ActionMenu::new(items);
-                editor.open_text_float("Code actions", menu.lines());
+                editor.open_text_float("Code actions", menu.lines(), FloatMode::Normal);
                 self.menu = Some(OpenMenu {
                     menu,
                     buffer: pending.buffer,
@@ -254,14 +255,16 @@ impl LspSync {
         };
         match action {
             MenuKey::Stay => {}
-            MenuKey::Moved => editor.open_text_float("Code actions", open.menu.lines()),
+            MenuKey::Moved => {
+                editor.open_text_float("Code actions", open.menu.lines(), FloatMode::Normal);
+            }
             MenuKey::Close => {
                 self.menu = None;
-                editor.prune_cursor_float(false);
+                editor.prune_cursor_float(None);
             }
             MenuKey::Pick(index) => {
                 let open = self.menu.take()?;
-                editor.prune_cursor_float(false);
+                editor.prune_cursor_float(None);
                 let item = open.menu.item(index)?.clone();
                 let kind = RefactorKind::Run(item.title.clone());
                 self.message = self.ask_refactor(

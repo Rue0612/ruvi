@@ -47,7 +47,8 @@ pub(crate) fn editor_takes_paste(
     !docked && !services.plugins.has_focus()
 }
 
-/// Feeds a mouse event to the map tab on screen: it takes left clicks. Returns whether the event was taken.
+/// Feeds a mouse event to the map tab or the chat on screen: the map takes
+/// left clicks, the chat the wheel. Returns whether the event was taken.
 pub(crate) fn mouse(
     mouse: MouseEvent,
     editor: &mut EditorState,
@@ -56,6 +57,15 @@ pub(crate) fn mouse(
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
+    let lines = MOUSE_SCROLL_LINES.cast_signed();
+    let wheel = match mouse.kind {
+        MouseKind::ScrollDown => Some(lines),
+        MouseKind::ScrollUp => Some(-lines),
+        _ => None,
+    };
+    if let Some(rows) = wheel {
+        return externals.plugin_ui_mut().chat_wheel(editor, rows);
+    }
     mouse.kind == MouseKind::Down(MouseButton::Left)
         && externals.plugin_ui_click(editor, (mouse.column, mouse.row))
 }
@@ -140,7 +150,14 @@ pub(crate) fn render_on_top(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    if ui.in_map_tab(editor) {
+    if ui.chats.here(editor) {
+        let focused = ui
+            .docked
+            .inputs
+            .get(&editor.active_tab_id())
+            .is_some_and(|i| i.focused);
+        ui.chats.render(editor, grid, theme, focused);
+    } else if ui.in_map_tab(editor) {
         ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
     } else if ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
@@ -170,7 +187,8 @@ pub(crate) fn render_docked(
         height: editor.tab_dock_rows(tab),
     };
     if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
-        render_review_bar(&snapshot, area, grid, theme);
+        let owner = ui.reviews.owner_in_tab(tab).unwrap_or_default();
+        render_review_bar(&snapshot, area, grid, &theme.for_plugin(owner));
         return;
     }
     let Some(input) = ui.docked.inputs.get(&tab) else {

@@ -25,6 +25,9 @@ pub(super) struct Unsaved {
     pub(super) drafts: BTreeSet<BufferId>,
     /// What scratch and draft buffers show where a file name goes.
     pub(super) names: BTreeMap<BufferId, CompactString>,
+    /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
+    /// the statusline shows only their name, no file details.
+    pub(super) views: BTreeSet<BufferId>,
 }
 
 /// Why a draft buffer cannot be written.
@@ -83,6 +86,23 @@ impl EditorState {
             None => self.unsaved.names.remove(&id),
         };
         true
+    }
+
+    /// Marks scratch buffer `id` as standing for a view ruvi draws, so the
+    /// statusline shows only its name. Returns `false` when `id` is not a
+    /// scratch buffer.
+    pub fn set_view_buffer(&mut self, id: BufferId) -> bool {
+        if !self.is_scratch(id) {
+            return false;
+        }
+        self.unsaved.views.insert(id);
+        true
+    }
+
+    /// Whether buffer `id` stands for a view ruvi draws.
+    #[must_use]
+    pub fn is_view_buffer(&self, id: BufferId) -> bool {
+        self.unsaved.views.contains(&id)
     }
 
     /// The name scratch or draft buffer `id` shows in place of a file name.

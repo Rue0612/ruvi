@@ -140,6 +140,7 @@ impl EditorState {
         self.unsaved.scratch.remove(&id);
         self.unsaved.drafts.remove(&id);
         self.unsaved.names.remove(&id);
+        self.unsaved.views.remove(&id);
         self.refresh_diff_cache();
         Ok(())
     }

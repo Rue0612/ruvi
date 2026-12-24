@@ -3,6 +3,7 @@
 //! [`ruvi_core::flow::map`], drawn with theme colors only (AGENTS.md
 //! rule 4).
 
+use crate::ui::PluginRole;
 use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
 use ruvi_core::flow::map::{
@@ -191,7 +192,7 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     // The line keeps the kind's color when the box is selected, so a risk
     // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
-        _ if b.dimmed => theme.plugin_muted_fg,
+        _ if b.dimmed => theme.plugin_fg(PluginRole::Muted),
         MapBoxKind::Group { tone, .. } => match tone {
             GroupTone::Plain => theme.map.group_fg,
             GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
@@ -202,12 +203,12 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     let title = if b.selected {
         (theme.map.selected_fg, bg, CellModifiers::BOLD)
     } else if b.dimmed {
-        (theme.plugin_muted_fg, bg, CellModifiers::NONE)
+        (theme.plugin_fg(PluginRole::Muted), bg, CellModifiers::NONE)
     } else {
         (theme.fg, bg, CellModifiers::NONE)
     };
     let body_fg = if b.dimmed {
-        theme.plugin_muted_fg
+        theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
@@ -252,7 +253,7 @@ fn draw_tree_link(
         return;
     };
     let fg = if link.dimmed {
-        theme.plugin_muted_fg
+        theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.map.link_fg
     };

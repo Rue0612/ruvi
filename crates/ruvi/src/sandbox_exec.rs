@@ -1,11 +1,14 @@
 //! `ruvi --sandbox-exec [rules] -- program args`: the sandbox trampoline.
 //!
 //! Ruvi starts each plugin through this mode of its own binary. The
-//! trampoline applies the rules to itself (Landlock on Linux; they are
-//! inherited and cannot be lifted), writes one report line on stderr, and
+//! trampoline applies the rules to itself (Landlock and a system call filter
+//! on Linux; they are inherited and cannot be lifted), writes one report line on stderr, and
 //! then replaces itself with the program (`exec`), which keeps the rules.
 //! Doing this in a fresh process keeps the editor free of `unsafe`
 //! `pre_exec` hooks. The rules come from `ruvi_core::sandbox`.
+
+#[cfg(target_os = "linux")]
+mod seccomp;
 
 use std::ffi::OsString;
 
@@ -62,7 +65,7 @@ mod backend {
     /// No core dumps: a crashing plugin must not write its memory to disk.
     const CORE_DUMP_LIMIT: u64 = 0;
 
-    /// Applies `policy` to this process for good.
+    /// Applies `policy` and the system call filter to this process for good.
     pub fn apply(policy: &SandboxPolicy) -> Result<SandboxReport, String> {
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
@@ -101,7 +104,9 @@ mod backend {
             LandlockStatus::Available { effective_abi, .. } => effective_abi as u32,
             _ => 0,
         };
-        SandboxReport { landlock_abi }.check(policy)
+        let report = SandboxReport { landlock_abi }.check(policy)?;
+        super::seccomp::apply()?;
+        Ok(report)
     }
 
     /// Adds one allow rule. A path that cannot be opened (missing, no

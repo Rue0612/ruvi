@@ -18,7 +18,7 @@ use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
 use crate::config::{KeymapValue, KeymapsConfig};
 
-use crate::external_plugins::{MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
+use crate::external_plugins::{CHAT_KEYS, MAP_KEYS, MAP_TOGGLE_KEYS, REVIEW_GROUPS, REVIEW_KEYS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 
 const fn row(
@@ -83,6 +83,12 @@ const LSP: &[DefaultBinding] = &[
         "lsp.references",
         "LSP: [G]oto [R]eferences",
     ),
+    row(
+        "insert",
+        "<C-k>",
+        "lsp.signature_help",
+        "LSP: Signature help",
+    ),
     row("normal", "grn", "lsp.rename", "LSP: [R]e[n]ame"),
     row("normal", "<leader>f", "lsp.format", "[F]ormat buffer"),
     row("visual", "<leader>f", "lsp.format", "[F]ormat buffer"),
@@ -109,7 +115,9 @@ pub struct Features {
     pub terminal: bool,
 }
 
-fn all_tables() -> [&'static [DefaultBinding]; 9] {
+const FIRST_ALWAYS_ON_TABLE: usize = 4;
+
+fn all_tables() -> [&'static [DefaultBinding]; 10] {
     [
         BUILTIN_DEFAULTS,
         KEYS_GLOBAL,
@@ -118,8 +126,9 @@ fn all_tables() -> [&'static [DefaultBinding]; 9] {
         PICKER,
         LSP,
         REVIEW_KEYS,
-        MAP_KEYS,
         MAP_TOGGLE_KEYS,
+        MAP_KEYS,
+        CHAT_KEYS,
     ]
 }
 
@@ -141,11 +150,9 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
         popup: &popup,
         is_command: None,
     };
-    register_defaults(registry, PICKER, &env);
-    register_defaults(registry, LSP, &env);
-    register_defaults(registry, REVIEW_KEYS, &env);
-    register_defaults(registry, MAP_TOGGLE_KEYS, &env);
-    register_defaults(registry, MAP_KEYS, &env);
+    for table in &all_tables()[FIRST_ALWAYS_ON_TABLE..] {
+        register_defaults(registry, table, &env);
+    }
     register_groups(registry, REVIEW_GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);

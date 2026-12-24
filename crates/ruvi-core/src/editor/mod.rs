@@ -266,15 +266,6 @@ pub struct CursorFloatSnapshot {
     pub selected: Option<usize>,
 }
 
-/// The cursor float and what it was opened for; it closes when any of that changes.
-#[derive(Clone, Debug)]
-struct CursorFloatState {
-    buffer: BufferId,
-    cursor: CharIdx,
-    version: BufferVersion,
-    float: CursorFloatSnapshot,
-}
-
 /// Visual selection shape rendered for the active window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisualSelectionKind {
@@ -417,6 +408,8 @@ pub struct WindowRenderSnapshot {
     pub readonly: bool,
     /// Display path/name of the buffer, if bound to a file.
     pub file_name: Option<String>,
+    /// Whether the buffer stands for a view ruvi draws (only its name shows).
+    pub view: bool,
     /// Whether this window is the currently focused window.
     pub active: bool,
     /// Per-row diff classification when paired in diff mode or with virtual lines.
@@ -483,6 +476,8 @@ pub struct RenderSnapshot {
     pub readonly: bool,
     /// Display path/name of the active buffer, if bound to a file.
     pub file_name: Option<String>,
+    /// Whether the active buffer stands for a view ruvi draws.
+    pub view: bool,
     /// Active command line overlay, if in Command mode.
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
@@ -656,7 +651,7 @@ pub struct EditorState {
     global_marks: BTreeMap<char, GlobalMark>,
     quickfix: QuickfixList,
     diagnostics: crate::diagnostics::DiagnosticStore,
-    cursor_float: Option<CursorFloatState>,
+    cursor_float: Option<diagnostics::CursorFloatState>,
     /// The completion menu; unlike `cursor_float` it stays while typing.
     completion_menu: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,

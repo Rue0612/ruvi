@@ -14,15 +14,17 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    EditorOpenParams, OpenTarget, ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams,
-    UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams,
-    UiInputRefParams, ViewRef, methods,
+    ChatAppendParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams, OpenTarget,
+    ReviewFocusParams, ReviewId, ReviewProposeParams, TabOpenParams, UiFlowCloseParams,
+    UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
+    ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::chat_tab::ChatTabs;
 use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
@@ -46,6 +48,9 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
+            | methods::CHAT_APPEND
+            | methods::CHAT_WRITE
+            | methods::CHAT_UPDATE
     )
 }
 
@@ -83,6 +88,8 @@ pub struct PluginUi {
     pub(crate) home: HomeScreen,
     /// Docked tab inputs and transcript buffers (decision 0022).
     pub(crate) docked: Docked,
+    /// The chat tabs plugins opened (decision 0032).
+    pub(crate) chats: ChatTabs,
     /// `review/resolved` notifications waiting to be sent.
     resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
@@ -160,8 +167,10 @@ impl PluginUi {
                         ),
                     };
                     let mut result = tabs::open(editor, &mut self.tabs, tab_scope, &p)?;
-                    if p.transcript {
-                        let tab = ruvi_core::editor::TabId(result.tab.0);
+                    let tab = ruvi_core::editor::TabId(result.tab.0);
+                    if p.chat {
+                        self.chats.open(editor, tab, &plugin, p.title.as_deref());
+                    } else if p.transcript {
                         result.buffer = self.docked.add_transcript(editor, tab, &plugin);
                     }
                     Ok(result)
@@ -173,6 +182,15 @@ impl PluginUi {
                     let _ = self.docked.sync_rows(editor);
                     to_value(&result)
                 }),
+            methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
+                .and_then(|p| self.chats.append(&plugin, p))
+                .map(|()| Value::Null),
+            methods::CHAT_WRITE => take_params::<ChatWriteParams>(params)
+                .and_then(|p| self.chats.write(&plugin, &p))
+                .map(|()| Value::Null),
+            methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
+                .and_then(|p| self.chats.update(&plugin, &p))
+                .map(|()| Value::Null),
             methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
                 .and_then(|p| self.docked.close(editor, &plugin, p.input))
                 .map(|()| Value::Null),
@@ -360,6 +378,8 @@ impl PluginUi {
         let tabs_before = self.tabs.len();
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
+        let names: Vec<String> = running.iter().cloned().collect();
+        self.chats.retain(editor, &names);
         !gone.is_empty() || self.tabs.len() != tabs_before || docked
     }
 

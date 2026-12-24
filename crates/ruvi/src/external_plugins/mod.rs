@@ -15,6 +15,8 @@
 //! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
+mod chat_actions;
+mod chat_tab;
 mod commit;
 mod complete;
 pub(crate) mod confirm;
@@ -56,6 +58,7 @@ use ruvi_protocols::jsonrpc::error_codes;
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
 
+pub(crate) use self::chat_actions::{KEYS as CHAT_KEYS, is_chat_command};
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::{
@@ -146,6 +149,7 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
+        self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 
     /// Adds the plugins' Ex commands and keys to the editor. Returns

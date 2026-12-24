@@ -186,6 +186,41 @@ fn installs_every_archive_kind_and_removes() {
     }
 }
 
+/// The archive holds a file of 2 GiB, all of it a hole, so the test itself
+/// needs no space.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_archive_over_the_limit_keeps_the_installed_version() {
+    if !(has("tar") && has("gzip")) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let servers = tmp.path().join("servers");
+    let good = tmp.path().join("fake-ls");
+    std::fs::write(&good, b"good").unwrap();
+    let catalog = catalog_for(&good, "binary", "fake-ls");
+    install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+
+    std::fs::File::create(tmp.path().join("huge"))
+        .and_then(|f| f.set_len(2 << 30))
+        .unwrap();
+    let archive = tmp.path().join("pkg.tar.gz");
+    let packed = Command::new("tar")
+        .args(["--sparse", "-czf", "pkg.tar.gz", "fake-ls", "huge"])
+        .current_dir(tmp.path())
+        .status()
+        .unwrap();
+    assert!(packed.success());
+
+    let catalog = catalog_for(&archive, "tar.gz", "fake-ls");
+    let err = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap_err();
+    assert!(err.to_string().contains("more than 1024 MiB"), "{err}");
+    let installed = installed_server_bin(&servers, "fake").unwrap();
+    assert_eq!(std::fs::read(installed).unwrap(), b"good");
+    let left: Vec<_> = std::fs::read_dir(&servers).unwrap().collect();
+    assert_eq!(left.len(), 1, "no staging directory stays: {left:?}");
+}
+
 #[test]
 fn checksum_mismatch_installs_nothing() {
     let tmp = tempfile::tempdir().unwrap();

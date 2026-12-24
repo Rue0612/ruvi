@@ -310,7 +310,7 @@ pub(super) fn render_modern_statusline(
     let full_path = pane.file_name.map(|name| {
         let path = std::path::Path::new(name);
         match settings.cwd.as_deref() {
-            Some(cwd) if path.is_relative() => cwd.join(path),
+            Some(cwd) if path.is_relative() && !pane.view => cwd.join(path),
             _ => path.to_path_buf(),
         }
     });
@@ -321,11 +321,12 @@ pub(super) fn render_modern_statusline(
             .and_then(|cwd| full.strip_prefix(cwd).ok())
             .unwrap_or(full)
     });
-    let in_repo = match (settings.git_root.as_deref(), full_path.as_deref()) {
-        (None, Some(_)) => true,
-        (Some(root), Some(full)) => full.starts_with(root),
-        (_, None) => false,
-    };
+    let in_repo = !pane.view
+        && match (settings.git_root.as_deref(), full_path.as_deref()) {
+            (None, Some(_)) => true,
+            (Some(root), Some(full)) => full.starts_with(root),
+            (_, None) => false,
+        };
     let full_text = full_path.as_deref().map(|p| p.display().to_string());
     let relative_text = relative_path.map(|p| p.display().to_string());
     let full_clean = full_text.as_deref().map(sanitize_text);
@@ -373,6 +374,7 @@ pub(super) fn render_modern_statusline(
         diagnostics: pane.diagnostic_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
+        view: pane.view,
         dirty: pane.dirty,
         readonly: pane.readonly,
         filetype: pane.filetype,
