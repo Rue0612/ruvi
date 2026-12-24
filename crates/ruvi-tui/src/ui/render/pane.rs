@@ -609,10 +609,10 @@ pub(super) fn render_pane(
                 let line_mode_row = visual_bounds
                     .as_ref()
                     .is_some_and(|vb| vb.is_line_mode(entry.buffer_row.0));
-                let breakindent_bg = if line_mode_row {
-                    theme.visual_bg
+                let (breakindent_bg, breakindent_mods) = if line_mode_row {
+                    (theme.visual_bg, CellModifiers::MARKED)
                 } else {
-                    base_text_bg
+                    (base_text_bg, CellModifiers::NONE)
                 };
 
                 // Breakindent spaces
@@ -630,7 +630,7 @@ pub(super) fn render_pane(
                             theme.fg,
                             breakindent_bg,
                             None,
-                            CellModifiers::NONE,
+                            breakindent_mods,
                         );
                     }
                     vis_col += 1;
@@ -919,7 +919,7 @@ pub(super) fn render_pane(
                         theme.fg,
                         theme.visual_bg,
                         None,
-                        CellModifiers::NONE,
+                        CellModifiers::MARKED,
                     );
                 }
             }
@@ -1076,11 +1076,10 @@ pub(super) fn render_pane(
 /// Textual gutter marker for a diff row so diff states do not rely on color alone.
 const fn diff_gutter_marker(kind: DiffRowKind) -> Option<char> {
     match kind {
-        DiffRowKind::Equal => None,
+        DiffRowKind::Equal | DiffRowKind::Filler => None,
         DiffRowKind::Added => Some('+'),
         DiffRowKind::Deleted => Some('-'),
         DiffRowKind::Modified => Some('~'),
-        DiffRowKind::Filler => Some('/'),
     }
 }
 
@@ -1100,13 +1099,17 @@ pub(super) fn resolve_highlight_colors(
     theme: &UiTheme,
 ) -> (Color, Color, CellModifiers) {
     if is_vis {
-        (base_fg, theme.visual_bg, CellModifiers::NONE)
+        (base_fg, theme.visual_bg, CellModifiers::MARKED)
     } else if is_yank {
-        (theme.yank_fg, theme.yank_bg, CellModifiers::NONE)
+        (theme.yank_fg, theme.yank_bg, CellModifiers::MARKED)
     } else if is_cur_search {
-        (theme.cursearch_fg, theme.cursearch_bg, CellModifiers::NONE)
+        (
+            theme.cursearch_fg,
+            theme.cursearch_bg,
+            CellModifiers::MARKED,
+        )
     } else if is_search {
-        (theme.search_fg, theme.search_bg, CellModifiers::NONE)
+        (theme.search_fg, theme.search_bg, CellModifiers::MARKED)
     } else if is_inline_diff {
         (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {
@@ -1284,8 +1287,8 @@ pub(super) fn render_diagnostics(
             diagnostic_fg(*severity, theme),
             diagnostic_bg(*severity, theme),
         );
-        for ch in ['[', severity.sign(), ']', ' ']
-            .into_iter()
+        for ch in std::iter::once('\u{25a0}')
+            .chain(std::iter::once(' '))
             .chain(sanitize_text(message).chars())
         {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);

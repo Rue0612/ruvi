@@ -421,10 +421,10 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     assert_eq!(cell(1, left_gutter).bg, theme.diff.delete_bg);
     assert_eq!(mark(1, left_gutter - 1), ("-", theme.fg));
 
-    // Right pane row 1 is a virtual filler row (blank text, diff_filler_bg, '/' gutter marker).
+    // Right pane row 1 is a virtual filler row (blank, diff_filler_bg, no marker).
     assert_eq!(grid.resolve_grapheme(&cell(1, right_col).grapheme), " ");
     assert_eq!(cell(1, right_col).bg, theme.diff.filler_bg);
-    assert_eq!(mark(1, right_col - 1), ("/", theme.fg));
+    assert_eq!(mark(1, right_col - 1).0, " ");
 
     // Right pane row 3 is buffer row 2 ("café+"): '~' marker, "caf" change_bg, "é+" text_bg + UNDERLINE.
     assert_eq!(mark(3, right_col - 1), ("~", theme.fg));
@@ -851,14 +851,14 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
     let theme = UiTheme::default();
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    // [sign 2][number 4]text, then 4 spaces, then `[E]/[H] message`.
+    // [sign 2][number 4]text, then 4 spaces, then `■ message`.
     assert_eq!(
         grid.row_text(0).trim_end(),
-        "Eq  1 let x = 1;    [E] unused `x`"
+        "Eq  1 let x = 1;    \u{25a0} unused `x`"
     );
     assert_eq!(
         grid.row_text(1).trim_end(),
-        "H   2 let y = 2;    [H] hint here"
+        "H   2 let y = 2;    \u{25a0} hint here"
     );
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.diagnostic_hint_fg);
