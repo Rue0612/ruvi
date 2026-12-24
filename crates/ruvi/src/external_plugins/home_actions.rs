@@ -3,7 +3,7 @@
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::keymap_spec::{DefaultBinding, HOME_CONTEXT, HOME_FILETYPE};
-use ruvi_modal::{Action, KeyPress, KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::{KeyPress, KeymapRegistry};
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
     HomeCloseParams, PERMISSION_DENIED, TabOpenParams, TabOpenResult, TabRef, UiInputOpenParams,
@@ -15,6 +15,7 @@ use super::chat_tab::chat_area;
 use super::home_draw::{HomeHit, HomeLayout, Shown, render};
 use super::home_tab::HomeChoice;
 use super::host_ui::PluginUi;
+use super::key_hints::keys_of;
 use super::tabs;
 use crate::app::plugin_ui::is_blank;
 
@@ -77,26 +78,10 @@ const NO_HOME: &str = "No home in this tab";
 /// Why a home that answers `home/show` is refused.
 const TOO_LATE: &str = "only the plugin `home` names in config.toml may open a home at the start, after home/show and before the user starts working";
 
-/// The keys of each group of [`HINTS`], as the user set them. The default
-/// key of a command is named first.
+/// The keys of each group of [`HINTS`], as the user set them.
 fn hints(registry: &KeymapRegistry) -> Vec<(String, &'static str)> {
-    let entries = registry.entries_for_scope(&KeyScope::ModeFiletype {
-        mode: Mode::Normal,
-        filetype: HOME_FILETYPE.into(),
-    });
-    let key_of = |id: &&str| {
-        let mut bound: Vec<String> = entries
-            .iter()
-            .filter(|e| matches!(&e.action, Action::Custom(c) if c.as_str() == *id))
-            .map(|e| e.sequence.to_notation())
-            .collect();
-        let defaults = KEYS.iter().filter(|k| k.action == *id);
-        let mut kept = defaults.filter(|k| bound.iter().any(|b| b == k.keys));
-        let first = kept.next().map(|k| k.keys.to_owned());
-        first.or_else(|| bound.pop())
-    };
     let group = |(ids, name): &(&[&str], &'static str)| {
-        let keys: Vec<String> = ids.iter().filter_map(key_of).collect();
+        let keys = keys_of(registry, HOME_FILETYPE, KEYS, ids);
         (!keys.is_empty()).then(|| (keys.join(" "), *name))
     };
     HINTS.iter().filter_map(group).collect()

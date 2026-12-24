@@ -16,9 +16,9 @@ use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
     HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
-    ReviewProposeParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams,
-    UiInputStatusParams, ViewRef, methods,
+    ReviewProposeParams, TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams,
+    UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
+    UiInputRestoreParams, UiInputStatusParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
@@ -46,6 +46,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::REVIEW_PROPOSE
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
+            | methods::TAB_FOCUS
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
@@ -151,8 +152,11 @@ impl PluginUi {
                 .and_then(|p| self.flows.handle_update(&plugin, p))
                 .map(|jump| self.jump(editor, jump, scope)),
             methods::UI_FLOW_FOCUS => take_params::<UiFlowFocusParams>(params)
-                .and_then(|p| self.flows.handle_focus(&plugin, &p))
-                .map(|jump| self.jump(editor, jump, scope)),
+                .and_then(|p| Ok((p.flow.0, self.flows.handle_focus(&plugin, &p)?)))
+                .map(|(flow, jump)| {
+                    self.maps.show_cards(flow, &self.flows, editor);
+                    self.jump(editor, jump, scope)
+                }),
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
@@ -177,6 +181,9 @@ impl PluginUi {
                     self.open_tab(editor, tab_scope, &p)
                 })
                 .map(|result| to_value(&result)),
+            methods::TAB_FOCUS => take_params::<TabFocusParams>(params)
+                .and_then(|p| tabs::focus(editor, &self.tabs, &plugin, p))
+                .map(|()| Value::Null),
             methods::HOME_UPDATE => take_params::<HomeUpdateParams>(params)
                 .and_then(|p| self.homes.update(&plugin, p.tab, p.content))
                 .map(|()| Value::Null),
@@ -417,7 +424,7 @@ impl PluginUi {
         if self.maps.flow_in(here).is_some() {
             return false;
         }
-        let Some(session) = self.flows.sessions().last() else {
+        let Some(session) = self.flows.active() else {
             return false;
         };
         match super::map_tab::review_of(session) {

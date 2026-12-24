@@ -28,6 +28,7 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         actions: Vec::new(),
         group: None,
         tags: Vec::new(),
+        card: None,
     };
     UiFlowOpenParams {
         title: Some("Tour".into()),
@@ -38,6 +39,8 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         filters: Vec::new(),
         active_filter: None,
         groups: Vec::new(),
+        layout: ruvi_protocols::plugin::FlowLayout::default(),
+        summary: Vec::new(),
     }
 }
 
@@ -52,6 +55,7 @@ fn serves_the_v1_methods_that_keep_state() {
         methods::REVIEW_PROPOSE,
         methods::REVIEW_FOCUS,
         methods::TAB_OPEN,
+        methods::TAB_FOCUS,
         methods::EDITOR_OPEN,
     ] {
         assert!(handles(method), "{method}");

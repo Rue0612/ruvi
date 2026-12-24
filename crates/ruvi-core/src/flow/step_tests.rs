@@ -12,6 +12,7 @@ fn node(id: &str) -> FlowNodeState {
         actions: Vec::new(),
         group: None,
         tags: Vec::new(),
+        card: None,
     }
 }
 

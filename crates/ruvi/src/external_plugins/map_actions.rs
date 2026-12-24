@@ -14,6 +14,7 @@ use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 
 use super::host_ui::PluginUi;
+use super::map_cards::is_cards;
 use super::map_tab::{canvas_size, layout_here, map_area, sizes};
 
 /// Selects the nearest box to the left (toward the root).
@@ -48,6 +49,9 @@ pub(crate) const PREV_NODE: &str = "map.prev_node";
 pub(crate) const ENTER: &str = "map.enter";
 /// Goes up from a group's own map to the whole map.
 pub(crate) const UP: &str = "map.up";
+/// Goes back from the map: to the review it belongs to, or out of a map of
+/// cards, which closes.
+pub(crate) const BACK: &str = "map.back";
 /// Shows the next layer filter.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
 /// Shows the previous layer filter.
@@ -95,6 +99,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
     key("-", UP, "Go up one level"),
+    key("q", BACK, "Go back"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
@@ -150,6 +155,9 @@ impl PluginUi {
             self.maps.toggle_minimap();
             return None;
         }
+        if id == BACK {
+            return self.leave_map(editor);
+        }
         if id == ENTER {
             return self.enter_map_node(editor);
         }
@@ -157,11 +165,11 @@ impl PluginUi {
         if coding && self.code_command(id, editor) {
             return None;
         }
-        let view_size = canvas_size(map_area(editor));
         let map_sizes = sizes(editor);
         let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)
             .ok_or(NO_MAP)
             .ok()?;
+        let view_size = canvas_size(map_area(editor), session);
         let direction = |id: &str| match id {
             SELECT_LEFT | PAN_LEFT => MapDirection::Left,
             SELECT_DOWN | PAN_DOWN => MapDirection::Down,
@@ -170,7 +178,10 @@ impl PluginUi {
         };
         match id {
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT => {
-                let _ = view.select_toward(session, map_sizes, direction(id));
+                let moved = view.select_toward(session, map_sizes, direction(id));
+                if !moved && is_cards(session) {
+                    let _ = view.leave_group(session);
+                }
             }
             PAN_LEFT | PAN_DOWN | PAN_UP | PAN_RIGHT => {
                 view.pan(&map, direction(id), view_size);
@@ -194,7 +205,7 @@ impl PluginUi {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
             UP => {
-                let _ = view.leave_group();
+                let _ = view.leave_group(session);
             }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();
@@ -250,6 +261,10 @@ impl PluginUi {
         if view.enter_group(session, &map) {
             return None;
         }
+        if is_cards(session) {
+            self.open_card(editor);
+            return None;
+        }
         let selected = map.selected()?.id.clone();
         if self.maps.show_code(&self.flows, &self.reviews, editor) {
             return None;
@@ -277,6 +292,23 @@ impl PluginUi {
             .map(|err| err.message)
     }
 
+    /// `q` in a map tab: closes a map of cards, and goes from a review's map
+    /// to its code.
+    fn leave_map(&mut self, editor: &mut EditorState) -> Option<String> {
+        let here = editor.active_tab_id();
+        if self.maps.flow_in(here).is_none() {
+            return Some(NO_MAP.to_owned());
+        }
+        if self.maps.shows_cards(here, &self.flows) {
+            self.maps.close_here(editor);
+            return None;
+        }
+        if self.maps.hide_code(editor) {
+            return None;
+        }
+        self.toggle_map(editor)
+    }
+
     /// `<leader>htm`: while code shows in a map tab, between browsing it
     /// from the map and editing it; from a map tab, to the tab of its
     /// flow's review (or back where the map came from); from a review tab,
@@ -286,6 +318,9 @@ impl PluginUi {
             return None;
         }
         let here = editor.active_tab_id();
+        if self.maps.shows_cards(here, &self.flows) {
+            return None;
+        }
         if let Some(flow) = self.maps.flow_in(here) {
             let review = self
                 .flows
@@ -312,6 +347,7 @@ impl PluginUi {
             .sessions()
             .iter()
             .rev()
+            .filter(|s| !is_cards(s))
             .find(|s| {
                 review.is_none_or(|r| {
                     s.nodes.iter().any(
