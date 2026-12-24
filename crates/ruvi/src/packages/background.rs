@@ -4,12 +4,18 @@ use std::sync::mpsc;
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::{Kind, Manager, Outcome, Report};
+use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
 use super::{catalogs, config_problems, dirs, wanted};
 use crate::config::{RuviConfig, XdgPaths};
 
+/// Group name used by package jobs in the shared progress overlay.
+pub const PROGRESS_GROUP: &str = "packages";
+/// Progress token used by startup background sync.
+const SYNC_TOKEN: &str = "sync";
+
 /// The events [`spawn_sync`] sends to the event loop.
-pub struct SyncEvents<E, P, M> {
+pub struct SyncEvents<E, P, M, G> {
     /// Grammars changed on disk.
     pub grammars: E,
     /// Language servers changed on disk.
@@ -19,6 +25,8 @@ pub struct SyncEvents<E, P, M> {
     /// A message for the command line: a server Ruvi cannot install (with
     /// how the user can) or a plugin that failed to install.
     pub message: M,
+    /// Progress updates for the shared bottom-right overlay.
+    pub progress: G,
 }
 
 /// Syncs packages in the background after startup, so a new machine with
@@ -27,15 +35,16 @@ pub struct SyncEvents<E, P, M> {
 /// of `events` for each kind that changed and a message for what failed
 /// ([`events_for`]). Skips quietly when another Ruvi is already changing
 /// packages.
-pub fn spawn_sync<E, P, M>(
+pub fn spawn_sync<E, P, M, G>(
     paths: XdgPaths,
     config: &RuviConfig,
     tx: mpsc::SyncSender<E>,
-    events: SyncEvents<E, P, M>,
+    events: SyncEvents<E, P, M, G>,
 ) where
     E: Clone + Send + 'static,
     P: Fn(Vec<String>) -> E + Send + 'static,
     M: Fn(String) -> E + Send + 'static,
+    G: Fn(ProgressEvent) -> E + Send + 'static,
 {
     for problem in config_problems(config) {
         tracing::warn!("{problem}");
@@ -48,11 +57,46 @@ pub fn spawn_sync<E, P, M>(
             crate::config::shipped::write_on_first_start(&paths);
             let dirs = dirs(&paths);
             let (grammars, servers) = catalogs(&paths, &mut std::io::sink());
+            let mut started = false;
             let report = match Manager::open(&dirs, &grammars, &servers, false) {
-                Ok(manager) => manager.sync(&wanted),
+                Ok(manager) => manager.sync_with_progress(&wanted, |kind, name| {
+                    let message = Some(format!("installing {kind} {name}"));
+                    let kind = if started {
+                        ProgressKind::Report {
+                            message,
+                            percentage: None,
+                        }
+                    } else {
+                        started = true;
+                        ProgressKind::Begin {
+                            title: SYNC_TOKEN.to_owned(),
+                            message,
+                            percentage: None,
+                        }
+                    };
+                    let _ = tx.send((events.progress)(ProgressEvent {
+                        server: PROGRESS_GROUP.to_owned(),
+                        token: SYNC_TOKEN.to_owned(),
+                        kind,
+                    }));
+                }),
                 Err(PackageError::Busy) => return,
                 Err(e) => Err(e),
             };
+            if started {
+                let end_message = match &report {
+                    Ok(r) if r.failed() => Some("Completed with errors".to_owned()),
+                    Ok(_) => None,
+                    Err(_) => Some("Failed".to_owned()),
+                };
+                let _ = tx.send((events.progress)(ProgressEvent {
+                    server: PROGRESS_GROUP.to_owned(),
+                    token: SYNC_TOKEN.to_owned(),
+                    kind: ProgressKind::End {
+                        message: end_message,
+                    },
+                }));
+            }
             match report {
                 Ok(report) => {
                     for change in &report.changes {
@@ -76,7 +120,7 @@ pub fn spawn_sync<E, P, M>(
 /// network on the first start, for example) gets the message, so the user
 /// knows why its home screen or commands are missing; otherwise a server
 /// Ruvi cannot install does.
-pub fn events_for<E, P, M>(report: &Report, events: &SyncEvents<E, P, M>) -> Vec<E>
+pub fn events_for<E, P, M, G>(report: &Report, events: &SyncEvents<E, P, M, G>) -> Vec<E>
 where
     E: Clone,
     P: Fn(Vec<String>) -> E,
