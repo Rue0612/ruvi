@@ -1696,6 +1696,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruvi-plugin-sdk"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ruvi-protocols"
 version = "0.3.0"
 dependencies = [
