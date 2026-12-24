@@ -132,6 +132,19 @@ fn render_centers_the_lines_above_the_status_rows() {
 }
 
 #[test]
+fn a_letter_under_a_block_cursor_has_the_color_behind_the_home() {
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(10, 7);
+    let mut home = expecting();
+    let lines = vec![vec![span("h", Style::Background, Some(Style::Brand))]];
+    home.open(OWNER, home_view(lines)).unwrap();
+    home.render(&mut grid, &theme);
+    let cell = grid.get(2, 4).unwrap();
+    assert_eq!(cell.fg, theme.bg);
+    assert_eq!(cell.bg, theme.plugin_fg(PluginRole::Brand));
+}
+
+#[test]
 fn render_clears_the_editor_area_but_not_the_status_rows() {
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(6, 5);

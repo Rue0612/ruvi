@@ -247,10 +247,12 @@ pub(super) fn line_width(line: &[Span]) -> usize {
 }
 
 /// The theme color of a style on the home: like in windows, except that
-/// normal text uses the editor's text color, since the home has no window.
+/// normal text and the background are the editor's, since the home has no
+/// window.
 pub(super) const fn home_color(style: Style, theme: &UiTheme) -> Color {
     match style {
         Style::Normal => theme.fg,
+        Style::Background => theme.bg,
         other => style_color(other, theme),
     }
 }

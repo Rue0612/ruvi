@@ -19,6 +19,7 @@ pub(super) const fn style_color(style: Style, theme: &UiTheme) -> Color {
         Style::Info => theme.plugin_fg(PluginRole::Info),
         Style::Brand => theme.plugin_fg(PluginRole::Brand),
         Style::BrandDark => theme.plugin_fg(PluginRole::BrandDark),
+        Style::Background => theme.float_bg,
     }
 }
 

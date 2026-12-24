@@ -274,7 +274,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 
 - `kind` — `float`, `panel-right`, `panel-bottom` or `home`
 - `width` / `height` — Percent of the screen
-- `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand` or `brand-dark`. Colors are refused
+- `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background`, the color behind the view, for text on a `bg`. Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
