@@ -101,6 +101,16 @@ pub fn visible_text(text: &str) -> Cow<'_, str> {
     Cow::Owned(text.graphemes(true).map(shown).collect())
 }
 
+/// Columns `text`, one line, takes as the screen shows it.
+#[must_use]
+pub fn visible_width(text: &str) -> usize {
+    if is_printable_ascii(text) {
+        return text.len();
+    }
+    let shown = text.graphemes(true).map(visible_grapheme);
+    shown.map(|g| g.width()).sum()
+}
+
 fn is_printable_ascii(text: &str) -> bool {
     text.bytes().all(|b| matches!(b, b' '..=b'~'))
 }

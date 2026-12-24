@@ -98,3 +98,14 @@ fn search_matches_use_the_search_colors() {
     assert_eq!(grid.get(0, 15).unwrap().bg, theme.search_bg);
     assert_eq!(grid.get(0, 8).unwrap().bg, theme.chat_selected_bg());
 }
+
+#[test]
+fn invisible_characters_show_their_code_in_the_error_colors() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "a\u{202E}b").unwrap();
+    let (grid, theme) = draw(&log, ChatView::default(), 30, 2);
+    assert_eq!(grid.row_text(0).trim_end(), "  a<U+202E>b");
+    assert_eq!(grid.get(0, 3).unwrap().fg, theme.diagnostic_error_fg);
+    assert_eq!(grid.get(0, 3).unwrap().bg, theme.diagnostic_error_bg);
+    assert_eq!(grid.get(0, 11).unwrap().fg, theme.fg);
+}

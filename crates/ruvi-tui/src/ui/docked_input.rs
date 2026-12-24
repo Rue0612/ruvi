@@ -5,11 +5,13 @@
 use crate::ui::PluginRole;
 use ruvi_core::layout::Rect;
 use ruvi_core::text_input::TextInput;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::shown_text::{cells, shown_cells};
 
 /// Most rows a docked input grows to before it scrolls.
 pub const INPUT_MAX_ROWS: u16 = 8;
@@ -45,29 +47,33 @@ pub fn docked_input_rows(view: &DockedInputView<'_>, width: u16) -> u16 {
         .clamp(1, INPUT_MAX_ROWS)
 }
 
-/// Writes `text` from `(row, col)` up to column `end`; returns the next column.
+/// Writes `text` from `(row, col)` up to column `end`, invisible characters
+/// as codes; returns the next column.
 fn put(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
     end: u16,
     text: &str,
-    fg: Color,
-    bg: Color,
+    colors: (Color, Color),
+    theme: &UiTheme,
 ) -> u16 {
     let mut col = col;
-    for ch in text.chars() {
-        let w = u16::try_from(ch.width().unwrap_or(0)).unwrap_or(0);
-        if w == 0 {
-            continue;
+    for g in text.graphemes(true) {
+        let (shown, (fg, bg)) = shown_cells(g, colors, theme);
+        for (_, piece, width) in cells(&shown) {
+            let w = u16::try_from(width).unwrap_or(0);
+            if w == 0 {
+                continue;
+            }
+            if col + w > end {
+                return col;
+            }
+            grid.set_cell(row, col, piece, fg, bg, None, CellModifiers::NONE);
+            if w == 2 {
+                grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
+            }
+            col += w;
         }
-        if col + w > end {
-            break;
-        }
-        grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
-        if w == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
-        }
-        col += w;
     }
     col
 }
@@ -97,8 +103,8 @@ pub fn render_docked_input(
         (area.row, area.col),
         text_col,
         &prompt,
-        theme.plugin_fg(PluginRole::Accent),
-        bg,
+        (theme.plugin_fg(PluginRole::Accent), bg),
+        theme,
     );
     let layout = view.input.layout(usize::from(end - text_col));
     let text = view.input.text();
@@ -109,8 +115,8 @@ pub fn render_docked_input(
             (area.row, text_col),
             end,
             &placeholder,
-            theme.plugin_fg(PluginRole::Muted),
-            bg,
+            (theme.plugin_fg(PluginRole::Muted), bg),
+            theme,
         );
     }
     let first = layout.cursor.0.saturating_sub(usize::from(area.height) - 1);
@@ -126,8 +132,8 @@ pub fn render_docked_input(
             (area.row + offset, text_col),
             end,
             &text[range.clone()],
-            fg,
-            bg,
+            (fg, bg),
+            theme,
         );
     }
     let (cursor_row, cursor_col) = layout.cursor;

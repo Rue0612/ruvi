@@ -2,10 +2,9 @@
 //! after its lead, panels padded by a row above and below, and one gap row
 //! between blocks.
 
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
-
 use super::{ChatBlock, ChatBlockKind};
+use crate::visible_text::visible_width;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Cells before a block's text: a panel's bar and a space, or the indent of
 /// plain text.
@@ -158,7 +157,7 @@ fn wrap_line(line: &str, offset: usize, cells: usize, out: &mut Vec<(usize, usiz
     let mut width = 0;
     let mut last_space: Option<usize> = None;
     for (at, grapheme) in line.grapheme_indices(true) {
-        let w = grapheme.width();
+        let w = visible_width(grapheme);
         if width + w > cells && at > row_start {
             let cut = last_space.filter(|&s| s > row_start).unwrap_or(at);
             out.push((offset + row_start, offset + cut));
@@ -167,7 +166,7 @@ fn wrap_line(line: &str, offset: usize, cells: usize, out: &mut Vec<(usize, usiz
             } else {
                 cut
             };
-            width = line[row_start..at].width();
+            width = visible_width(&line[row_start..at]);
             last_space = line[row_start..at].rfind(' ').map(|i| row_start + i);
         }
         if grapheme == " " {

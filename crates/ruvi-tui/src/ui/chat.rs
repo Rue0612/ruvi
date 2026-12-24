@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::shown_text::{cells, shown_cells};
 use crate::ui::{Color, PluginRole, UiTheme};
 
 /// The bar on the left of a panel.
@@ -156,21 +157,21 @@ fn put_text(
 ) {
     let mut used = 0usize;
     for (at, g) in text[range.clone()].grapheme_indices(true) {
-        let w = g.width();
-        if w == 0 {
-            continue;
-        }
-        if used + w > usize::from(max) {
-            break;
-        }
         let at = range.start + at;
-        let (fg, bg) = match found.iter().find(|m| m.start <= at && at < m.end) {
+        let colors = match found.iter().find(|m| m.start <= at && at < m.end) {
             Some(m) if m.current => (theme.cursearch_fg, theme.cursearch_bg),
             Some(_) => (theme.search_fg, theme.search_bg),
             None => (fg, bg),
         };
-        let c = col + u16::try_from(used).unwrap_or(u16::MAX);
-        grid.set_cell(row, c, g, fg, bg, None, mods);
+        let (shown, (fg, bg)) = shown_cells(g, colors, theme);
+        let w = shown.width();
+        if used + w > usize::from(max) {
+            break;
+        }
+        for (off, piece, _) in cells(&shown) {
+            let c = col + u16::try_from(used + off).unwrap_or(u16::MAX);
+            grid.set_cell(row, c, piece, fg, bg, None, mods);
+        }
         used += w;
     }
 }

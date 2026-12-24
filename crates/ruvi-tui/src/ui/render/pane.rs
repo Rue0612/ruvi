@@ -1011,7 +1011,7 @@ pub(super) fn resolve_highlight_colors(
 }
 
 /// Text and background of an invisible character's code.
-pub(super) const fn invisible_colors(theme: &UiTheme) -> (Color, Color) {
+pub(crate) const fn invisible_colors(theme: &UiTheme) -> (Color, Color) {
     (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
 }
 
