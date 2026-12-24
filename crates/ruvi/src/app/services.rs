@@ -96,6 +96,10 @@ pub(crate) fn externals_tick(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
+    let mut redraw = services
+        .plugins
+        .get_mut::<crate::features::picker::Picker>()
+        .is_some_and(crate::features::picker::Picker::poll);
     services.late_plugins.note_work(editor, modal);
     let mut redraw = services
         .dialog
@@ -278,9 +282,13 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
+    let picker_wake = wake_tx.clone();
     plugins.register(features::picker::plugin_spec(
         project_root.clone(),
         config.have_nerd_font,
+        Arc::new(move || {
+            let _ = picker_wake.try_send(AppEvent::Redraw);
+        }),
     ));
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
