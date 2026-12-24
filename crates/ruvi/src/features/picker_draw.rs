@@ -1,6 +1,8 @@
 //! Terminal drawing of the picker.
 
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box};
+use ruvi_tui::ui::{
+    CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box, draw_selection_marker,
+};
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::Picker;
@@ -41,9 +43,9 @@ impl Line<'_> {
         )
     }
 
-    fn row(&mut self, row: &Row<'_>, theme: &UiTheme, cols: usize) {
+    fn row(&mut self, row: &Row<'_>, theme: &UiTheme, cols: usize, selected: bool) {
         let style = |role: Role| match role {
-            Role::Text => (theme.float_fg, false),
+            Role::Text => (theme.float_fg, selected),
             Role::Muted => (theme.gutter_fg, false),
             Role::Match => (theme.statusline_mode_bg, true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
@@ -163,23 +165,25 @@ impl Picker {
         let scroll = self.scroll_for(rows);
         let visible = source.rows(scroll..scroll + rows, &self.query);
         for (vis, row) in visible.iter().enumerate() {
-            let y = top + u16::try_from(vis).unwrap_or(0);
-            let bg = if scroll + vis == self.selected {
+            let y = top.saturating_add(u16::try_from(vis).unwrap_or(0));
+            let selected = scroll + vis == self.selected;
+            let bg = if selected {
                 theme.cursorline_bg
             } else {
                 theme.float_bg
             };
             for off in 0..cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
+                let c = base_col.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
                 grid.set_cell_with_char(y, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
             }
+            let marker_w = draw_selection_marker(grid, y, base_col, cols, selected, bg, theme);
             let mut line = Line {
                 grid: &mut *grid,
                 row: y,
-                base_col,
+                base_col: base_col.saturating_add(u16::try_from(marker_w).unwrap_or(0)),
                 bg,
             };
-            line.row(row, theme, cols);
+            line.row(row, theme, cols.saturating_sub(marker_w), selected);
         }
     }
 }
