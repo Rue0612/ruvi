@@ -5,6 +5,7 @@ mod cmdline;
 mod cursor_float;
 pub(crate) mod message;
 mod pane;
+mod pane_ranges;
 mod substitute_preview;
 mod theme;
 mod virtual_rows;
