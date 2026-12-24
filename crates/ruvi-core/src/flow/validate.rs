@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
+use super::card::{validate_card, validate_line};
 use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
@@ -118,6 +119,7 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
         actions,
         group,
         tags,
+        card: node.card.map(validate_card).transpose()?,
     })
 }
 
@@ -333,6 +335,9 @@ pub(super) fn apply_update(
     apply_filter_updates(session, spec.filters, spec.active_filter)?;
     if let Some(groups) = spec.groups {
         session.groups = validate_groups(groups)?;
+    }
+    if let Some(summary) = spec.summary {
+        session.summary = validate_line(summary, "summary")?;
     }
     Ok(())
 }

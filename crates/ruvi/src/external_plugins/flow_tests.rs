@@ -71,6 +71,7 @@ fn open_params() -> UiFlowOpenParams {
                 ],
                 group: None,
                 tags: Vec::new(),
+                card: None,
             },
             FlowNode {
                 id: "rev_a".into(),
@@ -86,6 +87,7 @@ fn open_params() -> UiFlowOpenParams {
                 actions: Vec::new(),
                 group: None,
                 tags: Vec::new(),
+                card: None,
             },
             FlowNode {
                 id: "rev_b".into(),
@@ -101,6 +103,7 @@ fn open_params() -> UiFlowOpenParams {
                 actions: Vec::new(),
                 group: None,
                 tags: Vec::new(),
+                card: None,
             },
             FlowNode {
                 id: "summary".into(),
@@ -114,6 +117,7 @@ fn open_params() -> UiFlowOpenParams {
                 actions: Vec::new(),
                 group: None,
                 tags: Vec::new(),
+                card: None,
             },
         ],
         edges: sample_edges(),
@@ -122,6 +126,8 @@ fn open_params() -> UiFlowOpenParams {
         filters: Vec::new(),
         active_filter: None,
         groups: Vec::new(),
+        layout: ruvi_protocols::plugin::FlowLayout::default(),
+        summary: Vec::new(),
     }
 }
 
@@ -260,6 +266,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                     actions: Vec::new(),
                     group: None,
                     tags: Vec::new(),
+                    card: None,
                 }],
                 upsert_edges: Vec::new(),
                 remove_nodes: Vec::new(),
@@ -268,6 +275,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 filters: None,
                 active_filter: FlowFilterUpdate::Keep,
                 groups: None,
+                summary: None,
             },
         )
         .unwrap();

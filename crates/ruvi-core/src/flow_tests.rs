@@ -6,7 +6,10 @@ use super::map::{MapSizes, MapView};
 use super::*;
 
 /// Sizes for map layouts in these tests.
-const SIZES: MapSizes = MapSizes { textwidth: 80 };
+const SIZES: MapSizes = MapSizes {
+    textwidth: 80,
+    view: (100, 30),
+};
 
 fn node(id: &str, title: &str, body: &str) -> FlowNodeState {
     FlowNodeState {
@@ -18,6 +21,7 @@ fn node(id: &str, title: &str, body: &str) -> FlowNodeState {
         actions: Vec::new(),
         group: None,
         tags: Vec::new(),
+        card: None,
     }
 }
 
