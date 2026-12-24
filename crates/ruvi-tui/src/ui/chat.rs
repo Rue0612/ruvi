@@ -185,10 +185,16 @@ fn put_text(
     let mut used = 0usize;
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
-        let colors = match found.iter().find(|m| m.start <= at && at < m.end) {
+        let hit = found.iter().find(|m| m.start <= at && at < m.end);
+        let colors = match hit {
             Some(m) if m.current => (theme.cursearch_fg, theme.cursearch_bg),
             Some(_) => (theme.search_fg, theme.search_bg),
             None => (fg, bg),
+        };
+        let mods = if hit.is_some() {
+            mods | CellModifiers::MARKED
+        } else {
+            mods
         };
         let (shown, (fg, bg)) = shown_cells(g, colors, theme);
         let w = shown.width();
