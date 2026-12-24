@@ -3,7 +3,14 @@
 
 use crate::*;
 
-/// Sends buffer changes to the language servers, updates the progress
+pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
+    Arc::new(
+        GrammarRegistry::new(Some(paths.grammars_dir()))
+            .with_disabled(config.treesitter.disabled.iter().cloned()),
+    )
+}
+
+/// Sends buffer changes to the language servers, updates the shared progress
 /// window and shows a pending trust dialog (only in Normal mode and when no
 /// other prompt or dialog is open). Returns `true` when the screen needs a redraw.
 pub(crate) fn lsp_tick(
@@ -12,24 +19,31 @@ pub(crate) fn lsp_tick(
     config: &RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
-    let Some(lsp) = services.lsp.as_mut() else {
-        return false;
-    };
-    let typing = modal.mode() == Mode::Insert;
-    let mut redraw = lsp.sync(editor, typing);
-    redraw |= lsp.completion_tick(editor, &config.completion, typing);
-    redraw |= lsp.update_progress(editor, Instant::now());
-    if let Some(message) = lsp.take_message() {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    let now = Instant::now();
+    let mut redraw = false;
+    if let Some(lsp) = services.lsp.as_mut() {
+        let typing = modal.mode() == Mode::Insert;
+        redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        for event in lsp.drain_progress() {
+            if config.lsp_progress.enabled {
+                services.progress.apply(event, now);
+            }
+        }
+        if let Some(message) = lsp.take_message() {
+            modal.set_status_message(Some(message));
+            redraw = true;
+        }
+        if modal.mode() == Mode::Normal
+            && !modal.has_pending_confirm()
+            && editor.dialog().is_none()
+            && let Some(dialog) = lsp.take_prompt()
+        {
+            redraw |= services.dialog.open_lsp_trust(editor, dialog);
+        }
     }
-    if modal.mode() != Mode::Normal || modal.has_pending_confirm() || editor.dialog().is_some() {
-        return redraw;
-    }
-    match lsp.take_prompt() {
-        Some(dialog) => services.dialog.open_lsp_trust(editor, dialog) || redraw,
-        None => redraw,
-    }
+    redraw |= services.progress.update(editor, now);
+    redraw
 }
 
 /// What the editor does after packages of `kind` changed on disk.
@@ -70,6 +84,11 @@ pub(crate) fn background_event(
         AppEvent::StatusMessage(message) => {
             modal.set_status_message(Some(message));
             true
+        }
+        AppEvent::Progress(progress_event) => {
+            let now = Instant::now();
+            services.progress.apply(progress_event, now);
+            services.progress.update(editor, now)
         }
         _ => false,
     }
@@ -271,7 +290,7 @@ pub(crate) fn init_post_frame1_services(
         }),
     ));
     if let Some(paths) = xdg_paths.clone() {
-        let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
+        let (wake_tx, change_tx, progress_tx) = (wake_tx.clone(), wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
@@ -281,6 +300,9 @@ pub(crate) fn init_post_frame1_services(
                 }),
                 on_changed: Arc::new(move |kind| {
                     let _ = change_tx.try_send(packages_changed_event(kind));
+                }),
+                on_progress: Arc::new(move |event| {
+                    let _ = progress_tx.send(AppEvent::Progress(event));
                 }),
             },
         ));
@@ -332,6 +354,10 @@ pub(crate) fn init_post_frame1_services(
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         lsp: None,
+        progress: lsp::progress::ProgressOverlay::new(
+            Duration::from_millis(config.lsp_progress.linger_ms),
+            Instant::now(),
+        ),
         late_plugins,
         config_reload,
     };
@@ -397,6 +423,10 @@ impl RuntimeServices {
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             lsp: None,
+            progress: lsp::progress::ProgressOverlay::new(
+                Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
+                Instant::now(),
+            ),
             tree_float: None,
             dialog: app::dialog::DialogState::new(),
             late_plugins: app::late_plugins::PluginLoader::new(
@@ -405,5 +435,60 @@ impl RuntimeServices {
             ),
             config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
+
+    #[test]
+    fn package_progress_shows_when_lsp_is_disabled() {
+        let mut editor = EditorState::new();
+        let mut modal = ModalEngine::new();
+        let config = RuviConfig {
+            lsp: false,
+            ..RuviConfig::default()
+        };
+        let mut services = RuntimeServices::bare(PluginHost::new());
+        assert!(services.lsp.is_none());
+
+        let begin = AppEvent::Progress(ProgressEvent {
+            server: "packages".to_owned(),
+            token: "sync".to_owned(),
+            kind: ProgressKind::Begin {
+                title: "sync".to_owned(),
+                message: Some("installing grammar rust".to_owned()),
+                percentage: None,
+            },
+        });
+        assert!(background_event(
+            begin,
+            &mut editor,
+            &mut modal,
+            &config,
+            &mut services
+        ));
+        let snap = services.progress.shown().expect("packages overlay visible");
+        assert_eq!(snap.groups.len(), 1);
+        assert_eq!(snap.groups[0].name, "packages");
+        assert!(!snap.groups[0].done());
+
+        let end = AppEvent::Progress(ProgressEvent {
+            server: "packages".to_owned(),
+            token: "sync".to_owned(),
+            kind: ProgressKind::End { message: None },
+        });
+        assert!(background_event(
+            end,
+            &mut editor,
+            &mut modal,
+            &config,
+            &mut services
+        ));
+        assert!(services.progress.shown().unwrap().groups[0].done());
+        // `lsp_tick` runs progress updates even when `services.lsp` is `None`.
+        let _ = lsp_tick(&mut editor, &mut modal, &config, &mut services);
     }
 }

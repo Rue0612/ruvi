@@ -58,7 +58,10 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                     out.push(AppEvent::ServersChanged);
                 }
             }
-            AppEvent::Input(_) | AppEvent::StatusMessage(_) | AppEvent::PluginsInstalled(_) => {
+            AppEvent::Input(_)
+            | AppEvent::StatusMessage(_)
+            | AppEvent::PluginsInstalled(_)
+            | AppEvent::Progress(_) => {
                 out.push(ev.clone());
             }
         }

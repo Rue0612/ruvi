@@ -22,8 +22,7 @@ use std::path::PathBuf;
 use super::lock::{LockedPlugin, Lockfile};
 use super::plugins::{self, PluginSpec};
 use super::servers::{
-    ServerCatalog, ServerLocation, current_platform, install_server_pinned, locate_server,
-    read_server_manifest, remove_server,
+    ServerCatalog, current_platform, install_server_pinned, read_server_manifest, remove_server,
 };
 use super::{Catalog, PackageError, install_grammar_pinned, store};
 use crate::treesitter::{GrammarManifest, PACKAGE_FORMAT, read_manifest};
@@ -292,83 +291,6 @@ impl<'a> Manager<'a> {
         self
     }
 
-    /// Installs what `wanted` and `packages.lock` list but is missing or at
-    /// another version than the locked one, then updates the lockfile.
-    ///
-    /// Packages that are installed and not listed are left alone. One
-    /// failing package does not stop the others.
-    ///
-    /// # Errors
-    /// Only when `packages.lock` cannot be read or written; package failures
-    /// are in the report.
-    pub fn sync(&self, wanted: &Wanted) -> Result<Report, PackageError> {
-        let lock = Lockfile::read(&self.dirs.lock_file)?;
-        let mut report = Report::default();
-
-        let mut grammar_names: Vec<String> = wanted.grammars.clone();
-        grammar_names.extend(lock.grammars.iter().map(|g| g.name.clone()));
-        // Packages from an older Ruvi lack files (and pins) that installs add now.
-        grammar_names.extend(self.outdated_grammars());
-        grammar_names.retain(|n| !wanted.disabled_grammars.contains(n));
-        let mut done: Vec<String> = Vec::new();
-        for name in dedup(grammar_names) {
-            if done.contains(&name) {
-                continue;
-            }
-            let installed = self.grammar_manifest(&name);
-            let needed = installed.as_ref().is_none_or(|m| {
-                m.format < PACKAGE_FORMAT
-                    || lock
-                        .grammar(&name)
-                        .is_some_and(|l| m.rev.as_deref() != Some(l.rev.as_str()))
-            });
-            if needed {
-                done.extend(self.install_grammar(&name, Some(&lock), &mut report));
-            }
-        }
-
-        let mut server_names: Vec<String> = wanted.servers.clone();
-        server_names.extend(lock.servers.iter().map(|s| s.name.clone()));
-        for name in dedup(server_names) {
-            let installed = read_server_manifest(&self.dirs.servers, &name);
-            let locked = lock.server(&name);
-            match (installed, locked) {
-                (Some(m), Some(l)) if m.version == l.version => {}
-                (Some(m), None) if !m.download.is_empty() || m.cargo.is_some() => {}
-                (None, None) => {
-                    let system = self.servers.get(&name).and_then(|spec| {
-                        locate_server(spec, &self.dirs.servers, &wanted.extra_paths)
-                    });
-                    if let Some(ServerLocation::System(path)) = system {
-                        report.push(Kind::Server, &name, Outcome::FoundInPath(path));
-                    } else {
-                        self.install_server(&name, Some(&lock), &mut report);
-                    }
-                }
-                _ => self.install_server(&name, Some(&lock), &mut report),
-            }
-        }
-
-        // `config.toml` names the commit; a plugin only in the lockfile is
-        // installed from the lock (a new machine with just the dotfiles).
-        let mut plugin_names: Vec<String> = wanted.plugins.iter().map(|p| p.name.clone()).collect();
-        plugin_names.extend(lock.plugins.iter().map(|p| p.name.clone()));
-        for name in dedup(plugin_names) {
-            let spec = wanted
-                .plugins
-                .iter()
-                .find(|p| p.name == name)
-                .cloned()
-                .or_else(|| lock.plugin(&name).map(LockedPlugin::as_spec));
-            if let Some(spec) = spec {
-                self.install_plugin_and_sidecars(&spec, &lock, false, &mut report);
-            }
-        }
-
-        self.write_lock(&lock, &[])?;
-        Ok(report)
-    }
-
     /// Installs `names`, at their locked versions when `packages.lock` has
     /// them, else at the catalog's.
     ///
@@ -592,7 +514,9 @@ impl<'a> Manager<'a> {
             .cloned()
             .or_else(|| lock.plugin(name).map(LockedPlugin::as_spec));
         match spec {
-            Some(spec) => self.install_plugin_and_sidecars(&spec, lock, newest, report),
+            Some(spec) => {
+                self.install_plugin_and_sidecars(&spec, lock, newest, report, &mut |_, _| {});
+            }
             None => report.push(
                 Kind::Plugin,
                 name,
@@ -610,6 +534,7 @@ impl<'a> Manager<'a> {
         lock: &Lockfile,
         newest: bool,
         report: &mut Report,
+        on_progress: &mut dyn FnMut(Kind, &str),
     ) {
         let installed = self.plugin_manifest(&spec.name);
         let locked = lock.plugin(&spec.name);
@@ -641,6 +566,7 @@ impl<'a> Manager<'a> {
             );
             return;
         }
+        on_progress(Kind::Plugin, &spec.name);
         let from = installed
             .as_ref()
             .map(|m| plugins::label(m.version.as_deref(), &m.rev));
@@ -795,6 +721,9 @@ fn valid_name(s: &str) -> bool {
 
 #[path = "manager_sidecars.rs"]
 mod sidecars;
+
+#[path = "manager_sync.rs"]
+mod sync;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

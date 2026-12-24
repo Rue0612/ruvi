@@ -16,8 +16,9 @@ impl Manager<'_> {
         lock: &Lockfile,
         newest: bool,
         report: &mut Report,
+        on_progress: &mut dyn FnMut(Kind, &str),
     ) {
-        self.install_plugin(spec, lock, newest, report);
+        self.install_plugin(spec, lock, newest, report, on_progress);
         let Some(installed) = self.plugin_manifest(&spec.name) else {
             return;
         };
@@ -40,7 +41,7 @@ impl Manager<'_> {
         };
         for found in sidecars::sidecar_specs(spec, &decl) {
             match found {
-                Ok(sidecar) => self.install_sidecar(&sidecar, lock, newest, report),
+                Ok(sidecar) => self.install_sidecar(&sidecar, lock, newest, report, on_progress),
                 Err(e) => report.push(Kind::Plugin, &spec.name, Outcome::Failed(e)),
             }
         }
@@ -52,6 +53,7 @@ impl Manager<'_> {
         lock: &Lockfile,
         newest: bool,
         report: &mut Report,
+        on_progress: &mut dyn FnMut(Kind, &str),
     ) {
         let root = sidecars::sidecars_root(&self.dirs.plugins);
         let label = spec.label();
@@ -71,6 +73,7 @@ impl Manager<'_> {
             report.push(Kind::Plugin, &label, Outcome::UpToDate(m.version.clone()));
             return;
         }
+        on_progress(Kind::Plugin, &label);
         let from = installed.as_ref().map(|m| m.version.clone());
         let locked_plugin = locked.map(super::super::lock::LockedSidecar::as_plugin);
         let result = plugins::resolve(&spec.as_plugin_spec(), locked_plugin.as_ref(), newest)

@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+use ruvi_core::editor::EditorState;
 use ruvi_core::overlays::{ProgressGroup, ProgressItem, ProgressSnapshot};
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
@@ -184,6 +185,56 @@ impl ProgressTracker {
     }
 }
 
+/// Shared progress overlay controller owned by the editor runtime so both
+/// language servers and background package jobs publish into the same
+/// bottom-right [`ProgressSnapshot`].
+#[derive(Debug)]
+pub struct ProgressOverlay {
+    tracker: ProgressTracker,
+    shown: Option<ProgressSnapshot>,
+}
+
+impl ProgressOverlay {
+    /// Creates an overlay whose finished items linger for `linger`.
+    #[must_use]
+    pub fn new(linger: Duration, now: Instant) -> Self {
+        Self {
+            tracker: ProgressTracker::new(linger, now),
+            shown: None,
+        }
+    }
+
+    /// Applies one progress event from any source (LSP server or `"packages"`).
+    pub fn apply(&mut self, event: ProgressEvent, now: Instant) {
+        self.tracker.apply(event, now);
+    }
+
+    /// Expires finished work and updates the editor snapshot when it changed.
+    pub fn update(&mut self, editor: &mut EditorState, now: Instant) -> bool {
+        self.tracker.expire(now);
+        let snapshot = self.tracker.snapshot(now);
+        if snapshot == self.shown {
+            return false;
+        }
+        editor.set_progress(snapshot.clone());
+        self.shown = snapshot;
+        true
+    }
+
+    /// Next spinner frame or linger expiry, or `None` when idle.
+    #[must_use]
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        self.tracker.next_change(now)
+    }
+
+    /// The snapshot last published to the editor.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn shown(&self) -> Option<&ProgressSnapshot> {
+        self.shown.as_ref()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +335,49 @@ mod tests {
         let items = &tracker.snapshot(t0).unwrap().groups[0].items;
         assert_eq!(items.len(), MAX_ITEMS);
         assert_eq!(items[0].title, "5", "the oldest work was dropped");
+    }
+
+    #[test]
+    fn overlay_aggregates_lsp_and_packages_and_expires_after_linger() {
+        let t0 = Instant::now();
+        let mut overlay = ProgressOverlay::new(LINGER, t0);
+        let mut editor = EditorState::new();
+        assert!(!overlay.update(&mut editor, t0));
+        assert_eq!(overlay.deadline(t0), None);
+
+        overlay.apply(event("rust_analyzer", "idx", begin("Indexing")), t0);
+        overlay.apply(
+            event(
+                "packages",
+                "sync",
+                ProgressKind::Begin {
+                    title: "sync".into(),
+                    message: Some("installing grammar rust".into()),
+                    percentage: None,
+                },
+            ),
+            t0,
+        );
+        assert!(overlay.update(&mut editor, t0));
+        let snap = overlay.shown.as_ref().expect("progress snapshot");
+        let names: Vec<_> = snap.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["rust_analyzer", "packages"]);
+        assert_eq!(overlay.deadline(t0), Some(t0 + SPINNER_FRAME));
+
+        let t1 = t0 + Duration::from_secs(1);
+        overlay.apply(
+            event("rust_analyzer", "idx", ProgressKind::End { message: None }),
+            t1,
+        );
+        overlay.apply(
+            event("packages", "sync", ProgressKind::End { message: None }),
+            t1,
+        );
+        assert!(overlay.update(&mut editor, t1));
+        assert_eq!(overlay.deadline(t1), Some(t1 + LINGER));
+
+        assert!(overlay.update(&mut editor, t1 + LINGER));
+        assert_eq!(overlay.shown, None);
+        assert_eq!(overlay.deadline(t1 + LINGER), None);
     }
 }

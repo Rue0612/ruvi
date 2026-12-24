@@ -80,7 +80,9 @@ use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
-use crate::app::services::{background_event, externals_tick, init_post_frame1_services, lsp_tick};
+use crate::app::services::{
+    background_event, externals_tick, grammar_registry, init_post_frame1_services, lsp_tick,
+};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
@@ -123,6 +125,8 @@ pub enum AppEvent {
     /// A message from a background job, shown on the command line (e.g. a
     /// language server Ruvi cannot install).
     StatusMessage(String),
+    /// Progress update for the shared bottom-right progress overlay.
+    Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -262,6 +266,8 @@ struct RuntimeServices {
     ec_applied: BTreeSet<BufferId>,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
+    /// Shared bottom-right progress overlay for LSP servers and package jobs.
+    progress: lsp::progress::ProgressOverlay,
     /// The file tree's popup id, when the tree is on (names its keymap context).
     tree_float: Option<FloatId>,
     /// Who the choice dialog on screen belongs to.
@@ -363,7 +369,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             // A full queue already holds a wakeup.
             let _ = wake_tx.try_send(AppEvent::Tick);
         });
-        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, &config.lsp_progress, wake);
+        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, wake);
         if let Some(lsp) = services.lsp.as_mut() {
             lsp.sync(&mut editor, false);
         }
@@ -386,6 +392,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                 servers: AppEvent::ServersChanged,
                 plugins: AppEvent::PluginsInstalled,
                 message: AppEvent::StatusMessage,
+                progress: AppEvent::Progress,
             },
         );
     }
@@ -492,9 +499,8 @@ fn event_loop(
             .yank_flash_deadline()
             .map(|dl| dl.saturating_duration_since(now));
         let progress_wait = services
-            .lsp
-            .as_ref()
-            .and_then(|lsp| lsp.progress_deadline(now))
+            .progress
+            .deadline(now)
             .map(|dl| dl.saturating_duration_since(now));
         let wait_timeout = [
             pending_wait,
@@ -609,7 +615,8 @@ fn event_loop(
                 AppEvent::GrammarsChanged
                 | AppEvent::ServersChanged
                 | AppEvent::PluginsInstalled(_)
-                | AppEvent::StatusMessage(_) => {
+                | AppEvent::StatusMessage(_)
+                | AppEvent::Progress(_) => {
                     needs_redraw |= background_event(event, editor, modal, config, services);
                 }
                 AppEvent::Input(input) => match input {
@@ -791,13 +798,6 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
-
-fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
-    Arc::new(
-        GrammarRegistry::new(Some(paths.grammars_dir()))
-            .with_disabled(config.treesitter.disabled.iter().cloned()),
-    )
-}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
