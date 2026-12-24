@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::editor::{BufferId, EditorState, TabId};
+use ruvi_core::layout::Rect;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_core::text_input::TextInput;
@@ -73,6 +74,17 @@ fn invalid(message: impl Into<String>) -> ResponseError {
 
 fn to_value<T: Serialize>(value: &T) -> serde_json::Value {
     serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
+/// The rows the active tab keeps free below its windows for its input.
+pub(crate) fn dock_area(editor: &EditorState) -> Rect {
+    let content = editor.last_layout_area();
+    Rect {
+        row: content.row + content.height,
+        col: content.col,
+        width: content.width,
+        height: editor.tab_dock_rows(editor.active_tab_id()),
+    }
 }
 
 /// Plugin text on one line: control characters shown escaped, newlines as spaces.
@@ -227,7 +239,7 @@ impl Docked {
     }
 
     /// Queues `ui/input/submit` with what the box of `tab` held.
-    pub(crate) fn submit(&mut self, tab: TabId) {
+    pub(crate) fn submit(&mut self, tab: TabId, marked: &mut Vec<u64>) {
         if let Some(input) = self.inputs.get_mut(&tab) {
             let text = input.text.submit();
             self.outgoing.push(Notice {
@@ -236,9 +248,22 @@ impl Docked {
                 params: to_value(&UiInputSubmitParams {
                     input: input.id,
                     text,
+                    marked: std::mem::take(marked),
                 }),
             });
         }
+    }
+
+    /// Gives the keys to the input of `tab`, or takes them back.
+    pub(crate) fn set_focus(&mut self, tab: TabId, focused: bool) {
+        if let Some(input) = self.inputs.get_mut(&tab) {
+            input.focused = focused;
+        }
+    }
+
+    /// Whether the input of `tab` has the keys.
+    pub(crate) fn has_focus(&self, tab: TabId) -> bool {
+        self.inputs.get(&tab).is_some_and(|i| i.focused)
     }
 
     /// The notifications queued since the last call.

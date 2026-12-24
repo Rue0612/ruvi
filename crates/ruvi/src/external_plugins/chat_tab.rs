@@ -17,6 +17,7 @@ use ruvi_tui::ui::chat::{ChatFrame, render_chat};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::chat_mirror::ChatMirror;
+use super::host_ui::Notice;
 use super::map_tab::map_area;
 use crate::config::{ChatMoveName, RuviConfig};
 
@@ -28,6 +29,8 @@ struct ChatTab {
     log: ChatLog,
     view: ChatView,
     mirror: ChatMirror,
+    /// Ids of the blocks marked to reply to, in chat order.
+    marked: Vec<u64>,
 }
 
 impl ChatTab {
@@ -133,6 +136,7 @@ impl ChatOptions {
 pub(crate) struct ChatTabs {
     tabs: Vec<ChatTab>,
     pub(crate) options: ChatOptions,
+    outgoing: Vec<Notice>,
 }
 
 /// A move in the chat of the active tab.
@@ -175,7 +179,7 @@ const fn kind(kind: wire::ChatBlockKind) -> ChatBlockKind {
 }
 
 /// The chat's area: the tab's window above its statusline.
-fn chat_area(editor: &EditorState) -> Rect {
+pub(crate) fn chat_area(editor: &EditorState) -> Rect {
     map_area(editor)
 }
 
@@ -204,6 +208,7 @@ impl ChatTabs {
             log: ChatLog::default(),
             view: ChatView::following(),
             mirror: ChatMirror::new(buffer),
+            marked: Vec::new(),
         });
     }
 
@@ -236,6 +241,9 @@ impl ChatTabs {
     /// last block while the chat follows new ones.
     fn changed(chat: &mut ChatTab, editor: &mut EditorState) -> Result<(), ResponseError> {
         chat.mirror.sync(editor, chat.log.blocks())?;
+        // The oldest blocks go when the chat is full, and their marks with them.
+        chat.marked
+            .retain(|id| chat.log.blocks().iter().any(|b| b.id == *id));
         if chat.view.follow {
             let layout = ChatLayout::new(chat.log.blocks(), chat_area(editor).width);
             chat.view.cursor = layout.starts.last().copied().unwrap_or(0);
@@ -350,6 +358,7 @@ impl ChatTabs {
             layout: &layout,
             view: &view,
             matches: &chat.mirror.matches_by_block(editor),
+            marked: &chat.marked_blocks(),
         };
         render_chat(grid, area, &frame, &theme);
         if !input_focused {
@@ -357,6 +366,9 @@ impl ChatTabs {
         }
     }
 }
+
+#[path = "chat_select.rs"]
+mod select;
 
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {

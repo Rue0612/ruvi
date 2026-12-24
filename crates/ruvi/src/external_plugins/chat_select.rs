@@ -1,0 +1,129 @@
+//! Choosing messages in a chat (decision 0032): marking the ones to reply to,
+//! opening one and clicking. Ruvi only says which block: the plugin decides
+//! what opening it shows.
+
+use std::collections::BTreeSet;
+
+use ruvi_core::chat::{ChatBlockKind, ChatLayout};
+use ruvi_core::editor::{EditorState, TabId};
+use ruvi_protocols::plugin::{ChatOpenParams, TabRef, methods};
+
+use super::{ChatTab, ChatTabs, Notice, chat_area};
+
+impl ChatTab {
+    /// The indices of the marked blocks.
+    pub(super) fn marked_blocks(&self) -> BTreeSet<usize> {
+        let blocks = self.log.blocks().iter().enumerate();
+        blocks
+            .filter_map(|(index, b)| self.marked.contains(&b.id).then_some(index))
+            .collect()
+    }
+
+    /// The index of the selected block, after taking in a search's move.
+    fn selected(&mut self, editor: &mut EditorState) -> Option<usize> {
+        let area = chat_area(editor);
+        let layout = self.settle(editor, area);
+        self.view.selected(&layout)
+    }
+
+    fn open_notice(&self, block: u64) -> Notice {
+        let params = ChatOpenParams {
+            tab: TabRef(self.tab.0),
+            block,
+        };
+        Notice {
+            plugin: self.plugin.clone(),
+            method: methods::CHAT_OPEN,
+            params: serde_json::to_value(params).unwrap_or_default(),
+        }
+    }
+}
+
+impl ChatTabs {
+    fn active_mut(&mut self, editor: &EditorState) -> Option<&mut ChatTab> {
+        let tab = editor.active_tab_id();
+        self.tabs.iter_mut().find(|t| t.tab == tab)
+    }
+
+    /// The marks of the chat in `tab`, which a sent message takes.
+    pub(crate) fn marks_mut(&mut self, tab: TabId) -> Option<&mut Vec<u64>> {
+        let chat = self.tabs.iter_mut().find(|t| t.tab == tab)?;
+        Some(&mut chat.marked)
+    }
+
+    /// Whether the chat of the active tab has marked messages.
+    pub(crate) fn has_marks(&self, editor: &EditorState) -> bool {
+        let tab = editor.active_tab_id();
+        self.tabs
+            .iter()
+            .any(|t| t.tab == tab && !t.marked.is_empty())
+    }
+
+    /// Marks the selected message, or unmarks it.
+    pub(crate) fn toggle_mark(&mut self, editor: &mut EditorState) {
+        let Some(chat) = self.active_mut(editor) else {
+            return;
+        };
+        let Some(index) = chat.selected(editor) else {
+            return;
+        };
+        let mut marked = chat.marked_blocks();
+        if !marked.remove(&index) {
+            marked.insert(index);
+        }
+        let blocks = chat.log.blocks();
+        chat.marked = marked.into_iter().map(|i| blocks[i].id).collect();
+    }
+
+    /// Unmarks every message of the chat of the active tab.
+    pub(crate) fn clear_marks(&mut self, editor: &EditorState) {
+        if let Some(chat) = self.active_mut(editor) {
+            chat.marked.clear();
+        }
+    }
+
+    /// Tells the plugin the user opened the selected message.
+    pub(crate) fn open_selected(&mut self, editor: &mut EditorState) {
+        let Some(chat) = self.active_mut(editor) else {
+            return;
+        };
+        let id = chat
+            .selected(editor)
+            .and_then(|i| chat.log.blocks().get(i))
+            .map(|b| b.id);
+        if let Some(id) = id {
+            let notice = chat.open_notice(id);
+            self.outgoing.push(notice);
+        }
+    }
+
+    /// A click on screen row `row` of the chat: selects the message there,
+    /// and opens it when it is a review.
+    pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) {
+        let area = chat_area(editor);
+        let Some(chat) = self.active_mut(editor) else {
+            return;
+        };
+        let layout: ChatLayout = chat.settle(editor, area);
+        let at = chat.view.top + usize::from(row.saturating_sub(area.row));
+        let Some(index) = layout.block_at(at) else {
+            return;
+        };
+        chat.view.select_row(&layout, at);
+        chat.place_cursor(editor, &layout);
+        let block = &chat.log.blocks()[index];
+        if block.kind == ChatBlockKind::Review {
+            let notice = chat.open_notice(block.id);
+            self.outgoing.push(notice);
+        }
+    }
+
+    /// The notifications queued since the last call.
+    pub(crate) fn take_outgoing(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.outgoing)
+    }
+}
+
+#[cfg(test)]
+#[path = "chat_select_tests.rs"]
+mod tests;

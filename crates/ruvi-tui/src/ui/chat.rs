@@ -4,7 +4,7 @@
 //! plain text.
 
 use ruvi_core::chat::layout_cols::{LEAD_COLS, text_col};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::chat::{ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatView};
 use ruvi_core::layout::Rect;
@@ -16,6 +16,8 @@ use crate::ui::{Color, PluginRole, UiTheme};
 
 /// The bar on the left of a panel.
 const PANEL_BAR: &str = "▎";
+/// The bar on the left of a message marked to reply to.
+const MARK_BAR: &str = "█";
 /// The mark before a tool the agent ran.
 const TOOL_MARK: &str = "∵";
 /// The mark before the end of a turn.
@@ -61,6 +63,8 @@ pub struct ChatFrame<'a> {
     pub view: &'a ChatView,
     /// Search matches by block, drawn as in a file (`Search`, `CurSearch`).
     pub matches: &'a BTreeMap<usize, Vec<ChatMatch>>,
+    /// Indices of the blocks marked to reply to.
+    pub marked: &'a BTreeSet<usize>,
 }
 
 /// Draws the rows of `frame.layout` from `frame.view.top` into `area`.
@@ -70,6 +74,7 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
         layout,
         view,
         matches,
+        marked,
     } = *frame;
     let selected = view.selected(layout);
     for screen_row in 0..area.height {
@@ -93,16 +98,13 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
             continue;
         }
         let accent = theme.plugin_fg(accent_role(block.kind));
-        if block.kind.is_panel() {
-            grid.set_cell(
-                row,
-                area.col,
-                PANEL_BAR,
-                accent,
-                bg,
-                None,
-                CellModifiers::NONE,
-            );
+        let bar = if marked.contains(&line.block) {
+            Some((MARK_BAR, theme.plugin_fg(PluginRole::Warn)))
+        } else {
+            block.kind.is_panel().then_some((PANEL_BAR, accent))
+        };
+        if let Some((bar, color)) = bar {
+            grid.set_cell(row, area.col, bar, color, bg, None, CellModifiers::NONE);
         }
         if let ChatRowKind::Text { first, start, end } = line.kind {
             let mark = match block.kind {

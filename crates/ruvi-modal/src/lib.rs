@@ -28,6 +28,7 @@ pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
 pub mod motions;
+mod nohlsearch;
 mod operators;
 mod repeat;
 pub mod scopes;

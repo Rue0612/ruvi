@@ -56,9 +56,15 @@ fn refocuses(key: KeyPress) -> bool {
 impl Docked {
     /// Feeds `key` to the input of the active tab. A focused box takes every
     /// key; otherwise `i`, `a` or `<CR>` in the tab's transcript, in Normal
-    /// mode with no keys pending (`normal`), focus it. Returns whether the
-    /// key was taken.
-    pub(crate) fn key(&mut self, key: KeyPress, editor: &mut EditorState, normal: bool) -> bool {
+    /// mode with no keys pending (`normal`), focus it. Sending takes the
+    /// chat blocks in `marked` with it. Returns whether the key was taken.
+    pub(crate) fn key(
+        &mut self,
+        key: KeyPress,
+        editor: &mut EditorState,
+        normal: bool,
+        marked: &mut Vec<u64>,
+    ) -> bool {
         let tab = editor.active_tab_id();
         let in_transcript = self.is_transcript_of(tab, editor.active_buffer_id());
         let Some(input) = self.inputs.get_mut(&tab) else {
@@ -70,7 +76,7 @@ impl Docked {
             return take;
         }
         match input_key(key) {
-            InputKey::Submit => self.submit(tab),
+            InputKey::Submit => self.submit(tab, marked),
             InputKey::Leave => input.focused = false,
             InputKey::Edit(edit) => edit(&mut input.text),
             InputKey::Insert(ch) => input.text.insert(ch.encode_utf8(&mut [0; 4])),

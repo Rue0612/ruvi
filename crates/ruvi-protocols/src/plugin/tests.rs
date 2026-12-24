@@ -398,6 +398,7 @@ fn transcript_tab_and_docked_input_round_trip() {
     let opened = UiInputOpenResult { input: InputRef(1) };
     assert_eq!(serde_json::to_value(opened).unwrap(), json!({ "input": 1 }));
     let submit = UiInputSubmitParams {
+        marked: Vec::new(),
         input: InputRef(1),
         text: "a\nb".to_owned(),
     };

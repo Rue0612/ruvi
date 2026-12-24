@@ -27,6 +27,7 @@ fn draw_found(
         height,
     };
     let frame = ChatFrame {
+        marked: &std::collections::BTreeSet::new(),
         blocks: log.blocks(),
         layout: &layout,
         view: &view,
