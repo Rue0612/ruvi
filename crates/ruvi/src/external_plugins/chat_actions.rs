@@ -2,10 +2,13 @@
 //! `chat` context of `[keymaps]`, active only in a plugin's chat tab.
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::layout::Rect;
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
+use ruvi_modal::KeyPress;
 use ruvi_modal::keymap_spec::{CHAT_CONTEXT, DefaultBinding};
 
-use super::chat_tab::ChatStep;
+use super::chat_tab::{ChatStep, chat_area};
+use super::docked::dock_area;
 use super::host_ui::PluginUi;
 
 /// Selects the next message.
@@ -18,6 +21,14 @@ pub(crate) const FIRST_MESSAGE: &str = "chat.first_message";
 pub(crate) const LAST_MESSAGE: &str = "chat.last_message";
 /// Copies the selected message, as `yy` copies a line.
 pub(crate) const COPY_MESSAGE: &str = "chat.copy_message";
+/// Goes to the text box (Insert mode).
+pub(crate) const INSERT: &str = "chat.insert";
+/// Marks the selected message to reply to, or unmarks it (Visual mode).
+pub(crate) const MARK_MESSAGE: &str = "chat.mark_message";
+/// Unmarks every message and the search highlight.
+pub(crate) const CLEAR_MARKS: &str = "chat.clear_marks";
+/// Opens the selected message.
+pub(crate) const OPEN_MESSAGE: &str = "chat.open_message";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -46,6 +57,13 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("gg", FIRST_MESSAGE, "First message"),
     key("G", LAST_MESSAGE, "Last message, following new ones"),
     key("yy", COPY_MESSAGE, "Copy the message"),
+    key("i", INSERT, "Write a message"),
+    key("a", INSERT, "Write a message"),
+    key("v", MARK_MESSAGE, "Mark the message to reply to"),
+    key("V", MARK_MESSAGE, "Mark the message to reply to"),
+    key("<C-v>", MARK_MESSAGE, "Mark the message to reply to"),
+    key("<Esc>", CLEAR_MARKS, "Unmark all messages"),
+    key("<CR>", OPEN_MESSAGE, "Open the message"),
     key("<C-e>", SCROLL_DOWN, "Scroll one line down"),
     key("<C-y>", SCROLL_UP, "Scroll one line up"),
     key("<C-d>", HALF_PAGE_DOWN, "Scroll half the chat down"),
@@ -64,12 +82,28 @@ const NO_CHAT: &str = "No chat in this tab";
 /// Copies of more lines than this are told, as Vim's `report` option.
 const REPORT_LINES: usize = 2;
 
+/// Whether screen cell `(col, row)` is in `rect`.
+fn rect_has(rect: Rect, (col, row): (u16, u16)) -> bool {
+    crate::rect_contains(rect, col, row)
+}
+
 impl PluginUi {
     /// Runs chat command `id` in the chat of the active tab. Returns the
     /// message to show, if any.
     pub(crate) fn chat_command(&mut self, id: &str, editor: &mut EditorState) -> Option<String> {
-        if id == COPY_MESSAGE {
-            return self.copy_message(editor);
+        if !self.chats.here(editor) {
+            return Some(NO_CHAT.to_owned());
+        }
+        match id {
+            COPY_MESSAGE => return self.copy_message(editor),
+            INSERT => {
+                self.docked.set_focus(editor.active_tab_id(), true);
+                return None;
+            }
+            MARK_MESSAGE => self.chats.toggle_mark(editor),
+            CLEAR_MARKS => self.chats.clear_marks(editor),
+            OPEN_MESSAGE => self.chats.open_selected(editor),
+            _ => {}
         }
         let step = match id {
             NEXT_MESSAGE => ChatStep::Down,
@@ -82,14 +116,12 @@ impl PluginUi {
             HALF_PAGE_UP => ChatStep::HalfPage(false),
             _ => return None,
         };
-        (!self.chats.step(editor, step)).then(|| NO_CHAT.to_owned())
+        let _ = self.chats.step(editor, step);
+        None
     }
 
     /// Copies the selected message to the unnamed register, line-wise.
     fn copy_message(&mut self, editor: &mut EditorState) -> Option<String> {
-        if !self.chats.here(editor) {
-            return Some(NO_CHAT.to_owned());
-        }
         let mut text = self.chats.selected_text(editor)?;
         if !text.ends_with('\n') {
             text.push('\n');
@@ -104,6 +136,59 @@ impl PluginUi {
             },
         );
         (lines > REPORT_LINES).then(|| format!("{lines} lines yanked"))
+    }
+
+    /// Feeds `key` to the text box of the active tab; a sent message takes
+    /// the chat's marks. Returns whether the box took the key.
+    pub(crate) fn input_key(
+        &mut self,
+        key: KeyPress,
+        editor: &mut EditorState,
+        normal: bool,
+    ) -> bool {
+        let mut none = Vec::new();
+        let tab = editor.active_tab_id();
+        let marked = self.chats.marks_mut(tab).unwrap_or(&mut none);
+        self.docked.key(key, editor, normal, marked)
+    }
+
+    /// A left click in a chat tab: in the text box it goes there, on a
+    /// message it selects it, and on a review also opens it. Returns whether
+    /// the click was in the chat or its box.
+    pub(crate) fn chat_click(&mut self, editor: &mut EditorState, at: (u16, u16)) -> bool {
+        if !self.chats.here(editor) {
+            return false;
+        }
+        let tab = editor.active_tab_id();
+        if rect_has(dock_area(editor), at) {
+            self.docked.set_focus(tab, true);
+            true
+        } else if rect_has(chat_area(editor), at) {
+            self.docked.set_focus(tab, false);
+            self.chats.click(editor, at.1);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether `(col, row)` is in the chat of the active tab or its box,
+    /// where a drag must not select the hidden buffer's text.
+    pub(crate) fn over_chat(&self, editor: &EditorState, at: (u16, u16)) -> bool {
+        self.chats.here(editor)
+            && (rect_has(chat_area(editor), at) || rect_has(dock_area(editor), at))
+    }
+
+    /// The mode the statusline names in a chat: the text box is Insert,
+    /// marked messages are Visual.
+    pub(crate) fn chat_mode_label(&self, editor: &EditorState) -> Option<&'static str> {
+        if !self.chats.here(editor) {
+            None
+        } else if self.docked.has_focus(editor.active_tab_id()) {
+            Some("INSERT")
+        } else {
+            self.chats.has_marks(editor).then_some("VISUAL")
+        }
     }
 
     /// The mouse wheel over the chat of the active tab scrolls it by

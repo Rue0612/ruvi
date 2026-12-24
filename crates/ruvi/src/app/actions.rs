@@ -169,6 +169,9 @@ pub(crate) fn execute_actions(
                         if external_plugins::is_map_command(cmd_id.as_str())
                             || external_plugins::is_chat_command(cmd_id.as_str()) =>
                     {
+                        if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
+                            modal.clear_search_highlight(editor);
+                        }
                         let message = services.externals.as_mut().and_then(|ext| {
                             let ui = ext.plugin_ui_mut();
                             if external_plugins::is_chat_command(cmd_id.as_str()) {

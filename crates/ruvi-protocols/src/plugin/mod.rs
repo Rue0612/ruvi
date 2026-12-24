@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatUpdateParams, ChatWriteParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatOpenParams, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -176,6 +176,8 @@ pub mod methods {
     pub const CHAT_WRITE: &str = "chat/write";
     /// Plugin → Ruvi request: replace a chat block's text.
     pub const CHAT_UPDATE: &str = "chat/update";
+    /// Ruvi → plugin notification: the user opened a chat block.
+    pub const CHAT_OPEN: &str = "chat/open";
     /// Plugin → Ruvi request: grammars, servers and plugins with their status.
     pub const PACKAGES_LIST: &str = "packages/list";
     /// Plugin → Ruvi request: install, update, remove or roll back packages.

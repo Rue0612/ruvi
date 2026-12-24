@@ -78,10 +78,12 @@ fn open_input(rig: &mut Rig) -> InputRef {
 
 fn type_text(rig: &mut Rig, text: &str) {
     for ch in text.chars() {
-        assert!(
-            rig.docked
-                .key(key(KeyCode::Char(ch)), &mut rig.editor, true)
-        );
+        assert!(rig.docked.key(
+            key(KeyCode::Char(ch)),
+            &mut rig.editor,
+            true,
+            &mut Vec::new()
+        ));
     }
 }
 
@@ -202,9 +204,15 @@ fn submit_newline_leave_and_come_back() {
     let input = open_input(&mut rig);
     type_text(&mut rig, "hi");
     let ctrl_j = KeyPress::new(KeyCode::Char('j'), KeyModifiers::CTRL);
-    assert!(rig.docked.key(ctrl_j, &mut rig.editor, true));
+    assert!(
+        rig.docked
+            .key(ctrl_j, &mut rig.editor, true, &mut Vec::new())
+    );
     type_text(&mut rig, "you");
-    assert!(rig.docked.key(key(KeyCode::Enter), &mut rig.editor, true));
+    assert!(
+        rig.docked
+            .key(key(KeyCode::Enter), &mut rig.editor, true, &mut Vec::new())
+    );
     let sent = rig.docked.take_outgoing();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].method, methods::UI_INPUT_SUBMIT);
@@ -214,23 +222,37 @@ fn submit_newline_leave_and_come_back() {
     );
     assert_eq!(rig.docked.inputs[&rig.tab].text.text(), "");
 
-    assert!(rig.docked.key(key(KeyCode::Esc), &mut rig.editor, true));
-    assert!(
-        !rig.docked
-            .key(key(KeyCode::Char('j')), &mut rig.editor, true)
-    );
-    assert!(
-        !rig.docked
-            .key(key(KeyCode::Char('i')), &mut rig.editor, false),
-        "keys pending"
-    );
     assert!(
         rig.docked
-            .key(key(KeyCode::Char('i')), &mut rig.editor, true)
+            .key(key(KeyCode::Esc), &mut rig.editor, true, &mut Vec::new())
     );
+    assert!(!rig.docked.key(
+        key(KeyCode::Char('j')),
+        &mut rig.editor,
+        true,
+        &mut Vec::new()
+    ));
+    assert!(
+        !rig.docked.key(
+            key(KeyCode::Char('i')),
+            &mut rig.editor,
+            false,
+            &mut Vec::new()
+        ),
+        "keys pending"
+    );
+    assert!(rig.docked.key(
+        key(KeyCode::Char('i')),
+        &mut rig.editor,
+        true,
+        &mut Vec::new()
+    ));
     assert!(rig.docked.inputs[&rig.tab].focused);
     // `<Up>` recalls the sent entry.
-    assert!(rig.docked.key(key(KeyCode::Up), &mut rig.editor, true));
+    assert!(
+        rig.docked
+            .key(key(KeyCode::Up), &mut rig.editor, true, &mut Vec::new())
+    );
     assert_eq!(rig.docked.inputs[&rig.tab].text.text(), "hi\nyou");
 }
 
@@ -240,12 +262,17 @@ fn refocus_only_from_the_transcript() {
     let dir = tempfile::tempdir().unwrap();
     let mut rig = rig(dir.path());
     let _ = open_input(&mut rig);
-    assert!(rig.docked.key(key(KeyCode::Esc), &mut rig.editor, true));
-    let _ = rig.editor.open_text("file", None);
     assert!(
-        !rig.docked
-            .key(key(KeyCode::Char('i')), &mut rig.editor, true)
+        rig.docked
+            .key(key(KeyCode::Esc), &mut rig.editor, true, &mut Vec::new())
     );
+    let _ = rig.editor.open_text("file", None);
+    assert!(!rig.docked.key(
+        key(KeyCode::Char('i')),
+        &mut rig.editor,
+        true,
+        &mut Vec::new()
+    ));
 }
 
 /// The box grows with its text, the plugin closes it (another plugin
