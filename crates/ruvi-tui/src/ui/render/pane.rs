@@ -60,7 +60,6 @@ pub(super) fn apply_todo_style(
 
 /// Draws a closed fold's line: its first line in syntax colors (others in
 /// `folded_fg`), the summary in the comment color, then blanks to the edge.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_fold_row(
     grid: &mut CellGrid,
     row: u16,
@@ -984,7 +983,11 @@ pub(super) fn render_pane(
     None
 }
 
-#[allow(clippy::fn_params_excessive_bools, clippy::too_many_arguments)]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    clippy::too_many_arguments,
+    reason = "priority cascade over independent per-cell highlight flags"
+)]
 pub(super) fn resolve_highlight_colors(
     is_vis: bool,
     is_yank: bool,

@@ -298,7 +298,10 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal operator helper carrying block visual command parameters"
+    )]
     pub(crate) fn execute_block_visual_operator(
         &mut self,
         editor: &mut EditorState,
@@ -507,7 +510,10 @@ impl ModalEngine {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal delete commit helper carrying span, register, and cursor state"
+    )]
     pub(crate) fn commit_delete_raw(
         editor: &mut EditorState,
         register: Option<RegisterName>,

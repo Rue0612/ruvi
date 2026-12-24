@@ -3,10 +3,16 @@
 
 use std::fs;
 
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "integration test includes binary module via #[path] and uses a subset of items"
+)]
 #[path = "../src/features/file_tree.rs"]
 mod file_tree;
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "integration test includes binary module via #[path] and uses a subset of items"
+)]
 #[path = "../src/plugin.rs"]
 mod plugin;
 

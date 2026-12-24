@@ -450,7 +450,7 @@ fn push_u16(buf: &mut Vec<u8>, mut n: u16) {
 enum TtyWriter {
     #[cfg(unix)]
     DevTty(std::fs::File),
-    #[cfg_attr(unix, allow(dead_code))]
+    #[cfg_attr(unix, expect(dead_code, reason = "used on non-Unix targets"))]
     Stdout(std::io::Stdout),
 }
 

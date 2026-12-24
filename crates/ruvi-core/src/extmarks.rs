@@ -87,7 +87,10 @@ impl ExtmarkStore {
     }
 
     /// Inserts a new extmark and returns its allocated [`ExtmarkId`].
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors Extmark fields directly for public insertion API"
+    )]
     pub fn add(
         &mut self,
         ns: NamespaceId,

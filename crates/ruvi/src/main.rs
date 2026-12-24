@@ -451,7 +451,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     Ok(exit_code)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "borrows runtime subsystems")]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn event_loop(
     editor: &mut EditorState,
