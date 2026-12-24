@@ -23,6 +23,51 @@ fn every_listed_command_and_alias_is_known_to_the_parser() {
 }
 
 #[test]
+fn every_parser_command_and_alias_is_in_cmdline_completion() {
+    for &name in ruvi_modal::EX_COMMAND_NAMES {
+        let known = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
+        assert!(
+            known,
+            "`:{name}` is in EX_COMMAND_NAMES but the parser rejects it"
+        );
+        let entry = find_command(name);
+        assert!(
+            entry.is_some(),
+            "`:{name}` is accepted by parse_ex_command but missing from COMMANDS"
+        );
+        assert!(
+            !entry.unwrap().desc.is_empty(),
+            "`:{name}` has an empty completion description"
+        );
+    }
+}
+
+#[test]
+fn lifecycle_and_previously_missing_commands_complete_with_descriptions() {
+    let c = ExCompleter::new();
+    for (query, expected) in [
+        ("LspRename", "LspRename"),
+        ("LspInfo", "LspInfo"),
+        ("LspRestart", "LspRestart"),
+        ("Trust", "Trust"),
+        ("Plugins", "Plugins"),
+        ("PluginRestart", "PluginRestart"),
+        ("wa", "wall"),
+        ("wall", "wall"),
+        ("windo", "windo"),
+    ] {
+        let res = c
+            .complete_at(query, 0, &none(), 10)
+            .unwrap_or_else(|| panic!("expected completion for `:{query}`"));
+        assert_eq!(res.items[0].text, expected, "query={query}");
+        assert!(
+            !res.items[0].detail.is_empty(),
+            "expected description for `:{expected}`"
+        );
+    }
+}
+
+#[test]
 fn every_listed_option_is_known_to_the_parser() {
     for (name, short, _) in OPTIONS {
         for n in [name, short].into_iter().filter(|n| !n.is_empty()) {

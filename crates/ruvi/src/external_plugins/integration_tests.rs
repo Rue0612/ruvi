@@ -315,3 +315,113 @@ fn a_plugin_without_editor_write_cannot_edit() {
     assert_eq!(text, "world\n");
     assert!(message.contains("-32010"), "{message}");
 }
+
+// Why: `:PluginRestart <name>` must call `PluginHost::reset`, clear
+// `PluginState::Quarantined`, and let subsequent commands run in-session.
+#[test]
+fn restart_plugin_revives_a_quarantined_plugin_in_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths {
+        config_dir: tmp.path().join("config"),
+        data_dir: tmp.path().join("data"),
+        state_dir: tmp.path().join("state"),
+    };
+    let flag = tmp.path().join("healthy");
+    let package = paths.plugins_dir().join("flaky");
+    let source = package.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(
+        package.join("installed.toml"),
+        "format = 1\nname = \"flaky\"\nurl = \"https://example.com/flaky\"\nrev = \"0123456789012345678901234567890123456789\"\n",
+    )
+    .unwrap();
+    let script = format!(
+        "if [ ! -f \"{}\" ]; then exit 1; fi\n{FIXTURE}",
+        flag.display()
+    );
+    std::fs::write(source.join("run.sh"), script).unwrap();
+    std::fs::write(
+        source.join("ruvi-plugin.toml"),
+        r#"
+[plugin]
+name = "flaky"
+version = "0.1.0"
+protocol = 1
+
+[run]
+command = ["sh", "run.sh"]
+
+[activation]
+commands = [{ name = "Flaky", desc = "Run flaky" }]
+"#,
+    )
+    .unwrap();
+
+    let mut config = RuviConfig::default().with_plugins(vec![PluginSpec {
+        name: "flaky".to_owned(),
+        url: "https://example.com/flaky".to_owned(),
+        rev: Some("0123456789012345678901234567890123456789".to_owned()),
+        ..PluginSpec::default()
+    }]);
+    config.plugin_host.max_restarts = 1;
+    config.plugin_host.backoff_ms = 50;
+    config.plugin_host.backoff_max_ms = 50;
+
+    let (loaded, warnings) = Externals::load(
+        &config,
+        &paths,
+        None,
+        None,
+        Arc::new(|| {}),
+        Arc::new(|_| {}),
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut externals = loaded.expect("plugin loaded");
+    let mut editor = EditorState::new();
+    let modal = ModalEngine::new();
+    let cmd_id = CommandId::new("plugin.flaky.Flaky");
+
+    // Crash until quarantined.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    for _ in 0..2 {
+        assert!(externals.run_command(&cmd_id, String::new()));
+        let mut got = false;
+        while !got && std::time::Instant::now() < deadline {
+            got = !externals.poll(&mut editor, &modal).messages.is_empty();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(
+        externals.status()["flaky"].state,
+        PluginState::Quarantined,
+        "{:?}",
+        externals.status()
+    );
+
+    // Fix the external issue and run `:PluginRestart flaky`.
+    std::fs::write(&flag, "ok").unwrap();
+    let msg = externals.restart_plugin(Some("flaky"));
+    assert!(msg.contains("flaky"), "{msg}");
+    while externals.status()["flaky"].state != PluginState::Running
+        && std::time::Instant::now() < deadline
+    {
+        let _ = externals.poll(&mut editor, &modal);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(externals.status()["flaky"].state, PluginState::Running);
+
+    // Subsequent commands now execute against the revived plugin.
+    assert!(externals.run_command(&cmd_id, "after".to_owned()));
+    let mut messages: Vec<String> = Vec::new();
+    while !messages.iter().any(|m| m.contains("boom after")) && std::time::Instant::now() < deadline
+    {
+        messages.extend(externals.poll(&mut editor, &modal).messages);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        messages.iter().any(|m| m.contains("boom after")),
+        "{messages:?}"
+    );
+    externals.shutdown();
+}

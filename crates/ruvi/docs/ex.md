@@ -12,6 +12,11 @@
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` / `:e! [file]` — Open a file / reload from disk
 - `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
+- `:LspInfo` — Show running, failed, untrusted, and off-limits language servers
+- `:LspRestart [server]` — Stop language servers, clear failed starts, and re-attach open buffers
+- `:Trust [path]` — Trust the active workspace folder (or `path`) so language servers can start
+- `:Plugins` — Show external plugin states, crash counts, and last errors
+- `:PluginRestart [name]` — Reset quarantine/backoff and reactivate an external plugin
 - `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 
 ## Buffer Management

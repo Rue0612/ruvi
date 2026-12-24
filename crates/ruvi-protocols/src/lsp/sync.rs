@@ -12,19 +12,16 @@
 //! ([`DocUpdate::Full`]) when the buffer's history no longer reaches back
 //! that far, or when a server only accepts full syncs.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
 
-use lsp_types::{
-    Diagnostic, PublishDiagnosticsParams, TextDocumentContentChangeEvent, TextDocumentSyncKind,
-};
+use lsp_types::{Diagnostic, PublishDiagnosticsParams};
 use ropey::Rope;
-use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
 
 use super::complete::{self, CompletionRequest};
@@ -39,14 +36,16 @@ use super::uri::{path_to_uri, uri_to_path};
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 
 pub use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, content_changes,
+    DiagnosticsUpdate, DocUpdate, LspStatus, SyncCommand, SyncNotice, content_changes,
 };
+use super::sync_types::{build_change_events, restart_servers};
 
 /// Sends [`SyncCommand`]s to the sync thread.
 #[derive(Debug)]
 pub struct SyncHandle {
     tx: async_mpsc::UnboundedSender<Msg>,
     notices: Receiver<SyncNotice>,
+    status: Arc<Mutex<LspStatus>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -109,15 +108,28 @@ impl SyncHandle {
             tx: notice_tx,
             wake,
         };
+        let status: Arc<Mutex<LspStatus>> = Arc::default();
+        let thread_status = Arc::clone(&status);
         let thread = std::thread::Builder::new()
             .name("ruvi-lsp".to_owned())
-            .spawn(move || run(rx, &notifier, setup))
+            .spawn(move || run(rx, &notifier, &thread_status, setup))
             .ok()?;
         Some(Self {
             tx,
             notices,
+            status,
             thread: Some(thread),
         })
+    }
+
+    /// Snapshot of running, failed, untrusted, off-limits, and configured
+    /// servers. Never blocks on server I/O.
+    #[must_use]
+    pub fn status(&self) -> LspStatus {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The next notice for the user, if one is waiting. Never blocks.
@@ -154,7 +166,12 @@ impl SyncHandle {
     }
 }
 
-fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Setup) {
+fn run(
+    mut rx: async_mpsc::UnboundedReceiver<Msg>,
+    notices: &Notifier,
+    status: &Mutex<LspStatus>,
+    setup: Setup,
+) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -166,6 +183,7 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
         let (definitions, trust) = setup();
         let (manager, mut events) = LspManager::new(definitions, trust);
         let mut docs = Documents::new(manager);
+        docs.publish_status(status);
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
@@ -178,10 +196,16 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
                     }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.manager.set_definitions(definitions).await;
+                        docs.publish_status(status);
                         notices.send(SyncNotice::Reloaded);
+                    }
+                    Some(Msg::Doc(SyncCommand::Restart(server))) => {
+                        docs.restart(server.as_deref()).await;
+                        docs.publish_status(status);
                     }
                     Some(Msg::Doc(command)) => {
                         docs.handle(command).await;
+                        docs.publish_status(status);
                         for key in docs.untrusted.drain(..) {
                             notices.send(SyncNotice::Untrusted {
                                 server: key.name,
@@ -231,6 +255,10 @@ pub(super) struct Documents {
     pub(super) untrusted: Vec<ServerKey>,
     /// Servers refused for off-limits files since the last drain.
     pub(super) off_limits: Vec<ServerKey>,
+    /// Distinct untrusted servers observed for status reporting.
+    seen_untrusted: BTreeSet<ServerKey>,
+    /// Distinct off-limits servers observed for status reporting.
+    seen_off_limits: BTreeSet<ServerKey>,
 }
 
 impl Documents {
@@ -242,7 +270,29 @@ impl Documents {
             published: HashMap::new(),
             untrusted: Vec::new(),
             off_limits: Vec::new(),
+            seen_untrusted: BTreeSet::new(),
+            seen_off_limits: BTreeSet::new(),
         }
+    }
+
+    fn publish_status(&self, target: &Mutex<LspStatus>) {
+        let snapshot = LspStatus::snapshot(
+            &self.manager,
+            &self.open,
+            &self.seen_untrusted,
+            &self.seen_off_limits,
+        );
+        *target.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+    }
+
+    async fn restart(&mut self, server: Option<&str>) {
+        restart_servers(
+            &mut self.manager,
+            &mut self.open,
+            &mut self.published,
+            server,
+        )
+        .await;
     }
 
     pub(super) async fn handle(&mut self, command: SyncCommand) {
@@ -272,25 +322,29 @@ impl Documents {
                 self.versions.remove(&path);
                 self.published.retain(|(file, _), _| *file != path);
             }
-            // Handled by `navigate`, which needs the notice channel.
+            // Handled in `run`, which needs the notice channel or status lock.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
             | SyncCommand::Refactor(_)
-            | SyncCommand::Reload(_) => {}
+            | SyncCommand::Reload(_)
+            | SyncCommand::Restart(_) => {}
         }
     }
 
-    /// Starts answering `request` in the background; the reply goes out as a
-    /// [`SyncNotice::Nav`] (also when no server is attached to the file).
-    fn navigate(&self, request: NavRequest, notices: &Notifier) {
-        let clients = absolute(&request.path)
-            .and_then(|path| self.open.get(&path))
+    fn clients_for(&self, path: Option<&PathBuf>) -> Vec<Arc<super::LspClient>> {
+        path.and_then(|path| self.open.get(path))
             .map(|keys| {
                 keys.iter()
                     .filter_map(|key| self.manager.client(key).cloned())
                     .collect()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// Starts answering `request` in the background; the reply goes out as a
+    /// [`SyncNotice::Nav`] (also when no server is attached to the file).
+    fn navigate(&self, request: NavRequest, notices: &Notifier) {
+        let clients = self.clients_for(absolute(&request.path).as_ref());
         let notices = notices.clone();
         tokio::spawn(async move {
             let reply = navigate::run(clients, request).await;
@@ -302,14 +356,7 @@ impl Documents {
     /// goes out as a [`SyncNotice::Completion`] (also when no server is
     /// attached to the file).
     fn complete(&self, request: CompletionRequest, notices: &Notifier) {
-        let clients = absolute(&request.path)
-            .and_then(|path| self.open.get(&path))
-            .map(|keys| {
-                keys.iter()
-                    .filter_map(|key| self.manager.client(key).cloned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let clients = self.clients_for(absolute(&request.path).as_ref());
         let notices = notices.clone();
         tokio::spawn(async move {
             let reply = complete::run(clients, request).await;
@@ -322,15 +369,7 @@ impl Documents {
     /// is attached to the file).
     fn refactor(&self, mut request: Box<RefactorRequest>, notices: &Notifier) {
         let path = absolute(&request.path);
-        let clients = path
-            .as_ref()
-            .and_then(|path| self.open.get(path))
-            .map(|keys| {
-                keys.iter()
-                    .filter_map(|key| self.manager.client(key).cloned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let clients = self.clients_for(path.as_ref());
         request.versions.clone_from(&self.versions);
         request.diagnostics = self
             .published
@@ -385,6 +424,7 @@ impl Documents {
         for outcome in self.manager.attach(&path, language).await {
             match outcome {
                 AttachOutcome::Attached(key, client) => {
+                    self.seen_untrusted.remove(&key);
                     if client
                         .did_open(uri.clone(), language, version, text.to_string())
                         .is_ok()
@@ -394,10 +434,12 @@ impl Documents {
                 }
                 AttachOutcome::Untrusted(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    self.seen_untrusted.insert(key.clone());
                     self.untrusted.push(key);
                 }
                 AttachOutcome::OffLimits(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
                 AttachOutcome::Failed(..) => {}
@@ -412,23 +454,10 @@ impl Documents {
     fn change(&self, path: &Path, version: BufferVersion, update: &DocUpdate) {
         let Some(path) = absolute(path) else { return };
         self.each(&path, |client, uri| {
-            let events = match (client.change_kind(), update) {
-                (TextDocumentSyncKind::NONE, _) => return Ok(()),
-                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
-                    content_changes(changes, client.position_encoding())
-                }
-                (_, DocUpdate::Full(text)) => vec![full_text(text)],
-                // A server that wants full text: send the text after the last change.
-                (_, DocUpdate::Incremental(changes)) => {
-                    let mut text = changes.first().map(|c| c.pre_image.clone());
-                    if let Some(text) = text.as_mut() {
-                        for change in changes {
-                            *text = change.pre_image.clone();
-                            apply_edits(text, change);
-                        }
-                    }
-                    vec![full_text(&text.unwrap_or_default())]
-                }
+            let Some(events) =
+                build_change_events(client.change_kind(), client.position_encoding(), update)
+            else {
+                return Ok(());
             };
             client.did_change(uri, version, events)
         });
@@ -456,27 +485,13 @@ impl Documents {
     }
 }
 
-/// Applies `change` to `text` (which must be its `pre_image`).
-fn apply_edits(text: &mut Rope, change: &BufferChange) {
-    for edit in change.changes.edits().iter().rev() {
-        let start = text.byte_to_char(edit.start.0);
-        let end = text.byte_to_char(edit.old_end.0);
-        text.remove(start..end);
-        text.insert(start, &edit.replacement);
-    }
-}
-
-fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
-    TextDocumentContentChangeEvent {
-        range: None,
-        range_length: None,
-        text: text.to_string(),
-    }
-}
-
 fn absolute(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok()
 }
+
+#[cfg(test)]
+#[path = "sync_lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]

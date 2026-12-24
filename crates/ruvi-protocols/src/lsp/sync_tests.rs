@@ -1,6 +1,7 @@
 //! Tests of the sync thread against fake language servers.
 
-use ruvi_core::buffer::Buffer;
+use lsp_types::TextDocumentContentChangeEvent;
+use ruvi_core::buffer::{Buffer, BufferChange};
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 

@@ -34,6 +34,7 @@ mod operators;
 mod repeat;
 pub mod scopes;
 pub mod search;
+mod set_options;
 mod user_commands;
 mod visual;
 
@@ -65,11 +66,11 @@ pub use completion::{
     CompletionQuery, CompletionResult,
 };
 pub use ex::{
-    ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, LineAddr, LineRange,
-    SubstituteFlags, SubstituteOutcome, SubstitutePreview, SubstitutePreviewLine, SubstituteSpec,
-    compute_substitute_preview, compute_substitute_preview_at, execute_substitute,
-    parse_ex_command, parse_live_substitute, parse_set_option, parse_substitute,
-    resolve_line_range, translate_vim_replacement,
+    ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, EX_COMMAND_NAMES,
+    LineAddr, LineRange, SubstituteFlags, SubstituteOutcome, SubstitutePreview,
+    SubstitutePreviewLine, SubstituteSpec, compute_substitute_preview,
+    compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
+    parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 pub use key_conflicts::KeyTaken;
@@ -106,6 +107,16 @@ use motions::{
 /// Start of the custom command id `:LspRename {name}` produces; the new name
 /// follows it.
 pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";
+/// Custom command id `:Trust [path]` produces (`"lsp.trust"` or `"lsp.trust <path>"`).
+pub const LSP_TRUST_COMMAND: &str = "lsp.trust";
+/// Custom command id `:LspInfo` produces.
+pub const LSP_INFO_COMMAND: &str = "lsp.info";
+/// Custom command id `:LspRestart [server]` produces (`"lsp.restart"` or `"lsp.restart <server>"`).
+pub const LSP_RESTART_COMMAND: &str = "lsp.restart";
+/// Custom command id `:Plugins` produces.
+pub const PLUGINS_INFO_COMMAND: &str = "plugins.info";
+/// Custom command id `:PluginRestart [name]` produces (`"plugins.restart"` or `"plugins.restart <name>"`).
+pub const PLUGIN_RESTART_COMMAND: &str = "plugins.restart";
 
 /// `mini.surround`'s default `n_lines`.
 pub const DEFAULT_SURROUND_N_LINES: usize = 20;
