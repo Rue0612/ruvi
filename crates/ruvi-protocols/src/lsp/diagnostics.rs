@@ -85,11 +85,6 @@ impl DiagnosticStore {
         self.files.retain(|_, servers| !servers.is_empty());
     }
 
-    /// Forgets a document (buffer closed).
-    pub fn clear_document(&mut self, uri: &Uri) {
-        self.files.remove(uri);
-    }
-
     /// Whether anything is recorded for `uri`.
     #[must_use]
     pub fn has(&self, uri: &Uri) -> bool {

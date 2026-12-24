@@ -34,11 +34,6 @@ impl MacroRecorder {
         Self::default()
     }
 
-    /// Returns the register currently being recorded (`'a'..='z'` or `'0'..='9'`), if any.
-    pub(crate) fn recording_register(&self) -> Option<char> {
-        self.active.as_ref().map(|r| r.reg)
-    }
-
     /// Returns `true` if a macro recording is active.
     pub(crate) const fn is_recording(&self) -> bool {
         self.active.is_some()

@@ -140,11 +140,6 @@ impl ExtmarkStore {
         self.marks.remove(&id)
     }
 
-    /// Removes all extmarks belonging to `ns`.
-    pub fn clear_namespace(&mut self, ns: NamespaceId) {
-        self.marks.retain(|_, mark| mark.ns != ns);
-    }
-
     /// Returns a reference to an extmark by ID.
     #[must_use]
     pub fn get(&self, id: ExtmarkId) -> Option<&Extmark> {
@@ -154,11 +149,6 @@ impl ExtmarkStore {
     /// Iterates over all extmarks in ID order.
     pub fn iter(&self) -> impl Iterator<Item = &Extmark> {
         self.marks.values()
-    }
-
-    /// Iterates over all extmarks in a given namespace.
-    pub fn in_namespace(&self, ns: NamespaceId) -> impl Iterator<Item = &Extmark> {
-        self.marks.values().filter(move |m| m.ns == ns)
     }
 
     /// Returns the number of stored extmarks.
