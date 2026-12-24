@@ -27,6 +27,10 @@ fn input(width: u16) -> ModernInput<'static> {
         view: false,
         dirty: false,
         readonly: false,
+        truncated: false,
+        large_file_guard: false,
+        binary_guard: false,
+        encoding_lossy: false,
         filetype: Some("rust"),
         line_ending: LineEnding::Lf,
         size_bytes: 4311,
@@ -179,4 +183,72 @@ fn inactive_window_shows_full_path_on_one_bar() {
     assert_eq!(pieces[0].role, Role::Inactive);
     assert!(pieces[0].text.starts_with("/home/rue/ruvi/src/main.rs "));
     assert_eq!(text_width(&pieces[0].text), 50);
+}
+
+#[test]
+fn guard_badges_render_for_each_flag() {
+    let mut trunc = input(150);
+    trunc.readonly = true;
+    trunc.truncated = true;
+    trunc.large_file_guard = true;
+    let text = line(&modern_pieces(&trunc));
+    assert!(text.contains("[RO][TRUNC 10MiB]"), "{text:?}");
+    assert!(!text.contains("[LARGE]"), "{text:?}");
+
+    let mut large = input(150);
+    large.readonly = true;
+    large.large_file_guard = true;
+    let text = line(&modern_pieces(&large));
+    assert!(text.contains("[RO][LARGE]"), "{text:?}");
+    assert!(!text.contains("[TRUNC 10MiB]"), "{text:?}");
+
+    let mut bin = input(150);
+    bin.readonly = true;
+    bin.binary_guard = true;
+    let text = line(&modern_pieces(&bin));
+    assert!(text.contains("[RO][BIN]"), "{text:?}");
+
+    let mut lossy = input(150);
+    lossy.readonly = true;
+    lossy.encoding_lossy = true;
+    let text = line(&modern_pieces(&lossy));
+    assert!(text.contains("[RO][LOSSY]"), "{text:?}");
+
+    let mut all = input(160);
+    all.readonly = true;
+    all.truncated = true;
+    all.large_file_guard = true;
+    all.binary_guard = true;
+    all.encoding_lossy = true;
+    let text = line(&modern_pieces(&all));
+    assert!(text.contains("[RO][TRUNC 10MiB][BIN][LOSSY]"), "{text:?}");
+}
+
+#[test]
+fn classic_statusline_renders_guard_badges_from_snapshot() {
+    use crate::ui::UiTheme;
+    use crate::ui::grid::CellGrid;
+    use crate::ui::render::render_snapshot_to_grid;
+    use ruvi_core::editor::EditorState;
+    use ruvi_core::statusline::StatuslineStyle;
+
+    let mut editor = EditorState::new();
+    let mut settings = editor.statusline_settings().clone();
+    settings.style = StatuslineStyle::Classic;
+    editor.set_statusline_settings(settings);
+    editor.open_bytes(b"abc\0\xFFdef", Some(std::path::PathBuf::from("data.bin")));
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.truncated = true;
+    if let Some(win) = snap.windows.first_mut() {
+        win.truncated = true;
+    }
+
+    let mut grid = CellGrid::new(100, 6);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    // Statusline is on row height - 2 (row 4)
+    let row_text = grid.row_text(4);
+    assert!(
+        row_text.contains("[RO] [TRUNC 10MiB] [BIN] [LOSSY]"),
+        "{row_text:?}"
+    );
 }

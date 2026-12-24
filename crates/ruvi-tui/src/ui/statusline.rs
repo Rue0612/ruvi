@@ -69,6 +69,10 @@ pub(crate) struct ModernInput<'a> {
     pub view: bool,
     pub dirty: bool,
     pub readonly: bool,
+    pub truncated: bool,
+    pub large_file_guard: bool,
+    pub binary_guard: bool,
+    pub encoding_lossy: bool,
     pub filetype: Option<&'a str>,
     pub line_ending: LineEnding,
     pub size_bytes: usize,
@@ -217,6 +221,17 @@ fn format_raw_filename(input: &ModernInput<'_>) -> String {
     }
     if input.readonly {
         name.push_str("[RO]");
+    }
+    if input.truncated {
+        name.push_str("[TRUNC 10MiB]");
+    } else if input.large_file_guard {
+        name.push_str("[LARGE]");
+    }
+    if input.binary_guard {
+        name.push_str("[BIN]");
+    }
+    if input.encoding_lossy {
+        name.push_str("[LOSSY]");
     }
     name
 }
