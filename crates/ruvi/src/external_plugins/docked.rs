@@ -14,7 +14,7 @@ use ruvi_core::plugin_api::Capability;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::KeyPress;
-use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
     BufferRef, InputRef, PERMISSION_DENIED, Span, UiInputOpenParams, UiInputOpenResult,
     UiInputRefParams, UiInputRestoreParams, UiInputStatusParams, UiInputSubmitParams, ViewKey,
@@ -22,10 +22,10 @@ use ruvi_protocols::plugin::{
 };
 use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
-use serde::Serialize;
 
 use super::docked_keys::plugin_keys;
 use super::host_ui::Notice;
+use super::{invalid, to_value};
 
 /// One docked input.
 #[derive(Debug)]
@@ -75,14 +75,6 @@ pub struct Docked {
 
 fn denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
-}
-
-pub(super) fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
-}
-
-pub(super) fn to_value<T: Serialize>(value: &T) -> serde_json::Value {
-    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
 }
 
 /// The rows the active tab keeps free below its windows for its input.

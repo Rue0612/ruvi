@@ -14,6 +14,7 @@ fn tagged_node(id: &str, title: &str, group: Option<&str>, tags: &[&str]) -> Flo
         actions: Vec::new(),
         group: group.map(str::to_owned),
         tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        card: None,
     }
 }
 
@@ -62,11 +63,18 @@ fn layer_filter_highlights_matching_path_and_cycles_cleanly() {
                 ],
                 active_filter: Some("tier-0".into()),
                 groups: Vec::new(),
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();
 
-    let map = MapView::default().layout(store.active().unwrap(), MapSizes { textwidth: 80 });
+    let map = MapView::default().layout(
+        store.active().unwrap(),
+        MapSizes {
+            textwidth: 80,
+            view: (100, 30),
+        },
+    );
     let dimmed = |id: &str| map.find(id).unwrap().dimmed;
     // `agent` is highlighted because a `tier-0` edge connects it to `policy`.
     assert!(!dimmed("agent"));
@@ -100,6 +108,7 @@ fn update_validates_filters_and_resets_removed_active_filter() {
                 filters: vec![filter("t1", "T1", FlowStyle::Info)],
                 active_filter: Some("t1".into()),
                 groups: Vec::new(),
+                ..FlowOpenSpec::default()
             },
         )
         .unwrap();

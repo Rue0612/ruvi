@@ -381,75 +381,7 @@ struct YankFlash {
     until: std::time::Instant,
 }
 
-/// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.
-#[derive(Clone, Debug)]
-pub struct WindowRenderSnapshot {
-    /// Window identifier.
-    pub window_id: WindowId,
-    /// Displayed buffer identifier.
-    pub buffer_id: BufferId,
-    /// Outer terminal-cell rectangle allocated to this window (including statusline row).
-    pub rect: Rect,
-    /// `O(1)` shared snapshot of the buffer's [`ropey::Rope`].
-    pub rope: ropey::Rope,
-    /// Buffer version at snapshot time.
-    pub version: BufferVersion,
-    /// Soft-wrapped display map matching this window's viewport and options.
-    pub display_map: Arc<DisplayMap>,
-    /// Topmost visible visual row.
-    pub top_visual_row: VisualRow,
-    /// Leftmost visible display column.
-    pub left_col: DisplayCol,
-    /// Cursor position as `(buffer_row, buffer_char_idx, visual_point)`.
-    pub cursor: (BufferRow, CharIdx, VisualPoint),
-    /// Window-local display options.
-    pub options: WindowOptions,
-    /// Whether the displayed buffer has unsaved changes.
-    pub dirty: bool,
-    /// Whether the displayed buffer is read-only.
-    pub readonly: bool,
-    /// Display path/name of the buffer, if bound to a file.
-    pub file_name: Option<String>,
-    /// Whether the buffer stands for a view ruvi draws (only its name shows).
-    pub view: bool,
-    /// Whether this window is the currently focused window.
-    pub active: bool,
-    /// Per-row diff classification when paired in diff mode or with virtual lines.
-    pub diff_highlights: BTreeMap<BufferRow, DiffRowKind>,
-    /// Virtual lines drawn before each visible buffer row.
-    pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
-    /// Per-row inline changed byte ranges `(start, end)` when paired in diff mode.
-    pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    /// Number of virtual filler rows inserted immediately before each buffer row.
-    pub diff_filler_before: BTreeMap<BufferRow, u16>,
-    /// Number of virtual filler rows appended after the last buffer row.
-    pub diff_filler_eof: u16,
-    /// Search match byte ranges `(start, end)` per buffer row.
-    pub search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
-    pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
-    pub current_search_match: Option<(BufferRow, usize, usize)>,
-    /// Tree-sitter highlight spans for the visible rows.
-    pub syntax_highlights: BTreeMap<BufferRow, crate::highlight::RowHighlights>,
-    /// Visible rows where a fold starts: `true` when that fold is closed.
-    pub fold_markers: BTreeMap<BufferRow, bool>,
-    /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
-    pub mark_signs: BTreeMap<BufferRow, char>,
-    /// Indent guide cells per visible row (`indent_guides`), drawn over the
-    /// line from display column 0.
-    pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
-    /// Todo comment highlights per visible row (`todo_comments`).
-    pub todo_comments: BTreeMap<BufferRow, crate::todo_comments::TodoRow>,
-    /// Language server diagnostics per visible row (signs, undercurls, virtual text).
-    pub diagnostics: BTreeMap<BufferRow, crate::diagnostics::DiagnosticRow>,
-    /// Diagnostics of the whole buffer by severity (`Error`, `Warn`, `Info`, `Hint`).
-    pub diagnostic_counts: [usize; 4],
-    /// File type of the displayed buffer (`rust`, `markdown`, ...), if known.
-    pub filetype: Option<String>,
-    /// Line ending the displayed buffer is saved with.
-    pub line_ending: crate::buffer::LineEnding,
-}
+pub use self::snapshot::WindowRenderSnapshot;
 
 /// Immutable per-frame view of editor state consumed by `ruvi-tui`.
 #[derive(Clone, Debug)]
@@ -476,6 +408,14 @@ pub struct RenderSnapshot {
     pub dirty: bool,
     /// Whether the active buffer is marked read-only.
     pub readonly: bool,
+    /// Whether the active buffer was truncated on load.
+    pub truncated: bool,
+    /// Whether the active buffer triggered the large-file/long-line safety guard.
+    pub large_file_guard: bool,
+    /// Whether the active buffer triggered the binary-file safety guard.
+    pub binary_guard: bool,
+    /// Whether the active buffer was decoded lossily from non-UTF-8 bytes.
+    pub encoding_lossy: bool,
     /// Display path/name of the active buffer, if bound to a file.
     pub file_name: Option<String>,
     /// Whether the active buffer stands for a view ruvi draws.
@@ -803,7 +743,10 @@ impl EditorState {
     ///
     /// Returns `true` when a parse is still unfinished and another frame
     /// should be rendered soon. Always `false` without the `treesitter` feature.
-    #[allow(clippy::missing_const_for_fn, unused_variables)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::missing_const_for_fn, unused_variables, reason = "stub")
+    )]
     pub fn sync_syntax(&mut self, budget: std::time::Duration) -> bool {
         #[cfg(feature = "treesitter")]
         {
@@ -1158,13 +1101,6 @@ impl EditorState {
             .get_mut(&self.active_window)
             .expect("active window must exist")
             .options
-    }
-
-    /// Updates default [`WindowOptions`] used for newly created windows and applies them
-    /// to the active window.
-    pub fn apply_default_options(&mut self, options: WindowOptions) {
-        self.default_options = options.clone();
-        self.set_window_options(options);
     }
 
     /// File type of the active buffer: its own, then the attached grammar,

@@ -175,6 +175,8 @@ fn apply_changes(
                 load_theme_or_default(&new.theme, &paths.themes_dir(), new.transparent_background);
             return warning;
         }
+        services.theme =
+            crate::theme::builtin_theme_or_default(&new.theme, new.transparent_background);
     }
     None
 }

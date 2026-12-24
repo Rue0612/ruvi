@@ -1,7 +1,8 @@
 //! The picker over the project's files.
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::source::{PickerSource, Role, Row, Span};
 use crate::file_index::{FileIndex, Ranker};
@@ -9,7 +10,8 @@ use crate::plugin::HostRequest;
 
 /// The project's files, fuzzy-ranked.
 pub(crate) struct FilesSource {
-    index: FileIndex,
+    index: Option<Arc<FileIndex>>,
+    scanning: bool,
     ranker: Ranker,
     have_nerd_font: bool,
     /// Indices into `index`, best match first.
@@ -17,26 +19,35 @@ pub(crate) struct FilesSource {
 }
 
 impl FilesSource {
-    /// Scans the project at `root`.
-    pub(crate) fn new(root: &Path, have_nerd_font: bool) -> Self {
+    /// Opens the file picker with an optional cached index and scan status.
+    pub(crate) fn new(index: Option<Arc<FileIndex>>, scanning: bool, have_nerd_font: bool) -> Self {
         Self {
-            index: FileIndex::scan(root, false),
+            index,
+            scanning,
             ranker: Ranker::new(),
             have_nerd_font,
             hits: Vec::new(),
         }
     }
 
+    /// Installs a completed background scan and re-filters against `query`.
+    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
+        self.index = Some(index);
+        self.scanning = false;
+        self.filter(query);
+    }
+
     /// Relative paths of the current matches, best first.
     pub(crate) fn visible(&self) -> Vec<&str> {
-        self.hits
-            .iter()
-            .filter_map(|&i| self.index.file(i))
-            .collect()
+        let Some(index) = self.index.as_deref() else {
+            return Vec::new();
+        };
+        self.hits.iter().filter_map(|&i| index.file(i)).collect()
     }
 
     fn path(&self, index: usize) -> Option<PathBuf> {
-        self.hits.get(index).and_then(|&i| self.index.path(i))
+        let file_index = self.index.as_deref()?;
+        self.hits.get(index).and_then(|&i| file_index.path(i))
     }
 
     fn row<'a>(&self, file: &'a str, query: &str, ranker: &mut Ranker) -> Row<'a> {
@@ -63,7 +74,7 @@ impl FilesSource {
 
 impl PickerSource for FilesSource {
     fn title(&self) -> &'static str {
-        if self.index.is_truncated() {
+        if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
             " Files (first 100000) "
         } else {
             " Files "
@@ -71,7 +82,12 @@ impl PickerSource for FilesSource {
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.index.len())
+        match (self.index.as_deref(), self.scanning) {
+            (None, true) => "scanning...".to_owned(),
+            (None, false) => "0/0".to_owned(),
+            (Some(index), true) => format!("{}/{} scanning...", self.hits.len(), index.len()),
+            (Some(index), false) => format!("{}/{}", self.hits.len(), index.len()),
+        }
     }
 
     fn len(&self) -> usize {
@@ -79,17 +95,24 @@ impl PickerSource for FilesSource {
     }
 
     fn filter(&mut self, query: &str) {
-        self.hits = self.ranker.rank(&self.index, query);
+        if let Some(index) = self.index.as_deref() {
+            self.hits = self.ranker.rank(index, query);
+        } else {
+            self.hits.clear();
+        }
     }
 
     fn rows(&self, range: Range<usize>, query: &str) -> Vec<Row<'_>> {
+        let Some(index) = self.index.as_deref() else {
+            return Vec::new();
+        };
         // Highlighting needs a ranker of its own: drawing only borrows.
         let mut ranker = Ranker::new();
         self.hits
             .iter()
             .skip(range.start)
             .take(range.len())
-            .filter_map(|&i| self.index.file(i))
+            .filter_map(|&i| index.file(i))
             .map(|file| self.row(file, query, &mut ranker))
             .collect()
     }

@@ -27,23 +27,52 @@ pub struct DialogSnapshot {
     reading: Reading,
 }
 
-/// The part of a dialog's question a frontend drew.
+/// The part of a dialog's scrollable region a frontend drew.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DialogWindow {
     /// Width the question was wrapped at; other widths have other lines.
     pub width: usize,
     /// Lines of the whole wrapped question.
     pub lines: usize,
-    /// First line drawn.
+    /// Total scrollable rows (`lines` in split mode, or `lines + separator +
+    /// choices` when question and choices share one vertical viewport).
+    pub total: usize,
+    /// First scrollable row drawn.
     pub first: usize,
-    /// Lines drawn.
+    /// Scrollable rows drawn.
     pub visible: usize,
 }
 
 impl DialogWindow {
-    /// Whether the last line of the question is in the window.
+    /// Total scrollable rows, never smaller than `lines`.
+    const fn scroll_total(self) -> usize {
+        if self.total < self.lines {
+            self.lines
+        } else {
+            self.total
+        }
+    }
+
+    /// Whether question lines and choices share one scrollable viewport.
+    const fn is_unified(self) -> bool {
+        self.scroll_total() > self.lines
+    }
+
+    /// Whether the last scrollable row is in the window.
     const fn at_end(self) -> bool {
-        self.first + self.visible >= self.lines
+        self.first + self.visible >= self.scroll_total()
+    }
+
+    /// Range of question lines visible in this window.
+    const fn question_range(self) -> (usize, usize) {
+        let q_first = if self.first < self.lines {
+            self.first
+        } else {
+            self.lines
+        };
+        let end = self.first + self.visible;
+        let q_end = if end < self.lines { end } else { self.lines };
+        (q_first, q_end)
     }
 }
 
@@ -67,8 +96,9 @@ impl Reading {
             .window
             .is_some_and(|w| (w.width, w.lines) == (window.width, window.lines));
         let before = if same_lines { self.seen } else { 0 };
-        let seen = if window.first <= before {
-            before.max(window.first + window.visible)
+        let (q_first, q_end) = window.question_range();
+        let seen = if q_first <= before {
+            before.max(q_end)
         } else {
             before
         };
@@ -80,8 +110,9 @@ impl Reading {
         }
     }
 
-    /// Moves one line down. `false` at the end of the question. Never past
-    /// a line that was not drawn, however many keys come before a frame.
+    /// Moves one row down. `false` at the end of the scrollable region.
+    /// Never past a question line that was not drawn, however many keys come
+    /// before a frame.
     fn down(&mut self) -> bool {
         let Some(window) = self.window else {
             return false;
@@ -93,15 +124,37 @@ impl Reading {
         if next.at_end() {
             return false;
         }
-        self.top = (self.top + 1).min(self.seen);
+        let limit = if self.done {
+            window.scroll_total().saturating_sub(window.visible)
+        } else {
+            self.seen
+        };
+        self.top = (self.top + 1).min(limit);
         true
     }
 
-    /// Moves one line up. `false` at the start of the question.
+    /// Moves one row up. `false` at the start of the scrollable region.
     fn up(&mut self) -> bool {
         let moved = self.top > 0;
         self.top = self.top.saturating_sub(1);
         moved
+    }
+
+    /// Adjusts `top` so `row` is visible inside the last drawn window.
+    fn follow_row(&mut self, row: usize) {
+        let Some(window) = self.window else {
+            return;
+        };
+        if window.visible == 0 {
+            return;
+        }
+        if row < self.top {
+            self.top = row;
+        } else if row >= self.top + window.visible {
+            self.top = row + 1 - window.visible;
+        }
+        let max_top = window.scroll_total().saturating_sub(window.visible);
+        self.top = self.top.min(max_top);
     }
 }
 
@@ -184,20 +237,30 @@ impl DialogSnapshot {
         self
     }
 
-    /// First line to draw of a question wrapped into `lines` lines at
-    /// `width`, when `visible` of them fit. Another width starts over,
-    /// because its lines are not the ones the user read.
+    /// First row to draw of a scrollable dialog region of `total` rows (whose
+    /// first `lines` rows are the wrapped question at `width`), when `visible`
+    /// rows fit. Another width starts over, because its lines are not the ones
+    /// the user read.
     #[must_use]
-    pub fn first_line(&self, width: usize, lines: usize, visible: usize) -> usize {
+    pub fn first_row(&self, width: usize, lines: usize, total: usize, visible: usize) -> usize {
         let same_lines = self
             .reading
             .window
             .is_some_and(|w| (w.width, w.lines) == (width, lines));
         if same_lines {
-            self.reading.top.min(lines.saturating_sub(visible))
+            let max_top = total.max(lines).saturating_sub(visible);
+            self.reading.top.min(max_top)
         } else {
             0
         }
+    }
+
+    /// First line to draw of a question wrapped into `lines` lines at
+    /// `width`, when `visible` of them fit. Another width starts over,
+    /// because its lines are not the ones the user read.
+    #[must_use]
+    pub fn first_line(&self, width: usize, lines: usize, visible: usize) -> usize {
+        self.first_row(width, lines, lines, visible)
     }
 
     /// Records what a frame showed. The host calls it after every frame.
@@ -228,10 +291,8 @@ impl DialogSnapshot {
             return DialogOutcome::Open;
         }
         match input {
-            DialogInput::Next if self.reading.down() => {}
-            DialogInput::Prev if self.selected == 0 && self.reading.up() => {}
-            DialogInput::Next => self.selected = (self.selected + 1) % len,
-            DialogInput::Prev => self.selected = (self.selected + len - 1) % len,
+            DialogInput::Next => self.step_next(len),
+            DialogInput::Prev => self.step_prev(len),
             DialogInput::Confirm => return DialogOutcome::Chosen(self.selected.min(len - 1)),
             DialogInput::Cancel => return DialogOutcome::Chosen(self.cancel),
             DialogInput::Pick(index) if index < len => return DialogOutcome::Chosen(index),
@@ -249,137 +310,55 @@ impl DialogSnapshot {
         }
         DialogOutcome::Open
     }
+
+    fn step_next(&mut self, len: usize) {
+        if !self.reading.done {
+            let _ = self.reading.down();
+            return;
+        }
+        if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
+            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
+            let cur_row = choice_row(self.selected);
+            if cur_row >= self.reading.top + window.visible {
+                let _ = self.reading.down();
+            } else {
+                self.selected = (self.selected + 1) % len;
+                self.reading.follow_row(choice_row(self.selected));
+            }
+            return;
+        }
+        if !self.reading.down() {
+            self.selected = (self.selected + 1) % len;
+        }
+    }
+
+    fn step_prev(&mut self, len: usize) {
+        if !self.reading.done {
+            let _ = self.reading.up();
+            return;
+        }
+        if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
+            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
+            let cur_row = choice_row(self.selected);
+            if self.selected == 0 {
+                if !self.reading.up() {
+                    self.selected = len - 1;
+                    self.reading.follow_row(choice_row(self.selected));
+                }
+            } else if cur_row >= self.reading.top + window.visible {
+                let _ = self.reading.up();
+            } else {
+                self.selected -= 1;
+                self.reading.follow_row(choice_row(self.selected));
+            }
+            return;
+        }
+        if self.selected > 0 || !self.reading.up() {
+            self.selected = (self.selected + len - 1) % len;
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn yes_no() -> DialogSnapshot {
-        DialogSnapshot::new(
-            "Trust this folder?",
-            vec!["question".into()],
-            vec![
-                DialogChoice::new("Trust", Some('y')),
-                DialogChoice::new("Not now", Some('n')),
-            ],
-            1,
-        )
-    }
-
-    /// A whole question of `lines` lines, or the part from `first`.
-    fn window(lines: usize, first: usize, visible: usize) -> DialogWindow {
-        DialogWindow {
-            width: 40,
-            lines,
-            first,
-            visible,
-        }
-    }
-
-    /// Draws `visible` lines of a question of `lines` lines, as a frame does.
-    fn draw(d: &mut DialogSnapshot, lines: usize, visible: usize) {
-        let first = d.first_line(40, lines, visible);
-        d.shown(window(lines, first, visible));
-    }
-
-    const ANSWERS: [DialogInput; 3] = [
-        DialogInput::Confirm,
-        DialogInput::Pick(0),
-        DialogInput::Shortcut('y'),
-    ];
-
-    fn takes_answers(d: &DialogSnapshot) -> bool {
-        let taken = ANSWERS.map(|input| d.clone().input(input) != DialogOutcome::Open);
-        assert!(taken.iter().all(|t| *t == taken[0]), "{taken:?}");
-        taken[0]
-    }
-
-    #[test]
-    fn a_question_takes_answers_only_after_its_last_line_was_drawn() {
-        let mut d = yes_no();
-        assert!(!takes_answers(&d), "nothing was drawn yet");
-        draw(&mut d, 5, 3);
-        assert!(!takes_answers(&d));
-        d.input(DialogInput::Next);
-        draw(&mut d, 5, 3);
-        assert!(!takes_answers(&d));
-        d.input(DialogInput::Next);
-        assert!(!takes_answers(&d), "the last line is not on the screen yet");
-        draw(&mut d, 5, 3);
-        assert!(takes_answers(&d));
-        assert_eq!(d.selected, 0, "reading does not move the selection");
-        // Going back up keeps it answerable.
-        d.input(DialogInput::Prev);
-        draw(&mut d, 5, 3);
-        assert_eq!(d.first_line(40, 5, 3), 1);
-        assert!(takes_answers(&d));
-    }
-
-    #[test]
-    fn cancelling_always_works() {
-        let mut d = yes_no();
-        assert_eq!(d.input(DialogInput::Cancel), DialogOutcome::Chosen(1));
-        draw(&mut d, 5, 3);
-        assert_eq!(d.input(DialogInput::Cancel), DialogOutcome::Chosen(1));
-    }
-
-    #[test]
-    fn keys_between_two_frames_never_skip_a_line() {
-        let mut d = yes_no();
-        draw(&mut d, 20, 2);
-        for _ in 0..30 {
-            d.input(DialogInput::Next);
-        }
-        assert_eq!(d.first_line(40, 20, 2), 2);
-        assert!(!takes_answers(&d));
-    }
-
-    #[test]
-    fn a_new_width_starts_the_question_over() {
-        let mut d = yes_no();
-        draw(&mut d, 5, 3);
-        d.input(DialogInput::Next);
-        assert_eq!(d.first_line(30, 8, 3), 0);
-        d.shown(DialogWindow {
-            width: 30,
-            ..window(8, 0, 3)
-        });
-        assert!(!takes_answers(&d));
-        // A window that starts after a line nobody saw does not count.
-        d.shown(DialogWindow {
-            width: 30,
-            ..window(8, 5, 3)
-        });
-        assert!(!takes_answers(&d));
-    }
-
-    #[test]
-    fn moving_wraps_and_confirm_answers_with_the_selection() {
-        let mut d = yes_no();
-        draw(&mut d, 1, 1);
-        assert_eq!(d.selected, 0);
-        assert_eq!(d.input(DialogInput::Next), DialogOutcome::Open);
-        assert_eq!(d.selected, 1);
-        d.input(DialogInput::Next);
-        assert_eq!(d.selected, 0, "wraps forward");
-        d.input(DialogInput::Prev);
-        assert_eq!(d.selected, 1, "wraps backward");
-        assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
-    }
-
-    #[test]
-    fn shortcuts_numbers_and_cancel_answer_at_once() {
-        let mut d = yes_no();
-        draw(&mut d, 1, 1);
-        assert_eq!(
-            d.input(DialogInput::Shortcut('Y')),
-            DialogOutcome::Chosen(0)
-        );
-        assert_eq!(d.input(DialogInput::Shortcut('x')), DialogOutcome::Open);
-        assert_eq!(d.input(DialogInput::Pick(1)), DialogOutcome::Chosen(1));
-        assert_eq!(d.input(DialogInput::Pick(7)), DialogOutcome::Open);
-        assert_eq!(d.input(DialogInput::Cancel), DialogOutcome::Chosen(1));
-        assert_eq!(d.selected, 0, "answering does not move the selection");
-    }
-}
+#[path = "dialog_tests.rs"]
+mod tests;

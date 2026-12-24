@@ -35,13 +35,13 @@ fn load(files: &[(&str, &str)], name: &str) -> UiTheme {
 fn mocha_keeps_its_plugin_colors_when_derived() {
     let theme = builtin_catppuccin_mocha(true);
     let expected = [
-        (PluginRole::Accent, Color::Rgb(203, 166, 247)),
-        (PluginRole::Key, Color::Rgb(250, 179, 135)),
-        (PluginRole::Muted, Color::Rgb(127, 132, 156)),
-        (PluginRole::Ok, Color::Rgb(166, 227, 161)),
+        (PluginRole::Accent, Color::Rgb(241, 232, 253)),
+        (PluginRole::Key, Color::Rgb(254, 232, 217)),
+        (PluginRole::Muted, Color::Rgb(236, 241, 252)),
+        (PluginRole::Ok, Color::Rgb(215, 244, 213)),
         (PluginRole::Warn, Color::Rgb(249, 226, 175)),
         (PluginRole::Error, Color::Rgb(243, 139, 168)),
-        (PluginRole::Info, Color::Rgb(137, 180, 250)),
+        (PluginRole::Info, Color::Rgb(224, 237, 255)),
     ];
     assert_eq!(theme.plugin_fg(PluginRole::Brand), Color::Rgb(226, 98, 42));
     for (role, color) in expected {

@@ -18,10 +18,6 @@ pub struct CharIdx(pub usize);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Utf16Col(pub usize);
 
-/// Zero-based extended grapheme cluster index within a line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GraphemeIdx(pub usize);
-
 /// Zero-based terminal display column offset (accounting for tabs and wide chars).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DisplayCol(pub usize);

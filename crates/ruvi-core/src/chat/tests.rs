@@ -155,3 +155,229 @@ fn wrapping_counts_the_codes_of_invisible_characters() {
     let layout = ChatLayout::new(chat.blocks(), 12);
     assert_eq!(layout.rows.len(), 2);
 }
+
+#[test]
+fn append_batch_is_atomic_and_returns_exact_deltas() {
+    let mut chat = log(&[(ChatBlockKind::User, "one"), (ChatBlockKind::Agent, "two")]);
+    let v0 = chat.version();
+
+    assert_eq!(
+        chat.append_batch(std::iter::empty::<(u64, ChatBlockKind, &str)>()),
+        Ok(ChatDelta::None)
+    );
+    assert_eq!(chat.version(), v0);
+
+    // Duplicate with existing block rejects the whole batch.
+    assert_eq!(
+        chat.append_batch([
+            (3, ChatBlockKind::Agent, "three"),
+            (1, ChatBlockKind::Agent, "dup"),
+        ]),
+        Err(ChatError::DuplicateBlock(1))
+    );
+    assert_eq!(chat.blocks().len(), 2);
+    assert_eq!(chat.version(), v0);
+
+    // Duplicate within batch rejects the whole batch.
+    assert_eq!(
+        chat.append_batch([
+            (3, ChatBlockKind::Agent, "three"),
+            (3, ChatBlockKind::Agent, "dup"),
+        ]),
+        Err(ChatError::DuplicateBlock(3))
+    );
+    assert_eq!(chat.blocks().len(), 2);
+
+    // Oversized block rejects the whole batch.
+    let too_long = "a".repeat(MAX_BLOCK_CHARS + 1);
+    assert_eq!(
+        chat.append_batch([
+            (3, ChatBlockKind::Agent, "three"),
+            (4, ChatBlockKind::Agent, too_long.as_str()),
+        ]),
+        Err(ChatError::TextTooLong)
+    );
+    assert_eq!(chat.blocks().len(), 2);
+    assert_eq!(chat.version(), v0);
+
+    // Valid batch appends atomically.
+    assert_eq!(
+        chat.append_batch([
+            (3, ChatBlockKind::Tool, "three"),
+            (4, ChatBlockKind::Notice, "four"),
+        ]),
+        Ok(ChatDelta::Appended {
+            evicted: 0,
+            added: 2
+        })
+    );
+    assert_eq!(chat.blocks().len(), 4);
+    assert_eq!(chat.version(), v0 + 1);
+}
+
+#[test]
+fn incremental_layout_matches_full_rebuild_across_evictions() {
+    let mut chat = ChatLog::default();
+    let width = 18;
+    let mut layout = ChatLayout::new(chat.blocks(), width);
+    let kinds = [
+        ChatBlockKind::User,
+        ChatBlockKind::Agent,
+        ChatBlockKind::Tool,
+        ChatBlockKind::Notice,
+        ChatBlockKind::Review,
+    ];
+    for id in 0..u64::try_from(MAX_CHAT_BLOCKS + 5).unwrap() {
+        let kind = kinds[usize::try_from(id).unwrap() % kinds.len()];
+        let text = format!("block {id} é 日本語\u{200B} wrap");
+        let delta = chat.append(id, kind, &text).unwrap();
+        layout.apply_delta(chat.blocks(), width, delta);
+        if id >= u64::try_from(MAX_CHAT_BLOCKS - 2).unwrap() {
+            assert_eq!(layout, ChatLayout::new(chat.blocks(), width));
+        }
+    }
+
+    // Batch append that evicts blocks and reuses an evicted id in the same batch.
+    let delta = chat
+        .append_batch([
+            (10_000, ChatBlockKind::User, "reusing evicted id next"),
+            (5, ChatBlockKind::Agent, "\n\nreused id 5\n"),
+        ])
+        .unwrap();
+    assert_eq!(
+        delta,
+        ChatDelta::Appended {
+            evicted: 2,
+            added: 2
+        }
+    );
+    layout.apply_delta(chat.blocks(), width, delta);
+    assert_eq!(layout, ChatLayout::new(chat.blocks(), width));
+
+    // Batch larger than MAX_CHAT_BLOCKS evicts the entire previous log.
+    let huge: Vec<(u64, ChatBlockKind, String)> = (0..MAX_CHAT_BLOCKS + 3)
+        .map(|i| {
+            let id = 20_000 + u64::try_from(i).unwrap();
+            (id, kinds[i % kinds.len()], format!("huge {i}"))
+        })
+        .collect();
+    let delta = chat
+        .append_batch(huge.iter().map(|(id, k, t)| (*id, *k, t.as_str())))
+        .unwrap();
+    assert_eq!(
+        delta,
+        ChatDelta::Appended {
+            evicted: MAX_CHAT_BLOCKS,
+            added: MAX_CHAT_BLOCKS,
+        }
+    );
+    layout.apply_delta(chat.blocks(), width, delta);
+    assert_eq!(layout, ChatLayout::new(chat.blocks(), width));
+}
+
+mod prop_tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[derive(Clone, Debug)]
+    enum Op {
+        Append(ChatBlockKind, String),
+        AppendBatch(Vec<(ChatBlockKind, String)>),
+        Write(usize, String),
+        Update(usize, String),
+        Resize(u16),
+    }
+
+    fn arb_kind() -> impl Strategy<Value = ChatBlockKind> {
+        prop_oneof![
+            Just(ChatBlockKind::User),
+            Just(ChatBlockKind::Agent),
+            Just(ChatBlockKind::Tool),
+            Just(ChatBlockKind::TurnMeta),
+            Just(ChatBlockKind::Review),
+            Just(ChatBlockKind::ReviewEnded),
+            Just(ChatBlockKind::Question),
+            Just(ChatBlockKind::Permission),
+            Just(ChatBlockKind::Notice),
+        ]
+    }
+
+    fn arb_text() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just(String::new()),
+            Just("\n\n".to_owned()),
+            Just("\nhello\n".to_owned()),
+            Just("ab\u{200B}cd é 日本語 🚀".to_owned()),
+            "[a-z \n\t\r]{0,40}",
+            "[a-zA-Z0-9 é日本語🚀\u{200B}\n]{0,30}",
+        ]
+    }
+
+    fn arb_op() -> impl Strategy<Value = Op> {
+        prop_oneof![
+            (arb_kind(), arb_text()).prop_map(|(k, t)| Op::Append(k, t)),
+            prop::collection::vec((arb_kind(), arb_text()), 0..4).prop_map(Op::AppendBatch),
+            (0usize..16, arb_text()).prop_map(|(i, t)| Op::Write(i, t)),
+            (0usize..16, arb_text()).prop_map(|(i, t)| Op::Update(i, t)),
+            (1u16..48).prop_map(Op::Resize),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn incremental_layout_matches_full_rebuild(
+            init_width in 1u16..48,
+            ops in prop::collection::vec(arb_op(), 1..40),
+        ) {
+            let mut chat = ChatLog::default();
+            let mut width = init_width;
+            let mut layout = ChatLayout::new(chat.blocks(), width);
+            let mut next_id = 1u64;
+
+            for op in ops {
+                match op {
+                    Op::Append(kind, text) => {
+                        let id = next_id;
+                        next_id += 1;
+                        let delta = chat.append(id, kind, &text).unwrap();
+                        layout.apply_delta(chat.blocks(), width, delta);
+                    }
+                    Op::AppendBatch(items) => {
+                        let batch: Vec<(u64, ChatBlockKind, String)> = items
+                            .into_iter()
+                            .map(|(k, t)| {
+                                let id = next_id;
+                                next_id += 1;
+                                (id, k, t)
+                            })
+                            .collect();
+                        let delta = chat
+                            .append_batch(batch.iter().map(|(id, k, t)| (*id, *k, t.as_str())))
+                            .unwrap();
+                        layout.apply_delta(chat.blocks(), width, delta);
+                    }
+                    Op::Write(target, text) => {
+                        if !chat.blocks().is_empty() {
+                            let id = chat.blocks()[target % chat.blocks().len()].id;
+                            let delta = chat.write(id, &text).unwrap();
+                            layout.apply_delta(chat.blocks(), width, delta);
+                        }
+                    }
+                    Op::Update(target, text) => {
+                        if !chat.blocks().is_empty() {
+                            let id = chat.blocks()[target % chat.blocks().len()].id;
+                            let delta = chat.update(id, &text).unwrap();
+                            layout.apply_delta(chat.blocks(), width, delta);
+                        }
+                    }
+                    Op::Resize(new_width) => {
+                        width = new_width;
+                        layout = ChatLayout::new(chat.blocks(), width);
+                    }
+                }
+                prop_assert_eq!(&layout, &ChatLayout::new(chat.blocks(), width));
+            }
+        }
+    }
+}

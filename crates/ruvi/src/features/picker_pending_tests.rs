@@ -18,7 +18,7 @@ fn item(tab: u64, block: u64, kind: &'static str, text: &str) -> PendingItem {
 
 fn open() -> PluginHost {
     let mut host = PluginHost::new();
-    host.register(plugin_spec(std::env::temp_dir(), false));
+    host.register(plugin_spec(std::env::temp_dir(), false, Arc::new(|| {})));
     assert!(host.load(PLUGIN_NAME));
     host.get_mut::<Picker>().unwrap().open_pending(vec![
         item(2, 7, "review", "2 files to review"),
