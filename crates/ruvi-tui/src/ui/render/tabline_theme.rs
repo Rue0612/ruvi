@@ -34,16 +34,16 @@ impl TablineTheme {
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
         Self {
-            fg: Color::Rgb(221, 227, 244),           // Accessible Overlay1 #DDE3F4
-            bg: Color::Rgb(24, 24, 37),              // Mantle #181825
-            active_fg: Color::Rgb(236, 241, 252),    // Accessible Text #ECF1FC
-            active_bg: Color::Rgb(99, 105, 134),     // Accessible Surface1 #636986
-            fill_bg: Color::Rgb(17, 17, 27),         // Crust #11111B
-            count_fg: Color::Rgb(226, 239, 255),     // Accessible Blue #E2EFFF (Title)
-            indicator_fg: Color::Rgb(180, 208, 255), // Accessible Blue #B4D0FF
+            fg: Color::Rgb(127, 132, 156),                    // Overlay1 #7F849C
+            bg: Color::Rgb(24, 24, 37),                       // Mantle #181825
+            active_fg: Color::Rgb(205, 214, 244),             // Text #CDD6F4
+            active_bg: Color::Rgb(69, 71, 90),                // Surface1 #45475A
+            fill_bg: Color::Rgb(17, 17, 27),                  // Crust #11111B
+            count_fg: Color::Rgb(137, 180, 250),              // Blue #89B4FA (Title)
+            indicator_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             inactive_indicator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
-            hover_bg: Color::Rgb(96, 100, 124),      // Accessible Surface0 #60647C
-            close_fg: Color::Rgb(236, 241, 252),     // Accessible Text #ECF1FC
+            hover_bg: Color::Rgb(49, 50, 68),                 // Surface0 #313244
+            close_fg: Color::Rgb(205, 214, 244),              // Text #CDD6F4
         }
     }
 }

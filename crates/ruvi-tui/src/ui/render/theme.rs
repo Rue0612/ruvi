@@ -69,24 +69,24 @@ impl SyntaxPalette {
         self.0[group as usize] = style;
     }
 
-    /// Catppuccin Mocha syntax colors tuned for WCAG 2.2 AA contrast on all highlight surfaces.
+    /// Catppuccin Mocha syntax colors (matching `catppuccin/nvim`).
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
-        const ROSEWATER: Color = Color::Rgb(250, 235, 232);
-        const PINK: Color = Color::Rgb(251, 231, 245);
-        const MAUVE: Color = Color::Rgb(241, 232, 253);
-        const RED: Color = Color::Rgb(253, 230, 236);
-        const MAROON: Color = Color::Rgb(250, 232, 235);
-        const PEACH: Color = Color::Rgb(254, 232, 217);
-        const YELLOW: Color = Color::Rgb(251, 236, 200);
-        const GREEN: Color = Color::Rgb(215, 244, 213);
-        const TEAL: Color = Color::Rgb(211, 243, 237);
-        const SKY: Color = Color::Rgb(210, 242, 248);
-        const SAPPHIRE: Color = Color::Rgb(216, 240, 250);
-        const BLUE: Color = Color::Rgb(224, 237, 255);
-        const LAVENDER: Color = Color::Rgb(232, 236, 255);
-        const TEXT: Color = Color::Rgb(236, 241, 252);
-        const OVERLAY2: Color = Color::Rgb(232, 235, 242);
+        const ROSEWATER: Color = Color::Rgb(245, 224, 220);
+        const PINK: Color = Color::Rgb(245, 194, 231);
+        const MAUVE: Color = Color::Rgb(203, 166, 247);
+        const RED: Color = Color::Rgb(243, 139, 168);
+        const MAROON: Color = Color::Rgb(235, 160, 172);
+        const PEACH: Color = Color::Rgb(250, 179, 135);
+        const YELLOW: Color = Color::Rgb(249, 226, 175);
+        const GREEN: Color = Color::Rgb(166, 227, 161);
+        const TEAL: Color = Color::Rgb(148, 226, 213);
+        const SKY: Color = Color::Rgb(137, 220, 235);
+        const SAPPHIRE: Color = Color::Rgb(116, 199, 236);
+        const BLUE: Color = Color::Rgb(137, 180, 250);
+        const LAVENDER: Color = Color::Rgb(180, 190, 254);
+        const TEXT: Color = Color::Rgb(205, 214, 244);
+        const OVERLAY2: Color = Color::Rgb(147, 153, 178);
 
         let mut p = Self::EMPTY;
         p.set(
@@ -170,11 +170,11 @@ impl MapTheme {
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
         Self {
-            node_bg: Color::Rgb(101, 105, 129), // Accessible Surface0 #656981
-            selected_bg: Color::Rgb(97, 104, 136), // Accessible Surface1 #616888
-            selected_fg: Color::Rgb(220, 235, 255), // Accessible Blue #DCEBFF
-            group_fg: Color::Rgb(211, 243, 237), // Accessible Teal #D3F3ED
-            link_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
+            selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
+            selected_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
+            link_fg: Color::Rgb(88, 91, 112),       // Surface2 #585B70
         }
     }
 }
@@ -356,44 +356,44 @@ impl UiTheme {
     #[must_use]
     pub const fn catppuccin_mocha_transparent() -> Self {
         Self {
-            fg: Color::Rgb(236, 241, 252),               // Accessible Text #ECF1FC
+            fg: Color::Rgb(205, 214, 244),               // Text #CDD6F4
             bg: Color::Reset,                            // Transparent terminal bg
-            cursorline_bg: Color::Rgb(101, 105, 129),    // Accessible Surface0 #656981
-            gutter_fg: Color::Rgb(233, 238, 250),        // Accessible Overlay0 #E9EEFA
-            gutter_active_fg: Color::Rgb(232, 236, 255), // Accessible Lavender #E8ECFF
-            sign_fg: Color::Rgb(236, 241, 252),          // Accessible Overlay1 #ECF1FC
-            mark_sign_fg: Color::Rgb(211, 243, 237),     // Accessible Teal #D3F3ED
+            cursorline_bg: Color::Rgb(49, 50, 68),       // Surface0 #313244
+            gutter_fg: Color::Rgb(108, 112, 134),        // Overlay0 #6C7086
+            gutter_active_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
+            sign_fg: Color::Rgb(127, 132, 156),          // Overlay1 #7F849C
+            mark_sign_fg: Color::Rgb(148, 226, 213),     // Teal #94E2D5 (DiagnosticHint)
             diagnostic_error_fg: Color::Rgb(243, 139, 168),
             diagnostic_warn_fg: Color::Rgb(249, 226, 175),
             diagnostic_info_fg: Color::Rgb(137, 220, 235),
-            diagnostic_hint_fg: Color::Rgb(211, 243, 237),
+            diagnostic_hint_fg: Color::Rgb(148, 226, 213),
             diagnostic_error_bg: Color::Rgb(50, 40, 58),
             diagnostic_warn_bg: Color::Rgb(51, 49, 58),
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
-            statusline_fg: Color::Rgb(236, 241, 252), // Accessible Text #ECF1FC
+            statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             statusline_mode_fg: Color::Rgb(24, 24, 37), // Mantle #181825
             statusline_mode_bg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            cmdline_fg: Color::Rgb(236, 241, 252),    // Accessible Text #ECF1FC
+            cmdline_fg: Color::Rgb(205, 214, 244),    // Text #CDD6F4
             cmdline_bg: Color::Reset,                 // Transparent terminal bg
-            float_border_fg: Color::Rgb(220, 235, 255), // Accessible Blue #DCEBFF
-            float_title_fg: Color::Rgb(232, 236, 255), // Accessible Lavender #E8ECFF
-            float_fg: Color::Rgb(236, 241, 252),      // Accessible Text #ECF1FC
+            float_border_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            float_title_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
+            float_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
             float_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
-            whitespace_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
-            tilde_fg: Color::Rgb(108, 112, 134),      // Overlay0 #6C7086
+            whitespace_fg: Color::Rgb(88, 91, 112),   // Surface2 #585B70
+            tilde_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
             undercurl_warn: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             undercurl_error: Color::Rgb(243, 139, 168), // Red #F38BA8
             undercurl_info: Color::Rgb(137, 220, 235), // Sky #89DCEB
-            undercurl_hint: Color::Rgb(211, 243, 237), // Accessible Teal #D3F3ED
-            visual_bg: Color::Rgb(97, 104, 136),      // Accessible Surface1 #616888
-            divider_fg: Color::Rgb(108, 112, 134),    // Overlay0 #6C7086
+            undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
+            visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
+            divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff: DiffTheme::catppuccin_mocha(),
-            search_fg: Color::Rgb(236, 241, 252), // Accessible Text #ECF1FC
+            search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
@@ -405,35 +405,35 @@ impl UiTheme {
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             plugin: PluginColors {
                 brand_fg: Some(Color::Rgb(226, 98, 42)), // ruvi brand cursor #E2622A
-                brand_dark_fg: Some(Color::Rgb(214, 108, 56)), // accessible brand corners #D66C38
+                brand_dark_fg: Some(Color::Rgb(168, 67, 26)), // ruvi brand corners #A8431A
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
             transcript: ChatColors::UNSET,
             map: MapTheme::catppuccin_mocha(),
-            indent_guide_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086 (IblIndent)
+            indent_guide_fg: Color::Rgb(49, 50, 68), // Surface0 #313244 (IblIndent)
             indent_scope_fg: Color::Rgb(147, 153, 178), // Overlay2 #9399B2 (IblScope)
-            todo_fix_fg: Color::Rgb(243, 139, 168),     // Red #F38BA8
-            todo_todo_fg: Color::Rgb(137, 220, 235),    // Sky #89DCEB
-            todo_hack_fg: Color::Rgb(249, 226, 175),    // Yellow #F9E2AF
-            todo_warn_fg: Color::Rgb(249, 226, 175),    // Yellow #F9E2AF
-            todo_perf_fg: Color::Rgb(242, 205, 205),    // Flamingo #F2CDCD
-            todo_note_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
-            todo_test_fg: Color::Rgb(242, 205, 205),    // Flamingo #F2CDCD
-            todo_keyword_fg: Color::Rgb(0, 0, 0), // Black #000000 (todo-comments' dark contrast)
-            foldcolumn_fg: Color::Rgb(233, 238, 250), // Accessible Overlay0 #E9EEFA
-            folded_fg: Color::Rgb(163, 198, 255), // Accessible Blue #A3C6FF
-            folded_bg: Color::Reset,              // Transparent terminal bg
+            todo_fix_fg: Color::Rgb(243, 139, 168),  // Red #F38BA8
+            todo_todo_fg: Color::Rgb(137, 220, 235), // Sky #89DCEB
+            todo_hack_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            todo_warn_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            todo_perf_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
+            todo_note_fg: Color::Rgb(148, 226, 213), // Teal #94E2D5
+            todo_test_fg: Color::Rgb(242, 205, 205), // Flamingo #F2CDCD
+            todo_keyword_fg: Color::Rgb(0, 0, 0),    // Black #000000 (todo-comments' dark contrast)
+            foldcolumn_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            folded_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
+            folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
-            which_key_separator_fg: Color::Rgb(233, 238, 250), // Accessible Overlay0 #E9EEFA
+            which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             progress_title_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
             progress_icon_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Question)
             progress_running_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF (WarningMsg)
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
-            dialog_key_fg: Color::Rgb(254, 224, 204), // Accessible Peach #FEE0CC
-            dialog_selected_bg: Color::Rgb(96, 100, 124), // Accessible Surface1 #60647C (PmenuSel)
-            more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
+            dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
+            dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
+            more_msg_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8

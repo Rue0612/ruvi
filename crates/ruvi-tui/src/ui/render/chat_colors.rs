@@ -6,9 +6,9 @@ use super::{Color, UiTheme};
 
 /// How far a panel's background moves from `float_bg` toward `fg`, in
 /// thousandths.
-pub const PANEL_MIX_PERMILLE: u16 = 380;
+pub const PANEL_MIX_PERMILLE: u16 = 50;
 /// How far the selected block's background moves, in thousandths.
-pub const SELECTED_MIX_PERMILLE: u16 = 395;
+pub const SELECTED_MIX_PERMILLE: u16 = 120;
 const PERMILLE: u16 = 1000;
 
 /// The chat colors a theme sets; `None` means derived.
