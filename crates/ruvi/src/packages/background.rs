@@ -3,7 +3,8 @@
 use std::sync::mpsc;
 
 use ruvi_core::packages::PackageError;
-use ruvi_core::packages::manager::{Kind, Manager, Outcome, Report};
+use ruvi_core::packages::manager::{Kind, Manager, Outcome, Report, Wanted};
+use ruvi_core::sandbox::Unsandboxed;
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
 use super::{catalogs, config_problems, dirs, wanted};
@@ -49,7 +50,8 @@ pub fn spawn_sync<E, P, M, G>(
     for problem in config_problems(config) {
         tracing::warn!("{problem}");
     }
-    let wanted = wanted(config);
+    let mut wanted = wanted(config);
+    filter_unsandboxed(&mut wanted, Unsandboxed::current());
     // Disk and network work (the first-start config.toml too) stays off the main thread.
     let _ = std::thread::Builder::new()
         .name("ruvi-packages".to_owned())
@@ -113,6 +115,25 @@ pub fn spawn_sync<E, P, M, G>(
                 Err(e) => tracing::warn!("package sync failed: {e}"),
             }
         });
+}
+
+/// Drops plugins that cannot start on `unsandboxed` so background sync never
+/// downloads a plugin Ruvi will immediately refuse to launch (decision 0006).
+pub(super) fn filter_unsandboxed(wanted: &mut Wanted, unsandboxed: Option<Unsandboxed>) {
+    let Some(os) = unsandboxed else {
+        return;
+    };
+    wanted.plugins.retain(|spec| {
+        if os.check(spec.allow_unsandboxed, &spec.name).is_ok() {
+            true
+        } else {
+            tracing::debug!(
+                plugin = %spec.name,
+                "skipping background install: allow_unsandboxed is not set on this system"
+            );
+            false
+        }
+    });
 }
 
 /// The events a sync `report` calls for, in the order to send them: the

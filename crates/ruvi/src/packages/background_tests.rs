@@ -1,10 +1,12 @@
 //! Which events the background sync sends for a report (decision 0019).
 
 use ruvi_core::packages::PackageError;
-use ruvi_core::packages::manager::{Change, Kind, Outcome, Report};
+use ruvi_core::packages::manager::{Change, Kind, Outcome, Report, Wanted};
+use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::sandbox::Unsandboxed;
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
-use super::{PROGRESS_GROUP, SyncEvents, events_for};
+use super::{PROGRESS_GROUP, SyncEvents, events_for, filter_unsandboxed};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Event {
@@ -130,6 +132,46 @@ fn a_missing_server_still_gets_its_message() {
         events_for(&report, &events()),
         [Event::Servers, Event::Message("install jsonls".into())]
     );
+}
+
+fn plugin_spec(name: &str, allow_unsandboxed: bool) -> PluginSpec {
+    PluginSpec {
+        name: name.to_owned(),
+        url: format!("https://example.com/{name}"),
+        version: Some("0.1".to_owned()),
+        allow_unsandboxed,
+        ..PluginSpec::default()
+    }
+}
+
+#[test]
+fn filter_unsandboxed_skips_blocked_plugins_on_windows_and_other() {
+    for os in [Unsandboxed::Windows, Unsandboxed::Other] {
+        let mut wanted = Wanted {
+            plugins: vec![
+                plugin_spec("ruvi-home", false),
+                plugin_spec("opted-in", true),
+            ],
+            ..Wanted::default()
+        };
+        filter_unsandboxed(&mut wanted, Some(os));
+        let names: Vec<_> = wanted.plugins.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["opted-in"], "platform: {os:?}");
+    }
+}
+
+#[test]
+fn filter_unsandboxed_keeps_all_plugins_on_linux() {
+    let mut wanted = Wanted {
+        plugins: vec![
+            plugin_spec("ruvi-home", false),
+            plugin_spec("opted-in", true),
+        ],
+        ..Wanted::default()
+    };
+    filter_unsandboxed(&mut wanted, None);
+    let names: Vec<_> = wanted.plugins.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["ruvi-home", "opted-in"]);
 }
 
 fn run_git(dir: &std::path::Path, args: &[&str]) {

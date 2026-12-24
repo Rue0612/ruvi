@@ -1,0 +1,104 @@
+use super::*;
+use ruvi_core::overlays::DialogChoice;
+use ruvi_modal::KeyModifiers;
+
+fn press(code: KeyCode) -> KeyPress {
+    KeyPress::new(code, KeyModifiers::default())
+}
+
+fn ctrl(c: char) -> KeyPress {
+    KeyPress::new(
+        KeyCode::Char(c),
+        KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        },
+    )
+}
+
+fn trust_dialog() -> DialogSnapshot {
+    DialogSnapshot::new(
+        "Trust this folder?",
+        vec!["Allow rust-analyzer?".into()],
+        vec![
+            DialogChoice::new("Trust", Some('y')),
+            DialogChoice::new("Not now", Some('n')),
+        ],
+        1,
+    )
+}
+
+#[test]
+fn keys_move_choose_pick_and_cancel() {
+    let cases = [
+        (press(KeyCode::Char('j')), Some(DialogInput::Next)),
+        (press(KeyCode::Down), Some(DialogInput::Next)),
+        (ctrl('n'), Some(DialogInput::Next)),
+        (press(KeyCode::Tab), Some(DialogInput::Next)),
+        (press(KeyCode::Char('k')), Some(DialogInput::Prev)),
+        (press(KeyCode::Up), Some(DialogInput::Prev)),
+        (ctrl('p'), Some(DialogInput::Prev)),
+        (press(KeyCode::BackTab), Some(DialogInput::Prev)),
+        (press(KeyCode::Enter), Some(DialogInput::Confirm)),
+        (press(KeyCode::Esc), Some(DialogInput::Cancel)),
+        (press(KeyCode::Char('q')), Some(DialogInput::Cancel)),
+        (ctrl('c'), Some(DialogInput::Cancel)),
+        (press(KeyCode::Char('2')), Some(DialogInput::Pick(1))),
+        (press(KeyCode::Char('y')), Some(DialogInput::Shortcut('y'))),
+        (press(KeyCode::Left), None),
+        (ctrl('x'), None),
+    ];
+    for (key, want) in cases {
+        assert_eq!(input_for_key(key), want, "{key:?}");
+    }
+}
+
+#[test]
+fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
+    let mut editor = EditorState::new();
+    let mut state = DialogState::new();
+    assert!(!state.is_open());
+
+    assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
+    assert!(state.is_open());
+    assert_eq!(state.owner(), Some(&DialogOwner::LspTrust(LspTrustPrompt)));
+    // Opening another dialog while one is active is refused.
+    assert!(!state.open_lsp_trust(&mut editor, trust_dialog()));
+
+    // A question that was not drawn takes no answer.
+    assert_eq!(
+        state.feed_input(DialogInput::Confirm, &mut editor),
+        Some(DialogAction::StillOpen { changed: false })
+    );
+    draw_for_test(&mut editor);
+
+    // Moving selection keeps it open.
+    assert_eq!(
+        state.feed_input(DialogInput::Next, &mut editor),
+        Some(DialogAction::StillOpen { changed: true })
+    );
+    // Pressing Enter picks index 1.
+    assert_eq!(
+        state.feed_input(DialogInput::Confirm, &mut editor),
+        Some(DialogAction::Resolved {
+            owner: DialogOwner::LspTrust(LspTrustPrompt),
+            resolution: DialogResolution::Chosen(1),
+        })
+    );
+    assert!(!state.is_open());
+    assert!(editor.dialog().is_none());
+
+    // Re-open and cancel via Esc -> maps to LSP trust fallback choice (1).
+    assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
+    let action = state.feed_input(DialogInput::Cancel, &mut editor).unwrap();
+    assert_eq!(
+        action,
+        DialogAction::Resolved {
+            owner: DialogOwner::LspTrust(LspTrustPrompt),
+            resolution: DialogResolution::Cancelled { fallback_choice: 1 },
+        }
+    );
+    if let DialogAction::Resolved { resolution, .. } = action {
+        assert_eq!(resolution.lsp_choice(), 1);
+    }
+}

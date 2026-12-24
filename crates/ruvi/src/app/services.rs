@@ -46,6 +46,25 @@ pub(crate) fn lsp_tick(
     redraw
 }
 
+/// Event mapping table used by [`packages::spawn_sync`].
+pub(crate) type AppSyncEvents = packages::SyncEvents<
+    AppEvent,
+    fn(Vec<String>) -> AppEvent,
+    fn(String) -> AppEvent,
+    fn(ruvi_protocols::lsp::progress::ProgressEvent) -> AppEvent,
+>;
+
+/// The event mappings [`packages::spawn_sync`] uses for the main event loop.
+pub(crate) fn sync_events() -> AppSyncEvents {
+    packages::SyncEvents {
+        grammars: AppEvent::GrammarsChanged,
+        servers: AppEvent::ServersChanged,
+        plugins: AppEvent::PluginsInstalled,
+        message: AppEvent::StatusMessage,
+        progress: AppEvent::Progress,
+    }
+}
+
 /// What the editor does after packages of `kind` changed on disk.
 pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
     use ruvi_core::packages::manager::Kind;
@@ -106,6 +125,9 @@ pub(crate) fn externals_tick(
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
     services.late_plugins.note_work(editor, modal);
+    redraw |= services
+        .dialog
+        .dismiss_unsandboxed_home_if_working(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
         return redraw;
     };
@@ -168,6 +190,9 @@ pub(crate) fn init_post_frame1_services(
     wake_tx: mpsc::SyncSender<AppEvent>,
     can_show_recovery_notice: bool,
 ) -> RuntimeServices {
+    let first_start = xdg_paths
+        .as_ref()
+        .is_some_and(|p| !p.config_file().exists());
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
@@ -319,6 +344,7 @@ pub(crate) fn init_post_frame1_services(
         }
     }
 
+    let event_tx = wake_tx.clone();
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -360,7 +386,19 @@ pub(crate) fn init_post_frame1_services(
         ),
         late_plugins,
         config_reload,
+        event_tx,
     };
+
+    if let Some(os) = app::unsandboxed_home::should_prompt(
+        first_start,
+        ruvi_core::sandbox::Unsandboxed::current(),
+        parsed_cli,
+        editor,
+    ) {
+        services
+            .dialog
+            .open_unsandboxed_home(editor, os, app::unsandboxed_home::dialog(os));
+    }
 
     sync_buffer_services(
         editor,
@@ -434,61 +472,11 @@ impl RuntimeServices {
                 &mpsc::sync_channel(1).0,
             ),
             config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
+            event_tx: mpsc::sync_channel(1).0,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
-
-    #[test]
-    fn package_progress_shows_when_lsp_is_disabled() {
-        let mut editor = EditorState::new();
-        let mut modal = ModalEngine::new();
-        let config = RuviConfig {
-            lsp: false,
-            ..RuviConfig::default()
-        };
-        let mut services = RuntimeServices::bare(PluginHost::new());
-        assert!(services.lsp.is_none());
-
-        let begin = AppEvent::Progress(ProgressEvent {
-            server: "packages".to_owned(),
-            token: "sync".to_owned(),
-            kind: ProgressKind::Begin {
-                title: "sync".to_owned(),
-                message: Some("installing grammar rust".to_owned()),
-                percentage: None,
-            },
-        });
-        assert!(background_event(
-            begin,
-            &mut editor,
-            &mut modal,
-            &config,
-            &mut services
-        ));
-        let snap = services.progress.shown().expect("packages overlay visible");
-        assert_eq!(snap.groups.len(), 1);
-        assert_eq!(snap.groups[0].name, "packages");
-        assert!(!snap.groups[0].done());
-
-        let end = AppEvent::Progress(ProgressEvent {
-            server: "packages".to_owned(),
-            token: "sync".to_owned(),
-            kind: ProgressKind::End { message: None },
-        });
-        assert!(background_event(
-            end,
-            &mut editor,
-            &mut modal,
-            &config,
-            &mut services
-        ));
-        assert!(services.progress.shown().unwrap().groups[0].done());
-        // `lsp_tick` runs progress updates even when `services.lsp` is `None`.
-        let _ = lsp_tick(&mut editor, &mut modal, &config, &mut services);
-    }
-}
+#[path = "services_tests.rs"]
+mod tests;

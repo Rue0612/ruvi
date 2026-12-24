@@ -276,6 +276,8 @@ struct RuntimeServices {
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
     config_reload: app::reload::ConfigReload,
+    /// Sender to wake the event loop from newly spawned background jobs.
+    event_tx: mpsc::SyncSender<AppEvent>,
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -387,18 +389,13 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             paths,
             &config,
             event_tx.clone(),
-            packages::SyncEvents {
-                grammars: AppEvent::GrammarsChanged,
-                servers: AppEvent::ServersChanged,
-                plugins: AppEvent::PluginsInstalled,
-                message: AppEvent::StatusMessage,
-                progress: AppEvent::Progress,
-            },
+            app::services::sync_events(),
         );
     }
 
     if has_grammars
         || services.plugins.has_focus()
+        || editor.dialog().is_some()
         || viewports_need_sync(&editor, grid.width(), grid.height())
     {
         render_frame_with_tree(
@@ -639,7 +636,7 @@ fn event_loop(
                                 // The dialog blocks the editor: it takes every key.
                                 if let Some(input) = app::dialog::input_for_key(kp) {
                                     needs_redraw |=
-                                        app::dialog::feed(input, editor, modal, services);
+                                        app::dialog::feed(input, editor, modal, config, services);
                                 }
                             } else if let Some(redraw) =
                                 app::plugin_ui::key(kp, editor, modal, services)
@@ -694,7 +691,8 @@ fn event_loop(
                                 grid.width(),
                                 grid.height(),
                             ) {
-                                needs_redraw |= app::dialog::feed(input, editor, modal, services);
+                                needs_redraw |=
+                                    app::dialog::feed(input, editor, modal, config, services);
                             }
                         } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
                             needs_redraw = true;
