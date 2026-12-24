@@ -83,3 +83,10 @@ fn layout_wraps_by_display_width() {
     // Width 1 still makes progress with a wide character.
     assert_eq!(typed("界界").layout(1).rows.len(), 3);
 }
+
+/// An invisible character takes the columns of its code (decision 0037).
+#[test]
+fn layout_counts_the_codes_of_invisible_characters() {
+    let input = typed("a\u{200B}b");
+    assert_eq!(input.layout(40).cursor, (0, 10));
+}
