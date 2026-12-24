@@ -64,7 +64,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-tui/src/tui/terminal.rs", 922),
     ("ruvi-tui/src/ui/grid.rs", 633),
     ("ruvi-tui/src/ui/render/mod.rs", 560),
-    ("ruvi-tui/src/ui/overlays.rs", 578),
     ("ruvi-tui/src/ui/render/pane.rs", 1370),
     ("ruvi-tui/tests/wave2a_rendering.rs", 892),
     ("ruvi/src/config.rs", 1181),

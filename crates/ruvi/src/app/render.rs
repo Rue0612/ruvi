@@ -2,6 +2,7 @@
 //! and hands the grid to the frontend.
 
 use ruvi_core::editor::diagnostics::FloatMode;
+use ruvi_tui::ui::dialog_window;
 
 use crate::*;
 
@@ -39,7 +40,14 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }
-    frontend.render(grid)
+    frontend.render(grid)?;
+    // Only what reached the screen counts as read.
+    if let Some(dialog) = editor.dialog_mut()
+        && let Some(window) = dialog_window(dialog, grid.width(), grid.height())
+    {
+        dialog.shown(window);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

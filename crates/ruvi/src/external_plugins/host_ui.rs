@@ -445,13 +445,6 @@ impl PluginUi {
         let docked = self.docked.take_outgoing();
         flows.chain(reviews).chain(home).chain(docked).collect()
     }
-
-    /// Whether a flow is on screen. A review is in editor windows of its
-    /// own tab, not over them.
-    #[must_use]
-    pub fn has_overlay(&self) -> bool {
-        self.flows.has_open()
-    }
 }
 
 #[cfg(test)]

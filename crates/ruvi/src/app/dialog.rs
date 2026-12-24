@@ -5,7 +5,8 @@
 //! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, a number
 //! picks that answer, an answer's shortcut letter picks it, and `<Esc>`,
 //! `q` or `<C-c>` cancel. The mouse wheel moves and a click on an answer
-//! picks it.
+//! picks it. A question longer than the screen is read line by line with the
+//! keys that move, and only cancelling answers it before its last line.
 
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
 use ruvi_modal::{KeyCode, KeyPress};
@@ -213,10 +214,10 @@ impl DialogState {
                 resolution: DialogResolution::Cancelled { fallback_choice },
             });
         }
-        let before = dialog.selected;
+        let before = dialog.clone();
         match dialog.input(input) {
             DialogOutcome::Open => Some(DialogAction::StillOpen {
-                changed: dialog.selected != before,
+                changed: *dialog != before,
             }),
             DialogOutcome::Chosen(index) => {
                 editor.set_dialog(None);
@@ -359,6 +360,15 @@ pub(crate) fn feed(
     redraw
 }
 
+/// Records the open dialog as drawn on a big screen, where its question
+/// fits, so a test can answer it without a frontend.
+#[cfg(test)]
+pub(crate) fn draw_for_test(editor: &mut EditorState) {
+    let dialog = editor.dialog_mut().expect("a dialog is open");
+    let window = ruvi_tui::ui::dialog_window(dialog, 100, 30).expect("the dialog fits");
+    dialog.shown(window);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,6 +437,13 @@ mod tests {
         assert_eq!(state.owner(), Some(&DialogOwner::LspTrust(LspTrustPrompt)));
         // Opening another dialog while one is active is refused.
         assert!(!state.open_lsp_trust(&mut editor, trust_dialog()));
+
+        // A question that was not drawn takes no answer.
+        assert_eq!(
+            state.feed_input(DialogInput::Confirm, &mut editor),
+            Some(DialogAction::StillOpen { changed: false })
+        );
+        draw_for_test(&mut editor);
 
         // Moving selection keeps it open.
         assert_eq!(
