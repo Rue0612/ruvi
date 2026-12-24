@@ -143,8 +143,9 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | TCP | blocked | `network` |
 | UDP and DNS | blocked (bubblewrap) | `network` |
 | Signals to other processes | blocked | |
+| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | |
 
-It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. bubblewrap 0.8 or newer also stops it from creating user namespaces, so a program with its own sandbox (another `bwrap`, Chromium) doesn't start in a plugin.
+It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. Programs that need a blocked kernel feature don't work in a plugin: `perf`, 32-bit programs, and those with their own sandbox (another `bwrap`, Chromium).
 
 - **Install bubblewrap** with your system's package manager. Without it, Ruvi warns what stays open: the rows marked (bubblewrap), and TCP on kernels older than 6.7.
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
@@ -326,7 +327,7 @@ A flow is a graph of cards, for a tour or a review:
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
-- **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous, `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
+- **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
 - **Limits:** 8 flows per plugin, 64 nodes, 128 edges, 8 actions and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label and group 48, edge label and tag 32, filter and count label 24.
 
 ### Reviews

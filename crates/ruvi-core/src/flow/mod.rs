@@ -283,4 +283,7 @@ impl FlowStore {
 mod tests;
 
 #[cfg(test)]
+mod step_tests;
+
+#[cfg(test)]
 mod layers_tests;

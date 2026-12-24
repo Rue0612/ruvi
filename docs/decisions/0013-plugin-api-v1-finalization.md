@@ -1,6 +1,6 @@
 # 0013. Plugin API v1: security limits, review, flow and project config
 
-Accepted, 2026-12-13. Settles the `tab/open` question of 0008.
+Accepted, 2026-12-13. Settles the `tab/open` question of 0008. Where language servers start is superseded by [0035](./0035-language-servers-and-worktrees.md).
 
 **Decision:**
 - **`tab/open`** needs `ui`. Its root is the plugin's data directory, the project or one of its worktrees. Language servers start there only if the root, a parent in the same repository, or a worktree's main repository is trusted; otherwise Ruvi asks.

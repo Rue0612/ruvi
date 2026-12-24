@@ -1,10 +1,11 @@
-//! Workspace trust prompt queue for language servers.
+//! Where language servers may run, and the queue of trust questions.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
-use ruvi_core::tab_context::resolve_worktree_main_root;
+use ruvi_protocols::lsp::WorkspaceTrust;
 
 use crate::config::TrustedRoots;
 
@@ -80,25 +81,41 @@ impl TrustPrompts {
     }
 }
 
-/// Returns `true` when `root` may auto-start language servers without prompting
-/// the user.
-///
-/// A root is trusted only if:
-/// 1. `root` (or a folder above it in the same repository) is already
-///    persisted in `trusted` (`trusted_roots.toml`), or
-/// 2. `root` is a verified git worktree (bidirectional `.git` ↔
-///    `<main>/.git/worktrees/<name>/gitdir` check via
-///    [`resolve_worktree_main_root`]) whose main repository root is already in
-///    `trusted`.
-///
-/// When this returns `false`, LSP MUST NOT auto-start and Ruvi must prompt the
-/// user via [`TrustPrompts`].
-#[must_use]
-pub(crate) fn is_tab_root_trusted(trusted: &TrustedRoots, root: &Path) -> bool {
-    if trusted.is_trusted(root) {
-        return true;
+/// Decides where language servers may run: they execute code of the project
+/// (build scripts, macros) outside any sandbox (decision 0035).
+#[derive(Debug)]
+pub(super) struct ServerGate {
+    /// The folders the user trusted, shared with the dialog's answers.
+    pub(super) roots: Arc<RwLock<TrustedRoots>>,
+    /// Where plugins keep their files, agents' worktrees included.
+    pub(super) plugin_data: PathBuf,
+}
+
+impl WorkspaceTrust for ServerGate {
+    /// Only what the user answered for this repository or worktree counts.
+    /// The trust of a worktree's main repository does not: someone else, like
+    /// an agent, may be writing in the worktree.
+    fn is_trusted(&self, root: &Path) -> bool {
+        self.roots.read().is_ok_and(|roots| roots.is_trusted(root))
     }
-    resolve_worktree_main_root(root).is_some_and(|main_root| trusted.is_trusted(&main_root))
+
+    /// Plugins write their own folders with nobody reviewing it, so not even
+    /// an answer opens them.
+    fn is_off_limits(&self, path: &Path) -> bool {
+        real_path(path).starts_with(real_path(&self.plugin_data))
+    }
+}
+
+/// `path` without symlinks or `..`, also when its last parts do not exist yet.
+fn real_path(path: &Path) -> PathBuf {
+    for existing in path.ancestors() {
+        if let Ok(real) = std::fs::canonicalize(existing)
+            && let Ok(rest) = path.strip_prefix(existing)
+        {
+            return real.join(rest);
+        }
+    }
+    path.to_path_buf()
 }
 
 #[cfg(test)]
@@ -133,6 +150,14 @@ mod tests {
         );
     }
 
+    /// The gate of a Ruvi whose data directory is `<dir>/ruvi`.
+    fn gate(dir: &Path) -> ServerGate {
+        ServerGate {
+            roots: Arc::default(),
+            plugin_data: dir.join("ruvi/plugin-data"),
+        }
+    }
+
     fn init_repo_with_commit(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
         run_git(dir, &["init", "--quiet", "--initial-branch=main"]);
@@ -147,11 +172,11 @@ mod tests {
         let project = tmp.path().join("project");
         fs::create_dir_all(&project).unwrap();
 
-        let mut trusted = TrustedRoots::default();
-        assert!(!is_tab_root_trusted(&trusted, &project));
+        let gate = gate(tmp.path());
+        assert!(!gate.is_trusted(&project));
 
-        trusted.trust(&project);
-        assert!(is_tab_root_trusted(&trusted, &project));
+        gate.roots.write().unwrap().trust(&project);
+        assert!(gate.is_trusted(&project));
     }
 
     #[test]
@@ -162,24 +187,18 @@ mod tests {
         fs::create_dir_all(&nested).unwrap();
         fs::create_dir(parent.join(".git")).unwrap();
 
-        let mut trusted = TrustedRoots::default();
-        trusted.trust(&parent);
+        let gate = gate(tmp.path());
+        gate.roots.write().unwrap().trust(&parent);
 
-        assert!(is_tab_root_trusted(&trusted, &nested));
+        assert!(gate.is_trusted(&nested));
     }
 
     #[test]
-    fn real_git_worktree_outside_project_inherits_main_repo_trust() {
+    fn a_worktree_needs_its_own_answer() {
         let tmp = tempdir().unwrap();
         let main_repo = tmp.path().join("projects/my-repo");
         init_repo_with_commit(&main_repo);
-
-        // Simulate `~/.local/share/ruvi/worktrees/my-repo/agent-1` outside the project tree.
-        let wt_dir = tmp
-            .path()
-            .join("local-share/ruvi/worktrees/my-repo/agent-1");
-        fs::create_dir_all(wt_dir.parent().unwrap()).unwrap();
-        let wt_str = wt_dir.to_string_lossy().into_owned();
+        let worktree = tmp.path().join("projects/my-feature");
         run_git(
             &main_repo,
             &[
@@ -187,82 +206,47 @@ mod tests {
                 "add",
                 "--quiet",
                 "-b",
-                "wt-branch",
+                "feature",
                 "--",
-                &wt_str,
+                &worktree.to_string_lossy(),
             ],
         );
+        let gate = gate(tmp.path());
 
-        let mut trusted = TrustedRoots::default();
-        // Before trusting main repo, the worktree is NOT trusted (must prompt).
-        assert!(!is_tab_root_trusted(&trusted, &wt_dir));
+        gate.roots.write().unwrap().trust(&main_repo);
+        assert!(gate.is_trusted(&main_repo));
+        assert!(!gate.is_trusted(&worktree), "must ask");
+        assert!(!gate.is_off_limits(&worktree), "the user may trust it");
 
-        // Once main repo is trusted in `trusted_roots.toml`, the verified worktree
-        // (and subdirectories inside it) are trusted.
-        trusted.trust(&main_repo);
-        assert!(is_tab_root_trusted(&trusted, &wt_dir));
-
-        let wt_sub = wt_dir.join("src");
-        fs::create_dir_all(&wt_sub).unwrap();
-        assert!(is_tab_root_trusted(&trusted, &wt_sub));
+        gate.roots.write().unwrap().trust(&worktree);
+        assert!(gate.is_trusted(&worktree));
+        assert!(gate.is_trusted(&worktree.join("src")));
     }
 
     #[test]
-    fn spoofed_gitfile_pointing_to_trusted_repo_is_not_trusted() {
+    fn plugin_folders_are_off_limits_by_any_path() {
         let tmp = tempdir().unwrap();
-        let main_repo = tmp.path().join("projects/trusted-repo");
-        init_repo_with_commit(&main_repo);
+        let gate = gate(tmp.path());
+        let worktree = tmp
+            .path()
+            .join("ruvi/plugin-data/ruvi-harness/worktrees/app/demo-1");
+        fs::create_dir_all(worktree.join("src")).unwrap();
+        let project = tmp.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        gate.roots.write().unwrap().trust(&worktree);
 
-        // Create one real worktree so `<main>/.git/worktrees/legit` exists on disk.
-        let legit_wt = tmp.path().join("worktrees/legit");
-        fs::create_dir_all(legit_wt.parent().unwrap()).unwrap();
-        let legit_str = legit_wt.to_string_lossy().into_owned();
-        run_git(
-            &main_repo,
-            &[
-                "worktree", "add", "--quiet", "-b", "legit", "--", &legit_str,
-            ],
-        );
-
-        // Attacker directory copies the real `.git` pointer file without a matching
-        // back-pointer in `<main>/.git/worktrees/legit/gitdir`.
-        let spoofed = tmp.path().join("untrusted-spoof");
-        fs::create_dir_all(&spoofed).unwrap();
-        fs::copy(legit_wt.join(".git"), spoofed.join(".git")).unwrap();
-
-        let mut trusted = TrustedRoots::default();
-        trusted.trust(&main_repo);
-
-        assert!(is_tab_root_trusted(&trusted, &legit_wt));
-        assert!(
-            !is_tab_root_trusted(&trusted, &spoofed),
-            "spoofed .git file must NOT inherit main repo trust"
-        );
-    }
-
-    #[test]
-    fn untrusted_root_and_untrusted_worktree_require_prompt() {
-        let tmp = tempdir().unwrap();
-        let trusted_repo = tmp.path().join("trusted-repo");
-        let untrusted_repo = tmp.path().join("untrusted-repo");
-        let plain_dir = tmp.path().join("random-dir");
-        init_repo_with_commit(&trusted_repo);
-        init_repo_with_commit(&untrusted_repo);
-        fs::create_dir_all(&plain_dir).unwrap();
-
-        let untrusted_wt = tmp.path().join("worktrees/untrusted-wt");
-        fs::create_dir_all(untrusted_wt.parent().unwrap()).unwrap();
-        let wt_str = untrusted_wt.to_string_lossy().into_owned();
-        run_git(
-            &untrusted_repo,
-            &["worktree", "add", "--quiet", "-b", "feat", "--", &wt_str],
-        );
-
-        let mut trusted = TrustedRoots::default();
-        trusted.trust(&trusted_repo);
-
-        assert!(!is_tab_root_trusted(&trusted, &plain_dir));
-        assert!(!is_tab_root_trusted(&trusted, &untrusted_repo));
-        assert!(!is_tab_root_trusted(&trusted, &untrusted_wt));
+        assert!(gate.is_off_limits(&worktree));
+        assert!(gate.is_off_limits(&worktree.join("src/main.rs")));
+        assert!(gate.is_off_limits(&worktree.join("new/folder/main.rs")));
+        assert!(gate.is_off_limits(&project.join("../ruvi/plugin-data/x/a.rs")));
+        #[cfg(unix)]
+        {
+            let link = project.join("link");
+            std::os::unix::fs::symlink(&worktree, &link).unwrap();
+            assert!(gate.is_off_limits(&link));
+            assert!(gate.is_off_limits(&link.join("src/new.rs")));
+        }
+        assert!(!gate.is_off_limits(&project.join("src/main.rs")));
+        assert!(!gate.is_off_limits(&tmp.path().join("ruvi/plugin-data-of-mine/a.rs")));
     }
 }

@@ -49,7 +49,7 @@ flowchart TD
 
 - No shell: programs run with `Command::new`, never `sh -c`.
 - Control and BiDi characters are escaped before text is drawn.
-- Language servers start only in trusted folders (`trusted_roots.toml`).
+- Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
 - `cargo deny` runs in CI.
