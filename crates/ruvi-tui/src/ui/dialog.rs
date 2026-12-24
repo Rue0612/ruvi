@@ -1,0 +1,336 @@
+//! Draws the standard choice dialog of [`ruvi_core::overlays`] in the middle
+//! of the screen.
+
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot, DialogWindow};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::overlays::{BORDER, put_spans, width};
+use crate::ui::render::{PluginRole, UiTheme, draw_rounded_box};
+
+/// Spaces between the dialog's border and its text.
+const DIALOG_PADDING: u16 = 1;
+/// Widest dialog text, without border and padding.
+const DIALOG_MAX_TEXT_WIDTH: usize = 64;
+/// Drawn before the selected answer.
+const DIALOG_MARKER: &str = "❯ ";
+/// Fewest columns between an answer and its shortcut letter.
+const DIALOG_SHORTCUT_GAP: usize = 2;
+/// The dialog's last line: the keys every choice dialog reads.
+const DIALOG_HINT: &str = "j/k move · Enter choose · Esc cancel";
+/// The dialog's last line while the question goes on below.
+const DIALOG_READ_HINT: &str = "j read on · Esc cancel";
+/// Shown instead of the dialog when the screen has no room for it.
+const DIALOG_TOO_SMALL: &str = "Esc cancels · enlarge the window to answer";
+/// Rows under the answers: an empty one and the keys.
+const DIALOG_FOOTER_ROWS: usize = 2;
+/// Rows of the line count under a question that does not fit.
+const POSITION_ROWS: usize = 1;
+
+/// Splits `text` into lines at most `max` columns wide, at spaces where it
+/// can and inside a word (a long path) where it must.
+fn wrap(text: &str, max: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let sep = usize::from(!line.is_empty());
+        if !line.is_empty() && width(&line) + sep + width(word) > max {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        for g in word.graphemes(true) {
+            if !line.is_empty() && width(&line) + width(g) > max {
+                lines.push(std::mem::take(&mut line));
+            }
+            line.push_str(g);
+        }
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// One row inside the dialog's border.
+enum DialogRow {
+    /// A line of the question.
+    Text(String),
+    /// An empty separator line.
+    Blank,
+    /// The answer at this index.
+    Choice(usize),
+    /// Which lines of a long question these are.
+    Position(DialogWindow),
+    /// The line that names the keys.
+    Hint,
+    /// All there is when the screen has no room for the dialog.
+    TooSmall,
+}
+
+/// Where the dialog sits and what each of its inner rows holds. Shared by
+/// the renderer and [`dialog_hit_test`] so a click lands on what is drawn.
+struct DialogLayout {
+    top: u16,
+    left: u16,
+    width: u16,
+    height: u16,
+    text_width: usize,
+    rows: Vec<DialogRow>,
+    window: Option<DialogWindow>,
+}
+
+impl DialogLayout {
+    /// First column of the text.
+    const fn text_col(&self) -> u16 {
+        self.left + 1 + DIALOG_PADDING
+    }
+}
+
+fn choice_width(choice: &DialogChoice) -> usize {
+    let shortcut = choice
+        .shortcut
+        .map_or(0, |s| DIALOG_SHORTCUT_GAP + width(&s.to_string()));
+    width(DIALOG_MARKER) + width(&choice.label) + shortcut
+}
+
+/// The lines of the question, wrapped at `text_width`; an empty string
+/// separates two paragraphs.
+fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in &dialog.body {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(wrap(paragraph, text_width));
+    }
+    lines
+}
+
+/// The dialog's inner rows for `room` rows, and the part of the question
+/// they show. Without room for a line of the question and every answer they
+/// only say so, and no part counts as shown.
+fn dialog_rows(
+    dialog: &DialogSnapshot,
+    question: Vec<String>,
+    text_width: usize,
+    room: usize,
+) -> (Vec<DialogRow>, Option<DialogWindow>) {
+    let answers = dialog.choices.len();
+    let lines = question.len();
+    let separator = usize::from(lines > 0);
+    let whole = lines + separator + answers + DIALOG_FOOTER_ROWS <= room;
+    // A question that does not fit always keeps the row that counts its
+    // lines; the footer goes first on a short screen.
+    let footer = whole || room > POSITION_ROWS + answers + DIALOG_FOOTER_ROWS;
+    let footer_rows = if footer { DIALOG_FOOTER_ROWS } else { 0 };
+    let visible = if whole {
+        lines
+    } else {
+        room.saturating_sub(POSITION_ROWS + answers + footer_rows)
+            .min(lines)
+    };
+    let readable = question.iter().all(|line| width(line) <= text_width);
+    if !readable || (visible == 0 && !whole) {
+        return (vec![DialogRow::TooSmall], None);
+    }
+    let window = DialogWindow {
+        width: text_width,
+        lines,
+        first: dialog.first_line(text_width, lines, visible),
+        visible,
+    };
+    let mut rows: Vec<DialogRow> = question
+        .into_iter()
+        .skip(window.first)
+        .take(visible)
+        .map(DialogRow::Text)
+        .collect();
+    if !whole {
+        rows.push(DialogRow::Position(window));
+    } else if separator > 0 {
+        rows.push(DialogRow::Blank);
+    }
+    rows.extend((0..answers).map(DialogRow::Choice));
+    if footer {
+        rows.extend([DialogRow::Blank, DialogRow::Hint]);
+    }
+    (rows, Some(window))
+}
+
+fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<DialogLayout> {
+    let frame = BORDER + 2 * DIALOG_PADDING;
+    if cols <= frame || rows <= BORDER || dialog.choices.is_empty() {
+        return None;
+    }
+    let longest = dialog
+        .body
+        .iter()
+        .map(|p| width(p))
+        .chain(dialog.choices.iter().map(choice_width))
+        .chain([
+            width(DIALOG_HINT),
+            width(&dialog.title) + usize::from(frame),
+        ])
+        .max()
+        .unwrap_or(0);
+    let text_width = longest
+        .min(DIALOG_MAX_TEXT_WIDTH)
+        .min(usize::from(cols - frame));
+    let room = usize::from(rows - BORDER);
+    let (all, window) = dialog_rows(dialog, question(dialog, text_width), text_width, room);
+
+    let width = u16::try_from(text_width).unwrap_or(cols) + frame;
+    let height = u16::try_from(all.len()).unwrap_or(rows) + BORDER;
+    Some(DialogLayout {
+        top: (rows - height) / 2,
+        left: (cols - width) / 2,
+        width,
+        height,
+        text_width,
+        rows: all,
+        window,
+    })
+}
+
+/// The part of the question a `cols` x `rows` screen shows, for
+/// [`DialogSnapshot::shown`]; `None` when it shows nothing of the dialog.
+#[must_use]
+pub fn dialog_window(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<DialogWindow> {
+    dialog_layout(dialog, cols, rows)?.window
+}
+
+/// Which answer of `dialog` is at screen cell (`row`, `col`), for a mouse
+/// click; `None` outside the answers.
+#[must_use]
+pub fn dialog_hit_test(
+    dialog: &DialogSnapshot,
+    cols: u16,
+    rows: u16,
+    row: u16,
+    col: u16,
+) -> Option<usize> {
+    let layout = dialog_layout(dialog, cols, rows)?;
+    let inner = row.checked_sub(layout.top + 1)?;
+    if col <= layout.left || col >= layout.left + layout.width - 1 {
+        return None;
+    }
+    match layout.rows.get(usize::from(inner))? {
+        DialogRow::Choice(index) => Some(*index),
+        _ => None,
+    }
+}
+
+/// `Lines 1-9 of 30`, and that the rest has to be read first.
+fn position_text(window: DialogWindow, answerable: bool) -> String {
+    let (first, last) = (window.first + 1, window.first + window.visible);
+    let rest = if answerable {
+        ""
+    } else {
+        " · read to the end to answer"
+    };
+    format!("Lines {first}-{last} of {}{rest}", window.lines)
+}
+
+/// Draws the standard choice dialog centered on the screen: the question,
+/// the answers (the selected one highlighted, each with its shortcut), and
+/// a line that names the keys. A question that does not fit shows which
+/// lines are on the screen, and its answers stay dimmed until the last one was.
+pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
+    let Some(layout) = dialog_layout(dialog, grid.width(), grid.height()) else {
+        return;
+    };
+    draw_rounded_box(
+        grid,
+        layout.top,
+        layout.left,
+        layout.width,
+        layout.height,
+        Some(&dialog.title),
+        theme.float_border_fg,
+        theme.float_bg,
+    );
+    let answerable = layout.window.is_some_and(|w| dialog.answerable_with(w));
+    let hint = if answerable {
+        DIALOG_HINT
+    } else {
+        DIALOG_READ_HINT
+    };
+    for (i, line) in layout.rows.iter().enumerate() {
+        let row = layout.top + 1 + u16::try_from(i).unwrap_or(0);
+        let (text, fg) = match line {
+            DialogRow::Text(text) => (text.clone(), theme.float_fg),
+            DialogRow::Blank => continue,
+            DialogRow::Position(window) => (position_text(*window, answerable), theme.more_msg_fg),
+            DialogRow::Hint => (hint.to_owned(), theme.float_border_fg),
+            DialogRow::TooSmall => (DIALOG_TOO_SMALL.to_owned(), theme.more_msg_fg),
+            DialogRow::Choice(index) => {
+                draw_choice(dialog, *index, answerable, &layout, row, grid, theme);
+                continue;
+            }
+        };
+        put_spans(
+            grid,
+            row,
+            layout.text_col(),
+            &[(text, fg, CellModifiers::NONE)],
+            layout.text_width,
+            theme.float_bg,
+        );
+    }
+}
+
+/// Draws the answer at `index` on `row`. One that cannot be picked yet has
+/// no marker or highlight.
+fn draw_choice(
+    dialog: &DialogSnapshot,
+    index: usize,
+    answerable: bool,
+    layout: &DialogLayout,
+    row: u16,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let choice = &dialog.choices[index];
+    let selected = answerable && index == dialog.selected;
+    let (label_fg, key_fg) = if answerable {
+        (theme.float_fg, theme.dialog_key_fg)
+    } else {
+        let muted = theme.plugin_fg(PluginRole::Muted);
+        (muted, muted)
+    };
+    let bg = if selected {
+        theme.dialog_selected_bg
+    } else {
+        theme.float_bg
+    };
+    // The highlight spans the padding too, like a menu row.
+    for c in layout.left + 1..layout.left + layout.width - 1 {
+        grid.set_cell(row, c, " ", theme.float_fg, bg, None, CellModifiers::NONE);
+    }
+    let (marker, label_mods) = if selected {
+        (DIALOG_MARKER.to_owned(), CellModifiers::BOLD)
+    } else {
+        (" ".repeat(width(DIALOG_MARKER)), CellModifiers::NONE)
+    };
+    let mut spans = vec![
+        (marker, theme.dialog_key_fg, CellModifiers::BOLD),
+        (choice.label.clone(), label_fg, label_mods),
+    ];
+    if let Some(shortcut) = choice.shortcut {
+        let key = shortcut.to_string();
+        let used = width(DIALOG_MARKER) + width(&choice.label);
+        let gap = layout
+            .text_width
+            .saturating_sub(used + width(&key))
+            .max(DIALOG_SHORTCUT_GAP);
+        spans.push((" ".repeat(gap), theme.float_fg, CellModifiers::NONE));
+        spans.push((key, key_fg, CellModifiers::BOLD));
+    }
+    put_spans(grid, row, layout.text_col(), &spans, layout.text_width, bg);
+}
+
+#[cfg(test)]
+#[path = "dialog_tests.rs"]
+mod tests;

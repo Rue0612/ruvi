@@ -189,7 +189,9 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `1` to `9`, or the letter shown (`y`, `n`) | Choose that answer |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`.
+A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
+
+Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `plugin_muted_fg`.
 
 ### Work progress
 

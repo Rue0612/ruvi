@@ -146,10 +146,12 @@ pub(crate) fn render(
     if let Some(ui) = ui {
         render_on_top(ui, editor, grid, theme);
     }
+    if let Some(dialog) = editor.dialog() {
+        render_dialog(dialog, grid, theme);
+    }
 }
 
-/// Draws the map tab or the flow, then the dialog, over the editor and the
-/// plugin views.
+/// Draws the map tab or the flow over the editor and the plugin views.
 pub(crate) fn render_on_top(
     ui: &PluginUi,
     editor: &EditorState,
@@ -167,11 +169,6 @@ pub(crate) fn render_on_top(
         ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
     } else if ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
-    }
-    if ui.has_overlay()
-        && let Some(dialog) = editor.dialog()
-    {
-        render_dialog(dialog, grid, theme);
     }
 }
 

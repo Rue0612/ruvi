@@ -67,19 +67,19 @@ pub(crate) fn run_command(
 /// `unopened` were never under the cursor.
 fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
     let changes = if unopened == 1 { "change" } else { "changes" };
-    DialogSnapshot {
-        title: ACCEPT_FILE_TITLE.to_owned(),
-        body: vec![
+    DialogSnapshot::new(
+        ACCEPT_FILE_TITLE,
+        vec![
             format!("{path} has {unopened} {changes} you have not opened."),
             "Accept every change of this file anyway?".to_owned(),
         ],
-        choices: vec![
+        vec![
             DialogChoice::new("Accept all", Some('a')),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
-        selected: KEEP_REVIEWING,
-        cancel: KEEP_REVIEWING,
-    }
+        KEEP_REVIEWING,
+    )
+    .select(KEEP_REVIEWING)
 }
 
 /// Carries out the answer to the "accept file" question.
