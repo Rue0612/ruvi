@@ -17,8 +17,8 @@ use ruvi_protocols::plugin::{
     ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
     HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
     ReviewProposeParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams, ViewRef,
-    methods,
+    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams,
+    UiInputStatusParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::Serialize;
@@ -51,6 +51,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
             | methods::UI_INPUT_RESTORE
+            | methods::UI_INPUT_STATUS
             | methods::HOME_UPDATE
             | methods::HOME_CLOSE
             | methods::CHAT_APPEND
@@ -192,6 +193,9 @@ impl PluginUi {
                 .map(|result| to_value(&result)),
             methods::UI_INPUT_RESTORE => take_params::<UiInputRestoreParams>(params)
                 .and_then(|p| self.docked.restore(&plugin, &p))
+                .map(|()| Value::Null),
+            methods::UI_INPUT_STATUS => take_params::<UiInputStatusParams>(params)
+                .and_then(|p| self.docked.set_status(&plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
                 .and_then(|p| self.chats.append(editor, &plugin, p))

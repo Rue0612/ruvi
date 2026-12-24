@@ -48,6 +48,8 @@ pub enum Style {
     Brand,
     /// The darker brand color, for shading next to [`Style::Brand`].
     BrandDark,
+    /// The screen's background, for text on a colored background.
+    Background,
 }
 
 /// A run of text with one style.

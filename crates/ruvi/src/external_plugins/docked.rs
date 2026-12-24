@@ -16,8 +16,9 @@ use ruvi_core::text_input::TextInput;
 use ruvi_modal::KeyPress;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferRef, InputRef, PERMISSION_DENIED, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
-    UiInputRestoreParams, UiInputSubmitParams, ViewKey, methods,
+    BufferRef, InputRef, PERMISSION_DENIED, Span, UiInputOpenParams, UiInputOpenResult,
+    UiInputRefParams, UiInputRestoreParams, UiInputStatusParams, UiInputSubmitParams, ViewKey,
+    methods,
 };
 use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
@@ -38,6 +39,8 @@ pub(crate) struct DockedInput {
     pub(crate) focused: bool,
     /// Keys the plugin asked to hear about.
     pub(crate) keys: Vec<(KeyPress, ViewKey)>,
+    /// Shown in the statusline, after the tab's name.
+    pub(crate) status: Vec<Span>,
     /// Drawn inside the tab's home, so it takes no rows below the window.
     floating: bool,
 }
@@ -178,6 +181,7 @@ impl Docked {
             text: TextInput::default(),
             focused: true,
             keys,
+            status: Vec::new(),
             floating: false,
         };
         self.inputs.insert(tab, input);
@@ -209,6 +213,25 @@ impl Docked {
         }
     }
 
+    /// The input `id` of `plugin`, or why there is none.
+    fn own(&mut self, plugin: &str, id: InputRef) -> Result<&mut DockedInput, ResponseError> {
+        self.inputs
+            .values_mut()
+            .find(|i| i.id == id && i.plugin == plugin)
+            .ok_or_else(|| invalid(format!("no input {}", id.0)))
+    }
+
+    /// `ui/input/status`: what the statusline shows for one of `plugin`'s
+    /// inputs.
+    pub(crate) fn set_status(
+        &mut self,
+        plugin: &str,
+        p: UiInputStatusParams,
+    ) -> Result<(), ResponseError> {
+        self.own(plugin, p.input)?.status = p.status;
+        Ok(())
+    }
+
     /// `ui/input/restore`: gives a text back to one of `plugin`'s inputs,
     /// unless the user already wrote another.
     pub(crate) fn restore(
@@ -216,11 +239,7 @@ impl Docked {
         plugin: &str,
         p: &UiInputRestoreParams,
     ) -> Result<(), ResponseError> {
-        let input = self
-            .inputs
-            .values_mut()
-            .find(|i| i.id == p.input && i.plugin == plugin)
-            .ok_or_else(|| invalid(format!("no input {}", p.input.0)))?;
+        let input = self.own(plugin, p.input)?;
         if input.text.text().is_empty() {
             input.text.insert(&p.text);
         }

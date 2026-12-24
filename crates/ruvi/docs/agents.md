@@ -17,8 +17,9 @@ Its daemon must be running: start `ruvi-harnessd` first.
 
 ## Commands
 
+- `:Harness` (or `<leader>hn`) — Start screen: write what you want, and a new agent starts on it. With `home = "ruvi-harness"`, it is also Ruvi's first screen (`:help home`)
 - `:Harness new {name}` — New worktree on the branch `ruvi/agent/{name}-{n}`, from your `HEAD`
-- `:Harness list` (or just `:Harness`) — List the agents of this repository
+- `:Harness list` — List the agents of this repository
 - `:Harness open {id}` — Open the worktree in a tab
 - `:Harness checkpoint {id} [message]` — Commit everything in the worktree
 - `:Harness remove {id}` — Remove the worktree and branch, unless work would be lost; `:Harness discard {id}` removes them anyway

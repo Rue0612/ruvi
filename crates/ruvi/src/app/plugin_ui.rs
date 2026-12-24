@@ -4,9 +4,11 @@
 
 use ruvi_tui::ui::docked_input::render_docked_input;
 use ruvi_tui::ui::review::render_review_bar;
-use ruvi_tui::ui::{CursorShape, MouseButton, MouseEvent, MouseKind, render_dialog};
+use ruvi_tui::ui::{
+    CursorShape, MouseButton, MouseEvent, MouseKind, pending_badge_width, render_dialog,
+};
 
-use crate::external_plugins::{Externals, PluginUi, dock_area};
+use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
 
@@ -210,7 +212,7 @@ pub(crate) fn render_on_top(
 
 /// Draws the review bar or the docked input of the active tab in the rows
 /// its layout keeps free below the windows, with the cursor in the input
-/// when it has the focus.
+/// when it has the focus and its status in the statusline.
 pub(crate) fn render_docked(
     ui: &PluginUi,
     editor: &EditorState,
@@ -229,6 +231,12 @@ pub(crate) fn render_docked(
     };
     if let Some(cursor) = render_docked_input(&input.view(), area, grid, theme) {
         grid.set_cursor(Some(cursor), CursorShape::Bar);
+    }
+    if let Some(statusline) = area.row.checked_sub(1) {
+        let badge = pending_badge_width(ui.chats.pending_count(), area.width);
+        let end = area.col + area.width - badge;
+        let theme = theme.for_plugin(&input.plugin);
+        docked_status::render(&input.status, statusline, end, grid, &theme);
     }
 }
 
