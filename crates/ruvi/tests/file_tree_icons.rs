@@ -153,3 +153,54 @@ fn file_icon_kind_names_round_trip() {
         assert_eq!(FileIconKind::from_name(kind.name()), Some(kind));
     }
 }
+
+#[test]
+fn selected_directory_is_distinguished_from_unselected_directory_by_marker() {
+    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
+
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("alpha_dir")).unwrap();
+    fs::create_dir(dir.path().join("beta_dir")).unwrap();
+
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    tree.open(None);
+    let theme = UiTheme::default();
+    let grid = render(&tree, &theme);
+
+    let (row_sel, col_sel) = find_name(&grid, "alpha_dir");
+    let (row_unsel, col_unsel) = find_name(&grid, "beta_dir");
+    assert_eq!(col_sel, col_unsel, "directory names stay aligned");
+
+    // Both directories are bold, so the leading marker distinguishes selection.
+    assert!(
+        grid.get(row_sel, u16::try_from(col_sel).unwrap())
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    assert!(
+        grid.get(row_unsel, u16::try_from(col_unsel).unwrap())
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+
+    let sel_text = grid.row_text(row_sel);
+    let unsel_text = grid.row_text(row_unsel);
+    assert!(sel_text.contains("│❯ "), "{sel_text:?}");
+    assert!(unsel_text.contains("│  "), "{unsel_text:?}");
+    assert!(!unsel_text.contains(SELECTION_GLYPH), "{unsel_text:?}");
+
+    let marker_col = u16::try_from(sel_text.chars().position(|c| c == '❯').unwrap()).unwrap();
+    let marker = grid.get(row_sel, marker_col).unwrap();
+    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
+    assert_eq!(marker.fg, theme.dialog_key_fg);
+    assert_eq!(marker.bg, theme.cursorline_bg);
+    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+
+    // Narrow terminals render without panicking.
+    for (w, h) in [(10, 6), (16, 8), (19, 10)] {
+        let mut narrow = CellGrid::new(w, h);
+        tree.render_into_grid(&mut narrow, &theme);
+    }
+}

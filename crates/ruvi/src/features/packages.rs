@@ -664,10 +664,10 @@ mod tests {
         version = "1.0.0"
     "#;
 
-    struct Rig {
+    pub(super) struct Rig {
         _tmp: tempfile::TempDir,
-        dirs: Dirs,
-        screen: Packages,
+        pub(super) dirs: Dirs,
+        pub(super) screen: Packages,
         wakes: Arc<AtomicUsize>,
         changed: Arc<Mutex<Vec<Kind>>>,
     }
@@ -695,7 +695,7 @@ mod tests {
     }
 
     impl Rig {
-        fn new(wanted: Wanted) -> Self {
+        pub(super) fn new(wanted: Wanted) -> Self {
             let tmp = tempfile::tempdir().unwrap();
             let dirs = dirs(tmp.path());
             let wakes = Arc::new(AtomicUsize::new(0));
@@ -743,12 +743,12 @@ mod tests {
             }
         }
 
-        fn open(&mut self) {
+        pub(super) fn open(&mut self) {
             self.screen.open();
             self.wait_idle();
         }
 
-        fn press(&mut self, ch: char) {
+        pub(super) fn press(&mut self, ch: char) {
             self.screen.handle_key_inner(KeyPress::char(ch));
         }
 
@@ -756,7 +756,7 @@ mod tests {
             self.screen.entries().into_iter().map(|e| e.name).collect()
         }
 
-        fn state_of(&self, name: &str) -> State {
+        pub(super) fn state_of(&self, name: &str) -> State {
             self.screen
                 .entries()
                 .into_iter()
@@ -765,7 +765,7 @@ mod tests {
                 .state
         }
 
-        fn text(&self) -> String {
+        pub(super) fn text(&self) -> String {
             let mut grid = CellGrid::new(110, 30);
             self.screen.render_into_grid(&mut grid, &UiTheme::default());
             (0..30)
@@ -1071,32 +1071,6 @@ mod tests {
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("[plugin.<name>]"), "{notice}");
     }
-
-    #[test]
-    fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
-        let mut rig = Rig::new(Wanted::default());
-        let pkg = rig.dirs.plugins.join("old");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::write(
-            pkg.join("installed.toml"),
-            format!(
-                "format = 1\nname = \"old\"\nurl = \"https://example.invalid/old\"\nrev = \"{}\"\n",
-                "e".repeat(40)
-            ),
-        )
-        .unwrap();
-        rig.open();
-        assert_eq!(rig.state_of("old"), State::Unlisted);
-        assert!(rig.text().contains("not in config"));
-        rig.press('G');
-        rig.press('i');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("[plugin.<name>]"), "{notice}");
-        rig.press('u');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("nothing to update"), "{notice}");
-    }
-
     #[test]
     fn narrow_viewports_render_stacked_cards_and_wrapped_hints() {
         let mut rig = Rig::new(Wanted::default());
@@ -1134,3 +1108,7 @@ mod tests {
         assert!(text.contains("1.0.0"), "20x6:\n{text}");
     }
 }
+
+#[cfg(test)]
+#[path = "packages_render_tests.rs"]
+mod render_tests;

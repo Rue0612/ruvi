@@ -2,7 +2,10 @@
 
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::responsive::{ScrollWindow, WidthTier, wrap_text};
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, draw_rounded_box};
+use ruvi_tui::ui::{
+    CellGrid, CellModifiers, Color, SELECTION_MARKER_WIDTH, UiTheme, draw_rounded_box,
+    draw_selection_marker,
+};
 
 use super::{HINTS, Packages, Shared, display_width, kind_label, lock, row_text};
 use crate::features::file_tree::write_sanitized_graphemes;
@@ -15,6 +18,7 @@ struct CardSpan(String, Color, CellModifiers);
 
 struct CardRow {
     selected: bool,
+    first_in_card: bool,
     spans: Vec<CardSpan>,
 }
 
@@ -40,9 +44,9 @@ fn tabular_metrics(shared: &Shared, theme: &UiTheme) -> (TabularCols, usize) {
         .unwrap_or(0)
         .clamp(8, 28);
     let cols = TabularCols {
-        kind: 1 + name_w + 2,
-        state: 1 + name_w + 11,
-        version: 1 + name_w + 38,
+        kind: SELECTION_MARKER_WIDTH + name_w + 2,
+        state: SELECTION_MARKER_WIDTH + name_w + 11,
+        version: SELECTION_MARKER_WIDTH + name_w + 38,
     };
     let max_ver_w = shared
         .entries
@@ -247,6 +251,25 @@ impl ListArea {
     ) {
         self.put_limit(grid, row, off, self.inner_cols, text, style);
     }
+
+    fn fill_row(&self, grid: &mut CellGrid, row: u16, fg: Color, bg: Color) {
+        for off in 0..self.inner_cols {
+            let c = self.base_col + u16::try_from(off).unwrap_or(0);
+            grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
+        }
+    }
+
+    fn marker(
+        &self,
+        grid: &mut CellGrid,
+        row: u16,
+        max_cols: usize,
+        selected: bool,
+        bg: Color,
+        theme: &UiTheme,
+    ) -> usize {
+        draw_selection_marker(grid, row, self.base_col, max_cols, selected, bg, theme)
+    }
 }
 
 fn render_tabular(
@@ -269,31 +292,28 @@ fn render_tabular(
         .enumerate()
     {
         let row = area.top + u16::try_from(vis).unwrap_or(0);
-        let bg = if scroll + vis == selected_idx {
+        let selected = scroll + vis == selected_idx;
+        let bg = if selected {
             theme.cursorline_bg
         } else {
             theme.float_bg
         };
-        fill_row(
-            grid,
-            row,
-            area.base_col,
-            area.inner_cols,
-            theme.float_fg,
-            bg,
-        );
+        area.fill_row(grid, row, theme.float_fg, bg);
+        let marker_w = area.marker(grid, row, area.inner_cols, selected, bg, theme);
         let failed = shared
             .failures
             .contains_key(&(entry.kind, entry.name.clone()));
         let text = row_text(entry, failed, theme);
         let none = CellModifiers::NONE;
+        let name_mods = if selected { CellModifiers::BOLD } else { none };
+        let name_limit = cols.kind.saturating_sub(1).min(area.inner_cols);
         area.put_limit(
             grid,
             row,
-            1,
-            cols.kind - 1,
+            marker_w,
+            name_limit,
             &entry.name,
-            (theme.float_fg, bg, none),
+            (theme.float_fg, bg, name_mods),
         );
         area.put(
             grid,
@@ -320,13 +340,13 @@ fn push_wrapped(
     text: &str,
     card_w: usize,
     selected: bool,
-    fg: Color,
-    mods: CellModifiers,
+    style: (Color, CellModifiers),
 ) {
     for line in wrap_text(text, card_w) {
         rows.push(CardRow {
             selected,
-            spans: vec![CardSpan(line, fg, mods)],
+            first_in_card: false,
+            spans: vec![CardSpan(line, style.0, style.1)],
         });
     }
 }
@@ -345,6 +365,7 @@ fn build_card(
     if display_width(&entry.name) + 1 + display_width(kind) <= card_w {
         rows.push(CardRow {
             selected,
+            first_in_card: true,
             spans: vec![
                 CardSpan(entry.name.clone(), theme.float_fg, name_mods),
                 CardSpan(format!(" {kind}"), theme.gutter_fg, none),
@@ -356,10 +377,12 @@ fn build_card(
             &entry.name,
             card_w,
             selected,
-            theme.float_fg,
-            name_mods,
+            (theme.float_fg, name_mods),
         );
-        push_wrapped(&mut rows, kind, card_w, selected, theme.gutter_fg, none);
+        if let Some(first) = rows.first_mut() {
+            first.first_in_card = true;
+        }
+        push_wrapped(&mut rows, kind, card_w, selected, (theme.gutter_fg, none));
     }
 
     let text = row_text(entry, failed, theme);
@@ -368,6 +391,7 @@ fn build_card(
     {
         rows.push(CardRow {
             selected,
+            first_in_card: false,
             spans: vec![
                 CardSpan(text.label.to_owned(), text.color, none),
                 CardSpan(" · ".to_owned(), theme.gutter_fg, none),
@@ -375,15 +399,14 @@ fn build_card(
             ],
         });
     } else {
-        push_wrapped(&mut rows, text.label, card_w, selected, text.color, none);
+        push_wrapped(&mut rows, text.label, card_w, selected, (text.color, none));
         if !text.version.is_empty() {
             push_wrapped(
                 &mut rows,
                 &text.version,
                 card_w,
                 selected,
-                theme.float_fg,
-                none,
+                (theme.float_fg, none),
             );
         }
     }
@@ -402,7 +425,11 @@ fn render_cards(
     if area.rows == 0 {
         return;
     }
-    let indent = usize::from(area.inner_cols >= 6);
+    let indent = if area.inner_cols >= 20 {
+        SELECTION_MARKER_WIDTH
+    } else {
+        usize::from(area.inner_cols >= 6)
+    };
     let card_w = area.inner_cols.saturating_sub(indent).max(1);
     let mut all_rows: Vec<CardRow> = Vec::new();
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(shared.entries.len());
@@ -445,14 +472,10 @@ fn render_cards(
         } else {
             theme.float_bg
         };
-        fill_row(
-            grid,
-            row,
-            area.base_col,
-            area.inner_cols,
-            theme.float_fg,
-            bg,
-        );
+        area.fill_row(grid, row, theme.float_fg, bg);
+        if indent > 0 && card_row.first_in_card {
+            area.marker(grid, row, indent, card_row.selected, bg, theme);
+        }
         let mut off = indent;
         for CardSpan(text, fg, mods) in &card_row.spans {
             if off >= area.inner_cols {
@@ -464,21 +487,14 @@ fn render_cards(
     }
 
     let footer_start = area.top + u16::try_from(list_rows).unwrap_or(0);
+    let style = (footer_fg, theme.float_bg, CellModifiers::NONE);
     for (i, line) in wrapped_footer.iter().take(footer_rows).enumerate() {
-        let row = footer_start + u16::try_from(i).unwrap_or(0);
         area.put(
             grid,
-            row,
+            footer_start + u16::try_from(i).unwrap_or(0),
             0,
             line,
-            (footer_fg, theme.float_bg, CellModifiers::NONE),
+            style,
         );
-    }
-}
-
-fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, inner_cols: usize, fg: Color, bg: Color) {
-    for off in 0..inner_cols {
-        let c = base_col + u16::try_from(off).unwrap_or(0);
-        grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
     }
 }

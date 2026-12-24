@@ -13,6 +13,7 @@ pub mod render;
 pub mod responsive;
 pub mod review;
 pub mod sanitize;
+pub mod selection;
 mod shown_text;
 mod statusline;
 mod tabline;
@@ -36,4 +37,8 @@ pub use render::{
     gutter_width, render_snapshot_to_grid, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
+pub use selection::{
+    SELECTION_GLYPH, SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING,
+    draw_selection_marker,
+};
 pub use tabline::{tabline_close_hit, tabline_hit_test, tabline_tab_close_hit};
