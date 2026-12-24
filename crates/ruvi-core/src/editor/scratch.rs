@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use compact_str::CompactString;
 
-use super::{BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId};
+use super::{
+    BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId,
+    WindowOptions, WindowState,
+};
 
 /// Search matches as byte ranges per buffer row.
 pub type SearchRows = BTreeMap<BufferRow, Vec<(usize, usize)>>;
@@ -205,11 +208,8 @@ impl EditorState {
         let Some(win) = self.windows.get_mut(&window) else {
             return false;
         };
-        let options = &mut win.options;
-        options.number = false;
-        options.relativenumber = false;
-        options.signcolumn = false;
-        options.foldcolumn = false;
+        win.gutter_hidden = true;
+        win.hide_gutter();
         if let Some(buf) = self.buffers.get(&win.buffer_id) {
             super::rebuild_window_display_map(win, buf);
         }
@@ -233,6 +233,27 @@ impl EditorState {
     #[must_use]
     pub fn active_key_layer(&self) -> Option<&str> {
         self.active_window().key_layer.as_deref()
+    }
+}
+
+impl WindowState {
+    /// Turns off the gutter options of a transcript window.
+    pub(super) fn hide_gutter(&mut self) {
+        self.options.number = false;
+        self.options.relativenumber = false;
+        self.options.signcolumn = false;
+        self.options.foldcolumn = false;
+    }
+
+    /// Gives a window that showed a transcript the gutter of `defaults` back,
+    /// for when another buffer takes its place.
+    pub(super) fn restore_gutter(&mut self, defaults: &WindowOptions) {
+        if std::mem::take(&mut self.gutter_hidden) {
+            self.options.number = defaults.number;
+            self.options.relativenumber = defaults.relativenumber;
+            self.options.signcolumn = defaults.signcolumn;
+            self.options.foldcolumn = defaults.foldcolumn;
+        }
     }
 }
 

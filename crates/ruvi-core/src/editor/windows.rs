@@ -56,6 +56,7 @@ impl EditorState {
         let cur = &self.windows[&self.active_window];
         let mut new_win =
             WindowState::new(new_id, cur.buffer_id, cur.options.clone(), cur.viewport);
+        new_win.gutter_hidden = cur.gutter_hidden;
         new_win.alternate_buffer = cur.alternate_buffer;
         new_win.cursor = cur.cursor;
         new_win.top_visual_row = cur.top_visual_row;
@@ -482,6 +483,9 @@ impl EditorState {
                 options.tabstop = win.options.tabstop;
             }
             win.options = options;
+            if win.gutter_hidden {
+                win.hide_gutter();
+            }
             if let Some(buf) = self.buffers.get(&win.buffer_id) {
                 rebuild_window_display_map(win, buf);
                 ensure_cursor_visible_in_window(win, buf);
