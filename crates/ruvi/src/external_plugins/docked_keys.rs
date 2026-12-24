@@ -54,6 +54,11 @@ fn refocuses(key: KeyPress) -> bool {
 }
 
 impl Docked {
+    /// Whether `key` would send the message of the active tab's box.
+    pub(crate) fn sends(&self, key: KeyPress, editor: &EditorState) -> bool {
+        self.has_focus(editor.active_tab_id()) && matches!(input_key(key), InputKey::Submit)
+    }
+
     /// Feeds `key` to the input of the active tab. A focused box takes every
     /// key; otherwise `i`, `a` or `<CR>` in the tab's transcript, in Normal
     /// mode with no keys pending (`normal`), focus it. Sending takes the

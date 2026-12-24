@@ -150,17 +150,23 @@ impl PluginUi {
     }
 
     /// Feeds `key` to the text box of the active tab; a sent message takes
-    /// the chat's marks. Returns whether the box took the key.
+    /// the chat's marks, and the chat goes to its end to follow the answer.
+    /// Returns whether the box took the key.
     pub(crate) fn input_key(
         &mut self,
         key: KeyPress,
         editor: &mut EditorState,
         normal: bool,
     ) -> bool {
+        let sends = self.docked.sends(key, editor);
         let mut none = Vec::new();
         let tab = editor.active_tab_id();
         let marked = self.chats.marks_mut(tab).unwrap_or(&mut none);
-        self.docked.key(key, editor, normal, marked)
+        let taken = self.docked.key(key, editor, normal, marked);
+        if sends {
+            let _ = self.chats.step(editor, ChatStep::Last);
+        }
+        taken
     }
 
     /// A left click in a chat tab: in the text box it goes there, on a
