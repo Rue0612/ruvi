@@ -10,6 +10,7 @@ pub mod icons;
 mod overlays;
 mod pending_badge;
 pub mod render;
+pub mod responsive;
 pub mod review;
 pub mod sanitize;
 pub mod selection;

@@ -8,7 +8,7 @@ use ruvi_protocols::plugin::{ViewRef, methods};
 use ruvi_protocols::plugin_host::PluginState;
 
 use super::views::{Outgoing, PluginViews};
-use super::{Externals, dispatch, editor};
+use super::{Externals, editor};
 
 impl Externals {
     /// Sends `TextChanged`, `CursorMoved` and `ModeChanged` for what changed
@@ -73,13 +73,13 @@ impl Externals {
             match outgoing {
                 Outgoing::Key { plugin, params } => {
                     self.host
-                        .notify(&plugin, methods::UI_KEY, dispatch::to_value(&params));
+                        .notify(&plugin, methods::UI_KEY, super::to_value(&params));
                 }
                 Outgoing::Closed { plugin, view } => {
                     self.host.notify(
                         &plugin,
                         methods::UI_CLOSED,
-                        dispatch::to_value(&ViewRef { view }),
+                        super::to_value(&ViewRef { view }),
                     );
                 }
             }

@@ -6,7 +6,10 @@ use super::super::{FlowNodeState, FlowOpenSpec, FlowStore, FlowTarget, FlowViewM
 use super::*;
 use crate::flow::{FlowEdgeState, FlowNodeKind, FlowSession};
 
-const SIZES: MapSizes = MapSizes { textwidth: 40 };
+const SIZES: MapSizes = MapSizes {
+    textwidth: 40,
+    view: (100, 30),
+};
 /// A view large enough for every map here.
 const BIG_VIEW: (usize, usize) = (200, 60);
 
@@ -20,6 +23,7 @@ fn node(id: &str, group: Option<&str>, body: &str) -> FlowNodeState {
         actions: Vec::new(),
         group: group.map(str::to_owned),
         tags: Vec::new(),
+        card: None,
     }
 }
 
@@ -174,14 +178,14 @@ fn the_lesson_order_follows_the_flow() {
 /// titles do not fit the view.
 #[test]
 fn the_whole_map_falls_back_to_groups_when_it_does_not_fit() {
-    let session = walkthrough();
+    let mut session = walkthrough();
     let mut view = MapView {
         zoom: MapZoom::Part,
         ..MapView::default()
     };
-    view.whole(&session, SIZES, BIG_VIEW);
+    view.whole(&mut session, SIZES, BIG_VIEW);
     assert_eq!(view.zoom, MapZoom::Titles);
-    view.whole(&session, SIZES, (20, 3));
+    view.whole(&mut session, SIZES, (20, 3));
     assert_eq!(view.zoom, MapZoom::Groups);
 }
 
@@ -230,11 +234,11 @@ fn entering_a_group_shows_its_own_map_and_up_comes_back() {
     );
     assert!(!view.enter_group(&mut session, &inside), "already inside");
 
-    assert!(view.leave_group());
+    assert!(view.leave_group(&mut session));
     let back = view.layout(&session, SIZES);
     assert_eq!(back.level, None);
     assert_eq!(back.selected().unwrap().id, core);
-    assert!(!view.leave_group());
+    assert!(!view.leave_group(&mut session));
 }
 
 /// The lesson order goes on past a group's own map: the node after the

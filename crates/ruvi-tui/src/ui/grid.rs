@@ -315,7 +315,7 @@ impl CellGrid {
     /// Out-of-bounds coordinates are ignored safely. Any C0, DEL, C1, or `BiDi` control
     /// characters in `grapheme` are stripped before storage; if nothing remains after
     /// sanitization, a space (`" "`) is written instead.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "hot-path cell write")]
     pub fn set_cell(
         &mut self,
         row: u16,
@@ -365,7 +365,7 @@ impl CellGrid {
     }
 
     /// Writes a single Unicode scalar `ch` into `(row, col)` without heap allocation.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "forwards to set_cell")]
     pub fn set_cell_with_char(
         &mut self,
         row: u16,
@@ -382,7 +382,6 @@ impl CellGrid {
     }
 
     /// Marks `(row, col)` as the trailing spacer cell of a 2-column wide grapheme.
-    #[allow(clippy::too_many_arguments)]
     pub fn set_continuation(
         &mut self,
         row: u16,

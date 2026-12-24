@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::coords::{BufferPoint, BufferRow, ByteIdx, DisplayCol, VisualPoint, VisualRow};
+use crate::tx::InputEdit;
 
 /// Folded range of logical buffer lines (Stage 1 hook for M3 Tree-sitter folds).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +74,8 @@ pub struct DisplayMap {
 #[derive(Clone, Debug)]
 struct BuiltState {
     rope: Rope,
-    folded: bool,
+    /// Disjoint, sorted, clamped closed folds that were collapsed in the last build.
+    effective_folds: Vec<(usize, usize)>,
 }
 
 /// Soft-wrap settings shared by every row of one rebuild.
@@ -120,33 +122,22 @@ impl DisplayMap {
         &self.inlays
     }
 
-    /// Sets inlay spans for future rebuilds.
-    pub fn set_inlays(&mut self, inlays: Vec<InlaySpan>) {
-        self.inlays = inlays;
-    }
-
     /// Returns the configured viewport width from the last rebuild.
     #[must_use]
     pub const fn viewport_width(&self) -> u16 {
         self.width
     }
 
-    /// Returns whether soft-wrapping was enabled on the last rebuild.
-    #[must_use]
-    pub const fn wrap_enabled(&self) -> bool {
-        self.wrap
-    }
-
-    /// Returns whether `breakindent` was enabled on the last rebuild.
-    #[must_use]
-    pub const fn breakindent_enabled(&self) -> bool {
-        self.breakindent
-    }
-
     /// Returns the tabstop width used on the last rebuild.
     #[must_use]
     pub const fn tabstop(&self) -> u8 {
         self.tabstop
+    }
+
+    /// Drops the cached layout state so the next [`Self::rebuild`] performs a
+    /// clean full layout without diffing against the previous rope.
+    pub(crate) fn clear_built_cache(&mut self) {
+        self.built = None;
     }
 
     /// Rebuilds the visual row table from `rope` using the provided layout options.
@@ -156,28 +147,66 @@ impl DisplayMap {
     /// grapheme exceeds remaining row width. Continuation `breakindent` is strictly
     /// clamped below `viewport_width.saturating_sub(1)`.
     pub fn rebuild(&mut self, rope: &Rope, width: u16, wrap: bool, breakindent: bool, tabstop: u8) {
+        let (ts_u8, layout) = Self::make_layout(width, wrap, breakindent, tabstop);
+        let same_layout = self.same_layout(width, wrap, breakindent, ts_u8);
+        if same_layout && self.folds.is_empty() && self.rebuild_changed_rows(rope, layout) {
+            return;
+        }
+        self.rebuild_full(rope, width, ts_u8, layout);
+    }
+
+    /// Incrementally updates the visual row table from `rope` using the
+    /// sequential [`InputEdit`] deltas produced by a buffer commit, undo, or
+    /// redo, avoiding full-buffer byte scans and supporting active closed folds.
+    ///
+    /// Falls back to a full rebuild when layout options changed, no prior build
+    /// exists, or edit coordinates cannot be reconciled incrementally.
+    pub fn rebuild_with_edits(
+        &mut self,
+        rope: &Rope,
+        edits: &[InputEdit],
+        width: u16,
+        wrap: bool,
+        breakindent: bool,
+        tabstop: u8,
+    ) {
+        let (ts_u8, layout) = Self::make_layout(width, wrap, breakindent, tabstop);
+        if self.same_layout(width, wrap, breakindent, ts_u8)
+            && self.rebuild_changed_rows_from_edits(rope, edits, layout)
+        {
+            return;
+        }
+        self.rebuild_full(rope, width, ts_u8, layout);
+    }
+
+    fn make_layout(width: u16, wrap: bool, breakindent: bool, tabstop: u8) -> (u8, LineLayout) {
         let ts_u8 = tabstop.max(1);
         let ts = usize::from(ts_u8);
         let effective_width = usize::from(width).max(1);
         let max_indent = effective_width.saturating_sub(2);
-        let layout = LineLayout {
-            ts,
-            wrap,
-            breakindent,
-            effective_width,
-            max_indent,
-        };
-        let same_layout = self.width == width
+        (
+            ts_u8,
+            LineLayout {
+                ts,
+                wrap,
+                breakindent,
+                effective_width,
+                max_indent,
+            },
+        )
+    }
+
+    const fn same_layout(&self, width: u16, wrap: bool, breakindent: bool, ts_u8: u8) -> bool {
+        self.width == width
             && self.wrap == wrap
             && self.breakindent == breakindent
-            && self.tabstop == ts_u8;
-        if same_layout && self.folds.is_empty() && self.rebuild_changed_rows(rope, layout) {
-            return;
-        }
+            && self.tabstop == ts_u8
+    }
 
+    fn rebuild_full(&mut self, rope: &Rope, width: u16, ts_u8: u8, layout: LineLayout) {
         self.width = width;
-        self.wrap = wrap;
-        self.breakindent = breakindent;
+        self.wrap = layout.wrap;
+        self.breakindent = layout.breakindent;
         self.tabstop = ts_u8;
 
         let line_count = rope.len_lines().max(1);
@@ -185,14 +214,7 @@ impl DisplayMap {
         self.line_to_first_vrow.clear();
         self.line_to_first_vrow.reserve(line_count);
 
-        // Closed folds, outermost only, sorted by start row.
-        let mut closed: Vec<(usize, usize)> = self
-            .folds
-            .iter()
-            .map(|f| (f.start_row.0, f.end_row.0.min(line_count - 1)))
-            .filter(|(s, e)| s < e)
-            .collect();
-        closed.sort_unstable();
+        let effective = effective_closed_folds(&self.folds, line_count);
         let mut next_fold = 0usize;
         let mut fold_until: Option<usize> = None;
 
@@ -205,10 +227,7 @@ impl DisplayMap {
                 }
                 fold_until = None;
             }
-            while next_fold < closed.len() && closed[next_fold].0 < row_idx {
-                next_fold += 1;
-            }
-            if let Some(&(start, end)) = closed.get(next_fold)
+            if let Some(&(start, end)) = effective.get(next_fold)
                 && start == row_idx
             {
                 self.line_to_first_vrow.push(self.rows.len());
@@ -221,6 +240,7 @@ impl DisplayMap {
                     fold_end: Some(BufferRow(end)),
                 });
                 fold_until = Some(end);
+                next_fold += 1;
                 continue;
             }
             self.line_to_first_vrow.push(self.rows.len());
@@ -228,8 +248,56 @@ impl DisplayMap {
         }
         self.built = Some(BuiltState {
             rope: rope.clone(),
-            folded: !self.folds.is_empty(),
+            effective_folds: effective,
         });
+    }
+
+    /// Incrementally lays out only the rows affected by `edits` (expanded for
+    /// `\r\n` boundaries and overlapping/changed closed folds), shifting
+    /// trailing rows without scanning unchanged buffer bytes.
+    fn rebuild_changed_rows_from_edits(
+        &mut self,
+        rope: &Rope,
+        edits: &[InputEdit],
+        layout: LineLayout,
+    ) -> bool {
+        let Some(built) = self.built.as_ref() else {
+            return false;
+        };
+        let old_lines = built.rope.len_lines().max(1);
+        let new_lines = rope.len_lines().max(1);
+        if self.line_to_first_vrow.len() != old_lines {
+            return false;
+        }
+        let new_effective = effective_closed_folds(&self.folds, new_lines);
+        if edits.is_empty() {
+            if old_lines == new_lines && built.effective_folds == new_effective {
+                self.built = Some(BuiltState {
+                    rope: rope.clone(),
+                    effective_folds: new_effective,
+                });
+                return true;
+            }
+            return false;
+        }
+        let Some((mut first, mut old_end, mut new_end)) =
+            dirty_span_from_edits(edits, old_lines, new_lines)
+        else {
+            return false;
+        };
+        if !expand_dirty_span_for_folds(
+            &mut first,
+            &mut old_end,
+            &mut new_end,
+            &built.effective_folds,
+            &new_effective,
+            old_lines,
+            new_lines,
+        ) {
+            return false;
+        }
+        self.splice_changed_rows(rope, layout, first, old_end, new_end, new_effective);
+        true
     }
 
     /// Lays out again only the rows where `rope` differs from the text of the
@@ -239,7 +307,7 @@ impl DisplayMap {
         let Some(built) = self.built.as_ref() else {
             return false;
         };
-        if built.folded {
+        if !built.effective_folds.is_empty() {
             return false;
         }
         let old = &built.rope;
@@ -253,7 +321,7 @@ impl DisplayMap {
         if prefix == old_len && prefix == new_len {
             self.built = Some(BuiltState {
                 rope: rope.clone(),
-                folded: false,
+                effective_folds: Vec::new(),
             });
             return true;
         }
@@ -269,7 +337,22 @@ impl DisplayMap {
         if old_end < first || new_end < first || old_lines - old_end != new_lines - new_end {
             return false;
         }
+        self.splice_changed_rows(rope, layout, first, old_end, new_end, Vec::new());
+        true
+    }
 
+    /// Re-lays out `first..=new_end` (collapsing any `new_effective` folds in
+    /// that span), adjusts trailing row/fold/vrow offsets, and splices them
+    /// into `self.rows` and `self.line_to_first_vrow`.
+    fn splice_changed_rows(
+        &mut self,
+        rope: &Rope,
+        layout: LineLayout,
+        first: usize,
+        old_end: usize,
+        new_end: usize,
+        new_effective: Vec<(usize, usize)>,
+    ) {
         let vstart = self.line_to_first_vrow[first];
         let vend = self
             .line_to_first_vrow
@@ -278,45 +361,75 @@ impl DisplayMap {
             .unwrap_or(self.rows.len());
         let mut new_rows = Vec::new();
         let mut new_firsts = Vec::with_capacity(new_end + 1 - first);
+        let mut next_fold = new_effective.partition_point(|&(s, _)| s < first);
+        let mut fold_until: Option<usize> = None;
+
         for row_idx in first..=new_end {
+            if let Some(end) = fold_until {
+                if row_idx <= end {
+                    new_firsts.push(vstart + new_rows.len() - 1);
+                    continue;
+                }
+                fold_until = None;
+            }
+            if let Some(&(start, end)) = new_effective.get(next_fold)
+                && start == row_idx
+            {
+                new_firsts.push(vstart + new_rows.len());
+                new_rows.push(VisualRowEntry {
+                    buffer_row: BufferRow(row_idx),
+                    byte_range: 0..0,
+                    breakindent_cols: 0,
+                    is_continuation: false,
+                    display_width: 0,
+                    fold_end: Some(BufferRow(end)),
+                });
+                fold_until = Some(end);
+                next_fold += 1;
+                continue;
+            }
             new_firsts.push(vstart + new_rows.len());
             Self::layout_line(rope, row_idx, layout, &mut new_rows);
         }
+
         let old_vcount = vend - vstart;
         let (rows_grow, row_delta) = (new_end >= old_end, new_end.abs_diff(old_end));
         let (vrows_grow, vrow_delta) = (
             new_rows.len() >= old_vcount,
             new_rows.len().abs_diff(old_vcount),
         );
-        for entry in &mut self.rows[vend..] {
-            let row = &mut entry.buffer_row.0;
-            *row = if rows_grow {
-                *row + row_delta
-            } else {
-                *row - row_delta
-            };
-            if let Some(end) = entry.fold_end.as_mut() {
-                end.0 = if rows_grow {
-                    end.0 + row_delta
+        if row_delta > 0 {
+            for entry in &mut self.rows[vend..] {
+                let row = &mut entry.buffer_row.0;
+                *row = if rows_grow {
+                    *row + row_delta
                 } else {
-                    end.0 - row_delta
+                    *row - row_delta
                 };
+                if let Some(end) = entry.fold_end.as_mut() {
+                    end.0 = if rows_grow {
+                        end.0 + row_delta
+                    } else {
+                        end.0 - row_delta
+                    };
+                }
             }
         }
-        for v in &mut self.line_to_first_vrow[old_end + 1..] {
-            *v = if vrows_grow {
-                *v + vrow_delta
-            } else {
-                *v - vrow_delta
-            };
+        if vrow_delta > 0 {
+            for v in &mut self.line_to_first_vrow[old_end + 1..] {
+                *v = if vrows_grow {
+                    *v + vrow_delta
+                } else {
+                    *v - vrow_delta
+                };
+            }
         }
         self.rows.splice(vstart..vend, new_rows);
         self.line_to_first_vrow.splice(first..=old_end, new_firsts);
         self.built = Some(BuiltState {
             rope: rope.clone(),
-            folded: false,
+            effective_folds: new_effective,
         });
-        true
     }
 
     /// Appends the visual rows of buffer row `row_idx` (no closed fold) to `out`.
@@ -607,62 +720,15 @@ fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
     }
 }
 
-/// Number of leading bytes `a` and `b` share.
-fn common_prefix_bytes(a: &Rope, b: &Rope) -> usize {
-    let (mut ca, mut cb) = (a.chunks(), b.chunks());
-    let (mut sa, mut sb): (&[u8], &[u8]) = (&[], &[]);
-    let mut same = 0;
-    loop {
-        while sa.is_empty() {
-            let Some(c) = ca.next() else { return same };
-            sa = c.as_bytes();
-        }
-        while sb.is_empty() {
-            let Some(c) = cb.next() else { return same };
-            sb = c.as_bytes();
-        }
-        let k = sa.len().min(sb.len());
-        if sa[..k] != sb[..k] {
-            return same + sa.iter().zip(sb).take_while(|(x, y)| x == y).count();
-        }
-        same += k;
-        sa = &sa[k..];
-        sb = &sb[k..];
-    }
-}
+#[path = "display_map_incremental.rs"]
+mod incremental;
 
-/// Number of trailing bytes `a` and `b` share.
-fn common_suffix_bytes(a: &Rope, b: &Rope) -> usize {
-    let (mut ca, mut cb) = (
-        a.chunks_at_byte(a.len_bytes()).0,
-        b.chunks_at_byte(b.len_bytes()).0,
-    );
-    let (mut sa, mut sb): (&[u8], &[u8]) = (&[], &[]);
-    let mut same = 0;
-    loop {
-        while sa.is_empty() {
-            let Some(c) = ca.prev() else { return same };
-            sa = c.as_bytes();
-        }
-        while sb.is_empty() {
-            let Some(c) = cb.prev() else { return same };
-            sb = c.as_bytes();
-        }
-        let k = sa.len().min(sb.len());
-        let (ta, tb) = (&sa[sa.len() - k..], &sb[sb.len() - k..]);
-        if ta != tb {
-            return same
-                + ta.iter()
-                    .rev()
-                    .zip(tb.iter().rev())
-                    .take_while(|(x, y)| x == y)
-                    .count();
-        }
-        same += k;
-        sa = &sa[..sa.len() - k];
-        sb = &sb[..sb.len() - k];
-    }
-}
+#[cfg(test)]
+use self::incremental::{byte_scan_calls, reset_byte_scan_calls};
+use self::incremental::{
+    common_prefix_bytes, common_suffix_bytes, dirty_span_from_edits, effective_closed_folds,
+    expand_dirty_span_for_folds,
+};
 
 fn trim_line_ending(s: &str) -> &str {
     let s = s.strip_suffix('\n').unwrap_or(s);
@@ -756,257 +822,5 @@ fn display_width_slice(
 }
 
 #[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::*;
-
-    #[test]
-    fn narrow_viewport_cjk_emoji_terminates_and_places_one_grapheme() {
-        let rope = Rope::from_str("    🦀界a\n");
-        let mut dm = DisplayMap::new();
-
-        // Width 1 with 2-col emoji and CJK chars must still terminate cleanly
-        dm.rebuild(&rope, 1, true, true, 8);
-        // Line 0 ("    🦀界a"): 4 spaces + 🦀 + 界 + a = 7 visual rows, line 1 ("") = 1 row -> 8 total
-        assert_eq!(dm.visual_line_count(), 8);
-        for vidx in 0..dm.visual_line_count() {
-            let entry = dm.visual_row(VisualRow(vidx)).unwrap();
-            assert_eq!(entry.breakindent_cols, 0);
-        }
-
-        // Width 2: breakindent still clamped < (2 - 1) = 1 -> 0
-        dm.rebuild(&rope, 2, true, true, 8);
-        for vidx in 0..dm.visual_line_count() {
-            let entry = dm.visual_row(VisualRow(vidx)).unwrap();
-            assert!(entry.breakindent_cols < 1);
-        }
-    }
-
-    #[test]
-    fn breakindent_and_tabstop_mapping() {
-        let rope = Rope::from_str("\tabcdefghij");
-        let mut dm = DisplayMap::new();
-        // tabstop = 4 -> '\t' is 4 cols, indent is 4 cols, width = 10 (< 9 max_indent = 8)
-        dm.rebuild(&rope, 10, true, true, 4);
-        assert_eq!(dm.visual_line_count(), 2);
-
-        let r0 = dm.visual_row(VisualRow(0)).unwrap();
-        assert_eq!(r0.breakindent_cols, 0);
-        assert!(!r0.is_continuation);
-        assert_eq!(r0.byte_range, 0..7); // '\t' (4) + "abcdef" (6) = 10
-
-        let r1 = dm.visual_row(VisualRow(1)).unwrap();
-        assert_eq!(r1.breakindent_cols, 4);
-        assert!(r1.is_continuation);
-        assert_eq!(r1.byte_range, 7..11); // indent (4) + "ghij" (4) = 8
-
-        // 'g' at byte 7 maps to visual row 1, col 4 (after breakindent)
-        assert_eq!(
-            dm.buffer_to_visual(BufferRow(0), 7, &rope),
-            VisualPoint::new(VisualRow(1), DisplayCol(4))
-        );
-        assert_eq!(
-            dm.visual_to_buffer(VisualRow(1), DisplayCol(4), &rope),
-            BufferPoint::new(BufferRow(0), 7)
-        );
-    }
-
-    #[test]
-    fn nowrap_single_visual_row_per_buffer_row() {
-        let rope = Rope::from_str("hello world\nsecond line");
-        let mut dm = DisplayMap::new();
-        dm.rebuild(&rope, 4, false, true, 8);
-        assert_eq!(dm.visual_line_count(), 2);
-        assert_eq!(dm.visual_row(VisualRow(0)).unwrap().display_width, 11);
-        assert_eq!(dm.visual_row(VisualRow(1)).unwrap().display_width, 11);
-    }
-
-    proptest! {
-        #[test]
-        fn prop_display_map_invariants(
-            text in "([a-z \t🦀界]{0,24}\n?){1,5}",
-            width in 0u16..40,
-            wrap in any::<bool>(),
-            breakindent in any::<bool>(),
-            tabstop in 1u8..12,
-            vcol in 0usize..50,
-        ) {
-            let rope = Rope::from_str(&text);
-            let mut dm = DisplayMap::new();
-            dm.rebuild(&rope, width, wrap, breakindent, tabstop);
-
-            let effective_width = usize::from(width).max(1);
-            prop_assert!(dm.visual_line_count() >= rope.len_lines());
-
-            for vidx in 0..dm.visual_line_count() {
-                let entry = dm.visual_row(VisualRow(vidx)).unwrap();
-                let line_cow = line_content_str(rope.line(entry.buffer_row.0));
-                let line = line_cow.as_ref();
-
-                // Byte range is valid and char-boundary aligned
-                prop_assert!(entry.byte_range.start <= entry.byte_range.end);
-                prop_assert!(entry.byte_range.end <= line.len());
-                prop_assert!(line.is_char_boundary(entry.byte_range.start));
-                prop_assert!(line.is_char_boundary(entry.byte_range.end));
-
-                // Continuation indent strictly < viewport_width.saturating_sub(1) when width >= 2
-                if effective_width >= 2 {
-                    prop_assert!(entry.breakindent_cols < effective_width.saturating_sub(1));
-                } else {
-                    prop_assert_eq!(entry.breakindent_cols, 0);
-                }
-
-                // Non-empty line segment always contains at least 1 grapheme
-                if !line.is_empty() {
-                    prop_assert!(!entry.byte_range.is_empty());
-                }
-
-                // visual_to_buffer -> buffer_to_visual stays on the same visual row
-                let bp = dm.visual_to_buffer(VisualRow(vidx), DisplayCol(vcol), &rope);
-                let vp = dm.buffer_to_visual(bp.row, bp.byte_col, &rope);
-                prop_assert_eq!(vp.row, VisualRow(vidx));
-            }
-
-            // Every char boundary on every buffer row maps to a valid visual point
-            for row_idx in 0..rope.len_lines() {
-                let line_cow = line_content_str(rope.line(row_idx));
-                let line = line_cow.as_ref();
-                for (b_idx, _) in line.char_indices() {
-                    let vp = dm.buffer_to_visual(BufferRow(row_idx), b_idx, &rope);
-                    prop_assert!(vp.row.0 < dm.visual_line_count());
-                    prop_assert_eq!(dm.visual_row(vp.row).unwrap().buffer_row, BufferRow(row_idx));
-                }
-            }
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn prop_rebuilding_changed_rows_matches_a_full_rebuild(
-            text in "([a-z \t\r界]{0,12}\n?){1,8}",
-            edits in proptest::collection::vec(
-                (0usize..200, 0usize..6, "([a-z \r界]{0,6}\n?){0,2}"),
-                1..6,
-            ),
-            width in 1u16..16,
-            wrap in any::<bool>(),
-        ) {
-            let mut rope = Rope::from_str(&text);
-            let mut dm = DisplayMap::new();
-            dm.rebuild(&rope, width, wrap, true, 4);
-            for (at, del, insert) in edits {
-                let len = rope.len_chars();
-                let start = at.min(len);
-                let end = (start + del).min(len);
-                rope.remove(start..end);
-                rope.insert(start, &insert);
-                dm.rebuild(&rope, width, wrap, true, 4);
-                let mut full = DisplayMap::new();
-                full.rebuild(&rope, width, wrap, true, 4);
-                prop_assert_eq!(&dm.rows, &full.rows);
-                prop_assert_eq!(&dm.line_to_first_vrow, &full.line_to_first_vrow);
-            }
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn prop_ascii_lines_split_like_unicode_segmentation(line in "[\\x00-\\x09\\x0b\\x0c\\x0e-\\x7f]{0,40}") {
-            let fast: Vec<_> = line_graphemes(&line).collect();
-            let full: Vec<_> = line.grapheme_indices(true).collect();
-            prop_assert_eq!(fast, full);
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn prop_printable_ascii_fast_path_matches_grapheme_layout(
-            line in "[ -~]{1,60}",
-            width in 0u16..30,
-            wrap in any::<bool>(),
-            breakindent in any::<bool>(),
-        ) {
-            let effective_width = usize::from(width).max(1);
-            let layout = LineLayout {
-                ts: 4,
-                wrap,
-                breakindent,
-                effective_width,
-                max_indent: effective_width.saturating_sub(2),
-            };
-            let (mut fast, mut slow) = (Vec::new(), Vec::new());
-            DisplayMap::layout_printable_ascii(&line, 3, layout, &mut fast);
-            DisplayMap::layout_graphemes(&line, 3, layout, &mut slow);
-            prop_assert_eq!(fast, slow);
-        }
-    }
-
-    #[test]
-    fn common_prefix_and_suffix_cross_chunks() {
-        let a = Rope::from_str(&"abc\n".repeat(2000));
-        let mut b = a.clone();
-        b.insert(4000, "X");
-        assert_eq!(common_prefix_bytes(&a, &b), 4000);
-        assert_eq!(common_suffix_bytes(&a, &b), 4000);
-        assert_eq!(common_prefix_bytes(&a, &a), 8000);
-        assert_eq!(common_suffix_bytes(&a, &Rope::new()), 0);
-    }
-
-    fn fold(start: usize, end: usize) -> FoldRegion {
-        FoldRegion {
-            start_row: BufferRow(start),
-            end_row: BufferRow(end),
-            text: crate::foldtext::FoldText::default(),
-        }
-    }
-
-    #[test]
-    fn closed_folds_collapse_to_one_visual_row() {
-        let rope = Rope::from_str("a\nb\nc\nd\ne\nf\n");
-        let mut dm = DisplayMap::new();
-        // Nested fold 2..=3 is hidden by the outer closed fold 1..=4.
-        dm.set_folds(vec![fold(2, 3), fold(1, 4)]);
-        dm.rebuild(&rope, 80, true, true, 8);
-        // rows: a, [fold b..e], f, "" (trailing empty line)
-        assert_eq!(dm.visual_line_count(), 4);
-        let entry = dm.visual_row(VisualRow(1)).unwrap();
-        assert_eq!(entry.buffer_row, BufferRow(1));
-        assert_eq!(entry.fold_end, Some(BufferRow(4)));
-        for row in 1..=4 {
-            assert_eq!(
-                dm.visual_rows_for_buffer_row(BufferRow(row)),
-                1..2,
-                "row {row}"
-            );
-            assert_eq!(
-                dm.closed_fold_at(BufferRow(row)),
-                Some((BufferRow(1), BufferRow(4)))
-            );
-            let vp = dm.buffer_to_visual(BufferRow(row), 0, &rope);
-            assert_eq!((vp.row, vp.col), (VisualRow(1), DisplayCol(0)));
-        }
-        assert_eq!(dm.closed_fold_at(BufferRow(5)), None);
-        assert_eq!(
-            dm.visual_row(VisualRow(2)).unwrap().buffer_row,
-            BufferRow(5)
-        );
-        assert_eq!(
-            dm.visual_to_buffer(VisualRow(1), DisplayCol(3), &rope).row,
-            BufferRow(1)
-        );
-    }
-
-    #[test]
-    fn folds_past_the_end_are_clamped_and_empty_ones_ignored() {
-        let rope = Rope::from_str("a\nb\nc");
-        let mut dm = DisplayMap::new();
-        dm.set_folds(vec![fold(1, 99), fold(0, 0)]);
-        dm.rebuild(&rope, 80, false, false, 8);
-        assert_eq!(dm.visual_line_count(), 2);
-        assert_eq!(
-            dm.visual_row(VisualRow(1)).unwrap().fold_end,
-            Some(BufferRow(2))
-        );
-    }
-}
+#[path = "display_map_tests.rs"]
+mod tests;

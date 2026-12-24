@@ -71,12 +71,15 @@ fn colors_are_only_written_in_the_default_theme() {
             if line.starts_with("#[cfg(test)]") {
                 break; // unit tests may build any color
             }
-            if line.contains("const fn catppuccin_mocha") {
+            if line.contains("const fn catppuccin_mocha") || line.contains("const fn high_contrast")
+            {
                 in_default_theme = true;
             } else if in_default_theme && line == "    }" {
                 in_default_theme = false;
             }
-            let allowed = in_default_theme || line.starts_with("const CATPPUCCIN_MOCHA_");
+            let allowed = in_default_theme
+                || line.starts_with("const CATPPUCCIN_MOCHA_")
+                || line.starts_with("const HIGH_CONTRAST_");
             if !allowed && has_color_literal(line) {
                 offenders.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
             }

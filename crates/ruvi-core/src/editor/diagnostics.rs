@@ -90,11 +90,6 @@ impl EditorState {
         }
     }
 
-    /// Forgets what `server` reported (it stopped).
-    pub fn clear_server_diagnostics(&mut self, server: &str) {
-        self.diagnostics.clear_server(server);
-    }
-
     /// The active buffer's diagnostics at its current text.
     #[must_use]
     pub fn active_diagnostics(&self) -> Vec<crate::diagnostics::Diagnostic> {

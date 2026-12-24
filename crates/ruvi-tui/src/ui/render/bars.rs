@@ -263,17 +263,25 @@ pub(super) fn render_pane_statusline(
             CellModifiers::BOLD,
         );
     }
-    if pane.readonly {
-        let _ = write_span(
-            grid,
-            row,
-            col,
-            left_limit,
-            " [RO]",
-            fg,
-            bg,
-            CellModifiers::NONE,
-        );
+    for (active, badge) in [
+        (pane.readonly, " [RO]"),
+        (pane.truncated, " [TRUNC 10MiB]"),
+        (pane.large_file_guard && !pane.truncated, " [LARGE]"),
+        (pane.binary_guard, " [BIN]"),
+        (pane.encoding_lossy, " [LOSSY]"),
+    ] {
+        if active {
+            col = write_span(
+                grid,
+                row,
+                col,
+                left_limit,
+                badge,
+                fg,
+                bg,
+                CellModifiers::NONE,
+            );
+        }
     }
 
     if pos_len < pane_width {
@@ -292,7 +300,10 @@ pub(super) fn render_pane_statusline(
 }
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "statusline renderer receives pane, bounds, settings, and theme directly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
@@ -377,6 +388,10 @@ pub(super) fn render_modern_statusline(
         view: pane.view,
         dirty: pane.dirty,
         readonly: pane.readonly,
+        truncated: pane.truncated,
+        large_file_guard: pane.large_file_guard,
+        binary_guard: pane.binary_guard,
+        encoding_lossy: pane.encoding_lossy,
         filetype: pane.filetype,
         line_ending: pane.line_ending,
         size_bytes: pane.rope.len_bytes() + newline_bytes,

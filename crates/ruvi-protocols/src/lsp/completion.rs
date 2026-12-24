@@ -48,7 +48,6 @@ pub fn entries(response: CompletionResponse) -> (Vec<CompletionEntry>, bool) {
     let mut out: Vec<CompletionEntry> = items
         .into_iter()
         .map(|item| {
-            #[allow(deprecated)]
             let deprecated = item.deprecated.unwrap_or(false)
                 || item
                     .tags

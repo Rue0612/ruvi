@@ -22,7 +22,9 @@
 
 use std::any::Any;
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
 use ruvi_modal::{KeyCode, KeyPress};
@@ -33,7 +35,9 @@ use self::files::FilesSource;
 use self::grep::GrepSource;
 use self::pending::PendingSource;
 use self::source::PickerSource;
+use self::worker::{PickerWorker, WorkerResult};
 use crate::external_plugins::PendingItem;
+use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
@@ -46,14 +50,23 @@ pub const GREP_COMMAND: &str = "picker.grep";
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
 #[must_use]
-pub fn plugin_spec(root: PathBuf, have_nerd_font: bool) -> PluginSpec {
+pub fn plugin_spec(
+    root: PathBuf,
+    have_nerd_font: bool,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("picker"),
-        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font))),
+        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font, wake))),
     }
+}
+
+struct CachedIndex {
+    index: Arc<FileIndex>,
+    stale: bool,
 }
 
 /// The built-in search float.
@@ -71,12 +84,20 @@ pub struct Picker {
     scroll: Cell<usize>,
     /// The editor's `scrolloff`, kept around the selection.
     scrolloff: usize,
+    /// Dedicated lazily spawned worker for file scans and live grep.
+    worker: PickerWorker,
+    /// Latest completed [`FileIndex`] per root, reused across open/close cycles.
+    index_cache: HashMap<PathBuf, CachedIndex>,
+    /// Root currently being scanned on the worker, if any.
+    scanning_root: Option<PathBuf>,
+    /// Generation of the latest submitted scan job.
+    active_scan_gen: u64,
 }
 
 impl Picker {
     /// Creates a closed picker for the project at `root`.
     #[must_use]
-    pub fn new(root: PathBuf, have_nerd_font: bool) -> Self {
+    pub fn new(root: PathBuf, have_nerd_font: bool, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
             source: None,
             tab_root: TabRootFollower::new(root.clone()),
@@ -86,6 +107,10 @@ impl Picker {
             selected: 0,
             scroll: Cell::new(0),
             scrolloff: default_scrolloff(),
+            worker: PickerWorker::new(wake),
+            index_cache: HashMap::new(),
+            scanning_root: None,
+            active_scan_gen: 0,
         }
     }
 
@@ -105,6 +130,12 @@ impl Picker {
     fn source_as<S: PickerSource>(&self) -> Option<&S> {
         let source: &dyn Any = self.source.as_deref()?;
         source.downcast_ref()
+    }
+
+    /// Mutable access to the open source, when it is an `S`.
+    fn source_as_mut<S: PickerSource>(&mut self) -> Option<&mut S> {
+        let source: &mut dyn Any = self.source.as_deref_mut()?;
+        source.downcast_mut()
     }
 
     /// Relative paths of the current matches, best first.
@@ -147,14 +178,33 @@ impl Picker {
         self.refilter();
     }
 
-    /// Scans the project and shows the picker with an empty query.
-    pub fn open(&mut self) {
-        self.show(FilesSource::new(&self.root, self.have_nerd_font));
+    /// Returns the cached index for `self.root` (if any) and starts a background
+    /// scan when uncached or marked stale.
+    fn prepare_index(&mut self) -> (Option<Arc<FileIndex>>, bool) {
+        let (cached, needs_scan) = match self.index_cache.get(&self.root) {
+            Some(entry) => (Some(Arc::clone(&entry.index)), entry.stale),
+            None => (None, true),
+        };
+        if needs_scan && self.scanning_root.as_ref() != Some(&self.root) {
+            self.active_scan_gen = self.worker.submit_scan(self.root.clone());
+            self.scanning_root = Some(self.root.clone());
+        }
+        let scanning = needs_scan || self.scanning_root.as_ref() == Some(&self.root);
+        (cached, scanning)
     }
 
-    /// Scans the project and shows the live text search with an empty query.
+    /// Shows the file picker immediately, scanning the project in the background if needed.
+    pub fn open(&mut self) {
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(FilesSource::new(index, scanning, self.have_nerd_font));
+    }
+
+    /// Shows live text search immediately, scanning the project in the background if needed.
     pub fn open_grep(&mut self) {
-        self.show(GrepSource::new(&self.root, self.have_nerd_font));
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(GrepSource::new(index, scanning, self.have_nerd_font));
     }
 
     /// Shows the picker over what waits for the user.
@@ -162,17 +212,142 @@ impl Picker {
         self.show(PendingSource::new(items));
     }
 
-    /// Hides the picker and frees its items.
+    /// Hides the picker and cancels any in-flight grep job while keeping cached indices.
     pub fn close(&mut self) {
         self.source = None;
+        self.worker.cancel_grep();
+    }
+
+    /// Marks any cached index covering `path` as stale so the next open refreshes it.
+    pub fn invalidate_path(&mut self, path: &Path) {
+        let mut matched = false;
+        for (root, entry) in &mut self.index_cache {
+            if path.starts_with(root) {
+                entry.stale = true;
+                matched = true;
+            }
+        }
+        if !matched {
+            self.invalidate_all();
+        }
+    }
+
+    /// Marks every cached root index as stale so the next open refreshes it.
+    pub fn invalidate_all(&mut self) {
+        for entry in self.index_cache.values_mut() {
+            entry.stale = true;
+        }
+    }
+
+    /// Drains completed background scan and grep jobs; returns `true` if UI state changed.
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(result) = self.worker.try_recv() {
+            match result {
+                WorkerResult::Scanned {
+                    root,
+                    index,
+                    generation,
+                } => {
+                    self.index_cache.insert(
+                        root.clone(),
+                        CachedIndex {
+                            index: Arc::clone(&index),
+                            stale: false,
+                        },
+                    );
+                    if self.scanning_root.as_ref() == Some(&root)
+                        && generation == self.active_scan_gen
+                    {
+                        self.scanning_root = None;
+                    }
+                    if root == self.root {
+                        changed |= self.apply_scanned_index(index);
+                    }
+                }
+                WorkerResult::Grepped {
+                    needle,
+                    results,
+                    generation,
+                } => {
+                    if let Some(grep) = self.source_as_mut::<GrepSource>()
+                        && grep.apply_results(needle, results, generation)
+                    {
+                        self.selected = 0;
+                        self.scroll.set(0);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn apply_scanned_index(&mut self, index: Arc<FileIndex>) -> bool {
+        let query = self.query.clone();
+        if let Some(files) = self.source_as_mut::<FilesSource>() {
+            files.set_index(index, &query);
+            self.selected = 0;
+            self.scroll.set(0);
+            return true;
+        }
+        if let Some(grep) = self.source_as_mut::<GrepSource>() {
+            grep.set_index(index, &query);
+            self.dispatch_pending_grep();
+            return true;
+        }
+        false
+    }
+
+    fn dispatch_pending_grep(&mut self) {
+        let (pending, cancel) = {
+            let Some(grep) = self.source_as_mut::<GrepSource>() else {
+                return;
+            };
+            (grep.take_pending_search(), grep.take_needs_cancel())
+        };
+        if let Some(req) = pending {
+            let generation = self.worker.submit_grep(req.index, req.needle, req.only);
+            if let Some(grep) = self.source_as_mut::<GrepSource>() {
+                grep.set_active_generation(generation);
+            }
+        } else if cancel {
+            self.worker.cancel_grep();
+            if let Some(grep) = self.source_as_mut::<GrepSource>() {
+                grep.set_active_generation(0);
+            }
+        }
     }
 
     fn refilter(&mut self) {
         if let Some(source) = self.source.as_mut() {
             source.filter(&self.query);
         }
+        self.dispatch_pending_grep();
         self.selected = 0;
         self.scroll.set(0);
+    }
+
+    /// Blocks in tests until all background scan/grep jobs finish and are polled.
+    #[cfg(test)]
+    pub(crate) fn wait_for_idle(&mut self) {
+        let start = std::time::Instant::now();
+        loop {
+            self.poll();
+            if self.worker.is_idle() && !self.poll() {
+                return;
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "picker worker timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn worker_started(&self) -> bool {
+        self.worker.is_started()
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -199,6 +374,7 @@ impl Picker {
     }
 
     fn handle_key_inner(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        self.poll();
         let ctrl = key.modifiers.ctrl;
         match key.code {
             KeyCode::Esc => self.close(),
@@ -269,6 +445,9 @@ mod grep;
 
 #[path = "picker_pending.rs"]
 mod pending;
+
+#[path = "picker_worker.rs"]
+mod worker;
 
 #[cfg(test)]
 #[path = "picker_tests.rs"]

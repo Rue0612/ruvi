@@ -5,6 +5,7 @@ mod cmdline;
 mod cursor_float;
 pub(crate) mod message;
 mod pane;
+mod pane_ranges;
 mod substitute_preview;
 mod theme;
 mod virtual_rows;
@@ -112,7 +113,7 @@ pub fn viewport_text_size(
 ///
 /// Any unsafe control characters in `title` are stripped by the sanitizer. Out-of-bounds
 /// coordinates are clipped safely to `grid` dimensions.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "box drawing primitive")]
 pub fn draw_rounded_box(
     grid: &mut CellGrid,
     row: u16,
@@ -261,6 +262,10 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             options: &snapshot.options,
             dirty: snapshot.dirty,
             readonly: snapshot.readonly,
+            truncated: snapshot.truncated,
+            large_file_guard: snapshot.large_file_guard,
+            binary_guard: snapshot.binary_guard,
+            encoding_lossy: snapshot.encoding_lossy,
             file_name: snapshot.file_name.as_deref(),
             view: snapshot.view,
             active: true,
@@ -305,6 +310,10 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 options: &snapshot.options,
                 dirty: snapshot.dirty,
                 readonly: snapshot.readonly,
+                truncated: snapshot.truncated,
+                large_file_guard: snapshot.large_file_guard,
+                binary_guard: snapshot.binary_guard,
+                encoding_lossy: snapshot.encoding_lossy,
                 file_name: snapshot.file_name.as_deref(),
                 view: snapshot.view,
                 active: true,
@@ -337,6 +346,10 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     options: &win.options,
                     dirty: win.dirty,
                     readonly: win.readonly,
+                    truncated: win.truncated,
+                    large_file_guard: win.large_file_guard,
+                    binary_guard: win.binary_guard,
+                    encoding_lossy: win.encoding_lossy,
                     file_name: win.file_name.as_deref(),
                     view: win.view,
                     active: win.active,
@@ -490,6 +503,10 @@ struct PaneView<'a> {
     options: &'a WindowOptions,
     dirty: bool,
     readonly: bool,
+    truncated: bool,
+    large_file_guard: bool,
+    binary_guard: bool,
+    encoding_lossy: bool,
     file_name: Option<&'a str>,
     view: bool,
     active: bool,
@@ -510,7 +527,7 @@ struct PaneView<'a> {
     line_ending: LineEnding,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "grid span writer")]
 fn write_span(
     grid: &mut CellGrid,
     row: u16,

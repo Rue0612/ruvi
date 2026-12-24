@@ -4,9 +4,11 @@
 //! draws the chat's blocks over that window, like the map tab, and the
 //! buffer carries the tab's title so the statusline names the chat.
 
+use std::cell::{Ref, RefCell};
+
 use compact_str::CompactString;
 use ruvi_core::chat::{
-    ChatBlockKind, ChatError, ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatView,
+    ChatBlockKind, ChatDelta, ChatError, ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatView,
 };
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::layout::Rect;
@@ -21,6 +23,19 @@ use super::host_ui::Notice;
 use super::map_tab::map_area;
 use crate::config::{ChatMoveName, RuviConfig};
 
+/// Cached [`ChatLayout`] for one tab, keyed by `(log.version(), width)`.
+#[derive(Clone, Debug, Default)]
+struct CachedLayout {
+    version: u64,
+    width: u16,
+    valid: bool,
+    layout: ChatLayout,
+    #[cfg(test)]
+    full_rebuilds: usize,
+    #[cfg(test)]
+    incremental_updates: usize,
+}
+
 /// One plugin's chat in one tab.
 #[derive(Clone, Debug)]
 struct ChatTab {
@@ -29,6 +44,7 @@ struct ChatTab {
     log: ChatLog,
     view: ChatView,
     mirror: ChatMirror,
+    layout_cache: RefCell<CachedLayout>,
     /// Ids of the blocks marked to reply to, in chat order.
     marked: Vec<u64>,
     /// Ids of the blocks that wait for the user, in chat order.
@@ -38,6 +54,55 @@ struct ChatTab {
 }
 
 impl ChatTab {
+    /// Returns the cached [`ChatLayout`] for `width`, rebuilding it only when
+    /// the cached `(version, width)` does not match.
+    pub(super) fn layout_for(&self, width: u16) -> Ref<'_, ChatLayout> {
+        let version = self.log.version();
+        let needs_rebuild = {
+            let cache = self.layout_cache.borrow();
+            !(cache.valid && cache.version == version && cache.width == width)
+        };
+        if needs_rebuild {
+            let mut cache = self.layout_cache.borrow_mut();
+            cache.layout = ChatLayout::new(self.log.blocks(), width);
+            cache.version = version;
+            cache.width = width;
+            cache.valid = true;
+            #[cfg(test)]
+            {
+                cache.full_rebuilds += 1;
+            }
+        }
+        Ref::map(self.layout_cache.borrow(), |c| &c.layout)
+    }
+
+    /// Updates the cached layout incrementally for `delta` when it was already
+    /// built at `(prev_version, width)`, or rebuilds it once if stale/resized.
+    fn update_layout_for_delta(&mut self, width: u16, prev_version: u64, delta: ChatDelta) {
+        if delta == ChatDelta::None {
+            return;
+        }
+        let version = self.log.version();
+        let cache = self.layout_cache.get_mut();
+        if cache.valid && cache.width == width && cache.version == prev_version {
+            cache.layout.apply_delta(self.log.blocks(), width, delta);
+            cache.version = version;
+            #[cfg(test)]
+            {
+                cache.incremental_updates += 1;
+            }
+        } else {
+            cache.layout = ChatLayout::new(self.log.blocks(), width);
+            cache.version = version;
+            cache.width = width;
+            cache.valid = true;
+            #[cfg(test)]
+            {
+                cache.full_rebuilds += 1;
+            }
+        }
+    }
+
     /// Moves the selection to the cursor when a search moved it in the
     /// chat's buffer since the selection last matched it.
     fn reconcile(&self, view: &mut ChatView, editor: &EditorState, layout: &ChatLayout) {
@@ -61,34 +126,41 @@ impl ChatTab {
     /// Keeps a search's move before new text arrives, which would otherwise
     /// be taken for the selection's own cursor.
     fn take_search(&mut self, editor: &EditorState) {
-        if editor.active_buffer_id() != self.mirror.buffer {
+        if editor.active_buffer_id() != self.mirror.buffer || editor.cursor() == self.mirror.cursor
+        {
             return;
         }
-        let layout = ChatLayout::new(self.log.blocks(), chat_area(editor).width);
+        let width = chat_area(editor).width;
         let mut view = self.view;
-        self.reconcile(&mut view, editor, &layout);
+        {
+            let layout = self.layout_for(width);
+            self.reconcile(&mut view, editor, &layout);
+        }
         self.view = view;
         self.mirror.cursor = editor.cursor();
     }
 
     /// Takes in a search's move, then puts the buffer's cursor on the
     /// selected row, so the next search starts there.
-    fn settle(&mut self, editor: &mut EditorState, area: Rect) -> ChatLayout {
-        let layout = ChatLayout::new(self.log.blocks(), area.width);
+    pub(super) fn settle(&mut self, editor: &mut EditorState, area: Rect) {
         let mut view = self.view;
-        self.reconcile(&mut view, editor, &layout);
-        view.settle(&layout, area.height);
+        {
+            let layout = self.layout_for(area.width);
+            self.reconcile(&mut view, editor, &layout);
+            view.settle(&layout, area.height);
+        }
         self.view = view;
-        self.place_cursor(editor, &layout);
-        layout
+        self.place_cursor(editor, area.width);
     }
 
-    fn place_cursor(&mut self, editor: &mut EditorState, layout: &ChatLayout) {
+    pub(super) fn place_cursor(&mut self, editor: &mut EditorState, width: u16) {
         if editor.active_buffer_id() != self.mirror.buffer {
             return;
         }
+        let layout = self.layout_for(width);
         // A cursor already on the selected row stays, on its match.
-        if self.row_at_cursor(editor, layout) == Some(self.view.cursor) {
+        if self.row_at_cursor(editor, &layout) == Some(self.view.cursor) {
+            drop(layout);
             self.mirror.cursor = editor.cursor();
             return;
         }
@@ -96,9 +168,10 @@ impl ChatTab {
             .rows
             .get(self.view.cursor)
             .and_then(|row| match row.kind {
-                ChatRowKind::Text { start, .. } => self.mirror.char_at(row.block, start),
-                _ => self.mirror.char_at(row.block, 0),
+                ChatRowKind::Text { start, .. } => self.mirror.char_at(editor, row.block, start),
+                _ => self.mirror.char_at(editor, row.block, 0),
             });
+        drop(layout);
         if let Some(at) = at {
             editor.set_cursor(at);
             self.mirror.cursor = editor.cursor();
@@ -212,6 +285,7 @@ impl ChatTabs {
             log: ChatLog::default(),
             view: ChatView::following(),
             mirror: ChatMirror::new(buffer),
+            layout_cache: RefCell::new(CachedLayout::default()),
             marked: Vec::new(),
             pending: Vec::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
@@ -234,27 +308,35 @@ impl ChatTabs {
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
-        let mut log = chat.log.clone();
-        for block in p.blocks {
-            log.append(block.id, kind(block.kind), &block.text)
-                .map_err(|err| bad(&err))?;
-        }
-        chat.log = log;
-        Self::changed(chat, editor)
+        let prev_version = chat.log.version();
+        let delta = chat
+            .log
+            .append_batch(p.blocks.into_iter().map(|b| (b.id, kind(b.kind), b.text)))
+            .map_err(|err| bad(&err))?;
+        Self::changed(chat, editor, prev_version, delta)
     }
 
     /// Writes the chat's new text to its buffer, keeping the cursor on the
     /// last block while the chat follows new ones.
-    fn changed(chat: &mut ChatTab, editor: &mut EditorState) -> Result<(), ResponseError> {
-        chat.mirror.sync(editor, chat.log.blocks())?;
+    fn changed(
+        chat: &mut ChatTab,
+        editor: &mut EditorState,
+        prev_version: u64,
+        delta: ChatDelta,
+    ) -> Result<(), ResponseError> {
+        chat.mirror.apply_delta(editor, chat.log.blocks(), delta)?;
         // The oldest blocks go when the chat is full, and their marks with them.
-        let log = &chat.log;
-        chat.marked.retain(|id| log.has(*id));
-        chat.pending.retain(|id| log.has(*id));
+        if matches!(delta, ChatDelta::Appended { evicted, .. } if evicted > 0) {
+            let log = &chat.log;
+            chat.marked.retain(|id| log.has(*id));
+            chat.pending.retain(|id| log.has(*id));
+        }
+        let width = chat_area(editor).width;
+        chat.update_layout_for_delta(width, prev_version, delta);
         if chat.view.follow {
-            let layout = ChatLayout::new(chat.log.blocks(), chat_area(editor).width);
-            chat.view.cursor = layout.starts.last().copied().unwrap_or(0);
-            chat.place_cursor(editor, &layout);
+            let cursor = chat.layout_for(width).starts.last().copied().unwrap_or(0);
+            chat.view.cursor = cursor;
+            chat.place_cursor(editor, width);
         }
         Ok(())
     }
@@ -268,8 +350,9 @@ impl ChatTabs {
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
-        chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
-        Self::changed(chat, editor)
+        let prev_version = chat.log.version();
+        let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
+        Self::changed(chat, editor, prev_version, delta)
     }
 
     /// `chat/update`.
@@ -281,8 +364,9 @@ impl ChatTabs {
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
-        chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
-        Self::changed(chat, editor)
+        let prev_version = chat.log.version();
+        let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
+        Self::changed(chat, editor, prev_version, delta)
     }
 
     /// Forgets the chats of closed tabs and of plugins not in `running`.
@@ -308,24 +392,28 @@ impl ChatTabs {
         else {
             return false;
         };
-        let layout = chat.settle(editor, area);
+        chat.settle(editor, area);
         let max = ChatView::max_block_rows(area.height, options.max_height);
         let half = isize::try_from(area.height / 2).unwrap_or(1).max(1);
-        match step {
-            ChatStep::Down => chat.view.down(&layout, options.how, max),
-            ChatStep::Up => chat.view.up(&layout, options.how, max),
-            ChatStep::First => chat.view.first(&layout),
-            ChatStep::Last => chat.view.last(&layout),
-            ChatStep::Scroll(rows) => chat.view.scroll(&layout, rows, area.height),
-            ChatStep::HalfPage(down) => {
-                chat.view
-                    .scroll(&layout, if down { half } else { -half }, area.height);
+        let mut view = chat.view;
+        {
+            let layout = chat.layout_for(area.width);
+            match step {
+                ChatStep::Down => view.down(&layout, options.how, max),
+                ChatStep::Up => view.up(&layout, options.how, max),
+                ChatStep::First => view.first(&layout),
+                ChatStep::Last => view.last(&layout),
+                ChatStep::Scroll(rows) => view.scroll(&layout, rows, area.height),
+                ChatStep::HalfPage(down) => {
+                    view.scroll(&layout, if down { half } else { -half }, area.height);
+                }
+            }
+            if !matches!(step, ChatStep::Scroll(_) | ChatStep::HalfPage(_)) {
+                view.settle(&layout, area.height);
             }
         }
-        if !matches!(step, ChatStep::Scroll(_) | ChatStep::HalfPage(_)) {
-            chat.view.settle(&layout, area.height);
-        }
-        chat.place_cursor(editor, &layout);
+        chat.view = view;
+        chat.place_cursor(editor, area.width);
         true
     }
 
@@ -336,8 +424,11 @@ impl ChatTabs {
             .tabs
             .iter_mut()
             .find(|t| t.tab == editor.active_tab_id())?;
-        let layout = chat.settle(editor, area);
-        let index = chat.view.selected(&layout)?;
+        chat.settle(editor, area);
+        let index = {
+            let layout = chat.layout_for(area.width);
+            chat.view.selected(&layout)?
+        };
         chat.log.blocks().get(index).map(|b| b.text.clone())
     }
 
@@ -355,7 +446,7 @@ impl ChatTabs {
         let Some(chat) = self.tabs.iter().find(|t| t.tab == editor.active_tab_id()) else {
             return;
         };
-        let layout = ChatLayout::new(chat.log.blocks(), area.width);
+        let layout = chat.layout_for(area.width);
         let mut view = chat.view;
         chat.reconcile(&mut view, editor, &layout);
         view.settle(&layout, area.height);

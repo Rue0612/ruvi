@@ -35,6 +35,7 @@ use ruvi_protocols::plugin::{
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
 
+use super::{invalid, to_value};
 use crate::config::XdgPaths;
 
 /// Most package names one `packages/run` call may carry.
@@ -232,14 +233,6 @@ fn spawn(work: impl FnOnce() + Send + 'static) -> bool {
         .name(WORKER_THREAD.to_owned())
         .spawn(work)
         .is_ok()
-}
-
-fn to_value<T: serde::Serialize>(value: &T) -> Value {
-    serde_json::to_value(value).unwrap_or(Value::Null)
-}
-
-fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
 }
 
 /// Reads and checks the parameters of `packages/run`.
