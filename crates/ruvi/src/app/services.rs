@@ -75,6 +75,29 @@ pub(crate) fn background_event(
     }
 }
 
+/// Applies a terminal resize to the grid, editor viewport, home plugin, and frontend.
+pub(crate) fn apply_resize<F: Frontend>(
+    editor: &mut EditorState,
+    grid: &mut CellGrid,
+    frontend: &mut F,
+    services: &mut RuntimeServices,
+    cols: u16,
+    rows: u16,
+) {
+    grid.resize(cols, rows);
+    sync_viewport(editor, cols, rows);
+    notify_resize(services, cols, rows);
+    frontend.invalidate_all();
+}
+
+/// Updates the terminal size for late-installed and active home plugins.
+pub(crate) fn notify_resize(services: &mut RuntimeServices, cols: u16, rows: u16) {
+    services.late_plugins.set_term_size(cols, rows);
+    if let Some(ext) = services.externals.as_mut() {
+        ext.resize_home(cols, rows);
+    }
+}
+
 /// Shows what the external plugins reported and serves their calls. Returns
 /// `true` when the screen needs a redraw.
 pub(crate) fn externals_tick(
@@ -145,6 +168,7 @@ pub(crate) fn init_post_frame1_services(
     modal: &mut ModalEngine,
     wake_tx: mpsc::SyncSender<AppEvent>,
     can_show_recovery_notice: bool,
+    term_size: (u16, u16),
 ) -> RuntimeServices {
     let persistence = xdg_paths
         .as_ref()
@@ -207,6 +231,7 @@ pub(crate) fn init_post_frame1_services(
     );
     external_plugins::register_review_commands(modal);
     let mut late_plugins = app::late_plugins::PluginLoader::new(project_root.clone(), &wake_tx);
+    late_plugins.set_term_size(term_size.0, term_size.1);
     let (mut externals, mut external_warnings) = match xdg_paths.as_ref() {
         Some(paths) if crate::packages::declares_plugins(config) => {
             late_plugins.load(config, paths)
@@ -306,7 +331,7 @@ pub(crate) fn init_post_frame1_services(
 
     let home = app::plugin_ui::home_plugin(config, parsed_cli, editor);
     if let Some(ext) = externals.as_mut() {
-        ext.start_startup_plugins(home);
+        ext.start_startup_plugins(home, Some(term_size));
     }
     late_plugins.wait_for_home(home, externals.as_ref());
 

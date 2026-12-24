@@ -3,7 +3,7 @@ use ruvi_protocols::plugin::{Span, Style, View, ViewKey, ViewKind};
 use ruvi_tui::ui::PluginRole;
 use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
-use super::{HOME_VIEW, HomeClosed, HomeScreen, show_params};
+use super::{HOME_VIEW, HomeClosed, HomeScreen, editor_area, show_params};
 
 const OWNER: &str = "ruvi-home";
 
@@ -222,7 +222,7 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
     // (decision 0024), so `home/show` lists what the user can type.
     let harness: CommandDecl =
         serde_json::from_value(serde_json::json!({ "name": "Harness", "desc": "Agents" })).unwrap();
-    let params = show_params(std::iter::once(&harness));
+    let params = show_params(std::iter::once(&harness), Some((80, 22)));
     let names: Vec<&str> = params.commands.iter().map(|c| c.name.as_str()).collect();
     for name in ["help", "Packages", "quit", "q"] {
         assert!(names.contains(&name), "{name} missing");
@@ -234,10 +234,20 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
         (last.name.as_str(), last.desc.as_str()),
         ("Harness", "Agents")
     );
+    assert_eq!((params.cols, params.rows), (Some(80), Some(22)));
 }
 
 #[test]
 fn show_params_without_plugins_have_no_plugin_command() {
-    let params = show_params(std::iter::empty());
+    let params = show_params(std::iter::empty(), None);
     assert!(params.commands.iter().all(|c| c.name != "Harness"));
+    assert_eq!((params.cols, params.rows), (None, None));
+}
+
+#[test]
+fn editor_area_subtracts_status_rows_saturating() {
+    assert_eq!(editor_area(80, 24), (80, 22));
+    assert_eq!(editor_area(100, 30), (100, 28));
+    assert_eq!(editor_area(120, 40), (120, 38));
+    assert_eq!(editor_area(40, 1), (40, 0));
 }

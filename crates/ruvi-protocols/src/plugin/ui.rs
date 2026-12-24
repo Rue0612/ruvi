@@ -187,7 +187,7 @@ pub struct ConfirmChoice {
 }
 
 /// `home/show` parameters (Ruvi → plugin): what the home may point the user
-/// to (decision 0024).
+/// to (decision 0024) and the available editor area.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeShowParams {
@@ -195,6 +195,13 @@ pub struct HomeShowParams {
     /// its own entry), then the commands of the installed plugins.
     #[serde(default)]
     pub commands: Vec<HomeCommand>,
+    /// Available editor area width in terminal columns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u16>,
+    /// Available editor area height in terminal rows (excluding the
+    /// statusline and command line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u16>,
 }
 
 /// One command the user can type, for [`HomeShowParams`].
