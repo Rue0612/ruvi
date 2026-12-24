@@ -6,7 +6,7 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::review::HunkDecision;
 use ruvi_modal::keymap_spec::DefaultBinding;
 
-use super::host_ui::PluginUi;
+use super::host_ui::{PluginUi, not_applied};
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -151,6 +151,9 @@ impl PluginUi {
     fn ask_or_finish(&mut self, review: u64, editor: &mut EditorState) -> ReviewCommand {
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
+        if let Some(why) = self.reviews.blocked(review, editor) {
+            return ReviewCommand::Done(Some(not_applied(&why)));
+        }
         let files = self
             .reviews
             .store

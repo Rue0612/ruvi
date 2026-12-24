@@ -24,7 +24,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-core/src/display_map.rs", 1012),
     ("ruvi-core/src/editor/mod.rs", 1542),
     ("ruvi-core/src/indent_guides.rs", 1361),
-    ("ruvi-core/src/io.rs", 553),
     ("ruvi-core/src/layout.rs", 728),
     ("ruvi-core/src/packages/manager.rs", 811),
     ("ruvi-core/src/packages/manager_tests.rs", 536),
