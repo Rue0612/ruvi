@@ -31,6 +31,7 @@ pub mod connection;
 pub mod diagnostics;
 pub mod edits;
 pub mod encoding;
+mod fanout;
 pub mod format;
 pub mod hover;
 pub mod mailbox;
@@ -49,6 +50,8 @@ pub mod uri;
 
 #[cfg(test)]
 mod complete_tests;
+#[cfg(test)]
+mod fanout_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

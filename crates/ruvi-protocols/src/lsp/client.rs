@@ -322,11 +322,16 @@ impl LspClient {
         params: R::Params,
     ) -> Result<R::Result, RequestError> {
         let result = self.request::<R>(params).await?;
-        if self.document_version(uri) == Some(lsp_version(version)) {
+        if self.is_current(uri, version) {
             Ok(result)
         } else {
             Err(RequestError::Stale)
         }
+    }
+
+    /// Whether `version` is the text of `uri` this server heard last.
+    pub(super) fn is_current(&self, uri: &Uri, version: BufferVersion) -> bool {
+        self.document_version(uri) == Some(lsp_version(version))
     }
 
     /// Sends a typed notification.
