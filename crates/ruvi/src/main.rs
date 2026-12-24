@@ -320,7 +320,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
 
-    modal.set_status_message(startup_error.clone());
+    let startup_notice = startup_error.or_else(|| editor.active_buffer().guard_warning());
+    modal.set_status_message(startup_notice.clone());
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;
@@ -353,7 +354,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut editor,
         &mut modal,
         event_tx.clone(),
-        startup_error.is_none(),
+        startup_notice.is_none(),
     );
     if config.lsp
         && let Some(paths) = services.xdg_paths.clone()
