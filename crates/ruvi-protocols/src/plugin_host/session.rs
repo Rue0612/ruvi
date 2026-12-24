@@ -214,6 +214,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
     }
     .policy();
     policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
+    policy.plugin = Some(launch.name.clone());
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
     std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),

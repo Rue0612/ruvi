@@ -9,6 +9,7 @@
 //! keys that move, and only cancelling answers it before its last line.
 
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
+use ruvi_core::sandbox::Unsandboxed;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, dialog_hit_test};
 
@@ -39,6 +40,9 @@ pub(crate) enum DialogOwner {
     /// Applying the review with this id, when a file it writes can run on
     /// its own (decision 0038).
     ReviewFinish(u64),
+    /// First-run consent prompt to enable `ruvi-home` without a sandbox on
+    /// macOS/Windows (decision 0006 & decision 0019).
+    UnsandboxedHome(Unsandboxed),
 }
 
 /// How the user answered a dialog.
@@ -166,12 +170,49 @@ impl DialogState {
         true
     }
 
-    /// Whether the open dialog is a review's question.
+    /// Opens a first-run unsandboxed home consent dialog if no dialog is open.
+    pub(crate) fn open_unsandboxed_home(
+        &mut self,
+        editor: &mut EditorState,
+        os: Unsandboxed,
+        dialog: DialogSnapshot,
+    ) -> bool {
+        if self.is_open() || editor.dialog().is_some() {
+            return false;
+        }
+        self.owner = Some(DialogOwner::UnsandboxedHome(os));
+        editor.set_dialog(Some(dialog));
+        true
+    }
+
+    /// Dismisses an open first-run unsandboxed home dialog if the user has
+    /// started working (editing, opening a file, or entering Insert mode).
+    pub(crate) fn dismiss_unsandboxed_home_if_working(
+        &mut self,
+        editor: &mut EditorState,
+        modal: &ModalEngine,
+    ) -> bool {
+        if matches!(self.owner, Some(DialogOwner::UnsandboxedHome(_)))
+            && super::plugin_ui::is_working(editor, modal)
+        {
+            self.owner = None;
+            editor.set_dialog(None);
+            return true;
+        }
+        false
+    }
+
+    /// Whether the open dialog is handled directly in `feed` (reviews or
+    /// first-run unsandboxed home consent).
     #[must_use]
-    pub(crate) const fn is_review_question(&self) -> bool {
+    pub(crate) const fn is_host_question(&self) -> bool {
         matches!(
             self.owner,
-            Some(DialogOwner::ReviewAcceptFile(_) | DialogOwner::ReviewFinish(_))
+            Some(
+                DialogOwner::ReviewAcceptFile(_)
+                    | DialogOwner::ReviewFinish(_)
+                    | DialogOwner::UnsandboxedHome(_)
+            )
         )
     }
 
@@ -300,10 +341,11 @@ pub(crate) fn feed_with_state<R>(
                 let reply = apply_confirm_resolution(confirms, active.token, resolution);
                 (true, reply)
             }
-            // Answered in `feed`, which owns the package bridge and reviews.
+            // Answered in `feed`, which owns the package bridge, reviews, and host config.
             DialogOwner::PackageConfirm
             | DialogOwner::ReviewAcceptFile(_)
-            | DialogOwner::ReviewFinish(_) => (true, None),
+            | DialogOwner::ReviewFinish(_)
+            | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
 }
@@ -357,9 +399,10 @@ pub(crate) fn feed(
     input: DialogInput,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
+    config: &mut RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
-    if services.dialog.is_review_question() {
+    if services.dialog.is_host_question() {
         return match services.dialog.feed_input(input, editor) {
             None => false,
             Some(DialogAction::StillOpen { changed }) => changed,
@@ -370,6 +413,11 @@ pub(crate) fn feed(
                     }
                     DialogOwner::ReviewFinish(review) => {
                         super::review::answer_finish(review, resolution, editor, modal, services);
+                    }
+                    DialogOwner::UnsandboxedHome(os) => {
+                        super::unsandboxed_home::answer(
+                            os, resolution, editor, modal, config, services,
+                        );
                     }
                     DialogOwner::LspTrust(_)
                     | DialogOwner::PluginConfirm(_)

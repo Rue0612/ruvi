@@ -31,6 +31,10 @@ pub(crate) fn key(
         }
         return Some(true);
     }
+    let ui = externals.plugin_ui_mut();
+    if normal && ui.card_key(kp, editor, modal.registry()) {
+        return Some(true);
+    }
     externals.plugin_ui_key(kp, editor, normal).then_some(true)
 }
 
@@ -110,6 +114,9 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_home_hints(editor, modal.registry());
+    externals
+        .plugin_ui_mut()
+        .sync_card_keys(editor, modal.registry());
     if modal.mode() == Mode::Normal && !modal.has_pending_confirm() {
         let confirms = &mut externals.plugin_ui_mut().confirms;
         redraw |= services.dialog.try_present_confirm(editor, confirms);

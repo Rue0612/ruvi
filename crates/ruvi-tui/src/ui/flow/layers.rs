@@ -46,6 +46,7 @@ pub(super) const fn style_color(style: FlowStyle, theme: &UiTheme) -> Color {
         FlowStyle::Info => theme.plugin_fg(PluginRole::Info),
         FlowStyle::Warn => theme.plugin_fg(PluginRole::Warn),
         FlowStyle::Risk => theme.plugin_fg(PluginRole::Error),
+        FlowStyle::Muted => theme.plugin_fg(PluginRole::Muted),
     }
 }
 

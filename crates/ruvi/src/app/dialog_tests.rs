@@ -4,7 +4,6 @@ use ruvi_core::overlays::DialogChoice;
 use ruvi_modal::KeyModifiers;
 
 use super::*;
-
 fn press(code: KeyCode) -> KeyPress {
     KeyPress::new(code, KeyModifiers::default())
 }
@@ -100,7 +99,6 @@ fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
             resolution: DialogResolution::Chosen(0),
         })
     );
-
     // Re-open and cancel via Esc -> maps to LSP trust fallback choice (1).
     assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
     let action = state.feed_input(DialogInput::Cancel, &mut editor).unwrap();
@@ -115,7 +113,6 @@ fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
         assert_eq!(resolution.lsp_choice(), 1);
     }
 }
-
 #[test]
 fn dialog_state_tracks_package_confirm_ownership() {
     let mut editor = EditorState::new();

@@ -65,12 +65,13 @@ impl SandboxReport {
     /// # Errors
     ///
     /// Without Landlock when `policy` requires it: why, and what to do.
-    pub fn check(self, policy: &SandboxPolicy) -> Result<Self, String> {
+    pub fn check(self, policy: &SandboxPolicy, plugin: &str) -> Result<Self, String> {
         if self.landlock_abi == 0 && policy.require_landlock {
+            let table = plugin_table_label(plugin);
             return Err(format!(
                 "this Linux kernel has no Landlock. Install bubblewrap \
                  (`{BUBBLEWRAP_PROGRAM}`), or set `{ALLOW_UNSANDBOXED_KEY} = true` in \
-                 its [plugin.<name>] table to run it anyway (`:help plugin-sandbox`)"
+                 {table} to run it anyway (`:help plugin-sandbox`)"
             ));
         }
         Ok(self)
@@ -157,17 +158,18 @@ impl Unsandboxed {
     }
 
     /// Whether a plugin may start here. `allowed` is the plugin's
-    /// [`ALLOW_UNSANDBOXED_KEY`] setting.
+    /// [`ALLOW_UNSANDBOXED_KEY`] setting and `plugin` is its table name.
     ///
     /// # Errors
     ///
     /// Without the opt-in: why the plugin does not start, and how to fix it.
-    pub fn check(self, allowed: bool) -> Result<String, String> {
+    pub fn check(self, allowed: bool, plugin: &str) -> Result<String, String> {
+        let table = plugin_table_label(plugin);
         match self {
             Self::Windows if !allowed => Err(format!(
                 "was not started: Ruvi has no plugin sandbox on Windows. Run Ruvi \
                  under WSL to get the Linux sandbox, or set \
-                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [plugin.<name>] table to run it \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in {table} to run it \
                  anyway (`:help plugin-sandbox`)"
             )),
             Self::Windows => Ok(format!(
@@ -177,7 +179,7 @@ impl Unsandboxed {
             )),
             Self::Other if !allowed => Err(format!(
                 "was not started: Ruvi has no plugin sandbox on this system yet. Set \
-                 `{ALLOW_UNSANDBOXED_KEY} = true` in its [plugin.<name>] table to run it \
+                 `{ALLOW_UNSANDBOXED_KEY} = true` in {table} to run it \
                  anyway (`:help plugin-sandbox`)"
             )),
             Self::Other => Ok("runs WITHOUT a sandbox: Ruvi has no plugin sandbox on \
@@ -185,6 +187,16 @@ impl Unsandboxed {
                  (`:help plugin-sandbox`)"
                 .to_owned()),
         }
+    }
+}
+
+/// Formats the config table label for `plugin`, avoiding any uninterpolated
+/// placeholder when `plugin` is empty.
+fn plugin_table_label(plugin: &str) -> String {
+    if plugin.is_empty() {
+        "its plugin table".to_owned()
+    } else {
+        format!("its [plugin.{plugin}] table")
     }
 }
 

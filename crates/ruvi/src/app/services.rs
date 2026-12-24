@@ -3,7 +3,14 @@
 
 use crate::*;
 
-/// Sends buffer changes to the language servers, updates the progress
+pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
+    Arc::new(
+        GrammarRegistry::new(Some(paths.grammars_dir()))
+            .with_disabled(config.treesitter.disabled.iter().cloned()),
+    )
+}
+
+/// Sends buffer changes to the language servers, updates the shared progress
 /// window and shows a pending trust dialog (only in Normal mode and when no
 /// other prompt or dialog is open). Returns `true` when the screen needs a redraw.
 pub(crate) fn lsp_tick(
@@ -12,23 +19,49 @@ pub(crate) fn lsp_tick(
     config: &RuviConfig,
     services: &mut RuntimeServices,
 ) -> bool {
-    let Some(lsp) = services.lsp.as_mut() else {
-        return false;
-    };
-    let typing = modal.mode() == Mode::Insert;
-    let mut redraw = lsp.sync(editor, typing);
-    redraw |= lsp.completion_tick(editor, &config.completion, typing);
-    redraw |= lsp.update_progress(editor, Instant::now());
-    if let Some(message) = lsp.take_message() {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    let now = Instant::now();
+    let mut redraw = false;
+    if let Some(lsp) = services.lsp.as_mut() {
+        let typing = modal.mode() == Mode::Insert;
+        redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        for event in lsp.drain_progress() {
+            if config.lsp_progress.enabled {
+                services.progress.apply(event, now);
+            }
+        }
+        if let Some(message) = lsp.take_message() {
+            modal.set_status_message(Some(message));
+            redraw = true;
+        }
+        if modal.mode() == Mode::Normal
+            && !modal.has_pending_confirm()
+            && editor.dialog().is_none()
+            && let Some(dialog) = lsp.take_prompt()
+        {
+            redraw |= services.dialog.open_lsp_trust(editor, dialog);
+        }
     }
-    if modal.mode() != Mode::Normal || modal.has_pending_confirm() || editor.dialog().is_some() {
-        return redraw;
-    }
-    match lsp.take_prompt() {
-        Some(dialog) => services.dialog.open_lsp_trust(editor, dialog) || redraw,
-        None => redraw,
+    redraw |= services.progress.update(editor, now);
+    redraw
+}
+
+/// Event mapping table used by [`packages::spawn_sync`].
+pub(crate) type AppSyncEvents = packages::SyncEvents<
+    AppEvent,
+    fn(Vec<String>) -> AppEvent,
+    fn(String) -> AppEvent,
+    fn(ruvi_protocols::lsp::progress::ProgressEvent) -> AppEvent,
+>;
+
+/// The event mappings [`packages::spawn_sync`] uses for the main event loop.
+pub(crate) fn sync_events() -> AppSyncEvents {
+    packages::SyncEvents {
+        grammars: AppEvent::GrammarsChanged,
+        servers: AppEvent::ServersChanged,
+        plugins: AppEvent::PluginsInstalled,
+        message: AppEvent::StatusMessage,
+        progress: AppEvent::Progress,
     }
 }
 
@@ -71,6 +104,11 @@ pub(crate) fn background_event(
             modal.set_status_message(Some(message));
             true
         }
+        AppEvent::Progress(progress_event) => {
+            let now = Instant::now();
+            services.progress.apply(progress_event, now);
+            services.progress.update(editor, now)
+        }
         _ => false,
     }
 }
@@ -82,13 +120,19 @@ pub(crate) fn externals_tick(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
+    let mut redraw = services
+        .plugins
+        .get_mut::<crate::features::picker::Picker>()
+        .is_some_and(crate::features::picker::Picker::poll);
     services.late_plugins.note_work(editor, modal);
+    redraw |= services
+        .dialog
+        .dismiss_unsandboxed_home_if_working(editor, modal);
     let Some(externals) = services.externals.as_mut() else {
-        return false;
+        return redraw;
     };
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
-    let mut redraw = false;
     // `:` completion of plugin command arguments (`:help plugin-completion`).
     if let Some(query) = modal.take_completion_query()
         && let Some(answer) = externals.request_completion(&query)
@@ -146,6 +190,9 @@ pub(crate) fn init_post_frame1_services(
     wake_tx: mpsc::SyncSender<AppEvent>,
     can_show_recovery_notice: bool,
 ) -> RuntimeServices {
+    let first_start = xdg_paths
+        .as_ref()
+        .is_some_and(|p| !p.config_file().exists());
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
@@ -259,12 +306,16 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
+    let picker_wake = wake_tx.clone();
     plugins.register(features::picker::plugin_spec(
         project_root.clone(),
         config.have_nerd_font,
+        Arc::new(move || {
+            let _ = picker_wake.try_send(AppEvent::Redraw);
+        }),
     ));
     if let Some(paths) = xdg_paths.clone() {
-        let (wake_tx, change_tx) = (wake_tx.clone(), wake_tx.clone());
+        let (wake_tx, change_tx, progress_tx) = (wake_tx.clone(), wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
@@ -274,6 +325,9 @@ pub(crate) fn init_post_frame1_services(
                 }),
                 on_changed: Arc::new(move |kind| {
                     let _ = change_tx.try_send(packages_changed_event(kind));
+                }),
+                on_progress: Arc::new(move |event| {
+                    let _ = progress_tx.send(AppEvent::Progress(event));
                 }),
             },
         ));
@@ -290,6 +344,7 @@ pub(crate) fn init_post_frame1_services(
         }
     }
 
+    let event_tx = wake_tx.clone();
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -325,9 +380,25 @@ pub(crate) fn init_post_frame1_services(
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         lsp: None,
+        progress: lsp::progress::ProgressOverlay::new(
+            Duration::from_millis(config.lsp_progress.linger_ms),
+            Instant::now(),
+        ),
         late_plugins,
         config_reload,
+        event_tx,
     };
+
+    if let Some(os) = app::unsandboxed_home::should_prompt(
+        first_start,
+        ruvi_core::sandbox::Unsandboxed::current(),
+        parsed_cli,
+        editor,
+    ) {
+        services
+            .dialog
+            .open_unsandboxed_home(editor, os, app::unsandboxed_home::dialog(os));
+    }
 
     sync_buffer_services(
         editor,
@@ -357,6 +428,22 @@ pub(crate) fn init_post_frame1_services(
     services
 }
 
+pub(crate) fn finish_open_file(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &CellGrid,
+    services: &mut RuntimeServices,
+) {
+    sync_buffer_services(editor, modal, services, config, false);
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    if let Some(warning) = editor.active_buffer().guard_warning() {
+        modal.set_status_message(Some(warning));
+    }
+}
+
 #[cfg(test)]
 impl RuntimeServices {
     /// Services with nothing started: no files, LSP or external plugins.
@@ -374,6 +461,10 @@ impl RuntimeServices {
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             lsp: None,
+            progress: lsp::progress::ProgressOverlay::new(
+                Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
+                Instant::now(),
+            ),
             tree_float: None,
             dialog: app::dialog::DialogState::new(),
             late_plugins: app::late_plugins::PluginLoader::new(
@@ -381,6 +472,11 @@ impl RuntimeServices {
                 &mpsc::sync_channel(1).0,
             ),
             config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
+            event_tx: mpsc::sync_channel(1).0,
         }
     }
 }
+
+#[cfg(test)]
+#[path = "services_tests.rs"]
+mod tests;

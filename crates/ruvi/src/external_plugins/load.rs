@@ -95,14 +95,15 @@ impl Externals {
             // No sandbox on this system: not started without the opt-in,
             // with a warning otherwise (decision 0006).
             let unsandboxed = sandbox.is_none().then(Unsandboxed::current).flatten();
-            let unsandboxed_warning = match unsandboxed.map(|os| os.check(spec.allow_unsandboxed)) {
-                None => None,
-                Some(Ok(warning)) => Some(warning),
-                Some(Err(refused)) => {
-                    warnings.push(format!("Plugin {} {refused}", spec.name));
-                    continue;
-                }
-            };
+            let unsandboxed_warning =
+                match unsandboxed.map(|os| os.check(spec.allow_unsandboxed, &spec.name)) {
+                    None => None,
+                    Some(Ok(warning)) => Some(warning),
+                    Some(Err(refused)) => {
+                        warnings.push(format!("Plugin {} {refused}", spec.name));
+                        continue;
+                    }
+                };
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
             let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);

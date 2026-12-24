@@ -12,8 +12,8 @@
 //! `packages.open` command and reads the disk only then.
 //!
 //! Keys: `j`/`k` or `<Down>`/`<Up>` move, `i` installs, `u` updates, `U`
-//! updates everything outdated, `X` removes, `r` rolls back to the previous
-//! version, `q`/`<Esc>` closes.
+//! updates everything outdated, `X` removes (with confirmation), `r` rolls
+//! back to the previous version, `/` filters, `q`/`<Esc>` closes.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -23,13 +23,17 @@ use ruvi_core::packages::manager::{Dirs, Kind, Manager, Outcome, Report, Wanted}
 use ruvi_core::packages::status::{self, Entry, State};
 use ruvi_core::packages::{Catalog, PackageError, servers::ServerCatalog};
 use ruvi_modal::{CommandId, KeyCode, KeyPress};
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
-};
+use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
+use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
 
-use super::file_tree::{display_width, write_sanitized_graphemes};
 use crate::config::XdgPaths;
+use crate::packages::PROGRESS_GROUP;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+
+#[path = "packages_render.rs"]
+mod render;
+
+use render::kind_label;
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "packages";
@@ -37,6 +41,8 @@ pub const PLUGIN_NAME: &str = "packages";
 pub const OPEN_COMMAND: &str = "packages.open";
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: usize = 3;
+/// Progress token used by interactive `:Packages` jobs.
+const JOB_TOKEN: &str = "job";
 
 /// How the screen reaches the rest of the editor from its worker thread.
 #[derive(Clone)]
@@ -46,6 +52,8 @@ pub struct Hooks {
     /// Called after a job installed, updated, removed or rolled back packages
     /// of this kind, so the editor can reload them.
     pub on_changed: Arc<dyn Fn(Kind) + Send + Sync>,
+    /// Publishes progress events for running jobs to the shared progress overlay.
+    pub on_progress: Arc<dyn Fn(ProgressEvent) + Send + Sync>,
 }
 
 type Catalogs = Box<dyn Fn() -> (Catalog, ServerCatalog) + Send + Sync>;
@@ -100,6 +108,21 @@ impl Job {
             Self::Rollback(_, n) => format!("rolling back {n}..."),
         }
     }
+
+    /// Initial `(title, message, percentage)` for the shared progress overlay.
+    fn progress_begin(&self) -> (String, Option<String>, Option<u32>) {
+        match self {
+            Self::Install(kind, n) => (n.clone(), Some(format!("installing {kind}")), None),
+            Self::Update(kind, n) => (n.clone(), Some(format!("updating {kind}")), None),
+            Self::UpdateOutdated(list) => (
+                "update".to_owned(),
+                Some(format!("0/{}", list.len())),
+                Some(0),
+            ),
+            Self::Remove(kind, n) => (n.clone(), Some(format!("removing {kind}")), None),
+            Self::Rollback(kind, n) => (n.clone(), Some(format!("rolling back {kind}")), None),
+        }
+    }
 }
 
 /// A message under the list.
@@ -129,6 +152,8 @@ impl Notice {
 #[derive(Default)]
 struct Shared {
     entries: Vec<Entry>,
+    /// `true` once the first snapshot has finished loading.
+    loaded: bool,
     /// What the running job is called; `Some` while a job runs.
     busy: Option<String>,
     notice: Option<Notice>,
@@ -150,6 +175,12 @@ pub struct Packages {
     open: bool,
     selected: usize,
     scroll: usize,
+    /// Pending inline confirmation for `X` removal.
+    confirm_remove: Option<(Kind, String)>,
+    /// Active `/` filter query.
+    filter: String,
+    /// `true` while typing into the `/` filter input.
+    filtering: bool,
 }
 
 impl Packages {
@@ -165,6 +196,9 @@ impl Packages {
             open: false,
             selected: 0,
             scroll: 0,
+            confirm_remove: None,
+            filter: String::new(),
+            filtering: false,
         }
     }
 
@@ -203,12 +237,18 @@ impl Packages {
         self.open = true;
         self.selected = 0;
         self.scroll = 0;
+        self.confirm_remove = None;
+        self.filter.clear();
+        self.filtering = false;
+        lock(&self.shared).notice = None;
         self.refresh();
     }
 
     /// Hides the screen. A running job keeps going.
     pub fn close(&mut self) {
         self.open = false;
+        self.confirm_remove = None;
+        self.filtering = false;
     }
 
     /// Re-reads the package state on a worker thread.
@@ -218,11 +258,17 @@ impl Packages {
             .name("ruvi-packages-list".to_owned())
             .spawn(move || {
                 let entries = read_entries(&env);
-                lock(&shared).entries = entries;
+                {
+                    let mut s = lock(&shared);
+                    s.entries = entries;
+                    s.loaded = true;
+                }
                 (env.hooks.wake)();
             });
         if spawned.is_err() {
-            lock(&self.shared).notice = Some(Notice::error("could not start a worker thread"));
+            let mut s = lock(&self.shared);
+            s.loaded = true;
+            s.notice = Some(Notice::error("could not start a worker thread"));
         }
     }
 
@@ -254,8 +300,39 @@ impl Packages {
         lock(&self.shared).notice = Some(notice);
     }
 
+    fn visible_indices(&self, shared: &Shared) -> Vec<usize> {
+        if self.filter.is_empty() {
+            return (0..shared.entries.len()).collect();
+        }
+        shared
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                let failed = shared.failures.contains_key(&(e.kind, e.name.clone()));
+                matches_filter(e, failed, &self.filter)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn visible_len(&self) -> usize {
+        let shared = lock(&self.shared);
+        self.visible_indices(&shared).len()
+    }
+
+    fn clamp_selection(&mut self) {
+        let len = self.visible_len();
+        if len == 0 {
+            self.selected = 0;
+            self.scroll = 0;
+        } else {
+            self.selected = self.selected.min(len - 1);
+        }
+    }
+
     fn move_selection(&mut self, delta: isize) {
-        let len = lock(&self.shared).entries.len();
+        let len = self.visible_len();
         if len == 0 {
             self.selected = 0;
             return;
@@ -264,7 +341,14 @@ impl Packages {
     }
 
     fn selected_entry(&self) -> Option<Entry> {
-        lock(&self.shared).entries.get(self.selected).cloned()
+        let shared = lock(&self.shared);
+        let visible = self.visible_indices(&shared);
+        let &idx = visible.get(self.selected.min(visible.len().saturating_sub(1)))?;
+        shared.entries.get(idx).cloned()
+    }
+
+    fn clear_notice(&self) {
+        lock(&self.shared).notice = None;
     }
 
     fn install_selected(&self) {
@@ -336,18 +420,26 @@ impl Packages {
         }
     }
 
-    fn remove_selected(&self) {
+    fn remove_selected(&mut self) {
         let Some(e) = self.selected_entry() else {
             return;
         };
-        if e.is_installed() {
-            self.start(Job::Remove(e.kind, e.name));
-        } else {
+        if !e.is_installed() {
             self.set_notice(Notice::error(format!(
                 "{} is not installed by Ruvi, so there is nothing to remove.",
                 e.name
             )));
+            return;
         }
+        let running = lock(&self.shared).busy.clone();
+        if let Some(running) = running {
+            self.set_notice(Notice::error(format!(
+                "Busy, {running} Wait for it to finish."
+            )));
+            return;
+        }
+        self.clear_notice();
+        self.confirm_remove = Some((e.kind, e.name));
     }
 
     fn rollback_selected(&self) {
@@ -364,11 +456,85 @@ impl Packages {
         }
     }
 
-    fn handle_key_inner(&mut self, key: KeyPress) {
-        lock(&self.shared).notice = None;
+    fn handle_confirm_key(&mut self, key: KeyPress) {
         let ctrl = key.modifiers.ctrl;
         match key.code {
-            KeyCode::Esc => self.close(),
+            KeyCode::Char('y' | 'Y') if !ctrl && !key.modifiers.alt => {
+                if let Some((kind, name)) = self.confirm_remove.take() {
+                    self.start(Job::Remove(kind, name));
+                }
+            }
+            KeyCode::Enter => {
+                if let Some((kind, name)) = self.confirm_remove.take() {
+                    self.start(Job::Remove(kind, name));
+                }
+            }
+            KeyCode::Char('n' | 'N') if !ctrl && !key.modifiers.alt => {
+                self.confirm_remove = None;
+            }
+            KeyCode::Esc => {
+                self.confirm_remove = None;
+            }
+            KeyCode::Char('c') if ctrl => {
+                self.confirm_remove = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_filter_key(&mut self, key: KeyPress) {
+        let ctrl = key.modifiers.ctrl;
+        match key.code {
+            KeyCode::Esc => {
+                self.filtering = false;
+                self.filter.clear();
+                self.clamp_selection();
+            }
+            KeyCode::Char('c') if ctrl => {
+                self.filtering = false;
+                self.filter.clear();
+                self.clamp_selection();
+            }
+            KeyCode::Enter => {
+                self.filtering = false;
+            }
+            KeyCode::Backspace => {
+                self.filter.pop();
+                self.clamp_selection();
+            }
+            KeyCode::Down => self.move_selection(1),
+            KeyCode::Up => self.move_selection(-1),
+            KeyCode::Char('n' | 'j') if ctrl => self.move_selection(1),
+            KeyCode::Char('p' | 'k') if ctrl => self.move_selection(-1),
+            KeyCode::Char(c) if !ctrl && !key.modifiers.alt => {
+                self.filter.push(c);
+                self.clamp_selection();
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_key_inner(&mut self, key: KeyPress) {
+        if self.confirm_remove.is_some() {
+            self.handle_confirm_key(key);
+            return;
+        }
+        if self.filtering {
+            self.handle_filter_key(key);
+            return;
+        }
+        let ctrl = key.modifiers.ctrl;
+        match key.code {
+            KeyCode::Esc => {
+                if !self.filter.is_empty() {
+                    self.filter.clear();
+                    self.clamp_selection();
+                } else if lock(&self.shared).notice.is_some() {
+                    self.clear_notice();
+                } else {
+                    self.close();
+                }
+            }
             KeyCode::Char('c' | 'q') if ctrl => self.close(),
             KeyCode::Down => self.move_selection(1),
             KeyCode::Up => self.move_selection(-1),
@@ -379,18 +545,48 @@ impl Packages {
             KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::Char('g') => self.selected = 0,
-            KeyCode::Char('G') => self.selected = usize::MAX / 2,
-            KeyCode::Char('i') => self.install_selected(),
-            KeyCode::Char('u') => self.update_selected(),
-            KeyCode::Char('U') => self.update_all(),
-            KeyCode::Char('X') => self.remove_selected(),
-            KeyCode::Char('r') => self.rollback_selected(),
+            KeyCode::Char('G') => self.selected = self.visible_len().saturating_sub(1),
+            KeyCode::Char('/') => {
+                self.clear_notice();
+                self.filtering = true;
+            }
+            KeyCode::Char('i') => {
+                self.clear_notice();
+                self.install_selected();
+            }
+            KeyCode::Char('u') => {
+                self.clear_notice();
+                self.update_selected();
+            }
+            KeyCode::Char('U') => {
+                self.clear_notice();
+                self.update_all();
+            }
+            KeyCode::Char('X') => {
+                self.remove_selected();
+            }
+            KeyCode::Char('r') => {
+                self.clear_notice();
+                self.rollback_selected();
+            }
             _ => {}
         }
-        if self.selected == usize::MAX / 2 {
-            self.selected = lock(&self.shared).entries.len().saturating_sub(1);
-        }
     }
+}
+
+fn matches_filter(entry: &Entry, failed: bool, query: &str) -> bool {
+    let name = entry.name.to_lowercase();
+    let kind = kind_label(entry.kind);
+    let status = if failed {
+        "failed"
+    } else {
+        entry.status_label()
+    }
+    .to_lowercase();
+    query.split_whitespace().all(|token| {
+        let needle = token.to_lowercase();
+        name.contains(&needle) || kind.contains(&needle) || status.contains(&needle)
+    })
 }
 
 /// Reads the package state from disk.
@@ -405,14 +601,43 @@ fn read_entries(env: &Env) -> Vec<Entry> {
     )
 }
 
+fn emit_progress(hooks: &Hooks, kind: ProgressKind) {
+    (hooks.on_progress)(ProgressEvent {
+        server: PROGRESS_GROUP.to_owned(),
+        token: JOB_TOKEN.to_owned(),
+        kind,
+    });
+}
+
 /// Runs `job`, then publishes the result and a fresh package list.
 fn run_job(env: &Env, shared: &Mutex<Shared>, job: &Job) {
+    let (title, message, percentage) = job.progress_begin();
+    emit_progress(
+        &env.hooks,
+        ProgressKind::Begin {
+            title,
+            message,
+            percentage,
+        },
+    );
     let result = execute(env, job);
+    let end_message = match &result {
+        Ok(report) if report.failed() => Some("Completed with errors".to_owned()),
+        Ok(_) => None,
+        Err(_) => Some("Failed".to_owned()),
+    };
+    emit_progress(
+        &env.hooks,
+        ProgressKind::End {
+            message: end_message,
+        },
+    );
     let entries = read_entries(env);
     let (notice, failures, changed) = summarize(job, &result, &env.wanted);
     {
         let mut s = lock(shared);
         s.entries = entries;
+        s.loaded = true;
         s.busy = None;
         s.notice = Some(notice);
         for (key, error) in failures {
@@ -443,14 +668,22 @@ fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
         Job::Rollback(kind, name) => manager.rollback(*kind, std::slice::from_ref(name)),
         Job::UpdateOutdated(list) => {
             let mut report = Report::default();
+            let total = list.len();
+            let mut done = 0usize;
             for kind in [Kind::Server, Kind::Grammar, Kind::Plugin] {
-                let names: Vec<String> = list
-                    .iter()
-                    .filter(|(k, _)| *k == kind)
-                    .map(|(_, n)| n.clone())
-                    .collect();
-                if !names.is_empty() {
-                    report.changes.extend(manager.update(kind, &names)?.changes);
+                for (_, name) in list.iter().filter(|(k, _)| *k == kind) {
+                    done += 1;
+                    let pct = u32::try_from(done.saturating_mul(100) / total.max(1)).ok();
+                    emit_progress(
+                        &env.hooks,
+                        ProgressKind::Report {
+                            message: Some(format!("{done}/{total}: {name}")),
+                            percentage: pct,
+                        },
+                    );
+                    report
+                        .changes
+                        .extend(manager.update(kind, std::slice::from_ref(name))?.changes);
                 }
             }
             Ok(report)
@@ -545,255 +778,12 @@ fn capitalize(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What a row says about itself.
-struct RowText {
-    label: &'static str,
-    version: String,
-    color: Color,
-}
-
-fn row_text(e: &Entry, failed: bool, theme: &UiTheme) -> RowText {
-    let version = |v: &Option<String>| v.clone().unwrap_or_default();
-    let label = e.status_label();
-    let (version, color) = match &e.state {
-        _ if failed => (version(&e.installed), theme.packages_failed_fg),
-        State::Installed => (version(&e.installed), theme.packages_ok_fg),
-        // A plugin's entry asks for a release range, not one version.
-        State::Outdated if e.kind == Kind::Plugin => (
-            format!(
-                "{} (wants {})",
-                version(&e.installed),
-                version(&e.available)
-            ),
-            theme.packages_outdated_fg,
-        ),
-        State::Outdated => (
-            format!("{} -> {}", version(&e.installed), version(&e.available)),
-            theme.packages_outdated_fg,
-        ),
-        State::Available => (version(&e.available), theme.gutter_fg),
-        State::InPath(path) => (path.display().to_string(), theme.packages_ok_fg),
-        State::Unsupported => (String::new(), theme.gutter_fg),
-        State::Unlisted => (version(&e.installed), theme.gutter_fg),
-    };
-    let label = if failed { "failed" } else { label };
-    RowText {
-        label,
-        version,
-        color,
-    }
-}
-
 /// Where a package that is installed but unlisted would have to be listed.
 const fn unlisted_where(kind: Kind) -> &'static str {
     match kind {
         Kind::Plugin => "config.toml as a [plugin.<name>] table",
         Kind::Grammar | Kind::Server => "the catalog",
     }
-}
-
-fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Grammar => "grammar",
-        Kind::Server => "server",
-        Kind::Plugin => "plugin",
-    }
-}
-
-const HINTS: &str = "i install  u update  U update all  X remove  r rollback  q close";
-
-impl Packages {
-    fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
-        let width = (u32::from(cols) * 85 / 100)
-            .clamp(20, 130)
-            .min(u32::from(cols)) as u16;
-        let height = (u32::from(rows) * 80 / 100)
-            .clamp(8, 40)
-            .min(u32::from(rows)) as u16;
-        (
-            rows.saturating_sub(height) / 2,
-            cols.saturating_sub(width) / 2,
-            width,
-            height,
-        )
-    }
-
-    /// Draws the screen on top of the editor.
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-    pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        if !self.open {
-            return;
-        }
-        let (cols, rows) = (grid.width(), grid.height());
-        if cols < 20 || rows < 8 {
-            return;
-        }
-        let (top, left, width, height) = Self::geometry(cols, rows);
-        draw_rounded_box(
-            grid,
-            top,
-            left,
-            width,
-            height,
-            Some("Packages"),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-        let inner_cols = usize::from(width.saturating_sub(2));
-        let inner_rows = usize::from(height.saturating_sub(2));
-        let base_col = left + 1;
-        let shared = lock(&self.shared);
-        let put = |grid: &mut CellGrid, row: u16, off: usize, text: &str, fg, bg, m| {
-            write_sanitized_graphemes(grid, row, base_col, off, inner_cols, text, fg, bg, m)
-        };
-
-        // Header: counts, or what the running job is doing.
-        let installed = shared.entries.iter().filter(|e| e.is_installed()).count();
-        let outdated = shared
-            .entries
-            .iter()
-            .filter(|e| e.state == State::Outdated)
-            .count();
-        let (header, header_fg) = match &shared.busy {
-            Some(busy) => (format!("Working: {busy}"), theme.packages_busy_fg),
-            None if shared.entries.is_empty() => {
-                ("Reading packages...".to_owned(), theme.gutter_fg)
-            }
-            None => (
-                format!(
-                    "{installed} installed, {outdated} with updates, {} known",
-                    shared.entries.len()
-                ),
-                theme.float_title_fg,
-            ),
-        };
-        put(
-            grid,
-            top + 1,
-            0,
-            &header,
-            header_fg,
-            theme.float_bg,
-            CellModifiers::BOLD,
-        );
-
-        // Footer: a message, else the selected package's last error, else the keys.
-        let footer_row = top + height - 2;
-        let failure = shared
-            .entries
-            .get(self.selected)
-            .and_then(|e| shared.failures.get(&(e.kind, e.name.clone())));
-        let (footer, footer_fg) = match (&shared.notice, failure) {
-            (Some(n), _) if n.error => (n.text.clone(), theme.packages_failed_fg),
-            (Some(n), _) => (n.text.clone(), theme.float_fg),
-            (None, Some(f)) => (f.clone(), theme.packages_failed_fg),
-            (None, None) => (HINTS.to_owned(), theme.gutter_fg),
-        };
-        put(
-            grid,
-            footer_row,
-            0,
-            &footer,
-            footer_fg,
-            theme.float_bg,
-            CellModifiers::NONE,
-        );
-
-        // List.
-        let list_rows = inner_rows.saturating_sub(3);
-        let name_w = shared
-            .entries
-            .iter()
-            .map(|e| display_width(&e.name))
-            .max()
-            .unwrap_or(0)
-            .clamp(8, 28);
-        let scroll = list_scroll(self.scroll, self.selected, shared.entries.len(), list_rows);
-        for (vis, entry) in shared
-            .entries
-            .iter()
-            .skip(scroll)
-            .take(list_rows)
-            .enumerate()
-        {
-            let row = top + 2 + u16::try_from(vis).unwrap_or(0);
-            let selected = scroll + vis == self.selected;
-            let bg = if selected {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            for off in 0..inner_cols {
-                let c = base_col + u16::try_from(off).unwrap_or(0);
-                grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
-            }
-            let failed = shared
-                .failures
-                .contains_key(&(entry.kind, entry.name.clone()));
-            let text = row_text(entry, failed, theme);
-            // Columns: name, kind, state, version.
-            let kind_col = 1 + name_w + 2;
-            let state_col = kind_col + 9;
-            let version_col = state_col + 27;
-            write_sanitized_graphemes(
-                grid,
-                row,
-                base_col,
-                1,
-                kind_col - 1,
-                &entry.name,
-                theme.float_fg,
-                bg,
-                CellModifiers::NONE,
-            );
-            put(
-                grid,
-                row,
-                kind_col,
-                kind_label(entry.kind),
-                theme.gutter_fg,
-                bg,
-                CellModifiers::NONE,
-            );
-            put(
-                grid,
-                row,
-                state_col,
-                text.label,
-                text.color,
-                bg,
-                CellModifiers::NONE,
-            );
-            if !text.version.is_empty() {
-                put(
-                    grid,
-                    row,
-                    version_col,
-                    &text.version,
-                    theme.float_fg,
-                    bg,
-                    CellModifiers::NONE,
-                );
-            }
-        }
-    }
-}
-
-const fn list_scroll(stored: usize, selected: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + rows {
-        scroll = selected + 1 - rows;
-    }
-    scroll
 }
 
 impl Plugin for Packages {
@@ -857,12 +847,13 @@ mod tests {
         version = "1.0.0"
     "#;
 
-    struct Rig {
+    pub(super) struct Rig {
         _tmp: tempfile::TempDir,
-        dirs: Dirs,
-        screen: Packages,
+        pub(super) dirs: Dirs,
+        pub(super) screen: Packages,
         wakes: Arc<AtomicUsize>,
         changed: Arc<Mutex<Vec<Kind>>>,
+        pub(super) progress: Arc<Mutex<Vec<ProgressEvent>>>,
     }
 
     fn dirs(root: &Path) -> Dirs {
@@ -888,11 +879,16 @@ mod tests {
     }
 
     impl Rig {
-        fn new(wanted: Wanted) -> Self {
+        pub(super) fn new(wanted: Wanted) -> Self {
+            Self::with_catalogs(wanted, CATALOG)
+        }
+
+        pub(super) fn with_catalogs(wanted: Wanted, servers_toml: &'static str) -> Self {
             let tmp = tempfile::tempdir().unwrap();
             let dirs = dirs(tmp.path());
             let wakes = Arc::new(AtomicUsize::new(0));
             let changed = Arc::new(Mutex::new(Vec::new()));
+            let progress = Arc::new(Mutex::new(Vec::new()));
             let hooks = Hooks {
                 wake: {
                     let wakes = Arc::clone(&wakes);
@@ -904,11 +900,15 @@ mod tests {
                     let changed = Arc::clone(&changed);
                     Arc::new(move |kind| changed.lock().unwrap().push(kind))
                 },
+                on_progress: {
+                    let progress = Arc::clone(&progress);
+                    Arc::new(move |ev| progress.lock().unwrap().push(ev))
+                },
             };
-            let catalogs: Catalogs = Box::new(|| {
+            let catalogs: Catalogs = Box::new(move || {
                 (
                     Catalog::default(),
-                    ServerCatalog::from_toml(CATALOG).unwrap(),
+                    ServerCatalog::from_toml(servers_toml).unwrap(),
                 )
             });
             let screen = Packages::new(dirs.clone(), wanted, catalogs, hooks);
@@ -918,15 +918,16 @@ mod tests {
                 screen,
                 wakes,
                 changed,
+                progress,
             }
         }
 
-        fn wait_idle(&self) {
+        pub(super) fn wait_idle(&self) {
             let start = Instant::now();
             loop {
                 let idle = {
                     let s = lock(&self.screen.shared);
-                    s.busy.is_none() && !s.entries.is_empty()
+                    s.busy.is_none() && s.loaded
                 };
                 if idle {
                     return;
@@ -936,12 +937,12 @@ mod tests {
             }
         }
 
-        fn open(&mut self) {
+        pub(super) fn open(&mut self) {
             self.screen.open();
             self.wait_idle();
         }
 
-        fn press(&mut self, ch: char) {
+        pub(super) fn press(&mut self, ch: char) {
             self.screen.handle_key_inner(KeyPress::char(ch));
         }
 
@@ -949,7 +950,7 @@ mod tests {
             self.screen.entries().into_iter().map(|e| e.name).collect()
         }
 
-        fn state_of(&self, name: &str) -> State {
+        pub(super) fn state_of(&self, name: &str) -> State {
             self.screen
                 .entries()
                 .into_iter()
@@ -958,7 +959,7 @@ mod tests {
                 .state
         }
 
-        fn text(&self) -> String {
+        pub(super) fn text(&self) -> String {
             let mut grid = CellGrid::new(110, 30);
             self.screen.render_into_grid(&mut grid, &UiTheme::default());
             (0..30)
@@ -979,6 +980,7 @@ mod tests {
         let hooks = Hooks {
             wake: Arc::new(|| {}),
             on_changed: Arc::new(|_| {}),
+            on_progress: Arc::new(|_| {}),
         };
         let mut host = PluginHost::new();
         host.register(plugin_spec(paths, Wanted::default(), hooks));
@@ -1027,6 +1029,7 @@ mod tests {
         rig.open();
 
         rig.press('X');
+        rig.press('y');
         rig.wait_idle();
         assert_eq!(rig.state_of("alpha"), State::Available);
         let notice = rig.screen.notice().unwrap();
@@ -1052,6 +1055,7 @@ mod tests {
         install_alpha(&rig.dirs);
         rig.open();
         rig.press('X');
+        rig.press('y');
         rig.wait_idle();
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("ensure_installed"), "{notice}");
@@ -1118,12 +1122,14 @@ mod tests {
         let dirs = rig.dirs.clone();
         let held = Manager::open(&dirs, &grammars, &servers, true).unwrap();
         rig.press('X');
+        rig.press('y');
         rig.wait_idle();
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("Another Ruvi"), "{notice}");
         assert_eq!(rig.state_of("alpha"), State::Installed);
         drop(held);
         rig.press('X');
+        rig.press('y');
         rig.wait_idle();
         assert_eq!(rig.state_of("alpha"), State::Available);
     }
@@ -1259,34 +1265,14 @@ mod tests {
         assert_eq!(toy.installed.as_deref(), Some("1.0.0"));
 
         rig.press('X');
+        rig.press('y');
         rig.wait_idle();
         assert_eq!(rig.state_of("toy"), State::Available);
         let notice = rig.screen.notice().unwrap();
         assert!(notice.contains("[plugin.<name>]"), "{notice}");
     }
-
-    #[test]
-    fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
-        let mut rig = Rig::new(Wanted::default());
-        let pkg = rig.dirs.plugins.join("old");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::write(
-            pkg.join("installed.toml"),
-            format!(
-                "format = 1\nname = \"old\"\nurl = \"https://example.invalid/old\"\nrev = \"{}\"\n",
-                "e".repeat(40)
-            ),
-        )
-        .unwrap();
-        rig.open();
-        assert_eq!(rig.state_of("old"), State::Unlisted);
-        assert!(rig.text().contains("not in config"));
-        rig.press('G');
-        rig.press('i');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("[plugin.<name>]"), "{notice}");
-        rig.press('u');
-        let notice = rig.screen.notice().unwrap();
-        assert!(notice.contains("nothing to update"), "{notice}");
-    }
 }
+
+#[cfg(test)]
+#[path = "packages_render_tests.rs"]
+mod render_tests;

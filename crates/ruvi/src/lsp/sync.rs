@@ -12,18 +12,18 @@
 //! centered dialog; a yes is saved to `trusted_roots.toml` and the open
 //! files of that root are announced again so their servers start.
 //!
-//! What the servers report with `$/progress` goes to the progress window
-//! ([`ProgressTracker`]).
+//! What the servers report with `$/progress` goes to the shared progress
+//! window ([`super::progress::ProgressOverlay`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::overlays::{DialogSnapshot, ProgressSnapshot};
+use ruvi_core::overlays::DialogSnapshot;
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
+use ruvi_protocols::lsp::progress::ProgressEvent;
 use ruvi_protocols::lsp::sync::{
     DiagnosticsUpdate, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
 };
@@ -31,11 +31,10 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
-use super::progress::ProgressTracker;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
-use crate::config::{LspProgressConfig, TrustedRoots, XdgPaths};
+use crate::config::{TrustedRoots, XdgPaths};
 use crate::servers::load_catalog;
 
 /// Shown once per folder that belongs to a plugin.
@@ -70,22 +69,15 @@ pub struct LspSync {
     pub(super) completion: CompletionState,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
-    /// The progress window; `None` when `[lsp_progress] enabled = false`.
-    progress: Option<ProgressTracker>,
-    /// The progress window last given to the editor.
-    shown_progress: Option<ProgressSnapshot>,
+    /// `$/progress` notifications received since the last [`drain_progress`](Self::drain_progress).
+    pending_progress: Vec<ProgressEvent>,
 }
 
 impl LspSync {
     /// Starts the sync thread. `None` when it cannot start. `wake` is
     /// called (from that thread) whenever a server has news for the editor.
     #[must_use]
-    pub fn start(
-        paths: XdgPaths,
-        trusted: TrustedRoots,
-        progress: &LspProgressConfig,
-        wake: Waker,
-    ) -> Option<Self> {
+    pub fn start(paths: XdgPaths, trusted: TrustedRoots, wake: Waker) -> Option<Self> {
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
         let shared = Arc::clone(&trusted);
@@ -114,10 +106,7 @@ impl LspSync {
             menu: None,
             completion: CompletionState::default(),
             message: None,
-            progress: progress.enabled.then(|| {
-                ProgressTracker::new(Duration::from_millis(progress.linger_ms), Instant::now())
-            }),
-            shown_progress: None,
+            pending_progress: Vec::new(),
         })
     }
 
@@ -142,8 +131,7 @@ impl LspSync {
             menu: None,
             completion: CompletionState::default(),
             message: None,
-            progress: None,
-            shown_progress: None,
+            pending_progress: Vec::new(),
         }
     }
 
@@ -176,9 +164,7 @@ impl LspSync {
                     self.completion.forget_unsupported();
                 }
                 SyncNotice::Progress(event) => {
-                    if let Some(progress) = self.progress.as_mut() {
-                        progress.apply(event, Instant::now());
-                    }
+                    self.pending_progress.push(event);
                 }
             }
         }
@@ -219,27 +205,9 @@ impl LspSync {
         Some(dialog)
     }
 
-    /// Brings the progress window up to date: drops finished work that has
-    /// lingered and advances the spinner. Returns whether it changed.
-    pub fn update_progress(&mut self, editor: &mut EditorState, now: Instant) -> bool {
-        let Some(progress) = self.progress.as_mut() else {
-            return false;
-        };
-        progress.expire(now);
-        let snapshot = progress.snapshot(now);
-        if snapshot == self.shown_progress {
-            return false;
-        }
-        editor.set_progress(snapshot.clone());
-        self.shown_progress = snapshot;
-        true
-    }
-
-    /// When the progress window next changes by itself (spinner frame or
-    /// finished work leaving); `None` when it is empty.
-    #[must_use]
-    pub fn progress_deadline(&self, now: Instant) -> Option<Instant> {
-        self.progress.as_ref()?.next_change(now)
+    /// Drains `$/progress` events received since the last call.
+    pub fn drain_progress(&mut self) -> Vec<ProgressEvent> {
+        std::mem::take(&mut self.pending_progress)
     }
 
     /// Answers the trust dialog with the choice at `choice`. `None` when no

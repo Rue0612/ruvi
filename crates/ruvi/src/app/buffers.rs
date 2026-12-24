@@ -168,6 +168,7 @@ pub(crate) fn on_buffer_saved(
         buffer: bid,
         path: path.clone(),
     });
+    invalidate_picker_paths(services, &[path]);
     if let Some(lsp) = services.lsp.as_mut() {
         lsp.saved(editor, bid);
     }
@@ -256,6 +257,7 @@ pub(crate) fn process_watcher_events(
 
     let mut changed = false;
     for ev in events {
+        invalidate_picker_for_watch_event(services, &ev);
         match ev {
             WatchEvent::ThemeChanged(_) => {
                 if let Some(ref xp) = services.xdg_paths {
@@ -345,4 +347,33 @@ pub(crate) fn process_watcher_events(
     }
 
     changed
+}
+
+/// Marks cached picker indices covering `paths` as stale without lazily loading the picker.
+pub(crate) fn invalidate_picker_paths(services: &mut RuntimeServices, paths: &[&std::path::Path]) {
+    if let Some(picker) = services
+        .plugins
+        .get_mut::<crate::features::picker::Picker>()
+    {
+        for path in paths {
+            picker.invalidate_path(path);
+        }
+    }
+}
+
+fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &WatchEvent) {
+    match event {
+        WatchEvent::BufferFileChanged(path) | WatchEvent::BufferFileRemoved(path) => {
+            invalidate_picker_paths(services, &[path]);
+        }
+        WatchEvent::GitStateChanged(_) => {
+            if let Some(picker) = services
+                .plugins
+                .get_mut::<crate::features::picker::Picker>()
+            {
+                picker.invalidate_all();
+            }
+        }
+        WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => {}
+    }
 }

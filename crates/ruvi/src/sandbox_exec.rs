@@ -104,7 +104,8 @@ mod backend {
             LandlockStatus::Available { effective_abi, .. } => effective_abi as u32,
             _ => 0,
         };
-        let report = SandboxReport { landlock_abi }.check(policy)?;
+        let report =
+            SandboxReport { landlock_abi }.check(policy, policy.plugin.as_deref().unwrap_or(""))?;
         super::seccomp::apply()?;
         Ok(report)
     }
