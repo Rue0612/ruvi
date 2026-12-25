@@ -4,6 +4,7 @@
 use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_tui::ui::dialog_window;
 
+use crate::features::packages::Packages;
 use crate::*;
 
 pub(crate) fn render_frame_with_tree<F: Frontend>(
@@ -43,6 +44,16 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
     snapshot.statusline.pending = overlay
         .and_then(|services| services.externals.as_ref())
         .map_or(0, |ext| ext.plugin_ui().chats.pending_count());
+    // The packages screen says what runs itself, and would cover half of the
+    // progress window.
+    if overlay.is_some_and(|services| {
+        services
+            .plugins
+            .get::<Packages>()
+            .is_some_and(Packages::is_open)
+    }) {
+        snapshot.progress = None;
+    }
     render_snapshot_to_grid(&snapshot, grid, theme);
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);

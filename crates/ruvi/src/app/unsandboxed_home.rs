@@ -51,9 +51,11 @@ pub(crate) fn dialog(os: Unsandboxed) -> DialogSnapshot {
         "Enable home screen without a sandbox?",
         vec![
             caveat.to_owned(),
-            "Enabling ruvi-home sets allow_unsandboxed = true in config.toml so it can run \
-             without a sandbox and show the welcome screen."
+            "Enabling ruvi-home downloads its code from the internet. Without a sandbox, the \
+             plugin can do anything you can do on this computer, such as reading and deleting \
+             your files."
                 .to_owned(),
+            "Your choice is saved in config.toml (allow_unsandboxed = true).".to_owned(),
         ],
         vec![
             DialogChoice::new("Enable ruvi-home (unsandboxed)", Some('y')),
@@ -117,6 +119,7 @@ pub(crate) fn answer(
         packages::spawn_sync(
             paths,
             config,
+            packages::WhenBusy::Wait,
             services.event_tx.clone(),
             app::services::sync_events(),
         );

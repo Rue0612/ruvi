@@ -1,10 +1,15 @@
 //! Tests of what a drawn frame shows of the cursor float.
 
-use ruvi_core::overlays::{DialogChoice, DialogInput, DialogOutcome, DialogSnapshot};
+use ruvi_core::overlays::{
+    DialogChoice, DialogInput, DialogOutcome, DialogSnapshot, ProgressGroup, ProgressItem,
+    ProgressSnapshot,
+};
+use ruvi_core::packages::manager::Wanted;
 use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome};
 use ruvi_tui::ui::CellGrapheme;
 
 use super::*;
+use crate::features::packages;
 use crate::lsp::nav;
 
 const COLS: u16 = 60;
@@ -35,6 +40,7 @@ impl Frontend for FixedSize {
 struct Screen {
     editor: EditorState,
     modal: ModalEngine,
+    services: Option<RuntimeServices>,
 }
 
 impl Screen {
@@ -44,6 +50,7 @@ impl Screen {
         Self {
             editor,
             modal: ModalEngine::new(),
+            services: None,
         }
     }
 
@@ -69,7 +76,7 @@ impl Screen {
                 &theme,
                 &mut grid,
                 &mut FixedSize,
-                None,
+                self.services.as_ref(),
             )
             .unwrap();
         }
@@ -144,4 +151,55 @@ fn a_long_question_is_allowed_only_after_the_frames_showed_all_of_it() {
         dialog.input(DialogInput::Next);
     }
     panic!("the question never took an answer");
+}
+
+/// Regression: the packages screen covered half of the progress window and
+/// left the rest beside it.
+#[test]
+fn the_packages_screen_hides_the_progress_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let mut plugins = PluginHost::new();
+    plugins.register(packages::plugin_spec(
+        paths,
+        Wanted::default(),
+        packages::Hooks {
+            wake: Arc::new(|| {}),
+            on_changed: Arc::new(|_| {}),
+            on_progress: Arc::new(|_| {}),
+        },
+    ));
+    let mut screen = Screen::new();
+    screen.editor.set_progress(Some(ProgressSnapshot {
+        frame: 0,
+        groups: vec![ProgressGroup {
+            name: "rust_analyzer".to_owned(),
+            items: vec![ProgressItem {
+                title: "indexing".to_owned(),
+                message: String::new(),
+                done: false,
+            }],
+        }],
+    }));
+    screen.services = Some(RuntimeServices::bare(plugins));
+    assert!(screen.frame().contains("indexing"));
+
+    screen.services.as_mut().unwrap().plugins.dispatch_command(
+        &ruvi_modal::CommandId::new(packages::OPEN_COMMAND),
+        &screen.editor,
+        &ruvi_modal::KeymapRegistry::new(),
+        (COLS, ROWS),
+    );
+    let frame = screen.frame();
+    assert!(frame.contains("Packages"));
+    screen.editor.set_progress(None);
+    assert_eq!(
+        frame,
+        screen.frame(),
+        "a part of the progress window is left"
+    );
 }

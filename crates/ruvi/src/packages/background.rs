@@ -30,15 +30,25 @@ pub struct SyncEvents<E, P, M, G> {
     pub progress: G,
 }
 
+/// What [`spawn_sync`] does while packages are already being changed, by
+/// another Ruvi or by this one's own startup sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhenBusy {
+    /// Give up quietly: the next start tries again.
+    Skip,
+    /// Wait for the other change: the user is waiting for this one.
+    Wait,
+}
+
 /// Syncs packages in the background after startup, so a new machine with
 /// the user's `config.toml` and `packages.lock` gets the same packages, and
 /// the first start gets the plugins of the shipped `config.toml`. Sends one
 /// of `events` for each kind that changed and a message for what failed
-/// ([`events_for`]). Skips quietly when another Ruvi is already changing
-/// packages.
+/// ([`events_for`]).
 pub fn spawn_sync<E, P, M, G>(
     paths: XdgPaths,
     config: &RuviConfig,
+    when_busy: WhenBusy,
     tx: mpsc::SyncSender<E>,
     events: SyncEvents<E, P, M, G>,
 ) where
@@ -60,7 +70,8 @@ pub fn spawn_sync<E, P, M, G>(
             let dirs = dirs(&paths);
             let (grammars, servers) = catalogs(&paths, &mut std::io::sink());
             let mut started = false;
-            let report = match Manager::open(&dirs, &grammars, &servers, false) {
+            let wait = when_busy == WhenBusy::Wait;
+            let report = match Manager::open(&dirs, &grammars, &servers, wait) {
                 Ok(manager) => manager.sync_with_progress(&wanted, |kind, name| {
                     let message = Some(format!("installing {kind} {name}"));
                     let kind = if started {

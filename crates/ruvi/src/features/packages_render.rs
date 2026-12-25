@@ -19,6 +19,9 @@ const FULL_KIND_W: usize = 7;
 const FULL_STATE_W: usize = 26;
 const COMPACT_KIND_W: usize = 4;
 const COMPACT_STATE_W: usize = 11;
+/// Name width a narrow window keeps before it shows the kind or the version:
+/// names cut shorter look alike (`markdown`, `markdown_inline`).
+const COMPACT_NAME_W: usize = 12;
 
 pub(super) const HINTS: &str =
     "i install  u update  U update all  X remove  r rollback  / filter  q close";
@@ -77,6 +80,21 @@ pub(super) struct ColumnLayout {
     pub(super) version_w: usize,
 }
 
+/// The kind and version widths and the gap of a window `avail` columns wide.
+/// The version goes first, then the kind (both 0), so the name stays readable.
+fn compact_columns(avail: usize, max_name_w: usize) -> (usize, usize, usize) {
+    let name = max_name_w.min(COMPACT_NAME_W);
+    let gap = if avail >= 40 { 2 } else { 1 };
+    let without_version = name + COMPACT_KIND_W + COMPACT_STATE_W + 2 * gap;
+    if avail >= without_version + gap + MIN_VERSION_W {
+        (COMPACT_KIND_W, MIN_VERSION_W, gap)
+    } else if avail >= without_version {
+        (COMPACT_KIND_W, 0, gap)
+    } else {
+        (0, 0, gap)
+    }
+}
+
 impl ColumnLayout {
     pub(super) fn compute(inner_cols: usize, marker_w: usize, max_name_w: usize) -> Self {
         let avail = inner_cols.saturating_sub(marker_w);
@@ -92,20 +110,21 @@ impl ColumnLayout {
         let (compact, name_w, kind_w, state_w, gap) = if avail >= full_needed {
             (false, full_name_w, FULL_KIND_W, FULL_STATE_W, full_gap)
         } else {
-            let gap = if avail >= 40 { 2 } else { 1 };
-            let fixed = COMPACT_KIND_W + COMPACT_STATE_W + gap * 3;
-            let budget = avail.saturating_sub(fixed + MIN_VERSION_W);
-            let name_w = if budget >= MIN_NAME_W {
-                max_name_w.clamp(MIN_NAME_W, budget.min(MAX_NAME_W))
-            } else {
-                budget.max(4)
-            };
-            (true, name_w, COMPACT_KIND_W, COMPACT_STATE_W, gap)
+            let (kind_w, version_w, gap) = compact_columns(avail, max_name_w);
+            let others = [kind_w, COMPACT_STATE_W, version_w];
+            let used: usize = others.iter().filter(|w| **w > 0).map(|w| w + gap).sum();
+            let name_w = full_name_w.min(avail.saturating_sub(used));
+            (true, name_w, kind_w, COMPACT_STATE_W, gap)
         };
+        let shows_version = !compact || compact_columns(avail, max_name_w).1 > 0;
         let name_col = marker_w;
         let kind_col = name_col + name_w + gap;
-        let state_col = kind_col + kind_w + gap;
-        let version_col = state_col + state_w + gap;
+        let state_col = kind_col + if kind_w > 0 { kind_w + gap } else { 0 };
+        let version_col = if shows_version {
+            state_col + state_w + gap
+        } else {
+            inner_cols
+        };
         Self {
             compact,
             name_col,
