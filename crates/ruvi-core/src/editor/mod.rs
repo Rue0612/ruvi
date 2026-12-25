@@ -24,13 +24,14 @@ pub use self::substitute_preview::{
 };
 
 use self::diff::map_diff_row;
-#[cfg(feature = "treesitter")]
-use self::folds::shift_closed_folds;
-use self::folds::{fold_text, live_closed_folds, outermost_closed_fold};
+use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
-use self::viewport::ensure_cursor_visible_in_window;
+use self::viewport::{
+    ensure_cursor_visible_in_window, rebuild_window_display_map,
+    rebuild_window_display_map_with_edits,
+};
 pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -602,7 +603,8 @@ pub struct EditorState {
     completion_menu: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
-    search_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    search_highlights: Arc<SearchRows>,
+    search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
     yank_flash_duration: Option<std::time::Duration>,
@@ -692,7 +694,8 @@ impl EditorState {
             completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,
-            search_highlights: BTreeMap::new(),
+            search_highlights: Arc::new(BTreeMap::new()),
+            search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,
             yank_flash_duration: None,
@@ -742,7 +745,10 @@ impl EditorState {
     ///
     /// Returns `true` when a parse is still unfinished and another frame
     /// should be rendered soon. Always `false` without the `treesitter` feature.
-    #[allow(clippy::missing_const_for_fn, unused_variables)]
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(clippy::missing_const_for_fn, unused_variables, reason = "stub")
+    )]
     pub fn sync_syntax(&mut self, budget: std::time::Duration) -> bool {
         #[cfg(feature = "treesitter")]
         {
@@ -754,19 +760,7 @@ impl EditorState {
                 .filter_map(|w| self.windows.get(w).map(|w| w.buffer_id))
                 .collect();
             self.syntax_pending = self.syntax_map.sync(&mut self.buffers, &visible, budget);
-            for (id, edits) in self.syntax_map.take_drained_edits() {
-                let Some(buf) = self.buffers.get(&id) else {
-                    continue;
-                };
-                for win in self.windows.values_mut() {
-                    if win.buffer_id == id && !win.closed_folds.is_empty() {
-                        shift_closed_folds(&mut win.closed_folds, &edits, buf.len_lines());
-                        win.fold_version += 1;
-                        win.folds_buffer_version = buf.version();
-                        rebuild_window_display_map(win, buf);
-                    }
-                }
-            }
+            let _ = self.syntax_map.take_drained_edits();
         }
         self.syntax_pending
     }
@@ -925,16 +919,6 @@ impl EditorState {
         id
     }
 
-    /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
-    pub fn set_search_highlights(
-        &mut self,
-        highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-        current_match: Option<(BufferRow, usize, usize)>,
-    ) {
-        self.search_highlights = highlights;
-        self.current_search_match = current_match;
-    }
-
     /// Turns the yank flash on (`Some(duration)`, like `vim.hl.on_yank()`) or off.
     pub fn set_yank_highlight(&mut self, duration: Option<std::time::Duration>) {
         self.yank_flash_duration = duration.filter(|d| !d.is_zero());
@@ -994,12 +978,6 @@ impl EditorState {
             return true;
         }
         false
-    }
-
-    /// Clears all search match highlights from [`RenderSnapshot`].
-    pub fn clear_search_highlights(&mut self) {
-        self.search_highlights.clear();
-        self.current_search_match = None;
     }
 
     /// Sets or clears the `inccommand=split` live `:substitute` preview projected into [`RenderSnapshot`].
@@ -1109,13 +1087,6 @@ impl EditorState {
             .get_mut(&self.active_window)
             .expect("active window must exist")
             .options
-    }
-
-    /// Updates default [`WindowOptions`] used for newly created windows and applies them
-    /// to the active window.
-    pub fn apply_default_options(&mut self, options: WindowOptions) {
-        self.default_options = options.clone();
-        self.set_window_options(options);
     }
 
     /// File type of the active buffer: its own, then the attached grammar,
@@ -1236,51 +1207,6 @@ pub struct YankEvent {
     pub register: Option<RegisterName>,
     /// The text and its kind.
     pub entry: RegisterEntry,
-}
-
-fn rebuild_window_display_map(win: &mut WindowState, buf: &Buffer) {
-    if win.cached_buffer_id != win.buffer_id && !win.closed_folds.is_empty() {
-        // Folds belong to the buffer the window showed before.
-        win.closed_folds.clear();
-        win.fold_version += 1;
-    }
-    let params = (
-        win.viewport.0,
-        win.options.wrap,
-        win.options.breakindent,
-        win.options.tabstop,
-        win.fold_version,
-    );
-    if win.cached_buffer_id == win.buffer_id
-        && win.cached_version == buf.version()
-        && win.cached_params == params
-    {
-        return;
-    }
-
-    let folds = live_closed_folds(win, buf)
-        .iter()
-        .map(|&(start, end)| crate::display_map::FoldRegion {
-            start_row: BufferRow(start),
-            end_row: BufferRow(end),
-            text: fold_text(buf, start, end),
-        })
-        .collect();
-    // The render snapshot drops its `Arc` clone at the end of each frame, so the
-    // map is normally unique here and is updated in place. Cloning only happens
-    // while a snapshot is still alive, which keeps that snapshot unchanged.
-    let dm = Arc::make_mut(&mut win.display_map);
-    dm.set_folds(folds);
-    dm.rebuild(
-        buf.rope(),
-        win.viewport.0,
-        win.options.wrap,
-        win.options.breakindent,
-        win.options.tabstop,
-    );
-    win.cached_buffer_id = win.buffer_id;
-    win.cached_version = buf.version();
-    win.cached_params = params;
 }
 
 #[cfg(test)]

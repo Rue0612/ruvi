@@ -5,16 +5,18 @@
 //! `<C-n>` moves the selection and `<Tab>` replaces the typed word with the
 //! entry even though the server's range ended earlier in the line.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ruvi_core::coords::CharIdx;
+use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::EditorState;
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::lsp::ServerCommand;
 use ruvi_protocols::lsp::manager::ServerDefinition;
-use ruvi_protocols::lsp::sync::{Setup, SyncHandle};
+use ruvi_protocols::lsp::sync::{Setup, SyncCommand, SyncHandle};
 
 use super::sync::LspSync;
 use crate::config::CompletionConfig;
@@ -55,11 +57,26 @@ while True:
         send({"jsonrpc": "2.0", "id": m["id"], "result": None})
 "#;
 
-fn python() -> Option<std::path::PathBuf> {
+fn python() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join("python3"))
         .find(|candidate| candidate.is_file())
+}
+
+fn fake_server(python: PathBuf, script: &Path) -> ServerDefinition {
+    std::fs::write(script, FAKE_SERVER).unwrap();
+    ServerDefinition {
+        name: "fake".into(),
+        command: ServerCommand {
+            program: python,
+            args: vec!["-I".into(), script.display().to_string()],
+        },
+        languages: vec!["rust".into()],
+        root_markers: vec![],
+        initialization_options: None,
+        settings: None,
+    }
 }
 
 fn key(code: KeyCode, ctrl: bool) -> KeyPress {
@@ -70,6 +87,16 @@ fn key(code: KeyCode, ctrl: bool) -> KeyPress {
             ..KeyModifiers::NONE
         },
     )
+}
+
+fn type_at_end(editor: &mut EditorState, text: &str) {
+    let buffer = editor.active_buffer_id();
+    let buf = editor.buffer_mut(buffer).unwrap();
+    let end = ByteIdx(buf.rope().len_bytes());
+    let changes = ChangeSet::from_edits(vec![Edit::new(end, end, text)], buf.rope()).unwrap();
+    buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
+        .unwrap();
+    editor.set_cursor(CharIdx(editor.active_buffer().rope().len_chars()));
 }
 
 /// The menu as drawn: its lines and the selected one.
@@ -95,21 +122,10 @@ fn typing_opens_a_menu_that_narrows_and_tab_replaces_the_word() {
     let Some(python) = python() else { return };
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("server.py");
-    std::fs::write(&script, FAKE_SERVER).unwrap();
-    let setup: Setup = Box::new(move || {
-        let definition = ServerDefinition {
-            name: "fake".into(),
-            command: ServerCommand {
-                program: python,
-                args: vec!["-I".into(), script.display().to_string()],
-            },
-            languages: vec!["rust".into()],
-            root_markers: vec![],
-            initialization_options: None,
-            settings: None,
-        };
-        (vec![definition], Arc::new(|_: &Path| true))
-    });
+    let setup: Setup = {
+        let definition = fake_server(python, &script);
+        Box::new(move || (vec![definition], Arc::new(|_: &Path| true)))
+    };
     let mut sync = LspSync::for_tests(SyncHandle::spawn(setup).unwrap());
     let mut editor = EditorState::new();
     editor.open_text("pri", Some(dir.path().join("a.rs")));
@@ -122,23 +138,7 @@ fn typing_opens_a_menu_that_narrows_and_tab_replaces_the_word() {
     assert_eq!(selected, 0);
 
     // Typing on: the server's range still ends at column 3.
-    let (rope_len, buffer) = (3, editor.active_buffer_id());
-    let buf = editor.buffer_mut(buffer).unwrap();
-    let edit = ruvi_core::tx::Edit::new(
-        ruvi_core::coords::ByteIdx(rope_len),
-        ruvi_core::coords::ByteIdx(rope_len),
-        "n",
-    );
-    let changes = ruvi_core::tx::ChangeSet::from_edits(vec![edit], buf.rope()).unwrap();
-    buf.commit(ruvi_core::tx::Transaction::new(
-        changes,
-        None,
-        None,
-        None,
-        ruvi_core::tx::TxOrigin::User,
-    ))
-    .unwrap();
-    editor.set_cursor(CharIdx(4));
+    type_at_end(&mut editor, "n");
     sync.completion_tick(&mut editor, &CompletionConfig::default(), true);
     assert!(menu(&editor).is_some(), "still the same word");
 
@@ -174,21 +174,10 @@ fn leaving_insert_mode_or_turning_it_off_hides_the_menu() {
     let Some(python) = python() else { return };
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("server.py");
-    std::fs::write(&script, FAKE_SERVER).unwrap();
-    let setup: Setup = Box::new(move || {
-        let definition = ServerDefinition {
-            name: "fake".into(),
-            command: ServerCommand {
-                program: python,
-                args: vec!["-I".into(), script.display().to_string()],
-            },
-            languages: vec!["rust".into()],
-            root_markers: vec![],
-            initialization_options: None,
-            settings: None,
-        };
-        (vec![definition], Arc::new(|_: &Path| true))
-    });
+    let setup: Setup = {
+        let definition = fake_server(python, &script);
+        Box::new(move || (vec![definition], Arc::new(|_: &Path| true)))
+    };
     let mut sync = LspSync::for_tests(SyncHandle::spawn(setup).unwrap());
     let mut editor = EditorState::new();
     editor.open_text("pri", Some(dir.path().join("a.rs")));
@@ -202,4 +191,61 @@ fn leaving_insert_mode_or_turning_it_off_hides_the_menu() {
         None,
         "Tab is the editor's again"
     );
+}
+
+/// Regression: a question sent just before the editor heard of the reload was
+/// answered "unsupported", which turned completion off in that file for good.
+#[test]
+fn completion_works_after_the_servers_change_under_a_question() {
+    let Some(python) = python() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let definition = fake_server(python, &dir.path().join("server.py"));
+    let updated = ServerDefinition {
+        settings: Some(serde_json::json!({})),
+        ..definition.clone()
+    };
+    let setup: Setup = Box::new(move || (vec![definition], Arc::new(|_: &Path| true)));
+    let mut sync = LspSync::for_tests(SyncHandle::spawn(setup).unwrap());
+    let mut editor = EditorState::new();
+    editor.open_text("pri", Some(dir.path().join("a.rs")));
+    editor.set_cursor(CharIdx(3));
+    tick_until(&mut sync, &mut editor, |ed| menu(ed).is_some());
+
+    sync.menu_key(&mut editor, key(KeyCode::Char('e'), true));
+    assert!(menu(&editor).is_none());
+    sync.handle.send(SyncCommand::Reload(vec![updated]));
+    sync.menu_key(&mut editor, key(KeyCode::Char(' '), true));
+    tick_until(&mut sync, &mut editor, |ed| menu(ed).is_some());
+}
+
+/// Regression: typing before the folder was trusted turned completion off.
+#[test]
+fn completion_works_once_the_folder_is_trusted() {
+    let Some(python) = python() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let definition = fake_server(python, &dir.path().join("server.py"));
+    let trusted = Arc::new(AtomicBool::new(false));
+    let setup: Setup = {
+        let trusted = Arc::clone(&trusted);
+        Box::new(move || {
+            let trust = move |_: &Path| trusted.load(Ordering::Relaxed);
+            (vec![definition], Arc::new(trust))
+        })
+    };
+    let mut sync = LspSync::for_tests(SyncHandle::spawn(setup).unwrap());
+    let mut editor = EditorState::new();
+    editor.open_text("pri", Some(dir.path().join("a.rs")));
+    editor.set_cursor(CharIdx(3));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sync.completion.is_unsupported(editor.active_buffer_id()) {
+        assert!(Instant::now() < deadline, "no answer in 10 s");
+        sync.sync(&mut editor, true);
+        sync.completion_tick(&mut editor, &CompletionConfig::default(), true);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    trusted.store(true, Ordering::Relaxed);
+    sync.trust(dir.path());
+    type_at_end(&mut editor, "n");
+    tick_until(&mut sync, &mut editor, |ed| menu(ed).is_some());
 }

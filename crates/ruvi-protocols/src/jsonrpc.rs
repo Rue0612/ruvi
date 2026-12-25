@@ -24,10 +24,6 @@ pub mod error_codes {
     pub const INVALID_PARAMS: i64 = -32602;
     /// Internal JSON-RPC error.
     pub const INTERNAL_ERROR: i64 = -32603;
-    /// LSP: a request arrived before `initialize`.
-    pub const SERVER_NOT_INITIALIZED: i64 = -32002;
-    /// LSP: unknown error.
-    pub const UNKNOWN_ERROR_CODE: i64 = -32001;
     /// LSP: the request was cancelled by the client (`$/cancelRequest`).
     pub const REQUEST_CANCELLED: i64 = -32800;
     /// LSP: the document changed while the request ran; the result is stale.

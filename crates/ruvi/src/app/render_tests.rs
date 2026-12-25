@@ -60,7 +60,7 @@ impl Screen {
 
     /// Draws two frames, as the main loop does, and returns the second as text.
     fn frame(&mut self) -> String {
-        let theme = builtin_catppuccin_mocha(true);
+        let theme = crate::theme::builtin_catppuccin_mocha(true);
         let mut grid = CellGrid::new(COLS, ROWS);
         for _ in 0..2 {
             render_frame_with_tree(

@@ -14,13 +14,20 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
+use tokio::sync::mpsc as async_mpsc;
 
-use super::client::{ClientOptions, LspClient, ServerCommand, StartError};
+use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand, StartError};
 use super::connection::Incoming;
 use super::mailbox::{self, IncomingKey, IncomingReceiver};
-use crate::jsonrpc::{Request, ResponseError, error_codes};
+use super::manager_roots::{
+    ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent, shutdown_shared,
+};
+
+pub(super) use super::manager_roots::{AttachState, StartComplete, StartFinished};
+pub use super::manager_roots::{default_response, find_root};
 
 /// How to start one kind of server (built from Ruvi's server catalog).
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +103,9 @@ pub struct LspManager {
     definitions: Vec<ServerDefinition>,
     trust: Arc<dyn WorkspaceTrust>,
     clients: HashMap<ServerKey, Arc<LspClient>>,
+    starting: HashMap<ServerKey, StartingServer>,
+    next_start_id: u64,
+    initialize_timeout: Duration,
     failed: HashMap<ServerKey, String>,
     events: EventSender,
 }
@@ -105,6 +115,7 @@ impl std::fmt::Debug for LspManager {
         f.debug_struct("LspManager")
             .field("definitions", &self.definitions)
             .field("clients", &self.clients.keys().collect::<Vec<_>>())
+            .field("starting", &self.starting.keys().collect::<Vec<_>>())
             .field("failed", &self.failed)
             .finish_non_exhaustive()
     }
@@ -122,10 +133,18 @@ impl LspManager {
             definitions,
             trust,
             clients: HashMap::new(),
+            starting: HashMap::new(),
+            next_start_id: 0,
+            initialize_timeout: INITIALIZE_TIMEOUT,
             failed: HashMap::new(),
             events,
         };
         (manager, rx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_initialize_timeout(&mut self, timeout: Duration) {
+        self.initialize_timeout = timeout;
     }
 
     /// Servers configured for `language`.
@@ -136,6 +155,12 @@ impl LspManager {
         self.definitions
             .iter()
             .filter(move |d| d.languages.iter().any(|l| l == language))
+    }
+
+    /// Position of `key`'s server among the definitions, which is the order
+    /// a file's servers are asked in.
+    pub(super) fn definition_index(&self, key: &ServerKey) -> Option<usize> {
+        self.definitions.iter().position(|d| d.name == key.name)
     }
 
     /// Running servers.
@@ -157,28 +182,23 @@ impl LspManager {
     /// workspace gets one rust-analyzer. Not across repositories: a clone or
     /// worktree inside the project needs its own trust.
     pub async fn attach(&mut self, file: &Path, language: &str) -> Vec<AttachOutcome> {
-        let definitions: Vec<ServerDefinition> = self.servers_for(language).cloned().collect();
+        let resolved = self.resolve_for(file, language).await;
         let mut outcomes = Vec::new();
-        for def in definitions {
-            let key = ServerKey {
-                name: def.name.clone(),
-                root: find_root(file, &def.root_markers),
-            };
+        for item in resolved {
+            let ResolvedRoot {
+                def,
+                key,
+                reusable_running,
+                ..
+            } = item;
             if self.trust.is_off_limits(file) || self.trust.is_off_limits(&key.root) {
                 outcomes.push(AttachOutcome::OffLimits(key));
                 continue;
             }
-            let running = self
-                .clients
-                .iter()
-                .filter(|(running, _)| {
-                    running.name == def.name
-                        && file.starts_with(&running.root)
-                        && repository_of(file) == repository_of(&running.root)
-                })
-                .max_by_key(|(key, _)| key.root.components().count());
-            if let Some((key, client)) = running {
-                outcomes.push(AttachOutcome::Attached(key.clone(), Arc::clone(client)));
+            if let Some(running_key) = reusable_running
+                && let Some(client) = self.clients.get(&running_key)
+            {
+                outcomes.push(AttachOutcome::Attached(running_key, Arc::clone(client)));
                 continue;
             }
             if !self.trust.is_trusted(&key.root) {
@@ -202,6 +222,135 @@ impl LspManager {
         outcomes
     }
 
+    /// Resolves roots off the async thread, enforces trust, reuses running or
+    /// in-flight servers, and spawns any needed server startups in the
+    /// background without awaiting `initialize`.
+    pub(super) async fn start_attach(
+        &mut self,
+        file: &Path,
+        language: &str,
+        start_tx: &async_mpsc::UnboundedSender<StartFinished>,
+    ) -> Vec<AttachState> {
+        let resolved = self.resolve_for(file, language).await;
+        let mut outcomes = Vec::new();
+        for item in resolved {
+            let ResolvedRoot {
+                def,
+                key,
+                reusable_running,
+                reusable_starting,
+            } = item;
+            if self.trust.is_off_limits(file) || self.trust.is_off_limits(&key.root) {
+                outcomes.push(AttachState::OffLimits(key));
+                continue;
+            }
+            if let Some(running_key) = reusable_running
+                && let Some(client) = self.clients.get(&running_key)
+            {
+                outcomes.push(AttachState::Attached(running_key, Arc::clone(client)));
+                continue;
+            }
+            if let Some(starting_key) = reusable_starting
+                && self.starting.contains_key(&starting_key)
+            {
+                outcomes.push(AttachState::Starting(starting_key));
+                continue;
+            }
+            if !self.trust.is_trusted(&key.root) {
+                outcomes.push(AttachState::Untrusted(key));
+                continue;
+            }
+            if self.failed.contains_key(&key) {
+                outcomes.push(AttachState::Failed);
+                continue;
+            }
+            if self.starting.contains_key(&key) {
+                outcomes.push(AttachState::Starting(key));
+                continue;
+            }
+            self.spawn_background(&def, &key, start_tx.clone());
+            outcomes.push(AttachState::Starting(key));
+        }
+        outcomes
+    }
+
+    async fn resolve_for(&self, file: &Path, language: &str) -> Vec<ResolvedRoot> {
+        let definitions: Vec<ServerDefinition> = self.servers_for(language).cloned().collect();
+        if definitions.is_empty() {
+            return Vec::new();
+        }
+        let running: Vec<ServerKey> = self.clients.keys().cloned().collect();
+        let starting: Vec<ServerKey> = self.starting.keys().cloned().collect();
+        resolve_roots(file.to_path_buf(), definitions, running, starting).await
+    }
+
+    fn spawn_background(
+        &mut self,
+        def: &ServerDefinition,
+        key: &ServerKey,
+        start_tx: async_mpsc::UnboundedSender<StartFinished>,
+    ) {
+        self.next_start_id += 1;
+        let id = self.next_start_id;
+        let command = def.command.clone();
+        let options = ClientOptions {
+            server_name: def.name.clone(),
+            root: key.root.clone(),
+            initialization_options: def.initialization_options.clone(),
+        };
+        let settings = def.settings.clone();
+        let timeout = self.initialize_timeout;
+        let task_key = key.clone();
+        let handle = tokio::spawn(async move {
+            let result = LspClient::spawn_with_timeout(&command, options, timeout).await;
+            let _ = start_tx.send(StartFinished {
+                id,
+                key: task_key,
+                settings,
+                result,
+            });
+        });
+        self.starting.insert(
+            key.clone(),
+            StartingServer {
+                id,
+                abort: handle.abort_handle(),
+            },
+        );
+    }
+
+    /// Registers a completed background startup, or ignores it if cancelled.
+    pub(super) fn finish_start(&mut self, finished: StartFinished) -> StartComplete {
+        let active = self
+            .starting
+            .get(&finished.key)
+            .is_some_and(|entry| entry.id == finished.id);
+        if !active {
+            // Cancelled by reload or shutdown; dropping `finished.result`
+            // terminates any child process via `kill_on_drop(true)`.
+            return StartComplete::Ignored;
+        }
+        self.starting.remove(&finished.key);
+        match finished.result {
+            Ok((client, incoming)) => {
+                let client =
+                    self.insert_client(finished.key.clone(), client, incoming, finished.settings);
+                StartComplete::Attached(finished.key, client)
+            }
+            Err(err) => {
+                let reason = err.to_string();
+                tracing::warn!(
+                    target: "ruvi::lsp",
+                    "{} in {}: {reason}",
+                    finished.key.name,
+                    finished.key.root.display(),
+                );
+                self.failed.insert(finished.key.clone(), reason);
+                StartComplete::Failed(finished.key)
+            }
+        }
+    }
+
     async fn start(
         &mut self,
         def: &ServerDefinition,
@@ -212,7 +361,8 @@ impl LspManager {
             root: key.root.clone(),
             initialization_options: def.initialization_options.clone(),
         };
-        let (client, incoming) = LspClient::spawn(&def.command, options).await?;
+        let (client, incoming) =
+            LspClient::spawn_with_timeout(&def.command, options, self.initialize_timeout).await?;
         Ok(self.insert_client(key.clone(), client, incoming, def.settings.clone()))
     }
 
@@ -280,15 +430,18 @@ impl LspManager {
     /// version. Servers that did not change keep running. Every earlier
     /// start failure is forgotten: the program may exist now.
     pub async fn set_definitions(&mut self, definitions: Vec<ServerDefinition>) -> Vec<ServerKey> {
+        self.abort_starting();
         let stale: Vec<ServerKey> = self
             .clients
             .keys()
             .filter(|key| !definitions.iter().any(|d| self.is_current(key, d)))
             .cloned()
             .collect();
-        for key in &stale {
-            self.stop(key).await;
-        }
+        let stale_clients: Vec<Arc<LspClient>> = stale
+            .iter()
+            .filter_map(|key| self.clients.remove(key))
+            .collect();
+        shutdown_all_concurrent(stale_clients).await;
         self.definitions = definitions;
         self.failed.clear();
         stale
@@ -304,136 +457,26 @@ impl LspManager {
         self.failed.remove(key);
     }
 
-    /// Stops one server.
+    /// Stops one server (or cancels its in-flight startup).
     pub async fn stop(&mut self, key: &ServerKey) {
+        if let Some(starting) = self.starting.remove(key) {
+            starting.abort.abort();
+        }
         if let Some(client) = self.clients.remove(key) {
             shutdown_shared(client).await;
         }
     }
 
-    /// Stops every server (on quit).
+    /// Stops every server and cancels in-flight startups (on quit).
     pub async fn stop_all(&mut self) {
+        self.abort_starting();
         let clients: Vec<Arc<LspClient>> = self.clients.drain().map(|(_, c)| c).collect();
-        for client in clients {
-            shutdown_shared(client).await;
-        }
+        shutdown_all_concurrent(clients).await;
     }
-}
 
-async fn shutdown_shared(client: Arc<LspClient>) {
-    match Arc::try_unwrap(client) {
-        Ok(client) => client.shutdown().await,
-        // Someone still holds it (an in-flight request); dropping the last
-        // handle kills the process.
-        Err(client) => {
-            let _ = client.notify::<lsp_types::notification::Exit>(&());
+    fn abort_starting(&mut self) {
+        for (_, starting) in self.starting.drain() {
+            starting.abort.abort();
         }
-    }
-}
-
-/// The workspace root for `file`: the nearest ancestor directory holding one
-/// of `markers`, else the nearest `.git` root, else the file's directory.
-///
-/// A `Cargo.toml` marker climbs further to the enclosing Cargo workspace
-/// (the outermost `Cargo.toml` with a `[workspace]` table), like
-/// nvim-lspconfig's `cargo metadata` lookup, so member crates share one
-/// rust-analyzer.
-///
-/// The root is never above the file's own git repository, so a clone or
-/// worktree inside another project cannot borrow that project's trust.
-#[must_use]
-pub fn find_root(file: &Path, markers: &[String]) -> PathBuf {
-    let start = start_dir(file);
-    let repository = repository_of(file);
-    let ancestors = || {
-        start
-            .ancestors()
-            .take_while(|dir| repository.is_none_or(|top| dir.starts_with(top)))
-    };
-    let nearest = ancestors().find(|dir| markers.iter().any(|m| dir.join(m).exists()));
-    if let Some(dir) = nearest {
-        if markers.iter().any(|m| m == "Cargo.toml") && dir.join("Cargo.toml").is_file() {
-            let workspace = ancestors().filter(|d| is_cargo_workspace(d)).last();
-            return workspace.unwrap_or(dir).to_path_buf();
-        }
-        return dir.to_path_buf();
-    }
-    repository.unwrap_or(start).to_path_buf()
-}
-
-/// `path` when it is a directory, else the directory it is in.
-fn start_dir(path: &Path) -> &Path {
-    if path.is_dir() {
-        path
-    } else {
-        path.parent().unwrap_or(path)
-    }
-}
-
-/// The nearest directory at or above `path` with a `.git` in it.
-fn repository_of(path: &Path) -> Option<&Path> {
-    start_dir(path)
-        .ancestors()
-        .find(|dir| dir.join(".git").exists())
-}
-
-fn is_cargo_workspace(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("Cargo.toml"))
-        .is_ok_and(|text| text.lines().any(|l| l.trim() == "[workspace]"))
-}
-
-/// Answers for server-to-client requests that need no UI.
-///
-/// `workspace/configuration` is answered from the server's `settings`:
-/// each item's dotted `section` (`Lua.workspace`) is looked up in it, an
-/// item without a section gets all of it, and anything missing is `null`.
-/// Returns `None` for requests the editor must handle itself
-/// (`workspace/applyEdit`, `window/showMessageRequest`, ...).
-#[must_use]
-pub fn default_response(
-    req: &Request,
-    settings: Option<&Value>,
-) -> Option<Result<Value, ResponseError>> {
-    match req.method.as_str() {
-        "workspace/configuration" => {
-            let items = req
-                .params
-                .as_ref()
-                .and_then(|p| p.get("items"))
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let answers = items
-                .iter()
-                .map(|item| {
-                    let Some(settings) = settings else {
-                        return Value::Null;
-                    };
-                    match item.get("section").and_then(Value::as_str) {
-                        None | Some("") => settings.clone(),
-                        Some(section) => section
-                            .split('.')
-                            .try_fold(settings, |v, part| v.get(part))
-                            .cloned()
-                            .unwrap_or(Value::Null),
-                    }
-                })
-                .collect();
-            Some(Ok(Value::Array(answers)))
-        }
-        "window/workDoneProgress/create"
-        | "client/registerCapability"
-        | "client/unregisterCapability"
-        | "workspace/diagnostic/refresh"
-        | "workspace/semanticTokens/refresh"
-        | "workspace/inlayHint/refresh"
-        | "workspace/codeLens/refresh"
-        | "workspace/foldingRange/refresh" => Some(Ok(Value::Null)),
-        "workspace/workspaceFolders" => Some(Ok(Value::Null)),
-        method if method.starts_with("$/") => Some(Err(ResponseError::new(
-            error_codes::METHOD_NOT_FOUND,
-            format!("{method} is not supported"),
-        ))),
-        _ => None,
     }
 }

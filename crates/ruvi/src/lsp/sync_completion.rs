@@ -49,6 +49,8 @@ pub(super) struct CompletionState {
     shown_for: Option<(BufferVersion, CharIdx)>,
     /// Buffers no attached server completes for.
     unsupported: HashSet<BufferId>,
+    /// Questions up to this one were asked before the servers changed.
+    asked_before_change: u64,
     /// Whether completion is on and the editor is in Insert mode.
     active: bool,
     /// Rows of the menu shown at once.
@@ -56,9 +58,17 @@ pub(super) struct CompletionState {
 }
 
 impl CompletionState {
-    /// Servers may have changed: ask again for buffers that had none.
+    /// Servers may have changed: ask again for buffers that had none, also
+    /// when the answer to an earlier question is still on its way.
     pub(super) fn forget_unsupported(&mut self) {
         self.unsupported.clear();
+        self.asked_before_change = self.next_id;
+    }
+
+    /// Whether no server completes for `buffer`.
+    #[cfg(test)]
+    pub(super) fn is_unsupported(&self, buffer: BufferId) -> bool {
+        self.unsupported.contains(&buffer)
     }
 }
 
@@ -179,7 +189,11 @@ impl LspSync {
         } = reply.outcome
         else {
             if reply.outcome == CompletionOutcome::Unsupported {
-                state.unsupported.insert(pending.buffer);
+                if pending.id > state.asked_before_change {
+                    state.unsupported.insert(pending.buffer);
+                } else {
+                    state.last_asked = None;
+                }
             }
             return false;
         };

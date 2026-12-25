@@ -153,3 +153,33 @@ pub struct DiagnosticsUpdate {
     /// The complete new list; empty clears the file.
     pub items: Vec<lsp_types::Diagnostic>,
 }
+
+/// Computes the document text after the last [`BufferChange`] in `changes`.
+pub(super) fn latest_text_from_changes(changes: &[BufferChange]) -> Option<Rope> {
+    let last = changes.last()?;
+    let mut text = last.pre_image.clone();
+    apply_edits(&mut text, last);
+    Some(text)
+}
+
+/// Applies `change` to `text` (which must be its `pre_image`).
+fn apply_edits(text: &mut Rope, change: &BufferChange) {
+    for edit in change.changes.edits().iter().rev() {
+        let start = text.byte_to_char(edit.start.0);
+        let end = text.byte_to_char(edit.old_end.0);
+        text.remove(start..end);
+        text.insert(start, &edit.replacement);
+    }
+}
+
+pub(super) fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
+    TextDocumentContentChangeEvent {
+        range: None,
+        range_length: None,
+        text: text.to_string(),
+    }
+}
+
+pub(super) fn absolute(path: &std::path::Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok()
+}
