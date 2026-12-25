@@ -65,6 +65,7 @@ const COMMANDS: &[Command] = &[
     cmd("write!", &["w!"], "Write, overriding read-only", Args::File),
     cmd("wq", &[], "Write the buffer and quit", Args::None),
     cmd("wq!", &[], "Write and quit, forced", Args::None),
+    cmd("wall", &["wa"], "Write all modified buffers", Args::None),
     cmd("wqall", &["wqa"], "Write all buffers and quit", Args::None),
     cmd("xit", &["x"], "Write if modified, then quit", Args::None),
     cmd(
@@ -122,7 +123,7 @@ const COMMANDS: &[Command] = &[
     cmd("tabnext", &["tabn"], "Go to the next tab", Args::None),
     cmd(
         "tabprevious",
-        &["tabp", "tabprev"],
+        &["tabp", "tabprev", "tabN"],
         "Go to the previous tab",
         Args::None,
     ),
@@ -169,6 +170,7 @@ const COMMANDS: &[Command] = &[
         "Diff with another file in a split",
         Args::File,
     ),
+    cmd("windo", &[], "Run a command in all windows", Args::Command),
     cmd(
         "confirm",
         &["conf"],
@@ -176,6 +178,17 @@ const COMMANDS: &[Command] = &[
         Args::Command,
     ),
     cmd("help", &["h"], "Open the help", Args::HelpTag),
+    cmd("LspRename", &[], "Rename symbol under cursor", Args::None),
+    cmd("LspInfo", &[], "Show language server status", Args::None),
+    cmd("LspRestart", &[], "Restart language servers", Args::None),
+    cmd("Trust", &[], "Trust workspace for LSP", Args::File),
+    cmd("Plugins", &[], "Show external plugin status", Args::None),
+    cmd(
+        "PluginRestart",
+        &[],
+        "Restart an external plugin",
+        Args::None,
+    ),
     cmd("Packages", &[], "Manage packages", Args::None),
     cmd("set", &["se"], "Set an option", Args::Option),
 ];
@@ -254,12 +267,14 @@ impl ExCompleter {
                     continue;
                 };
                 let lname = name.to_lowercase();
-                let tier = if query.is_empty() || lname == lower {
+                let tier = if query.is_empty() || name == query {
                     0
-                } else if lname.starts_with(&lower) {
+                } else if lname == lower {
                     1
-                } else {
+                } else if lname.starts_with(&lower) {
                     2
+                } else {
+                    3
                 };
                 if best.is_none_or(|(t, s)| (tier, -score) < (t, -s)) {
                     best = Some((tier, score));

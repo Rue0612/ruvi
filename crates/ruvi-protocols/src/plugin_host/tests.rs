@@ -364,7 +364,8 @@ fn repeated_crashes_quarantine_the_plugin_until_reset() {
     let mut last = Vec::new();
     assert!(wait_for(&mut host, &mut last, |e| matches!(
         e,
-        HostEvent::CommandFinished { result: Err(m), .. } if m.contains("turned off")
+        HostEvent::CommandFinished { result: Err(m), .. }
+            if m.contains("turned off") && m.contains(":PluginRestart a")
     )));
 
     host.reset("a");
@@ -430,6 +431,8 @@ fn missing_permissions_are_reported_once() {
         .collect();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("\"ui\", \"exec\""));
+    assert!(notices[0].contains("[plugin.a]"), "{}", notices[0]);
+    assert!(!notices[0].contains("[plugin.<name>]"), "{}", notices[0]);
     host.shutdown();
 }
 

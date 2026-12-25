@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lsp_types::{Range, TextDocumentContentChangeEvent};
+use lsp_types::{Range, TextDocumentContentChangeEvent, TextDocumentSyncKind};
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
@@ -74,6 +74,30 @@ pub enum SyncCommand {
     /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
     /// its open files again so they attach to the new servers (or detach).
     Reload(Vec<ServerDefinition>),
+    /// Stops the server with this name (all when `None`), running, starting
+    /// or failed. The editor then announces its open files again, which
+    /// starts it.
+    Restart(Option<String>),
+}
+
+/// Builds `didChange` content change events for a server's sync kind.
+pub(super) fn build_change_events(
+    kind: TextDocumentSyncKind,
+    encoding: PositionEncoding,
+    update: &DocUpdate,
+) -> Option<Vec<TextDocumentContentChangeEvent>> {
+    match (kind, update) {
+        (TextDocumentSyncKind::NONE, _) => None,
+        (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+            Some(content_changes(changes, encoding))
+        }
+        (_, DocUpdate::Full(text)) => Some(vec![full_text(text)]),
+        // A server that wants full text: send the text after the last change.
+        (_, DocUpdate::Incremental(changes)) => {
+            let text = latest_text_from_changes(changes).unwrap_or_default();
+            Some(vec![full_text(&text)])
+        }
+    }
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.
@@ -172,7 +196,7 @@ fn apply_edits(text: &mut Rope, change: &BufferChange) {
     }
 }
 
-pub(super) fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
+fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
     TextDocumentContentChangeEvent {
         range: None,
         range_length: None,

@@ -1,7 +1,10 @@
 //! Ex command parsing, `:substitute` with `inccommand=split`, `:confirm`, and `:set` (`T2.4`).
 
+mod names;
 mod preview;
 
+pub use self::names::EX_COMMAND_NAMES;
+pub(crate) use self::names::lifecycle_command_id;
 pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
@@ -464,6 +467,17 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             }
             Ok(ExCommand::LspRename(name.to_owned()))
         }
+        "Trust" => Ok(ExCommand::Trust(opt_arg(rest))),
+        "LspInfo" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::LspInfo)
+        }
+        "LspRestart" => Ok(ExCommand::LspRestart(opt_arg(rest))),
+        "Plugins" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::Plugins)
+        }
+        "PluginRestart" => Ok(ExCommand::PluginRestart(opt_arg(rest))),
         "wqa" | "wqall" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::WriteQuitAll)
@@ -629,7 +643,11 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             Ok(ExCommand::DiffSplit(rest.to_owned()))
         }
         "windo" => {
-            if rest == "diffthis" {
+            if rest.is_empty() {
+                Err(ModalError::InvalidCommandArgs(
+                    ":windo requires a command".to_owned(),
+                ))
+            } else if rest == "diffthis" {
                 Ok(ExCommand::WindoDiffThis)
             } else {
                 Err(ModalError::UnknownCommand(body.to_owned()))
