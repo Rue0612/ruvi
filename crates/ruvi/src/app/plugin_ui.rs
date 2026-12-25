@@ -28,21 +28,44 @@ pub(crate) fn key(
         }
         return Some(true);
     }
-    let normal = modal.mode() == Mode::Normal && modal.pending_keys().is_empty();
-    if externals.plugin_ui_mut().input_key(kp, editor, normal) {
-        return Some(true);
-    }
-    if normal && externals.plugin_ui_mut().home_key(kp, editor) {
+    if tab_key(
+        externals.plugin_ui_mut(),
+        &services.plugins,
+        kp,
+        editor,
+        modal,
+    ) {
         if let Some(message) = super::pending::open_if_asked(editor, services) {
             modal.set_status_message(Some(message));
         }
         return Some(true);
     }
-    let ui = externals.plugin_ui_mut();
-    if normal && ui.card_key(kp, editor, modal.registry()) {
-        return Some(true);
-    }
+    let normal = is_idle(modal);
     externals.plugin_ui_key(kp, editor, normal).then_some(true)
+}
+
+/// Whether the editor is in Normal mode with no keys pending.
+fn is_idle(modal: &ModalEngine) -> bool {
+    modal.mode() == Mode::Normal && modal.pending_keys().is_empty()
+}
+
+/// Feeds a key to the text box, the home's menu or the map's cards of the
+/// active tab. A window over the tab has the keyboard, so none of them gets
+/// it then. Returns whether one of them took it.
+pub(crate) fn tab_key(
+    ui: &mut PluginUi,
+    windows: &PluginHost,
+    kp: KeyPress,
+    editor: &mut EditorState,
+    modal: &ModalEngine,
+) -> bool {
+    if windows.has_focus() {
+        return false;
+    }
+    let normal = is_idle(modal);
+    ui.input_key(kp, editor, normal)
+        || (normal && ui.home_key(kp, editor))
+        || (normal && ui.card_key(kp, editor, modal.registry()))
 }
 
 /// Whether the editor takes a paste: not when the docked input of the
@@ -52,11 +75,14 @@ pub(crate) fn editor_takes_paste(
     editor: &mut EditorState,
     services: &mut RuntimeServices,
 ) -> bool {
+    if services.plugins.has_focus() {
+        return false;
+    }
     let docked = services
         .externals
         .as_mut()
         .is_some_and(|ext| ext.plugin_ui_mut().docked.paste(text, editor));
-    !docked && !services.plugins.has_focus()
+    !docked
 }
 
 /// Feeds a mouse event to the map tab or the chat on screen: the map takes
@@ -174,7 +200,7 @@ pub(crate) fn render(
 
 /// The layers of [`render`], bottom to top. The chat is the tab's content,
 /// so ruvi's own floats (the pickers) go over it.
-fn draw_layers(
+pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
     editor: &EditorState,
@@ -186,6 +212,10 @@ fn draw_layers(
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
         ui.render_home(editor, grid, theme);
+    }
+    if plugins.has_focus() {
+        // The text box below no longer has the keyboard.
+        grid.set_cursor(None, CursorShape::Block);
     }
     plugins.render(grid, theme);
     if let Some(ui) = ui {
