@@ -1111,13 +1111,6 @@ impl EditorState {
             .options
     }
 
-    /// Updates default [`WindowOptions`] used for newly created windows and applies them
-    /// to the active window.
-    pub fn apply_default_options(&mut self, options: WindowOptions) {
-        self.default_options = options.clone();
-        self.set_window_options(options);
-    }
-
     /// File type of the active buffer: its own, then the attached grammar,
     /// then a guess from the file name (the same value the statusline shows).
     #[must_use]
