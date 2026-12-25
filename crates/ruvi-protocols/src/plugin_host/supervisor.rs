@@ -404,7 +404,8 @@ impl PluginHost {
         });
     }
 
-    /// Lets a quarantined (or backing-off) plugin start again.
+    /// Stops the plugin if it runs and forgets its crashes, so that a
+    /// quarantined (or backing-off) one can start again.
     pub fn reset(&mut self, plugin: &str) {
         self.send(Cmd::To {
             plugin: plugin.to_owned(),

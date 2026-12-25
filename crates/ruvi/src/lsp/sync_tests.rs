@@ -157,3 +157,124 @@ fn files_without_a_filetype_are_not_synced() {
     ed.open_text("scratch", None);
     assert!(tracker.poll(&ed).is_empty());
 }
+
+#[test]
+fn declined_trust_can_be_trusted_later_in_session_and_persists() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let project = tmp.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let file = project.join("main.rs");
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+
+    let mut ed = editor();
+    ed.open_text("fn main() {}\n", Some(file));
+
+    let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
+    let gate = Arc::new(ServerGate {
+        roots: Arc::clone(&trusted),
+        plugin_data: paths.plugin_data_root(),
+    });
+    let shared_gate = Arc::clone(&gate);
+    let handle = SyncHandle::spawn(Box::new(move || {
+        (Vec::new(), shared_gate as Arc<dyn WorkspaceTrust>)
+    }))
+    .unwrap();
+    let mut sync = LspSync::for_tests(handle);
+    sync.trusted = trusted;
+    sync.gate = gate;
+    sync.trusted_file = paths.trusted_roots_file();
+    sync.paths = paths.clone();
+
+    // Initial sync records the file; simulate an untrusted prompt that the user declines.
+    sync.sync(&mut ed, false);
+    assert_eq!(sync.tracker.docs.len(), 1);
+    sync.prompts.push("rust_analyzer".into(), project.clone());
+    assert!(sync.take_prompt().is_some());
+    let declined = sync.answer_trust(NOT_NOW_CHOICE).unwrap();
+    assert!(declined.contains(":Trust"), "{declined}");
+    assert!(!sync.gate.is_trusted(&project));
+
+    // Running `:Trust` persists the root and forgets tracked docs under it so the next sync re-opens.
+    let msg = sync.trust_path(&ed, None);
+    assert!(msg.contains("Trusted"), "{msg}");
+    assert!(sync.gate.is_trusted(&project));
+    assert!(
+        sync.tracker.docs.is_empty(),
+        "buffer under trusted root must be forgotten so next sync attaches servers"
+    );
+    let persisted = TrustedRoots::load_from_path(&paths.trusted_roots_file()).unwrap();
+    assert!(persisted.is_trusted(&project));
+    sync.shutdown();
+}
+
+#[test]
+fn trust_refuses_plugin_data_directories_as_off_limits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let worktree = paths.plugin_data_root().join("ruvi-harness/worktree");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let file = worktree.join("lib.rs");
+    std::fs::write(&file, "pub fn x() {}\n").unwrap();
+
+    let mut ed = editor();
+    ed.open_text("pub fn x() {}\n", Some(file));
+
+    let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
+    let gate = Arc::new(ServerGate {
+        roots: Arc::clone(&trusted),
+        plugin_data: paths.plugin_data_root(),
+    });
+    let shared_gate = Arc::clone(&gate);
+    let handle = SyncHandle::spawn(Box::new(move || {
+        (Vec::new(), shared_gate as Arc<dyn WorkspaceTrust>)
+    }))
+    .unwrap();
+    let mut sync = LspSync::for_tests(handle);
+    sync.trusted = trusted;
+    sync.gate = gate;
+    sync.trusted_file = paths.trusted_roots_file();
+    sync.paths = paths.clone();
+
+    let msg = sync.trust_path(&ed, None);
+    assert_eq!(msg, OFF_LIMITS_MESSAGE);
+    assert!(!sync.gate.is_trusted(&worktree));
+    assert!(!paths.trusted_roots_file().exists());
+
+    let explicit = sync.trust_path(&ed, Some(&worktree.to_string_lossy()));
+    assert_eq!(explicit, OFF_LIMITS_MESSAGE);
+    assert!(!paths.trusted_roots_file().exists());
+    sync.shutdown();
+}
+
+#[test]
+fn trust_refuses_a_folder_that_does_not_exist() {
+    let tmp = tempfile::tempdir().unwrap();
+    let missing = tmp.path().join("tpyo");
+    let handle =
+        SyncHandle::spawn(Box::new(|| (Vec::new(), Arc::new(|_: &Path| true) as _))).unwrap();
+    let mut sync = LspSync::for_tests(handle);
+    sync.trusted_file = tmp.path().join("trusted_roots.toml");
+    sync.gate = Arc::new(ServerGate {
+        roots: Arc::clone(&sync.trusted),
+        plugin_data: tmp.path().join("plugin-data"),
+    });
+
+    let message = sync.trust_path(&editor(), Some(&missing.to_string_lossy()));
+    assert_eq!(message, format!("No such folder: {}", missing.display()));
+    assert!(!sync.trusted_file.exists());
+    std::fs::create_dir(&missing).unwrap();
+    assert!(
+        !sync.gate.is_trusted(&missing),
+        "it was trusted before it existed"
+    );
+    sync.shutdown();
+}

@@ -22,9 +22,7 @@ use tokio::sync::mpsc as async_mpsc;
 use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand, StartError};
 use super::connection::Incoming;
 use super::mailbox::{self, IncomingKey, IncomingReceiver};
-use super::manager_roots::{
-    ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent, shutdown_shared,
-};
+use super::manager_roots::{ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent};
 
 pub(super) use super::manager_roots::{AttachState, StartComplete, StartFinished};
 pub use super::manager_roots::{default_response, find_root};
@@ -157,6 +155,12 @@ impl LspManager {
             .filter(move |d| d.languages.iter().any(|l| l == language))
     }
 
+    /// Configured server definitions.
+    #[must_use]
+    pub fn definitions(&self) -> &[ServerDefinition] {
+        &self.definitions
+    }
+
     /// Position of `key`'s server among the definitions, which is the order
     /// a file's servers are asked in.
     pub(super) fn definition_index(&self, key: &ServerKey) -> Option<usize> {
@@ -166,6 +170,16 @@ impl LspManager {
     /// Running servers.
     pub fn clients(&self) -> impl Iterator<Item = (&ServerKey, &Arc<LspClient>)> {
         self.clients.iter()
+    }
+
+    /// Servers that are still starting.
+    pub fn starting(&self) -> impl Iterator<Item = &ServerKey> {
+        self.starting.keys()
+    }
+
+    /// Servers that failed to start, with their error message.
+    pub fn failed(&self) -> impl Iterator<Item = (&ServerKey, &str)> {
+        self.failed.iter().map(|(k, v)| (k, v.as_str()))
     }
 
     /// The running server for `key`, if any.
@@ -457,21 +471,22 @@ impl LspManager {
         self.failed.remove(key);
     }
 
-    /// Stops one server (or cancels its in-flight startup).
-    pub async fn stop(&mut self, key: &ServerKey) {
-        if let Some(starting) = self.starting.remove(key) {
+    /// Stops the servers that `chosen` picks, running or still starting, and
+    /// forgets their failed starts. Returns the ones that were running.
+    pub async fn stop_where(&mut self, chosen: impl Fn(&ServerKey) -> bool) -> Vec<ServerKey> {
+        for (_, starting) in self.starting.extract_if(|key, _| chosen(key)) {
             starting.abort.abort();
         }
-        if let Some(client) = self.clients.remove(key) {
-            shutdown_shared(client).await;
-        }
+        self.failed.retain(|key, _| !chosen(key));
+        let (stopped, clients): (Vec<_>, Vec<_>) =
+            self.clients.extract_if(|key, _| chosen(key)).unzip();
+        shutdown_all_concurrent(clients).await;
+        stopped
     }
 
     /// Stops every server and cancels in-flight startups (on quit).
     pub async fn stop_all(&mut self) {
-        self.abort_starting();
-        let clients: Vec<Arc<LspClient>> = self.clients.drain().map(|(_, c)| c).collect();
-        shutdown_all_concurrent(clients).await;
+        self.stop_where(|_| true).await;
     }
 
     fn abort_starting(&mut self) {

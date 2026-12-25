@@ -9,7 +9,7 @@ use super::*;
 
 /// A plugin in `sh`: answers `initialize`, fails every command with
 /// "boom", and exits on `exit`.
-const FIXTURE: &str = r#"
+pub(super) const FIXTURE: &str = r#"
 send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 read_msg() {
   len=0

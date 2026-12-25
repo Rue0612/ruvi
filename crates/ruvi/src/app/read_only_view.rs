@@ -4,6 +4,72 @@ use crate::*;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
+/// Filetype of the `:LspInfo` view; reopening `:LspInfo` reuses its window.
+pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
+/// Filetype of the `:Plugins` view; reopening `:Plugins` reuses its window.
+pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
+
+/// Shows `text` in a reusable read-only `filetype` split window and syncs the
+/// viewport. Reopening the same `filetype` reuses its existing window.
+pub(crate) fn open_view(
+    text: &str,
+    filetype: &'static str,
+    editor: &mut EditorState,
+    grid: &CellGrid,
+) {
+    open(text, filetype, editor);
+    editor.set_cursor(CharIdx(0));
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+}
+
+pub(crate) fn open_help_topic(
+    query: Option<&str>,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    tree_float: Option<FloatId>,
+) {
+    if query.is_some_and(|q| {
+        matches!(
+            q.trim().to_ascii_lowercase().as_str(),
+            "keymaps" | "mappings" | "keys-effective"
+        )
+    }) {
+        let text = keymaps::describe(modal.registry(), tree_float);
+        open_help_buffer(&text, "Effective keymaps (keymaps)", editor, modal);
+        return;
+    }
+    let target = match help::resolve_help(query) {
+        Ok(t) => t,
+        Err(err_msg) => {
+            modal.set_status_message(Some(err_msg));
+            return;
+        }
+    };
+
+    let topic = target.topic;
+    open_help_buffer(
+        topic.markdown,
+        &format!("{} ({})", topic.title, topic.name),
+        editor,
+        modal,
+    );
+    if target.line > 0 {
+        editor.set_cursor(CharIdx(target.char_offset()));
+    }
+}
+
+/// Shows `text` in the help window (a read-only `help` buffer in a split).
+pub(crate) fn open_help_buffer(
+    text: &str,
+    title: &str,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+) {
+    open(text, "help", editor);
+    modal.set_status_message(Some(format!("Help: {title}")));
+}
 
 /// Shows `text` in a read-only `filetype` buffer: in the window that already
 /// shows that filetype, else in a new window placed like help windows.

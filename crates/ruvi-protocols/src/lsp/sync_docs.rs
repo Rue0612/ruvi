@@ -1,10 +1,10 @@
 //! Open and pending document tracking for the LSP sync loop.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lsp_types::{Diagnostic, PublishDiagnosticsParams, TextDocumentSyncKind};
+use lsp_types::{Diagnostic, PublishDiagnosticsParams};
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
@@ -18,8 +18,9 @@ use super::navigate::{self, NavRequest};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
 use super::sync_pending::{PendingDoc, Question};
+use super::sync_status::LspStatus;
 use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes, full_text,
+    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, build_change_events,
     latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
@@ -39,6 +40,10 @@ pub(super) struct Documents {
     pub(super) untrusted: Vec<ServerKey>,
     /// Servers refused for off-limits files since the last drain.
     pub(super) off_limits: Vec<ServerKey>,
+    /// Every server refused for an untrusted root, for [`Self::status`].
+    seen_untrusted: BTreeSet<ServerKey>,
+    /// Every server refused for off-limits files, for [`Self::status`].
+    seen_off_limits: BTreeSet<ServerKey>,
 }
 
 impl Documents {
@@ -61,7 +66,19 @@ impl Documents {
             published: HashMap::new(),
             untrusted: Vec::new(),
             off_limits: Vec::new(),
+            seen_untrusted: BTreeSet::new(),
+            seen_off_limits: BTreeSet::new(),
         }
+    }
+
+    /// The servers' state for `:LspInfo`.
+    pub(super) fn status(&self) -> LspStatus {
+        LspStatus::snapshot(
+            &self.manager,
+            &self.open,
+            &self.seen_untrusted,
+            &self.seen_off_limits,
+        )
     }
 
     pub(super) async fn handle(&mut self, command: SyncCommand) {
@@ -83,7 +100,8 @@ impl Documents {
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
             | SyncCommand::Refactor(_)
-            | SyncCommand::Reload(_) => {}
+            | SyncCommand::Reload(_)
+            | SyncCommand::Restart(_) => {}
         }
     }
 
@@ -91,16 +109,30 @@ impl Documents {
     /// stale servers concurrently. Waiting questions stay until the editor
     /// announces their files again.
     pub(super) async fn reload(&mut self, definitions: Vec<ServerDefinition>) {
+        let stopped = self.manager.set_definitions(definitions).await;
+        self.forget_servers(&stopped);
+    }
+
+    /// Stops the server called `name` (all when `None`), also while it is
+    /// starting. Waiting questions stay, as in [`Self::reload`].
+    pub(super) async fn restart(&mut self, name: Option<&str>) {
+        let stopped = self
+            .manager
+            .stop_where(|key| name.is_none_or(|name| key.name == name))
+            .await;
+        self.forget_servers(&stopped);
+    }
+
+    fn forget_servers(&mut self, stopped: &[ServerKey]) {
         for doc in self.pending.values_mut() {
             doc.servers.clear();
         }
-        let stale = self.manager.set_definitions(definitions).await;
-        if !stale.is_empty() {
-            for keys in self.open.values_mut() {
-                keys.retain(|key| !stale.contains(key));
-            }
-            self.open.retain(|_, keys| !keys.is_empty());
-        }
+        self.open.retain(|_, keys| {
+            keys.retain(|key| !stopped.contains(key));
+            !keys.is_empty()
+        });
+        self.published
+            .retain(|(_, server), _| !stopped.iter().any(|key| key.name == *server));
     }
 
     /// Applies a completed background server startup: sends `didOpen` with
@@ -295,10 +327,12 @@ impl Documents {
                 }
                 AttachState::Untrusted(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    self.seen_untrusted.insert(key.clone());
                     self.untrusted.push(key);
                 }
                 AttachState::OffLimits(key) => {
                     tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
                 AttachState::Failed => {}
@@ -364,19 +398,10 @@ impl Documents {
     fn change(&self, path: &Path, version: BufferVersion, update: &DocUpdate) {
         let Some(path) = absolute(path) else { return };
         self.each(&path, |client, uri| {
-            let events = match (client.change_kind(), update) {
-                (TextDocumentSyncKind::NONE, _) => return Ok(()),
-                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
-                    content_changes(changes, client.position_encoding())
-                }
-                (_, DocUpdate::Full(text)) => vec![full_text(text)],
-                // A server that wants full text: send the text after the last change.
-                (_, DocUpdate::Incremental(changes)) => {
-                    let text = latest_text_from_changes(changes).unwrap_or_default();
-                    vec![full_text(&text)]
-                }
-            };
-            client.did_change(uri, version, events)
+            match build_change_events(client.change_kind(), client.position_encoding(), update) {
+                Some(events) => client.did_change(uri, version, events),
+                None => Ok(()),
+            }
         });
     }
 

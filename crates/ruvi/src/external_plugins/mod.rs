@@ -64,7 +64,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
-use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
+use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -352,6 +352,46 @@ impl Externals {
         self.declared.is_empty()
     }
 
+    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    #[must_use]
+    pub fn status(&self) -> BTreeMap<String, PluginStatus> {
+        self.host.status()
+    }
+
+    /// Stops and starts one plugin, or every plugin that ran when `name` is
+    /// `None`; crashes before it are forgotten. Never blocks the editor thread.
+    pub fn restart_plugin(&mut self, name: Option<&str>) -> String {
+        if let Some(plugin) = name {
+            if !self.declared.contains_key(plugin) {
+                return format!("Unknown plugin: {plugin}");
+            }
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+            return format!("Restarting plugin {plugin}");
+        }
+        if self.declared.is_empty() {
+            return "No external plugins configured".to_owned();
+        }
+        let statuses = self.host.status();
+        let ran = |name: &str| {
+            let status = statuses.get(name);
+            status.is_some_and(|status| status.state != PluginState::Idle)
+        };
+        let plugins = self.declared.iter();
+        let names: Vec<&str> = plugins
+            .filter(|(name, declared)| declared.startup || ran(name))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        for plugin in &names {
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+        }
+        if names.is_empty() {
+            return "No plugin is running".to_owned();
+        }
+        format!("Restarting {}", names.join(", "))
+    }
+
     /// Root of the active tab when a plugin opened it with `tab/open` (for
     /// example an agent's git worktree); `None` on an ordinary tab.
     #[must_use]
@@ -387,6 +427,8 @@ mod integration_tests;
 mod packages_tests;
 #[cfg(all(test, unix))]
 mod plugin_ui_tests;
+#[cfg(all(test, unix))]
+mod restart_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, unix))]

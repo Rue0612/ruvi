@@ -12,8 +12,8 @@
 //! ([`DocUpdate::Full`]) when the buffer's history no longer reaches back
 //! that far, or when a server only accepts full syncs.
 
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
@@ -30,6 +30,7 @@ use super::sync_pending::Question;
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 
+pub use super::sync_status::LspStatus;
 pub use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, content_changes,
 };
@@ -39,6 +40,7 @@ pub use super::sync_types::{
 pub struct SyncHandle {
     tx: async_mpsc::UnboundedSender<Msg>,
     notices: Receiver<SyncNotice>,
+    status: Arc<Mutex<LspStatus>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -101,15 +103,27 @@ impl SyncHandle {
             tx: notice_tx,
             wake,
         };
+        let status: Arc<Mutex<LspStatus>> = Arc::default();
+        let shown = Arc::clone(&status);
         let thread = std::thread::Builder::new()
             .name("ruvi-lsp".to_owned())
-            .spawn(move || run(rx, &notifier, setup))
+            .spawn(move || run(rx, &notifier, &shown, setup))
             .ok()?;
         Some(Self {
             tx,
             notices,
+            status,
             thread: Some(thread),
         })
+    }
+
+    /// The servers' state for `:LspInfo`. Never waits for a server.
+    #[must_use]
+    pub fn status(&self) -> LspStatus {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The next notice for the user, if one is waiting. Never blocks.
@@ -146,7 +160,15 @@ impl SyncHandle {
     }
 }
 
-fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Setup) {
+fn run(
+    mut rx: async_mpsc::UnboundedReceiver<Msg>,
+    notices: &Notifier,
+    status: &Mutex<LspStatus>,
+    setup: Setup,
+) {
+    let publish = |docs: &Documents| {
+        *status.lock().unwrap_or_else(PoisonError::into_inner) = docs.status();
+    };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -159,6 +181,7 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
         let (manager, mut events) = LspManager::new(definitions, trust);
         let (start_tx, mut start_rx) = async_mpsc::unbounded_channel();
         let mut docs = Documents::with_start_sender(manager, start_tx);
+        publish(&docs);
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
@@ -173,10 +196,20 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
                     }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.reload(definitions).await;
+                        publish(&docs);
                         notices.send(SyncNotice::Reloaded);
                     }
+                    Some(Msg::Doc(SyncCommand::Restart(name))) => {
+                        docs.restart(name.as_deref()).await;
+                        publish(&docs);
+                    }
                     Some(Msg::Doc(command)) => {
+                        let moves_files =
+                            matches!(command, SyncCommand::Open { .. } | SyncCommand::Close { .. });
                         docs.handle(command).await;
+                        if moves_files {
+                            publish(&docs);
+                        }
                         for key in docs.untrusted.drain(..) {
                             notices.send(SyncNotice::Untrusted {
                                 server: key.name,
@@ -191,6 +224,7 @@ fn run(mut rx: async_mpsc::UnboundedReceiver<Msg>, notices: &Notifier, setup: Se
                 },
                 Some(finished) = start_rx.recv() => {
                     docs.finish_start(finished);
+                    publish(&docs);
                 }
                 Some((key, message)) = events.recv() => match &message {
                     Incoming::Notification(note)
@@ -227,3 +261,7 @@ mod startup_tests;
 #[cfg(test)]
 #[path = "sync_pending_tests.rs"]
 mod pending_tests;
+
+#[cfg(test)]
+#[path = "sync_lifecycle_tests.rs"]
+mod lifecycle_tests;
