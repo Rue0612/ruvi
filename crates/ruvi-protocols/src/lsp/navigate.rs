@@ -25,6 +25,7 @@ use ruvi_core::tx::BufferVersion;
 use serde::Serialize;
 
 use super::client::LspClient;
+use super::fanout::{self, Step};
 use super::hover::hover_markdown;
 use super::position::{byte_to_position, position_to_byte};
 use super::signature::signature_markdown;
@@ -188,34 +189,55 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
 
 /// Asks `clients` (the servers the file is attached to) about `request`.
 pub async fn run(clients: Vec<Arc<LspClient>>, request: NavRequest) -> NavReply {
+    let request = Arc::new(request);
     let outcome = ask(&clients, &request).await;
     NavReply::new(&request, outcome)
 }
 
-async fn ask(clients: &[Arc<LspClient>], request: &NavRequest) -> NavOutcome {
+async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcome {
     let Some(path) = std::path::absolute(&request.path).ok() else {
         return NavOutcome::Unsupported;
     };
     let Some(uri) = path_to_uri(&path) else {
         return NavOutcome::Unsupported;
     };
-    let mut outcome = NavOutcome::Unsupported;
-    for client in clients.iter().filter(|c| supports(c, request.kind)) {
-        let position = byte_to_position(&request.text, request.byte, client.position_encoding());
-        let asked = tokio::time::timeout(
-            REQUEST_TIMEOUT,
-            query(client, &uri, request, position, &path),
-        )
-        .await;
-        match asked {
-            Ok(Ok(NavOutcome::Nothing)) => outcome = NavOutcome::Nothing,
-            Ok(Ok(found)) => return found,
-            Ok(Err(RequestError::Stale)) => return NavOutcome::Nothing,
-            Ok(Err(err)) => outcome = NavOutcome::Failed(err.to_string()),
-            Err(_) => outcome = NavOutcome::Failed(format!("{} timed out", client.name())),
-        }
-    }
-    outcome
+    let path = Arc::new(path);
+    let eligible: Vec<_> = clients
+        .iter()
+        .filter(|c| supports(c, request.kind))
+        .cloned()
+        .collect();
+    fanout::first_in_order(
+        eligible,
+        |client| {
+            let uri = uri.clone();
+            let path = Arc::clone(&path);
+            let request = Arc::clone(request);
+            async move {
+                let position =
+                    byte_to_position(&request.text, request.byte, client.position_encoding());
+                let asked = tokio::time::timeout(
+                    REQUEST_TIMEOUT,
+                    query(&client, &uri, &request, position, &path),
+                )
+                .await;
+                match asked {
+                    Ok(Ok(NavOutcome::Nothing)) => Step::Fallback(NavOutcome::Nothing),
+                    Ok(Ok(found)) => Step::Ready(found),
+                    Ok(Err(RequestError::Stale)) => {
+                        Step::stale(&client, &uri, request.version, NavOutcome::Nothing)
+                    }
+                    Ok(Err(err)) => Step::Fallback(NavOutcome::Failed(err.to_string())),
+                    Err(_) => {
+                        Step::Fallback(NavOutcome::Failed(format!("{} timed out", client.name())))
+                    }
+                }
+            }
+        },
+        NavOutcome::Unsupported,
+        |_acc, fallback| fallback,
+    )
+    .await
 }
 
 async fn query(
