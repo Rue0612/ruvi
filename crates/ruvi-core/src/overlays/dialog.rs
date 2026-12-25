@@ -203,8 +203,9 @@ pub enum DialogOutcome {
 }
 
 impl DialogSnapshot {
-    /// A dialog with the first answer selected. `cancel` is clamped to the
-    /// last answer. `choices` must not be empty.
+    /// A dialog with the `cancel` answer selected (safe by default).
+    /// `cancel` is clamped to the last answer. Call [`DialogSnapshot::select`]
+    /// to request another initial focus. `choices` must not be empty.
     #[must_use]
     pub fn new(
         title: impl Into<String>,
@@ -218,7 +219,7 @@ impl DialogSnapshot {
             title: title.into(),
             body,
             choices,
-            selected: 0,
+            selected: cancel,
             cancel,
             reading: Reading::default(),
         }

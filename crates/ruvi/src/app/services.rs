@@ -192,11 +192,11 @@ pub(crate) fn externals_tick(
     // question on the screen.
     if modal.mode() == Mode::Normal
         && !modal.has_pending_confirm()
+        && !services.dialog.is_open()
         && editor.dialog().is_none()
-        && let Some(message) = externals.take_package_prompt()
+        && let Some(dialog) = externals.take_package_dialog()
     {
-        editor.set_confirm_prompt(Some(message));
-        redraw = true;
+        redraw |= services.dialog.open_package_confirm(editor, dialog);
     }
     redraw
 }

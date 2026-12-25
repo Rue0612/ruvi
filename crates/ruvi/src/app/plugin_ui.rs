@@ -12,7 +12,7 @@ use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
 
-/// Feeds a key to the package question, the review or the flow on screen.
+/// Feeds a key to the review, home or flow on screen.
 /// Returns `Some(redraw)` when one of them took it.
 pub(crate) fn key(
     kp: KeyPress,
@@ -21,13 +21,6 @@ pub(crate) fn key(
     services: &mut RuntimeServices,
 ) -> Option<bool> {
     let externals = services.externals.as_mut()?;
-    if let Some(message) = externals.package_key(kp) {
-        if !message.is_empty() {
-            editor.set_confirm_prompt(None);
-            modal.set_status_message(Some(message));
-        }
-        return Some(true);
-    }
     if tab_key(
         externals.plugin_ui_mut(),
         &services.plugins,

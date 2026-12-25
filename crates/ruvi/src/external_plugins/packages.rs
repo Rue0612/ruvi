@@ -13,20 +13,20 @@
 //!
 //! The editor thread never waits: reading and changing packages runs on a
 //! worker thread that answers the plugin when it is done. Removing anything,
-//! and every operation on a plugin, first asks the user ([`PackageBridge::take_prompt`],
-//! [`PackageBridge::prompt_key`]); a plugin cannot answer for them.
+//! and every operation on a plugin, first asks the user ([`PackageBridge::take_dialog`],
+//! [`PackageBridge::answer_dialog`]); a plugin cannot answer for them.
 
 use std::collections::VecDeque;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_core::packages::manager::{Dirs, Kind, Manager, Outcome, Report, Wanted};
 use ruvi_core::packages::servers::ServerCatalog;
 use ruvi_core::packages::status::{self, Entry};
 use ruvi_core::packages::{Catalog, PackageError};
-use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     PERMISSION_DENIED, PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult,
@@ -35,8 +35,16 @@ use ruvi_protocols::plugin::{
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
 
+use super::confirm::{build_prefixed_title, sanitize_line};
 use super::{invalid, to_value};
 use crate::config::XdgPaths;
+
+/// Index of "Deny" in the package confirmation dialog; cancelling picks it.
+pub const DENY_CHOICE: usize = 0;
+/// Index of "Allow" in the package confirmation dialog.
+pub const ALLOW_CHOICE: usize = 1;
+/// Title suffix for package confirmation dialogs.
+const CONFIRM_TITLE: &str = "Allow package change?";
 
 /// Most package names one `packages/run` call may carry.
 pub const MAX_NAMES_PER_RUN: usize = 64;
@@ -171,37 +179,27 @@ impl PackageBridge {
         })
     }
 
-    /// The question to show the user now, once; `None` when nothing is new.
-    /// The caller shows it only when no other prompt is on the screen.
-    pub fn take_prompt(&mut self) -> Option<String> {
+    /// The confirmation dialog to show the user now, once; `None` when nothing
+    /// is new. The caller opens it only when no other dialog is on the screen.
+    pub fn take_dialog(&mut self) -> Option<DialogSnapshot> {
         if self.shown {
             return None;
         }
         let asked = self.asking.front()?;
         self.shown = true;
-        Some(prompt_text(&asked.call.plugin, &asked.params))
+        Some(confirm_dialog(&asked.call.plugin, &asked.params))
     }
 
-    /// Feeds a key to the question. `None` when there is no question on the
-    /// screen (the key is not for us); `Some(message)` otherwise: the status
-    /// message to show once the user answered, or an empty string while the
-    /// question stays open.
-    pub fn prompt_key(&mut self, key: KeyPress) -> Option<String> {
+    /// Applies the user's answer to the active package confirmation dialog.
+    /// Returns the status message to display, or `None` when no question is active.
+    pub fn answer_dialog(&mut self, allow: bool) -> Option<String> {
         if !self.shown {
             return None;
         }
-        let plain = !key.modifiers.ctrl && !key.modifiers.alt;
-        let yes = match key.code {
-            KeyCode::Char('y' | 'Y') if plain => true,
-            KeyCode::Char('n' | 'N') if plain => false,
-            KeyCode::Esc => false,
-            KeyCode::Char('c') if key.modifiers.ctrl => false,
-            _ => return Some(String::new()),
-        };
         let Asked { call, params } = self.asking.pop_front()?;
         self.shown = false;
-        let plugin = call.plugin.clone();
-        if !yes {
+        let plugin = sanitize_line(&call.plugin);
+        if !allow {
             call.respond(Err(ResponseError::new(
                 PERMISSION_DENIED,
                 "the user declined the package change",
@@ -270,24 +268,28 @@ const fn needs_confirmation(params: &PackagesRunParams) -> bool {
     matches!(params.op, PackageOp::Remove) || matches!(params.kind, PackageKind::Plugin)
 }
 
-fn prompt_text(plugin: &str, params: &PackagesRunParams) -> String {
+fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
     let verb = match params.op {
         PackageOp::Install => "install",
         PackageOp::Update => "update",
         PackageOp::Remove => "remove",
         PackageOp::Rollback => "roll back",
     };
-    let mut text = format!(
-        "Plugin {} wants to {verb} {}",
-        plugin.escape_debug(),
+    let safe_plugin = sanitize_line(plugin);
+    let header = format!(
+        "Plugin {safe_plugin} wants to {verb} {}:",
         kind(params.kind)
     );
-    for (i, name) in params.names.iter().enumerate() {
-        text.push_str(if i == 0 { " " } else { ", " });
-        let _ = write!(text, "{}", name.escape_debug());
-    }
-    text.push_str(". Allow? (y/n)");
-    text
+    let names = params.names.join(", ");
+    DialogSnapshot::new(
+        build_prefixed_title(plugin, CONFIRM_TITLE),
+        vec![header, names],
+        vec![
+            DialogChoice::new("Deny", Some('n')),
+            DialogChoice::new("Allow", Some('y')),
+        ],
+        DENY_CHOICE,
+    )
 }
 
 const fn kind(kind: PackageKind) -> &'static str {
@@ -381,68 +383,5 @@ fn run_error(error: &PackageError) -> ResponseError {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn params(op: &str, kind: &str, names: &[&str]) -> Value {
-        json!({ "op": op, "kind": kind, "names": names })
-    }
-
-    #[test]
-    fn names_are_checked_before_anything_runs() {
-        assert!(
-            parse_run_params(&params("install", "server", &["taplo", "rust_analyzer"])).is_ok()
-        );
-        for bad in [
-            "",
-            "../x",
-            "a b",
-            "a/b",
-            "né",
-            &"x".repeat(MAX_NAME_LEN + 1),
-        ] {
-            let err = parse_run_params(&params("install", "server", &[bad])).unwrap_err();
-            assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad:?}");
-        }
-        assert!(parse_run_params(&params("install", "server", &[])).is_err());
-        let many = vec!["a"; MAX_NAMES_PER_RUN + 1];
-        assert!(parse_run_params(&params("install", "server", &many)).is_err());
-        assert!(parse_run_params(&json!({ "op": "explode" })).is_err());
-    }
-
-    #[test]
-    fn removing_anything_and_any_plugin_change_needs_a_yes() {
-        let needs = |op, kind| {
-            let value = params(op, kind, &["x"]);
-            needs_confirmation(&parse_run_params(&value).unwrap())
-        };
-        for kind in ["grammar", "server", "plugin"] {
-            assert!(needs("remove", kind), "remove {kind}");
-        }
-        for op in ["install", "update", "remove", "rollback"] {
-            assert!(needs(op, "plugin"), "{op} plugin");
-        }
-        for op in ["install", "update", "rollback"] {
-            assert!(!needs(op, "grammar"), "{op} grammar");
-            assert!(!needs(op, "server"), "{op} server");
-        }
-    }
-
-    #[test]
-    fn the_question_names_the_plugin_the_change_and_every_package() {
-        let p = parse_run_params(&params("rollback", "plugin", &["a", "b"])).unwrap();
-        assert_eq!(
-            prompt_text("store", &p),
-            "Plugin store wants to roll back plugin a, b. Allow? (y/n)"
-        );
-    }
-
-    #[test]
-    fn a_plugin_name_with_control_characters_cannot_forge_the_question() {
-        let p = parse_run_params(&params("remove", "server", &["a"])).unwrap();
-        let text = prompt_text("x\nPlugin ok wants nothing", &p);
-        assert!(!text.contains('\n'), "{text}");
-    }
-}
+#[path = "packages_unit_tests.rs"]
+mod tests;

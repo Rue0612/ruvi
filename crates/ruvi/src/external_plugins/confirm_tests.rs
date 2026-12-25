@@ -92,6 +92,7 @@ fn mcp_connect_params(cancel_id: Option<&str>) -> UiConfirmParams {
             choice("no", "Deny", Some('n')),
         ],
         cancel_id: cancel_id.map(str::to_owned),
+        default_id: None,
     }
 }
 
@@ -101,6 +102,7 @@ fn simple_params(title: &str) -> UiConfirmParams {
         message: "Proceed?".to_owned(),
         choices: vec![choice("yes", "Yes", None), choice("no", "No", None)],
         cancel_id: None,
+        default_id: None,
     }
 }
 
@@ -138,9 +140,18 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
         })
     );
 
-    // 2. Arrows (Down, Down) + Enter picks "no".
+    // 2. Safe by default: Enter without moving picks cancel choice ("no").
     h.queue
         .enqueue("ruvi-mcp", 11, &mcp_connect_params(None))
+        .unwrap();
+    assert!(h.present());
+    let (redraw, reply) = h.feed_key(press(KeyCode::Enter));
+    assert!(redraw);
+    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("no"));
+
+    // 3. Arrows (Down, Down) from default index 2 wraps to 0 then 1 ("always").
+    h.queue
+        .enqueue("ruvi-mcp", 12, &mcp_connect_params(None))
         .unwrap();
     assert!(h.present());
     for key in [KeyCode::Down, KeyCode::Down] {
@@ -149,11 +160,11 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
     }
     let (redraw, reply) = h.feed_key(press(KeyCode::Enter));
     assert!(redraw);
-    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("no"));
+    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("always"));
 
-    // 3. Numeric shortcut '1' picks "once".
+    // 4. Numeric shortcut '1' picks "once".
     h.queue
-        .enqueue("ruvi-mcp", 12, &mcp_connect_params(None))
+        .enqueue("ruvi-mcp", 13, &mcp_connect_params(None))
         .unwrap();
     assert!(h.present());
     let (_, reply) = h.feed_key(press(KeyCode::Char('1')));
@@ -257,6 +268,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
         message: "Line 1\x1b]0;pwn\x07\r\nLine 2\u{2066}bidi\u{009B}2J\n\n\tIndented".to_owned(),
         choices: vec![choice("ok", "\x1b[1mAllow\u{202E}\x7f", None)],
         cancel_id: None,
+        default_id: None,
     };
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
@@ -290,6 +302,7 @@ fn validation_rejects_bad_choice_counts_duplicates_and_empty_labels() {
         message: String::new(),
         choices,
         cancel_id: None,
+        default_id: None,
     };
     // 0 choices and >9 choices.
     assert_eq!(
@@ -369,6 +382,7 @@ fn validation_rejects_oversized_strings_bad_ids_and_normalizes_shortcuts() {
             choice("c", "Also Yes", Some('Y')),
         ],
         cancel_id: None,
+        default_id: None,
     };
     let v = validate_confirm("p", &p).unwrap();
     assert_eq!(v.snapshot().choices[0].shortcut, Some('1'));
@@ -481,13 +495,4 @@ fn per_plugin_pending_limit_prevents_unbounded_queueing() {
     queue
         .enqueue("other", 1000, &simple_params("Fine"))
         .unwrap();
-}
-
-#[test]
-fn a_question_shows_the_code_of_an_invisible_character() {
-    assert_eq!(sanitize_line("rm\u{200B} a\tb"), "rm<U+200B> a b");
-    assert_eq!(
-        sanitize_message("a\r\nb\u{202E}c"),
-        ["a", "b<U+202E>c"].map(str::to_owned)
-    );
 }

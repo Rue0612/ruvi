@@ -208,7 +208,7 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     reply.expect("the dialog was answered").respond();
     assert!(rig.editor.dialog().is_none());
     let (message, _) = rig.answer();
-    assert!(message.contains("choice:yes"), "{message}");
+    assert!(message.contains("choice:no"), "{message}");
 }
 
 // Why: an action key on a flow node must reach the plugin as
