@@ -288,3 +288,6 @@ fn a_text_comes_back_unless_the_user_wrote_another() {
     let text = &r.ui.docked.inputs[&TabId(r.tab.0)].text;
     assert_eq!(text.text(), "first");
 }
+
+#[path = "window_keys_tests.rs"]
+mod window_keys;
