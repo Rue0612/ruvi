@@ -79,6 +79,28 @@ impl TrustPrompts {
             TrustAnswer::No
         })
     }
+
+    /// Forgets deferred/queued trust prompts for `root` (and roots beneath it)
+    /// after the user runs `:Trust`.
+    pub(super) fn forget(&mut self, root: &Path) {
+        self.asked.retain(|r| !r.starts_with(root));
+        self.queue.retain(|p| !p.root.starts_with(root));
+    }
+
+    /// Deepest previously asked workspace root that contains `file` (in the
+    /// same git repository, if any), so `:Trust` trusts the exact root the
+    /// server asked for.
+    pub(super) fn matching_root(&self, file: &Path) -> Option<PathBuf> {
+        let abs = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+        let file_repo = ruvi_core::project::repository_root(&abs);
+        self.asked
+            .iter()
+            .filter(|root| {
+                abs.starts_with(root) && ruvi_core::project::repository_root(root) == file_repo
+            })
+            .max_by_key(|root| root.components().count())
+            .cloned()
+    }
 }
 
 /// Decides where language servers may run: they execute code of the project
@@ -248,5 +270,24 @@ mod tests {
         }
         assert!(!gate.is_off_limits(&project.join("src/main.rs")));
         assert!(!gate.is_off_limits(&tmp.path().join("ruvi/plugin-data-of-mine/a.rs")));
+    }
+
+    #[test]
+    fn trust_prompt_dialog_preselects_not_now_so_enter_refuses() {
+        use ruvi_core::overlays::{DialogInput, DialogOutcome};
+
+        let prompt = TrustPrompt {
+            server: "rust-analyzer".to_owned(),
+            root: PathBuf::from("/tmp/untrusted"),
+        };
+        let mut dialog = prompt.dialog();
+        assert_eq!(dialog.selected, NOT_NOW_CHOICE);
+        assert_eq!(dialog.cancel, NOT_NOW_CHOICE);
+        let window = ruvi_tui::ui::dialog_window(&dialog, 100, 30).unwrap();
+        dialog.shown(window);
+        assert_eq!(
+            dialog.input(DialogInput::Confirm),
+            DialogOutcome::Chosen(NOT_NOW_CHOICE)
+        );
     }
 }

@@ -49,7 +49,7 @@ fn the_dialog_is_centered_with_its_question_and_answers() {
     assert!(text[top + 4].contains("It can run code"));
     let trust = &text[top + 6];
     let not_now = &text[top + 7];
-    assert!(trust.contains("❯ Trust"), "{trust:?}");
+    assert!(trust.contains("  Trust"), "{trust:?}");
     assert!(
         trust
             .trim_end()
@@ -57,7 +57,7 @@ fn the_dialog_is_centered_with_its_question_and_answers() {
             .trim_end()
             .ends_with('y')
     );
-    assert!(not_now.contains("  Not now"), "{not_now:?}");
+    assert!(not_now.contains("❯ Not now"), "{not_now:?}");
     assert!(text[bottom - 1].contains("j/k move · Enter choose · Esc cancel"));
     // Horizontally centered.
     let left = text[top].chars().position(|c| c == '╭').unwrap();
@@ -109,7 +109,7 @@ fn a_click_hits_the_answer_drawn_under_it() {
     let mut grid = CellGrid::new(100, 30);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let trust_row = text.iter().position(|l| l.contains("❯ Trust")).unwrap();
+    let trust_row = text.iter().position(|l| l.contains("  Trust")).unwrap();
     let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
     let col = u16::try_from(text[trust_row].chars().position(|c| c == 'T').unwrap()).unwrap();
     let hit = |row: usize, col: u16| dialog_hit_test(&d, 100, 30, u16::try_from(row).unwrap(), col);
@@ -228,7 +228,7 @@ fn answers_are_dimmed_until_they_work() {
 
 #[test]
 fn a_screen_without_room_for_the_question_takes_no_answer() {
-    for (cols, rows) in [(100, 5), (100, 3), (5, 30), (4, 30), (100, 2)] {
+    for (cols, rows) in [(5, 30), (4, 30), (100, 2)] {
         let mut d = long_dialog(20);
         d.body.push("日本".into());
         let text = frame(&mut d, cols, rows);
@@ -238,6 +238,84 @@ fn a_screen_without_room_for_the_question_takes_no_answer() {
         }
         assert!(!allows(&d), "{cols}x{rows}: {text}");
     }
-    let text = frame(&mut long_dialog(20), 100, 5);
-    assert!(text.contains("Esc cancels · enlarge the window"), "{text}");
+}
+
+fn multi_choice_dialog() -> DialogSnapshot {
+    DialogSnapshot::new(
+        "Review workspace",
+        vec![
+            "First paragraph explaining why this tool needs permission to inspect project files."
+                .into(),
+            "Second paragraph noting that you can revoke access later from settings.".into(),
+        ],
+        vec![
+            DialogChoice::new("Allow once", Some('1')),
+            DialogChoice::new("Always allow", Some('2')),
+            DialogChoice::new("Skip tool", Some('3')),
+            DialogChoice::new("Cancel", Some('c')),
+        ],
+        3,
+    )
+}
+
+#[test]
+fn narrow_dialogs_scroll_to_completion_confirm_and_hit_test_accurately() {
+    for (cols, rows) in [(24, 8), (40, 10), (20, 6)] {
+        let mut d = multi_choice_dialog();
+        let mut text = frame(&mut d, cols, rows);
+        assert!(
+            !text.contains("enlarge the window"),
+            "{cols}x{rows} collapsed to DIALOG_TOO_SMALL:\n{text}"
+        );
+        assert!(
+            !allows(&d),
+            "{cols}x{rows}: should not be answerable before reading to the end"
+        );
+
+        let mut steps = 0;
+        while !allows(&d) {
+            d.input(DialogInput::Next);
+            text = frame(&mut d, cols, rows);
+            assert!(
+                !text.contains("enlarge the window"),
+                "{cols}x{rows} showed DIALOG_TOO_SMALL:\n{text}"
+            );
+            steps += 1;
+            assert!(steps < 200, "{cols}x{rows}: never reached end:\n{text}");
+        }
+
+        // Scroll until the second choice ("Always allow") is visible and selected.
+        let mut guard = 0;
+        while d.selected != 1 || !text.contains("Always allow") {
+            d.input(DialogInput::Next);
+            text = frame(&mut d, cols, rows);
+            guard += 1;
+            assert!(guard < 50, "{cols}x{rows}: choice 1 not reachable:\n{text}");
+        }
+
+        // Hit-test the rendered choice row.
+        let mut grid = CellGrid::new(cols, rows);
+        render_dialog(&d, &mut grid, &UiTheme::default());
+        let rendered = screen(&grid);
+        let choice_row = rendered
+            .iter()
+            .position(|l| l.contains("Always allow"))
+            .expect("Always allow is visible");
+        let click_col = rendered[choice_row]
+            .chars()
+            .position(|c| c == 'A')
+            .expect("choice label column");
+        assert_eq!(
+            dialog_hit_test(
+                &d,
+                cols,
+                rows,
+                u16::try_from(choice_row).unwrap(),
+                u16::try_from(click_col).unwrap(),
+            ),
+            Some(1),
+            "{cols}x{rows}: hit test mismatch on row {choice_row}"
+        );
+        assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+    }
 }

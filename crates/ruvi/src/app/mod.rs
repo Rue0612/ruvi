@@ -8,6 +8,7 @@ pub(crate) mod buffers;
 pub(crate) mod dialog;
 pub(crate) mod input;
 pub(crate) mod late_plugins;
+pub(crate) mod lifecycle;
 pub(crate) mod messages;
 pub(crate) mod mouse;
 pub(crate) mod pending;

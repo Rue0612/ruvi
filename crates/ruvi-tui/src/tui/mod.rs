@@ -3,5 +3,6 @@
 pub mod terminal;
 
 pub use terminal::{
-    CrosstermFrontend, FrameSerializer, map_crossterm_event, poll_crossterm_event, send_sigtstp,
+    CrosstermFrontend, FrameSerializer, map_crossterm_event, no_color_enabled,
+    poll_crossterm_event, send_sigtstp,
 };

@@ -1,5 +1,6 @@
 //! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
 
+mod cell_modifiers;
 pub mod chat;
 mod dialog;
 pub mod docked_input;
@@ -10,6 +11,7 @@ pub mod icons;
 mod overlays;
 mod pending_badge;
 pub mod render;
+pub mod responsive;
 pub mod review;
 pub mod sanitize;
 pub mod selection;

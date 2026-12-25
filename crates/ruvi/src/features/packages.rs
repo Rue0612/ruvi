@@ -240,13 +240,14 @@ impl Packages {
         self.confirm_remove = None;
         self.filter.clear();
         self.filtering = false;
-        lock(&self.shared).notice = None;
         self.refresh();
     }
 
-    /// Hides the screen. A running job keeps going.
+    /// Hides the screen. A running job keeps going, and what it says at its
+    /// end shows the next time the screen opens.
     pub fn close(&mut self) {
         self.open = false;
+        self.clear_notice();
         self.confirm_remove = None;
         self.filtering = false;
     }
@@ -672,8 +673,8 @@ fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
             let mut done = 0usize;
             for kind in [Kind::Server, Kind::Grammar, Kind::Plugin] {
                 for (_, name) in list.iter().filter(|(k, _)| *k == kind) {
-                    done += 1;
                     let pct = u32::try_from(done.saturating_mul(100) / total.max(1)).ok();
+                    done += 1;
                     emit_progress(
                         &env.hooks,
                         ProgressKind::Report {
@@ -1272,6 +1273,10 @@ mod tests {
         assert!(notice.contains("[plugin.<name>]"), "{notice}");
     }
 }
+
+#[cfg(test)]
+#[path = "packages_job_tests.rs"]
+mod job_tests;
 
 #[cfg(test)]
 #[path = "packages_render_tests.rs"]

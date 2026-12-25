@@ -552,10 +552,10 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
     assert_eq!(tabline_hit_test(&snap_sec.tabs, tc, 100, 60, 0), Some(t2));
 }
 
-#[allow(dead_code)]
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/features/file_tree.rs"]
 mod file_tree;
-#[allow(dead_code)]
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/plugin.rs"]
 mod plugin;
 

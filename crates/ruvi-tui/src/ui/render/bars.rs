@@ -300,7 +300,10 @@ pub(super) fn render_pane_statusline(
 }
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "statusline renderer receives pane, bounds, settings, and theme directly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
@@ -357,17 +360,7 @@ pub(super) fn render_modern_statusline(
     let tabstop = usize::from(pane.options.tabstop.max(1));
     let virtual_col = display_width_prefix(line_text.as_ref(), cursor_byte, tabstop) + 1;
 
-    let search = pane.search_highlights.and_then(|hl| {
-        let total: usize = hl.values().map(Vec::len).sum();
-        (total > 0).then(|| {
-            let current = hl
-                .iter()
-                .flat_map(|(r, ranges)| ranges.iter().map(move |(start, _)| (r.0, *start)))
-                .filter(|&(r, start)| (r, start) <= (buf_row, cursor_byte))
-                .count();
-            (current, total)
-        })
-    });
+    let search = pane.search_match_count;
 
     let newline_bytes = match pane.line_ending {
         LineEnding::Lf => 0,

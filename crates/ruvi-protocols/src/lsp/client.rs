@@ -33,6 +33,9 @@ use super::mailbox::IncomingReceiver;
 use super::uri::path_to_uri;
 use crate::jsonrpc::{RequestId, ResponseError};
 
+/// How long `initialize` waits for the server to reply before giving up.
+pub const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// How long `shutdown` waits for the server before killing it.
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -70,6 +73,9 @@ pub enum StartError {
     /// The workspace root is not an absolute path.
     #[error("workspace root {0} is not an absolute path")]
     BadRoot(PathBuf),
+    /// The server did not answer `initialize` in time.
+    #[error("no answer to `initialize` after {0:?}")]
+    Timeout(Duration),
     /// `initialize` failed.
     #[error("initialize failed: {0}")]
     Initialize(#[from] RequestError),
@@ -112,6 +118,20 @@ impl LspClient {
         command: &ServerCommand,
         options: ClientOptions,
     ) -> Result<(Self, IncomingReceiver), StartError> {
+        Self::spawn_with_timeout(command, options, INITIALIZE_TIMEOUT).await
+    }
+
+    /// Like [`LspClient::spawn`], with an explicit timeout for the
+    /// `initialize` request.
+    ///
+    /// # Errors
+    ///
+    /// See [`StartError`].
+    pub async fn spawn_with_timeout(
+        command: &ServerCommand,
+        options: ClientOptions,
+        initialize_timeout: Duration,
+    ) -> Result<(Self, IncomingReceiver), StartError> {
         if !options.root.is_absolute() {
             return Err(StartError::BadRoot(options.root));
         }
@@ -140,7 +160,8 @@ impl LspClient {
                 }
             });
         }
-        let (mut client, incoming) = Self::initialize(stdout, stdin, options).await?;
+        let (mut client, incoming) =
+            Self::initialize_with_timeout(stdout, stdin, options, initialize_timeout).await?;
         client.child = Some(child);
         Ok((client, incoming))
     }
@@ -160,13 +181,35 @@ impl LspClient {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        Self::initialize_with_timeout(reader, writer, options, INITIALIZE_TIMEOUT).await
+    }
+
+    /// Like [`LspClient::initialize`], with an explicit timeout for the
+    /// `initialize` request.
+    ///
+    /// # Errors
+    ///
+    /// See [`StartError`].
+    pub async fn initialize_with_timeout<R, W>(
+        reader: R,
+        writer: W,
+        options: ClientOptions,
+        initialize_timeout: Duration,
+    ) -> Result<(Self, IncomingReceiver), StartError>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
         let root_uri =
             path_to_uri(&options.root).ok_or_else(|| StartError::BadRoot(options.root.clone()))?;
         let (conn, incoming) = Connection::start(reader, writer);
         let params = initialize_params(&options.root, root_uri, options.initialization_options);
-        let value = conn
-            .request(Initialize::METHOD, Some(to_value(&params)))
-            .await?;
+        let value = tokio::time::timeout(
+            initialize_timeout,
+            conn.request(Initialize::METHOD, Some(to_value(&params))),
+        )
+        .await
+        .map_err(|_| StartError::Timeout(initialize_timeout))??;
         let result: InitializeResult =
             serde_json::from_value(value).map_err(|err| RequestError::Decode(err.to_string()))?;
         conn.notify(Initialized::METHOD, Some(to_value(&InitializedParams {})))?;
@@ -279,11 +322,16 @@ impl LspClient {
         params: R::Params,
     ) -> Result<R::Result, RequestError> {
         let result = self.request::<R>(params).await?;
-        if self.document_version(uri) == Some(lsp_version(version)) {
+        if self.is_current(uri, version) {
             Ok(result)
         } else {
             Err(RequestError::Stale)
         }
+    }
+
+    /// Whether `version` is the text of `uri` this server heard last.
+    pub(super) fn is_current(&self, uri: &Uri, version: BufferVersion) -> bool {
+        self.document_version(uri) == Some(lsp_version(version))
     }
 
     /// Sends a typed notification.

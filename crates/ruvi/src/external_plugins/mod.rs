@@ -61,11 +61,12 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
-use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeyPress, ModalEngine};
-#[cfg(all(test, unix))]
-use ruvi_protocols::jsonrpc::error_codes;
+use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
-use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
+use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
+use serde::Serialize;
+use serde_json::Value;
 
 pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
 pub(crate) use self::chat_tab::PendingItem;
@@ -93,6 +94,14 @@ pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
+
+fn invalid(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
 
 /// What [`Externals::poll`] asks the editor to do.
 #[derive(Debug, Default)]
@@ -349,21 +358,61 @@ impl Externals {
         update
     }
 
-    /// The question to show the user now when a plugin asked for a package
-    /// change that needs their yes (once; `None` when nothing is new).
-    pub fn take_package_prompt(&mut self) -> Option<String> {
-        self.packages.take_prompt()
+    /// The confirmation dialog to show the user now when a plugin asked for a
+    /// package change that needs their yes (once; `None` when nothing is new).
+    pub fn take_package_dialog(&mut self) -> Option<ruvi_core::overlays::DialogSnapshot> {
+        self.packages.take_dialog()
     }
 
-    /// Feeds a key to that question. See [`PackageBridge::prompt_key`].
-    pub fn package_key(&mut self, key: KeyPress) -> Option<String> {
-        self.packages.prompt_key(key)
+    /// Applies the user's answer to that dialog. See [`PackageBridge::answer_dialog`].
+    pub fn answer_package_dialog(&mut self, allow: bool) -> Option<String> {
+        self.packages.answer_dialog(allow)
     }
 
     /// Whether any plugin is registered.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.declared.is_empty()
+    }
+
+    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    #[must_use]
+    pub fn status(&self) -> BTreeMap<String, PluginStatus> {
+        self.host.status()
+    }
+
+    /// Stops and starts one plugin, or every plugin that ran when `name` is
+    /// `None`; crashes before it are forgotten. Never blocks the editor thread.
+    pub fn restart_plugin(&mut self, name: Option<&str>) -> String {
+        if let Some(plugin) = name {
+            if !self.declared.contains_key(plugin) {
+                return format!("Unknown plugin: {plugin}");
+            }
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+            return format!("Restarting plugin {plugin}");
+        }
+        if self.declared.is_empty() {
+            return "No external plugins configured".to_owned();
+        }
+        let statuses = self.host.status();
+        let ran = |name: &str| {
+            let status = statuses.get(name);
+            status.is_some_and(|status| status.state != PluginState::Idle)
+        };
+        let plugins = self.declared.iter();
+        let names: Vec<&str> = plugins
+            .filter(|(name, declared)| declared.startup || ran(name))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        for plugin in &names {
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+        }
+        if names.is_empty() {
+            return "No plugin is running".to_owned();
+        }
+        format!("Restarting {}", names.join(", "))
     }
 
     /// Root of the active tab when a plugin opened it with `tab/open` (for
@@ -401,6 +450,8 @@ mod integration_tests;
 mod packages_tests;
 #[cfg(all(test, unix))]
 mod plugin_ui_tests;
+#[cfg(all(test, unix))]
+mod restart_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, unix))]

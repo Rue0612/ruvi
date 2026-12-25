@@ -195,7 +195,7 @@ Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `di
 
 ### Work progress
 
-A small window in the bottom-right corner shows what a server is doing. It goes away `linger_ms` after the work ends. Options: `[lsp_progress]`. Theme keys: `progress_title_fg`, `progress_icon_fg`, `progress_running_fg`, `progress_done_fg`.
+A small window in the bottom-right corner shows what a server is doing, and which packages Ruvi installs or updates. It goes away `linger_ms` after the work ends. Options: `[lsp_progress]`. Theme keys: `progress_title_fg`, `progress_icon_fg`, `progress_running_fg`, `progress_done_fg`.
 
 ### Hover and go to
 

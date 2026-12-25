@@ -25,6 +25,8 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(test)]
+use std::time::Duration;
 
 use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
 use ruvi_modal::{KeyCode, KeyPress};
@@ -41,6 +43,8 @@ use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
+pub use self::worker::Hooks;
+
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "picker";
 /// Command that opens the file picker.
@@ -50,17 +54,13 @@ pub const GREP_COMMAND: &str = "picker.grep";
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
 #[must_use]
-pub fn plugin_spec(
-    root: PathBuf,
-    have_nerd_font: bool,
-    wake: Arc<dyn Fn() + Send + Sync>,
-) -> PluginSpec {
+pub fn plugin_spec(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("picker"),
-        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font, wake))),
+        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font, hooks))),
     }
 }
 
@@ -97,7 +97,7 @@ pub struct Picker {
 impl Picker {
     /// Creates a closed picker for the project at `root`.
     #[must_use]
-    pub fn new(root: PathBuf, have_nerd_font: bool, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn new(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> Self {
         Self {
             source: None,
             tab_root: TabRootFollower::new(root.clone()),
@@ -107,7 +107,7 @@ impl Picker {
             selected: 0,
             scroll: Cell::new(0),
             scrolloff: default_scrolloff(),
-            worker: PickerWorker::new(wake),
+            worker: PickerWorker::new(hooks),
             index_cache: HashMap::new(),
             scanning_root: None,
             active_scan_gen: 0,
@@ -116,7 +116,7 @@ impl Picker {
 
     /// `true` while the picker is showing.
     #[must_use]
-    pub const fn is_open(&self) -> bool {
+    pub fn is_open(&self) -> bool {
         self.source.is_some()
     }
 
@@ -175,7 +175,8 @@ impl Picker {
     fn show(&mut self, source: impl PickerSource) {
         self.source = Some(Box::new(source));
         self.query.clear();
-        self.refilter();
+        self.selected = 0;
+        self.scroll.set(0);
     }
 
     /// Returns the cached index for `self.root` (if any) and starts a background
@@ -209,13 +210,18 @@ impl Picker {
 
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
+        self.worker.cancel_grep();
         self.show(PendingSource::new(items));
+        self.refilter();
     }
 
-    /// Hides the picker and cancels any in-flight grep job while keeping cached indices.
+    /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
         self.source = None;
         self.worker.cancel_grep();
+        if self.scanning_root.take().is_some() {
+            self.worker.cancel_scan();
+        }
     }
 
     /// Marks any cached index covering `path` as stale so the next open refreshes it.
@@ -242,7 +248,7 @@ impl Picker {
     /// Drains completed background scan and grep jobs; returns `true` if UI state changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
-        while let Some(result) = self.worker.try_recv() {
+        for result in self.worker.take_results() {
             match result {
                 WorkerResult::Scanned {
                     root,
@@ -293,13 +299,13 @@ impl Picker {
         }
         if let Some(grep) = self.source_as_mut::<GrepSource>() {
             grep.set_index(index, &query);
-            self.dispatch_pending_grep();
+            self.dispatch_pending_grep(true);
             return true;
         }
         false
     }
 
-    fn dispatch_pending_grep(&mut self) {
+    fn dispatch_pending_grep(&mut self, immediate: bool) {
         let (pending, cancel) = {
             let Some(grep) = self.source_as_mut::<GrepSource>() else {
                 return;
@@ -307,7 +313,9 @@ impl Picker {
             (grep.take_pending_search(), grep.take_needs_cancel())
         };
         if let Some(req) = pending {
-            let generation = self.worker.submit_grep(req.index, req.needle, req.only);
+            let generation = self
+                .worker
+                .submit_grep(req.index, req.needle, req.only, immediate);
             if let Some(grep) = self.source_as_mut::<GrepSource>() {
                 grep.set_active_generation(generation);
             }
@@ -320,34 +328,42 @@ impl Picker {
     }
 
     fn refilter(&mut self) {
+        self.poll();
         if let Some(source) = self.source.as_mut() {
             source.filter(&self.query);
         }
-        self.dispatch_pending_grep();
+        self.dispatch_pending_grep(false);
         self.selected = 0;
         self.scroll.set(0);
     }
 
-    /// Blocks in tests until all background scan/grep jobs finish and are polled.
+    /// Deterministically drains all in-flight background scans and grep jobs.
     #[cfg(test)]
     pub(crate) fn wait_for_idle(&mut self) {
-        let start = std::time::Instant::now();
         loop {
-            self.poll();
-            if self.worker.is_idle() && !self.poll() {
+            self.worker.wait_idle();
+            let changed = self.poll();
+            if self.worker.is_idle() && !changed {
                 return;
             }
-            assert!(
-                start.elapsed() < std::time::Duration::from_secs(20),
-                "picker worker timed out"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
     #[cfg(test)]
     pub(crate) const fn worker_started(&self) -> bool {
         self.worker.is_started()
+    }
+
+    /// Configures grep debounce duration in tests.
+    #[cfg(test)]
+    pub(crate) fn set_grep_debounce(&self, debounce: Duration) {
+        self.worker.set_grep_debounce(debounce);
+    }
+
+    /// Pauses or resumes the background worker in tests to inspect loading states.
+    #[cfg(test)]
+    pub(crate) fn set_worker_paused(&self, paused: bool) {
+        self.worker.set_paused(paused);
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -380,13 +396,11 @@ impl Picker {
             KeyCode::Esc => self.close(),
             KeyCode::Char('c') if ctrl => self.close(),
             KeyCode::Enter => {
-                let source = self.source.as_ref();
-                let request = source.and_then(|s| s.accept(self.selected));
+                let request = self.source.as_ref().and_then(|s| s.accept(self.selected));
                 self.finish(request, cx);
             }
             KeyCode::Char('t') if ctrl => {
-                let source = self.source.as_ref();
-                let path = source.and_then(|s| s.reveal(self.selected));
+                let path = self.source.as_ref().and_then(|s| s.reveal(self.selected));
                 self.finish(path.map(HostRequest::RevealInTree), cx);
             }
             KeyCode::Down => self.move_selection(1),
@@ -420,8 +434,8 @@ impl Picker {
     }
 
     /// First visible row of a list showing `rows` rows; remembered for the next draw.
-    fn scroll_for(&self, rows: usize) -> usize {
-        let (stored, total) = (self.scroll.get(), self.len());
+    fn scroll_for(&self, rows: usize, total: usize) -> usize {
+        let stored = self.scroll.get();
         let scroll = list_scroll(stored, self.selected, total, rows, self.scrolloff);
         self.scroll.set(scroll);
         scroll
@@ -437,6 +451,9 @@ mod draw;
 #[path = "picker_source.rs"]
 mod source;
 
+#[path = "picker_worker.rs"]
+mod worker;
+
 #[path = "picker_files.rs"]
 mod files;
 
@@ -446,9 +463,6 @@ mod grep;
 #[path = "picker_pending.rs"]
 mod pending;
 
-#[path = "picker_worker.rs"]
-mod worker;
-
 #[cfg(test)]
 #[path = "picker_tests.rs"]
 mod tests;
@@ -456,3 +470,7 @@ mod tests;
 #[cfg(test)]
 #[path = "picker_pending_tests.rs"]
 mod pending_tests;
+
+#[cfg(test)]
+#[path = "picker_worker_tests.rs"]
+mod worker_tests;

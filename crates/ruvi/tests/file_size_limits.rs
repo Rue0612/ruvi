@@ -62,7 +62,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-protocols/src/plugin_host/tests.rs", 592),
     ("ruvi-tui/src/tui/terminal.rs", 922),
     ("ruvi-tui/src/ui/grid.rs", 633),
-    ("ruvi-tui/src/ui/render/mod.rs", 560),
     ("ruvi-tui/src/ui/render/pane.rs", 1370),
     ("ruvi-tui/tests/wave2a_rendering.rs", 892),
     ("ruvi/src/config.rs", 1181),
@@ -123,6 +122,7 @@ fn source_files_stay_under_the_line_limit() {
         "ruvi-modal",
         "ruvi-tui",
         "ruvi-protocols",
+        "ruvi-plugin-sdk",
     ] {
         for sub in ["src", "tests", "benches", "examples"] {
             rust_sources(&root.join(krate).join(sub), &mut files);

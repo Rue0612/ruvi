@@ -81,3 +81,24 @@ fn package_progress_shows_when_lsp_is_disabled() {
     // `lsp_tick` runs progress updates even when `services.lsp` is `None`.
     let _ = lsp_tick(&mut editor, &mut modal, &config, &mut services);
 }
+
+#[test]
+fn turning_the_progress_window_off_hides_packages_too() {
+    let mut editor = EditorState::new();
+    let mut modal = ModalEngine::new();
+    let mut config = RuviConfig::default();
+    config.lsp_progress.enabled = false;
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    let begin = AppEvent::Progress(ProgressEvent {
+        server: "packages".to_owned(),
+        token: "sync".to_owned(),
+        kind: ProgressKind::Begin {
+            title: "sync".to_owned(),
+            message: None,
+            percentage: None,
+        },
+    });
+    let redraw = background_event(begin, &mut editor, &mut modal, &config, &mut services);
+    assert!(!redraw);
+    assert_eq!(services.progress.shown(), None);
+}

@@ -419,6 +419,13 @@ impl ModalEngine {
                 "{}{name}",
                 crate::LSP_RENAME_TO_PREFIX
             )))),
+            cmd @ (ExCommand::Trust(_)
+            | ExCommand::LspInfo
+            | ExCommand::LspRestart(_)
+            | ExCommand::Plugins
+            | ExCommand::PluginRestart(_)) => Ok(DispatchOutcome::Custom(
+                ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
+            )),
             ExCommand::WriteQuitAll => {
                 let ids: Vec<BufferId> = editor.buffer_ids().collect();
                 for bid in ids {

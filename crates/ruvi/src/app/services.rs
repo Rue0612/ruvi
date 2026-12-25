@@ -104,7 +104,7 @@ pub(crate) fn background_event(
             modal.set_status_message(Some(message));
             true
         }
-        AppEvent::Progress(progress_event) => {
+        AppEvent::Progress(progress_event) if config.lsp_progress.enabled => {
             let now = Instant::now();
             services.progress.apply(progress_event, now);
             services.progress.update(editor, now)
@@ -192,16 +192,19 @@ pub(crate) fn externals_tick(
     // question on the screen.
     if modal.mode() == Mode::Normal
         && !modal.has_pending_confirm()
+        && !services.dialog.is_open()
         && editor.dialog().is_none()
-        && let Some(message) = externals.take_package_prompt()
+        && let Some(dialog) = externals.take_package_dialog()
     {
-        editor.set_confirm_prompt(Some(message));
-        redraw = true;
+        redraw |= services.dialog.open_package_confirm(editor, dialog);
     }
     redraw
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "post-frame-1 service bootstrapper takes each initialized subsystem explicitly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn init_post_frame1_services(
     parsed_cli: &ParsedCli,
@@ -331,14 +334,18 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
-    let picker_wake = wake_tx.clone();
-    plugins.register(features::picker::plugin_spec(
-        project_root.clone(),
-        config.have_nerd_font,
-        Arc::new(move || {
-            let _ = picker_wake.try_send(AppEvent::Redraw);
-        }),
-    ));
+    {
+        let picker_wake = wake_tx.clone();
+        plugins.register(features::picker::plugin_spec(
+            project_root.clone(),
+            config.have_nerd_font,
+            features::picker::Hooks {
+                wake: Arc::new(move || {
+                    let _ = picker_wake.try_send(AppEvent::Redraw);
+                }),
+            },
+        ));
+    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx, progress_tx) = (wake_tx.clone(), wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(

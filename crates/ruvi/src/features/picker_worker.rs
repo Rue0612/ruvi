@@ -2,30 +2,46 @@
 //!
 //! The worker thread is spawned lazily on the first scan or grep request so
 //! startup and non-file pickers (such as `PendingSource`) pay zero thread cost.
-//! Between jobs the worker blocks on its job channel (`0%` idle CPU) and exits
+//! Between jobs the worker blocks on its condvar (`0%` idle CPU) and exits
 //! cleanly when [`PickerWorker`] is dropped.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use crate::file_index::FileIndex;
 use crate::grep::{self, GrepResults, Needle};
 
-/// Work submitted from the main UI thread to the picker worker.
-enum WorkerJob {
-    Scan {
-        root: PathBuf,
-        generation: u64,
-    },
-    Grep {
-        index: Arc<FileIndex>,
-        needle: Needle,
-        only: Option<Vec<usize>>,
-        generation: u64,
-    },
+/// Trailing debounce before live grep starts reading files on disk.
+pub(crate) const GREP_DEBOUNCE: Duration = Duration::from_millis(60);
+
+/// How the picker reaches the editor's event loop from its worker thread.
+#[derive(Clone)]
+pub struct Hooks {
+    /// Asks the event loop to redraw once background results arrive.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Self {
+            wake: Arc::new(|| {}),
+        }
+    }
+}
+
+struct ScanJob {
+    root: PathBuf,
+    generation: u64,
+}
+
+struct GrepJob {
+    index: Arc<FileIndex>,
+    needle: Needle,
+    only: Option<Vec<usize>>,
+    generation: u64,
 }
 
 /// Completed work returned from the picker worker to the main UI thread.
@@ -42,75 +58,134 @@ pub(crate) enum WorkerResult {
     },
 }
 
-struct WorkerHandle {
-    job_tx: Sender<WorkerJob>,
-    result_rx: Receiver<WorkerResult>,
+struct WorkerInbox {
+    pending_scan: Option<ScanJob>,
+    pending_grep: Option<GrepJob>,
+    grep_ready_at: Option<Instant>,
+    grep_debounce: Duration,
+    busy: bool,
+    #[cfg(test)]
+    paused: bool,
+    shutdown: bool,
+}
+
+impl WorkerInbox {
+    fn new(grep_debounce: Duration) -> Self {
+        Self {
+            pending_scan: None,
+            pending_grep: None,
+            grep_ready_at: None,
+            grep_debounce,
+            busy: false,
+            #[cfg(test)]
+            paused: false,
+            shutdown: false,
+        }
+    }
+}
+
+struct WorkerShared {
+    inbox: Mutex<WorkerInbox>,
+    cond: Condvar,
+    outbox: Mutex<Vec<WorkerResult>>,
+    scan_gen: AtomicU64,
+    grep_gen: AtomicU64,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Manages the picker's lazily spawned background worker thread.
 pub(crate) struct PickerWorker {
-    wake: Arc<dyn Fn() + Send + Sync>,
-    scan_gen: Arc<AtomicU64>,
-    grep_gen: Arc<AtomicU64>,
-    in_flight: Arc<AtomicUsize>,
-    handle: Option<WorkerHandle>,
+    shared: Arc<WorkerShared>,
+    handle: Option<JoinHandle<()>>,
 }
 
 impl PickerWorker {
     /// Creates an idle worker handle without spawning any thread yet.
-    pub(crate) fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub(crate) fn new(hooks: Hooks) -> Self {
+        let shared = Arc::new(WorkerShared {
+            inbox: Mutex::new(WorkerInbox::new(GREP_DEBOUNCE)),
+            cond: Condvar::new(),
+            outbox: Mutex::new(Vec::new()),
+            scan_gen: AtomicU64::new(0),
+            grep_gen: AtomicU64::new(0),
+            wake: hooks.wake,
+        });
         Self {
-            wake,
-            scan_gen: Arc::new(AtomicU64::new(0)),
-            grep_gen: Arc::new(AtomicU64::new(0)),
-            in_flight: Arc::new(AtomicUsize::new(0)),
+            shared,
             handle: None,
         }
     }
 
-    /// Starts a background [`FileIndex::scan`] for `root` and returns its generation.
+    /// Starts a cancellable background [`FileIndex::scan_cancellable`] for
+    /// `root` and returns its generation.
     pub(crate) fn submit_scan(&mut self, root: PathBuf) -> u64 {
-        let generation = self.scan_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        self.submit_job(WorkerJob::Scan { root, generation });
+        let generation = self.shared.scan_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        self.ensure_started();
+        if self.handle.is_some() {
+            let mut inbox = lock(&self.shared.inbox);
+            inbox.pending_scan = Some(ScanJob { root, generation });
+            self.shared.cond.notify_all();
+        }
         generation
     }
 
-    /// Starts a cancellable background [`grep::search_cancellable`] and returns its generation.
+    /// Starts a cancellable, debounced background [`grep::search_cancellable`]
+    /// and returns its generation.
     pub(crate) fn submit_grep(
         &mut self,
         index: Arc<FileIndex>,
         needle: Needle,
         only: Option<Vec<usize>>,
+        immediate: bool,
     ) -> u64 {
-        let generation = self.grep_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        self.submit_job(WorkerJob::Grep {
-            index,
-            needle,
-            only,
-            generation,
-        });
+        let generation = self.shared.grep_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        self.ensure_started();
+        if self.handle.is_some() {
+            let mut inbox = lock(&self.shared.inbox);
+            let delay = if immediate {
+                Duration::ZERO
+            } else {
+                inbox.grep_debounce
+            };
+            inbox.pending_grep = Some(GrepJob {
+                index,
+                needle,
+                only,
+                generation,
+            });
+            inbox.grep_ready_at = Some(Instant::now() + delay);
+            self.shared.cond.notify_all();
+        }
         generation
     }
 
-    fn submit_job(&mut self, job: WorkerJob) {
-        self.ensure_started();
-        let Some(handle) = self.handle.as_ref() else {
-            return;
-        };
-        self.in_flight.fetch_add(1, Ordering::AcqRel);
-        if handle.job_tx.send(job).is_err() {
-            self.in_flight.fetch_sub(1, Ordering::Release);
-        }
+    /// Cancels any in-flight or queued scan job.
+    pub(crate) fn cancel_scan(&self) {
+        self.shared.scan_gen.fetch_add(1, Ordering::AcqRel);
+        lock(&self.shared.inbox).pending_scan = None;
     }
 
-    /// Cancels any in-flight or queued grep job by advancing the grep generation.
+    /// Cancels any in-flight or queued grep job.
     pub(crate) fn cancel_grep(&self) {
-        self.grep_gen.fetch_add(1, Ordering::Relaxed);
+        self.shared.grep_gen.fetch_add(1, Ordering::AcqRel);
+        let mut inbox = lock(&self.shared.inbox);
+        inbox.pending_grep = None;
+        inbox.grep_ready_at = None;
     }
 
-    /// Returns the next completed result without blocking, if any.
-    pub(crate) fn try_recv(&self) -> Option<WorkerResult> {
-        self.handle.as_ref()?.result_rx.try_recv().ok()
+    /// Drains all completed results produced since the last call.
+    pub(crate) fn take_results(&self) -> Vec<WorkerResult> {
+        let mut outbox = lock(&self.shared.outbox);
+        if outbox.is_empty() {
+            return Vec::new();
+        }
+        std::mem::take(&mut *outbox)
     }
 
     /// `true` when the background worker thread has been spawned.
@@ -122,78 +197,167 @@ impl PickerWorker {
     /// `true` when no jobs are queued or executing on the worker thread.
     #[cfg(test)]
     pub(crate) fn is_idle(&self) -> bool {
-        self.in_flight.load(Ordering::Acquire) == 0
+        let inbox = lock(&self.shared.inbox);
+        !inbox.busy && inbox.pending_scan.is_none() && inbox.pending_grep.is_none()
+    }
+
+    /// Blocks until the worker finishes all queued and active jobs.
+    #[cfg(test)]
+    pub(crate) fn wait_idle(&self) {
+        if self.handle.is_none() {
+            return;
+        }
+        let mut inbox = lock(&self.shared.inbox);
+        while inbox.busy || inbox.pending_scan.is_some() || inbox.pending_grep.is_some() {
+            inbox = self
+                .shared
+                .cond
+                .wait(inbox)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_grep_debounce(&self, debounce: Duration) {
+        let mut inbox = lock(&self.shared.inbox);
+        inbox.grep_debounce = debounce;
+        if inbox.pending_grep.is_some() {
+            inbox.grep_ready_at = Some(Instant::now() + debounce);
+        }
+        self.shared.cond.notify_all();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_paused(&self, paused: bool) {
+        let mut inbox = lock(&self.shared.inbox);
+        inbox.paused = paused;
+        self.shared.cond.notify_all();
     }
 
     fn ensure_started(&mut self) {
         if self.handle.is_none() {
-            let (job_tx, job_rx) = mpsc::channel();
-            let (result_tx, result_rx) = mpsc::channel();
-            let wake = Arc::clone(&self.wake);
-            let scan_gen = Arc::clone(&self.scan_gen);
-            let grep_gen = Arc::clone(&self.grep_gen);
-            let in_flight = Arc::clone(&self.in_flight);
-            let spawned = thread::Builder::new()
+            let shared = Arc::clone(&self.shared);
+            if let Ok(handle) = thread::Builder::new()
                 .name("ruvi-picker-worker".to_owned())
-                .spawn(move || {
-                    worker_loop(&job_rx, &result_tx, &wake, &scan_gen, &grep_gen, &in_flight);
-                });
-            if spawned.is_ok() {
-                self.handle = Some(WorkerHandle { job_tx, result_rx });
+                .spawn(move || worker_main(&shared))
+            {
+                self.handle = Some(handle);
             }
         }
     }
 }
 
-fn worker_loop(
-    job_rx: &Receiver<WorkerJob>,
-    result_tx: &Sender<WorkerResult>,
-    wake: &Arc<dyn Fn() + Send + Sync>,
-    scan_gen: &AtomicU64,
-    grep_gen: &AtomicU64,
-    in_flight: &AtomicUsize,
-) {
-    while let Ok(job) = job_rx.recv() {
-        match job {
-            WorkerJob::Scan { root, generation } => {
-                if scan_gen.load(Ordering::Relaxed) == generation {
-                    let index = Arc::new(FileIndex::scan(&root, false));
-                    let sent = result_tx
-                        .send(WorkerResult::Scanned {
-                            root,
-                            index,
-                            generation,
-                        })
-                        .is_ok();
-                    if sent {
-                        wake();
-                    }
+impl Drop for PickerWorker {
+    fn drop(&mut self) {
+        self.shared.scan_gen.fetch_add(1, Ordering::AcqRel);
+        self.shared.grep_gen.fetch_add(1, Ordering::AcqRel);
+        {
+            let mut inbox = lock(&self.shared.inbox);
+            inbox.pending_scan = None;
+            inbox.pending_grep = None;
+            inbox.grep_ready_at = None;
+            #[cfg(test)]
+            {
+                inbox.paused = false;
+            }
+            inbox.shutdown = true;
+            self.shared.cond.notify_all();
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+enum NextWork {
+    Scan(ScanJob),
+    Grep(GrepJob),
+    Shutdown,
+}
+
+fn take_next_work(shared: &WorkerShared) -> NextWork {
+    let mut inbox = lock(&shared.inbox);
+    loop {
+        if inbox.shutdown {
+            return NextWork::Shutdown;
+        }
+        #[cfg(test)]
+        if inbox.paused {
+            inbox = shared
+                .cond
+                .wait(inbox)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            continue;
+        }
+        if let Some(scan) = inbox.pending_scan.take() {
+            inbox.busy = true;
+            return NextWork::Scan(scan);
+        }
+        if inbox.pending_grep.is_some() {
+            if let Some(ready_at) = inbox.grep_ready_at {
+                let now = Instant::now();
+                if now < ready_at {
+                    let (guard, _) = shared
+                        .cond
+                        .wait_timeout(inbox, ready_at.saturating_duration_since(now))
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    inbox = guard;
+                    continue;
                 }
             }
-            WorkerJob::Grep {
-                index,
-                needle,
-                only,
-                generation,
-            } => {
-                if grep_gen.load(Ordering::Relaxed) == generation {
-                    let cancelled = || grep_gen.load(Ordering::Relaxed) != generation;
-                    if let Some(results) =
-                        grep::search_cancellable(&index, &needle, only.as_deref(), cancelled)
-                        && grep_gen.load(Ordering::Relaxed) == generation
-                        && result_tx
-                            .send(WorkerResult::Grepped {
-                                needle,
-                                results,
-                                generation,
-                            })
-                            .is_ok()
-                    {
-                        wake();
-                    }
-                }
+            if let Some(grep) = inbox.pending_grep.take() {
+                inbox.grep_ready_at = None;
+                inbox.busy = true;
+                return NextWork::Grep(grep);
             }
         }
-        in_flight.fetch_sub(1, Ordering::Release);
+        inbox = shared
+            .cond
+            .wait(inbox)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+}
+
+fn finish_work(shared: &WorkerShared, result: Option<WorkerResult>) {
+    if let Some(result) = result {
+        lock(&shared.outbox).push(result);
+        (shared.wake)();
+    }
+    lock(&shared.inbox).busy = false;
+    shared.cond.notify_all();
+}
+
+fn worker_main(shared: &WorkerShared) {
+    loop {
+        match take_next_work(shared) {
+            NextWork::Shutdown => break,
+            NextWork::Scan(job) => {
+                let index = FileIndex::scan_cancellable(&job.root, false, || {
+                    shared.scan_gen.load(Ordering::Acquire) != job.generation
+                });
+                let result = index
+                    .filter(|_| shared.scan_gen.load(Ordering::Acquire) == job.generation)
+                    .map(|index| WorkerResult::Scanned {
+                        root: job.root,
+                        index: Arc::new(index),
+                        generation: job.generation,
+                    });
+                finish_work(shared, result);
+            }
+            NextWork::Grep(job) => {
+                let results =
+                    grep::search_cancellable(&job.index, &job.needle, job.only.as_deref(), || {
+                        shared.grep_gen.load(Ordering::Acquire) != job.generation
+                    });
+                let result = results
+                    .filter(|_| shared.grep_gen.load(Ordering::Acquire) == job.generation)
+                    .map(|results| WorkerResult::Grepped {
+                        needle: job.needle,
+                        results,
+                        generation: job.generation,
+                    });
+                finish_work(shared, result);
+            }
+        }
     }
 }
