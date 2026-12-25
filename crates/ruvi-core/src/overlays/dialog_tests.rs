@@ -56,8 +56,10 @@ fn a_question_takes_answers_only_after_its_last_line_was_drawn() {
     assert!(!takes_answers(&d), "the last line is not on the screen yet");
     draw(&mut d, 5, 3);
     assert!(takes_answers(&d));
-    assert_eq!(d.selected, 0, "reading does not move the selection");
-    // Going back up keeps it answerable.
+    assert_eq!(d.selected, 1, "reading does not move the selection");
+    // Going back up from the first answer scrolls the question and keeps it answerable.
+    d.input(DialogInput::Prev);
+    assert_eq!(d.selected, 0);
     d.input(DialogInput::Prev);
     draw(&mut d, 5, 3);
     assert_eq!(d.first_line(40, 5, 3), 1);
@@ -103,14 +105,32 @@ fn a_new_width_starts_the_question_over() {
 }
 
 #[test]
+fn new_selects_clamped_cancel_and_select_overrides_it() {
+    let mut d = yes_no();
+    assert_eq!(d.selected, 1);
+    draw(&mut d, 1, 1);
+    assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+
+    let choices = vec![
+        DialogChoice::new("One", None),
+        DialogChoice::new("Two", None),
+    ];
+    let clamped = DialogSnapshot::new("Clamped", vec!["q".into()], choices, 99);
+    assert_eq!((clamped.cancel, clamped.selected), (1, 1));
+    assert_eq!(yes_no().select(0).selected, 0);
+}
+
+#[test]
 fn moving_wraps_and_confirm_answers_with_the_selection() {
     let mut d = yes_no();
     draw(&mut d, 1, 1);
-    assert_eq!(d.selected, 0);
-    assert_eq!(d.input(DialogInput::Next), DialogOutcome::Open);
     assert_eq!(d.selected, 1);
-    d.input(DialogInput::Next);
+    assert_eq!(d.input(DialogInput::Next), DialogOutcome::Open);
     assert_eq!(d.selected, 0, "wraps forward");
+    d.input(DialogInput::Next);
+    assert_eq!(d.selected, 1);
+    d.input(DialogInput::Prev);
+    assert_eq!(d.selected, 0);
     d.input(DialogInput::Prev);
     assert_eq!(d.selected, 1, "wraps backward");
     assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
@@ -128,7 +148,7 @@ fn shortcuts_numbers_and_cancel_answer_at_once() {
     assert_eq!(d.input(DialogInput::Pick(1)), DialogOutcome::Chosen(1));
     assert_eq!(d.input(DialogInput::Pick(7)), DialogOutcome::Open);
     assert_eq!(d.input(DialogInput::Cancel), DialogOutcome::Chosen(1));
-    assert_eq!(d.selected, 0, "answering does not move the selection");
+    assert_eq!(d.selected, 1, "answering does not move the selection");
 }
 
 /// Draws a frame where 5 question lines, a blank one and the 2 answers share
@@ -169,10 +189,10 @@ fn answers_below_the_question_work_only_after_they_were_drawn() {
         draw_unified(&mut d);
     }
     assert!(takes_answers(&d), "both answers were drawn");
-    assert_eq!(d.selected, 0);
+    assert_eq!(d.selected, 1, "cancel is selected first");
     d.input(DialogInput::Next);
-    assert_eq!(d.selected, 1);
-    assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+    assert_eq!(d.selected, 0);
+    assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(0));
 }
 
 #[test]

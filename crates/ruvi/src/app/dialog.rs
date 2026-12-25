@@ -32,6 +32,8 @@ pub(crate) enum DialogOwner {
     LspTrust(LspTrustPrompt),
     /// External plugin `ui/confirm` prompt (`ConfirmQueue`).
     PluginConfirm(ActivePluginConfirm),
+    /// External plugin `packages/run` confirmation (`PackageBridge`).
+    PackageConfirm,
     /// "Accept file" in a plugin review, before accepting changes the user
     /// never opened (decision 0031).
     ReviewAcceptFile(super::review::AcceptFileTarget),
@@ -131,6 +133,26 @@ impl DialogState {
         self.owner = Some(DialogOwner::PluginConfirm(active));
         editor.set_dialog(Some(dialog));
         true
+    }
+
+    /// Opens a package confirmation dialog if no dialog is currently open.
+    pub(crate) fn open_package_confirm(
+        &mut self,
+        editor: &mut EditorState,
+        dialog: DialogSnapshot,
+    ) -> bool {
+        if self.is_open() || editor.dialog().is_some() {
+            return false;
+        }
+        self.owner = Some(DialogOwner::PackageConfirm);
+        editor.set_dialog(Some(dialog));
+        true
+    }
+
+    /// Whether the open dialog is a package confirmation.
+    #[must_use]
+    pub(crate) const fn is_package_confirm(&self) -> bool {
+        matches!(self.owner, Some(DialogOwner::PackageConfirm))
     }
 
     /// Opens a review's question, owned by `owner`, if no dialog is open.
@@ -319,8 +341,9 @@ pub(crate) fn feed_with_state<R>(
                 let reply = apply_confirm_resolution(confirms, active.token, resolution);
                 (true, reply)
             }
-            // Answered in `feed`, which owns the review and host config.
-            DialogOwner::ReviewAcceptFile(_)
+            // Answered in `feed`, which owns the package bridge, reviews, and host config.
+            DialogOwner::PackageConfirm
+            | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
@@ -396,7 +419,27 @@ pub(crate) fn feed(
                             os, resolution, editor, modal, config, services,
                         );
                     }
-                    DialogOwner::LspTrust(_) | DialogOwner::PluginConfirm(_) => {}
+                    DialogOwner::LspTrust(_)
+                    | DialogOwner::PluginConfirm(_)
+                    | DialogOwner::PackageConfirm => {}
+                }
+                true
+            }
+        };
+    }
+    if services.dialog.is_package_confirm() {
+        return match services.dialog.feed_input(input, editor) {
+            None => false,
+            Some(DialogAction::StillOpen { changed }) => changed,
+            Some(DialogAction::Resolved { resolution, .. }) => {
+                let allow = resolution
+                    == DialogResolution::Chosen(crate::external_plugins::packages::ALLOW_CHOICE);
+                if let Some(message) = services
+                    .externals
+                    .as_mut()
+                    .and_then(|ext| ext.answer_package_dialog(allow))
+                {
+                    modal.set_status_message(Some(message));
                 }
                 true
             }
