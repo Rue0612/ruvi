@@ -201,7 +201,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/closed` — `{ "view" }`. The user closed the view
-- `home/show` — `{ "commands": [{ "name", "desc" }] }`. The plugin may open the home; lists every command the user can type
+- `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
 - `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order

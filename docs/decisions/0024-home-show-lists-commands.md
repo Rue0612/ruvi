@@ -2,7 +2,7 @@
 
 Accepted, 2026-12-16
 
-**Decision:** `home/show` carries `{ "commands": [{ "name", "desc" }] }`: built-in commands with each alias, then the ones in installed plugins' manifests. The home decides which to show. Commands registered later are not in the list.
+**Decision:** `home/show` carries `{ "commands": [{ "name", "desc" }] }`: built-in commands with each alias, then the ones in installed plugins' manifests. The home decides which to show. Commands registered later are not in the list. It also carries `cols` and `rows`, the editor area the home may fill, and is sent again when they change while the home is open.
 
 **Why:** a home can hint at `:Harness` only when it is installed, with no new method and no extra round trip.
 

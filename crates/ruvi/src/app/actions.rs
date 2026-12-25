@@ -92,6 +92,7 @@ pub(crate) fn execute_actions(
                             if let Ok((cols, rows)) = frontend.size() {
                                 grid.resize(cols, rows);
                                 sync_viewport(editor, cols, rows);
+                                app::services::notify_resize(services, cols, rows);
                             }
                             render_frame_with_tree(
                                 editor,
