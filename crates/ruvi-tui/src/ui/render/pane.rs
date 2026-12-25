@@ -5,6 +5,7 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
+use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
 use crate::ui::draw_pending_badge;
@@ -320,6 +321,7 @@ pub(super) fn render_pane(
         pane.left_col.0
     };
     let text_cols_usize = usize::from(text_cols);
+    let right_col = left_col.saturating_add(text_cols_usize);
 
     let visual_bounds = if pane.active {
         snapshot
@@ -346,6 +348,9 @@ pub(super) fn render_pane(
     };
     let virtual_cols = (left_col, tabstop);
     let mut cursor_rendered_row: Option<u16> = None;
+    let mut highlight_cache = RowHighlightCache::default();
+    let mut wrap_prefix: Option<(BufferRow, usize, usize)> = None;
+    let mut cached_line: Option<(BufferRow, Cow<'_, str>)> = None;
 
     while screen_offset < text_rows {
         let abs_row = row_start + screen_offset;
@@ -504,6 +509,7 @@ pub(super) fn render_pane(
         }
 
         let base_text_bg = diff_row_bg.unwrap_or(row_bg);
+        let mut row_seg_dcol: Option<usize> = None;
 
         if entry.fold_end.is_some() {
             let empty = ruvi_core::foldtext::FoldText::default();
@@ -533,8 +539,16 @@ pub(super) fn render_pane(
             );
         } else if entry.buffer_row.0 < pane.rope.len_lines() {
             // Render text content
-            let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));
-            let line = line_cow.as_ref();
+            if cached_line
+                .as_ref()
+                .is_none_or(|(row, _)| *row != entry.buffer_row)
+            {
+                cached_line = Some((
+                    entry.buffer_row,
+                    line_content_str(pane.rope.line(entry.buffer_row.0)),
+                ));
+            }
+            let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
 
             let seg_start = entry.byte_range.start.min(line.len());
             let seg_end = entry.byte_range.end.min(line.len());
@@ -581,7 +595,11 @@ pub(super) fn render_pane(
 
                 // Breakindent spaces
                 for _ in 0..entry.breakindent_cols {
-                    if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                    if vis_col >= right_col {
+                        vis_col = entry.breakindent_cols;
+                        break;
+                    }
+                    if vis_col >= left_col {
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
                             abs_row,
@@ -596,46 +614,80 @@ pub(super) fn render_pane(
                     vis_col += 1;
                 }
 
-                let mut logical_col = display_width_prefix(line, seg_start, tabstop);
+                let seg_dcol = match wrap_prefix {
+                    _ if seg_start == 0 => 0,
+                    Some((prev_row, prev_byte, prev_dcol))
+                        if prev_row == entry.buffer_row
+                            && prev_byte <= seg_start
+                            && line.is_char_boundary(prev_byte) =>
+                    {
+                        display_width_advance(line, prev_byte, prev_dcol, seg_start, tabstop)
+                    }
+                    _ => display_width_prefix(line, seg_start, tabstop),
+                };
+                row_seg_dcol = Some(seg_dcol);
+                let mut logical_col = seg_dcol;
+                let mut consumed_byte = seg_start;
                 let segment = &line[seg_start..seg_end];
 
+                highlight_cache.prepare(
+                    entry.buffer_row,
+                    line,
+                    inline_ranges,
+                    search_ranges,
+                    yank_ranges,
+                    cur_search_range,
+                );
+                let (mut inline_cur, mut search_cur, mut yank_cur, cur_search) =
+                    highlight_cache.cursors(seg_start);
+
                 for (rel_byte, g) in segment.grapheme_indices(true) {
+                    if vis_col >= right_col {
+                        break;
+                    }
                     let abs_byte = seg_start + rel_byte;
-                    let is_inline = is_byte_in_inline_diff(line, abs_byte, g.len(), inline_ranges);
-                    let is_search = is_byte_in_inline_diff(line, abs_byte, g.len(), search_ranges);
-                    let is_yank = is_byte_in_inline_diff(line, abs_byte, g.len(), yank_ranges);
-                    let is_cur_search = cur_search_range
-                        .is_some_and(|rng| is_byte_in_inline_diff(line, abs_byte, g.len(), &[rng]));
+                    let g_end = abs_byte.saturating_add(g.len());
 
                     if g == "\t" {
                         let tab_w = tabstop - (logical_col % tabstop);
+                        if vis_col + tab_w <= left_col {
+                            vis_col += tab_w;
+                            logical_col += tab_w;
+                            consumed_byte = g_end;
+                            continue;
+                        }
+                        let is_inline = inline_cur.contains(abs_byte, g.len());
+                        let is_search = search_cur.contains(abs_byte, g.len());
+                        let is_yank = yank_cur.contains(abs_byte, g.len());
+                        let is_cur_search =
+                            cur_search.is_some_and(|(s, e)| g_end > s && abs_byte < e);
+                        let base_fg = if pane.options.list {
+                            theme.whitespace_fg
+                        } else {
+                            theme.fg
+                        };
                         for step in 0..tab_w {
-                            let step_dcol = logical_col + step;
-                            let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
-                                vb.cell_selected(
-                                    entry.buffer_row.0,
-                                    abs_byte,
-                                    g.len(),
-                                    step_dcol,
-                                    1,
-                                )
-                            });
-                            let base_fg = if pane.options.list {
-                                theme.whitespace_fg
-                            } else {
-                                theme.fg
-                            };
-                            let (cell_fg, cell_bg) = resolve_highlight_colors(
-                                is_vis,
-                                is_yank,
-                                is_cur_search,
-                                is_search,
-                                is_inline,
-                                base_fg,
-                                base_text_bg,
-                                theme,
-                            );
-                            if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            if vis_col >= left_col && vis_col < right_col {
+                                let step_dcol = logical_col + step;
+                                let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
+                                    vb.cell_selected(
+                                        entry.buffer_row.0,
+                                        abs_byte,
+                                        g.len(),
+                                        step_dcol,
+                                        1,
+                                    )
+                                });
+                                let (cell_fg, cell_bg) = resolve_highlight_colors(
+                                    is_vis,
+                                    is_yank,
+                                    is_cur_search,
+                                    is_search,
+                                    is_inline,
+                                    base_fg,
+                                    base_text_bg,
+                                    theme,
+                                );
                                 let sc =
                                     text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                                 let ch = if pane.options.list {
@@ -660,10 +712,22 @@ pub(super) fn render_pane(
                             vis_col += 1;
                         }
                         logical_col += tab_w;
+                        consumed_byte = g_end;
                         continue;
                     }
 
                     if pane.options.list && g == "\u{00A0}" {
+                        if vis_col < left_col {
+                            vis_col += 1;
+                            logical_col += 1;
+                            consumed_byte = g_end;
+                            continue;
+                        }
+                        let is_inline = inline_cur.contains(abs_byte, g.len());
+                        let is_search = search_cur.contains(abs_byte, g.len());
+                        let is_yank = yank_cur.contains(abs_byte, g.len());
+                        let is_cur_search =
+                            cur_search.is_some_and(|(s, e)| g_end > s && abs_byte < e);
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
@@ -677,25 +741,34 @@ pub(super) fn render_pane(
                             base_text_bg,
                             theme,
                         );
-                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                            let sc =
-                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
-                            grid.set_cell_with_char(
-                                abs_row,
-                                sc,
-                                nbsp_char,
-                                cell_fg,
-                                cell_bg,
-                                None,
-                                CellModifiers::NONE,
-                            );
-                        }
+                        let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                        grid.set_cell_with_char(
+                            abs_row,
+                            sc,
+                            nbsp_char,
+                            cell_fg,
+                            cell_bg,
+                            None,
+                            CellModifiers::NONE,
+                        );
                         vis_col += 1;
                         logical_col += 1;
+                        consumed_byte = g_end;
                         continue;
                     }
 
                     if pane.options.list && g == " " && abs_byte >= trailing_space_start {
+                        if vis_col < left_col {
+                            vis_col += 1;
+                            logical_col += 1;
+                            consumed_byte = g_end;
+                            continue;
+                        }
+                        let is_inline = inline_cur.contains(abs_byte, g.len());
+                        let is_search = search_cur.contains(abs_byte, g.len());
+                        let is_yank = yank_cur.contains(abs_byte, g.len());
+                        let is_cur_search =
+                            cur_search.is_some_and(|(s, e)| g_end > s && abs_byte < e);
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
@@ -709,27 +782,36 @@ pub(super) fn render_pane(
                             base_text_bg,
                             theme,
                         );
-                        if vis_col >= left_col && vis_col < left_col + text_cols_usize {
-                            let sc =
-                                text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
-                            grid.set_cell_with_char(
-                                abs_row,
-                                sc,
-                                trail_char,
-                                cell_fg,
-                                cell_bg,
-                                None,
-                                CellModifiers::NONE,
-                            );
-                        }
+                        let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
+                        grid.set_cell_with_char(
+                            abs_row,
+                            sc,
+                            trail_char,
+                            cell_fg,
+                            cell_bg,
+                            None,
+                            CellModifiers::NONE,
+                        );
                         vis_col += 1;
                         logical_col += 1;
+                        consumed_byte = g_end;
                         continue;
                     }
 
                     let shown = visible_grapheme(g);
-                    let is_code = matches!(shown, Cow::Owned(_));
                     let gw = UnicodeWidthStr::width(shown.as_ref());
+                    if gw > 0 && vis_col + gw <= left_col {
+                        vis_col += gw;
+                        logical_col += gw;
+                        consumed_byte = g_end;
+                        continue;
+                    }
+
+                    let is_inline = inline_cur.contains(abs_byte, g.len());
+                    let is_search = search_cur.contains(abs_byte, g.len());
+                    let is_yank = yank_cur.contains(abs_byte, g.len());
+                    let is_cur_search = cur_search.is_some_and(|(s, e)| g_end > s && abs_byte < e);
+                    let is_code = matches!(shown, Cow::Owned(_));
 
                     let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                         vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, gw)
@@ -764,7 +846,7 @@ pub(super) fn render_pane(
                     for piece in shown.graphemes(true) {
                         let piece_w = UnicodeWidthStr::width(piece);
                         if piece_w == 1 {
-                            if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            if vis_col >= left_col && vis_col < right_col {
                                 let sc =
                                     text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                                 grid.set_cell(
@@ -783,7 +865,7 @@ pub(super) fn render_pane(
                                     None,
                                     CellModifiers::NONE,
                                 );
-                            } else if vis_col >= left_col && vis_col < left_col + text_cols_usize {
+                            } else if vis_col >= left_col && vis_col < right_col {
                                 let rel_col = vis_col - left_col;
                                 let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
                                 if rel_col + 1 < text_cols_usize && sc + 1 < col_end {
@@ -819,14 +901,16 @@ pub(super) fn render_pane(
                         vis_col += piece_w;
                     }
                     logical_col += gw;
+                    consumed_byte = g_end;
                 }
+                wrap_prefix = Some((entry.buffer_row, consumed_byte, logical_col));
 
                 // Highlight EOL / empty-line cell when covered by Visual selection
                 if seg_end == line.len()
                     && let Some(ref vb) = visual_bounds
                     && vb.eol_cell_selected(entry.buffer_row.0, line.len())
                     && vis_col >= left_col
-                    && vis_col < left_col + text_cols_usize
+                    && vis_col < right_col
                 {
                     let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                     grid.set_cell_with_char(
@@ -851,18 +935,20 @@ pub(super) fn render_pane(
                 && !guide.underlines.is_empty()
                 && entry.buffer_row.0 < pane.rope.len_lines()
             {
-                let line_cow = line_content_str(pane.rope.line(entry.buffer_row.0));
-                let line = line_cow.as_ref();
+                let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
                 let seg_start = entry.byte_range.start.min(line.len());
                 let seg_end = entry.byte_range.end.min(line.len());
-                let seg_dcol = display_width_prefix(line, seg_start, tabstop);
+                let seg_dcol =
+                    row_seg_dcol.unwrap_or_else(|| display_width_prefix(line, seg_start, tabstop));
                 for &(from, to) in &guide.underlines {
                     let (from, to) = (from.max(seg_start), to.min(seg_end));
                     if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
                         continue;
                     }
-                    let d0 = display_width_prefix(line, from, tabstop) - seg_dcol;
-                    let d1 = display_width_prefix(line, to, tabstop) - seg_dcol;
+                    let d0_abs = display_width_advance(line, seg_start, seg_dcol, from, tabstop);
+                    let d1_abs = display_width_advance(line, from, d0_abs, to, tabstop);
+                    let d0 = d0_abs - seg_dcol;
+                    let d1 = d1_abs - seg_dcol;
                     for d in d0..d1 {
                         let vcol = entry.breakindent_cols + d;
                         if vcol < left_col || vcol - left_col >= text_cols_usize {
@@ -908,18 +994,23 @@ pub(super) fn render_pane(
             && entry.fold_end.is_none()
             && entry.buffer_row.0 < pane.rope.len_lines()
         {
+            let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
+            let seg_dcol = row_seg_dcol.unwrap_or_else(|| {
+                display_width_prefix(line, entry.byte_range.start.min(line.len()), tabstop)
+            });
             render_diagnostics(
                 grid,
                 abs_row,
                 entry,
                 diag,
-                line_content_str(pane.rope.line(entry.buffer_row.0)).as_ref(),
+                line,
                 DiagnosticLayout {
                     text_start_col,
                     col_end,
                     left_col,
                     text_cols: text_cols_usize,
                     tabstop,
+                    seg_dcol,
                 },
                 theme,
             );
@@ -1016,30 +1107,6 @@ pub(super) fn resolve_highlight_colors(
 /// Text and background of an invisible character's code.
 pub(crate) const fn invisible_colors(theme: &UiTheme) -> (Color, Color) {
     (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
-}
-
-pub(super) fn is_byte_in_inline_diff(
-    line: &str,
-    abs_byte: usize,
-    byte_len: usize,
-    ranges: &[(usize, usize)],
-) -> bool {
-    let line_len = line.len();
-    let g_end = abs_byte.saturating_add(byte_len);
-    for &(raw_start, raw_end) in ranges {
-        let mut s = raw_start.min(line_len);
-        while s > 0 && !line.is_char_boundary(s) {
-            s -= 1;
-        }
-        let mut e = raw_end.min(line_len);
-        while e < line_len && !line.is_char_boundary(e) {
-            e += 1;
-        }
-        if s < e && g_end > s && abs_byte < e {
-            return true;
-        }
-    }
-    false
 }
 
 pub(super) struct TabListGlyphs {
@@ -1150,6 +1217,7 @@ pub(super) struct DiagnosticLayout {
     left_col: usize,
     text_cols: usize,
     tabstop: usize,
+    seg_dcol: usize,
 }
 
 /// Spaces between the end of the text and the first diagnostic message
@@ -1171,7 +1239,7 @@ pub(super) fn render_diagnostics(
 ) {
     let seg_start = entry.byte_range.start.min(line.len());
     let seg_end = entry.byte_range.end.min(line.len());
-    let seg_dcol = display_width_prefix(line, seg_start, layout.tabstop);
+    let seg_dcol = layout.seg_dcol;
     let screen_col = |vcol: usize| -> Option<u16> {
         let rel = vcol.checked_sub(layout.left_col)?;
         (rel < layout.text_cols)
@@ -1182,8 +1250,10 @@ pub(super) fn render_diagnostics(
         if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
             continue;
         }
-        let d0 = display_width_prefix(line, from, layout.tabstop) - seg_dcol;
-        let d1 = display_width_prefix(line, to, layout.tabstop) - seg_dcol;
+        let d0_abs = display_width_advance(line, seg_start, seg_dcol, from, layout.tabstop);
+        let d1_abs = display_width_advance(line, from, d0_abs, to, layout.tabstop);
+        let d0 = d0_abs - seg_dcol;
+        let d1 = d1_abs - seg_dcol;
         for d in d0..d1 {
             if let Some(sc) = screen_col(entry.breakindent_cols + d) {
                 curl_cell(grid, abs_row, sc, diagnostic_fg(severity, theme));
@@ -1194,9 +1264,8 @@ pub(super) fn render_diagnostics(
     if seg_end < line.len() || diag.virtual_text.is_empty() {
         return;
     }
-    let mut vcol = entry.breakindent_cols + display_width_prefix(line, seg_end, layout.tabstop)
-        - seg_dcol
-        + VIRTUAL_TEXT_SPACING;
+    let end_dcol = display_width_advance(line, seg_start, seg_dcol, seg_end, layout.tabstop);
+    let mut vcol = entry.breakindent_cols + end_dcol - seg_dcol + VIRTUAL_TEXT_SPACING;
     for (i, (severity, message)) in diag.virtual_text.iter().enumerate() {
         if i > 0 {
             vcol += 1;
@@ -1256,14 +1325,28 @@ pub(super) fn underline_cell(grid: &mut CellGrid, row: u16, col: u16, color: Col
     }
 }
 
-pub(super) fn display_width_prefix(line: &str, byte_end: usize, tabstop: usize) -> usize {
-    let clamped = byte_end.min(line.len());
-    if clamped == 0 || !line.is_char_boundary(clamped) {
-        return 0;
+pub(super) fn display_width_advance(
+    line: &str,
+    byte_start: usize,
+    start_col: usize,
+    byte_end: usize,
+    tabstop: usize,
+) -> usize {
+    let clamped_start = byte_start.min(line.len());
+    let clamped_end = byte_end.min(line.len());
+    if clamped_end <= clamped_start
+        || !line.is_char_boundary(clamped_start)
+        || !line.is_char_boundary(clamped_end)
+    {
+        return start_col;
     }
-    let mut col = 0usize;
-    for g in line[..clamped].graphemes(true) {
+    let mut col = start_col;
+    for g in line[clamped_start..clamped_end].graphemes(true) {
         col += grapheme_display_width(g, col, tabstop);
     }
     col
+}
+
+pub(super) fn display_width_prefix(line: &str, byte_end: usize, tabstop: usize) -> usize {
+    display_width_advance(line, 0, 0, byte_end, tabstop)
 }
