@@ -215,7 +215,7 @@ fn removing_waits_for_the_user_and_enter_or_deny_declines_it() {
 #[test]
 fn allowing_runs_the_removal_through_the_package_manager() {
     let mut rig = rig(BOTH, BOTH_ALLOWED.to_vec());
-    let (dialog, answer) = rig.run("remove", Some(DialogInput::Shortcut('a')));
+    let (dialog, answer) = rig.run("remove", Some(DialogInput::Shortcut('y')));
     assert!(dialog.is_some());
     // `taplo` is not installed here, so the manager reports a failure for it:
     // the plugin gets the manager's answer, not a denial.

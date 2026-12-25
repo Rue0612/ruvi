@@ -89,7 +89,7 @@ use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::theme::{builtin_catppuccin_mocha, load_theme_or_default};
+use crate::theme::{builtin_theme_or_default, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
@@ -292,7 +292,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             (Some(paths), cfg, theme, trust, problem.or(warning))
         } else {
             let cfg = RuviConfig::default();
-            let theme = builtin_catppuccin_mocha(cfg.transparent_background);
+            let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
             (None, cfg, theme, TrustedRoots::default(), None)
         };
 
@@ -362,6 +362,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut modal,
         event_tx.clone(),
         startup_notice.is_none(),
+        (grid.width(), grid.height()),
     );
     if config.lsp
         && let Some(paths) = services.xdg_paths.clone()
@@ -388,6 +389,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         packages::spawn_sync(
             paths,
             &config,
+            packages::WhenBusy::Skip,
             event_tx.clone(),
             app::services::sync_events(),
         );
@@ -455,7 +457,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     Ok(exit_code)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "borrows runtime subsystems")]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn event_loop(
     editor: &mut EditorState,
@@ -596,9 +598,7 @@ fn event_loop(
         for event in coalesced.drain(..) {
             match event {
                 AppEvent::Resize { cols, rows } => {
-                    grid.resize(cols, rows);
-                    sync_viewport(editor, cols, rows);
-                    frontend.invalidate_all();
+                    app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                     needs_redraw = true;
                 }
                 AppEvent::Redraw | AppEvent::Tick => {
@@ -713,9 +713,7 @@ fn event_loop(
                         }
                     }
                     InputEvent::Resize { cols, rows } => {
-                        grid.resize(cols, rows);
-                        sync_viewport(editor, cols, rows);
-                        frontend.invalidate_all();
+                        app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
                     InputEvent::FocusGained | InputEvent::FocusLost => {}

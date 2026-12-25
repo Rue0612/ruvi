@@ -61,7 +61,9 @@ impl Refusal {
                 wait.as_secs() + 1
             ),
             Self::Quarantined => {
-                format!("Plugin {name} crashed too often and is turned off until Ruvi restarts")
+                format!(
+                    "Plugin {name} crashed too often and is turned off (run :PluginRestart {name} to retry)"
+                )
             }
             Self::Failed(message) => message.clone(),
         }
@@ -163,11 +165,11 @@ impl Actor {
             .map(|c| format!("\"{c}\""))
             .collect::<Vec<_>>()
             .join(", ");
+        let name = self.name();
         self.out.notice(
-            self.name(),
+            name,
             format!(
-                "Plugin {} wants permissions it was not given (add {list} to allow = [...] in its [plugin.<name>] table)",
-                self.name()
+                "Plugin {name} wants permissions it was not given (add {list} to allow = [...] in its [plugin.{name}] table)"
             ),
         );
     }
@@ -200,7 +202,7 @@ impl Actor {
             Verdict::Quarantine { crashes } => (
                 PluginState::Quarantined,
                 format!(
-                    "Plugin {name} {why}; it crashed {crashes} times in a row and is turned off until Ruvi restarts"
+                    "Plugin {name} {why}; it crashed {crashes} times in a row and is turned off (run :PluginRestart {name} to retry)"
                 ),
             ),
         };
@@ -245,12 +247,14 @@ impl Actor {
             Msg::Reset => {
                 self.health.reset();
                 let name = self.name().to_owned();
-                if self.live.is_none() {
-                    self.out.update(&name, |s| {
-                        s.state = PluginState::Idle;
-                        s.crashes = 0;
-                        s.last_error = None;
-                    });
+                self.out.update(&name, |s| {
+                    s.state = PluginState::Idle;
+                    s.crashes = 0;
+                    s.last_error = None;
+                    s.subscribed.clear();
+                });
+                if let Some(live) = self.live.take() {
+                    live.session.shutdown(self.options.shutdown_timeout).await;
                 }
             }
             Msg::Ended { generation } => {

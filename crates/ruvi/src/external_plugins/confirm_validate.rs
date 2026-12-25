@@ -5,13 +5,13 @@ use std::collections::BTreeSet;
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_core::visible_text::is_invisible;
-use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams};
 use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
 use super::{
     MAX_CONFIRM_CHOICES, MAX_ID_CHARS, MAX_LABEL_CHARS, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS,
-    MIN_CONFIRM_CHOICES, PLUGIN_TITLE_PREFIX, ValidatedConfirm,
+    MIN_CONFIRM_CHOICES, PLUGIN_TITLE_PREFIX, ValidatedConfirm, invalid,
 };
 
 const PLUGIN_TITLE_SEPARATOR: &str = ": ";
@@ -171,13 +171,10 @@ const fn non_empty<'a>(s: &'a str, fallback: &'static str) -> &'a str {
     if s.is_empty() { fallback } else { s }
 }
 
-pub(super) fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruvi_protocols::jsonrpc::error_codes;
 
     fn choice(id: &str, label: &str) -> ConfirmChoice {
         ConfirmChoice {

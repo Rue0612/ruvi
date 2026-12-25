@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lsp_types::{Range, TextDocumentContentChangeEvent};
+use lsp_types::{Range, TextDocumentContentChangeEvent, TextDocumentSyncKind};
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
@@ -74,6 +74,30 @@ pub enum SyncCommand {
     /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
     /// its open files again so they attach to the new servers (or detach).
     Reload(Vec<ServerDefinition>),
+    /// Stops the server with this name (all when `None`), running, starting
+    /// or failed. The editor then announces its open files again, which
+    /// starts it.
+    Restart(Option<String>),
+}
+
+/// Builds `didChange` content change events for a server's sync kind.
+pub(super) fn build_change_events(
+    kind: TextDocumentSyncKind,
+    encoding: PositionEncoding,
+    update: &DocUpdate,
+) -> Option<Vec<TextDocumentContentChangeEvent>> {
+    match (kind, update) {
+        (TextDocumentSyncKind::NONE, _) => None,
+        (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+            Some(content_changes(changes, encoding))
+        }
+        (_, DocUpdate::Full(text)) => Some(vec![full_text(text)]),
+        // A server that wants full text: send the text after the last change.
+        (_, DocUpdate::Incremental(changes)) => {
+            let text = latest_text_from_changes(changes).unwrap_or_default();
+            Some(vec![full_text(&text)])
+        }
+    }
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.
@@ -152,4 +176,34 @@ pub struct DiagnosticsUpdate {
     pub encoding: PositionEncoding,
     /// The complete new list; empty clears the file.
     pub items: Vec<lsp_types::Diagnostic>,
+}
+
+/// Computes the document text after the last [`BufferChange`] in `changes`.
+pub(super) fn latest_text_from_changes(changes: &[BufferChange]) -> Option<Rope> {
+    let last = changes.last()?;
+    let mut text = last.pre_image.clone();
+    apply_edits(&mut text, last);
+    Some(text)
+}
+
+/// Applies `change` to `text` (which must be its `pre_image`).
+fn apply_edits(text: &mut Rope, change: &BufferChange) {
+    for edit in change.changes.edits().iter().rev() {
+        let start = text.byte_to_char(edit.start.0);
+        let end = text.byte_to_char(edit.old_end.0);
+        text.remove(start..end);
+        text.insert(start, &edit.replacement);
+    }
+}
+
+fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
+    TextDocumentContentChangeEvent {
+        range: None,
+        range_length: None,
+        text: text.to_string(),
+    }
+}
+
+pub(super) fn absolute(path: &std::path::Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok()
 }

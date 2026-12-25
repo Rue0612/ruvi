@@ -28,6 +28,8 @@ pub(crate) struct PluginLoader {
     /// The `home` plugin to ask for the home screen once it is installed,
     /// until the user starts working.
     waiting_home: Option<String>,
+    /// Last known terminal size `(cols, rows)` for late-installed home plugins.
+    term_size: Option<(u16, u16)>,
     /// How plugins are started ([`external_plugins::sandbox_launcher`]).
     sandbox: SandboxFn,
 }
@@ -58,8 +60,14 @@ impl PluginLoader {
             wake,
             on_packages_changed,
             waiting_home: None,
+            term_size: None,
             sandbox: external_plugins::sandbox_launcher,
         }
+    }
+
+    /// Updates the terminal size remembered for a late-installed home plugin.
+    pub(crate) const fn set_term_size(&mut self, cols: u16, rows: u16) {
+        self.term_size = Some((cols, rows));
     }
 
     /// Reads the installed plugins `config` lists ([`Externals::load`]) in
@@ -146,7 +154,7 @@ pub(crate) fn plugins_installed(
         warnings = skipped;
         if let Some(mut ext) = loaded {
             warnings.extend(ext.bind(modal));
-            ext.start_startup_plugins(None);
+            ext.start_startup_plugins(None, services.late_plugins.term_size);
             services
                 .plugins
                 .register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
@@ -157,7 +165,7 @@ pub(crate) fn plugins_installed(
     }
     if let Some(ext) = services.externals.as_mut()
         && let Some(home) = services.late_plugins.waiting_home.as_deref()
-        && ext.show_home_late(home)
+        && ext.show_home_late(home, services.late_plugins.term_size)
     {
         services.late_plugins.waiting_home = None;
     }

@@ -36,6 +36,7 @@ use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
 
 use super::confirm::{build_prefixed_title, sanitize_line};
+use super::{invalid, to_value};
 use crate::config::XdgPaths;
 
 /// Index of "Deny" in the package confirmation dialog; cancelling picks it.
@@ -232,14 +233,6 @@ fn spawn(work: impl FnOnce() + Send + 'static) -> bool {
         .is_ok()
 }
 
-fn to_value<T: serde::Serialize>(value: &T) -> Value {
-    serde_json::to_value(value).unwrap_or(Value::Null)
-}
-
-fn invalid(message: impl Into<String>) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, message)
-}
-
 /// Reads and checks the parameters of `packages/run`.
 fn parse_run_params(params: &Value) -> Result<PackagesRunParams, ResponseError> {
     let params: PackagesRunParams =
@@ -292,8 +285,8 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
         build_prefixed_title(plugin, CONFIRM_TITLE),
         vec![header, names],
         vec![
-            DialogChoice::new("Deny", Some('d')),
-            DialogChoice::new("Allow", Some('a')),
+            DialogChoice::new("Deny", Some('n')),
+            DialogChoice::new("Allow", Some('y')),
         ],
         DENY_CHOICE,
     )

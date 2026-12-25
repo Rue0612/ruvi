@@ -121,8 +121,8 @@ fn dialog_state_tracks_package_confirm_ownership() {
         "Plugin demo: Allow package change?",
         vec!["Plugin demo wants to remove server:".into(), "taplo".into()],
         vec![
-            DialogChoice::new("Deny", Some('d')),
-            DialogChoice::new("Allow", Some('a')),
+            DialogChoice::new("Deny", Some('n')),
+            DialogChoice::new("Allow", Some('y')),
         ],
         0,
     );

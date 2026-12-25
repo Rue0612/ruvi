@@ -104,12 +104,35 @@ pub(crate) fn background_event(
             modal.set_status_message(Some(message));
             true
         }
-        AppEvent::Progress(progress_event) => {
+        AppEvent::Progress(progress_event) if config.lsp_progress.enabled => {
             let now = Instant::now();
             services.progress.apply(progress_event, now);
             services.progress.update(editor, now)
         }
         _ => false,
+    }
+}
+
+/// Applies a terminal resize to the grid, editor viewport, home plugin, and frontend.
+pub(crate) fn apply_resize<F: Frontend>(
+    editor: &mut EditorState,
+    grid: &mut CellGrid,
+    frontend: &mut F,
+    services: &mut RuntimeServices,
+    cols: u16,
+    rows: u16,
+) {
+    grid.resize(cols, rows);
+    sync_viewport(editor, cols, rows);
+    notify_resize(services, cols, rows);
+    frontend.invalidate_all();
+}
+
+/// Updates the terminal size for late-installed and active home plugins.
+pub(crate) fn notify_resize(services: &mut RuntimeServices, cols: u16, rows: u16) {
+    services.late_plugins.set_term_size(cols, rows);
+    if let Some(ext) = services.externals.as_mut() {
+        ext.resize_home(cols, rows);
     }
 }
 
@@ -178,7 +201,10 @@ pub(crate) fn externals_tick(
     redraw
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "post-frame-1 service bootstrapper takes each initialized subsystem explicitly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn init_post_frame1_services(
     parsed_cli: &ParsedCli,
@@ -189,6 +215,7 @@ pub(crate) fn init_post_frame1_services(
     modal: &mut ModalEngine,
     wake_tx: mpsc::SyncSender<AppEvent>,
     can_show_recovery_notice: bool,
+    term_size: (u16, u16),
 ) -> RuntimeServices {
     let first_start = xdg_paths
         .as_ref()
@@ -254,6 +281,7 @@ pub(crate) fn init_post_frame1_services(
     );
     external_plugins::register_review_commands(modal);
     let mut late_plugins = app::late_plugins::PluginLoader::new(project_root.clone(), &wake_tx);
+    late_plugins.set_term_size(term_size.0, term_size.1);
     let (mut externals, mut external_warnings) = match xdg_paths.as_ref() {
         Some(paths) if crate::packages::declares_plugins(config) => {
             late_plugins.load(config, paths)
@@ -306,14 +334,18 @@ pub(crate) fn init_post_frame1_services(
             config.external_terminal.clone(),
         ));
     }
-    let picker_wake = wake_tx.clone();
-    plugins.register(features::picker::plugin_spec(
-        project_root.clone(),
-        config.have_nerd_font,
-        Arc::new(move || {
-            let _ = picker_wake.try_send(AppEvent::Redraw);
-        }),
-    ));
+    {
+        let picker_wake = wake_tx.clone();
+        plugins.register(features::picker::plugin_spec(
+            project_root.clone(),
+            config.have_nerd_font,
+            features::picker::Hooks {
+                wake: Arc::new(move || {
+                    let _ = picker_wake.try_send(AppEvent::Redraw);
+                }),
+            },
+        ));
+    }
     if let Some(paths) = xdg_paths.clone() {
         let (wake_tx, change_tx, progress_tx) = (wake_tx.clone(), wake_tx.clone(), wake_tx.clone());
         plugins.register(features::packages::plugin_spec(
@@ -361,7 +393,7 @@ pub(crate) fn init_post_frame1_services(
 
     let home = app::plugin_ui::home_plugin(config, parsed_cli, editor);
     if let Some(ext) = externals.as_mut() {
-        ext.start_startup_plugins(home);
+        ext.start_startup_plugins(home, Some(term_size));
     }
     late_plugins.wait_for_home(home, externals.as_ref());
 
@@ -441,39 +473,6 @@ pub(crate) fn finish_open_file(
     }
     if let Some(warning) = editor.active_buffer().guard_warning() {
         modal.set_status_message(Some(warning));
-    }
-}
-
-#[cfg(test)]
-impl RuntimeServices {
-    /// Services with nothing started: no files, LSP or external plugins.
-    pub(crate) fn bare(plugins: PluginHost) -> Self {
-        Self {
-            xdg_paths: None,
-            persistence: None,
-            persistent_state: PersistentState::default(),
-            watcher: None,
-            plugins,
-            externals: None,
-            plugin_events: Vec::new(),
-            key_hints: None,
-            theme: UiTheme::default(),
-            known_buffers: BTreeMap::new(),
-            ec_applied: BTreeSet::new(),
-            lsp: None,
-            progress: lsp::progress::ProgressOverlay::new(
-                Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
-                Instant::now(),
-            ),
-            tree_float: None,
-            dialog: app::dialog::DialogState::new(),
-            late_plugins: app::late_plugins::PluginLoader::new(
-                PathBuf::new(),
-                &mpsc::sync_channel(1).0,
-            ),
-            config_reload: app::reload::ConfigReload::new(ruvi_modal::KeymapRegistry::new()),
-            event_tx: mpsc::sync_channel(1).0,
-        }
     }
 }
 

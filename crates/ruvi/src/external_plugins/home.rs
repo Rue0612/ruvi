@@ -136,6 +136,11 @@ impl HomeScreen {
         self.is_pending() && self.owner.as_deref() == Some(plugin)
     }
 
+    /// The plugin asked for the home while the home has not gone away yet.
+    pub(super) fn pending_owner(&self) -> Option<&str> {
+        (!self.finished).then_some(self.owner.as_deref()).flatten()
+    }
+
     /// The plugin drawing the home, while it is on screen.
     #[must_use]
     pub fn owner(&self) -> Option<&str> {
@@ -171,8 +176,7 @@ impl HomeScreen {
             .map_or(std::borrow::Cow::Borrowed(theme), |name| {
                 theme.for_plugin(name)
             });
-        let rows = grid.height().saturating_sub(STATUS_ROWS);
-        let cols = grid.width();
+        let (cols, rows) = editor_area(grid.width(), grid.height());
         let width = view.lines.iter().map(|l| line_width(l)).max().unwrap_or(0);
         let height = view.lines.len();
         if width > usize::from(cols) || height > usize::from(rows) {
@@ -210,10 +214,20 @@ impl HomeScreen {
     }
 }
 
+/// Available editor area `(cols, rows)` above the statusline and command line.
+#[must_use]
+pub const fn editor_area(term_cols: u16, term_rows: u16) -> (u16, u16) {
+    (term_cols, term_rows.saturating_sub(STATUS_ROWS))
+}
+
 /// `home/show`'s params: every command the user can type, the built-ins
 /// first, then `plugin_commands` (decision 0024), so the home can point to
-/// `:help` or to a plugin's command only when that plugin is installed.
-pub fn show_params<'a>(plugin_commands: impl Iterator<Item = &'a CommandDecl>) -> HomeShowParams {
+/// `:help` or to a plugin's command only when that plugin is installed, plus
+/// the available editor area (`cols`, `rows`).
+pub fn show_params<'a>(
+    plugin_commands: impl Iterator<Item = &'a CommandDecl>,
+    viewport: Option<(u16, u16)>,
+) -> HomeShowParams {
     let builtin = crate::cmdline_completion::builtin_commands().map(|(name, desc)| HomeCommand {
         name: name.to_owned(),
         desc: desc.to_owned(),
@@ -224,6 +238,8 @@ pub fn show_params<'a>(plugin_commands: impl Iterator<Item = &'a CommandDecl>) -
     });
     HomeShowParams {
         commands: builtin.chain(added).collect(),
+        cols: viewport.map(|(cols, _)| cols),
+        rows: viewport.map(|(_, rows)| rows),
     }
 }
 

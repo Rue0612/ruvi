@@ -156,7 +156,7 @@ impl EditorState {
         if let Some(buf) = self.buffers.get_mut(&id) {
             buf.replace_from_disk(reloaded);
         }
-        self.sync_windows_for_buffer(id);
+        self.sync_windows_for_buffer(id, BufferEdits::Reset);
         self.refresh_diff_cache();
         Ok(true)
     }
@@ -249,7 +249,7 @@ impl EditorState {
             win.cursor = CharIdx(c.0.min(max_char));
         }
 
-        self.sync_windows_for_buffer(buffer_id);
+        self.sync_windows_for_buffer(buffer_id, BufferEdits::Incremental(&edits));
         if self.windows[&self.active_window].buffer_id == buffer_id {
             self.sync_scrollbind_from_active(old_top);
         }
@@ -294,7 +294,7 @@ impl EditorState {
             {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
-            self.sync_windows_for_buffer(bid);
+            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
             self.sync_scrollbind_from_active(old_top);
             self.refresh_diff_cache();
         }
@@ -323,7 +323,7 @@ impl EditorState {
             {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
-            self.sync_windows_for_buffer(bid);
+            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
             self.sync_scrollbind_from_active(old_top);
             self.refresh_diff_cache();
         }
@@ -398,15 +398,28 @@ impl EditorState {
         self.refresh_diff_cache();
     }
 
-    pub(super) fn sync_windows_for_buffer(&mut self, buffer_id: BufferId) {
+    pub(super) fn sync_windows_for_buffer(&mut self, buffer_id: BufferId, edits: BufferEdits<'_>) {
         let Some(buf) = self.buffers.get(&buffer_id) else {
             return;
         };
         let max_char = buf.len_chars();
+        let line_count = buf.len_lines();
         for win in self.windows.values_mut() {
             if win.buffer_id == buffer_id {
                 win.cursor = CharIdx(win.cursor.0.min(max_char));
-                rebuild_window_display_map(win, buf);
+                if !win.closed_folds.is_empty() {
+                    let changed = if win.folds_buffer_version == win.cached_version {
+                        shift_closed_folds(&mut win.closed_folds, edits, line_count)
+                    } else {
+                        win.closed_folds.clear();
+                        true
+                    };
+                    if changed {
+                        win.fold_version += 1;
+                    }
+                }
+                win.folds_buffer_version = buf.version();
+                rebuild_window_display_map_with_edits(win, buf, Some(edits));
                 ensure_cursor_visible_in_window(win, buf);
             }
         }

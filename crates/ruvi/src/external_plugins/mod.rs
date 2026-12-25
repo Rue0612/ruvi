@@ -62,10 +62,11 @@ use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
-#[cfg(all(test, unix))]
-use ruvi_protocols::jsonrpc::error_codes;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
-use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost};
+use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
+use serde::Serialize;
+use serde_json::Value;
 
 pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
 pub(crate) use self::chat_tab::PendingItem;
@@ -93,6 +94,14 @@ pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
+
+fn invalid(message: impl Into<String>) -> ResponseError {
+    ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
 
 /// What [`Externals::poll`] asks the editor to do.
 #[derive(Debug, Default)]
@@ -139,6 +148,8 @@ pub struct Externals {
     data_dirs: BTreeMap<String, PathBuf>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
+    /// Last editor area `(cols, rows)` known for `home/show`.
+    home_viewport: Option<(u16, u16)>,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -221,7 +232,10 @@ impl Externals {
 
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
-    pub fn start_startup_plugins(&mut self, home: Option<&str>) {
+    pub fn start_startup_plugins(&mut self, home: Option<&str>, term_size: Option<(u16, u16)>) {
+        if let Some((cols, rows)) = term_size {
+            self.home_viewport = Some(home::editor_area(cols, rows));
+        }
         let names: Vec<String> = self
             .declared
             .iter()
@@ -247,8 +261,26 @@ impl Externals {
         self.ui.home.expect(plugin);
         self.host.activate(plugin);
         let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params = serde_json::to_value(home::show_params(commands)).unwrap_or_default();
+        let params = serde_json::to_value(home::show_params(commands, self.home_viewport))
+            .unwrap_or_default();
         self.host.notify(plugin, methods::HOME_SHOW, params);
+    }
+
+    /// Updates the known terminal size and re-notifies the active home plugin
+    /// when the available editor area changes while the home stays open.
+    pub fn resize_home(&mut self, term_cols: u16, term_rows: u16) {
+        let area = home::editor_area(term_cols, term_rows);
+        if self.home_viewport == Some(area) {
+            return;
+        }
+        self.home_viewport = Some(area);
+        let Some(plugin) = self.ui.home.pending_owner().map(str::to_owned) else {
+            return;
+        };
+        let commands = self.declared.values().flat_map(|d| d.commands.iter());
+        let params =
+            serde_json::to_value(home::show_params(commands, Some(area))).unwrap_or_default();
+        self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns
@@ -343,6 +375,46 @@ impl Externals {
         self.declared.is_empty()
     }
 
+    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    #[must_use]
+    pub fn status(&self) -> BTreeMap<String, PluginStatus> {
+        self.host.status()
+    }
+
+    /// Stops and starts one plugin, or every plugin that ran when `name` is
+    /// `None`; crashes before it are forgotten. Never blocks the editor thread.
+    pub fn restart_plugin(&mut self, name: Option<&str>) -> String {
+        if let Some(plugin) = name {
+            if !self.declared.contains_key(plugin) {
+                return format!("Unknown plugin: {plugin}");
+            }
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+            return format!("Restarting plugin {plugin}");
+        }
+        if self.declared.is_empty() {
+            return "No external plugins configured".to_owned();
+        }
+        let statuses = self.host.status();
+        let ran = |name: &str| {
+            let status = statuses.get(name);
+            status.is_some_and(|status| status.state != PluginState::Idle)
+        };
+        let plugins = self.declared.iter();
+        let names: Vec<&str> = plugins
+            .filter(|(name, declared)| declared.startup || ran(name))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        for plugin in &names {
+            self.host.reset(plugin);
+            self.host.activate(plugin);
+        }
+        if names.is_empty() {
+            return "No plugin is running".to_owned();
+        }
+        format!("Restarting {}", names.join(", "))
+    }
+
     /// Root of the active tab when a plugin opened it with `tab/open` (for
     /// example an agent's git worktree); `None` on an ordinary tab.
     #[must_use]
@@ -378,6 +450,8 @@ mod integration_tests;
 mod packages_tests;
 #[cfg(all(test, unix))]
 mod plugin_ui_tests;
+#[cfg(all(test, unix))]
+mod restart_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, unix))]

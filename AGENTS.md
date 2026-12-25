@@ -28,6 +28,5 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 
 ## Checks
 
-- `cargo fmt --all --check`
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- `cargo test --workspace --locked`
+- `./scripts/check.sh --fast`: formatting, file sizes and Clippy. `.githooks/pre-commit` runs the same; its header says how to install a copy.
+- `./scripts/check.sh`: everything CI runs on Linux.

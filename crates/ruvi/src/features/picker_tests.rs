@@ -5,6 +5,7 @@ use ruvi_modal::{CommandId, KeyModifiers, KeymapRegistry};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 struct Rig {
     _dir: tempfile::TempDir,
@@ -32,9 +33,11 @@ impl Rig {
         host.register(plugin_spec(
             root.clone(),
             false,
-            Arc::new(move || {
-                wake_count.fetch_add(1, Ordering::Relaxed);
-            }),
+            Hooks {
+                wake: Arc::new(move || {
+                    wake_count.fetch_add(1, Ordering::Relaxed);
+                }),
+            },
         ));
         Self {
             _dir: dir,
@@ -54,6 +57,7 @@ impl Rig {
             (100, 30),
         );
         assert_eq!(reqs, Some(vec![]));
+        self.picker().set_grep_debounce(Duration::ZERO);
     }
 
     fn open(&mut self) {
@@ -75,6 +79,7 @@ impl Rig {
             (100, 30),
         );
         assert_eq!(reqs, Some(vec![]));
+        self.picker().set_grep_debounce(Duration::ZERO);
     }
 
     fn open_grep(&mut self) {

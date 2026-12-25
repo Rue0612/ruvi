@@ -13,8 +13,9 @@ use ruvi_protocols::plugin_host::HostCall;
 mod validate;
 
 pub(super) use validate::build_prefixed_title;
-use validate::invalid;
 pub use validate::{sanitize_line, validate_confirm};
+
+use super::invalid;
 
 /// Fewest choices a `ui/confirm` request may offer.
 pub const MIN_CONFIRM_CHOICES: usize = 1;

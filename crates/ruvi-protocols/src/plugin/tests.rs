@@ -131,6 +131,35 @@ fn a_home_view_uses_brand_styles_and_span_backgrounds() {
 }
 
 #[test]
+fn home_show_params_default_viewport_for_older_payloads_and_round_trip() {
+    let empty: HomeShowParams = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(empty, HomeShowParams::default());
+    assert_eq!((empty.cols, empty.rows), (None, None));
+    assert_eq!(
+        serde_json::to_value(&empty).unwrap(),
+        json!({ "commands": [] })
+    );
+
+    let legacy: HomeShowParams = serde_json::from_value(json!({
+        "commands": [{ "name": "help", "desc": "Open the help" }]
+    }))
+    .unwrap();
+    assert_eq!(legacy.commands.len(), 1);
+    assert_eq!((legacy.cols, legacy.rows), (None, None));
+
+    let with_viewport = HomeShowParams {
+        commands: legacy.commands,
+        cols: Some(80),
+        rows: Some(22),
+    };
+    let wire = serde_json::to_value(&with_viewport).unwrap();
+    assert_eq!(wire["cols"], 80);
+    assert_eq!(wire["rows"], 22);
+    let back: HomeShowParams = serde_json::from_value(wire).unwrap();
+    assert_eq!(back, with_viewport);
+}
+
+#[test]
 fn edits_round_trip() {
     let p = EditorEditParams {
         buffer: BufferRef(1),
@@ -441,6 +470,7 @@ fn home_show_params_read_an_empty_object_and_write_commands() {
             name: "help".to_owned(),
             desc: "Open the help".to_owned(),
         }],
+        ..HomeShowParams::default()
     };
     assert_eq!(
         serde_json::to_value(&params).unwrap(),

@@ -64,7 +64,12 @@ fn dialog_defaults_to_safe_choice_and_explains_caveat() {
     let other = dialog(Unsandboxed::Other);
     assert_eq!(other.selected, KEEP_OFF_CHOICE);
     assert_eq!(other.cancel, KEEP_OFF_CHOICE);
-    assert!(other.body.iter().any(|l| l.contains("allow_unsandboxed")));
+    for dialog in [win, other] {
+        let body = dialog.body.join(" ");
+        for told in ["downloads", "reading and deleting", "allow_unsandboxed"] {
+            assert!(body.contains(told), "{told}: {body}");
+        }
+    }
 }
 
 #[test]
