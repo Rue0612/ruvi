@@ -123,6 +123,7 @@ fn source_files_stay_under_the_line_limit() {
         "ruvi-modal",
         "ruvi-tui",
         "ruvi-protocols",
+        "ruvi-plugin-sdk",
     ] {
         for sub in ["src", "tests", "benches", "examples"] {
             rust_sources(&root.join(krate).join(sub), &mut files);

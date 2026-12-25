@@ -21,7 +21,6 @@ use ruvi_protocols::plugin::{
     UiInputRestoreParams, UiInputStatusParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -33,7 +32,7 @@ use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
-use super::{open, tabs};
+use super::{open, tabs, to_value};
 
 /// Whether [`PluginUi::serve`] answers `method`.
 pub(super) fn handles(method: &str) -> bool {
@@ -112,10 +111,6 @@ fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
     serde_json::from_value(params).map_err(|err| {
         ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
     })
-}
-
-fn to_value<T: Serialize>(value: &T) -> Value {
-    serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 /// What the user reads when a review stays open instead of being applied.
