@@ -362,6 +362,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut modal,
         event_tx.clone(),
         startup_notice.is_none(),
+        (grid.width(), grid.height()),
     );
     if config.lsp
         && let Some(paths) = services.xdg_paths.clone()
@@ -597,9 +598,7 @@ fn event_loop(
         for event in coalesced.drain(..) {
             match event {
                 AppEvent::Resize { cols, rows } => {
-                    grid.resize(cols, rows);
-                    sync_viewport(editor, cols, rows);
-                    frontend.invalidate_all();
+                    app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                     needs_redraw = true;
                 }
                 AppEvent::Redraw | AppEvent::Tick => {
@@ -714,9 +713,7 @@ fn event_loop(
                         }
                     }
                     InputEvent::Resize { cols, rows } => {
-                        grid.resize(cols, rows);
-                        sync_viewport(editor, cols, rows);
-                        frontend.invalidate_all();
+                        app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
                     InputEvent::FocusGained | InputEvent::FocusLost => {}
