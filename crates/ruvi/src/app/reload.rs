@@ -196,6 +196,7 @@ fn activate_newly_allowed(
         packages::spawn_sync(
             paths.clone(),
             config,
+            packages::WhenBusy::Wait,
             services.event_tx.clone(),
             app::services::sync_events(),
         );

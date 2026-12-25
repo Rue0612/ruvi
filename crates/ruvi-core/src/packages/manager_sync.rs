@@ -73,7 +73,9 @@ impl Manager<'_> {
                     if let Some(ServerLocation::System(path)) = system {
                         report.push(Kind::Server, &name, Outcome::FoundInPath(path));
                     } else {
-                        on_progress(Kind::Server, &name);
+                        if self.has_build(&name) {
+                            on_progress(Kind::Server, &name);
+                        }
                         self.install_server(&name, Some(&lock), &mut report);
                     }
                 }
@@ -109,4 +111,16 @@ impl Manager<'_> {
         self.write_lock(&lock, &[])?;
         Ok(report)
     }
+
+    /// Whether the catalog says how to install server `name` here. Without
+    /// it, installing only gives the user the command to run.
+    fn has_build(&self, name: &str) -> bool {
+        self.servers
+            .get(name)
+            .is_some_and(|spec| spec.cargo.is_some() || spec.download.contains_key(&self.platform))
+    }
 }
+
+#[cfg(test)]
+#[path = "manager_sync_tests.rs"]
+mod tests;

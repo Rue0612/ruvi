@@ -10,14 +10,19 @@ pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
 
 /// Shows `text` in a reusable read-only `filetype` split window and syncs the
-/// viewport. Reopening the same `filetype` reuses its existing window.
+/// viewport. `name` stands where a file name goes (the tab, the statusline).
+/// Reopening the same `filetype` reuses its existing window.
 pub(crate) fn open_view(
+    name: &'static str,
     text: &str,
     filetype: &'static str,
     editor: &mut EditorState,
     grid: &CellGrid,
 ) {
     open(text, filetype, editor);
+    let id = editor.active_buffer_id();
+    editor.set_scratch(id);
+    editor.set_unsaved_name(id, Some(CompactString::const_new(name)));
     editor.set_cursor(CharIdx(0));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());

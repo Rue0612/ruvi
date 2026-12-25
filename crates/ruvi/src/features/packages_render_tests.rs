@@ -321,3 +321,32 @@ fn closing_screen_keeps_interactive_job_progress_events_flowing() {
     assert!(matches!(events[0].kind, ProgressKind::Begin { .. }));
     assert!(matches!(events[1].kind, ProgressKind::End { .. }));
 }
+
+/// Regression: a 40-column window cut every name to 4 letters to show the
+/// version, so `markdown` and `markdown_inline` looked the same.
+#[test]
+fn narrow_windows_drop_the_version_and_the_kind_before_cutting_names() {
+    let mut rig = Rig::with_catalogs(Wanted::default(), NARROW_CATALOG);
+    rig.open();
+    let row_at = |cols: u16| {
+        let mut grid = CellGrid::new(cols, 20);
+        rig.screen.render_into_grid(&mut grid, &UiTheme::default());
+        (0..20)
+            .map(|r| grid.row_text(r))
+            .find(|r| r.contains("rust_an"))
+            .unwrap_or_else(|| panic!("no rust_analyzer at {cols} columns"))
+    };
+    let wide = row_at(60);
+    for text in ["rust_analyzer", "srv", "available", "2026-04-01-d"] {
+        assert!(wide.contains(text), "{wide:?}");
+    }
+    let medium = row_at(40);
+    assert!(
+        medium.contains("rust_analyzer srv  available"),
+        "{medium:?}"
+    );
+    assert!(!medium.contains("2026"), "{medium:?}");
+    let narrow = row_at(28);
+    assert!(narrow.contains("rust_an available"), "{narrow:?}");
+    assert!(!narrow.contains("srv"), "{narrow:?}");
+}

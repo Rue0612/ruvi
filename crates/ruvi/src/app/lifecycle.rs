@@ -47,7 +47,7 @@ pub(crate) fn run_command(
             Some(lsp) => format_lsp_info(&lsp.status()),
             None => format!("{LSP_DISABLED_MESSAGE}.\n"),
         };
-        open_view(&text, LSP_INFO_FILETYPE, editor, grid);
+        open_view("Language servers", &text, LSP_INFO_FILETYPE, editor, grid);
         return;
     }
     if let Some(CmdArg(arg)) = matches_cmd(cmd, LSP_RESTART_COMMAND) {
@@ -63,7 +63,7 @@ pub(crate) fn run_command(
             Some(ext) if !ext.is_empty() => format_plugins_info(&ext.status(), Instant::now()),
             _ => "No external plugins configured.\n".to_owned(),
         };
-        open_view(&text, PLUGINS_FILETYPE, editor, grid);
+        open_view("Plugins", &text, PLUGINS_FILETYPE, editor, grid);
         return;
     }
     if let Some(CmdArg(arg)) = matches_cmd(cmd, PLUGIN_RESTART_COMMAND) {
@@ -277,21 +277,44 @@ mod tests {
         editor.open_text("code\n", None);
         let grid = CellGrid::new(80, 24);
 
-        open_view("first\n", LSP_INFO_FILETYPE, &mut editor, &grid);
+        open_view(
+            "Language servers",
+            "first\n",
+            LSP_INFO_FILETYPE,
+            &mut editor,
+            &grid,
+        );
         let after_first = editor.tabs()[&editor.active_tab_id()].len();
         assert_eq!(editor.active_buffer().filetype(), Some(LSP_INFO_FILETYPE));
+        assert_eq!(
+            editor.unsaved_name(editor.active_buffer_id()),
+            Some("Language servers"),
+            "the tab would say [No Name]"
+        );
         assert!(editor.active_buffer().readonly());
 
-        open_view("second\n", LSP_INFO_FILETYPE, &mut editor, &grid);
+        open_view(
+            "Language servers",
+            "second\n",
+            LSP_INFO_FILETYPE,
+            &mut editor,
+            &grid,
+        );
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), after_first);
         assert_eq!(editor.active_buffer().rope().to_string(), "second\n");
 
-        open_view("plugins\n", PLUGINS_FILETYPE, &mut editor, &grid);
+        open_view("Plugins", "plugins\n", PLUGINS_FILETYPE, &mut editor, &grid);
         let after_plugins = editor.tabs()[&editor.active_tab_id()].len();
         assert_eq!(editor.active_buffer().filetype(), Some(PLUGINS_FILETYPE));
         assert!(editor.active_buffer().readonly());
 
-        open_view("plugins-2\n", PLUGINS_FILETYPE, &mut editor, &grid);
+        open_view(
+            "Plugins",
+            "plugins-2\n",
+            PLUGINS_FILETYPE,
+            &mut editor,
+            &grid,
+        );
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), after_plugins);
     }
 }

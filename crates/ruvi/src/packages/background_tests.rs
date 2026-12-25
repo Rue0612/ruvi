@@ -1,12 +1,12 @@
 //! Which events the background sync sends for a report (decision 0019).
 
 use ruvi_core::packages::PackageError;
-use ruvi_core::packages::manager::{Change, Kind, Outcome, Report, Wanted};
+use ruvi_core::packages::manager::{Change, Kind, Manager, Outcome, Report, Wanted};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::sandbox::Unsandboxed;
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
-use super::{PROGRESS_GROUP, SyncEvents, events_for, filter_unsandboxed};
+use super::{PROGRESS_GROUP, SyncEvents, WhenBusy, events_for, filter_unsandboxed};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Event {
@@ -184,11 +184,11 @@ fn run_git(dir: &std::path::Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}");
 }
 
-#[test]
-fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
-    let tmp = tempfile::tempdir().unwrap();
-    let repo_a = tmp.path().join("repo-a");
-    let repo_b = tmp.path().join("repo-b");
+/// A `config.toml` that lists the plugins `alpha` and `beta`, each a local
+/// repository.
+fn two_plugins(root: &std::path::Path) -> (crate::config::XdgPaths, crate::config::RuviConfig) {
+    let repo_a = root.join("repo-a");
+    let repo_b = root.join("repo-b");
     for repo in [&repo_a, &repo_b] {
         std::fs::create_dir_all(repo).unwrap();
         run_git(repo, &["init", "--quiet"]);
@@ -199,9 +199,9 @@ fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
     }
 
     let paths = crate::config::XdgPaths::from_dirs(
-        tmp.path().join("config"),
-        tmp.path().join("data"),
-        tmp.path().join("state"),
+        root.join("config"),
+        root.join("data"),
+        root.join("state"),
     );
     // Prevent shipped first-start config from adding remote plugins.
     std::fs::create_dir_all(&paths.config_dir).unwrap();
@@ -224,9 +224,16 @@ fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
             },
         );
     }
+    (paths, config)
+}
+
+#[test]
+fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (paths, config) = two_plugins(tmp.path());
 
     let (tx, rx) = std::sync::mpsc::sync_channel(32);
-    super::spawn_sync(paths.clone(), &config, tx, events());
+    super::spawn_sync(paths.clone(), &config, WhenBusy::Skip, tx, events());
     let first: Vec<Event> = rx.iter().collect();
     let progress: Vec<ProgressEvent> = first
         .into_iter()
@@ -247,7 +254,7 @@ fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
 
     // A second sync with everything installed emits no progress events.
     let (tx2, rx2) = std::sync::mpsc::sync_channel(32);
-    super::spawn_sync(paths, &config, tx2, events());
+    super::spawn_sync(paths, &config, WhenBusy::Skip, tx2, events());
     let second_progress: Vec<ProgressEvent> = rx2
         .iter()
         .filter_map(|e| match e {
@@ -259,4 +266,27 @@ fn spawn_sync_emits_begin_report_and_end_then_none_when_up_to_date() {
         second_progress.is_empty(),
         "up-to-date sync should not emit progress: {second_progress:?}"
     );
+}
+
+/// Enabling the home on the first start comes while the startup sync still
+/// installs grammars: giving up there left the plugin for the next start.
+#[test]
+fn a_sync_the_user_waits_for_starts_when_the_running_one_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (paths, config) = two_plugins(tmp.path());
+    let dirs = super::dirs(&paths);
+    let (grammars, servers) = super::catalogs(&paths, &mut std::io::sink());
+    let running = Manager::open(&dirs, &grammars, &servers, false).unwrap();
+
+    let (tx, skipped) = std::sync::mpsc::sync_channel(32);
+    super::spawn_sync(paths.clone(), &config, WhenBusy::Skip, tx, events());
+    assert_eq!(skipped.iter().collect::<Vec<_>>(), []);
+
+    let (tx, waited) = std::sync::mpsc::sync_channel(32);
+    super::spawn_sync(paths, &config, WhenBusy::Wait, tx, events());
+    // Long enough for the thread to find the lock taken.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    drop(running);
+    let installed = Event::Plugins(vec!["alpha".into(), "beta".into()]);
+    assert!(waited.iter().any(|event| event == installed));
 }

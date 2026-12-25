@@ -86,7 +86,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
-- `lsp_progress.enabled` — Bool, `true`. Window with what a server is doing
+- `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
 - `statuscolumn.marks` — Bool, `true`. Show marks in the sign column
 - `statuscolumn.folds_open` — Bool, `true`. Show `▾` on open folds too
