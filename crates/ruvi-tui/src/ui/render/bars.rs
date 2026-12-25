@@ -360,17 +360,7 @@ pub(super) fn render_modern_statusline(
     let tabstop = usize::from(pane.options.tabstop.max(1));
     let virtual_col = display_width_prefix(line_text.as_ref(), cursor_byte, tabstop) + 1;
 
-    let search = pane.search_highlights.and_then(|hl| {
-        let total: usize = hl.values().map(Vec::len).sum();
-        (total > 0).then(|| {
-            let current = hl
-                .iter()
-                .flat_map(|(r, ranges)| ranges.iter().map(move |(start, _)| (r.0, *start)))
-                .filter(|&(r, start)| (r, start) <= (buf_row, cursor_byte))
-                .count();
-            (current, total)
-        })
-    });
+    let search = pane.search_match_count;
 
     let newline_bytes = match pane.line_ending {
         LineEnding::Lf => 0,

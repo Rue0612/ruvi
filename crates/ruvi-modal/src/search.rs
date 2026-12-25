@@ -10,9 +10,14 @@ use std::collections::BTreeMap;
 use regex::{Regex, RegexBuilder};
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
+use ruvi_core::editor::BufferId;
 use thiserror::Error;
 
 use crate::actions::ModalError;
+pub use crate::search_cache::SearchCacheStats;
+use crate::search_cache::{
+    SearchCache, SharedSearchHighlights, find_next_in_matches, project_matches_with_starts,
+};
 
 /// Default maximum number of stored search history patterns.
 pub const MAX_SEARCH_HISTORY: usize = 500;
@@ -224,7 +229,7 @@ pub fn compile_search_regex(
         .map_err(|err| ModalError::InvalidRegex(err.to_string()))
 }
 
-fn line_content_byte_len(buf: &Buffer, row: usize) -> usize {
+pub(crate) fn line_content_byte_len(buf: &Buffer, row: usize) -> usize {
     let rope = buf.rope();
     if row >= rope.len_lines() {
         return 0;
@@ -246,7 +251,7 @@ fn line_content_byte_len(buf: &Buffer, row: usize) -> usize {
 /// starts at the end of a non-empty line counts as starting on the line's last character,
 /// where the Normal-mode cursor sits after jumping to it. Without this, `/$` followed by
 /// `n` keeps finding the same end-of-line match.
-fn forward_effective_start(buf: &Buffer, m: &SearchMatch) -> usize {
+pub(crate) fn forward_effective_start(buf: &Buffer, m: &SearchMatch) -> usize {
     let row = m.row.0;
     let content_len = line_content_byte_len(buf, row);
     let row_start = buf.rope().line_to_byte(row);
@@ -318,7 +323,6 @@ pub fn find_next(
 /// Finds the `count`-th match relative to `from_byte` in `dir`, optionally matching
 /// inclusively at `from_byte` (for live `incsearch` preview).
 #[expect(clippy::too_many_arguments, reason = "explicit search options")]
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn find_next_with_mode(
     buf: &Buffer,
     regex: &Regex,
@@ -330,110 +334,16 @@ pub fn find_next_with_mode(
     inclusive: bool,
 ) -> Result<SearchJump, SearchError> {
     let matches = find_all_matches(buf, regex);
-    if matches.is_empty() {
-        return Err(SearchError::PatternNotFound(display_pattern.to_owned()));
-    }
-
-    let total = matches.len();
-    let step = count.max(1);
-
-    match dir {
-        SearchDirection::Forward => {
-            let first_idx = matches.iter().position(|m| {
-                if inclusive {
-                    m.start_byte >= from_byte
-                } else {
-                    forward_effective_start(buf, m) > from_byte
-                }
-            });
-
-            match first_idx {
-                Some(start_idx) => {
-                    let raw_target = start_idx + (step - 1);
-                    if raw_target < total {
-                        Ok(SearchJump {
-                            match_info: matches[raw_target],
-                            wrapped: false,
-                            match_index: raw_target,
-                            total_matches: total,
-                        })
-                    } else if wrapscan {
-                        let target = raw_target % total;
-                        Ok(SearchJump {
-                            match_info: matches[target],
-                            wrapped: true,
-                            match_index: target,
-                            total_matches: total,
-                        })
-                    } else {
-                        Err(SearchError::HitBottom)
-                    }
-                }
-                None => {
-                    if wrapscan {
-                        let target = (step - 1) % total;
-                        Ok(SearchJump {
-                            match_info: matches[target],
-                            wrapped: true,
-                            match_index: target,
-                            total_matches: total,
-                        })
-                    } else {
-                        Err(SearchError::HitBottom)
-                    }
-                }
-            }
-        }
-        SearchDirection::Backward => {
-            let last_idx = matches.iter().rposition(|m| {
-                if inclusive {
-                    m.start_byte <= from_byte
-                } else {
-                    m.start_byte < from_byte
-                }
-            });
-
-            match last_idx {
-                Some(end_idx) => {
-                    if end_idx + 1 >= step {
-                        let target = end_idx + 1 - step;
-                        Ok(SearchJump {
-                            match_info: matches[target],
-                            wrapped: false,
-                            match_index: target,
-                            total_matches: total,
-                        })
-                    } else if wrapscan {
-                        let back_past_zero = step - (end_idx + 1);
-                        let rem = back_past_zero % total;
-                        let target = if rem == 0 { 0 } else { total - rem };
-                        Ok(SearchJump {
-                            match_info: matches[target],
-                            wrapped: true,
-                            match_index: target,
-                            total_matches: total,
-                        })
-                    } else {
-                        Err(SearchError::HitTop)
-                    }
-                }
-                None => {
-                    if wrapscan {
-                        let rem = step % total;
-                        let target = if rem == 0 { 0 } else { total - rem };
-                        Ok(SearchJump {
-                            match_info: matches[target],
-                            wrapped: true,
-                            match_index: target,
-                            total_matches: total,
-                        })
-                    } else {
-                        Err(SearchError::HitTop)
-                    }
-                }
-            }
-        }
-    }
+    find_next_in_matches(
+        buf,
+        &matches,
+        display_pattern,
+        from_byte,
+        dir,
+        count,
+        wrapscan,
+        inclusive,
+    )
 }
 
 /// Returns `true` if `ch` is a Vim keyword character (`[[:alnum:]_]`).
@@ -530,37 +440,7 @@ pub fn project_matches_to_highlights(
     matches: &[SearchMatch],
     current_match: Option<SearchMatch>,
 ) -> ProjectedSearchHighlights {
-    let rope = buf.rope();
-    let mut per_row: BTreeMap<BufferRow, Vec<(usize, usize)>> = BTreeMap::new();
-
-    for m in matches {
-        if m.start_byte == m.end_byte {
-            // Zero-width matches are still jumpable, but have no span width to highlight,
-            // unless we project them only via current_match if needed.
-            continue;
-        }
-        let start_row = m.row.0;
-        let end_byte_clamped = m.end_byte.min(rope.len_bytes());
-        let end_row = if end_byte_clamped > m.start_byte {
-            rope.byte_to_line(end_byte_clamped.saturating_sub(1))
-        } else {
-            start_row
-        };
-
-        for row in start_row..=end_row {
-            let row_start_byte = rope.line_to_byte(row);
-            let row_content_end = row_start_byte + line_content_byte_len(buf, row);
-            let seg_start = m.start_byte.max(row_start_byte).min(row_content_end);
-            let seg_end = m.end_byte.min(row_content_end).max(seg_start);
-            if seg_end > seg_start {
-                per_row
-                    .entry(BufferRow(row))
-                    .or_default()
-                    .push((seg_start - row_start_byte, seg_end - row_start_byte));
-            }
-        }
-    }
-
+    let (per_row, _) = project_matches_with_starts(buf, matches);
     let cur = current_match.map(|m| (m.row, m.line_byte_start, m.line_byte_end));
     (per_row, cur)
 }
@@ -575,6 +455,7 @@ pub struct SearchEngine {
     highlight_active: bool,
     history: Vec<String>,
     incsearch_origin: Option<(CharIdx, VisualRow)>,
+    cache: SearchCache,
 }
 
 impl Default for SearchEngine {
@@ -601,7 +482,14 @@ impl SearchEngine {
             highlight_active: false,
             history: Vec::new(),
             incsearch_origin: None,
+            cache: SearchCache::new(),
         }
+    }
+
+    /// Returns cache hit/miss instrumentation counters.
+    #[must_use]
+    pub const fn cache_stats(&self) -> SearchCacheStats {
+        self.cache.stats()
     }
 
     /// Returns the active [`SearchOptions`].
@@ -616,10 +504,11 @@ impl SearchEngine {
     }
 
     /// Replaces the active [`SearchOptions`].
-    pub const fn set_options(&mut self, options: SearchOptions) {
+    pub fn set_options(&mut self, options: SearchOptions) {
         self.options = options;
         if !self.options.hlsearch {
             self.highlight_active = false;
+            self.cache.clear_highlights();
         }
     }
 
@@ -654,8 +543,9 @@ impl SearchEngine {
     }
 
     /// Clears active search highlighting (`<Esc>` / `:noh`).
-    pub const fn clear_highlight(&mut self) {
+    pub fn clear_highlight(&mut self) {
         self.highlight_active = false;
+        self.cache.clear_highlights();
     }
 
     /// Returns the recorded search history (oldest to newest).
@@ -715,6 +605,19 @@ impl SearchEngine {
         dir: SearchDirection,
         count: usize,
     ) -> Result<SearchJump, ModalError> {
+        self.execute_search_in(BufferId(0), buf, from_byte, pattern, dir, count)
+    }
+
+    /// Buffer-ID-keyed variant of [`Self::execute_search`] that populates and reuses the cache.
+    pub fn execute_search_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+        from_byte: usize,
+        pattern: &str,
+        dir: SearchDirection,
+        count: usize,
+    ) -> Result<SearchJump, ModalError> {
         let effective_pattern = if pattern.is_empty() {
             self.last_pattern
                 .clone()
@@ -724,46 +627,65 @@ impl SearchEngine {
         };
 
         let force_ic_only = pattern.is_empty() && self.last_force_ignorecase_only;
-        let regex = compile_search_regex(&effective_pattern, self.options, force_ic_only)?;
-
-        self.last_pattern = Some(effective_pattern.clone());
-        self.last_dir = dir;
-        self.last_force_ignorecase_only = force_ic_only;
-        self.push_history(effective_pattern.clone());
-        if self.options.hlsearch {
-            self.highlight_active = true;
-        }
-
-        find_next_with_mode(
+        let opts = self.options;
+        let entry =
+            self.cache
+                .ensure_entry(buffer_id, buf, &effective_pattern, opts, force_ic_only)?;
+        let jump = find_next_in_matches(
             buf,
-            &regex,
+            &entry.matches,
             &effective_pattern,
             from_byte,
             dir,
             count,
-            self.options.wrapscan,
+            opts.wrapscan,
             false,
         )
-        .map_err(ModalError::from)
+        .map_err(ModalError::from);
+
+        self.last_pattern = Some(effective_pattern.clone());
+        self.last_dir = dir;
+        self.last_force_ignorecase_only = force_ic_only;
+        self.push_history(effective_pattern);
+        if self.options.hlsearch {
+            self.highlight_active = true;
+        }
+
+        jump
     }
 
     /// Evaluates a live `incsearch` preview without mutating history or `last_pattern`.
     pub fn preview_incsearch(
-        &self,
+        &mut self,
         buf: &Buffer,
         origin_byte: usize,
         pattern: &str,
         dir: SearchDirection,
     ) -> Result<SearchJump, ModalError> {
-        let regex = compile_search_regex(pattern, self.options, false)?;
-        find_next_with_mode(
+        self.preview_incsearch_in(BufferId(0), buf, origin_byte, pattern, dir)
+    }
+
+    /// Buffer-ID-keyed variant of [`Self::preview_incsearch`] that populates the search cache.
+    pub fn preview_incsearch_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+        origin_byte: usize,
+        pattern: &str,
+        dir: SearchDirection,
+    ) -> Result<SearchJump, ModalError> {
+        let opts = self.options;
+        let entry = self
+            .cache
+            .ensure_entry(buffer_id, buf, pattern, opts, false)?;
+        find_next_in_matches(
             buf,
-            &regex,
+            &entry.matches,
             pattern,
             origin_byte,
             dir,
             1,
-            self.options.wrapscan,
+            opts.wrapscan,
             dir == SearchDirection::Forward,
         )
         .map_err(ModalError::from)
@@ -772,6 +694,18 @@ impl SearchEngine {
     /// Repeats the last search (`n` when `reverse == false`, `N` when `reverse == true`).
     pub fn repeat_last(
         &mut self,
+        buf: &Buffer,
+        from_byte: usize,
+        reverse: bool,
+        count: usize,
+    ) -> Result<SearchJump, ModalError> {
+        self.repeat_last_in(BufferId(0), buf, from_byte, reverse, count)
+    }
+
+    /// Buffer-ID-keyed variant of [`Self::repeat_last`] that reuses cached matches in `O(log M)`.
+    pub fn repeat_last_in(
+        &mut self,
+        buffer_id: BufferId,
         buf: &Buffer,
         from_byte: usize,
         reverse: bool,
@@ -786,19 +720,22 @@ impl SearchEngine {
         } else {
             self.last_dir
         };
-        let regex = compile_search_regex(&pattern, self.options, self.last_force_ignorecase_only)?;
-        if self.options.hlsearch {
+        let opts = self.options;
+        let force_ic = self.last_force_ignorecase_only;
+        let entry = self
+            .cache
+            .ensure_entry(buffer_id, buf, &pattern, opts, force_ic)?;
+        if opts.hlsearch {
             self.highlight_active = true;
         }
-
-        find_next_with_mode(
+        find_next_in_matches(
             buf,
-            &regex,
+            &entry.matches,
             &pattern,
             from_byte,
             dir,
             count,
-            self.options.wrapscan,
+            opts.wrapscan,
             false,
         )
         .map_err(ModalError::from)
@@ -812,6 +749,18 @@ impl SearchEngine {
         forward: bool,
         count: usize,
     ) -> Result<SearchJump, ModalError> {
+        self.search_word_under_cursor_in(BufferId(0), buf, cursor, forward, count)
+    }
+
+    /// Buffer-ID-keyed variant of [`Self::search_word_under_cursor`] that populates the cache.
+    pub fn search_word_under_cursor_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+        cursor: CharIdx,
+        forward: bool,
+        count: usize,
+    ) -> Result<SearchJump, ModalError> {
         let wm = word_match_under_cursor(buf, cursor)
             .ok_or_else(|| ModalError::PatternNotFound("No identifier under cursor".to_owned()))?;
         let pattern = whole_word_pattern(&wm.word);
@@ -820,48 +769,86 @@ impl SearchEngine {
         } else {
             SearchDirection::Backward
         };
-        let regex = compile_search_regex(&pattern, self.options, true)?;
-
-        self.last_pattern = Some(pattern.clone());
-        self.last_dir = dir;
-        self.last_force_ignorecase_only = true;
-        self.push_history(pattern.clone());
-        if self.options.hlsearch {
-            self.highlight_active = true;
-        }
-
-        find_next_with_mode(
+        let opts = self.options;
+        let entry = self
+            .cache
+            .ensure_entry(buffer_id, buf, &pattern, opts, true)?;
+        let jump = find_next_in_matches(
             buf,
-            &regex,
+            &entry.matches,
             &pattern,
             wm.start_byte,
             dir,
             count,
-            self.options.wrapscan,
+            opts.wrapscan,
             false,
         )
-        .map_err(ModalError::from)
+        .map_err(ModalError::from);
+
+        self.last_pattern = Some(pattern.clone());
+        self.last_dir = dir;
+        self.last_force_ignorecase_only = true;
+        self.push_history(pattern);
+        if self.options.hlsearch {
+            self.highlight_active = true;
+        }
+
+        jump
     }
 
     /// Computes highlight spans for `buf` if `highlight_active()` is `true`.
     #[must_use]
     pub fn project_highlights(
-        &self,
+        &mut self,
         buf: &Buffer,
         current_match: Option<SearchMatch>,
     ) -> ProjectedSearchHighlights {
-        if !self.highlight_active() {
-            return (BTreeMap::new(), None);
-        }
-        let Some(pattern) = self.last_pattern.as_deref() else {
-            return (BTreeMap::new(), None);
-        };
-        let Ok(regex) =
-            compile_search_regex(pattern, self.options, self.last_force_ignorecase_only)
+        let Some((hl, _, cur)) = self.project_highlights_shared_in(BufferId(0), buf, current_match)
         else {
             return (BTreeMap::new(), None);
         };
-        let matches = find_all_matches(buf, &regex);
-        project_matches_to_highlights(buf, &matches, current_match)
+        ((*hl).clone(), cur)
+    }
+
+    /// Returns cached shared highlights for `last_pattern` if `highlight_active()` is `true`.
+    pub(crate) fn project_highlights_shared_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+        current_match: Option<SearchMatch>,
+    ) -> Option<SharedSearchHighlights> {
+        if !self.highlight_active() {
+            return None;
+        }
+        let pattern = self.last_pattern.clone()?;
+        let (hl, starts) = self
+            .cache
+            .ensure_highlights(
+                buffer_id,
+                buf,
+                &pattern,
+                self.options,
+                self.last_force_ignorecase_only,
+            )
+            .ok()?;
+        let cur = current_match.map(|m| (m.row, m.line_byte_start, m.line_byte_end));
+        Some((hl, starts, cur))
+    }
+
+    /// Returns cached shared highlights for an `incsearch` preview pattern without requiring
+    /// `highlight_active()` to be set.
+    pub(crate) fn preview_highlights_shared_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+        pattern: &str,
+        current_match: Option<SearchMatch>,
+    ) -> Option<SharedSearchHighlights> {
+        let (hl, starts) = self
+            .cache
+            .ensure_highlights(buffer_id, buf, pattern, self.options, false)
+            .ok()?;
+        let cur = current_match.map(|m| (m.row, m.line_byte_start, m.line_byte_end));
+        Some((hl, starts, cur))
     }
 }

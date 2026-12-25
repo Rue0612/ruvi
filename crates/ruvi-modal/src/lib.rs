@@ -34,6 +34,7 @@ mod operators;
 mod repeat;
 pub mod scopes;
 pub mod search;
+mod search_cache;
 mod user_commands;
 mod visual;
 
@@ -81,9 +82,10 @@ pub use scopes::{
     KeymapEntry, KeymapRegistry, Leaders, ScopeContext,
 };
 pub use search::{
-    MAX_SEARCH_HISTORY, ProjectedSearchHighlights, SearchDirection, SearchEngine, SearchError,
-    SearchJump, SearchMatch, SearchOptions, compile_search_regex, find_all_matches, find_next,
-    project_matches_to_highlights, strip_case_flags, whole_word_pattern, word_under_cursor,
+    MAX_SEARCH_HISTORY, ProjectedSearchHighlights, SearchCacheStats, SearchDirection, SearchEngine,
+    SearchError, SearchJump, SearchMatch, SearchOptions, compile_search_regex, find_all_matches,
+    find_next, project_matches_to_highlights, strip_case_flags, whole_word_pattern,
+    word_under_cursor,
 };
 pub use user_commands::{UserCommand, UserCommands};
 
@@ -419,9 +421,15 @@ impl ModalEngine {
     }
 
     /// Updates [`SearchOptions`] on the internal search engine.
-    pub const fn set_search_options(&mut self, opts: SearchOptions) {
+    pub fn set_search_options(&mut self, opts: SearchOptions) {
         self.search_engine.set_options(opts);
         self.search_highlight_active = self.search_engine.highlight_active();
+    }
+
+    /// Returns cache hit/miss instrumentation counters for the search engine.
+    #[must_use]
+    pub const fn search_cache_stats(&self) -> SearchCacheStats {
+        self.search_engine.cache_stats()
     }
 
     /// Returns recorded search history (oldest to newest).
