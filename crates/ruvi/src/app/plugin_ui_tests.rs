@@ -17,7 +17,7 @@ fn the_picker_draws_over_the_chat() {
     plugins.register(picker::plugin_spec(
         std::env::temp_dir(),
         false,
-        std::sync::Arc::new(|| {}),
+        picker::Hooks::default(),
     ));
     assert!(plugins.load(picker::PLUGIN_NAME));
     plugins

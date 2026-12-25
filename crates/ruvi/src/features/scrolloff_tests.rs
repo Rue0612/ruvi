@@ -57,7 +57,7 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     host.register(picker::plugin_spec(
         dir.path().to_path_buf(),
         false,
-        std::sync::Arc::new(|| {}),
+        picker::Hooks::default(),
     ));
     let open = CommandId::new(picker::FILES_COMMAND);
     host.dispatch_command(&open, &editor, &registry, TERM);
