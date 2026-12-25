@@ -1,5 +1,6 @@
 //! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
 
+mod cell_modifiers;
 pub mod chat;
 mod dialog;
 pub mod docked_input;

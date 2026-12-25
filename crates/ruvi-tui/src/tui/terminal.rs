@@ -198,6 +198,16 @@ impl FrameSerializer {
         self.no_color
     }
 
+    /// The modifiers the terminal gets for a cell: without colors, a
+    /// [`CellModifiers::MARKED`] cell is reversed.
+    fn shown_modifiers(&self, mut mods: CellModifiers) -> CellModifiers {
+        if self.no_color && mods.contains(CellModifiers::MARKED) {
+            mods.insert(CellModifiers::REVERSE);
+        }
+        mods.remove(CellModifiers::MARKED);
+        mods
+    }
+
     /// Forces the next [`Self::serialize`] call to emit every cell regardless of prior state.
     pub fn invalidate_all(&mut self) {
         self.invalidated = true;
@@ -255,18 +265,19 @@ impl FrameSerializer {
                     push_cup(&mut self.buf, row, col);
                 }
 
+                let mods = self.shown_modifiers(cell.modifiers);
                 let need_full_reset = (cur_mods.contains(CellModifiers::BOLD)
-                    && !cell.modifiers.contains(CellModifiers::BOLD))
+                    && !mods.contains(CellModifiers::BOLD))
                     || (cur_mods.contains(CellModifiers::DIM)
-                        && !cell.modifiers.contains(CellModifiers::DIM))
+                        && !mods.contains(CellModifiers::DIM))
                     || (cur_mods.contains(CellModifiers::ITALIC)
-                        && !cell.modifiers.contains(CellModifiers::ITALIC))
+                        && !mods.contains(CellModifiers::ITALIC))
                     || (cur_mods.contains(CellModifiers::UNDERLINE)
-                        && !cell.modifiers.contains(CellModifiers::UNDERLINE))
+                        && !mods.contains(CellModifiers::UNDERLINE))
                     || (cur_mods.contains(CellModifiers::UNDERCURL)
-                        && !cell.modifiers.contains(CellModifiers::UNDERCURL))
+                        && !mods.contains(CellModifiers::UNDERCURL))
                     || (cur_mods.contains(CellModifiers::REVERSE)
-                        && !cell.modifiers.contains(CellModifiers::REVERSE))
+                        && !mods.contains(CellModifiers::REVERSE))
                     || (!self.no_color && cur_ul.is_some() && cell.underline_color.is_none());
 
                 if need_full_reset {
@@ -277,38 +288,35 @@ impl FrameSerializer {
                     cur_mods = CellModifiers::NONE;
                 }
 
-                if cell.modifiers != cur_mods {
-                    if cell.modifiers.contains(CellModifiers::BOLD)
-                        && !cur_mods.contains(CellModifiers::BOLD)
+                if mods != cur_mods {
+                    if mods.contains(CellModifiers::BOLD) && !cur_mods.contains(CellModifiers::BOLD)
                     {
                         self.buf.extend_from_slice(b"\x1b[1m");
                     }
-                    if cell.modifiers.contains(CellModifiers::DIM)
-                        && !cur_mods.contains(CellModifiers::DIM)
-                    {
+                    if mods.contains(CellModifiers::DIM) && !cur_mods.contains(CellModifiers::DIM) {
                         self.buf.extend_from_slice(b"\x1b[2m");
                     }
-                    if cell.modifiers.contains(CellModifiers::ITALIC)
+                    if mods.contains(CellModifiers::ITALIC)
                         && !cur_mods.contains(CellModifiers::ITALIC)
                     {
                         self.buf.extend_from_slice(b"\x1b[3m");
                     }
-                    if cell.modifiers.contains(CellModifiers::UNDERLINE)
+                    if mods.contains(CellModifiers::UNDERLINE)
                         && !cur_mods.contains(CellModifiers::UNDERLINE)
                     {
                         self.buf.extend_from_slice(b"\x1b[4m");
                     }
-                    if cell.modifiers.contains(CellModifiers::UNDERCURL)
+                    if mods.contains(CellModifiers::UNDERCURL)
                         && !cur_mods.contains(CellModifiers::UNDERCURL)
                     {
                         self.buf.extend_from_slice(b"\x1b[4:3m");
                     }
-                    if cell.modifiers.contains(CellModifiers::REVERSE)
+                    if mods.contains(CellModifiers::REVERSE)
                         && !cur_mods.contains(CellModifiers::REVERSE)
                     {
                         self.buf.extend_from_slice(b"\x1b[7m");
                     }
-                    cur_mods = cell.modifiers;
+                    cur_mods = mods;
                     sgr_dirty = true;
                 }
 

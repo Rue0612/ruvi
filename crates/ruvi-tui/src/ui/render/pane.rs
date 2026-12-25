@@ -414,16 +414,17 @@ pub(super) fn render_pane(
             theme.bg
         };
 
-        let diff_row_bg = pane
+        let diff_row_kind = pane
             .diff_highlights
             .and_then(|m| m.get(&entry.buffer_row))
-            .and_then(|kind| match kind {
-                DiffRowKind::Equal => None,
-                DiffRowKind::Added => Some(theme.diff.add_bg),
-                DiffRowKind::Deleted => Some(theme.diff.delete_bg),
-                DiffRowKind::Filler => Some(theme.diff.filler_bg),
-                DiffRowKind::Modified => Some(theme.diff.change_bg),
-            });
+            .copied();
+        let diff_row_bg = diff_row_kind.and_then(|kind| match kind {
+            DiffRowKind::Equal => None,
+            DiffRowKind::Added => Some(theme.diff.add_bg),
+            DiffRowKind::Deleted => Some(theme.diff.delete_bg),
+            DiffRowKind::Filler => Some(theme.diff.filler_bg),
+            DiffRowKind::Modified => Some(theme.diff.change_bg),
+        });
 
         if is_cursorline {
             for c in col_start..col_end {
@@ -508,6 +509,27 @@ pub(super) fn render_pane(
             );
         }
 
+        if !entry.is_continuation
+            && col_start < text_start_col
+            && let Some(marker) = diff_row_kind.and_then(diff_gutter_marker)
+        {
+            let marker_col = text_start_col - 1;
+            let occupied = grid
+                .get(abs_row, marker_col)
+                .is_some_and(|cell| grid.resolve_grapheme(&cell.grapheme) != " ");
+            if !occupied {
+                grid.set_cell_with_char(
+                    abs_row,
+                    marker_col,
+                    marker,
+                    theme.fg,
+                    row_bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+
         let base_text_bg = diff_row_bg.unwrap_or(row_bg);
         let mut row_seg_dcol: Option<usize> = None;
 
@@ -587,10 +609,10 @@ pub(super) fn render_pane(
                 let line_mode_row = visual_bounds
                     .as_ref()
                     .is_some_and(|vb| vb.is_line_mode(entry.buffer_row.0));
-                let breakindent_bg = if line_mode_row {
-                    theme.visual_bg
+                let (breakindent_bg, breakindent_mods) = if line_mode_row {
+                    (theme.visual_bg, CellModifiers::MARKED)
                 } else {
-                    base_text_bg
+                    (base_text_bg, CellModifiers::NONE)
                 };
 
                 // Breakindent spaces
@@ -608,7 +630,7 @@ pub(super) fn render_pane(
                             theme.fg,
                             breakindent_bg,
                             None,
-                            CellModifiers::NONE,
+                            breakindent_mods,
                         );
                     }
                     vis_col += 1;
@@ -678,7 +700,7 @@ pub(super) fn render_pane(
                                         1,
                                     )
                                 });
-                                let (cell_fg, cell_bg) = resolve_highlight_colors(
+                                let (cell_fg, cell_bg, hl_mods) = resolve_highlight_colors(
                                     is_vis,
                                     is_yank,
                                     is_cur_search,
@@ -700,13 +722,7 @@ pub(super) fn render_pane(
                                     ' '
                                 };
                                 grid.set_cell_with_char(
-                                    abs_row,
-                                    sc,
-                                    ch,
-                                    cell_fg,
-                                    cell_bg,
-                                    None,
-                                    CellModifiers::NONE,
+                                    abs_row, sc, ch, cell_fg, cell_bg, None, hl_mods,
                                 );
                             }
                             vis_col += 1;
@@ -731,7 +747,7 @@ pub(super) fn render_pane(
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
-                        let (cell_fg, cell_bg) = resolve_highlight_colors(
+                        let (cell_fg, cell_bg, hl_mods) = resolve_highlight_colors(
                             is_vis,
                             is_yank,
                             is_cur_search,
@@ -743,13 +759,7 @@ pub(super) fn render_pane(
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
-                            abs_row,
-                            sc,
-                            nbsp_char,
-                            cell_fg,
-                            cell_bg,
-                            None,
-                            CellModifiers::NONE,
+                            abs_row, sc, nbsp_char, cell_fg, cell_bg, None, hl_mods,
                         );
                         vis_col += 1;
                         logical_col += 1;
@@ -772,7 +782,7 @@ pub(super) fn render_pane(
                         let is_vis = visual_bounds.as_ref().is_some_and(|vb| {
                             vb.cell_selected(entry.buffer_row.0, abs_byte, g.len(), logical_col, 1)
                         });
-                        let (cell_fg, cell_bg) = resolve_highlight_colors(
+                        let (cell_fg, cell_bg, hl_mods) = resolve_highlight_colors(
                             is_vis,
                             is_yank,
                             is_cur_search,
@@ -784,13 +794,7 @@ pub(super) fn render_pane(
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
-                            abs_row,
-                            sc,
-                            trail_char,
-                            cell_fg,
-                            cell_bg,
-                            None,
-                            CellModifiers::NONE,
+                            abs_row, sc, trail_char, cell_fg, cell_bg, None, hl_mods,
                         );
                         vis_col += 1;
                         logical_col += 1;
@@ -832,7 +836,7 @@ pub(super) fn render_pane(
                         (text_fg, text_bg) = invisible_colors(theme);
                         text_mods = CellModifiers::NONE;
                     }
-                    let (cell_fg, cell_bg) = resolve_highlight_colors(
+                    let (cell_fg, cell_bg, hl_mods) = resolve_highlight_colors(
                         is_vis,
                         is_yank,
                         is_cur_search,
@@ -842,6 +846,7 @@ pub(super) fn render_pane(
                         text_bg,
                         theme,
                     );
+                    let cell_mods = text_mods | hl_mods;
 
                     for piece in shown.graphemes(true) {
                         let piece_w = UnicodeWidthStr::width(piece);
@@ -850,7 +855,7 @@ pub(super) fn render_pane(
                                 let sc =
                                     text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                                 grid.set_cell(
-                                    abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
+                                    abs_row, sc, piece, cell_fg, cell_bg, None, cell_mods,
                                 );
                             }
                         } else {
@@ -863,14 +868,14 @@ pub(super) fn render_pane(
                                     cell_fg,
                                     cell_bg,
                                     None,
-                                    CellModifiers::NONE,
+                                    hl_mods,
                                 );
                             } else if vis_col >= left_col && vis_col < right_col {
                                 let rel_col = vis_col - left_col;
                                 let sc = text_start_col + u16::try_from(rel_col).unwrap_or(0);
                                 if rel_col + 1 < text_cols_usize && sc + 1 < col_end {
                                     grid.set_cell(
-                                        abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
+                                        abs_row, sc, piece, cell_fg, cell_bg, None, cell_mods,
                                     );
                                     grid.set_continuation(
                                         abs_row,
@@ -878,21 +883,15 @@ pub(super) fn render_pane(
                                         cell_fg,
                                         cell_bg,
                                         None,
-                                        text_mods,
+                                        cell_mods,
                                     );
                                 } else if text_cols_usize == 1 {
                                     grid.set_cell(
-                                        abs_row, sc, piece, cell_fg, cell_bg, None, text_mods,
+                                        abs_row, sc, piece, cell_fg, cell_bg, None, cell_mods,
                                     );
                                 } else {
                                     grid.set_cell_with_char(
-                                        abs_row,
-                                        sc,
-                                        ' ',
-                                        cell_fg,
-                                        cell_bg,
-                                        None,
-                                        CellModifiers::NONE,
+                                        abs_row, sc, ' ', cell_fg, cell_bg, None, hl_mods,
                                     );
                                 }
                             }
@@ -920,7 +919,7 @@ pub(super) fn render_pane(
                         theme.fg,
                         theme.visual_bg,
                         None,
-                        CellModifiers::NONE,
+                        CellModifiers::MARKED,
                     );
                 }
             }
@@ -1074,6 +1073,16 @@ pub(super) fn render_pane(
     None
 }
 
+/// Textual gutter marker for a diff row so diff states do not rely on color alone.
+const fn diff_gutter_marker(kind: DiffRowKind) -> Option<char> {
+    match kind {
+        DiffRowKind::Equal | DiffRowKind::Filler => None,
+        DiffRowKind::Added => Some('+'),
+        DiffRowKind::Deleted => Some('-'),
+        DiffRowKind::Modified => Some('~'),
+    }
+}
+
 #[expect(
     clippy::fn_params_excessive_bools,
     clippy::too_many_arguments,
@@ -1088,19 +1097,23 @@ pub(super) fn resolve_highlight_colors(
     base_fg: Color,
     base_bg: Color,
     theme: &UiTheme,
-) -> (Color, Color) {
+) -> (Color, Color, CellModifiers) {
     if is_vis {
-        (base_fg, theme.visual_bg)
+        (base_fg, theme.visual_bg, CellModifiers::MARKED)
     } else if is_yank {
-        (theme.yank_fg, theme.yank_bg)
+        (theme.yank_fg, theme.yank_bg, CellModifiers::MARKED)
     } else if is_cur_search {
-        (theme.cursearch_fg, theme.cursearch_bg)
+        (
+            theme.cursearch_fg,
+            theme.cursearch_bg,
+            CellModifiers::MARKED,
+        )
     } else if is_search {
-        (theme.search_fg, theme.search_bg)
+        (theme.search_fg, theme.search_bg, CellModifiers::MARKED)
     } else if is_inline_diff {
-        (base_fg, theme.diff.text_bg)
+        (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {
-        (base_fg, base_bg)
+        (base_fg, base_bg, CellModifiers::NONE)
     }
 }
 
