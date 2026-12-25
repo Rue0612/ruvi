@@ -161,14 +161,14 @@ pub fn search(index: &FileIndex, needle: &Needle, only: Option<&[usize]>) -> Gre
     search_cancellable(index, needle, only, || false).unwrap_or_default()
 }
 
-/// Searches `index` for `needle`, checking `is_cancelled` between files and
-/// returning `None` early when the search has been superseded.
+/// Searches `index` for `needle`, checking `cancelled` between files and
+/// periodically within large files, returning `None` early when superseded.
 #[must_use]
 pub fn search_cancellable(
     index: &FileIndex,
     needle: &Needle,
     only: Option<&[usize]>,
-    is_cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool,
 ) -> Option<GrepResults> {
     let mut out = GrepResults::default();
     let all: Vec<usize>;
@@ -179,7 +179,7 @@ pub fn search_cancellable(
         &all
     };
     'files: for &file in candidates {
-        if is_cancelled() {
+        if cancelled() {
             return None;
         }
         let Some(path) = index.path(file) else {
@@ -190,6 +190,9 @@ pub fn search_cancellable(
         };
         let mut found = false;
         for (row, line) in text.lines().enumerate() {
+            if row > 0 && row.trailing_zeros() >= 8 && cancelled() {
+                return None;
+            }
             let Some(col) = needle.find(line) else {
                 continue;
             };
@@ -311,6 +314,24 @@ mod tests {
         assert_eq!(r.hits.len(), 1);
         assert!(r.hits[0].text.len() <= MAX_TEXT_BYTES);
         assert_eq!(r.hits[0].match_start, None);
+    }
+
+    #[test]
+    fn search_cancellable_stops_when_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (_d, index) = project();
+        let needle = Needle::new("foo").unwrap();
+        let cancelled = AtomicBool::new(true);
+        assert!(
+            search_cancellable(&index, &needle, None, || cancelled.load(Ordering::Relaxed))
+                .is_none()
+        );
+        cancelled.store(false, Ordering::Relaxed);
+        let results =
+            search_cancellable(&index, &needle, None, || cancelled.load(Ordering::Relaxed))
+                .unwrap();
+        assert_eq!(results.hits.len(), 2);
     }
 
     #[test]

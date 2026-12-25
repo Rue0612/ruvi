@@ -1,4 +1,4 @@
-//! Rounded-corner floating box drawing primitive.
+//! The rounded border box behind every float.
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;

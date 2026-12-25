@@ -4,9 +4,11 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::source::{PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
+
+const FILES_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
 
 /// The project's files, fuzzy-ranked.
 pub(crate) struct FilesSource {
@@ -21,12 +23,16 @@ pub(crate) struct FilesSource {
 impl FilesSource {
     /// Opens the file picker with an optional cached index and scan status.
     pub(crate) fn new(index: Option<Arc<FileIndex>>, scanning: bool, have_nerd_font: bool) -> Self {
+        let mut ranker = Ranker::new();
+        let hits = index
+            .as_deref()
+            .map_or_else(Vec::new, |idx| ranker.rank(idx, ""));
         Self {
             index,
             scanning,
-            ranker: Ranker::new(),
+            ranker,
             have_nerd_font,
-            hits: Vec::new(),
+            hits,
         }
     }
 
@@ -92,6 +98,21 @@ impl PickerSource for FilesSource {
 
     fn len(&self) -> usize {
         self.hits.len()
+    }
+
+    fn display_state(&self, query: &str) -> DisplayState {
+        let Some(index) = self.index.as_deref() else {
+            return DisplayState::Indexing;
+        };
+        if index.is_empty() && query.is_empty() {
+            DisplayState::Empty("No files found")
+        } else {
+            DisplayState::Ready
+        }
+    }
+
+    fn footer(&self) -> &'static str {
+        FILES_FOOTER
     }
 
     fn filter(&mut self, query: &str) {
