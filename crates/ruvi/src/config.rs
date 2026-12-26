@@ -690,10 +690,17 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
     /// The minimap full-screen code in the map tab starts with (`"current_level"`).
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// The map glides when it moves, instead of jumping (`true`).
+    pub map_smooth_scroll: bool,
+    /// How long that glide takes, in milliseconds (`150`).
+    pub map_smooth_scroll_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -804,8 +811,11 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            map_smooth_scroll: true,
+            map_smooth_scroll_duration: 150,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -902,6 +912,7 @@ impl RuviConfig {
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
+            map_line_detour: self.map_line_detour,
         }
     }
 

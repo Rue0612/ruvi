@@ -500,7 +500,7 @@ fn event_loop(
             .and_then(ruvi_core::watcher::FileWatcher::next_debounce_deadline)
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
-        let animation_wait = editor.animation_wait(now);
+        let animation_wait = app::plugin_ui::animation_wait(editor, services, now);
         let progress_wait = services
             .progress
             .deadline(now)

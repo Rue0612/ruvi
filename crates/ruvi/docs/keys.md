@@ -155,7 +155,7 @@ You can answer once the whole question was on the screen for `question_delay` (`
 
 ## Map tab (`map-tab`)
 
-A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. These keys are in `[keymaps.map]`:
+A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. How its view moves (the mouse drag, the selection kept in the middle, the glide) is the same on every plugin's map, the cards below included. These keys are in `[keymaps.map]`:
 
 - `h` `j` `k` `l`, arrows — Nearest node on that side
 - `]n` / `[n` — Next / previous node in the recommended order
@@ -170,7 +170,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
 
-Click a box or filter to select it. Closing the tab ends the walkthrough.
+Click a box or filter to select it. Drag an empty space to move the view with the mouse, also past the edges of the map; zooming or opening another map frames it again. On a map bigger than the screen, moving by the keys keeps the selected box in the middle, and the view stops at the map's edges. A move that isn't a drag glides there (`map_smooth_scroll`, `:help options`). Closing the tab ends the walkthrough.
 
 ### A map of cards (`map-cards`)
 

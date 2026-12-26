@@ -19,7 +19,7 @@ use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
 use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
-use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
+use ruvi_tui::ui::flow::{cards_canvas, map_canvas, render_map_tab};
 use ruvi_tui::ui::review::{MapCodeBar, render_map_code_bar};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
@@ -28,6 +28,7 @@ use super::flow::PluginFlows;
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
+use super::map_pointer::Motion;
 use super::map_typing::OverCard;
 use super::review::PluginReviews;
 
@@ -42,7 +43,7 @@ pub(super) struct MapTab {
     /// The tab's one window.
     win: WindowId,
     buffer: BufferId,
-    view: MapView,
+    pub(super) view: MapView,
     /// The code shown in place of the map, if any.
     code: Option<MapCode>,
     /// What is open over the map, for one of its cards.
@@ -65,6 +66,8 @@ pub(crate) struct MapTabs {
     pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
+    /// The glide and the drag of the map on screen.
+    pub(super) motion: Motion,
     /// Active card-map tab and keymap registry revision last synced into `card_keys`.
     pub(super) card_keys_sync: Option<(TabId, u64)>,
 }
@@ -282,6 +285,7 @@ impl MapTabs {
         }
         let map = tab.view.layout_cached(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area, session));
+        let placement = self.motion.shown(placement);
         let theme = theme.for_plugin(&session.plugin);
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
@@ -291,49 +295,6 @@ impl MapTabs {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         }
     }
-
-    /// A click at screen `(col, row)` in the map tab of the active tab:
-    /// selects the box or the filter under it. Returns whether the click
-    /// was taken by the map, which it is not while code shows.
-    pub(crate) fn click(
-        &mut self,
-        flows: &mut PluginFlows,
-        editor: &EditorState,
-        at: (u16, u16),
-    ) -> bool {
-        let area = map_area(editor);
-        let tab = editor.active_tab_id();
-        if self.code_in(tab).is_some() {
-            return false;
-        }
-        let Some((flow, view)) = self.view_mut(tab) else {
-            return false;
-        };
-        let Some(session) = flows.session_mut(flow) else {
-            return true;
-        };
-        let map = view.layout_cached(session, sizes(editor));
-        let placement = view.placement(&map, canvas_size(area, session));
-        if is_cards(session) {
-            if let Some(id) = map_cards::card_at(&map, placement, editor, at) {
-                let _ = view.select(session, &id);
-            }
-            return true;
-        }
-        let snapshot = session.snapshot();
-        match hit_test_map_tab(&snapshot, &map, placement, area, at) {
-            Some(FlowMapHit::Node(id)) => {
-                let id = id.to_owned();
-                let _ = view.select(session, &id);
-            }
-            Some(FlowMapHit::Filter(filter)) => {
-                let filter = filter.map(str::to_owned);
-                let _ = session.set_filter(filter.as_deref());
-            }
-            None => {}
-        }
-        true
-    }
 }
 
 /// The map's sizes from the options of the active window.
@@ -341,6 +302,7 @@ pub(crate) fn sizes(editor: &EditorState) -> MapSizes {
     MapSizes {
         textwidth: usize::from(editor.active_window().options.textwidth),
         view: cells(cards_canvas(map_area(editor))),
+        line_detour: usize::from(editor.active_window().options.map_line_detour),
     }
 }
 

@@ -73,6 +73,7 @@ fn layer_filter_highlights_matching_path_and_cycles_cleanly() {
         MapSizes {
             textwidth: 80,
             view: (100, 30),
+            line_detour: 30,
         },
     );
     let dimmed = |id: &str| map.find(id).unwrap().dimmed;

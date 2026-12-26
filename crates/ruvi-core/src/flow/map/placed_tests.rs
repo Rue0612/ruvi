@@ -8,6 +8,7 @@ use crate::flow::{
 pub(in crate::flow::map) const SIZES: MapSizes = MapSizes {
     textwidth: 80,
     view: (100, 23),
+    line_detour: 30,
 };
 
 /// A card on `map`, `place` columns and rows from its middle.
@@ -325,6 +326,7 @@ fn a_new_far_column_moves_nothing_beside_another_team() {
     for size in [(100, 23), (200, 60)] {
         let sizes = MapSizes {
             view: size,
+            line_detour: 30,
             ..SIZES
         };
         let at = |store: &mut FlowStore| {

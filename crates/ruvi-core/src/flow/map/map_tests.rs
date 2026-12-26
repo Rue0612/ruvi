@@ -9,6 +9,7 @@ use crate::flow::{FlowEdgeState, FlowNodeKind, FlowSession};
 const SIZES: MapSizes = MapSizes {
     textwidth: 40,
     view: (100, 30),
+    line_detour: 30,
 };
 /// A view large enough for every map here.
 const BIG_VIEW: (usize, usize) = (200, 60);
