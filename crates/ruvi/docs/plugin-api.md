@@ -367,6 +367,8 @@ A flow is a graph of cards, for a tour or a review:
   - `opens`: the name of the map `<CR>` enters. Several cards can open the same one. A name with no cards opens nothing, and `<CR>` runs the first action.
 
   With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others is narrow in a column of its own, and selecting it leaves only what it shares with the middle.
+- **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
+- **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.
 - **`summary`, for `around`:** the runs of text on the first line. `ui/flow/update` replaces it.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.

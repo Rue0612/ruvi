@@ -20,7 +20,7 @@ pub(super) const MIN_CARD_WIDTH: usize = 20;
 /// Empty rows between two rows of cards, as many as fit.
 const ROW_GAPS: (usize, usize) = (1, 3);
 /// Rows of cards that should fit in the view.
-const ROWS: usize = 3;
+pub(super) const ROWS: usize = 3;
 
 /// Column and row of a card, counted from the hub.
 type Slot = (isize, isize);
