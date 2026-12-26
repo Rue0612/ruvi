@@ -2,13 +2,14 @@
 //! what the buffer remembers once it is in place.
 
 use std::fs;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::Path;
 
 use tempfile::NamedTempFile;
 
 use super::{IoError, UTF8_BOM, file_identity};
 use crate::buffer::{Buffer, LineEnding};
+use crate::disk_stamp::DiskStamp;
 
 /// Creates the save temp file. On Unix it is requested with mode `0o666` so the
 /// process umask decides the final mode of a newly created file, as with any
@@ -28,7 +29,10 @@ fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
 
 /// Writes `buffer`, synced, to a temporary file beside `target` with the
 /// permissions `target` has.
-pub(crate) fn write_temp(buffer: &Buffer, target: &Path) -> Result<NamedTempFile, IoError> {
+pub(crate) fn write_temp(
+    buffer: &Buffer,
+    target: &Path,
+) -> Result<(NamedTempFile, DiskStamp), IoError> {
     let parent_dir = match target.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
@@ -68,12 +72,22 @@ pub(crate) fn write_temp(buffer: &Buffer, target: &Path) -> Result<NamedTempFile
     }
 
     temp.as_file().sync_all()?;
-    Ok(temp)
+    let stamp = stamp_of(temp.as_file())?;
+    Ok((temp, stamp))
 }
 
-/// Marks `buffer` as saved to `target`, which was just written.
-pub(crate) fn mark_written(buffer: &mut Buffer, target: &Path) -> io::Result<()> {
+/// The stamp of everything written to `file`.
+fn stamp_of(mut file: &fs::File) -> io::Result<DiskStamp> {
+    let mut bytes = Vec::new();
+    file.rewind()?;
+    file.read_to_end(&mut bytes)?;
+    Ok(DiskStamp::of_bytes(&bytes))
+}
+
+/// Marks `buffer` as saved to `target`, which now holds `stamp`.
+pub(crate) fn mark_written(buffer: &mut Buffer, target: &Path, stamp: DiskStamp) -> io::Result<()> {
     buffer.set_file_identity(Some(file_identity(target)?));
+    buffer.set_disk_stamp(stamp);
     buffer.mark_saved();
     Ok(())
 }

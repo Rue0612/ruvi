@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatOpenParams, ChatPendingParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatOpenParams, ChatPendingParams,
     ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{

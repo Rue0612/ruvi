@@ -42,6 +42,8 @@ pub(crate) enum DialogOwner {
     ReviewFinish(u64),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
+    /// Writing over a file that changed on disk since it was read.
+    Overwrite,
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -86,13 +88,18 @@ pub(crate) enum DialogAction {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DialogState {
     owner: Option<DialogOwner>,
+    /// An answer the event loop still has to run.
+    pub(crate) answered: Option<Action>,
 }
 
 impl DialogState {
     /// Creates an empty dialog state (no open dialog).
     #[must_use]
     pub(crate) const fn new() -> Self {
-        Self { owner: None }
+        Self {
+            owner: None,
+            answered: None,
+        }
     }
 
     /// Whether a dialog is currently open.
@@ -214,6 +221,7 @@ impl DialogState {
                 DialogOwner::ReviewAcceptFile(_)
                     | DialogOwner::ReviewFinish(_)
                     | DialogOwner::Recovery
+                    | DialogOwner::Overwrite
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
@@ -349,6 +357,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
             | DialogOwner::Recovery
+            | DialogOwner::Overwrite
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -420,6 +429,10 @@ pub(crate) fn feed(
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);
+                    }
+                    DialogOwner::Overwrite => {
+                        let more = modal.overwrite_has_more(editor);
+                        services.dialog.answered = Some(super::overwrite::answer(resolution, more));
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

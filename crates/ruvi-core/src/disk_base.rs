@@ -114,7 +114,7 @@ impl DiskBase {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let temp = io::write_temp(buffer, path)?;
+        let (temp, stamp) = io::write_temp(buffer, path)?;
         self.check(path)?;
         if self.contents.is_some() {
             temp.persist(path).map_err(IoError::from)?;
@@ -125,7 +125,7 @@ impl DiskBase {
                     _ => IoError::from(e).into(),
                 })?;
         }
-        io::mark_written(buffer, path)?;
+        io::mark_written(buffer, path, stamp)?;
         Ok(())
     }
 }

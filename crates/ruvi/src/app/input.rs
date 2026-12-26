@@ -134,3 +134,14 @@ pub fn map_ui_key_event(ev: UiKeyEvent) -> Option<KeyPress> {
     let modifiers = ModalKeyModifiers::new(shift, ctrl, alt);
     Some(KeyPress::new(code, modifiers).normalized())
 }
+
+pub(crate) fn build_scope_context(editor: &EditorState) -> ScopeContext {
+    let mut ctx = ScopeContext::new(editor.active_buffer_id());
+    if let Some(ft) = editor.active_buffer().filetype() {
+        ctx = ctx.with_filetype(ft);
+    }
+    if let Some(layer) = editor.active_key_layer() {
+        ctx = ctx.with_layer(layer);
+    }
+    ctx
+}

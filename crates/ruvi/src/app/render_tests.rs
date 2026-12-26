@@ -194,7 +194,13 @@ fn the_packages_screen_hides_the_progress_window() {
         &ruvi_modal::KeymapRegistry::new(),
         (COLS, ROWS),
     );
-    let frame = screen.frame();
+    // A worker thread reads the list, and both frames must show it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut frame = screen.frame();
+    while frame.contains("Reading packages") && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame = screen.frame();
+    }
     assert!(frame.contains("Packages"));
     screen.editor.set_progress(None);
     assert_eq!(

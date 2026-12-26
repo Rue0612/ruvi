@@ -107,11 +107,12 @@ pub(super) fn card_at(
     hit_test_cards(map, placement, map_area(editor), at).map(str::to_owned)
 }
 
-/// Whether `[keymaps]` binds a sequence that starts with `key` in a map tab.
-fn is_bound(registry: &KeymapRegistry, key: KeyPress) -> bool {
+/// Whether `[keymaps]` binds a sequence that starts with `key` in a tab of
+/// `filetype`.
+pub(super) fn is_bound(registry: &KeymapRegistry, filetype: &str, key: KeyPress) -> bool {
     let scope = KeyScope::ModeFiletype {
         mode: Mode::Normal,
-        filetype: MAP_FILETYPE.into(),
+        filetype: filetype.into(),
     };
     let entries = registry.entries_for_scope(&scope);
     let mut keys = entries.iter().filter_map(|e| e.sequence.0.first());
@@ -148,7 +149,7 @@ impl PluginUi {
             return false;
         };
         let plain = !key.modifiers.ctrl && !key.modifiers.alt;
-        if !plain || !ch.is_ascii_alphanumeric() || is_bound(registry, key) {
+        if !plain || !ch.is_ascii_alphanumeric() || is_bound(registry, MAP_FILETYPE, key) {
             return false;
         }
         let Some(session) = self.cards_here(editor) else {

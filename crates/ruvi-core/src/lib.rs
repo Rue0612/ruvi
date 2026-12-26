@@ -11,6 +11,7 @@ pub mod coords;
 pub mod diagnostics;
 pub mod diff;
 pub mod disk_base;
+pub mod disk_stamp;
 pub mod display_map;
 pub mod editor;
 pub mod extmarks;

@@ -50,6 +50,16 @@ When you open a file that has a copy, Ruvi asks what to do:
 
 If another Ruvi has the file open with unsaved changes, a message says so instead.
 
+## Files That Changed on Disk
+
+If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`, `:x`, `:wa`, `:wqa` and `:confirm` ask before writing it:
+
+- `y` **Overwrite** — Write your text over it, then finish the command
+- `c` **Cancel** — Write nothing more and don't quit (also `<CR>` and `<Esc>`)
+- `s` **Skip this file** — Offered when `:wa` or `:wqa` has other changed files to ask about: keep this one and go on
+
+`:wa` and `:wqa` save the unchanged files before they ask. A skipped file keeps them from quitting. `:w!` writes without asking, `:e!` drops your changes and reads the file again. A deleted file is written without a question.
+
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
