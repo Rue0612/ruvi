@@ -2,12 +2,14 @@
 
 mod background;
 mod buffers;
+mod close;
 mod decorations;
 pub mod diagnostics;
 mod diff;
 mod folds;
 mod marks;
 mod message_area;
+mod open_files;
 mod quickfix;
 mod registers;
 mod scratch;
@@ -451,6 +453,8 @@ pub struct WindowState {
     pub jumplist: JumpList,
     /// Per-window location list (`:lopen` / `:lnext`).
     pub loclist: QuickfixList,
+    /// The window whose location list led here, when it isn't this one's.
+    pub loclist_owner: Option<WindowId>,
     /// Synchronize vertical scrolling with sibling `scrollbind` windows.
     pub scrollbind: bool,
     /// Enable side-by-side structural diff highlights in this window.
@@ -497,6 +501,7 @@ impl WindowState {
             options,
             jumplist: JumpList::new(),
             loclist: QuickfixList::new(),
+            loclist_owner: None,
             scrollbind: false,
             diff_mode: false,
             qf_kind: None,
@@ -576,6 +581,8 @@ pub struct EditorState {
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
+    /// The buffer `search_highlights` are for.
+    search_buffer: BufferId,
     search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
@@ -667,6 +674,7 @@ impl EditorState {
             floats: Vec::new(),
             visual_selection: None,
             search_highlights: Arc::new(BTreeMap::new()),
+            search_buffer: BufferId(0),
             search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,

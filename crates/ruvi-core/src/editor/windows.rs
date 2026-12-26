@@ -72,66 +72,24 @@ impl EditorState {
     /// Puts `win_id` alone in a new tabpage right after the active one and
     /// focuses it.
     pub(super) fn insert_tab_after_active(&mut self, win_id: WindowId) -> TabId {
-        let tab_id = TabId(self.next_tab_id);
-        self.next_tab_id = self.next_tab_id.saturating_add(1);
-        self.tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
-        if let Some(pos) = self.tab_order.iter().position(|&id| id == self.active_tab) {
-            self.tab_order.insert(pos + 1, tab_id);
-        } else {
-            self.tab_order.push(tab_id);
-        }
-        self.tabs.insert(tab_id, vec![win_id]);
-
+        let active = self.tab_order.iter().position(|&id| id == self.active_tab);
+        let pos = active.map_or(self.tab_order.len(), |pos| pos + 1);
+        let tab_id = self.insert_tab_at(pos, win_id);
         self.active_tab = tab_id;
         self.set_active_window(win_id);
         self.refresh_diff_cache();
         tab_id
     }
 
-    /// Closes the active window (or active tab if it has 1 window and other tabs remain).
-    ///
-    /// Returns `Err(LayoutError::CannotCloseLastWindow)` when closing the last window of the
-    /// last tabpage (`E444`).
-    pub fn close_active_window(&mut self) -> Result<WindowId, LayoutError> {
-        let tab = self
-            .tab_pages
-            .get_mut(&self.active_tab)
-            .expect("active tab must exist");
-        match tab.root.close_window(self.active_window) {
-            Ok(next_focus) => {
-                let closed_id = self.active_window;
-                tab.active_window = next_focus;
-                self.set_active_window(next_focus);
-                self.windows.remove(&closed_id);
-                self.sync_tabs_cache_for(self.active_tab);
-                self.refresh_diff_cache();
-                Ok(next_focus)
-            }
-            Err(LayoutError::CannotCloseLastWindow) => {
-                if self.tab_order.len() > 1 {
-                    let _ = self.close_tab()?;
-                    Ok(self.active_window)
-                } else {
-                    Err(LayoutError::CannotCloseLastWindow)
-                }
-            }
-            Err(err) => Err(err),
-        }
-    }
-
-    /// Closes all other windows in the active tabpage (`<C-w>o` / `:only`), returning closed IDs.
-    pub fn only_active_window(&mut self) -> Vec<WindowId> {
-        let tab = self
-            .tab_pages
-            .get_mut(&self.active_tab)
-            .expect("active tab must exist");
-        let closed = tab.root.only_window(self.active_window);
-        for wid in &closed {
-            self.windows.remove(wid);
-        }
-        self.sync_tabs_cache_for(self.active_tab);
-        self.refresh_diff_cache();
-        closed
+    /// Puts `win_id` alone in a new tabpage at `pos` of the tabline, without
+    /// focusing it.
+    pub(super) fn insert_tab_at(&mut self, pos: usize, win_id: WindowId) -> TabId {
+        let tab_id = TabId(self.next_tab_id);
+        self.next_tab_id = self.next_tab_id.saturating_add(1);
+        self.tab_pages.insert(tab_id, TabPage::new(tab_id, win_id));
+        self.tab_order.insert(pos, tab_id);
+        self.tabs.insert(tab_id, vec![win_id]);
+        tab_id
     }
 
     /// Moves focus to the nearest neighbor window in `dir` within `area`.
@@ -221,9 +179,7 @@ impl EditorState {
 
     /// Opens a new tabpage containing a fresh empty buffer and focuses it.
     pub fn new_tab(&mut self) -> TabId {
-        let buf_id = BufferId(self.next_buffer_id);
-        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
-        self.buffers.insert(buf_id, Buffer::new());
+        let buf_id = self.insert_buffer(Buffer::new());
 
         let win_id = WindowId(self.next_window_id);
         self.next_window_id = self.next_window_id.saturating_add(1);
@@ -233,31 +189,10 @@ impl EditorState {
         self.insert_tab_after_active(win_id)
     }
 
-    /// Closes the active tabpage and switches to an adjacent tabpage.
-    ///
-    /// Returns `Err(LayoutError::CannotCloseLastWindow)` if only one tabpage remains.
-    pub fn close_tab(&mut self) -> Result<TabId, LayoutError> {
-        if self.tab_order.len() <= 1 {
-            return Err(LayoutError::CannotCloseLastWindow);
-        }
-        let pos = self
-            .tab_order
-            .iter()
-            .position(|&id| id == self.active_tab)
-            .unwrap_or(0);
-        let old_tab_id = self.tab_order.remove(pos);
-        self.tabs.remove(&old_tab_id);
-        if let Some(old_tab) = self.tab_pages.remove(&old_tab_id) {
-            for wid in old_tab.root.window_ids() {
-                self.windows.remove(&wid);
-            }
-        }
-        let new_pos = pos.min(self.tab_order.len() - 1);
-        let next_tab_id = self.tab_order[new_pos];
-        self.active_tab = next_tab_id;
-        self.set_active_window(self.tab_pages[&next_tab_id].active_window);
-        self.refresh_diff_cache();
-        Ok(next_tab_id)
+    /// The tab the user was in when a file opened in tab `id`.
+    #[must_use]
+    pub fn tab_opened_from(&self, id: TabId) -> Option<TabId> {
+        self.tab_pages.get(&id)?.opened_from
     }
 
     /// Switches to the next tabpage (`gt`), wrapping around.

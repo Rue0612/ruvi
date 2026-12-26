@@ -29,6 +29,25 @@ impl EditorState {
             .loclist
     }
 
+    /// The location list of window `id`.
+    pub fn loclist_mut(&mut self, id: WindowId) -> Option<&mut QuickfixList> {
+        self.windows.get_mut(&id).map(|win| &mut win.loclist)
+    }
+
+    /// The window whose location list the `:l` commands use: the one of the
+    /// list window the user is in, the one that led to this file, or this one.
+    #[must_use]
+    pub fn loclist_window(&self) -> WindowId {
+        let win = &self.windows[&self.active_window];
+        match win.qf_kind {
+            Some(QfWindowKind::Location(owner)) => owner,
+            _ => win
+                .loclist_owner
+                .filter(|owner| win.loclist.is_empty() && self.windows.contains_key(owner))
+                .unwrap_or(self.active_window),
+        }
+    }
+
     /// Opens or refreshes a bottom horizontal quickfix/location-list split (`:copen` / `:lopen`).
     pub fn open_quickfix_window(&mut self, kind: QfWindowKind) -> WindowId {
         let origin_win = match kind {
@@ -100,11 +119,15 @@ impl EditorState {
     }
 
     /// Closes the open quickfix or location-list window (`:cclose` /
-    /// `:lclose`): the one in the active tab when lists open as splits, in any
-    /// tab when they open in tabs. Focus goes back to the window the list was
+    /// `:lclose`): the one in the active tab first, else in any tab. Focus goes back to the window the list was
     /// opened from when it still exists.
     pub fn close_quickfix_window(&mut self, kind: QfWindowKind) -> bool {
-        let Some(qf_win_id) = self.find_quickfix_window(kind) else {
+        let of_kind = |win: &&WindowState| win.qf_kind == Some(kind);
+        // A file the list led to is in another tab than the list.
+        let Some(qf_win_id) = self
+            .find_quickfix_window(kind)
+            .or_else(|| self.windows.values().find(of_kind).map(|win| win.id))
+        else {
             return false;
         };
         let origin = self.windows[&qf_win_id].qf_origin_window;
@@ -149,16 +172,36 @@ impl EditorState {
         true
     }
 
-    /// Jumps to `entry` in the active window, recording the origin in the jump list.
-    pub fn jump_to_quickfix_entry(&mut self, entry: &QuickfixEntry) -> Result<(), IoError> {
-        self.record_jump();
-        if let Some(bid) = entry.buffer_id
-            && self.buffers.contains_key(&bid)
+    /// Goes to `entry` of the location list of window `owner`, which the
+    /// window it lands in keeps using.
+    ///
+    /// # Errors
+    /// Those of [`Self::jump_to_quickfix_entry`].
+    pub fn jump_to_loclist_entry(
+        &mut self,
+        owner: WindowId,
+        entry: &QuickfixEntry,
+    ) -> Result<(), IoError> {
+        self.jump_to_quickfix_entry(entry)?;
+        if self.active_window != owner
+            && let Some(win) = self.windows.get_mut(&self.active_window)
         {
-            if bid != self.active_buffer_id() {
-                self.focus_buffer_in_active_window(bid);
-            }
-        } else if !entry.path.as_os_str().is_empty() {
+            win.loclist = QuickfixList::new();
+            win.loclist_owner = Some(owner);
+        }
+        Ok(())
+    }
+
+    /// Goes to `entry`, recording the origin in the jump list.
+    pub fn jump_to_quickfix_entry(&mut self, entry: &QuickfixEntry) -> Result<(), IoError> {
+        let open = entry.buffer_id.filter(|id| self.buffers.contains_key(id));
+        if open.is_none() && entry.path.as_os_str().is_empty() {
+            return Ok(()); // The buffer it was in is closed.
+        }
+        self.record_jump();
+        if let Some(bid) = open {
+            self.go_to_buffer(bid);
+        } else {
             let _ = self.open_file(&entry.path)?;
         }
         let target_pt = BufferPoint::new(entry.row, entry.col);

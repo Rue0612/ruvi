@@ -164,7 +164,7 @@ fn tabline_click(
         if tab == editor.active_tab_id() {
             modal.exit_visual_on_focus_change();
         }
-        if editor.close_tab_by_id(tab).is_err() {
+        if modal.close_tab(tab, editor).is_err() {
             return false;
         }
         let _ = editor.set_hovered_tab(None);

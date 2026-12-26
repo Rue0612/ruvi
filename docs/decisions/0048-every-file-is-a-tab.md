@@ -2,7 +2,7 @@
 
 Accepted, 2026-12-26
 
-**Decision:** as in VS Code, an open file always has a tab. There are no hidden buffers.
+**Decision:** as in VS Code, an open file always has a tab, and no file stays open out of sight. It is open while a window shows it.
 - Opening a file that is already open goes to its tab.
 - Closing the tab closes the file, and asks first if there are unsaved changes.
 - `:bn` and `:bp` walk the tabs.
@@ -15,6 +15,17 @@ The tabline already shows from the second tab on (`showtabline = 1`), so it stay
 
 This extends 0004, which opens new windows in tabs, to files. It departs from Neovim's hidden buffers on purpose.
 
+How a file closes:
+- The core refuses to close a window when that would lose unsaved changes, so no command, click or plugin can. Only the user's own answer, or a `!`, drops them.
+- The question is a dialog: save, close without saving, cancel. Closing without saving has no letter, so a key typed too early can't lose work. A file without a name is not offered saving.
+- `:only` has no single file to ask about, so it stops.
+- The jump list goes along to the next tab, so `<C-o>` still goes back.
+
+Files opened in the background:
+- One with unsaved changes gets a tab at the end of the bar, and the user stays where they are. A language server's rename does this.
+- One with none, such as a file a review already saved, has no tab and is not listed. Ruvi keeps its text only so that undo still works.
+- A file opened from a plugin's tab, inside that tab's folder, keeps that folder as its root.
+
 **Why:** what is open is what you see in the tabs, and looking around does not pile tabs up.
 
 **Rejected:**
@@ -22,7 +33,6 @@ This extends 0004, which opens new windows in tabs, to files. It departs from Ne
 - A tab for every file, with no preview tab: tabs pile up while you only look around.
 
 **Open:**
-- What a file opened in the background gets, by a plugin, an agent or an LSP rename.
 - What `:split` does, since 0004 opens it in a new tab and a file now has one tab.
 - How to pin a tab.
 - The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.

@@ -56,6 +56,7 @@ pub(crate) fn execute_actions(
             super::overwrite::note_saved(&dirty_before, written, editor, services, config);
         }
         super::overwrite::ask(editor, modal, services);
+        super::save_question::ask(editor, modal, services);
         match executed {
             Ok(outcome) => {
                 sync_buffer_services(editor, modal, services, config);

@@ -331,7 +331,7 @@ fn supports_tab_and_split_targets_with_focus_true_and_false() {
     );
     assert_eq!(cursor_line_col(&editor, split_win), (1, 2));
 
-    // Tab with focus: true moves focus to the new tab.
+    // Tab with focus: true goes to the tab the file already has.
     let res_focus = handle_editor_open(
         &mut editor,
         &EditorOpenParams {
@@ -345,8 +345,47 @@ fn supports_tab_and_split_targets_with_focus_true_and_false() {
         &roots,
     )
     .unwrap();
-    assert_eq!(editor.tab_count(), 3);
-    assert_ne!(editor.active_tab_id(), orig_tab);
+    assert_eq!(editor.tab_count(), 2);
+    assert_eq!(editor.active_tab_id(), new_tab_id);
     assert_eq!(editor.active_buffer_id().0, res_focus.buffer.0);
     assert_eq!(cursor_line_col(&editor, editor.active_window_id()), (0, 1));
+}
+
+/// A file opened from a plugin's tab keeps that tab's root for the file tree
+/// and the picker, and gives the plugin nothing.
+#[test]
+fn a_file_opened_from_a_plugin_tab_follows_its_root() {
+    use ruvi_core::tab_context::{TabContext, TabContextMap};
+
+    use crate::external_plugins::tabs::{all_tab_roots, follow_opened_files};
+
+    let root = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let inside = root.path().join("a.rs");
+    let other = outside.path().join("b.rs");
+    fs::write(&inside, "a\n").unwrap();
+    fs::write(&other, "b\n").unwrap();
+    let mut editor = EditorState::new();
+    let chat = editor.active_buffer_id();
+    editor.set_scratch(chat);
+    let plugin_tab = editor.active_tab_id();
+    let mut tabs = TabContextMap::new();
+    let context = TabContext {
+        root: root.path().to_path_buf(),
+        title: Some("Chat".to_owned()),
+        owner_plugin: Some("harness".to_owned()),
+    };
+    tabs.insert(plugin_tab, context);
+
+    editor.open_file(&inside).unwrap();
+    let inside_tab = editor.active_tab_id();
+    editor.switch_tab(plugin_tab);
+    editor.open_file(&other).unwrap();
+    follow_opened_files(&mut tabs, &editor);
+    let followed = tabs.get(inside_tab).unwrap();
+    assert_eq!(followed.root, root.path());
+    assert_eq!((&followed.title, &followed.owner_plugin), (&None, &None));
+    assert!(!tabs.contains(editor.active_tab_id()));
+    let _ = tabs.remove(plugin_tab);
+    assert_eq!(all_tab_roots(&tabs), [] as [std::path::PathBuf; 0]);
 }

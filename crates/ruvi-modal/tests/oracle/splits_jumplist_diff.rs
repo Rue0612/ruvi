@@ -151,12 +151,12 @@ fn quickfix_and_location_list_qf_cr_contract() {
     assert_eq!(editor.active_window().qf_kind, Some(QfWindowKind::Quickfix));
     assert_eq!(editor.active_window().qf_origin_window, Some(origin_win));
 
-    // Move down to 2nd entry and press `<CR>` -> jumps in `origin_win`, leaving `"qf"` split intact!
+    // Move down to 2nd entry and press `<CR>` -> opens the file in its own tab
+    // (decision 0048), leaving the `"qf"` split intact.
     press(&mut engine, &mut editor, "j<CR>");
-    assert_eq!(editor.active_window_id(), origin_win);
+    assert_eq!(editor.tab_count(), 2);
     assert_eq!(editor.active_buffer().path(), Some(&fb));
     assert_eq!(editor.cursor_row_byte_col(), (BufferRow(1), 4));
-    assert_eq!(editor.active_tab_window_count(), 2);
     assert!(editor.window(qf_win).is_some());
 
     // `:cfirst`, `:cnext`, `:cprev`, `:clast`, `:cclose`
@@ -169,7 +169,11 @@ fn quickfix_and_location_list_qf_cr_contract() {
     press(&mut engine, &mut editor, ":clast<CR>");
     assert_eq!(editor.active_buffer().path(), Some(&fb));
     press(&mut engine, &mut editor, ":cclose<CR>");
-    assert_eq!(editor.active_tab_window_count(), 1);
+    assert!(editor.window(qf_win).is_none());
+    assert_eq!(editor.active_buffer().path(), Some(&fb));
+    press(&mut engine, &mut editor, ":e ");
+    press(&mut engine, &mut editor, &format!("{}<CR>", fa.display()));
+    assert_eq!(editor.active_window_id(), origin_win);
 
     // Location list `:lopen`, `<CR>`, `:lclose`
     editor.active_loclist_mut().set_entries(vec![QuickfixEntry {

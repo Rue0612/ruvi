@@ -10,6 +10,7 @@
 pub mod actions;
 pub(crate) mod ai;
 pub(crate) mod autopairs;
+mod closing;
 mod cmdline;
 mod completion;
 mod dispatch;
@@ -18,7 +19,6 @@ mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
-mod ex_guards;
 pub mod grammar;
 pub mod hints;
 mod indent;
@@ -26,6 +26,7 @@ mod insert;
 mod key_conflicts;
 pub mod keymap_spec;
 mod keys;
+mod lists;
 pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
@@ -55,6 +56,7 @@ use ruvi_core::editor::{
 };
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
+use ruvi_core::quickfix::{QuickfixEntry, QuickfixList};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
@@ -704,7 +706,9 @@ fn build_scope_ctx(editor: &EditorState) -> ScopeContext {
 fn map_layout_error(err: LayoutError) -> ModalError {
     match err {
         LayoutError::CannotCloseLastWindow => ModalError::CannotCloseLastWindow,
-        other @ LayoutError::WindowNotFound(_) => ModalError::Layout(other),
+        other @ (LayoutError::WindowNotFound(_) | LayoutError::UnsavedChanges(_)) => {
+            ModalError::Layout(other)
+        }
     }
 }
 

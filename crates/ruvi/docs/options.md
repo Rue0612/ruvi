@@ -15,7 +15,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
 - `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
-- `confirm` — Bool, `true`. No effect yet: `:q`, `:qa`, `:bd` and `:e` fail with unsaved changes. `:set confirm` makes them ask
+- `confirm` — Bool, `true`. No effect yet: `:q` and `:qa` fail when quitting would lose changes, and so does `:e` with no file. `:set confirm` makes them ask. Closing one file always asks
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show

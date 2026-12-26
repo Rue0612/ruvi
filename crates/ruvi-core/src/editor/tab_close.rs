@@ -3,7 +3,7 @@
 
 use unicode_width::UnicodeWidthStr;
 
-use super::{EditorState, LayoutError, TabId};
+use super::{EditorState, TabId};
 
 /// Close icon used without a Nerd Font.
 pub const TAB_CLOSE_ICON_PLAIN: &str = "✕";
@@ -100,28 +100,11 @@ impl EditorState {
         self.hovered_tab = tab;
         changed
     }
-
-    /// Closes tabpage `id`, keeping the current tab current when `id` is
-    /// another tab. Buffers stay loaded, as with [`EditorState::close_tab`].
-    ///
-    /// # Errors
-    ///
-    /// `LayoutError::CannotCloseLastWindow` when `id` is the only tabpage.
-    pub fn close_tab_by_id(&mut self, id: TabId) -> Result<TabId, LayoutError> {
-        let current = self.active_tab;
-        if id != current && !self.switch_tab(id) {
-            return Ok(current);
-        }
-        let next = self.close_tab()?;
-        if id != current && self.switch_tab(current) {
-            return Ok(current);
-        }
-        Ok(next)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::LayoutError;
     use super::*;
 
     #[test]
