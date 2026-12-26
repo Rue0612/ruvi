@@ -353,7 +353,9 @@ fn sorting_hidden_toggle_expand_collapse_and_filter() {
 #[test]
 fn crud_create_rename_hooks_and_validation() {
     let dir = tempdir().unwrap();
-    fs::write(dir.path().join("existing.rs"), "keep me").unwrap();
+    let existing = dir.path().join("existing.rs");
+    let renamed_path = dir.path().join("renamed.rs");
+    fs::write(&existing, "keep me").unwrap();
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(2);
@@ -361,58 +363,55 @@ fn crud_create_rename_hooks_and_validation() {
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, true);
     tree.open(None);
+    let enter = KeyPress::new(KeyCode::Enter, KeyModifiers::NONE);
+    let esc = KeyPress::new(KeyCode::Esc, KeyModifiers::NONE);
 
     // 1. Create nested file via `a`
     let _ = tree.handle_popup_key(KeyPress::char('a'), modal.registry());
     assert!(tree.is_prompt_active());
     type_str(&mut tree, "sub/new_mod.rs");
-    let _ = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    let _ = tree.handle_prompt_key(enter);
     assert!(!tree.is_prompt_active());
-    assert!(dir.path().join("sub/new_mod.rs").is_file());
-    assert_eq!(
-        tree.selected_path().unwrap(),
-        dir.path().join("sub/new_mod.rs")
-    );
+    let new_mod = dir.path().join("sub/new_mod.rs");
+    assert!(new_mod.is_file());
+    assert_eq!(tree.selected_path().unwrap(), new_mod);
 
     // 2. Create directory via trailing `/`
     select_name(&mut tree, modal.registry(), "existing.rs");
     let _ = tree.handle_popup_key(KeyPress::char('a'), modal.registry());
     type_str(&mut tree, "assets/icons/");
-    let _ = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    let _ = tree.handle_prompt_key(enter);
     assert!(dir.path().join("assets/icons").is_dir());
 
     // 3. Reject path traversal, empty, and existing target (no overwrite)
     let _ = tree.handle_popup_key(KeyPress::char('a'), modal.registry());
     type_str(&mut tree, "../escape.txt");
-    let traversal = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(matches!(traversal, FileTreeOutcome::Message(_)));
+    let res = tree.handle_prompt_key(enter);
+    assert!(matches!(res, FileTreeOutcome::Message(_)) && tree.is_prompt_active());
     assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
+    let _ = tree.handle_prompt_key(esc);
 
     select_name(&mut tree, modal.registry(), "existing.rs");
     let _ = tree.handle_popup_key(KeyPress::char('a'), modal.registry());
     type_str(&mut tree, "existing.rs");
-    let dup = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(matches!(dup, FileTreeOutcome::Message(_)));
-    assert_eq!(
-        fs::read_to_string(dir.path().join("existing.rs")).unwrap(),
-        "keep me"
-    );
+    let dup = tree.handle_prompt_key(enter);
+    assert!(matches!(dup, FileTreeOutcome::Message(_)) && tree.is_prompt_active());
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "keep me");
+    let _ = tree.handle_prompt_key(esc);
 
     // 4. Rename with FileRenameHook: abort when `will_rename` returns Err
     let abort_hook = Arc::new(RecordingRenameHook::new(Some("LSP refused rename")));
     tree.register_rename_hook(abort_hook.clone());
     select_name(&mut tree, modal.registry(), "existing.rs");
     let _ = tree.handle_popup_key(KeyPress::char('r'), modal.registry());
-    // Clear pre-filled name via <C-u>
     let _ = tree.handle_prompt_key(KeyPress::ctrl('u'));
     type_str(&mut tree, "renamed.rs");
-    let aborted = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    let aborted = tree.handle_prompt_key(enter);
     assert_eq!(
         aborted,
         FileTreeOutcome::Message("LSP refused rename".to_owned())
     );
-    assert!(dir.path().join("existing.rs").exists());
-    assert!(!dir.path().join("renamed.rs").exists());
+    assert!(tree.is_prompt_active() && existing.exists() && !renamed_path.exists());
     assert_eq!(abort_hook.events(), vec!["will:existing.rs:renamed.rs"]);
 
     // 5. Rename succeeds when hook approves
@@ -424,16 +423,16 @@ fn crud_create_rename_hooks_and_validation() {
     let _ = tree2.handle_popup_key(KeyPress::char('r'), modal.registry());
     let _ = tree2.handle_prompt_key(KeyPress::ctrl('u'));
     type_str(&mut tree2, "renamed.rs");
-    let renamed = tree2.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    let renamed = tree2.handle_prompt_key(enter);
     assert_eq!(
         renamed,
         FileTreeOutcome::Renamed {
-            old_path: dir.path().join("existing.rs"),
-            new_path: dir.path().join("renamed.rs"),
+            old_path: existing.clone(),
+            new_path: renamed_path.clone(),
         }
     );
-    assert!(!dir.path().join("existing.rs").exists());
-    assert!(dir.path().join("renamed.rs").exists());
+    assert!(!existing.exists());
+    assert!(renamed_path.exists());
     assert_eq!(
         ok_hook.events(),
         vec!["will:existing.rs:renamed.rs", "did:existing.rs:renamed.rs"]
