@@ -71,6 +71,8 @@ pub struct GitSignStyle {
     pub number: bool,
     /// The background of the line.
     pub line: bool,
+    /// The background of the line's number and signs.
+    pub backline: bool,
     /// The characters of the signs.
     pub chars: GitSignChars,
 }
@@ -81,6 +83,7 @@ impl Default for GitSignStyle {
             signs: true,
             number: true,
             line: false,
+            backline: false,
             chars: GitSignChars::default(),
         }
     }
@@ -99,6 +102,7 @@ impl GitSignStyle {
             },
             number: self.number,
             line: self.line,
+            backline: self.backline,
         }
     }
 }
@@ -114,4 +118,6 @@ pub struct GitCell {
     pub number: bool,
     /// Color the line's background.
     pub line: bool,
+    /// Color the background of the number and the signs.
+    pub backline: bool,
 }

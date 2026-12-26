@@ -5,7 +5,7 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
-use super::gutter::{RightColumn, draw_right_column, git_line_bg, number_fg};
+use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg};
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
@@ -448,6 +448,16 @@ pub(super) fn render_pane(
             }
         }
 
+        let cells = col_start..text_start_col;
+        let back = gutter_bg(
+            grid,
+            pane,
+            theme,
+            (entry.buffer_row, abs_row),
+            cells,
+            row_bg,
+        );
+
         // Render gutter like snacks.nvim's statuscolumn: signs/marks, line number, fold marker
         if sign_cols > 0 {
             let mark = pane
@@ -468,31 +478,17 @@ pub(super) fn render_pane(
                     (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
                     _ => (' ', theme.sign_fg),
                 };
-                grid.set_cell_with_char(abs_row, c, ch, fg, row_bg, None, CellModifiers::NONE);
+                grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
-        if !entry.is_continuation {
-            let right = RightColumn {
-                row: entry.buffer_row,
-                screen_row: abs_row,
-                col_start,
-                bg: row_bg,
-            };
-            draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
-        } else if fold_cols > 0 {
-            let start = col_start + sign_cols + num_cols;
-            for c in start..(start + fold_cols) {
-                grid.set_cell_with_char(
-                    abs_row,
-                    c,
-                    ' ',
-                    theme.foldcolumn_fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
-        }
+        let right = RightColumn {
+            row: entry.buffer_row,
+            continuation: entry.is_continuation,
+            screen_row: abs_row,
+            col_start,
+            bg: back,
+        };
+        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
 
         if num_cols > 0 && !entry.is_continuation {
             let line_num =
@@ -504,7 +500,7 @@ pub(super) fn render_pane(
                 num_cols,
                 line_num,
                 number_fg(pane, entry.buffer_row, theme),
-                row_bg,
+                back,
             );
         }
 

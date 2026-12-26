@@ -393,3 +393,10 @@ pub(crate) fn git_signs_worker(wake: std::sync::mpsc::SyncSender<AppEvent>) -> G
         let _ = wake.try_send(AppEvent::Redraw);
     }))
 }
+
+impl RuntimeServices {
+    /// The terminal gained or lost the focus: Git may run meanwhile, or has.
+    pub(crate) fn focus_changed(&mut self) {
+        self.git_signs.refresh_all();
+    }
+}

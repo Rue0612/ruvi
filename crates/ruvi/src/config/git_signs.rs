@@ -15,6 +15,8 @@ pub struct GitSignsConfig {
     pub number: bool,
     /// Color the background of changed lines (`false`).
     pub line: bool,
+    /// Color the background of their numbers and signs (`false`).
+    pub backline: bool,
     /// The characters of the signs (`[git_signs.chars]`).
     pub chars: GitSignCharsConfig,
 }
@@ -27,6 +29,7 @@ impl Default for GitSignsConfig {
             signs: style.signs,
             number: style.number,
             line: style.line,
+            backline: style.backline,
             chars: GitSignCharsConfig::default(),
         }
     }
@@ -75,6 +78,7 @@ impl GitSignsConfig {
             signs: self.signs,
             number: self.number,
             line: self.line,
+            backline: self.backline,
             chars: GitSignChars {
                 add: GitSignChars::parse(&chars.add, default.add),
                 change: GitSignChars::parse(&chars.change, default.change),

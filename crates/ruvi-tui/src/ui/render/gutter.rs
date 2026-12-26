@@ -1,6 +1,8 @@
 //! What the gutter and the line show of Git, and the right part of the
 //! gutter as in snacks.nvim's statuscolumn: the fold marker, else the sign.
 
+use std::ops::Range;
+
 use ruvi_core::coords::BufferRow;
 use ruvi_core::git_signs::{GitCell, GitSign};
 
@@ -9,6 +11,8 @@ use super::{CellGrid, CellModifiers, Color, PaneView, UiTheme};
 /// Where one line's gutter is drawn.
 pub(super) struct RightColumn {
     pub row: BufferRow,
+    /// A wrapped line's later screen row, which has no marker or sign.
+    pub continuation: bool,
     pub screen_row: u16,
     pub col_start: u16,
     pub bg: Color,
@@ -45,7 +49,32 @@ pub(super) fn git_line_bg(pane: &PaneView<'_>, row: BufferRow, theme: &UiTheme) 
     }
 }
 
-/// Draws the first screen row of a line's right column. `widths` are those of
+/// The background of a line's gutter: Git's when it colors it, in which case
+/// the gutter's `cells` of `screen_row` are filled with it, else `row_bg`.
+pub(super) fn gutter_bg(
+    grid: &mut CellGrid,
+    pane: &PaneView<'_>,
+    theme: &UiTheme,
+    (row, screen_row): (BufferRow, u16),
+    cells: Range<u16>,
+    row_bg: Color,
+) -> Color {
+    let Some(cell) = cell(pane, row).filter(|c| c.backline) else {
+        return row_bg;
+    };
+    let bg = match cell.sign {
+        GitSign::Add | GitSign::Untracked => theme.diff.add_bg,
+        GitSign::Change | GitSign::ChangeDelete => theme.diff.change_bg,
+        GitSign::Delete | GitSign::TopDelete => theme.diff.delete_bg,
+    };
+    for col in cells {
+        let fg = theme.gutter_fg;
+        grid.set_cell_with_char(screen_row, col, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+    bg
+}
+
+/// Draws a screen row of a line's right column. `widths` are those of
 /// the sign column, the line number and the fold column. Without a fold
 /// column the Git sign takes the second cell of the sign column.
 pub(super) fn draw_right_column(
@@ -56,6 +85,13 @@ pub(super) fn draw_right_column(
     widths: (u16, u16, u16),
 ) {
     let (sign_cols, num_cols, fold_cols) = widths;
+    if at.continuation {
+        let start = at.col_start + sign_cols + num_cols;
+        for col in start..(start + fold_cols) {
+            put(grid, at, col, ' ', theme.foldcolumn_fg);
+        }
+        return;
+    }
     let git = cell(pane, at.row);
     let git = git.and_then(|c| Some((c.glyph?, git_fg(c.sign, theme))));
     if fold_cols == 0 {

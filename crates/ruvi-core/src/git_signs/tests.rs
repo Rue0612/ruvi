@@ -279,6 +279,7 @@ fn the_style_chooses_what_a_changed_line_shows() {
         (cell.glyph, cell.number, cell.line),
         (Some('+'), true, false)
     );
+    assert!(!cell.backline);
     let style = GitSignStyle {
         signs: false,
         ..style

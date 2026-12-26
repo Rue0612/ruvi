@@ -97,6 +97,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `git_signs.signs` — Bool, `true`. A character in the sign column
 - `git_signs.number` — Bool, `true`. Color the numbers of changed lines
 - `git_signs.line` — Bool, `false`. Color the background of changed lines
+- `git_signs.backline` — Bool, `false`. Color the background of their numbers and signs
 - `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `"┆"`. One cell each; `""` draws none
 - `textobjects.ai` — Bool, `true`. mini.ai text objects (`:help text-objects`)
 - `textobjects.n_lines` — Integer, `500`. Lines they search around the cursor

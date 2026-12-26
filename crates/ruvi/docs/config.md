@@ -85,13 +85,14 @@ Choose what a changed line shows, or turn it all off with `enabled = false`:
 signs = true    # the character
 number = true   # the color of the line number
 line = false    # the background of the line
+backline = false # the background of its number and signs
 
 [git_signs.chars]
 add = "+"       # one cell, "" for none; also change, delete,
 change = "~"    # topdelete, changedelete and untracked
 ```
 
-Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`, and `diff_add_bg`, `diff_change_bg` for the line backgrounds.
+Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`, and `diff_add_bg`, `diff_change_bg`, `diff_delete_bg` for the backgrounds.
 
 ## Indent Guides
 
