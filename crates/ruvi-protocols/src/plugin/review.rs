@@ -62,6 +62,22 @@ pub struct ReviewProposeResult {
     pub review: ReviewId,
 }
 
+/// `review/update` parameters (Plugin → Ruvi): the edits of an open review
+/// against the user's files as they are now. The review keeps the user's edits
+/// of the proposal, and their answer to each change that still does the same.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewUpdateParams {
+    /// Review to update.
+    pub review: ReviewId,
+    /// New summary of the proposed change; without one the old one stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Per-file edit proposals (at least one). A file of the review that is
+    /// left out stays in it, with nothing proposed.
+    pub changes: Vec<ReviewFileChange>,
+}
+
 /// `review/focus` parameters (Plugin → Ruvi): move the active review view to a
 /// specific file, hunk, layout, or note.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,4 +162,28 @@ pub struct ReviewResolvedParams {
     /// Per-file breakdown of accepted and rejected hunks.
     #[serde(default)]
     pub applied: Vec<ReviewAppliedFile>,
+}
+
+/// `review/undone` notification (Ruvi → Plugin): the user undid code they
+/// accepted in a finished review, redid it, or closed its file unsaved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewUndoneParams {
+    /// The finished review.
+    pub review: ReviewId,
+    /// The files where that changed.
+    pub files: Vec<ReviewUndoneFile>,
+}
+
+/// One file of [`ReviewUndoneParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewUndoneFile {
+    /// Path of the file.
+    pub path: String,
+    /// Its buffer, unless it closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<BufferRef>,
+    /// Whether the accepted code is gone (`true`) or back (`false`).
+    pub undone: bool,
 }
