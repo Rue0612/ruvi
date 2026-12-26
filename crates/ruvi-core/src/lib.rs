@@ -18,6 +18,7 @@ pub mod extmarks;
 pub mod flow;
 pub mod foldtext;
 pub mod git_internals;
+pub mod git_signs;
 pub mod guess_indent;
 pub mod highlight;
 pub mod indent_guides;
