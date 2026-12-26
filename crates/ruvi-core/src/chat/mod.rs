@@ -105,6 +105,9 @@ pub struct ChatBlock {
     pub kind: ChatBlockKind,
     /// Plain text, control characters removed.
     pub text: String,
+    /// How many answers a question in the chat offers, one row each under
+    /// the text (decision 0045); 0 when it waits for none.
+    pub answers: usize,
 }
 
 /// Why a chat change was refused.
@@ -189,7 +192,12 @@ impl ChatLog {
         if evicted > 0 {
             self.blocks.remove(0);
         }
-        self.blocks.push(ChatBlock { id, kind, text });
+        self.blocks.push(ChatBlock {
+            id,
+            kind,
+            text,
+            answers: 0,
+        });
         self.version += 1;
         Ok(ChatDelta::Appended { evicted, added: 1 })
     }
@@ -223,7 +231,12 @@ impl ChatLog {
                     prepared_start += 1;
                 }
             }
-            prepared.push(ChatBlock { id, kind, text });
+            prepared.push(ChatBlock {
+                id,
+                kind,
+                text,
+                answers: 0,
+            });
         }
 
         if prepared.is_empty() {
@@ -265,6 +278,16 @@ impl ChatLog {
         let block = &mut self.blocks[index];
         let old_len = block.text.len();
         block.text = text;
+        self.version += 1;
+        Ok(ChatDelta::Updated { index, old_len })
+    }
+
+    /// Gives block `id` rows for `answers` answers, or takes them away with 0.
+    pub fn set_answers(&mut self, id: u64, answers: usize) -> Result<ChatDelta, ChatError> {
+        let index = self.block_index(id)?;
+        let block = &mut self.blocks[index];
+        block.answers = answers;
+        let old_len = block.text.len();
         self.version += 1;
         Ok(ChatDelta::Updated { index, old_len })
     }

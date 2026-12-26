@@ -60,6 +60,14 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
     }
     frontend.render(grid)?;
     // Only what reached the screen counts as read.
+    if editor.dialog().is_none()
+        && let Some(services) = overlay
+        && !services.plugins.has_focus()
+        && let Some(externals) = services.externals.as_ref()
+    {
+        let now = std::time::Instant::now();
+        externals.plugin_ui().chats.note_shown(editor, now);
+    }
     if let Some(dialog) = editor.dialog_mut()
         && let Some(window) = dialog_window(dialog, grid.width(), grid.height())
     {

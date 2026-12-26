@@ -4,7 +4,8 @@
 //! draws the chat's blocks over that window, like the map tab, and the
 //! buffer carries the tab's title so the statusline names the chat.
 
-use std::cell::{Ref, RefCell};
+use std::cell::RefCell;
+use std::time::Duration;
 
 use compact_str::CompactString;
 use ruvi_core::chat::{
@@ -23,21 +24,8 @@ use super::host_ui::Notice;
 use super::map_tab::map_area;
 use crate::config::{ChatMoveName, RuviConfig};
 
-/// Cached [`ChatLayout`] for one tab, keyed by `(log.version(), width)`.
-#[derive(Clone, Debug, Default)]
-struct CachedLayout {
-    version: u64,
-    width: u16,
-    valid: bool,
-    layout: ChatLayout,
-    #[cfg(test)]
-    full_rebuilds: usize,
-    #[cfg(test)]
-    incremental_updates: usize,
-}
-
 /// One plugin's chat in one tab.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct ChatTab {
     tab: TabId,
     plugin: String,
@@ -49,60 +37,13 @@ struct ChatTab {
     marked: Vec<u64>,
     /// Ids of the blocks that wait for the user, in chat order.
     pending: Vec<u64>,
+    /// The questions asked in the chat.
+    cards: Vec<Card>,
     /// The chat's name, as its tab shows it.
     title: String,
 }
 
 impl ChatTab {
-    /// Returns the cached [`ChatLayout`] for `width`, rebuilding it only when
-    /// the cached `(version, width)` does not match.
-    pub(super) fn layout_for(&self, width: u16) -> Ref<'_, ChatLayout> {
-        let version = self.log.version();
-        let needs_rebuild = {
-            let cache = self.layout_cache.borrow();
-            !(cache.valid && cache.version == version && cache.width == width)
-        };
-        if needs_rebuild {
-            let mut cache = self.layout_cache.borrow_mut();
-            cache.layout = ChatLayout::new(self.log.blocks(), width);
-            cache.version = version;
-            cache.width = width;
-            cache.valid = true;
-            #[cfg(test)]
-            {
-                cache.full_rebuilds += 1;
-            }
-        }
-        Ref::map(self.layout_cache.borrow(), |c| &c.layout)
-    }
-
-    /// Updates the cached layout incrementally for `delta` when it was already
-    /// built at `(prev_version, width)`, or rebuilds it once if stale/resized.
-    fn update_layout_for_delta(&mut self, width: u16, prev_version: u64, delta: ChatDelta) {
-        if delta == ChatDelta::None {
-            return;
-        }
-        let version = self.log.version();
-        let cache = self.layout_cache.get_mut();
-        if cache.valid && cache.width == width && cache.version == prev_version {
-            cache.layout.apply_delta(self.log.blocks(), width, delta);
-            cache.version = version;
-            #[cfg(test)]
-            {
-                cache.incremental_updates += 1;
-            }
-        } else {
-            cache.layout = ChatLayout::new(self.log.blocks(), width);
-            cache.version = version;
-            cache.width = width;
-            cache.valid = true;
-            #[cfg(test)]
-            {
-                cache.full_rebuilds += 1;
-            }
-        }
-    }
-
     /// Moves the selection to the cursor when a search moved it in the
     /// chat's buffer since the selection last matched it.
     fn reconcile(&self, view: &mut ChatView, editor: &EditorState, layout: &ChatLayout) {
@@ -186,6 +127,8 @@ pub(crate) struct ChatOptions {
     pub(crate) how: ChatMove,
     /// `chat_block_max_height`.
     pub(crate) max_height: f64,
+    /// `question_delay`.
+    pub(crate) question_delay: Duration,
 }
 
 impl Default for ChatOptions {
@@ -204,12 +147,13 @@ impl ChatOptions {
                 ChatMoveName::Line => ChatMove::Line,
             },
             max_height: config.chat_block_max_height,
+            question_delay: config.question_delay(),
         }
     }
 }
 
 /// The chat tabs plugins opened.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct ChatTabs {
     tabs: Vec<ChatTab>,
     pub(crate) options: ChatOptions,
@@ -288,6 +232,7 @@ impl ChatTabs {
             layout_cache: RefCell::new(CachedLayout::default()),
             marked: Vec::new(),
             pending: Vec::new(),
+            cards: Vec::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
         });
     }
@@ -330,6 +275,7 @@ impl ChatTabs {
             let log = &chat.log;
             chat.marked.retain(|id| log.has(*id));
             chat.pending.retain(|id| log.has(*id));
+            chat.cards.retain(|card| log.has(card.block));
         }
         let width = chat_area(editor).width;
         chat.update_layout_for_delta(width, prev_version, delta);
@@ -350,6 +296,7 @@ impl ChatTabs {
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
+        chat.end_question(p.block, editor);
         let prev_version = chat.log.version();
         let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
@@ -364,6 +311,7 @@ impl ChatTabs {
     ) -> Result<(), ResponseError> {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
+        chat.end_question(p.block, editor);
         let prev_version = chat.log.version();
         let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
@@ -457,6 +405,7 @@ impl ChatTabs {
             view: &view,
             matches: &chat.mirror.matches_by_block(editor),
             marked: &chat.marked_blocks(),
+            cards: &chat.shown_cards(view.selected(&layout), input_focused),
         };
         render_chat(grid, area, &frame, &theme);
         if !input_focused {
@@ -465,12 +414,21 @@ impl ChatTabs {
     }
 }
 
+#[path = "chat_card.rs"]
+mod card;
+
+#[path = "chat_layout.rs"]
+mod layout;
+
 #[path = "chat_select.rs"]
 mod select;
 
 #[path = "chat_pending.rs"]
 mod pending;
 
+use self::card::Card;
+pub(crate) use self::card::is_in_chat;
+use self::layout::CachedLayout;
 pub(crate) use self::pending::PendingItem;
 
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.

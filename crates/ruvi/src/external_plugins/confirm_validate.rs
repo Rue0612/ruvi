@@ -157,14 +157,20 @@ fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
 }
 
 pub(in crate::external_plugins) fn build_prefixed_title(plugin: &str, raw_title: &str) -> String {
-    let (safe_plugin, safe_title) = (sanitize_line(plugin), sanitize_line(raw_title));
-    let plugin_label = non_empty(safe_plugin.trim(), UNKNOWN_PLUGIN_NAME);
+    let safe_title = sanitize_line(raw_title);
     let title_body = if draws_nothing(raw_title) {
         DEFAULT_CONFIRM_TITLE
     } else {
         safe_title.trim()
     };
-    format!("{PLUGIN_TITLE_PREFIX}{plugin_label}{PLUGIN_TITLE_SEPARATOR}{title_body}")
+    format!("{}{title_body}", build_prefix(plugin))
+}
+
+/// What a dialog's title starts with, so the user knows which plugin asks.
+pub(super) fn build_prefix(plugin: &str) -> String {
+    let safe_plugin = sanitize_line(plugin);
+    let plugin_label = non_empty(safe_plugin.trim(), UNKNOWN_PLUGIN_NAME);
+    format!("{PLUGIN_TITLE_PREFIX}{plugin_label}{PLUGIN_TITLE_SEPARATOR}")
 }
 
 const fn non_empty<'a>(s: &'a str, fallback: &'static str) -> &'a str {
@@ -192,6 +198,7 @@ mod tests {
             choices: vec![choice("allow", "Allow"), choice("deny", "Deny")],
             cancel_id: Some("deny".to_owned()),
             default_id: None,
+            chat: None,
         };
         let validated = validate_confirm("demo", &params).unwrap();
         assert_eq!(validated.snapshot().selected, 1);

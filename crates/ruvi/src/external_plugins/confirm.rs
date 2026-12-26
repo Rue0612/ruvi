@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use ruvi_core::overlays::DialogSnapshot;
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{UiConfirmParams, UiConfirmResult};
 use ruvi_protocols::plugin_host::HostCall;
@@ -12,6 +12,7 @@ use ruvi_protocols::plugin_host::HostCall;
 #[path = "confirm_validate.rs"]
 mod validate;
 
+use validate::build_prefix;
 pub(super) use validate::build_prefixed_title;
 pub use validate::{sanitize_line, validate_confirm};
 
@@ -86,6 +87,26 @@ impl ValidatedConfirm {
     #[must_use]
     pub const fn snapshot(&self) -> &DialogSnapshot {
         &self.snapshot
+    }
+
+    /// The question for the plugin's own chat, title first. The chat names
+    /// the plugin, so its title needs no prefix.
+    pub(super) fn chat_text(&self) -> String {
+        let title = &self.snapshot.title;
+        let prefix = build_prefix(&self.plugin);
+        let title = title.strip_prefix(&prefix).unwrap_or(title);
+        let lines = std::iter::once(title).chain(self.snapshot.body.iter().map(String::as_str));
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    /// The answers, as the user reads them.
+    pub(super) fn choices(&self) -> &[DialogChoice] {
+        &self.snapshot.choices
+    }
+
+    /// The answer highlighted first.
+    pub(super) const fn first_choice(&self) -> usize {
+        self.snapshot.selected
     }
 
     /// Produces [`UiConfirmResult`] for a picked choice index.
