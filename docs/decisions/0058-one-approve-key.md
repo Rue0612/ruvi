@@ -1,4 +1,4 @@
-# 0057. One key says yes, and numbers pick nothing
+# 0058. One key says yes, and numbers pick nothing
 
 Accepted, 2026-12-26.
 
