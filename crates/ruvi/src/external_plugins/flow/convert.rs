@@ -79,6 +79,7 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
             ProtoFlowBorder::Rounded => FlowBorder::Rounded,
             ProtoFlowBorder::Dashed => FlowBorder::Dashed,
             ProtoFlowBorder::Square => FlowBorder::Square,
+            ProtoFlowBorder::Folder => FlowBorder::Folder,
         },
         style: from_proto_style(card.style),
         status: card.status.map(from_proto_span),

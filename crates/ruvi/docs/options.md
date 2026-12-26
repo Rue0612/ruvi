@@ -37,7 +37,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `cursorline` — Bool, `true`. Highlight the cursor line
 - `scrolloff` — Integer, `10`. Lines kept visible around the cursor, also in the file picker and tree
 - `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`) and in the note over its code (`:help map-code`)
-- `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab: `"current_level"` or `"whole_map"` (`:help map-minimap`)
+- `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab, and over the chat of an agent on a map: `"current_level"` or `"whole_map"` (`:help map-minimap`)
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
