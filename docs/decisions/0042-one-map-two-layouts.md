@@ -7,6 +7,7 @@ Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and 
 - **`card` on a node:** the name of its kind, a border, a status and up to four lines. The border tells one kind from another: double, rounded, dashed, or a filled card with none.
 - **Several hubs:** each has a column on the whole map, and a map of its own. `<CR>` goes in; `-`, `gg` or moving past the edge goes out.
 - **`<CR>` runs a card's first action.** An action may have a letter or digit as its key, but never one the map uses.
+- **`a` opens a card's menu:** every action with its key, next to the card. It keeps the lines it opened with, so an update never puts another action under the user's key. When the keys don't fit in the last row, `a` stands for them there.
 - **`q` goes back** in both layouts: it closes a map of cards, and goes from a review's map to its code.
 - An `around` map lives only in its tab: it has no step card and never takes the place of one. `ui/flow/focus` goes to that tab.
 - **`tab/focus` goes to a tab the plugin opened,** so opening an agent leads to its open chat, not to a second, empty one.

@@ -6,6 +6,7 @@
 
 mod card;
 pub mod map;
+mod menu;
 mod session;
 mod types;
 mod validate;
@@ -17,6 +18,7 @@ pub use self::card::{
     FlowBorder, FlowCardState, FlowLayout, FlowSpan, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES,
     MAX_LINE_SPANS, MAX_SPAN_CHARS,
 };
+pub use self::menu::{CardMenu, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,

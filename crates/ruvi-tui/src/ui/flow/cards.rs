@@ -143,6 +143,25 @@ fn draw_header(
     }
 }
 
+/// Columns the last row has for the keys.
+fn keys_width(area: Rect) -> usize {
+    usize::from(area.width.saturating_sub(2 * EDGE))
+}
+
+/// Columns `keys` take in the last row.
+fn keys_cells(keys: &[(String, String)]) -> usize {
+    let cells = |(key, desc): &(String, String)| {
+        key.as_str().width() + 1 + sanitize_text(desc).as_ref().width()
+    };
+    keys.iter().map(cells).sum::<usize>() + KEY_GAP * keys.len().saturating_sub(1)
+}
+
+/// Whether the last row of `area` has room for all of `keys`.
+#[must_use]
+pub fn keys_fit(keys: &[(String, String)], area: Rect) -> bool {
+    keys_cells(keys) <= keys_width(area)
+}
+
 /// The keys at the right end of the last row. When they don't all fit, the
 /// first ones go.
 fn draw_keys(keys: &[(String, String)], area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
@@ -150,18 +169,12 @@ fn draw_keys(keys: &[(String, String)], area: Rect, grid: &mut CellGrid, theme: 
         return;
     }
     let row = area.row + area.height - KEYS_ROWS;
-    let width = usize::from(area.width.saturating_sub(2 * EDGE));
-    let cells = |(key, desc): &(String, String)| {
-        key.as_str().width() + 1 + sanitize_text(desc).as_ref().width()
-    };
+    let width = keys_width(area);
     let mut shown = keys;
-    let total = |keys: &[(String, String)]| {
-        keys.iter().map(cells).sum::<usize>() + KEY_GAP * keys.len().saturating_sub(1)
-    };
-    while total(shown) > width {
+    while !keys_fit(shown, area) {
         shown = &shown[1..];
     }
-    let mut used = width - total(shown);
+    let mut used = width - keys_cells(shown);
     let key_fg = (
         theme.plugin_fg(PluginRole::Key),
         theme.bg,

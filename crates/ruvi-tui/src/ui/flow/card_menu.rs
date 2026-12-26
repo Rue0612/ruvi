@@ -1,0 +1,171 @@
+//! The menu of a card (`map.actions`), over the map next to its card.
+
+use ruvi_core::flow::map::{MapLayout, MapPlacement};
+use ruvi_core::flow::{CardMenu, CardMenuRow};
+use ruvi_core::layout::Rect;
+
+use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::overlays::{put_spans, width};
+use crate::ui::render::{UiTheme, draw_rounded_box};
+use crate::ui::selection::{SELECTION_MARKER_WIDTH, draw_selection_marker};
+
+use super::cards::cards_canvas;
+use super::{BORDER, PADDING};
+
+/// Fewest empty columns between an action and its key.
+const KEY_GAP: usize = 2;
+/// Empty rows between the card and its menu.
+const CARD_GAP: usize = 1;
+
+/// What a click on an open menu landed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardMenuHit {
+    /// The line at this index.
+    Row(usize),
+    /// The border.
+    Border,
+    /// Somewhere else.
+    Outside,
+}
+
+/// The key shown for the line at `index`: its own, or for the first line
+/// the one that opens the card (`enter`).
+fn key_of(row: &CardMenuRow, index: usize, enter: &str) -> String {
+    match row.key {
+        Some(key) => key.to_string(),
+        None if index == 0 => enter.to_owned(),
+        None => String::new(),
+    }
+}
+
+/// Where the menu sits, and the first line it shows.
+struct Place {
+    rect: Rect,
+    first: usize,
+}
+
+/// Under the card, else above it, else as low as it fits; its right side at
+/// the card's. A menu taller than the map scrolls with its selection.
+fn place(
+    menu: &CardMenu,
+    (map, placement): (&MapLayout, MapPlacement),
+    enter: &str,
+    area: Rect,
+) -> Option<Place> {
+    let canvas = cards_canvas(area);
+    let (cols, rows) = (usize::from(canvas.width), usize::from(canvas.height));
+    let (border, frame) = (usize::from(BORDER), usize::from(BORDER + 2 * PADDING));
+    if cols <= frame || rows <= border {
+        return None;
+    }
+    let lines = menu.rows.iter().enumerate().map(|(index, row)| {
+        let key = width(&key_of(row, index, enter));
+        SELECTION_MARKER_WIDTH + width(&row.label) + KEY_GAP + key
+    });
+    let text = lines.chain([width(&menu.title)]).max().unwrap_or(0);
+    let wide = (text + frame).min(cols);
+    let tall = (menu.rows.len() + border).min(rows);
+    let (right, top, bottom) = map.find(&menu.node).map_or((cols, 0, 0), |b| {
+        let on_screen = |at: usize, pad: usize, scroll: usize| (at + pad).saturating_sub(scroll);
+        let row = |y| on_screen(y, placement.pad_rows, placement.scroll_y);
+        (
+            on_screen(b.x + b.width, placement.pad_cols, placement.scroll_x),
+            row(b.y),
+            row(b.y + b.height),
+        )
+    });
+    let below = bottom + CARD_GAP;
+    let row = if below + tall <= rows {
+        below
+    } else {
+        top.checked_sub(tall + CARD_GAP).unwrap_or(rows - tall)
+    };
+    let col = right.saturating_sub(wide).min(cols - wide);
+    let cells = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    Some(Place {
+        rect: Rect {
+            row: canvas.row + cells(row),
+            col: canvas.col + cells(col),
+            width: cells(wide),
+            height: cells(tall),
+        },
+        first: (menu.selected + 1).saturating_sub(tall - border),
+    })
+}
+
+/// Draws `menu` over the cards of the map drawn in `area`.
+pub fn render_card_menu(
+    menu: &CardMenu,
+    map: (&MapLayout, MapPlacement),
+    enter: &str,
+    area: Rect,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let Some(Place { rect, first }) = place(menu, map, enter, area) else {
+        return;
+    };
+    draw_rounded_box(
+        grid,
+        rect.row,
+        rect.col,
+        rect.width,
+        rect.height,
+        Some(&menu.title),
+        theme.float_border_fg,
+        theme.float_bg,
+    );
+    let text = usize::from(rect.width - BORDER - 2 * PADDING);
+    let col = rect.col + 1 + PADDING;
+    let lines = menu.rows.iter().enumerate().skip(first);
+    for (row, (index, line)) in (rect.row + 1..rect.row + rect.height - 1).zip(lines) {
+        let selected = index == menu.selected;
+        let (bg, weight) = if selected {
+            (theme.dialog_selected_bg, CellModifiers::BOLD)
+        } else {
+            (theme.float_bg, CellModifiers::NONE)
+        };
+        for c in rect.col + 1..rect.col + rect.width - 1 {
+            grid.set_cell(row, c, " ", theme.float_fg, bg, None, CellModifiers::NONE);
+        }
+        let marker = draw_selection_marker(grid, row, col, text, selected, bg, theme);
+        let key = key_of(line, index, enter);
+        let key_cells = width(&key);
+        let room = text.saturating_sub(marker + key_cells + KEY_GAP);
+        let label = (line.label.clone(), theme.float_fg, weight);
+        let after = |cells: usize| col + u16::try_from(cells).unwrap_or(0);
+        put_spans(grid, row, after(marker), &[label], room, bg);
+        let key = (key, theme.dialog_key_fg, CellModifiers::BOLD);
+        let key_col = after(text.saturating_sub(key_cells));
+        put_spans(grid, row, key_col, &[key], key_cells, bg);
+    }
+}
+
+/// What of `menu` is at screen `(col, row)`.
+#[must_use]
+pub fn hit_test_card_menu(
+    menu: &CardMenu,
+    map: (&MapLayout, MapPlacement),
+    enter: &str,
+    area: Rect,
+    (col, row): (u16, u16),
+) -> CardMenuHit {
+    let Some(Place { rect, first }) = place(menu, map, enter, area) else {
+        return CardMenuHit::Outside;
+    };
+    let inside = |at: u16, start: u16, size: u16| at >= start && at < start + size;
+    if !inside(col, rect.col, rect.width) || !inside(row, rect.row, rect.height) {
+        return CardMenuHit::Outside;
+    }
+    let on_line = inside(col, rect.col + 1, rect.width - BORDER)
+        && inside(row, rect.row + 1, rect.height - BORDER);
+    if on_line {
+        CardMenuHit::Row(first + usize::from(row - rect.row - 1))
+    } else {
+        CardMenuHit::Border
+    }
+}
+
+#[cfg(test)]
+#[path = "card_menu_tests.rs"]
+mod tests;

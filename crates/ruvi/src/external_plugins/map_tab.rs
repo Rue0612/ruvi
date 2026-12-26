@@ -14,7 +14,7 @@
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
-use ruvi_core::flow::{FlowSession, FlowViewMode};
+use ruvi_core::flow::{CardMenu, FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
@@ -42,6 +42,8 @@ pub(super) struct MapTab {
     view: MapView,
     /// The code shown in place of the map, if any.
     code: Option<MapCode>,
+    /// The open menu of a card, over the map.
+    pub(super) menu: Option<CardMenu>,
     /// The mode the flow had when last synced.
     mode: FlowViewMode,
     /// The tab the user was in when it opened.
@@ -220,13 +222,6 @@ impl MapTabs {
         self.tabs.iter().find(|t| t.tab == tab).map(|t| t.flow)
     }
 
-    /// Whether tab `tab` shows a map of cards.
-    pub(crate) fn shows_cards(&self, tab: TabId, flows: &PluginFlows) -> bool {
-        let flow = self.flow_in(tab);
-        let mut sessions = flows.sessions().iter();
-        sessions.any(|s| Some(s.id) == flow && is_cards(s))
-    }
-
     /// Closes the map tab the user is in and goes back to the tab they came
     /// from. The next [`Self::sync`] closes its flow.
     pub(crate) fn close_here(&mut self, editor: &mut EditorState) {
@@ -285,7 +280,14 @@ impl MapTabs {
         let theme = theme.for_plugin(&session.plugin);
         if is_cards(session) {
             let keys = &self.card_keys;
-            map_cards::render((session, &map), placement, keys, editor, grid, &theme);
+            map_cards::render(
+                (session, &map, tab.menu.as_ref()),
+                placement,
+                keys,
+                editor,
+                grid,
+                &theme,
+            );
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         }
@@ -449,6 +451,7 @@ pub(super) fn open_tab(
         buffer,
         view: MapView::default(),
         code: None,
+        menu: None,
         mode,
         came_from,
         waiting: review.filter(|_| mode == FlowViewMode::Map),
