@@ -35,3 +35,42 @@ fn the_picker_draws_over_the_chat() {
     let screen: String = (0..24).map(|r| grid.row_text(r) + "\n").collect();
     assert!(screen.contains("Which crate?"), "{screen}");
 }
+
+#[test]
+fn draw_layers_places_hardware_cursor_on_dialog_choice_over_focused_plugin() {
+    let mut editor = EditorState::new();
+    let _ = editor.compute_tab_layout(80, 24);
+    editor.set_dialog(Some(ruvi_core::overlays::DialogSnapshot::new(
+        "Confirm package",
+        vec!["Plugin demo wants to install plugin:".into(), "toy".into()],
+        vec![
+            ruvi_core::overlays::DialogChoice::new("Deny", Some('n')),
+            ruvi_core::overlays::DialogChoice::new("Allow", Some('y')),
+        ],
+        0,
+    )));
+    let mut plugins = PluginHost::new();
+    plugins.register(picker::plugin_spec(
+        std::env::temp_dir(),
+        false,
+        picker::Hooks::default(),
+    ));
+    assert!(plugins.load(picker::PLUGIN_NAME));
+    plugins.get_mut::<Picker>().unwrap().open_pending(vec![]);
+    assert!(plugins.has_focus());
+
+    let mut grid = CellGrid::new(80, 24);
+    draw_layers(None, &plugins, &editor, &mut grid, &UiTheme::default());
+    let deny_row = (0..24)
+        .find(|&r| grid.row_text(r).contains("❯ Deny"))
+        .expect("Deny choice visible");
+    let marker_col = u16::try_from(
+        grid.row_text(deny_row)
+            .chars()
+            .position(|c| c == '❯')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((deny_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+}
