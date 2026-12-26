@@ -99,6 +99,7 @@ fn every_ui_theme_color_can_be_set_from_a_theme_file() {
     let theme_loader = [
         "ruvi/src/theme.rs",
         "ruvi/src/theme_diff.rs",
+        "ruvi/src/theme_git.rs",
         "ruvi/src/theme_file.rs",
         "ruvi/src/theme_plugin.rs",
         "ruvi/src/theme_load.rs",

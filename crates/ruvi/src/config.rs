@@ -758,6 +758,8 @@ pub struct RuviConfig {
     pub indent_guides: IndentGuidesConfig,
     /// Todo comment highlights (`[todo_comments]`).
     pub todo_comments: TodoCommentsConfig,
+    /// Git signs (`[git_signs]`).
+    pub git_signs: GitSignsConfig,
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
     /// Where new windows open (`[windows]`): in a new tab by default.
@@ -839,6 +841,7 @@ impl Default for RuviConfig {
             surround: SurroundConfig::default(),
             indent_guides: IndentGuidesConfig::default(),
             todo_comments: TodoCommentsConfig::default(),
+            git_signs: GitSignsConfig::default(),
             keymaps: KeymapsConfig::default(),
             windows: WindowPlacement::default(),
         }
@@ -927,6 +930,7 @@ impl RuviConfig {
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
             todo_comments: self.todo_comments.enabled,
+            git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
         }
@@ -1165,9 +1169,11 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod git_signs;
 pub mod history;
 pub mod report;
 pub mod shipped;
+pub use self::git_signs::GitSignsConfig;
 mod tab_close;
 pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
