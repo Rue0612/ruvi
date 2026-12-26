@@ -62,6 +62,28 @@ impl EditorState {
             .map(|(&id, _)| id)
     }
 
+    /// The open files, the one used last first (the current one, then the one
+    /// before it). A file not visited yet comes after, in tab order. Views of
+    /// plugins and features are not files.
+    #[must_use]
+    pub fn open_files_by_use(&self) -> Vec<BufferId> {
+        let in_tabs = self
+            .tab_order
+            .iter()
+            .filter_map(|tab| self.tab_pages.get(tab))
+            .flat_map(|tab| tab.root.window_ids());
+        let mut files = Vec::new();
+        for window in self.recent_windows().iter().copied().chain(in_tabs) {
+            let Some(id) = self.windows.get(&window).map(|win| win.buffer_id) else {
+                continue;
+            };
+            if !files.contains(&id) && !self.is_scratch(id) && !self.is_draft(id) {
+                files.push(id);
+            }
+        }
+        files
+    }
+
     /// Takes the user to buffer `id`: to the window that shows it, in this tab
     /// first, or to a tab of its own, which is the preview tab for a file not
     /// changed since it was read. An empty buffer without a name gives its

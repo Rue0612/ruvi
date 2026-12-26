@@ -216,6 +216,11 @@ pub(crate) fn execute_actions(
                             modal.set_status_message(Some(message.to_owned()));
                         }
                     }
+                    DispatchOutcome::Custom(cmd_id)
+                        if super::open_list::is_command(cmd_id.as_str()) =>
+                    {
+                        super::open_list::open(editor, services);
+                    }
                     DispatchOutcome::Custom(cmd_id) => {
                         let term = (grid.width(), grid.height());
                         sync_tab_root(editor, services);
@@ -263,6 +268,14 @@ pub(crate) fn apply_host_requests(
                 Ok(_) => finish_open_file(editor, modal, config, grid, services),
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
+            HostRequest::GoToFile(id) => {
+                if editor.go_to_buffer(id) {
+                    finish_open_file(editor, modal, config, grid, services);
+                }
+            }
+            HostRequest::CloseFile(id) => {
+                super::open_list::close(id, editor, modal, config, grid, services);
+            }
             HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
                 Ok(_) => {
                     let pos = editor

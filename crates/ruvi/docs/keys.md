@@ -6,6 +6,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
+- `<leader><leader>` — Open files (`:help picker`)
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)

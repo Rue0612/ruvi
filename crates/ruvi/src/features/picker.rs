@@ -16,6 +16,9 @@
 //! `<leader>s.` lists the recently used files, given by the host
 //! ([`Picker::open_recent`]).
 //!
+//! `<leader><leader>` lists the open files, given by the host
+//! ([`Picker::open_files`]); `<C-x>` closes one.
+//!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
 //!
@@ -38,6 +41,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::files::FilesSource;
 use self::grep::GrepSource;
+pub(crate) use self::open::OpenEntry;
+use self::open::OpenSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
@@ -233,6 +238,30 @@ impl Picker {
         self.refilter();
     }
 
+    /// Shows the picker over the open files, the one used last first.
+    pub(crate) fn open_files(&mut self, entries: Vec<OpenEntry>) {
+        self.worker.cancel_grep();
+        self.show(OpenSource::new(entries, &self.root, self.have_nerd_font));
+        self.refilter();
+    }
+
+    /// Lists `entries` instead, keeping the text typed and the row. Does
+    /// nothing unless the open files are listed.
+    pub(crate) fn refresh_open_files(&mut self, entries: Vec<OpenEntry>) {
+        if self.source_as::<OpenSource>().is_none() {
+            return;
+        }
+        let (selected, scroll) = (self.selected, self.scroll.get());
+        self.source = Some(Box::new(OpenSource::new(
+            entries,
+            &self.root,
+            self.have_nerd_font,
+        )));
+        self.refilter();
+        self.selected = selected.min(self.len().saturating_sub(1));
+        self.scroll.set(scroll);
+    }
+
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
         self.source = None;
@@ -421,6 +450,12 @@ impl Picker {
                 let path = self.source.as_ref().and_then(|s| s.reveal(self.selected));
                 self.finish(path.map(HostRequest::RevealInTree), cx);
             }
+            KeyCode::Char('x') if ctrl => {
+                let source = self.source.as_ref();
+                if let Some(request) = source.and_then(|s| s.close_item(self.selected)) {
+                    cx.request(request);
+                }
+            }
             KeyCode::Down => self.move_selection(1),
             KeyCode::Up => self.move_selection(-1),
             KeyCode::Char('n' | 'j') if ctrl => self.move_selection(1),
@@ -480,6 +515,9 @@ mod grep;
 
 #[path = "picker_pending.rs"]
 mod pending;
+
+#[path = "picker_open.rs"]
+mod open;
 
 #[path = "picker_recent.rs"]
 mod recent;

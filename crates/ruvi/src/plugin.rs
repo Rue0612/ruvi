@@ -115,6 +115,10 @@ pub enum HostRequest {
         /// 0-based byte column.
         col: usize,
     },
+    /// Show this open file, in the tab it has.
+    GoToFile(BufferId),
+    /// Close this open file, asking first when it has unsaved changes.
+    CloseFile(BufferId),
     /// Go to this waiting block of a plugin's chat and open it.
     OpenPending {
         /// The chat's tab.

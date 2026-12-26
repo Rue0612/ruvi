@@ -43,7 +43,7 @@ const TERMINAL: &[DefaultBinding] = &[row(
     "Open external terminal in current file directory",
 )];
 
-/// File picker, live grep and recent files.
+/// File picker, live grep, recent files and open files.
 const PICKER: &[DefaultBinding] = &[
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
@@ -52,6 +52,12 @@ const PICKER: &[DefaultBinding] = &[
         "<leader>s.",
         "picker.recent",
         "[S]earch Recent Files (\".\" for repeat)",
+    ),
+    row(
+        "normal",
+        "<leader><leader>",
+        "picker.buffers",
+        "[ ] Find open files",
     ),
 ];
 

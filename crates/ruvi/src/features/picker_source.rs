@@ -54,6 +54,11 @@ pub(crate) trait PickerSource: Any {
     /// What `<CR>` on the match at `index` asks the host to do.
     fn accept(&self, index: usize) -> Option<HostRequest>;
 
+    /// What `<C-x>` on the match at `index` asks the host to close.
+    fn close_item(&self, _index: usize) -> Option<HostRequest> {
+        None
+    }
+
     /// The file `<C-t>` reveals in the file tree.
     fn reveal(&self, _index: usize) -> Option<PathBuf> {
         None

@@ -37,6 +37,13 @@ The same window and keys, searching text as you type. The text is literal, not a
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
 
+## Open Files (`<leader><leader>`)
+
+The same window and keys, over the files that have a tab, the one used last first. The current file is at the top, so `<C-n>` then `<CR>` goes back to the one before. `+` marks unsaved changes, as on the tabline.
+
+- `<CR>` — Go to the file's tab
+- `<C-x>` — Close the file. With unsaved changes, Ruvi asks first
+
 ## What Ruvi remembers between sessions (`[history]`)
 
 Nothing, unless you turn it on: a history is a record of what you worked on. Each one has its own table in `config.toml`, with `enabled` (`false`) and `keep_days` (`30`, counted from the last use):
