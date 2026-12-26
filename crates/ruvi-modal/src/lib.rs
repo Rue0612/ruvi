@@ -31,6 +31,7 @@ mod messages;
 pub mod motions;
 mod nohlsearch;
 mod operators;
+mod overwrite;
 mod repeat;
 pub mod scopes;
 pub mod search;
@@ -50,7 +51,6 @@ use ruvi_core::editor::{
     BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId,
 };
-use ruvi_core::io;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
@@ -267,6 +267,7 @@ pub struct ModalEngine {
     history_draft: String,
     inccommand: IncCommandMode,
     confirm_on_ex: bool,
+    overwrite: overwrite::Overwrite,
     autoread: bool,
     pending_confirm: Option<ConfirmPrompt>,
     pending_sub_confirm: Option<ConfirmSubstituteSession>,
@@ -354,6 +355,7 @@ impl ModalEngine {
             history_draft: String::new(),
             inccommand: IncCommandMode::Split,
             confirm_on_ex: false,
+            overwrite: overwrite::Overwrite::default(),
             autoread: true,
             pending_confirm: None,
             pending_sub_confirm: None,

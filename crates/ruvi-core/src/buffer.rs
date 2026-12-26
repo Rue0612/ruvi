@@ -9,6 +9,7 @@ use ropey::{Rope, RopeSlice};
 use crate::coords::{
     BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
 };
+use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
 use crate::layout::ChangeList;
 use crate::tx::{
@@ -153,6 +154,7 @@ pub struct Buffer {
     large_file_guard: bool,
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
+    disk_stamp: DiskStamp,
     filetype: Option<CompactString>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
@@ -307,6 +309,7 @@ impl Buffer {
             large_file_guard: false,
             binary_guard: false,
             file_identity: None,
+            disk_stamp: DiskStamp::Unknown,
             filetype: None,
             options: BufferOptions::default(),
             undo_stack: Vec::new(),
@@ -604,6 +607,18 @@ impl Buffer {
         &mut self.options
     }
 
+    /// What the file held when it was last read or written.
+    #[must_use]
+    pub const fn disk_stamp(&self) -> DiskStamp {
+        self.disk_stamp
+    }
+
+    /// Records what the file holds, after reading or writing it, or once the
+    /// user agreed to replace it.
+    pub const fn set_disk_stamp(&mut self, stamp: DiskStamp) {
+        self.disk_stamp = stamp;
+    }
+
     /// Returns a shared reference to the buffer's local marks (`'a'..='z'`).
     #[must_use]
     pub const fn local_marks(&self) -> &BTreeMap<char, ByteIdx> {
@@ -623,6 +638,7 @@ impl Buffer {
         self.binary_guard = reloaded.binary_guard;
         self.readonly = reloaded.readonly;
         self.file_identity = reloaded.file_identity;
+        self.disk_stamp = reloaded.disk_stamp;
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.local_marks.clear();

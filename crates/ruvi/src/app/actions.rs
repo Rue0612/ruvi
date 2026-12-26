@@ -47,26 +47,17 @@ pub(crate) fn execute_actions(
         if let Some((forward, before)) = diff_jump {
             super::review::after_diff_jump(before, forward, editor, services);
         }
+        // Also after an error: `:wa` saves the others before it reports one.
+        if could_save && !matches!(executed, Ok(DispatchOutcome::CQuit)) {
+            let written = executed.is_ok()
+                && modal
+                    .status_message()
+                    .is_some_and(|m| m.ends_with("written"));
+            super::overwrite::note_saved(&dirty_before, written, editor, services, config);
+        }
+        super::overwrite::ask(editor, modal, services);
         match executed {
             Ok(outcome) => {
-                if could_save && !matches!(outcome, DispatchOutcome::CQuit) {
-                    let msg_is_written = modal
-                        .status_message()
-                        .is_some_and(|m| m.ends_with("written"));
-                    let active_id = editor.active_buffer_id();
-                    let ids: Vec<BufferId> = editor.buffer_ids().collect();
-                    for bid in ids {
-                        let is_clean_named = editor
-                            .buffer(bid)
-                            .is_some_and(|b| !b.is_dirty() && b.path().is_some());
-                        if is_clean_named
-                            && (dirty_before.get(&bid) == Some(&true)
-                                || (bid == active_id && msg_is_written))
-                        {
-                            on_buffer_saved(bid, editor, services, config);
-                        }
-                    }
-                }
                 sync_buffer_services(editor, modal, services, config);
 
                 match outcome {

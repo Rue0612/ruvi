@@ -426,6 +426,9 @@ pub enum ExCommand {
     /// Force write the active buffer only if modified, then quit (`:x!` / `:xit!`).
     ForceExit,
     /// Abort and quit immediately with exit code `1` (`:cq` / `:cquit`).
+    /// The user's answer to [`crate::ModalEngine::overwrite_question`]. Only
+    /// the dialog sends it; it can't be typed.
+    AnswerOverwrite(bool),
     CQuit,
     /// Clear active search highlighting (`:noh` / `:nohlsearch`).
     NoHighlight,

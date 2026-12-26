@@ -75,7 +75,9 @@ use crate::app::actions::{
 use crate::app::buffers::{
     on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
 };
-use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
+use crate::app::input::{
+    build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
+};
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
@@ -722,6 +724,11 @@ fn event_loop(
             }
         }
 
+        if let Some(code) =
+            app::overwrite::run_answer(editor, modal, config, grid, frontend, services)?
+        {
+            return Ok(code);
+        }
         if process_watcher_events(editor, modal, config, frontend, services) {
             needs_redraw = true;
         }
@@ -753,17 +760,6 @@ fn event_loop(
             tty_permit_held = true;
         }
     }
-}
-
-fn build_scope_context(editor: &EditorState) -> ScopeContext {
-    let mut ctx = ScopeContext::new(editor.active_buffer_id());
-    if let Some(ft) = editor.active_buffer().filetype() {
-        ctx = ctx.with_filetype(ft);
-    }
-    if let Some(layer) = editor.active_key_layer() {
-        ctx = ctx.with_layer(layer);
-    }
-    ctx
 }
 
 fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> bool {

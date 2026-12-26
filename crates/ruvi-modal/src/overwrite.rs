@@ -1,0 +1,197 @@
+//! Writing over a file that changed on disk since it was read: the command
+//! stops, the user is asked, and the command runs again with the answer
+//! (Neovim's "Do you really want to write to it").
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use ruvi_core::buffer::Buffer;
+use ruvi_core::disk_stamp::DiskStamp;
+use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::io::{self, IoError};
+
+use crate::{DispatchOutcome, ExCommand, ModalEngine, ModalError};
+
+/// What to run again once the question is answered.
+#[derive(Clone, Debug)]
+enum Retry {
+    Command(ExCommand),
+    /// The "save" answer of `:confirm`, then its command.
+    ConfirmSave(ExCommand),
+}
+
+#[derive(Debug)]
+struct Question {
+    retry: Retry,
+    buffer: BufferId,
+    path: PathBuf,
+    /// What the file held when the question was asked. A "yes" covers only
+    /// this, so a later change is asked about again.
+    found: DiskStamp,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Overwrite {
+    question: Option<Question>,
+    /// Buffers the user said not to write, until the command is over.
+    declined: BTreeSet<BufferId>,
+}
+
+/// Saves every modified buffer `wanted` picks. One file that changed on disk
+/// does not keep the others from being saved.
+pub(crate) fn save_all(
+    editor: &mut EditorState,
+    wanted: impl Fn(&Buffer) -> bool,
+) -> Result<(), ModalError> {
+    let ids: Vec<BufferId> = editor.buffer_ids().collect();
+    let mut changed = None;
+    for id in ids {
+        if editor.buffer(id).is_some_and(|b| b.is_dirty() && wanted(b))
+            && let Some(buf) = editor.buffer_mut(id)
+        {
+            match io::save_file(buf, None, false) {
+                Ok(_) => {}
+                Err(err @ IoError::ChangedOnDisk(_)) => {
+                    changed.get_or_insert(err);
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+    }
+    changed.map_or(Ok(()), |err| Err(err.into()))
+}
+
+/// The buffer of `path` that may be asked about, else another modified one
+/// whose file changed, for the commands that write them all.
+fn next_changed(
+    editor: &EditorState,
+    declined: &BTreeSet<BufferId>,
+    path: &Path,
+) -> Option<(BufferId, PathBuf)> {
+    let changed = |id: BufferId| {
+        let buf = editor.buffer(id)?;
+        let own = buf.path()?;
+        (!declined.contains(&id) && buf.disk_stamp().would_lose(own)).then(|| (id, own.clone()))
+    };
+    let named = |id: &BufferId| {
+        editor
+            .buffer(*id)
+            .and_then(Buffer::path)
+            .map(PathBuf::as_path)
+            == Some(path)
+    };
+    let active = editor.active_buffer_id();
+    Some(active)
+        .filter(named)
+        .or_else(|| editor.buffer_ids().find(named))
+        .and_then(changed)
+        .or_else(|| {
+            editor
+                .buffer_ids()
+                .filter(|&id| editor.buffer(id).is_some_and(Buffer::is_dirty))
+                .find_map(changed)
+        })
+}
+
+impl ModalEngine {
+    /// The changed file the user has to be asked about, if a write stopped
+    /// at one. Answer with [`ExCommand::AnswerOverwrite`].
+    #[must_use]
+    pub fn overwrite_question(&self) -> Option<&Path> {
+        self.overwrite.question.as_ref().map(|q| q.path.as_path())
+    }
+
+    /// [`Self::run_ex_command`], noting a question when it stopped at a
+    /// changed file.
+    pub(crate) fn execute_ex_command(
+        &mut self,
+        cmd: ExCommand,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        if !matches!(cmd, ExCommand::AnswerOverwrite(_)) {
+            self.overwrite = Overwrite::default();
+        }
+        let result = self.run_ex_command(cmd.clone(), editor);
+        self.note_changed(&result, Retry::Command(cmd), editor);
+        result
+    }
+
+    /// Saves what `:confirm` asked about, then runs its command.
+    pub(crate) fn save_then(
+        &mut self,
+        pending: ExCommand,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let saved = if matches!(pending, ExCommand::Quit | ExCommand::QuitAll) {
+            save_all(editor, |_| true)
+        } else if editor.active_buffer().is_dirty() {
+            self.save_buffer(editor, None, false)
+        } else {
+            Ok(())
+        };
+        let retry = Retry::ConfirmSave(pending.clone());
+        let result = match saved {
+            Ok(()) => self.execute_ex_command(pending, editor),
+            Err(err) => Err(err),
+        };
+        self.note_changed(&result, retry, editor);
+        result
+    }
+
+    fn note_changed(
+        &mut self,
+        result: &Result<DispatchOutcome, ModalError>,
+        retry: Retry,
+        editor: &EditorState,
+    ) {
+        let Err(ModalError::Io(IoError::ChangedOnDisk(path))) = result else {
+            return;
+        };
+        if self.overwrite.question.is_some() {
+            return;
+        }
+        self.overwrite.question =
+            next_changed(editor, &self.overwrite.declined, path).map(|(buffer, path)| Question {
+                retry,
+                buffer,
+                found: DiskStamp::read(&path),
+                path,
+            });
+    }
+
+    pub(crate) fn answer_overwrite(
+        &mut self,
+        yes: bool,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let Some(question) = self.overwrite.question.take() else {
+            return Ok(DispatchOutcome::Continue);
+        };
+        if yes {
+            if let Some(buf) = editor.buffer_mut(question.buffer) {
+                buf.set_disk_stamp(question.found);
+            }
+            let result = match question.retry.clone() {
+                Retry::Command(cmd) => self.run_ex_command(cmd, editor),
+                Retry::ConfirmSave(cmd) => return self.save_then(cmd, editor),
+            };
+            self.note_changed(&result, question.retry, editor);
+            // Only files the user already said not to write are left.
+            if self.overwrite.question.is_none()
+                && matches!(result, Err(ModalError::Io(IoError::ChangedOnDisk(_))))
+            {
+                self.status_message.show("Not written".to_owned());
+                return Ok(DispatchOutcome::Continue);
+            }
+            return result;
+        }
+        self.overwrite.declined.insert(question.buffer);
+        self.status_message.show("Not written".to_owned());
+        self.note_changed(
+            &Err(IoError::ChangedOnDisk(question.path).into()),
+            question.retry,
+            editor,
+        );
+        Ok(DispatchOutcome::Continue)
+    }
+}
