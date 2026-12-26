@@ -137,13 +137,12 @@ impl<'a> Pipes<'a> {
         let turn = self.gaps.turn(to, right);
         if from.x != to.x {
             let (left, after) = if right { (from, to) } else { (to, from) };
-            self.joints
-                .add(left, left.middle_row(), Side::Right, rank, color);
-            self.joints
-                .add(after, after.middle_row(), Side::Left, rank, color);
+            let (left_row, after_row) = side_rows(left, after);
+            self.joints.add(left, left_row, Side::Right, rank, color);
+            self.joints.add(after, after_row, Side::Left, rank, color);
         }
         let mut put = |at, arms| self.add(at, Pipe { rank, arms, color });
-        let (row_from, row_to) = (from.middle_row(), to.middle_row());
+        let (row_from, row_to) = side_rows(from, to);
         let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
         if from.x == to.x {
             let x = from.x + from.width / 2;
@@ -254,6 +253,24 @@ impl Pipes<'_> {
         self.joints.add(out, x, leaves, rank, color);
         self.joints.add(into, row, enters, rank, color);
         true
+    }
+}
+
+/// The rows where a link leaves `a` and meets `b` by their sides: their
+/// middles, or one row for both when the middle of one is beside the other,
+/// so that the line is straight.
+fn side_rows(a: &MapBox, b: &MapBox) -> (usize, usize) {
+    let beside = |row: usize, card: &MapBox| (card.y..card.y + card.height).contains(&row);
+    let (first, second) = (a.middle_row(), b.middle_row());
+    let (short, long) = if a.height <= b.height {
+        (first, b)
+    } else {
+        (second, a)
+    };
+    if a.x != b.x && beside(short, long) {
+        (short, short)
+    } else {
+        (first, second)
     }
 }
 
