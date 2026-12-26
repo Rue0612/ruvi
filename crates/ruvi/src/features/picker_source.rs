@@ -67,6 +67,12 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
+    /// How many rows a list that only takes the room it needs has, so what
+    /// is behind it stays in sight; `None` for the usual large float.
+    fn fitted_rows(&self) -> Option<usize> {
+        None
+    }
+
     /// The file `<C-t>` reveals in the file tree.
     fn reveal(&self, _index: usize) -> Option<PathBuf> {
         None

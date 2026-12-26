@@ -164,3 +164,14 @@ fn a_search_left_without_matches_gives_way_to_the_whole_list() {
         .refresh_open_tabs(left);
     assert!(rig.screen().contains("/work/src/main.rs"));
 }
+
+#[test]
+fn the_selected_tab_is_the_one_shown_behind() {
+    let mut rig = Rig::new();
+    let shown = |rig: &mut Rig| rig.host.get_mut::<Picker>().unwrap().peeked_tab();
+    assert_eq!(shown(&mut rig), Some(TabId(1)));
+    rig.press(KeyCode::Char('j'));
+    assert_eq!(shown(&mut rig), Some(TabId(2)));
+    rig.press(KeyCode::Esc);
+    assert_eq!(shown(&mut rig), None);
+}
