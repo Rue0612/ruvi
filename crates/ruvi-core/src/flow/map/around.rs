@@ -134,11 +134,16 @@ pub(super) fn first_to_see(session: &FlowSession, id: &str) -> String {
     found.map_or_else(|| id.to_owned(), |n| n.id.clone())
 }
 
-/// Rows of a card: its title and lines, inside the border if it has one.
+/// Rows of a card: its title and lines, inside the border if it has one, or
+/// under the tab of a folder.
 pub(super) fn card_rows(session: &FlowSession, node: usize) -> usize {
     let card = session.nodes[node].card.as_ref();
-    let bordered = card.is_some_and(|c| c.border != FlowBorder::None);
-    1 + card.map_or(0, |c| c.lines.len()) + if bordered { 2 } else { 0 }
+    let frame = match card.map(|c| c.border) {
+        None | Some(FlowBorder::None) => 0,
+        Some(FlowBorder::Folder) => 1,
+        Some(_) => 2,
+    };
+    1 + card.map_or(0, |c| c.lines.len()) + frame
 }
 
 /// The cards of `hubs`, each with its slot, and the links from hub to node

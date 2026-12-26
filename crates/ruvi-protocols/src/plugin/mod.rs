@@ -35,6 +35,7 @@ mod flow;
 mod home;
 mod input;
 mod packages;
+mod pending;
 mod review;
 mod ui;
 
@@ -45,8 +46,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatOpenParams, ChatPendingParams,
-    ChatUpdateParams, ChatWriteParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
+    ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -73,6 +74,7 @@ pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
     PackagesRunResult,
 };
+pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
@@ -195,6 +197,14 @@ pub mod methods {
     pub const CHAT_UPDATE: &str = "chat/update";
     /// Plugin → Ruvi request: say which chat blocks wait for the user.
     pub const CHAT_PENDING: &str = "chat/pending";
+    /// Plugin → Ruvi request: say where a tab's chat is on the plugin's map.
+    pub const CHAT_PLACE: &str = "chat/place";
+    /// Ruvi → plugin notification: the user wants a chat's card on the map.
+    pub const CHAT_MAP: &str = "chat/map";
+    /// Plugin → Ruvi request: say what waits for the user outside open chats.
+    pub const UI_PENDING: &str = "ui/pending";
+    /// Ruvi → plugin notification: the user chose something that waits.
+    pub const UI_PENDING_OPEN: &str = "ui/pending/open";
     /// Ruvi → plugin notification: the user opened a chat block.
     pub const CHAT_OPEN: &str = "chat/open";
     /// Plugin → Ruvi request: replace what a home tab shows.
@@ -270,6 +280,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::CHAT_WRITE
         | m::CHAT_UPDATE
         | m::CHAT_PENDING
+        | m::CHAT_PLACE
+        | m::UI_PENDING
         | m::HOME_UPDATE
         | m::HOME_CLOSE
         | m::UI_INPUT_RESTORE
@@ -323,6 +335,8 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
     methods::CHAT_PENDING,
+    methods::CHAT_PLACE,
+    methods::UI_PENDING,
     methods::HOME_UPDATE,
     methods::HOME_CLOSE,
     methods::UI_INPUT_RESTORE,

@@ -170,7 +170,7 @@ impl ChatTab {
 
     /// Notes at `now` which rows of its questions the last frame drew.
     fn note_shown(&self, editor: &EditorState, now: Instant) {
-        let area = chat_area(editor);
+        let area = self.area(editor);
         let layout = self.layout_for(area.width);
         let mut view = self.view;
         self.reconcile(&mut view, editor, &layout);
@@ -350,11 +350,14 @@ impl ChatTabs {
         (col, row): (u16, u16),
         now: Instant,
     ) -> bool {
-        let area = chat_area(editor);
         let delay = self.options.question_delay;
         let Some(chat) = self.active_mut(editor) else {
             return false;
         };
+        let area = chat.area(editor);
+        if row < area.row {
+            return false;
+        }
         for card in &mut chat.cards {
             card.choosing = None;
         }

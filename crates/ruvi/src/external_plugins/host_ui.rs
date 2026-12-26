@@ -14,11 +14,11 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
-    HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId, TabFocusParams,
-    TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams,
-    UiInputOpenParams, UiInputRefParams, UiInputRestoreParams, UiInputStatusParams, ViewRef,
-    methods,
+    ChatAppendParams, ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
+    EditorOpenParams, HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
+    TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
+    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams,
+    UiInputStatusParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
@@ -59,6 +59,8 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::CHAT_WRITE
             | methods::CHAT_UPDATE
             | methods::CHAT_PENDING
+            | methods::CHAT_PLACE
+            | methods::UI_PENDING
     )
 }
 
@@ -184,7 +186,7 @@ impl PluginUi {
                 })
                 .map(|result| to_value(&result)),
             methods::TAB_FOCUS => take_params::<TabFocusParams>(params)
-                .and_then(|p| tabs::focus(editor, &self.tabs, &plugin, p))
+                .and_then(|p| self.focus_tab(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::HOME_UPDATE => take_params::<HomeUpdateParams>(params)
                 .and_then(|p| self.homes.update(&plugin, p.tab, p.content))
@@ -212,6 +214,12 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
                 .and_then(|p| self.chats.set_pending(&plugin, &p))
+                .map(|()| Value::Null),
+            methods::CHAT_PLACE => take_params::<ChatPlaceParams>(params)
+                .and_then(|p| self.chats.set_place(&plugin, p))
+                .map(|()| Value::Null),
+            methods::UI_PENDING => take_params::<UiPendingParams>(params)
+                .and_then(|p| self.chats.set_items(&plugin, p))
                 .map(|()| Value::Null),
             methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
                 .and_then(|p| self.docked.close(editor, &plugin, p.input))

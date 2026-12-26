@@ -12,8 +12,8 @@ use ruvi_protocols::plugin::{
 
 use super::*;
 use crate::config::XdgPaths;
-use crate::external_plugins::PendingItem;
 use crate::external_plugins::views::{self as plugin_views, PluginViews, ViewSizes};
+use crate::external_plugins::{PendingItem, PendingTarget};
 use crate::features::file_tree::{self, FileTree};
 use crate::features::packages::{self, Packages};
 use crate::features::picker::{self, Picker};
@@ -92,6 +92,7 @@ fn sample_flow_params(mode: FlowViewMode) -> UiFlowOpenParams {
         groups: Vec::new(),
         layout: FlowLayout::default(),
         summary: Vec::new(),
+        back: false,
     }
 }
 
@@ -132,11 +133,14 @@ fn host_with_picker(tab: TabId) -> PluginHost {
         .get_mut::<Picker>()
         .unwrap()
         .open_pending(vec![PendingItem {
-            tab: TabId(tab.0),
-            block: 1,
-            kind: "question",
+            target: PendingTarget::Block {
+                tab: TabId(tab.0),
+                block: 1,
+            },
+            kind: "question".to_owned(),
             text: "Which crate?".to_owned(),
-            chat: "demo".to_owned(),
+            place: "demo".to_owned(),
+            on_map: false,
         }]);
     assert!(plugins.has_focus());
     plugins

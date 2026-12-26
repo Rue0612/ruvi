@@ -2,7 +2,7 @@ use ruvi_protocols::plugin::UiFlowOpenParams;
 use serde_json::{Value, json};
 
 use super::super::flow::FlowOutgoing;
-use super::super::map_actions::WHOLE;
+use super::super::map_actions::{UP, WHOLE};
 use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
 use crate::app::plugin_ui::draw_layers;
@@ -146,6 +146,37 @@ fn back_closes_the_map_and_tells_the_plugin() {
     assert!(matches!(sent[..], [FlowOutgoing::Closed { .. }]));
 }
 
+/// The map of `projects`, opened by a plugin that asks for `back`.
+fn with_way_back(projects: &[usize]) -> (PluginUi, EditorState) {
+    let (mut ui, editor) = with_map(projects);
+    let flow = ui.maps.flow_in(editor.active_tab_id()).unwrap();
+    assert!(!ui.flows.session_mut(flow).unwrap().back);
+    ui.flows.session_mut(flow).unwrap().back = true;
+    (ui, editor)
+}
+
+#[test]
+fn up_from_the_outer_map_closes_a_map_that_has_a_way_back() {
+    let (mut ui, mut editor) = with_way_back(&[1, 1]);
+    let map = editor.active_tab_id();
+    let _ = ui.map_command(ENTER, &mut editor);
+    let _ = ui.map_command(UP, &mut editor);
+    assert_eq!(editor.active_tab_id(), map, "out of the inner map only");
+    let _ = ui.map_command(UP, &mut editor);
+    assert_ne!(editor.active_tab_id(), map);
+    let _ = ui.sync_maps(&mut editor);
+    let sent = ui.flows.take_outgoing();
+    assert!(matches!(sent[..], [FlowOutgoing::Closed { .. }]));
+}
+
+#[test]
+fn up_from_the_outer_map_stays_without_a_way_back() {
+    let (mut ui, mut editor) = with_map(&[1]);
+    let map = editor.active_tab_id();
+    let _ = ui.map_command(UP, &mut editor);
+    assert_eq!(editor.active_tab_id(), map);
+}
+
 #[test]
 fn the_keys_under_the_cards_are_the_users() {
     let (mut ui, editor) = with_map(&[1, 1]);
@@ -167,6 +198,11 @@ fn the_keys_under_the_cards_are_the_users() {
     let inside = draw(&ui, &editor);
     let hub = "hjkl move   n new agent   - out   q back";
     assert!(inside.contains(hub), "{inside}");
+    let (mut ui, mut editor) = with_way_back(&[1]);
+    ui.sync_card_keys(&editor, &registry());
+    editor.sync_visible_viewports(100, 28, |_, _| 0);
+    let outer = draw(&ui, &editor);
+    assert!(outer.contains("n new agent   - out   q back"), "{outer}");
 }
 
 #[test]

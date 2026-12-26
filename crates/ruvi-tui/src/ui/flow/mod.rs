@@ -4,13 +4,18 @@
 //! branches, action bar, and inline reply prompt) and the map tab (decision
 //! 0031) using exclusively [`UiTheme`] keys.
 
+mod card_beside;
+mod card_folder;
+mod card_joints;
 mod card_links;
 mod card_menu;
 mod card_more;
+mod card_route;
 mod card_typing;
 mod cards;
 mod layers;
 mod map;
+mod place;
 
 use crate::ui::PluginRole;
 use ruvi_core::flow::{FlowNodeKind, FlowSnapshot};
@@ -28,6 +33,8 @@ pub use self::layers::FlowMapHit;
 pub use self::map::{
     MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,
 };
+
+pub use self::place::{PLACE_ROWS, render_place};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;
