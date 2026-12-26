@@ -93,6 +93,8 @@ pub const REVIEW_FOCUS: &str = "review/focus";
 pub const TAB_OPEN: &str = "tab/open";
 /// Plugin → Ruvi request: go to a tab the plugin opened.
 pub const TAB_FOCUS: &str = "tab/focus";
+/// Plugin → Ruvi request: ask the user to open a web page in their browser.
+pub const BROWSER_OPEN: &str = "browser/open";
 /// Plugin → Ruvi request: add blocks at the end of a tab's chat.
 pub const CHAT_APPEND: &str = "chat/append";
 /// Plugin → Ruvi request: add text at the end of a chat block.
