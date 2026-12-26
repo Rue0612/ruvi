@@ -1,5 +1,5 @@
 //! Migrator from `config_version` 3 to 4: the terminal no longer splits the
-//! screen (decision 0050), so `[windows]` loses the `"split"` it could ask
+//! screen (decision 0051), so `[windows]` loses the `"split"` it could ask
 //! for. A removed key falls back to the default, a new tab. `diff` stays:
 //! `:diffsplit` needs both files side by side.
 

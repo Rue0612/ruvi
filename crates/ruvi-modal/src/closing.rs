@@ -174,7 +174,7 @@ impl ModalEngine {
 
     /// `:split`, `:vsplit` and their keys, with the file to show there. The
     /// screen is divided only when the frontend's placement says so, which
-    /// the terminal's never does (decision 0050).
+    /// the terminal's never does (decision 0051).
     pub(crate) fn open_split(
         &mut self,
         axis: SplitAxis,

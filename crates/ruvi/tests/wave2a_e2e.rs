@@ -22,7 +22,7 @@ fn run_ruvi_pty(
 ) -> (i32, Vec<u8>) {
     let config_home = xdg_root.join("config");
     // These tests pin screen columns from before the fold marker column. The
-    // terminal has no splits (decision 0050), so the two panes they need come
+    // terminal has no splits (decision 0051), so the two panes they need come
     // from `:diffsplit`, with the diff turned off again.
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {

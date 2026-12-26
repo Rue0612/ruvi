@@ -1,4 +1,4 @@
-# 0050. The terminal never splits the screen
+# 0051. The terminal never splits the screen
 
 Accepted, 2026-12-26
 

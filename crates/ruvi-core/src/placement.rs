@@ -3,7 +3,7 @@
 //! By default Ruvi keeps one window on screen: every new window opens in a new
 //! tabpage instead of splitting the current one. Each [`WindowKind`] can be
 //! sent elsewhere with a [`WindowOpen`] mode. The terminal frontend only
-//! accepts `"split"` for `diff` (decision 0050).
+//! accepts `"split"` for `diff` (decision 0051).
 
 use serde::{Deserialize, Serialize};
 

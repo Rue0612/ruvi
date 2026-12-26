@@ -1,5 +1,5 @@
 //! `[windows]` as the terminal reads it: it never splits the screen
-//! (decision 0050). `"split"` stays in [`WindowOpen`] for the graphical
+//! (decision 0051). `"split"` stays in [`WindowOpen`] for the graphical
 //! frontend, and for `:diffsplit`.
 
 use ruvi_core::placement::{WindowOpen, WindowPlacement};

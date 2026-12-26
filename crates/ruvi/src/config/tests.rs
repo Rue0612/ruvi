@@ -209,7 +209,7 @@ fn tracing_log_file_permissions() {
 }
 
 /// `[windows]` parses per-kind overrides, and only `diff` takes `"split"`:
-/// the terminal never splits the screen (decision 0050).
+/// the terminal never splits the screen (decision 0051).
 #[test]
 fn windows_section_refuses_splits_but_for_diff() {
     use ruvi_core::placement::{WindowKind, WindowOpen};
