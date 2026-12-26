@@ -2,6 +2,19 @@
 
 use std::path::Path;
 
+/// Variables that point `git` at a repository. `git commit` sets some of them
+/// for its editor, which may be Ruvi.
+pub(crate) const REPOSITORY_ENV: [&str; 8] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
 /// Characters HFS+ ignores in file names, as Git lists them.
 const HFS_IGNORED: &[char] = &[
     '\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',

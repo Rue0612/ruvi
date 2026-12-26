@@ -5,42 +5,6 @@ use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
 
 impl EditorState {
-    /// Opens `path` (deduplicating symlinks/hardlinks via `(dev, ino)` when the file exists)
-    /// and focuses it in the active window.
-    pub fn open_file(&mut self, path: &Path) -> Result<BufferId, IoError> {
-        if let Ok(identity) = io::file_identity(path)
-            && let Some((&existing_id, _)) = self
-                .buffers
-                .iter()
-                .find(|(_, b)| b.file_identity() == Some(identity))
-        {
-            self.focus_buffer_in_active_window(existing_id);
-            return Ok(existing_id);
-        }
-
-        let buf = io::load_file(path)?;
-        Ok(self.insert_and_focus_buffer(buf))
-    }
-
-    /// Loads `path` into a buffer without showing it in any window (a file an
-    /// LSP rename changes). An already open file is returned as it is.
-    pub fn open_file_hidden(&mut self, path: &Path) -> Result<BufferId, IoError> {
-        if let Ok(identity) = io::file_identity(path)
-            && let Some((&existing_id, _)) = self
-                .buffers
-                .iter()
-                .find(|(_, b)| b.file_identity() == Some(identity))
-        {
-            return Ok(existing_id);
-        }
-        let buf = io::load_file(path)?;
-        let id = BufferId(self.next_buffer_id);
-        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
-        self.buffers.insert(id, buf);
-        self.unsaved.unseen.insert(id);
-        Ok(id)
-    }
-
     /// Whether buffer `id` holds nothing of the user's: it was loaded by
     /// [`Self::open_file_hidden`], no window has shown it since, and it has
     /// no unsaved change.
@@ -64,7 +28,9 @@ impl EditorState {
         self.insert_and_focus_buffer(buf)
     }
 
-    /// Switches the active window to an existing [`BufferId`] if it exists.
+    /// Shows buffer `id` in the active window, in place of the one there, for
+    /// the owner of a window that shows several buffers (a review, a map).
+    /// To take the user to a file, use [`Self::go_to_buffer`].
     pub fn switch_buffer(&mut self, id: BufferId) -> bool {
         if !self.buffers.contains_key(&id) {
             return false;
@@ -73,36 +39,11 @@ impl EditorState {
         true
     }
 
-    /// Cycles the active window to the next open buffer in ID order (`:bnext`).
-    pub fn next_buffer(&mut self) -> BufferId {
-        let cur = self.active_buffer_id();
-        let ids: Vec<BufferId> = self.listed_buffer_ids().collect();
-        if ids.is_empty() {
-            return cur;
-        }
-        let pos = ids.iter().position(|&id| id == cur).unwrap_or(0);
-        let next_id = ids[(pos + 1) % ids.len()];
-        self.focus_buffer_in_active_window(next_id);
-        next_id
-    }
-
-    /// Cycles the active window to the previous open buffer in ID order (`:bprev`).
-    pub fn prev_buffer(&mut self) -> BufferId {
-        let cur = self.active_buffer_id();
-        let ids: Vec<BufferId> = self.listed_buffer_ids().collect();
-        if ids.is_empty() {
-            return cur;
-        }
-        let pos = ids.iter().position(|&id| id == cur).unwrap_or(0);
-        let prev_id = ids[(pos + ids.len() - 1) % ids.len()];
-        self.focus_buffer_in_active_window(prev_id);
-        prev_id
-    }
-
-    /// Deletes buffer `id` while preserving open splits and tabs (`:bdelete`).
+    /// Deletes buffer `id` but keeps the windows that show it: they go back to
+    /// the buffer they showed before when nothing else shows it, or to an
+    /// empty one. To close a file with its windows, use [`Self::close_file`].
     ///
-    /// Refuses dirty buffers unless `force` is `true`. Any windows displaying `id`
-    /// switch to another open buffer (or a fresh scratch buffer if `id` was the last buffer).
+    /// Refuses dirty buffers unless `force` is `true`.
     pub fn delete_buffer(&mut self, id: BufferId, force: bool) -> Result<(), IoError> {
         let Some(buf) = self.buffers.get(&id) else {
             return Err(IoError::Io(std::io::Error::new(
@@ -116,42 +57,29 @@ impl EditorState {
             )));
         }
 
-        let fallback_id = if let Some(&other_id) = self.buffers.keys().find(|&&bid| bid != id) {
-            other_id
-        } else {
-            let new_id = BufferId(self.next_buffer_id);
-            self.next_buffer_id = self.next_buffer_id.saturating_add(1);
-            self.buffers.insert(new_id, Buffer::new());
-            new_id
-        };
-
-        for win in self.windows.values_mut() {
-            if win.alternate_buffer == Some(id) {
-                win.alternate_buffer = None;
-            }
-            if win.buffer_id == id {
-                let replacement = win
-                    .alternate_buffer
-                    .filter(|&alt| alt != id && self.buffers.contains_key(&alt))
-                    .unwrap_or(fallback_id);
+        let showing: Vec<WindowId> = self
+            .windows
+            .values()
+            .filter(|win| win.buffer_id == id)
+            .map(|win| win.id)
+            .collect();
+        for win_id in showing {
+            let replacement = self.windows[&win_id]
+                .alternate_buffer
+                .filter(|&alt| alt != id && self.buffers.contains_key(&alt) && !self.is_shown(alt))
+                .unwrap_or_else(|| self.insert_buffer(Buffer::new()));
+            self.unsaved.unseen.remove(&replacement);
+            let buf = &self.buffers[&replacement];
+            if let Some(win) = self.windows.get_mut(&win_id) {
                 win.buffer_id = replacement;
-                self.unsaved.unseen.remove(&replacement);
                 win.cursor = CharIdx(0);
                 win.top_visual_row = VisualRow(0);
                 win.left_col = DisplayCol(0);
-                if let Some(target_buf) = self.buffers.get(&replacement) {
-                    rebuild_window_display_map(win, target_buf);
-                    ensure_cursor_visible_in_window(win, target_buf);
-                }
+                rebuild_window_display_map(win, buf);
+                ensure_cursor_visible_in_window(win, buf);
             }
         }
-
-        self.buffers.remove(&id);
-        self.unsaved.scratch.remove(&id);
-        self.unsaved.drafts.remove(&id);
-        self.unsaved.names.remove(&id);
-        self.unsaved.views.remove(&id);
-        self.unsaved.unseen.remove(&id);
+        self.drop_buffer(id);
         self.refresh_diff_cache();
         Ok(())
     }
@@ -380,9 +308,7 @@ impl EditorState {
             None
         };
 
-        let new_id = BufferId(self.next_buffer_id);
-        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
-        self.buffers.insert(new_id, buf);
+        let new_id = self.insert_buffer(buf);
         self.focus_buffer_in_active_window(new_id);
 
         if let Some(old_id) = old_scratch_id {

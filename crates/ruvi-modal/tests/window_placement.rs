@@ -32,28 +32,40 @@ fn window_count_in_active_tab(editor: &EditorState) -> usize {
     editor.tabs()[&editor.active_tab_id()].len()
 }
 
-/// `:vsplit` and `<C-w>s` open a new tab with the same buffer and cursor,
-/// and the old tab keeps its single window: the screen shows one window.
+/// The screen is not divided by default, and a file has one tab: a split with
+/// no file only says that the file is already open.
 #[test]
-fn splits_open_in_new_tab_by_default() {
-    let (mut editor, buf) = editor_with(WindowPlacement::default());
+fn a_bare_split_only_says_the_file_is_open_by_default() {
+    for keys in [":split<CR>", ":vsplit<CR>", "<C-w>s", "<C-w>v"] {
+        let (mut editor, _) = editor_with(WindowPlacement::default());
+        let mut engine = ModalEngine::new();
+        press(&mut engine, &mut editor, "jj");
+        press(&mut engine, &mut editor, keys);
+        assert_eq!(editor.tab_count(), 1, "{keys}");
+        assert_eq!(window_count_in_active_tab(&editor), 1, "{keys}");
+        assert_eq!(editor.cursor_row_byte_col().0, BufferRow(2), "{keys}");
+        let said = engine.status_message().unwrap_or_default();
+        assert!(said.contains("already open"), "{keys}: {said}");
+    }
+}
+
+/// `:split file` opens the file's tab, and goes back to it the next time.
+#[test]
+fn a_split_with_a_file_goes_to_its_tab_by_default() {
+    let other = std::env::temp_dir().join(format!("ruvi-split-tab-{}.txt", std::process::id()));
+    std::fs::write(&other, "other\n").unwrap();
+    let (mut editor, first) = editor_with(WindowPlacement::default());
     let mut engine = ModalEngine::new();
-    press(&mut engine, &mut editor, "jj");
-    let first_tab = editor.active_tab_id();
-
-    press(&mut engine, &mut editor, ":vsplit<CR>");
-    assert_eq!(editor.tab_count(), 2);
-    assert_ne!(editor.active_tab_id(), first_tab);
-    assert_eq!(window_count_in_active_tab(&editor), 1);
-    assert_eq!(editor.tabs()[&first_tab].len(), 1);
-    assert_eq!(editor.active_buffer_id(), buf);
-    assert_eq!(editor.cursor_row_byte_col().0, BufferRow(2));
-
-    press(&mut engine, &mut editor, "<C-w>s");
-    assert_eq!(editor.tab_count(), 3);
-    assert_eq!(window_count_in_active_tab(&editor), 1);
-    // The new tab sits right after the one it was opened from.
-    assert_eq!(editor.tab_order()[2], editor.active_tab_id());
+    for keys in [":split", ":vsplit"] {
+        let command = format!("{keys} {}<CR>", other.display());
+        press(&mut engine, &mut editor, &command);
+        assert_eq!(editor.tab_count(), 2, "{keys}");
+        assert_eq!(window_count_in_active_tab(&editor), 1, "{keys}");
+        assert_ne!(editor.active_buffer_id(), first, "{keys}");
+        press(&mut engine, &mut editor, "gT");
+        assert_eq!(editor.active_buffer_id(), first, "{keys}");
+    }
+    let _ = std::fs::remove_file(&other);
 }
 
 /// `open = "split"` keeps Vim's behavior: splits stay in the same tab.

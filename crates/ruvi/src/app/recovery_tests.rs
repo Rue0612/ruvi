@@ -141,8 +141,7 @@ fn saving_undoing_closing_and_quitting_remove_the_copy() {
     };
     let close = |f: &mut Fixture| {
         let id = f.editor.active_buffer_id();
-        f.editor.open_text("other", None);
-        f.editor.delete_buffer(id, true).unwrap();
+        f.editor.close_file(id);
     };
     let quit = |f: &mut Fixture| f.recovery.finish();
     let ways: [(&str, Way<'_>); 4] = [
@@ -301,4 +300,18 @@ fn ages_use_the_largest_whole_unit() {
     assert_eq!(age(60), "1 minute ago");
     assert_eq!(age(7_200), "2 hours ago");
     assert_eq!(age(90_000), "1 day ago");
+}
+
+/// A refused close keeps the copy: the changes are still there.
+#[test]
+fn a_tab_that_does_not_close_keeps_its_copy() {
+    let mut f = Fixture::new("one\n");
+    f.editor.new_tab();
+    f.editor.prev_tab();
+    f.type_text("two\n");
+    f.sync(Duration::ZERO);
+    f.sync(WRITE_DELAY);
+    assert!(f.editor.close_tab().is_err());
+    f.sync(WRITE_DELAY);
+    assert_eq!(f.copies(&f.file).len(), 1);
 }

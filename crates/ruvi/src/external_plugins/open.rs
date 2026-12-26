@@ -12,6 +12,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
@@ -160,7 +161,8 @@ fn apply_cursor_position(
     editor.set_cursor(char_idx);
 }
 
-/// `editor/open`: opens a file in the current window, a new tab, or a split.
+/// `editor/open`: goes to a file's tab, or opens it in a new tab or a split.
+/// An open file keeps the tab it has.
 ///
 /// Relative paths are resolved against `project_root`. The canonical path must
 /// fall within `allowed_roots` (typically `[project_root, plugin_data_dir,
@@ -180,11 +182,17 @@ pub fn handle_editor_open(
     let (canonical, existing) =
         resolve_and_authorize(editor, &params.path, project_root, allowed_roots)?;
 
-    let buf_id = match params.target {
+    let splits = editor.window_placement().mode_for(WindowKind::Split) == WindowOpen::Split;
+    let target = match params.target {
+        // The user decides whether the screen is divided.
+        OpenTarget::Split if !splits => OpenTarget::Tab,
+        target => target,
+    };
+    let buf_id = match target {
         OpenTarget::Current => {
             let id = match existing {
                 Some(id) => {
-                    editor.switch_buffer(id);
+                    editor.go_to_buffer(id);
                     id
                 }
                 None => editor.open_file(&canonical).map_err(io_failed)?,
@@ -198,8 +206,7 @@ pub fn handle_editor_open(
                 None => editor.open_file_hidden(&canonical).map_err(io_failed)?,
             };
             let orig_window = editor.active_window_id();
-            let _ = editor.tab_split_active();
-            editor.switch_buffer(id);
+            editor.go_to_tab_of(id);
             apply_cursor_position(editor, id, params.line, params.col);
             if !params.focus {
                 editor.focus_window(orig_window);

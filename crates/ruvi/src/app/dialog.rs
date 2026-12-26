@@ -39,11 +39,14 @@ pub(crate) enum DialogOwner {
     ReviewAcceptFile(super::review::AcceptFileTarget),
     /// Applying the review with this id, when a file it writes can run on
     /// its own (decision 0038).
-    ReviewFinish(u64),
+    ReviewFinish(crate::external_plugins::ReviewAt),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
     Overwrite,
+    /// Closing a file, or quitting, with unsaved changes. `can_save` says the
+    /// question offered to save them.
+    SaveChanges { can_save: bool },
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -121,12 +124,7 @@ impl DialogState {
         editor: &mut EditorState,
         dialog: DialogSnapshot,
     ) -> bool {
-        if self.is_open() || editor.dialog().is_some() {
-            return false;
-        }
-        self.owner = Some(DialogOwner::LspTrust(LspTrustPrompt));
-        editor.set_dialog(Some(dialog));
-        true
+        self.open_host_question(editor, DialogOwner::LspTrust(LspTrustPrompt), dialog)
     }
 
     /// Opens a plugin `ui/confirm` dialog if no dialog is currently open.
@@ -186,12 +184,7 @@ impl DialogState {
         os: Unsandboxed,
         dialog: DialogSnapshot,
     ) -> bool {
-        if self.is_open() || editor.dialog().is_some() {
-            return false;
-        }
-        self.owner = Some(DialogOwner::UnsandboxedHome(os));
-        editor.set_dialog(Some(dialog));
-        true
+        self.open_host_question(editor, DialogOwner::UnsandboxedHome(os), dialog)
     }
 
     /// Dismisses an open first-run unsandboxed home dialog if the user has
@@ -222,6 +215,7 @@ impl DialogState {
                     | DialogOwner::ReviewFinish(_)
                     | DialogOwner::Recovery
                     | DialogOwner::Overwrite
+                    | DialogOwner::SaveChanges { .. }
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
@@ -358,6 +352,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::ReviewFinish(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
+            | DialogOwner::SaveChanges { .. }
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -422,7 +417,7 @@ pub(crate) fn feed(
             Some(DialogAction::Resolved { owner, resolution }) => {
                 match owner {
                     DialogOwner::ReviewAcceptFile(target) => {
-                        super::review::answer_accept_file(target, resolution, services);
+                        super::review::answer_accept_file(target, resolution, modal, services);
                     }
                     DialogOwner::ReviewFinish(review) => {
                         super::review::answer_finish(review, resolution, editor, modal, services);
@@ -433,6 +428,10 @@ pub(crate) fn feed(
                     DialogOwner::Overwrite => {
                         let more = modal.overwrite_has_more(editor);
                         services.dialog.answered = Some(super::overwrite::answer(resolution, more));
+                    }
+                    DialogOwner::SaveChanges { can_save } => {
+                        let answer = super::save_question::answer(resolution, can_save);
+                        services.dialog.answered = Some(answer);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(
