@@ -76,7 +76,7 @@ pub use self::packages::{
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
-    ReviewUpdateParams,
+    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::ui::{
     ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
@@ -122,6 +122,9 @@ pub mod methods {
     pub const HOME_SHOW: &str = "home/show";
     /// Ruvi → plugin notification: the user finished or cancelled a review.
     pub const REVIEW_RESOLVED: &str = "review/resolved";
+    /// Ruvi → plugin notification: code the user accepted in a finished review
+    /// left their files, or came back.
+    pub const REVIEW_UNDONE: &str = "review/undone";
     /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
     pub const UI_FLOW_ACTION: &str = "ui/flow/action";
     /// Ruvi → plugin notification: the user closed a flow overlay.

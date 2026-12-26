@@ -946,6 +946,23 @@ impl Buffer {
         Ok(input_edits)
     }
 
+    /// The change the text ends with now, as [`Self::holds_change`] takes it.
+    #[must_use]
+    pub const fn last_change(&self) -> u64 {
+        self.current_state_id
+    }
+
+    /// Whether `change` is in the text (`Some(true)`) or undone and still
+    /// there to redo (`Some(false)`). `None` when the history no longer has it.
+    #[must_use]
+    pub fn holds_change(&self, change: u64) -> Option<bool> {
+        if self.undo_stack.iter().any(|e| e.state_after == change) {
+            return Some(true);
+        }
+        let undone = self.redo_stack.iter().any(|e| e.state_before == change);
+        undone.then_some(false)
+    }
+
     /// Undoes the most recent undo entry atomically (including coalesced Insert-mode groups)
     /// and restores exact extmark and local mark positions.
     pub fn undo(&mut self) -> Result<Option<UndoOutcome>, TxError> {

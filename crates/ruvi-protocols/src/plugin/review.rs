@@ -163,3 +163,27 @@ pub struct ReviewResolvedParams {
     #[serde(default)]
     pub applied: Vec<ReviewAppliedFile>,
 }
+
+/// `review/undone` notification (Ruvi → Plugin): the user undid code they
+/// accepted in a finished review, redid it, or closed its file unsaved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewUndoneParams {
+    /// The finished review.
+    pub review: ReviewId,
+    /// The files where that changed.
+    pub files: Vec<ReviewUndoneFile>,
+}
+
+/// One file of [`ReviewUndoneParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewUndoneFile {
+    /// Path of the file.
+    pub path: String,
+    /// Its buffer, unless it closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<BufferRef>,
+    /// Whether the accepted code is gone (`true`) or back (`false`).
+    pub undone: bool,
+}

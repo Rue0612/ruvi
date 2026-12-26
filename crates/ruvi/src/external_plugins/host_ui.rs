@@ -375,6 +375,7 @@ impl PluginUi {
                     .iter()
                     .filter_map(|(_, c)| c.owner_plugin.as_deref()),
             )
+            .chain(self.reviews.accepted_owners())
             .chain(self.home.owner())
             .chain(self.docked.owners())
             .map(str::to_owned)

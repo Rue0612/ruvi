@@ -10,9 +10,12 @@ Accepted, 2026-12-26
 - A question that was open about the review, such as "accept every change?", is void: a yes changes nothing and a message says why.
 - If a file changed since the plugin read it, the update is refused and the review stays as it was.
 
+With `review/undone`, Ruvi tells the plugin when code you accepted in a finished review leaves your files or comes back: you undo it, redo it, or close or reload its file without saving. The plugin can then propose the open reviews again. Ruvi keeps this only in memory, until the file closes.
+
 **Why:** accepting one agent's review can change files that another open review also changes. Decision 0039 then refuses to apply the second one, and all your answers to it would be lost.
 
 **Rejected:**
 - Close the review and open another: you answer everything twice.
 - Only test again and leave the review: it can't be applied.
+- Say nothing on undo: a review tested with that code would still say it passed.
 - Keep an answer by line number: other code may be on those lines now.
