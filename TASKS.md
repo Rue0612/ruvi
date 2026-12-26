@@ -35,7 +35,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 ## v1
 
 - `T7.4` User config written in Rust (`~/.config/ruvi/src/main.rs`), run as a local plugin.
-- `T7.5` More grammars, the full Mason registry, and a first `ruvi-gui`.
+- `T7.5` More grammars, the full Mason registry, and a first `ruvi-gui`, where splits come back as an option (decision 0050).
 - `T7.6` Official AI plugins, in their own repositories: `ruvi-mcp` and `ruvi-harness` (`docs/harness-architecture.md`).
 
 ## Later, not scheduled

@@ -91,7 +91,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
-config_version = 3
+config_version = 4
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
@@ -208,13 +208,17 @@ fn tracing_log_file_permissions() {
     }
 }
 
-/// `[windows]` parses per-kind overrides; unset kinds follow `open`.
+/// `[windows]` parses per-kind overrides, and only `diff` takes `"split"`:
+/// the terminal never splits the screen (decision 0050).
 #[test]
-fn windows_section_parses_overrides() {
+fn windows_section_refuses_splits_but_for_diff() {
     use ruvi_core::placement::{WindowKind, WindowOpen};
-    let cfg: RuviConfig = toml::from_str("[windows]\nopen = \"split\"\nlists = \"tab\"\n").unwrap();
-    assert_eq!(cfg.windows.mode_for(WindowKind::Split), WindowOpen::Split);
-    assert_eq!(cfg.windows.mode_for(WindowKind::List), WindowOpen::Tab);
+    let cfg: RuviConfig = toml::from_str("[windows]\ndiff = \"tab\"\nlists = \"tab\"\n").unwrap();
+    assert_eq!(cfg.windows.mode_for(WindowKind::Diff), WindowOpen::Tab);
+    for key in ["open", "help", "lists", "split"] {
+        let asked = format!("[windows]\n{key} = \"split\"\n");
+        assert!(toml::from_str::<RuviConfig>(&asked).is_err(), "{key}");
+    }
     // The default keeps one window on screen.
     let default = RuviConfig::default().windows;
     assert_eq!(default.mode_for(WindowKind::Help), WindowOpen::Tab);

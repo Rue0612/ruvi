@@ -435,8 +435,6 @@ const NEXT_KEYS: &[(&str, &str)] = &[("c", "Next diff hunk"), ("d", "Next diagno
 const PREV_KEYS: &[(&str, &str)] = &[("c", "Previous diff hunk"), ("d", "Previous diagnostic")];
 
 const WINDOW_KEYS: &[(&str, &str)] = &[
-    ("s", "Split window"),
-    ("v", "Split window vertically"),
     ("c", "Close window"),
     ("q", "Quit a window"),
     ("o", "Close all other windows"),
@@ -544,7 +542,7 @@ mod tests {
         press(&mut engine, "<C-w>");
         let w = keys(&engine.key_hints().unwrap());
         assert!(
-            w.contains(&("v".into(), "Split window vertically".into(), false)),
+            w.contains(&("c".into(), "Close window".into(), false)),
             "{w:?}"
         );
     }

@@ -761,6 +761,7 @@ pub struct RuviConfig {
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
     /// Where new windows open (`[windows]`): in a new tab by default.
+    #[serde(deserialize_with = "windows::terminal_placement")]
     pub windows: WindowPlacement,
 }
 
@@ -1173,3 +1174,4 @@ pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
 pub mod version;
+mod windows;
