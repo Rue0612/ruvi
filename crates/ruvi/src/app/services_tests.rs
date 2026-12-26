@@ -24,6 +24,10 @@ impl RuntimeServices {
             ),
             tree_float: None,
             dialog: app::dialog::DialogState::new(),
+            questions: app::questions::Questions::new(
+                RuviConfig::default().question_delay(),
+                Instant::now(),
+            ),
             late_plugins: app::late_plugins::PluginLoader::new(
                 PathBuf::new(),
                 &mpsc::sync_channel(1).0,

@@ -16,7 +16,9 @@ use ruvi_protocols::plugin::PERMISSION_DENIED;
 
 use super::review_actions::{self, ReviewCommand};
 use super::*;
+use crate::RuntimeServices;
 use crate::app::dialog::{DialogState, draw_for_test, feed_with_state};
+use ruvi_core::tab_context::TabContextMap;
 
 /// A plugin whose `:Go` sends the request in `req.json` (with id 7),
 /// reads the answer, reads one more message (a notification) when the file
@@ -175,6 +177,24 @@ impl Rig {
         (self.messages.join("\n"), self)
     }
 
+    /// Opens a tab with a text box that has the keyboard.
+    fn open_text_box(&mut self) {
+        let mut tabs = TabContextMap::default();
+        let scope = tabs::TabOpenScope {
+            plugin: "ui",
+            project_root: &self.root,
+            plugin_data_dir: &self.root,
+            can_access_worktrees: false,
+        };
+        let params = serde_json::json!({ "root": self.root });
+        let params = serde_json::from_value(params).unwrap();
+        let tab = tabs::open(&mut self.editor, &mut tabs, scope, &params).unwrap();
+        let params = serde_json::json!({ "tab": tab.tab });
+        let params = serde_json::from_value(params).unwrap();
+        let docked = &mut self.externals.plugin_ui_mut().docked;
+        docked.open("ui", params, &tabs).unwrap();
+    }
+
     fn key(&mut self, ch: char) {
         let key = KeyPress::new(KeyCode::Char(ch), KeyModifiers::default());
         let taken = self.externals.plugin_ui_key(key, &mut self.editor, true);
@@ -209,6 +229,32 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     assert!(rig.editor.dialog().is_none());
     let (message, _) = rig.answer();
     assert!(message.contains("choice:no"), "{message}");
+}
+
+// Why: a question must not interrupt a half-written message (decision 0044).
+#[test]
+fn ui_confirm_waits_until_the_text_box_is_not_being_written_in() {
+    let mut rig = Rig::start(
+        r#"{"jsonrpc":"2.0","id":7,"method":"ui/confirm","params":{"title":"Run?","message":"Run the tests?","choices":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}}"#,
+        false,
+    );
+    rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
+    rig.open_text_box();
+    let press = |externals: &mut Externals, code, editor: &mut EditorState| {
+        let key = KeyPress::new(code, KeyModifiers::default());
+        assert!(externals.plugin_ui_mut().input_key(key, editor, true));
+    };
+    press(&mut rig.externals, KeyCode::Char('2'), &mut rig.editor);
+    let mut services = RuntimeServices::bare(crate::PluginHost::new());
+    services.questions.set_delay(Duration::ZERO);
+    services.externals = Some(rig.externals);
+    let _ = crate::app::plugin_ui::tick(&mut rig.editor, &rig.modal, &mut services);
+    assert!(rig.editor.dialog().is_none(), "the box holds a text");
+
+    let externals = services.externals.as_mut().unwrap();
+    press(externals, KeyCode::Backspace, &mut rig.editor);
+    let _ = crate::app::plugin_ui::tick(&mut rig.editor, &rig.modal, &mut services);
+    assert!(rig.editor.dialog().is_some(), "the box is empty");
 }
 
 // Why: an action key on a flow node must reach the plugin as
