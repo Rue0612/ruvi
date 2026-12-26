@@ -305,6 +305,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `width` / `height` — Percent of the screen
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
+- `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
 Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.

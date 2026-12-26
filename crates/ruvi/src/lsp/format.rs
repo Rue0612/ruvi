@@ -25,6 +25,10 @@ pub const FORMAT_TIMEOUT_MESSAGE: &str = "Format timed out; written as it was";
 /// How long `<leader>f` waits for a server, in seconds (it does not block).
 const FORMAT_KEY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How much longer than the save the server's request lasts, so the save's own
+/// limit is always the one that ends it and says so.
+const SAVE_REQUEST_GRACE: Duration = Duration::from_secs(1);
+
 /// In-flight format-on-save request tracked by the main event loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingFormat {
@@ -66,7 +70,7 @@ impl LspSync {
         config: &FormatConfig,
     ) -> Option<PendingFormat> {
         let timeout = Duration::from_millis(config.timeout_ms);
-        let op = RefactorOp::Format(settings(editor, timeout));
+        let op = RefactorOp::Format(settings(editor, timeout + SAVE_REQUEST_GRACE));
         // No server attached: the question is not even sent.
         if self
             .ask_refactor(editor, 0, RefactorKind::Format { save: true }, op)

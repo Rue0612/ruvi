@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::plugin_api::Capability;
 use ruvi_modal::{Action, DispatchOutcome, KeyPress};
-use ruvi_protocols::plugin::{CommandArg, CommandRegisterParams};
+use ruvi_protocols::plugin::{CommandArg, CommandRegisterParams, Span, View, ViewKey};
 
-use super::views::{PluginViews, ViewSizes};
+use super::views::{Outgoing, PluginViews, ViewSizes};
 use super::*;
 
 const FIXTURE: &str = r#"
@@ -48,6 +48,13 @@ while true; do
   esac
 done
 "#;
+
+const SIZES: ViewSizes = ViewSizes {
+    float_width: 60,
+    float_height: 70,
+    panel_width: 40,
+    panel_height: 40,
+};
 
 struct Rig {
     _tmp: tempfile::TempDir,
@@ -118,12 +125,7 @@ request = ["ui"]
         _tmp: tmp,
         externals,
         modal,
-        views: PluginViews::new(ViewSizes {
-            float_width: 60,
-            float_height: 70,
-            panel_width: 40,
-            panel_height: 40,
-        }),
+        views: PluginViews::new(SIZES),
     }
 }
 
@@ -270,4 +272,34 @@ fn registered_commands_keep_their_description() {
     assert_eq!(command.args[0].text, "now");
     assert_eq!(command.args[0].detail, "Right now");
     assert!(command.complete);
+}
+
+/// A window whose first lines are text starts on its first choice.
+#[test]
+fn a_view_names_the_line_of_its_cursor() {
+    let view = |cursor| View {
+        lines: vec![vec![Span::default()]; 5],
+        list: true,
+        cursor,
+        keys: vec![ViewKey {
+            key: "i".to_owned(),
+            action: "install".to_owned(),
+            desc: String::new(),
+        }],
+        ..View::default()
+    };
+    let mut views = PluginViews::new(SIZES);
+    let id = views.open("store", view(Some(3))).unwrap();
+    let line = |views: &mut PluginViews| {
+        views.handle_key_inner(KeyPress::char('i'), (80, 24));
+        match views.take_outgoing().pop() {
+            Some(Outgoing::Key { params, .. }) => params.line,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(line(&mut views), Some(3));
+    views.update("store", id, view(None)).unwrap();
+    assert_eq!(line(&mut views), Some(3), "an update keeps it");
+    views.update("store", id, view(Some(9))).unwrap();
+    assert_eq!(line(&mut views), Some(4), "never past the end");
 }
