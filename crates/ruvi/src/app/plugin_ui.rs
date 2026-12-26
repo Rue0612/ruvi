@@ -62,11 +62,14 @@ pub(crate) fn tab_key(
                 .chats
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))
         || (normal && ui.home_key(kp, editor))
+        || ui.menu_key(kp, editor)
+        || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
 }
 
-/// Whether the editor takes a paste: not when the docked input of the
-/// active tab has the focus (it takes the text) or a plugin view does.
+/// Whether the editor takes a paste: not when the docked input or the map's
+/// text box of the active tab has the focus (it takes the text) or a plugin
+/// view does.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
@@ -75,11 +78,11 @@ pub(crate) fn editor_takes_paste(
     if services.plugins.has_focus() {
         return false;
     }
-    let docked = services
-        .externals
-        .as_mut()
-        .is_some_and(|ext| ext.plugin_ui_mut().docked.paste(text, editor));
-    !docked
+    let taken = services.externals.as_mut().is_some_and(|ext| {
+        let ui = ext.plugin_ui_mut();
+        ui.docked.paste(text, editor) || ui.typing_paste(text, editor)
+    });
+    !taken
 }
 
 /// Feeds a mouse event to the map tab or the chat on screen: the map takes
@@ -203,8 +206,9 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat is the tab's content,
-/// so ruvi's own floats (the pickers) go over it.
+/// The layers of [`render`], bottom to top. The chat and the map are the
+/// tab's content, so plugin windows and ruvi's own floats (the pickers) go
+/// over them.
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -217,14 +221,17 @@ pub(crate) fn draw_layers(
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
         ui.render_home(editor, grid, theme);
+        if ui.in_map_tab(editor) {
+            ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+        }
     }
     if plugins.has_focus() {
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }
     plugins.render(grid, theme);
-    if let Some(ui) = ui {
-        render_on_top(ui, editor, grid, theme);
+    if let Some(ui) = ui.filter(|ui| ui.step_card_here(editor)) {
+        ui.flows.render(grid, theme);
     }
     if let Some(dialog) = editor.dialog() {
         render_dialog(dialog, grid, theme);
@@ -235,20 +242,6 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     if ui.chats.here(editor) {
         let focused = ui.docked.has_focus(editor.active_tab_id());
         ui.chats.render(editor, grid, theme, focused);
-    }
-}
-
-/// Draws the map tab or the flow over the editor and the plugin views.
-pub(crate) fn render_on_top(
-    ui: &PluginUi,
-    editor: &EditorState,
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) {
-    if ui.in_map_tab(editor) {
-        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-    } else if ui.step_card_here(editor) {
-        ui.flows.render(grid, theme);
     }
 }
 

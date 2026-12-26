@@ -1,9 +1,9 @@
-# Splits, Tabpages, Quickfix & Diff Mode
+# Windows, Tabpages, Quickfix & Diff Mode
 
-## Windows & Splits
+## Windows
 
-- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`), only with `split = "split"` (`:help window-placement`)
-- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`), the same way
+The terminal never splits the screen. Only `:diffsplit` and a review of an agent's change show two files side by side, and these keys work on them.
+
 - `<C-w>c` / `<C-w>q` / `:close` — Close the window, and the file if nothing else shows it
 - `<C-w>o` / `:only` — Close the others in this tab; stops if that would lose unsaved changes
 - `<C-w>w` / `<C-w>W` — Next / previous window
@@ -12,13 +12,9 @@
 
 ## Where New Windows Open (`window-placement`)
 
-Ruvi doesn't divide the screen by default. `:help` and lists open in a new tab after the current one, and `:sp file` goes to the file's tab. `:sp` with no file only says that the file is already open. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
+`:help` and lists open in a new tab after the current one. `:sp file` and `:vs file` go to the file's tab, and with no file `:sp`, `:vs`, `<C-w>s` and `<C-w>v` only say that the file is already open.
 
-```toml
-[windows]
-open = "split"   # Vim behavior for everything
-lists = "tab"    # except quickfix and LSP lists
-```
+`[windows]` sets this for all windows (`open`) or per kind (`help`, `lists`, `split`). `"tab"` is their only value in the terminal. `diff` is `"split"`, side by side, unless set to `"tab"`.
 
 `<CR>` in a list goes back to the window it came from. An open help window is reused.
 
@@ -40,7 +36,7 @@ A file you only look at shares one tab: the next file you open takes it over, an
 
 When a file enters it, the tab types the word `preview` next to the mark, and erases it after 2 seconds (`tab_preview_hold`, in milliseconds). Any key skips it, and the mouse over the tab shows it again. With `tab_preview_animation = false` in `config.toml` the word stays.
 
-A file keeps its tab once you edit it, split it, or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. The action is `tab.pin`.
+A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. The action is `tab.pin`.
 
 ## Tabpages
 
@@ -65,7 +61,7 @@ With `mouse = true`, click a tab to open it, or the `X` in the last column to cl
 
 - `:diffthis` — Compare this window
 - `:diffoff` / `:diffoff!` — Stop, in this window / in the tab
-- `:diffsplit <file>` — Compare with a file in a split
+- `:diffsplit <file>` — Compare with a file, side by side
 - `:windo diffthis` — Compare every window in the tab
 - `]c` / `[c` — Next / previous change
 - `:set scb` / `:set noscb` / `:set scb!` — Scroll windows together
