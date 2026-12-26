@@ -1,4 +1,4 @@
-# 0044. A write asks before replacing a file that changed on disk
+# 0046. A write asks before replacing a file that changed on disk
 
 Accepted, 2026-12-26
 
