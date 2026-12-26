@@ -145,6 +145,12 @@ fn percent_of(total: u16, part: u8, min: u16) -> u16 {
     u16::try_from(value).unwrap_or(total).max(min).min(total)
 }
 
+/// The cursor line that `view` asks for, or else `now`, among its lines.
+fn line_in(view: &View, now: usize) -> usize {
+    let last = view.lines.len().saturating_sub(1);
+    view.cursor.unwrap_or(now).min(last)
+}
+
 impl PluginViews {
     /// Creates the view host.
     #[must_use]
@@ -201,9 +207,9 @@ impl PluginViews {
         self.views.push(OpenView {
             id,
             owner: owner.to_owned(),
+            cursor: line_in(&view, 0),
             view,
             keys,
-            cursor: 0,
             scroll: 0,
             wrapped: RefCell::default(),
         });
@@ -218,7 +224,7 @@ impl PluginViews {
     }
 
     /// Replaces the content of a view. The cursor line stays where it was
-    /// when it still exists.
+    /// when it still exists, unless the view names another.
     ///
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own)
@@ -227,7 +233,7 @@ impl PluginViews {
         let index = self.index_of(owner, id)?;
         let keys = Self::prepare(&view)?;
         let open = &mut self.views[index];
-        open.cursor = open.cursor.min(view.lines.len().saturating_sub(1));
+        open.cursor = line_in(&view, open.cursor);
         if view.lines.is_empty() {
             open.scroll = 0;
         }

@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
-use ruvi_core::packages::plugins;
+use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed, refuse_sites};
-use ruvi_core::site::granted_sites;
+use ruvi_core::site::{Site, blocked_sites_message, granted_sites};
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
@@ -116,6 +116,7 @@ impl Externals {
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
             let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
+            let blocked_sites = blocked_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             self.data_dirs
@@ -129,6 +130,7 @@ impl Externals {
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
                     sites: granted_sites(&manifest.permissions.sites, &resolved.sites),
+                    blocked_sites,
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -187,6 +189,14 @@ impl Externals {
         self.show_home(plugin);
         true
     }
+}
+
+/// What to say about the sites of `requested` that `spec` doesn't allow in
+/// the project at `root`.
+fn blocked_sites(spec: &PluginSpec, requested: &[Site], root: Option<&Path>) -> Option<String> {
+    let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
+    let table = spec.sites_table(root);
+    blocked_sites_message(&spec.name, requested, &resolved.sites, &table)
 }
 
 #[cfg(test)]

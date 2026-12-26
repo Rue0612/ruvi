@@ -236,7 +236,8 @@ fn format_on_save_timeout_cancels_refactor_and_writes_as_is() {
     );
 
     let sleep_for = wait(&services, Instant::now()).unwrap();
-    std::thread::sleep(sleep_for + Duration::from_millis(15));
+    // Late on purpose: the server's own limit must not be the one that tells.
+    std::thread::sleep(sleep_for + Duration::from_millis(150));
 
     let mut needs_redraw = false;
     lsp_tick(&mut editor, &mut modal, &config, &mut services);

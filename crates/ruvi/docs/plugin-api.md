@@ -167,6 +167,8 @@ A plugin reaches no site by default. It reaches one only when its manifest lists
 sites = ["api.example.com"]
 ```
 
+- A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
+- The list is read when Ruvi starts, so restart after you change it.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.
@@ -303,6 +305,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `width` / `height` — Percent of the screen
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
+- `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
 Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.

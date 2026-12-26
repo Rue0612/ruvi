@@ -51,6 +51,37 @@ pub fn granted_sites(requested: &[Site], allowed: &[Site]) -> BTreeSet<Site> {
         .collect()
 }
 
+/// What to tell the user when `plugin` asks for sites they did not allow:
+/// which ones, and the line that allows them in `table` of `config.toml`.
+/// A [`Site`] is plain ASCII, so the text is safe to show and to copy.
+#[must_use]
+pub fn blocked_sites_message(
+    plugin: &str,
+    requested: &[Site],
+    allowed: &[Site],
+    table: &str,
+) -> Option<String> {
+    let mut line: Vec<&Site> = allowed.iter().collect();
+    let mut blocked = Vec::new();
+    for site in requested {
+        if !line.contains(&site) {
+            line.push(site);
+            blocked.push(site.as_str());
+        }
+    }
+    if blocked.is_empty() {
+        return None;
+    }
+    let them = if blocked.len() == 1 { "it" } else { "them" };
+    let line: Vec<String> = line.iter().map(|site| format!("\"{site}\"")).collect();
+    Some(format!(
+        "Plugin {plugin} can't reach {}.\nTo allow {them}, set this under {table} in config.toml \
+         and restart Ruvi:\nsites = [{}]",
+        blocked.join(", "),
+        line.join(", ")
+    ))
+}
+
 impl TryFrom<String> for Site {
     type Error = String;
 
