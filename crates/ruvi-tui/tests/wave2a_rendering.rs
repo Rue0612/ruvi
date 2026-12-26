@@ -404,8 +404,7 @@ fn diff_highlights_filler_rows_inline_utf8_clamping_and_cursor_offset() {
     let mut bad_inline = BTreeMap::new();
     bad_inline.insert(BufferRow(2), vec![(4, 999), (5, 2)]); // byte 4 is inside 'é' (3..5)
     snap.windows[1].diff_inline = bad_inline;
-    snap.windows[1]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[1].diff_highlights)
         .insert(BufferRow(2), DiffRowKind::Modified);
 
     let mut grid = CellGrid::new(term_cols, term_rows);

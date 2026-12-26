@@ -142,8 +142,7 @@ fn thousands_of_unsorted_overlapping_and_mid_utf8_ranges_render_accurately() {
     // Current search match on the second "caf" (bytes 6..9).
     snap.windows[0].current_search_match = Some((BufferRow(0), 6, 9));
     // Inline diff on first "ca" (bytes 0..2).
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Modified);
     snap.windows[0]
         .diff_inline

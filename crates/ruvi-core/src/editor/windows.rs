@@ -341,11 +341,11 @@ impl EditorState {
             return;
         }
 
-        if source_diff_mode {
-            self.refresh_diff_cache();
-        }
-
-        let diff_cache = self.diff_cache.clone();
+        let diff_cache = if source_diff_mode {
+            self.active_diff_cache()
+        } else {
+            self.diff_cache.borrow().clone()
+        };
 
         let Some(source_buf) = self.buffers.get(&source_buf_id) else {
             return;

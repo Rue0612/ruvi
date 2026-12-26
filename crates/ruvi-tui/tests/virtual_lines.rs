@@ -70,13 +70,13 @@ fn diff_gutter_markers_tell_the_kinds_apart_without_color() {
     editor.open_text("eq\nadd\ndel\nmod\nfil\n", None);
     editor.sync_visible_viewports(30, 8, gutter_width);
     let mut snap = editor.render_snapshot("NORMAL", None, None);
-    snap.windows[0].diff_highlights = BTreeMap::from([
+    snap.windows[0].diff_highlights = std::sync::Arc::new(BTreeMap::from([
         (BufferRow(0), DiffRowKind::Equal),
         (BufferRow(1), DiffRowKind::Added),
         (BufferRow(2), DiffRowKind::Deleted),
         (BufferRow(3), DiffRowKind::Modified),
         (BufferRow(4), DiffRowKind::Filler),
-    ]);
+    ]));
     let mut grid = CellGrid::new(30, 8);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
     let gutter = gutter_width(5, &snap.windows[0].options);
@@ -107,8 +107,7 @@ fn diff_gutter_markers_respect_gutter_edge_cases() {
     });
     no_gutter_editor.open_text("hello\n", None);
     let mut snap = no_gutter_editor.render_snapshot("NORMAL", None, None);
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Added);
     let mut grid = CellGrid::new(20, 4);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
@@ -145,8 +144,7 @@ fn diff_gutter_markers_respect_gutter_edge_cases() {
         }],
     ));
     let mut snap = sign_editor.render_snapshot("NORMAL", None, None);
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Added);
     let mut grid = CellGrid::new(30, 4);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
@@ -174,8 +172,7 @@ fn diff_gutter_markers_respect_gutter_edge_cases() {
     let (vcols, vrows) = viewport_text_size(10, 5, 1, &wrap_opts);
     wrap_editor.set_viewport(vcols, vrows);
     let mut snap = wrap_editor.render_snapshot("NORMAL", None, None);
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Modified);
     let mut grid = CellGrid::new(10, 5);
     render_snapshot_to_grid(&snap, &mut grid, &theme);
@@ -204,8 +201,7 @@ fn inline_diff_underline_preserves_syntax_modifiers_and_yields_to_visual() {
     let theme = UiTheme::default();
 
     let mut snap = editor.render_snapshot("NORMAL", None, None);
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Modified);
     snap.windows[0]
         .diff_inline
@@ -236,8 +232,7 @@ fn inline_diff_underline_preserves_syntax_modifiers_and_yields_to_visual() {
         block_want_eol: false,
     }));
     let mut vis_snap = editor.render_snapshot("VISUAL", None, None);
-    vis_snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut vis_snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Modified);
     vis_snap.windows[0]
         .diff_inline

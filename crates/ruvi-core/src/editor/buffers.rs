@@ -96,7 +96,7 @@ impl EditorState {
             buf.replace_from_disk(reloaded);
         }
         self.sync_windows_for_buffer(id, BufferEdits::Reset);
-        self.refresh_diff_cache();
+        self.invalidate_diff_cache_for_buffer(id);
         Ok(true)
     }
 
@@ -205,7 +205,7 @@ impl EditorState {
         if self.windows[&self.active_window].buffer_id == buffer_id {
             self.sync_scrollbind_from_active(old_top);
         }
-        self.refresh_diff_cache();
+        self.invalidate_diff_cache_for_buffer(buffer_id);
         self.keep_draft_clean(buffer_id);
         Ok(edits)
     }
@@ -248,7 +248,7 @@ impl EditorState {
             }
             self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
             self.sync_scrollbind_from_active(old_top);
-            self.refresh_diff_cache();
+            self.invalidate_diff_cache_for_buffer(bid);
         }
         self.keep_draft_clean(bid);
         Ok(outcome)
@@ -277,7 +277,7 @@ impl EditorState {
             }
             self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
             self.sync_scrollbind_from_active(old_top);
-            self.refresh_diff_cache();
+            self.invalidate_diff_cache_for_buffer(bid);
         }
         self.keep_draft_clean(bid);
         Ok(outcome)
