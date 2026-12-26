@@ -27,7 +27,7 @@ const SHIPPED_CONFIG_WINDOWS: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 2
+config_version = 3
 
 # The home screen Ruvi shows when it starts without a file. On Windows, Ruvi
 # has no native plugin sandbox (run Ruvi under WSL for the Linux sandbox), so
@@ -52,7 +52,7 @@ const SHIPPED_CONFIG_OTHER: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 2
+config_version = 3
 
 # The home screen Ruvi shows when it starts without a file. Ruvi has no plugin
 # sandbox on this system yet, so plugins stay off until you explicitly opt in
@@ -78,7 +78,7 @@ const OPTED_IN_CONFIG_WINDOWS: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 2
+config_version = 3
 
 # The home screen Ruvi shows when it starts without a file. Set `home = \"\"`
 # to start on an empty buffer, or name another plugin that draws a home.
@@ -104,7 +104,7 @@ const OPTED_IN_CONFIG_OTHER: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 2
+config_version = 3
 
 # The home screen Ruvi shows when it starts without a file. Set `home = \"\"`
 # to start on an empty buffer, or name another plugin that draws a home.

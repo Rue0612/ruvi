@@ -6,6 +6,7 @@
 pub(crate) mod actions;
 pub(crate) mod buffers;
 pub(crate) mod dialog;
+pub(crate) mod history;
 pub(crate) mod input;
 pub(crate) mod late_plugins;
 pub(crate) mod lifecycle;

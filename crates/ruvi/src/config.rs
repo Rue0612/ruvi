@@ -645,8 +645,6 @@ pub struct RuviConfig {
     pub expandtab: bool,
     /// Columns per indent level in new buffers (`4`; `0` follows `tabstop`).
     pub shiftwidth: u8,
-    /// Persist undo history across restarts (`true`).
-    pub undofile: bool,
     /// Keep recovery copies of unsaved changes (`true`).
     pub swapfile: bool,
     /// Case-insensitive search by default (`true`).
@@ -744,6 +742,8 @@ pub struct RuviConfig {
     pub statuscolumn: StatuscolumnConfig,
     /// Ex command-line completion popup (`[cmdline_completion]`).
     pub cmdline_completion: CmdlineCompletionConfig,
+    /// What is remembered between sessions (`[history]`).
+    pub history: history::HistoryConfig,
     /// Language server progress window (`[lsp_progress]`).
     pub lsp_progress: LspProgressConfig,
     /// Formatting through language servers (`[format]`).
@@ -779,7 +779,7 @@ impl Default for RuviConfig {
             wrap: true,
             breakindent: true,
             tabstop: 8,
-            undofile: true,
+            history: history::HistoryConfig::default(),
             swapfile: true,
             ignorecase: true,
             smartcase: true,
@@ -1165,6 +1165,7 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+pub mod history;
 pub mod report;
 pub mod shipped;
 mod tab_close;
