@@ -298,3 +298,19 @@ fn non_truncated_long_line_file_still_allows_force_save() {
     ));
     save_file(&mut buf, None, true).unwrap();
 }
+
+#[test]
+fn save_refuses_a_file_rewritten_in_place_since_it_was_read() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("notes.txt");
+    fs::write(&path, "mine\n").unwrap();
+    let mut buf = load_file(&path).unwrap();
+
+    fs::write(&path, "theirs\n").unwrap();
+
+    assert!(matches!(
+        save_file(&mut buf, None, false),
+        Err(IoError::ChangedOnDisk(_))
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
+}

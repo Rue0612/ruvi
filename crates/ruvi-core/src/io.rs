@@ -8,6 +8,7 @@ use ropey::Rope;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
+use crate::disk_stamp::DiskStamp;
 
 mod write;
 
@@ -50,7 +51,7 @@ pub enum IoError {
     /// Atomic temp-file persist error.
     #[error("atomic persist failed: {0}")]
     Persist(#[from] tempfile::PersistError),
-    /// Normal save refused because the file on disk was replaced since it was loaded.
+    /// Normal save refused because the file on disk changed since it was read.
     #[error("file changed on disk since it was read (use force to overwrite): {}", .0.display())]
     ChangedOnDisk(PathBuf),
 }
@@ -88,6 +89,7 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
             let mut buf = Buffer::new();
             buf.set_path(Some(path.to_path_buf()));
             buf.set_file_identity(None);
+            buf.set_disk_stamp(DiskStamp::Absent);
             buf.set_readonly(false);
             buf.mark_saved();
             return Ok(buf);
@@ -110,6 +112,12 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
     file.take(limit).read_to_end(&mut raw)?;
 
     let exceeded_cap = raw.len() as u64 > MAX_NORMAL_FILE_BYTES;
+    // A file only partly read can't be saved over, so it needs no stamp.
+    let stamp = if exceeded_cap {
+        DiskStamp::Unknown
+    } else {
+        DiskStamp::of_bytes(&raw)
+    };
     if exceeded_cap {
         raw.truncate(usize::try_from(MAX_NORMAL_FILE_BYTES).unwrap_or(usize::MAX));
         let trimmed_len = trim_incomplete_trailing_utf8(&raw).len();
@@ -119,6 +127,7 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
     let mut buf = load_bytes_internal(&raw, pre_flagged_large || exceeded_cap, exceeded_cap);
     buf.set_path(Some(path.to_path_buf()));
     buf.set_file_identity(Some(identity));
+    buf.set_disk_stamp(stamp);
     buf.mark_saved();
     Ok(buf)
 }
@@ -294,8 +303,8 @@ fn targets_own_file(
 /// Refuses to overwrite a truncated buffer's own file even when `force` is
 /// `true`; saving to a new path clears `truncated` once persisted.
 ///
-/// Without `force`, refuses to overwrite the buffer's own file when it was
-/// replaced on disk after it was loaded (its `(dev, ino)` identity changed).
+/// Without `force`, refuses to overwrite the buffer's own file when its bytes
+/// are not the ones last read or written there ([`DiskStamp`]).
 pub fn save_file(
     buffer: &mut Buffer,
     path: Option<&Path>,
@@ -320,20 +329,18 @@ pub fn save_file(
         if buffer.readonly() {
             return Err(IoError::ReadOnly(target_arg));
         }
-        if let Some(loaded) = buffer.file_identity()
-            && let Ok(meta) = fs::metadata(&resolved_target)
-            && identity_from_metadata(&meta) != loaded
-        {
+        if buffer.disk_stamp().would_lose(&resolved_target) {
             return Err(IoError::ChangedOnDisk(target_arg));
         }
     }
 
-    write_temp(buffer, &resolved_target)?.persist(&resolved_target)?;
+    let (temp, stamp) = write_temp(buffer, &resolved_target)?;
+    temp.persist(&resolved_target)?;
     let rebound_to_new_path = path.is_some() && !is_own_file;
     if path.is_some() {
         buffer.set_path(Some(target_arg.clone()));
     }
-    mark_written(buffer, &resolved_target)?;
+    mark_written(buffer, &resolved_target, stamp)?;
     if rebound_to_new_path && buffer.truncated() {
         buffer.set_truncated(false);
         if !buffer.binary_guard() && !buffer.encoding_lossy() {
