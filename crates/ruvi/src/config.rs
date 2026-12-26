@@ -443,6 +443,12 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// The system's own opener of web pages.
+const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
 /// Default `plugin_host.view_float_width` (percent of the screen).
 const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
 /// Default `plugin_host.view_float_height` (percent of the screen).
@@ -664,6 +670,8 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
+    /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
+    pub browser: Vec<String>,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -792,6 +800,7 @@ impl Default for RuviConfig {
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
             ],
+            browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
