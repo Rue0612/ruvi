@@ -78,17 +78,11 @@ pub(crate) fn sync_buffer_services(
                 modal.set_status_message(Some(message));
             }
 
-            if !editor.is_untouched(bid) {
-                services
-                    .persistent_state
-                    .record_mru(normalize_watch_path(path));
-            }
+            services
+                .persistent_state
+                .record_mru(normalize_watch_path(path));
         }
     }
-    // Last, so that the file in use stays ahead of the ones just opened.
-    services
-        .last_used
-        .note(editor, &mut services.persistent_state);
 
     services.known_buffers = current_ids;
 }
@@ -166,9 +160,8 @@ pub(crate) fn on_buffer_saved(
     }
 
     let norm = normalize_watch_path(path);
+    services.persistent_state.record_mru(norm.clone());
     if bid == editor.active_buffer_id() {
-        // Only the file in use: `:wa` must not reorder the recent files.
-        services.persistent_state.record_mru(norm.clone());
         let (row, byte_col) = editor.cursor_row_byte_col();
         services
             .persistent_state
@@ -197,9 +190,9 @@ pub(crate) fn persist_state_on_exit(
         if !buf.is_dirty() && config.undofile {
             let _ = save_undo_file(&pp.undo_dir, path, buf);
         }
+        let norm = normalize_watch_path(path);
+        services.persistent_state.record_mru(norm.clone());
         if bid == active_bid {
-            let norm = normalize_watch_path(path);
-            services.persistent_state.record_mru(norm.clone());
             let (row, byte_col) = editor.cursor_row_byte_col();
             services
                 .persistent_state

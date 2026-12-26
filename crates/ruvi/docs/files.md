@@ -33,10 +33,6 @@ Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
-## Recent Files (`<leader>s.`)
-
-The same window and keys, over the files used lately in any session, the latest first. It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. The list is saved in `state.bin` when Ruvi quits and keeps 200 files.
-
 ## Persistent Undo, Recovery & Session State
 
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.

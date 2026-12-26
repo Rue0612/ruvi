@@ -13,9 +13,6 @@
 //! ([`crate::grep`]): every keystroke searches the files for the typed text and
 //! `<CR>` jumps to the line.
 //!
-//! `<leader>s.` lists the recently used files, given by the host
-//! ([`Picker::open_recent`]).
-//!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
 //!
@@ -39,7 +36,6 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::files::FilesSource;
 use self::grep::GrepSource;
 use self::pending::PendingSource;
-use self::recent::RecentSource;
 use self::source::PickerSource;
 use self::worker::{PickerWorker, WorkerResult};
 use crate::external_plugins::PendingItem;
@@ -216,20 +212,6 @@ impl Picker {
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
         self.worker.cancel_grep();
         self.show(PendingSource::new(items));
-        self.refilter();
-    }
-
-    /// Switches to the active tab's root, as a command does.
-    pub(crate) fn follow_tab_root(&mut self, tab_root: Option<&Path>) {
-        if let Some(root) = self.tab_root.follow(tab_root) {
-            self.root = root;
-        }
-    }
-
-    /// Shows the picker over the recently used files.
-    pub(crate) fn open_recent(&mut self, files: Vec<PathBuf>) {
-        self.worker.cancel_grep();
-        self.show(RecentSource::new(files, &self.root, self.have_nerd_font));
         self.refilter();
     }
 
@@ -480,9 +462,6 @@ mod grep;
 
 #[path = "picker_pending.rs"]
 mod pending;
-
-#[path = "picker_recent.rs"]
-mod recent;
 
 #[cfg(test)]
 #[path = "picker_tests.rs"]

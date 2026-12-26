@@ -16,7 +16,6 @@ pub(crate) mod pending;
 pub(crate) mod plugin_ui;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;
-pub(crate) mod recent;
 pub(crate) mod recovery;
 mod recovery_writer;
 pub(crate) mod reload;
