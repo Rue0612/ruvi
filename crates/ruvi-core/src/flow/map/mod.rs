@@ -119,12 +119,6 @@ pub struct MapBox {
 }
 
 impl MapBox {
-    /// Whether the box is one Ruvi draws for a group.
-    #[must_use]
-    pub const fn is_group(&self) -> bool {
-        matches!(self.kind, MapBoxKind::Group { .. })
-    }
-
     /// The row at the middle of the box, where links meet it.
     #[must_use]
     pub const fn middle_row(&self) -> usize {
