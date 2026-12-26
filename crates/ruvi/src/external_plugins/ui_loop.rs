@@ -103,7 +103,7 @@ impl Externals {
     /// taken.
     pub fn plugin_ui_click(&mut self, editor: &mut EditorState, (col, row): (u16, u16)) -> bool {
         let ui = &mut self.ui;
-        ui.maps.click(&mut ui.flows, editor, (col, row))
+        ui.menu_click(editor, (col, row)) || ui.maps.click(&mut ui.flows, editor, (col, row))
     }
 
     /// Removes the home screen for good once the user started working:

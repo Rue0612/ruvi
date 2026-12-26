@@ -359,7 +359,7 @@ A flow is a graph of cards, for a tour or a review:
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
 - **`layout`, optional:** `tree` (the default) or `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`). An `around` flow is always a map, and only in its own tab, which `ui/flow/focus` goes to.
 - **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded` or `dashed`. `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. A `warn` card needs the user: opening its hub starts there.
-- **Actions of a card:** `<CR>` runs the first one. A `key` must be a letter or digit that `[keymaps.map]` doesn't use.
+- **Actions of a card:** `<CR>` runs the first one, and `a` lists them all. A `key` must be a letter or digit that `[keymaps.map]` doesn't use.
 - **`summary`, for `around`:** the runs of text on the first line. `ui/flow/update` replaces it.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.

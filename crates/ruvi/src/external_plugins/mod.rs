@@ -39,6 +39,7 @@ mod load;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_menu;
 mod map_minimap;
 mod map_tab;
 pub(crate) mod open;

@@ -62,6 +62,7 @@ pub(crate) fn tab_key(
                 .chats
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))
         || (normal && ui.home_key(kp, editor))
+        || ui.menu_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
 }
 
