@@ -15,6 +15,20 @@ use crate::plugin::HostRequest;
 const OPEN_FOOTER: &str = "Enter go · d close · x save and close · / search · Esc leave";
 
 impl Picker {
+    /// The tab to show behind the list: the one selected in it.
+    pub(crate) fn peeked_tab(&self) -> Option<TabId> {
+        self.source.as_deref()?.tab(self.selected)
+    }
+
+    /// Remembers the tab to be on once a tab saved from the list has closed.
+    pub(crate) fn return_after_close(&mut self, tab: TabId) {
+        self.choosing.back = Some(tab);
+    }
+
+    pub(crate) fn take_return_tab(&mut self) -> Option<TabId> {
+        self.choosing.back.take()
+    }
+
     /// Shows the picker over the open tabs, the one used last first.
     pub(crate) fn open_tabs(&mut self, tabs: Vec<OpenTab>) {
         self.worker.cancel_grep();
@@ -149,6 +163,10 @@ impl PickerSource for OpenSource {
 
     fn tab(&self, index: usize) -> Option<TabId> {
         self.entry(index).map(|(tab, _)| tab.id)
+    }
+
+    fn fitted_rows(&self) -> Option<usize> {
+        Some(self.tabs.len())
     }
 
     fn reveal(&self, index: usize) -> Option<PathBuf> {

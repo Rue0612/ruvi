@@ -33,8 +33,11 @@ pub(crate) fn open(editor: &EditorState, services: &mut RuntimeServices) {
 }
 
 /// Brings the list up to date, when it is showing.
-pub(crate) fn refresh(editor: &EditorState, services: &mut RuntimeServices) {
+pub(crate) fn refresh(editor: &mut EditorState, services: &mut RuntimeServices) {
     if let Some(picker) = services.plugins.get_mut::<Picker>() {
+        if let Some(back) = picker.take_return_tab() {
+            editor.switch_tab(back);
+        }
         picker.refresh_open_tabs(editor.open_tabs_by_use());
     }
 }
@@ -61,6 +64,7 @@ pub(crate) fn close(
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) {
+    let back = editor.active_tab_id();
     close_tab(tab, editor, modal);
     let asks = editor.confirm_prompt().is_some();
     // Saving is the answer to that question, given by the key. A file without
@@ -69,6 +73,10 @@ pub(crate) fn close(
     if save_now {
         let answer = ExCommand::AnswerConfirm(ConfirmChoice::Save);
         services.dialog.answered = Some(Action::RunEx(answer));
+        // Saving took the user to that tab; they were only looking at the list.
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.return_after_close(back);
+        }
     } else if asks {
         if let Some(picker) = services.plugins.get_mut::<Picker>() {
             picker.close();

@@ -39,7 +39,7 @@ The same window and keys, over the files used lately, the latest first. It needs
 
 ## Open Tabs (`<leader><leader>`)
 
-Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing.
+Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
 
 - `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move
 - `<CR>` or a click — Go to the tab

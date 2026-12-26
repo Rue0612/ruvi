@@ -82,6 +82,27 @@ impl Line<'_> {
     }
 }
 
+/// Rows of a fitted float besides its list: borders, input and footer.
+const FITTED_CHROME: u16 = 4;
+/// Rows left under a fitted float, for the statusline and command line.
+const FITTED_BOTTOM: u16 = 2;
+/// Columns of a fitted float, enough for its footer.
+const FITTED_COLS: (u16, u16) = (64, 80);
+
+/// A float along the bottom, no taller than `entries` need and two fifths of
+/// the screen.
+fn fitted_geometry(cols: u16, rows: u16, entries: usize) -> (u16, u16, u16, u16) {
+    let width = (cols / 5 * 3).clamp(FITTED_COLS.0, FITTED_COLS.1).min(cols);
+    let most = (rows / 5 * 2).max(FITTED_CHROME + 2);
+    let height = u16::try_from(entries)
+        .unwrap_or(u16::MAX)
+        .saturating_add(FITTED_CHROME)
+        .min(most)
+        .min(rows);
+    let top = rows.saturating_sub(height + FITTED_BOTTOM);
+    (top, (cols - width) / 2, width, height)
+}
+
 fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
     let width = (u32::from(cols) * 80 / 100)
         .clamp(20, 120)
@@ -148,7 +169,10 @@ impl Picker {
         if cols < 8 || rows < 4 {
             return;
         }
-        let (top, left, width, height) = geometry(cols, rows);
+        let (top, left, width, height) = match source.fitted_rows() {
+            Some(entries) => fitted_geometry(cols, rows, entries),
+            None => geometry(cols, rows),
+        };
         draw_rounded_box(
             grid,
             top,

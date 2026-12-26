@@ -11,6 +11,7 @@ mod git_signs;
 mod marks;
 mod message_area;
 mod open_files;
+mod peek;
 mod preview;
 mod preview_word;
 mod quickfix;

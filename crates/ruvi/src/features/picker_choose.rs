@@ -82,6 +82,8 @@ pub(super) struct Choosing {
     /// `/` was pressed: keys are text.
     pub(super) searching: bool,
     pub(super) menu: Option<ContextMenu>,
+    /// The tab to be on again once a tab saved from the list has closed.
+    pub(super) back: Option<TabId>,
     /// Where the rows were last drawn: `(top, left, cols, rows)`.
     pub(super) list: Cell<(u16, u16, usize, usize)>,
     /// The screen's size at the last draw, which places the menu.
