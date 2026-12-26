@@ -65,7 +65,8 @@ fn a_killed_ruvi_offers_the_unsaved_changes_back() {
     fs::create_dir_all(&config).unwrap();
     fs::write(
         config.join("config.toml"),
-        "[statusline]\nstyle = \"classic\"\n",
+        // The script answers the moment the question shows.
+        "question_delay = 0\n[statusline]\nstyle = \"classic\"\n",
     )
     .unwrap();
     let file = dir.path().join("notes.txt");
