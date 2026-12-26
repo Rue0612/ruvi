@@ -542,6 +542,10 @@ impl ModalEngine {
                 editor.equalize_windows();
                 Ok(DispatchOutcome::Continue)
             }
+            Action::PinTab => {
+                let _ = editor.pin(editor.active_buffer_id());
+                Ok(DispatchOutcome::Continue)
+            }
             Action::SwitchRecentWindow => {
                 self.exit_visual_on_focus_change();
                 editor.switch_recent_window(Instant::now());

@@ -113,6 +113,7 @@ const COMMANDS: &[Command] = &[
     cmd("vsplit", &["vs"], "Split the window vertically", Args::File),
     cmd("close", &["clo"], "Close the window", Args::None),
     cmd("only", &["on"], "Close all other windows", Args::None),
+    cmd("pin", &[], "Keep the preview tab", Args::None),
     cmd(
         "tabnew",
         &["tabe", "tabedit"],

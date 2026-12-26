@@ -31,7 +31,8 @@ impl Rig {
             .set_window_placement(WindowPlacement::uniform(WindowOpen::Split));
         for name in files {
             fs::write(rig.path(name), name).unwrap();
-            rig.editor.open_file(&rig.path(name)).unwrap();
+            let id = rig.editor.open_file(&rig.path(name)).unwrap();
+            rig.editor.pin(id);
         }
         rig
     }
@@ -205,4 +206,24 @@ fn opening_from_a_file_with_unsaved_changes_does_not_ask() {
     assert!(rig.engine.save_question().is_none());
     assert_eq!(rig.editor.active_buffer().path(), Some(&a));
     assert!(rig.editor.any_dirty());
+}
+
+#[test]
+fn pin_and_its_key_keep_the_preview_tab() {
+    for keys in [":pin<CR>", "<Space>k"] {
+        let mut rig = Rig::new(&[]);
+        fs::write(rig.path("a"), "a").unwrap();
+        let id = rig.editor.open_file(&rig.path("a")).unwrap();
+        assert!(rig.editor.is_preview(id), "{keys}");
+        rig.keys(keys);
+        assert!(!rig.editor.is_preview(id), "{keys}");
+    }
+}
+
+#[test]
+fn a_file_asked_for_in_a_new_tab_is_not_a_preview() {
+    let mut rig = Rig::new(&[]);
+    fs::write(rig.path("a"), "a").unwrap();
+    rig.keys(&format!(":tabnew {}<CR>", rig.path("a").display()));
+    assert!(!rig.editor.is_preview(rig.editor.active_buffer_id()));
 }
