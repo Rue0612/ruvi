@@ -5,6 +5,7 @@
 //! 0031) using exclusively [`UiTheme`] keys.
 
 mod card_folder;
+mod card_joints;
 mod card_links;
 mod card_menu;
 mod card_more;

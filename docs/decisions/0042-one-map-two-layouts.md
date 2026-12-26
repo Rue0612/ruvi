@@ -28,4 +28,4 @@ Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and 
 
 ## Links on a diagonal
 
-A link between two cards on a diagonal has one corner: out of the top or bottom of one and into the side of the other, the folder if one of them is. A card in the way keeps the path with two corners in the gap. Where a link leaves a light border it is joined to it (`┸`, `┰`, `┴`, `┬`).
+A link between two cards on a diagonal has one corner: out of the top or bottom of one and into the side of the other, the folder if one of them is. A card in the way keeps the path with two corners in the gap. Where a link meets a light or double border, the border reaches out to it (`┸`, `┥`, `╧`), so no gap shows.

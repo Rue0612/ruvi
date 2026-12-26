@@ -9,9 +9,10 @@ use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink};
 use ruvi_core::flow::{FlowBorder, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 
+use super::card_joints::{Joints, Side};
 use super::layers::style_color;
 use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP, put};
 
@@ -41,7 +42,7 @@ const HEAVY_GLYPHS: [Option<&str>; 16] = [
 
 /// Which link shows where several share a cell.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Rank {
+pub(super) enum Rank {
     Plain,
     Styled,
     BetweenCards,
@@ -95,9 +96,8 @@ struct Pipes<'a> {
     cells: BTreeMap<(usize, usize), Pipe>,
     gaps: Gaps,
     boxes: &'a [MapBox],
-    /// Where a link leaves the top or bottom of a card, and whether it goes
-    /// up from there.
-    exits: BTreeMap<(usize, usize), (bool, Pipe)>,
+    /// Where a link meets a card.
+    joints: Joints,
 }
 
 impl Pipes<'_> {
@@ -113,15 +113,6 @@ impl Pipes<'_> {
         }
     }
 
-    /// Remembers that a link leaves `card` at column `x`, up or down.
-    fn exit(&mut self, card: &MapBox, x: usize, up: bool, pipe: Pipe) {
-        let y = if up { card.y } else { card.y + card.height - 1 };
-        let exit = self.exits.entry((x, y)).or_insert((up, pipe));
-        if pipe.rank > exit.1.rank {
-            exit.1 = pipe;
-        }
-    }
-
     /// The path of one link: straight up or down in one column, behind the
     /// cards between them. Between cards on a diagonal, one corner, unless a
     /// card is in the way. Else out of a side of `from` and up or down the
@@ -132,6 +123,13 @@ impl Pipes<'_> {
         }
         let right = to.x > from.x;
         let turn = self.gaps.turn(to, right);
+        if from.x != to.x {
+            let (left, after) = if right { (from, to) } else { (to, from) };
+            self.joints
+                .add(left, left.middle_row(), Side::Right, rank, color);
+            self.joints
+                .add(after, after.middle_row(), Side::Left, rank, color);
+        }
         let mut put = |at, arms| self.add(at, Pipe { rank, arms, color });
         let (row_from, row_to) = (from.middle_row(), to.middle_row());
         let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
@@ -140,14 +138,13 @@ impl Pipes<'_> {
             for y in top..=bottom {
                 put((x, y), PIPE_UP | PIPE_DOWN);
             }
-            let pipe = Pipe {
-                rank,
-                arms: 0,
-                color,
+            let (upper, lower) = if row_from < row_to {
+                (from, to)
+            } else {
+                (to, from)
             };
-            let up = row_to < row_from;
-            self.exit(from, x, up, pipe);
-            self.exit(to, x, !up, pipe);
+            self.joints.add(upper, x, Side::Below, rank, color);
+            self.joints.add(lower, x, Side::Above, rank, color);
             return;
         }
         let (start, end) = between(from, to);
@@ -236,7 +233,14 @@ impl Pipes<'_> {
                 self.add((at, row), pipe(PIPE_LEFT | PIPE_RIGHT));
             }
         }
-        self.exit(out, x, up, pipe(0));
+        let (leaves, enters) = match (up, right) {
+            (true, true) => (Side::Above, Side::Left),
+            (true, false) => (Side::Above, Side::Right),
+            (false, true) => (Side::Below, Side::Left),
+            (false, false) => (Side::Below, Side::Right),
+        };
+        self.joints.add(out, x, leaves, rank, color);
+        self.joints.add(into, row, enters, rank, color);
         true
     }
 }
@@ -266,34 +270,6 @@ fn background(grid: &CellGrid, canvas: Canvas, (x, y): (usize, usize), theme: &U
     cell.map_or(theme.bg, |cell| cell.bg)
 }
 
-/// The joints of the links that leave a card's top or bottom, to draw over
-/// its border once the cards are drawn.
-pub(super) struct Joints(BTreeMap<(usize, usize), (bool, Pipe)>);
-
-impl Joints {
-    /// Joins each link to the light border it leaves, so that no gap shows.
-    /// Other cards, and text on a border, stay as they are.
-    pub(super) fn draw(&self, canvas: Canvas, grid: &mut CellGrid) {
-        for (&(x, y), &(up, pipe)) in &self.0 {
-            let cell = canvas.cell(x, y).and_then(|(row, col)| grid.get(row, col));
-            let Some(bg) = cell
-                .filter(|cell| matches!(&cell.grapheme, CellGrapheme::Inline(g) if g == "─" || g == "╌"))
-                .map(|cell| cell.bg)
-            else {
-                continue;
-            };
-            let glyph = match (pipe.rank == Rank::Plain, up) {
-                (true, true) => "┴",
-                (true, false) => "┬",
-                (false, true) => "┸",
-                (false, false) => "┰",
-            };
-            let style = (pipe.color, bg, CellModifiers::NONE);
-            put(grid, canvas, (x, y), glyph, style);
-        }
-    }
-}
-
 /// Draws the links of `map`.
 pub(super) fn draw_links(
     map: &MapLayout,
@@ -305,7 +281,7 @@ pub(super) fn draw_links(
         cells: BTreeMap::new(),
         gaps: Gaps::new(map),
         boxes: &map.boxes,
-        exits: BTreeMap::new(),
+        joints: Joints::default(),
     };
     for link in &map.links {
         let Some((from, to)) = ends(map, link) else {
@@ -335,7 +311,7 @@ pub(super) fn draw_links(
             );
         }
     }
-    Joints(pipes.exits)
+    pipes.joints
 }
 
 /// Writes the label of each link between two cards under its line, clear of
