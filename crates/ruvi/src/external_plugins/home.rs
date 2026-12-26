@@ -12,7 +12,9 @@
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::packages::plugin_manifest::CommandDecl;
-use ruvi_protocols::plugin::{HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind};
+use ruvi_protocols::plugin::{
+    HomeCommand, HomeKeymap, HomeShowParams, Span, Style, View, ViewId, ViewKind,
+};
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
 
 use super::view_style::{span_cell, style_color};
@@ -221,11 +223,11 @@ pub const fn editor_area(term_cols: u16, term_rows: u16) -> (u16, u16) {
 }
 
 /// `home/show`'s params: every command the user can type, the built-ins
-/// first, then `plugin_commands` (decision 0024), so the home can point to
-/// `:help` or to a plugin's command only when that plugin is installed, plus
-/// the available editor area (`cols`, `rows`).
+/// first, then `plugin_commands` (decision 0024), effective Normal-mode
+/// `keymaps`, and the available editor area (`cols`, `rows`).
 pub fn show_params<'a>(
     plugin_commands: impl Iterator<Item = &'a CommandDecl>,
+    keymaps: &[HomeKeymap],
     viewport: Option<(u16, u16)>,
 ) -> HomeShowParams {
     let builtin = crate::cmdline_completion::builtin_commands().map(|(name, desc)| HomeCommand {
@@ -238,6 +240,7 @@ pub fn show_params<'a>(
     });
     HomeShowParams {
         commands: builtin.chain(added).collect(),
+        keymaps: keymaps.to_vec(),
         cols: viewport.map(|(cols, _)| cols),
         rows: viewport.map(|(_, rows)| rows),
     }

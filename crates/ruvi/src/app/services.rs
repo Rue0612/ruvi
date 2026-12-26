@@ -408,7 +408,7 @@ pub(crate) fn init_post_frame1_services(
 
     let home = app::plugin_ui::home_plugin(config, parsed_cli, editor);
     if let Some(ext) = externals.as_mut() {
-        ext.start_startup_plugins(home, Some(term_size));
+        ext.start_startup_plugins(home, Some(term_size), modal.registry());
     }
     late_plugins.wait_for_home(home, externals.as_ref());
 

@@ -197,6 +197,9 @@ pub struct HomeShowParams {
     /// its own entry), then the commands of the installed plugins.
     #[serde(default)]
     pub commands: Vec<HomeCommand>,
+    /// Effective Normal-mode keybindings (defaults plus `[keymaps]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keymaps: Vec<HomeKeymap>,
     /// Available editor area width in terminal columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cols: Option<u16>,
@@ -213,6 +216,19 @@ pub struct HomeCommand {
     /// Name without the `:` (`help`, `q`, `Harness`).
     pub name: String,
     /// Short description, as completion shows it.
+    #[serde(default)]
+    pub desc: String,
+}
+
+/// One Normal-mode keybinding the user can press, for [`HomeShowParams`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeKeymap {
+    /// Action name (`picker.files`, `file_tree.toggle`).
+    pub action: String,
+    /// Key sequence in Ruvi notation (`<Space>sf`, `\`).
+    pub keys: String,
+    /// Short description, as `:help keymaps` shows it.
     #[serde(default)]
     pub desc: String,
 }

@@ -279,6 +279,27 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
     out
 }
 
+/// Effective Normal-mode keybindings (defaults plus `[keymaps]`) for `home/show`,
+/// using the same effective mapping data as `:help keymaps`.
+#[must_use]
+pub fn normal_home_keymaps(registry: &KeymapRegistry) -> Vec<ruvi_protocols::plugin::HomeKeymap> {
+    let mut keymaps: Vec<ruvi_protocols::plugin::HomeKeymap> = registry
+        .all_entries()
+        .into_iter()
+        .filter(|(scope, _)| *scope == KeyScope::Global(Mode::Normal))
+        .filter_map(|(_, entry)| {
+            let action = name_of_action(&entry.action)?;
+            Some(ruvi_protocols::plugin::HomeKeymap {
+                action,
+                keys: entry.sequence.to_notation(),
+                desc: entry.description.to_string(),
+            })
+        })
+        .collect();
+    keymaps.sort_by(|a, b| a.action.cmp(&b.action).then_with(|| a.keys.cmp(&b.keys)));
+    keymaps
+}
+
 #[cfg(test)]
 #[path = "keymaps_tests.rs"]
 mod tests;

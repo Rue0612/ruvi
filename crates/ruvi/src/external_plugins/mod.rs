@@ -62,9 +62,9 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
-use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
+use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, KeymapRegistry, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
+use ruvi_protocols::plugin::{CommandRunParams, HomeKeymap, StreamRef, methods};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
@@ -151,6 +151,8 @@ pub struct Externals {
     ui: PluginUi,
     /// Last editor area `(cols, rows)` known for `home/show`.
     home_viewport: Option<(u16, u16)>,
+    /// Effective Normal-mode keybindings sent in `home/show`.
+    home_keymaps: Vec<HomeKeymap>,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -233,7 +235,12 @@ impl Externals {
 
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
-    pub fn start_startup_plugins(&mut self, home: Option<&str>, term_size: Option<(u16, u16)>) {
+    pub fn start_startup_plugins(
+        &mut self,
+        home: Option<&str>,
+        term_size: Option<(u16, u16)>,
+        registry: &KeymapRegistry,
+    ) {
         if let Some((cols, rows)) = term_size {
             self.home_viewport = Some(home::editor_area(cols, rows));
         }
@@ -247,23 +254,28 @@ impl Externals {
             self.host.activate(&name);
         }
         if let Some(home) = home {
-            self.show_home(home);
+            self.show_home(home, registry);
         }
     }
 
     /// Starts the plugin `home` names and asks it to show the home screen
     /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
     /// it. A plugin that is not declared and installed is skipped.
-    fn show_home(&mut self, plugin: &str) {
+    fn show_home(&mut self, plugin: &str, registry: &KeymapRegistry) {
         if !self.declared.contains_key(plugin) {
             tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
             return;
         }
         self.ui.home.expect(plugin);
         self.host.activate(plugin);
+        self.home_keymaps = crate::keymaps::normal_home_keymaps(registry);
         let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params = serde_json::to_value(home::show_params(commands, self.home_viewport))
-            .unwrap_or_default();
+        let params = serde_json::to_value(home::show_params(
+            commands,
+            &self.home_keymaps,
+            self.home_viewport,
+        ))
+        .unwrap_or_default();
         self.host.notify(plugin, methods::HOME_SHOW, params);
     }
 
@@ -280,7 +292,8 @@ impl Externals {
         };
         let commands = self.declared.values().flat_map(|d| d.commands.iter());
         let params =
-            serde_json::to_value(home::show_params(commands, Some(area))).unwrap_or_default();
+            serde_json::to_value(home::show_params(commands, &self.home_keymaps, Some(area)))
+                .unwrap_or_default();
         self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 

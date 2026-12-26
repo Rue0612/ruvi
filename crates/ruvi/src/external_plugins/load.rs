@@ -9,6 +9,7 @@ use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
+use ruvi_modal::KeymapRegistry;
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
@@ -50,6 +51,7 @@ impl Externals {
             data_dirs: BTreeMap::new(),
             ui: PluginUi::default(),
             home_viewport: None,
+            home_keymaps: Vec::new(),
         };
         externals.apply_config(config);
         let (_, warnings) = externals.add_installed(config, paths, root, sandbox, None);
@@ -168,14 +170,19 @@ impl Externals {
     /// Asks `plugin` for the home screen now, when it is registered: the
     /// background sync installed it after startup and the user has not
     /// started working yet (decision 0019). Returns whether it asked.
-    pub fn show_home_late(&mut self, plugin: &str, term_size: Option<(u16, u16)>) -> bool {
+    pub fn show_home_late(
+        &mut self,
+        plugin: &str,
+        term_size: Option<(u16, u16)>,
+        registry: &KeymapRegistry,
+    ) -> bool {
         if !self.declares(plugin) {
             return false;
         }
         if let Some((cols, rows)) = term_size {
             self.home_viewport = Some(super::home::editor_area(cols, rows));
         }
-        self.show_home(plugin);
+        self.show_home(plugin, registry);
         true
     }
 }

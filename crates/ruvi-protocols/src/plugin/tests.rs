@@ -145,16 +145,25 @@ fn home_show_params_default_viewport_for_older_payloads_and_round_trip() {
     }))
     .unwrap();
     assert_eq!(legacy.commands.len(), 1);
+    assert_eq!(legacy.keymaps, []);
     assert_eq!((legacy.cols, legacy.rows), (None, None));
 
     let with_viewport = HomeShowParams {
         commands: legacy.commands,
+        keymaps: vec![HomeKeymap {
+            action: "picker.files".to_owned(),
+            keys: "<Space>sf".to_owned(),
+            desc: "[S]earch [F]iles".to_owned(),
+        }],
         cols: Some(80),
         rows: Some(22),
     };
     let wire = serde_json::to_value(&with_viewport).unwrap();
     assert_eq!(wire["cols"], 80);
     assert_eq!(wire["rows"], 22);
+    assert_eq!(wire["keymaps"][0]["action"], "picker.files");
+    assert_eq!(wire["keymaps"][0]["keys"], "<Space>sf");
+    assert_eq!(wire["keymaps"][0]["desc"], "[S]earch [F]iles");
     let back: HomeShowParams = serde_json::from_value(wire).unwrap();
     assert_eq!(back, with_viewport);
 }

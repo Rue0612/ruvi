@@ -78,9 +78,9 @@ pub use self::review::{
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
 };
 pub use self::ui::{
-    ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
-    UiConfirmResult, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId, ViewKey, ViewKind,
-    ViewRef,
+    ConfirmChoice, HomeCommand, HomeKeymap, HomeShowParams, Level, MessageParams, Span, Style,
+    UiConfirmParams, UiConfirmResult, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId,
+    ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code for a call the plugin has no permission for. Inside
