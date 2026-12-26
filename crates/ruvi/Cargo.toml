@@ -12,6 +12,7 @@ clap = { workspace = true }
 compact_str = { workspace = true }
 ignore = { workspace = true }
 etcetera = { workspace = true }
+ropey = { workspace = true }
 ruvi-core = { workspace = true, features = ["treesitter"] }
 ruvi-modal = { workspace = true }
 ruvi-protocols = { workspace = true }

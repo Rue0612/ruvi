@@ -10,8 +10,8 @@ use ruvi_core::coords::{BufferPoint, BufferRow, ByteIdx, CharIdx};
 use ruvi_core::extmarks::{Gravity, NamespaceId};
 use ruvi_core::persistence::recovery::{
     MAX_RECOVERY_UNCOMPRESSED_BYTES, RECOVERY_MAGIC, RecoveryLiveness, RecoveryRecord,
-    current_hostname, list_recovery_snapshots, read_recovery_snapshot, recovery_file_path,
-    remove_recovery_snapshot, write_recovery_record, write_recovery_snapshot,
+    check_record_liveness, current_hostname, new_recovery_path, read_recovery_record,
+    recovery_copies_of, remove_recovery_copy, write_recovery_record,
 };
 use ruvi_core::persistence::state::{
     MAX_CMD_HISTORY, MAX_CURSOR_POSITIONS, MAX_MRU_FILES, MAX_SEARCH_HISTORY,
@@ -296,80 +296,64 @@ fn undofile_rejects_corrupt_version_and_oversized_headers() {
     ));
 }
 
+/// Recovery data for `target`, written by process `pid` on `hostname`.
+fn recovery_record(target: &Path, pid: u32, hostname: &str) -> RecoveryRecord {
+    RecoveryRecord {
+        target_path: target.to_path_buf(),
+        pid,
+        hostname: hostname.to_owned(),
+        timestamp_unix_secs: 1_700_000_000,
+        base_sha256: [1u8; 32],
+        modified: true,
+        content: "unsaved work\n".to_owned(),
+        cursor_char: 4,
+    }
+}
+
 #[test]
-fn recovery_snapshot_centralized_live_stale_unknown_and_cleanup() {
+fn recovery_copies_of_one_file_never_replace_each_other() {
     let dir = tempdir().unwrap();
     let work_dir = dir.path().join("project");
     let recovery_dir = dir.path().join("recovery");
     fs::create_dir(&work_dir).unwrap();
-
     let target = work_dir.join("main.rs");
-    let mut buf = Buffer::from_text("fn main() {}\n");
-    let base_sha = rope_sha256(buf.rope());
-    let tx = Transaction::new(
-        ChangeSet::single(
-            Edit::new(ByteIdx(11), ByteIdx(11), "println!();"),
-            buf.rope(),
-        )
-        .unwrap(),
-        None,
-        None,
-        None,
-        TxOrigin::User,
+    assert_eq!(
+        recovery_copies_of(&recovery_dir, &target).unwrap(),
+        [] as [PathBuf; 0]
     );
-    buf.commit(tx).unwrap();
 
-    let swp_path =
-        write_recovery_snapshot(&recovery_dir, &target, &buf, base_sha, CharIdx(15)).unwrap();
-    assert_eq!(swp_path, recovery_file_path(&recovery_dir, &target));
-    assert!(swp_path.starts_with(&recovery_dir));
-    // Never creates `.swp` files inside user's project directory!
-    let project_entries: Vec<_> = fs::read_dir(&work_dir).unwrap().collect();
-    assert!(project_entries.is_empty());
+    let mine = recovery_record(&target, std::process::id(), &current_hostname());
+    let remote = recovery_record(&target, 4242, "other-host.example");
+    let mut paths = Vec::new();
+    for record in [&mine, &remote] {
+        let path = new_recovery_path(&recovery_dir, &target);
+        write_recovery_record(&path, record).unwrap();
+        paths.push(path);
+    }
+    let other = work_dir.join("other.rs");
+    write_recovery_record(&new_recovery_path(&recovery_dir, &other), &mine).unwrap();
+    // Nothing is written next to the user's files.
+    assert_eq!(fs::read_dir(&work_dir).unwrap().count(), 0);
 
-    let (record, liveness) = read_recovery_snapshot(&recovery_dir, &target)
-        .unwrap()
-        .expect("snapshot should exist");
-    assert_eq!(record.target_path, target);
-    assert_eq!(record.pid, std::process::id());
-    assert_eq!(record.hostname, current_hostname());
-    assert_eq!(record.base_sha256, base_sha);
-    assert!(record.modified);
-    assert_eq!(record.content, "fn main() {println!();}\n");
-    assert_eq!(record.cursor_char, 15);
-    assert_eq!(liveness, RecoveryLiveness::LiveProcess(std::process::id()));
+    let mut found = recovery_copies_of(&recovery_dir, &target).unwrap();
+    found.sort();
+    paths.sort();
+    assert_eq!(found, paths);
 
-    // Remote hostname -> RecoveryLiveness::Unknown
-    let remote_target = work_dir.join("remote.rs");
-    let remote_record = RecoveryRecord {
-        target_path: remote_target.clone(),
-        pid: 4242,
-        hostname: "other-host.example".to_owned(),
-        timestamp_unix_secs: 1_700_000_000,
-        base_sha256: [0u8; 32],
-        modified: false,
-        content: "remote\n".to_owned(),
-        cursor_char: 0,
-    };
-    write_recovery_record(&recovery_dir, &remote_target, &remote_record).unwrap();
-    let (_, remote_liveness) = read_recovery_snapshot(&recovery_dir, &remote_target)
-        .unwrap()
-        .unwrap();
-    assert_eq!(remote_liveness, RecoveryLiveness::Unknown);
+    let read: Vec<_> = paths
+        .iter()
+        .map(|path| read_recovery_record(path).unwrap())
+        .collect();
+    let live = RecoveryLiveness::LiveProcess(std::process::id());
+    assert!(read.contains(&(mine, live)));
+    assert!(read.contains(&(remote, RecoveryLiveness::Unknown)));
 
-    // List snapshots returns both entries cleanly.
-    let listed = list_recovery_snapshots(&recovery_dir).unwrap();
-    assert_eq!(listed.len(), 2);
-
-    // Remove snapshots cleanly (including idempotent removal when absent).
-    remove_recovery_snapshot(&recovery_dir, &target).unwrap();
-    remove_recovery_snapshot(&recovery_dir, &target).unwrap();
-    assert!(
-        read_recovery_snapshot(&recovery_dir, &target)
-            .unwrap()
-            .is_none()
+    remove_recovery_copy(&paths[0]).unwrap();
+    remove_recovery_copy(&paths[0]).unwrap();
+    assert_eq!(
+        recovery_copies_of(&recovery_dir, &target).unwrap(),
+        [paths[1].clone()]
     );
-    assert_eq!(list_recovery_snapshots(&recovery_dir).unwrap().len(), 1);
 }
 
 #[cfg(unix)]
@@ -390,22 +374,29 @@ fn recovery_detects_stale_exited_process_pid_on_unix() {
     let status = child.wait_with_output().unwrap().status;
     assert!(status.success());
 
-    let stale_record = RecoveryRecord {
-        target_path: target.clone(),
-        pid: dead_pid,
-        hostname: current_hostname(),
-        timestamp_unix_secs: 1_700_000_001,
-        base_sha256: [1u8; 32],
-        modified: true,
-        content: "unsaved work\n".to_owned(),
-        cursor_char: 4,
-    };
-    write_recovery_record(&recovery_dir, &target, &stale_record).unwrap();
+    let copy = new_recovery_path(&recovery_dir, &target);
+    write_recovery_record(
+        &copy,
+        &recovery_record(&target, dead_pid, &current_hostname()),
+    )
+    .unwrap();
 
-    let (loaded, liveness) = read_recovery_snapshot(&recovery_dir, &target)
-        .unwrap()
-        .unwrap();
+    let (loaded, liveness) = read_recovery_record(&copy).unwrap();
     assert_eq!(loaded.pid, dead_pid);
+    assert_eq!(liveness, RecoveryLiveness::Stale);
+}
+
+/// After a restart, the number of a crashed Ruvi may belong to another program.
+#[cfg(target_os = "linux")]
+#[test]
+fn recovery_copy_is_stale_when_its_process_number_is_another_program() {
+    let mut other = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let liveness = check_record_liveness(other.id(), &current_hostname());
+    other.kill().unwrap();
+    other.wait().unwrap();
     assert_eq!(liveness, RecoveryLiveness::Stale);
 }
 
@@ -414,11 +405,11 @@ fn recovery_rejects_corrupt_and_oversized_headers() {
     let dir = tempdir().unwrap();
     let recovery_dir = dir.path().join("recovery");
     let target = dir.path().join("bad.swp.target");
-    let swp = recovery_file_path(&recovery_dir, &target);
+    let swp = new_recovery_path(&recovery_dir, &target);
 
     write_secure_atomic(&swp, b"BADMAGIC").unwrap();
     assert!(matches!(
-        read_recovery_snapshot(&recovery_dir, &target),
+        read_recovery_record(&swp),
         Err(PersistenceError::CorruptHeader {
             expected_magic: &RECOVERY_MAGIC
         })
@@ -432,7 +423,7 @@ fn recovery_rejects_corrupt_and_oversized_headers() {
     );
     write_secure_atomic(&swp, &oversized).unwrap();
     assert!(matches!(
-        read_recovery_snapshot(&recovery_dir, &target),
+        read_recovery_record(&swp),
         Err(PersistenceError::PayloadTooLarge { .. })
     ));
 }
@@ -560,14 +551,8 @@ fn unix_permissions_enforce_0700_dirs_and_0600_files() {
 
     let buf = Buffer::from_text("secret\n");
     let undo_path = save_undo_file(&undo_dir, &target, &buf).unwrap();
-    let swp_path = write_recovery_snapshot(
-        &recovery_dir,
-        &target,
-        &buf,
-        rope_sha256(buf.rope()),
-        CharIdx(0),
-    )
-    .unwrap();
+    let swp_path = new_recovery_path(&recovery_dir, &target);
+    write_recovery_record(&swp_path, &recovery_record(&target, 1, "host")).unwrap();
     PersistentState::default().save(&state_file).unwrap();
 
     for secure_dir in [&undo_dir, &recovery_dir, &state_dir] {

@@ -62,14 +62,14 @@ pub(crate) fn run_command(
             let target = AcceptFileTarget { review, file };
             let dialog = accept_file_dialog(&path, unopened);
             let owner = DialogOwner::ReviewAcceptFile(target);
-            if !services.dialog.open_review_question(editor, owner, dialog) {
+            if !services.dialog.open_host_question(editor, owner, dialog) {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }
         ReviewCommand::ConfirmFinish { review, files } => {
             let owner = DialogOwner::ReviewFinish(review);
             let dialog = finish_dialog(&files);
-            if !services.dialog.open_review_question(editor, owner, dialog) {
+            if !services.dialog.open_host_question(editor, owner, dialog) {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }

@@ -8,7 +8,6 @@ pub(crate) fn sync_buffer_services(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
     config: &RuviConfig,
-    can_show_recovery_notice: bool,
 ) {
     let active_bid = editor.active_buffer_id();
     let current_ids: BTreeMap<BufferId, Option<PathBuf>> = editor
@@ -73,20 +72,10 @@ pub(crate) fn sync_buffer_services(
                 let _ = load_undo_file(&pp.undo_dir, path, buf);
             }
 
-            if can_show_recovery_notice
-                && bid == active_bid
-                && modal.status_message().is_none()
-                && let Some(ref pp) = services.persistence
-                && let Some(buf) = editor.buffer(bid)
-                && let Ok(Some((rec, RecoveryLiveness::Stale))) =
-                    read_recovery_snapshot(&pp.recovery_dir, path)
-                && rec.modified
-                && rec.base_sha256 == rope_sha256(buf.rope())
+            if let Some(buf) = editor.buffer(bid)
+                && let Some(message) = services.recovery.file_opened(bid, path, buf)
             {
-                modal.set_status_message(Some(format!(
-                    "Recovery snapshot exists for {}",
-                    path.display()
-                )));
+                modal.set_status_message(Some(message));
             }
 
             services
@@ -160,9 +149,6 @@ pub(crate) fn on_buffer_saved(
     {
         let _ = save_undo_file(&pp.undo_dir, path, buf);
     }
-    if let Some(ref pp) = services.persistence {
-        let _ = remove_recovery_snapshot(&pp.recovery_dir, path);
-    }
 
     services.plugin_events.push(PluginEvent::BufWritePost {
         buffer: bid,
@@ -201,11 +187,8 @@ pub(crate) fn persist_state_on_exit(
         let Some(path) = buf.path() else {
             continue;
         };
-        if !buf.is_dirty() {
-            if config.undofile {
-                let _ = save_undo_file(&pp.undo_dir, path, buf);
-            }
-            let _ = remove_recovery_snapshot(&pp.recovery_dir, path);
+        if !buf.is_dirty() && config.undofile {
+            let _ = save_undo_file(&pp.undo_dir, path, buf);
         }
         let norm = normalize_watch_path(path);
         services.persistent_state.record_mru(norm.clone());
