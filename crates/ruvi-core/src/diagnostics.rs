@@ -10,7 +10,6 @@
 //! publishes again after the next change.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::ops::Range;
 
 use crate::buffer::Buffer;
@@ -106,7 +105,60 @@ pub struct DiagnosticRow {
 struct Entry {
     /// Buffer version the ranges are valid for.
     version: BufferVersion,
+    /// Diagnostics sorted by `(range.start, severity, range.end)`.
     items: Vec<Diagnostic>,
+    /// Prefix maximum of `range.end`: `prefix_max_end[i] = max_{j <= i} items[j].range.end`.
+    prefix_max_end: Vec<usize>,
+    /// Cached counts by severity (`Error`, `Warn`, `Info`, `Hint`).
+    counts: [usize; 4],
+}
+
+impl Entry {
+    fn new(version: BufferVersion, items: Vec<Diagnostic>) -> Self {
+        let mut entry = Self {
+            version,
+            items,
+            prefix_max_end: Vec::new(),
+            counts: [0; 4],
+        };
+        entry.rebuild_index();
+        entry
+    }
+
+    fn rebuild_index(&mut self) {
+        sort_diagnostics(&mut self.items);
+        self.prefix_max_end.clear();
+        self.prefix_max_end.reserve(self.items.len());
+        let mut max_end = 0;
+        let mut sev_counts = [0; 4];
+        for d in &self.items {
+            max_end = max_end.max(d.range.end);
+            self.prefix_max_end.push(max_end);
+            sev_counts[d.severity as usize] += 1;
+        }
+        self.counts = sev_counts;
+    }
+
+    /// Returns the subslice of `items` that may overlap `[view_start_byte, next_line_byte)`.
+    fn viewport_slice(
+        &self,
+        view_start_byte: usize,
+        next_line_byte: Option<usize>,
+    ) -> &[Diagnostic] {
+        let hi = next_line_byte.map_or(self.items.len(), |end| {
+            self.items.partition_point(|d| d.range.start < end)
+        });
+        let lo = self.prefix_max_end[..hi].partition_point(|&max_end| max_end < view_start_byte);
+        &self.items[lo..hi]
+    }
+}
+
+fn diag_sort_key(d: &Diagnostic) -> (usize, DiagnosticSeverity, usize) {
+    (d.range.start, d.severity, d.range.end)
+}
+
+fn sort_diagnostics(items: &mut [Diagnostic]) {
+    items.sort_by_key(diag_sort_key);
 }
 
 /// Diagnostics per buffer and server.
@@ -138,13 +190,7 @@ impl DiagnosticStore {
             self.sets.remove(&key);
             return false;
         }
-        self.sets.insert(
-            key,
-            Entry {
-                version: buf.version(),
-                items,
-            },
-        );
+        self.sets.insert(key, Entry::new(buf.version(), items));
         true
     }
 
@@ -165,6 +211,7 @@ impl DiagnosticStore {
             }
             if rebase(&mut entry.items, entry.version, buf) {
                 entry.version = buf.version();
+                entry.rebuild_index();
             } else {
                 self.sets.remove(&key);
             }
@@ -192,20 +239,135 @@ impl DiagnosticStore {
     #[must_use]
     pub fn for_buffer(&self, id: BufferId, buf: &Buffer) -> Vec<Diagnostic> {
         let mut out = Vec::new();
+        let mut entry_count = 0usize;
+        let mut any_rebased = false;
         for ((b, _), entry) in self.sets.range((id, String::new())..) {
             if *b != id {
                 break;
             }
             let mut items = entry.items.clone();
-            if entry.version != buf.version() && !rebase(&mut items, entry.version, buf) {
-                continue;
+            if entry.version != buf.version() {
+                if !rebase(&mut items, entry.version, buf) {
+                    continue;
+                }
+                any_rebased = true;
             }
+            entry_count += 1;
             out.extend(items);
         }
-        out.sort_by(|a, b| {
-            (a.range.start, a.severity, a.range.end).cmp(&(b.range.start, b.severity, b.range.end))
-        });
+        if entry_count > 1 || any_rebased {
+            sort_diagnostics(&mut out);
+        }
         out
+    }
+
+    /// Diagnostic counts of `id` by severity (`Error`, `Warn`, `Info`, `Hint`)
+    /// without cloning or sorting when entries match `buf.version()`.
+    #[must_use]
+    pub fn counts_for_buffer(&self, id: BufferId, buf: &Buffer) -> [usize; 4] {
+        let mut total = [0; 4];
+        for ((b, _), entry) in self.sets.range((id, String::new())..) {
+            if *b != id {
+                break;
+            }
+            let add = if entry.version == buf.version() {
+                entry.counts
+            } else {
+                let mut items = entry.items.clone();
+                if !rebase(&mut items, entry.version, buf) {
+                    continue;
+                }
+                counts(&items)
+            };
+            for (acc, n) in total.iter_mut().zip(add) {
+                *acc += n;
+            }
+        }
+        total
+    }
+
+    /// The rows of `rows` that diagnostics of `id` touch, using pre-sorted
+    /// viewport slices without cloning off-screen diagnostics.
+    #[must_use]
+    pub fn rows_for_buffer(
+        &self,
+        id: BufferId,
+        buf: &Buffer,
+        rows: Range<usize>,
+    ) -> BTreeMap<usize, DiagnosticRow> {
+        let rope = buf.rope();
+        let Some((vis_rows, view_start_byte, next_line_byte)) = viewport_byte_bounds(rope, rows)
+        else {
+            return BTreeMap::new();
+        };
+
+        let mut slices: Vec<EntrySlice<'_>> = Vec::new();
+        for ((b, _), entry) in self.sets.range((id, String::new())..) {
+            if *b != id {
+                break;
+            }
+            if entry.version == buf.version() {
+                let slice = entry.viewport_slice(view_start_byte, next_line_byte);
+                if !slice.is_empty() {
+                    slices.push(EntrySlice::Fresh(slice));
+                }
+            } else {
+                let mut items = entry.items.clone();
+                if rebase(&mut items, entry.version, buf) && !items.is_empty() {
+                    let rebased = Entry::new(buf.version(), items);
+                    if !rebased
+                        .viewport_slice(view_start_byte, next_line_byte)
+                        .is_empty()
+                    {
+                        slices.push(EntrySlice::Stale(rebased));
+                    }
+                }
+            }
+        }
+
+        let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
+        let line_count = rope.len_lines();
+        match slices.as_slice() {
+            [] => return out,
+            [only] => {
+                for d in only.as_slice(view_start_byte, next_line_byte) {
+                    if d.range.end >= view_start_byte {
+                        accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
+                    }
+                }
+            }
+            many => {
+                let mut visible: Vec<&Diagnostic> = many
+                    .iter()
+                    .flat_map(|s| s.as_slice(view_start_byte, next_line_byte))
+                    .filter(|d| d.range.end >= view_start_byte)
+                    .collect();
+                visible.sort_by_key(|d| diag_sort_key(d));
+                for d in visible {
+                    accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
+                }
+            }
+        }
+        finalize_rows(&mut out);
+        out
+    }
+}
+
+enum EntrySlice<'a> {
+    Fresh(&'a [Diagnostic]),
+    Stale(Entry),
+}
+
+impl<'a> EntrySlice<'a> {
+    fn as_slice(
+        &'a self,
+        view_start_byte: usize,
+        next_line_byte: Option<usize>,
+    ) -> &'a [Diagnostic] {
+        match self {
+            Self::Fresh(slice) => slice,
+            Self::Stale(entry) => entry.viewport_slice(view_start_byte, next_line_byte),
+        }
     }
 }
 
@@ -237,6 +399,72 @@ fn rebase(items: &mut Vec<Diagnostic>, from: BufferVersion, buf: &Buffer) -> boo
     true
 }
 
+/// Converts a visible row range into clamped `(vis_rows, view_start_byte, next_line_byte)`.
+/// Returns `None` when no buffer line overlaps `rows`.
+fn viewport_byte_bounds(
+    rope: &ropey::Rope,
+    rows: Range<usize>,
+) -> Option<(Range<usize>, usize, Option<usize>)> {
+    let line_count = rope.len_lines();
+    let vis_start = rows.start;
+    let vis_end = rows.end.min(line_count);
+    if vis_start >= vis_end {
+        return None;
+    }
+    let view_start_byte = rope.line_to_byte(vis_start);
+    let next_line_byte = (vis_end < line_count).then(|| rope.line_to_byte(vis_end));
+    Some((vis_start..vis_end, view_start_byte, next_line_byte))
+}
+
+fn accumulate_diagnostic_row(
+    d: &Diagnostic,
+    rope: &ropey::Rope,
+    line_count: usize,
+    rows: &Range<usize>,
+    out: &mut BTreeMap<usize, DiagnosticRow>,
+) {
+    let len_bytes = rope.len_bytes();
+    let start_row = rope.byte_to_line(d.range.start.min(len_bytes));
+    let end_row = rope.byte_to_line(d.range.end.min(len_bytes));
+    if start_row < line_count && rows.contains(&start_row) {
+        let row = out.entry(start_row).or_default();
+        row.sign = Some(row.sign.map_or(d.severity, |s| s.min(d.severity)));
+        let first = d.message.lines().next().unwrap_or("").trim();
+        row.virtual_text.push((d.severity, first.to_owned()));
+    }
+    if !d.severity.underlined() {
+        return;
+    }
+    for r in start_row.max(rows.start)..=end_row.min(rows.end.saturating_sub(1)) {
+        if r >= line_count {
+            break;
+        }
+        let line_start = rope.line_to_byte(r);
+        let line_end = if r + 1 < line_count {
+            rope.line_to_byte(r + 1)
+        } else {
+            len_bytes
+        };
+        let from = d.range.start.max(line_start) - line_start;
+        let to = d.range.end.min(line_end).saturating_sub(line_start);
+        // An empty range still marks the character it sits on.
+        let to = if to <= from { from + 1 } else { to };
+        out.entry(r)
+            .or_default()
+            .underlines
+            .push((from, to, d.severity));
+    }
+}
+
+fn finalize_rows(out: &mut BTreeMap<usize, DiagnosticRow>) {
+    for row in out.values_mut() {
+        row.virtual_text.sort_by_key(|(severity, _)| *severity);
+        // Worst last, so it is drawn on top of milder ones.
+        row.underlines
+            .sort_by_key(|&(_, _, s)| std::cmp::Reverse(s));
+    }
+}
+
 /// The rows of `rows` that diagnostics touch, for drawing.
 #[must_use]
 pub fn rows(
@@ -245,46 +473,18 @@ pub fn rows(
     rows: Range<usize>,
 ) -> BTreeMap<usize, DiagnosticRow> {
     let rope = buf.rope();
+    let Some((vis_rows, view_start_byte, next_line_byte)) = viewport_byte_bounds(rope, rows) else {
+        return BTreeMap::new();
+    };
     let line_count = rope.len_lines();
     let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
     for d in diagnostics {
-        let start_row = rope.byte_to_line(d.range.start.min(rope.len_bytes()));
-        let end_row = rope.byte_to_line(d.range.end.min(rope.len_bytes()));
-        if start_row < line_count && rows.contains(&start_row) {
-            let row = out.entry(start_row).or_default();
-            row.sign = Some(row.sign.map_or(d.severity, |s| s.min(d.severity)));
-            let first = d.message.lines().next().unwrap_or("").trim();
-            row.virtual_text.push((d.severity, first.to_owned()));
-        }
-        if !d.severity.underlined() {
+        if d.range.end < view_start_byte || next_line_byte.is_some_and(|end| d.range.start >= end) {
             continue;
         }
-        for r in start_row.max(rows.start)..=end_row.min(rows.end.saturating_sub(1)) {
-            if r >= line_count {
-                break;
-            }
-            let line_start = rope.line_to_byte(r);
-            let line_end = if r + 1 < line_count {
-                rope.line_to_byte(r + 1)
-            } else {
-                rope.len_bytes()
-            };
-            let from = d.range.start.max(line_start) - line_start;
-            let to = d.range.end.min(line_end).saturating_sub(line_start);
-            // An empty range still marks the character it sits on.
-            let to = if to <= from { from + 1 } else { to };
-            out.entry(r)
-                .or_default()
-                .underlines
-                .push((from, to, d.severity));
-        }
+        accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
     }
-    for row in out.values_mut() {
-        row.virtual_text.sort_by_key(|(severity, _)| *severity);
-        // Worst last, so it is drawn on top of milder ones.
-        row.underlines
-            .sort_by_key(|&(_, _, s)| std::cmp::Reverse(s));
-    }
+    finalize_rows(&mut out);
     out
 }
 
@@ -299,129 +499,10 @@ pub fn counts(diagnostics: &[Diagnostic]) -> [usize; 4] {
     out
 }
 
-/// The diagnostics a float shows: those that cover byte `cursor`
-/// (`line == false`, the float after `]d`) or touch the line of `cursor`
-/// (`line == true`, `<C-w>d`).
-#[must_use]
-pub fn at_cursor(
-    diagnostics: &[Diagnostic],
-    buf: &Buffer,
-    cursor: usize,
-    line: bool,
-) -> Vec<Diagnostic> {
-    let rope = buf.rope();
-    let cursor = cursor.min(rope.len_bytes());
-    let row = rope.byte_to_line(cursor);
-    diagnostics
-        .iter()
-        .filter(|d| {
-            if line {
-                let start = rope.byte_to_line(d.range.start.min(rope.len_bytes()));
-                let end = rope.byte_to_line(d.range.end.min(rope.len_bytes()));
-                (start..=end).contains(&row)
-            } else {
-                d.range.start == cursor || (d.range.start <= cursor && cursor < d.range.end)
-            }
-        })
-        .cloned()
-        .collect()
-}
+#[path = "diagnostics_nav.rs"]
+mod nav;
 
-/// The lines of a diagnostics float, each with the severity that colors it.
-/// Each entry starts with its severity prefix (`E: message`), or is numbered
-/// when several diagnostics are shown (`1. E: message`), and the source is
-/// shown only when more than one tool reported (`source = "if_many"`). Messages
-/// that span lines continue indented.
-#[must_use]
-pub fn float_lines(diagnostics: &[Diagnostic]) -> Vec<(DiagnosticSeverity, String)> {
-    let sources: BTreeSet<&str> = diagnostics
-        .iter()
-        .filter_map(|d| d.source.as_deref())
-        .collect();
-    let many = diagnostics.len() > 1;
-    let mut out = Vec::new();
-    for (i, d) in diagnostics.iter().enumerate() {
-        let severity_prefix = d.severity.prefix();
-        let prefix = if many {
-            format!("{}. {severity_prefix} ", i + 1)
-        } else {
-            format!("{severity_prefix} ")
-        };
-        let indent = " ".repeat(prefix.chars().count());
-        let mut message = d.message.trim_end().to_owned();
-        if let Some(source) = d.source.as_deref().filter(|_| sources.len() > 1) {
-            message = format!("{source}: {message}");
-        }
-        if let Some(code) = &d.code {
-            let _ = write!(message, " [{code}]");
-        }
-        for (n, text) in message.lines().enumerate() {
-            let lead = if n == 0 { &prefix } else { &indent };
-            out.push((d.severity, format!("{lead}{text}")));
-        }
-    }
-    out
-}
-
-/// Message for the command line after a jump to `d`.
-#[must_use]
-pub fn jump_message(diagnostics: &[Diagnostic], target: &Diagnostic) -> String {
-    let sources: BTreeSet<&str> = diagnostics
-        .iter()
-        .filter(|d| d.range.start == target.range.start)
-        .filter_map(|d| d.source.as_deref())
-        .collect();
-    let mut text = target
-        .message
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    if let Some(code) = &target.code {
-        let _ = write!(text, " [{code}]");
-    }
-    match (&target.source, sources.len() > 1) {
-        (Some(source), true) => format!("{}: {source}: {text}", target.severity.name()),
-        _ => format!("{}: {text}", target.severity.name()),
-    }
-}
-
-/// The diagnostic `]d` (`forward`) or `[d` goes to from byte `cursor`,
-/// `count` times, wrapping around the file like Neovim.
-#[must_use]
-pub fn jump_target(
-    diagnostics: &[Diagnostic],
-    cursor: usize,
-    forward: bool,
-    count: usize,
-) -> Option<&Diagnostic> {
-    if diagnostics.is_empty() {
-        return None;
-    }
-    let mut by_pos: Vec<&Diagnostic> = diagnostics.iter().collect();
-    by_pos.sort_by_key(|d| d.range.start);
-    let mut pos = cursor;
-    let mut found = None;
-    for _ in 0..count.max(1) {
-        let next = if forward {
-            by_pos.iter().find(|d| d.range.start > pos)
-        } else {
-            by_pos.iter().rev().find(|d| d.range.start < pos)
-        }
-        .or_else(|| {
-            if forward {
-                by_pos.first()
-            } else {
-                by_pos.last()
-            }
-        })
-        .copied()?;
-        pos = next.range.start;
-        found = Some(next);
-    }
-    found
-}
+pub use nav::{at_cursor, float_lines, jump_message, jump_target};
 
 #[cfg(test)]
 #[path = "diagnostics_tests.rs"]

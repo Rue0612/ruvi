@@ -51,3 +51,7 @@ required-features = ["treesitter"]
 [[bench]]
 name = "diff_snapshot"
 harness = false
+
+[[bench]]
+name = "diagnostics_snapshot"
+harness = false

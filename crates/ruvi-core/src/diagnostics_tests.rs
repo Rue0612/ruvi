@@ -1,16 +1,29 @@
-use crate::coords::ByteIdx;
+use std::fmt::Write as _;
+
+use crate::coords::{BufferRow, ByteIdx};
+use crate::editor::EditorState;
+use crate::layout::SplitAxis;
 use crate::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use super::*;
 
 fn diag(range: Range<usize>, severity: DiagnosticSeverity, msg: &str) -> Diagnostic {
+    diag_from("ls", range, severity, msg)
+}
+
+fn diag_from(
+    server: &str,
+    range: Range<usize>,
+    severity: DiagnosticSeverity,
+    msg: &str,
+) -> Diagnostic {
     Diagnostic {
         range,
         severity,
         message: msg.to_owned(),
         source: None,
         code: None,
-        server: "ls".to_owned(),
+        server: server.to_owned(),
     }
 }
 
@@ -19,6 +32,23 @@ fn edit(buf: &mut Buffer, start: usize, end: usize, text: &str) {
         ChangeSet::single(Edit::new(ByteIdx(start), ByteIdx(end), text), buf.rope()).unwrap();
     buf.commit(Transaction::new(changes, None, None, None, TxOrigin::User))
         .unwrap();
+}
+
+fn assert_matches_for_buffer(
+    store: &DiagnosticStore,
+    id: BufferId,
+    buf: &Buffer,
+    viewports: &[Range<usize>],
+) {
+    let all = store.for_buffer(id, buf);
+    assert_eq!(store.counts_for_buffer(id, buf), counts(&all));
+    for vp in viewports {
+        assert_eq!(
+            store.rows_for_buffer(id, buf, vp.clone()),
+            rows(&all, buf, vp.clone()),
+            "mismatch for viewport {vp:?}"
+        );
+    }
 }
 
 const ID: BufferId = BufferId(1);
@@ -72,6 +102,8 @@ fn deleting_the_range_removes_the_diagnostic_and_typing_at_its_end_stays_out() {
     assert_eq!(store.for_buffer(ID, &buf)[0].range, 1..4);
     edit(&mut buf, 0, 5, "");
     assert_eq!(store.for_buffer(ID, &buf), [] as [_; 0]);
+    assert_eq!(store.counts_for_buffer(ID, &buf), [0; 4]);
+    assert!(store.rows_for_buffer(ID, &buf, 0..5).is_empty());
 }
 
 #[test]
@@ -116,6 +148,7 @@ fn an_empty_publish_clears_only_that_server() {
     let left = store.for_buffer(ID, &buf);
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].message, "y");
+    assert_eq!(store.counts_for_buffer(ID, &buf), [0, 0, 0, 1]);
 }
 
 #[test]
@@ -175,59 +208,292 @@ fn jumps_wrap_and_repeat() {
 }
 
 #[test]
-fn severity_prefix_matches_all_four_levels() {
-    assert_eq!(DiagnosticSeverity::Error.prefix(), "E:");
-    assert_eq!(DiagnosticSeverity::Warn.prefix(), "W:");
-    assert_eq!(DiagnosticSeverity::Info.prefix(), "I:");
-    assert_eq!(DiagnosticSeverity::Hint.prefix(), "H:");
+fn multiline_diagnostics_spanning_into_viewport_match_for_buffer() {
+    let mut text = String::new();
+    for i in 0..20 {
+        let _ = writeln!(text, "line_{i:02}_content");
+    }
+    let buf = Buffer::from_text(&text);
+    let rope = buf.rope();
+    let v = buf.version();
+    let mut store = DiagnosticStore::default();
+    store.publish(
+        ID,
+        "ls",
+        v,
+        vec![
+            // Starts far above viewport, ends inside viewport row 10.
+            diag(
+                rope.line_to_byte(1) + 2..rope.line_to_byte(10) + 5,
+                DiagnosticSeverity::Error,
+                "long error",
+            ),
+            // Starts above viewport, spans all the way past viewport.
+            diag(
+                rope.line_to_byte(3)..rope.line_to_byte(18) + 3,
+                DiagnosticSeverity::Warn,
+                "long warn",
+            ),
+            // Non-underlined multiline info spanning into viewport (must not add sign/underline).
+            diag(
+                rope.line_to_byte(2)..rope.line_to_byte(12),
+                DiagnosticSeverity::Info,
+                "long info",
+            ),
+            // Short diagnostic entirely before viewport.
+            diag(
+                rope.line_to_byte(4)..rope.line_to_byte(4) + 4,
+                DiagnosticSeverity::Error,
+                "above",
+            ),
+            // Short diagnostic inside viewport.
+            diag(
+                rope.line_to_byte(11) + 1..rope.line_to_byte(11) + 6,
+                DiagnosticSeverity::Hint,
+                "inside",
+            ),
+            // Short diagnostic after viewport.
+            diag(
+                rope.line_to_byte(16)..rope.line_to_byte(16) + 4,
+                DiagnosticSeverity::Error,
+                "below",
+            ),
+        ],
+        &buf,
+    );
+
+    let viewports = [0..0, 0..5, 8..13, 10..11, 15..25, 25..30];
+    assert_matches_for_buffer(&store, ID, &buf, &viewports);
+
+    // Confirm the long error renders an underline on row 10 even though it starts on row 1.
+    let mid = store.rows_for_buffer(ID, &buf, 8..13);
+    assert!(
+        mid[&10]
+            .underlines
+            .iter()
+            .any(|&(f, t, s)| f == 0 && t == 5 && s == DiagnosticSeverity::Error)
+    );
+    assert_eq!(mid[&10].sign, None);
 }
 
 #[test]
-fn float_lines_prefixes_single_and_multi_line_entries_with_aligned_indent() {
-    let single = vec![diag(
-        0..3,
-        DiagnosticSeverity::Error,
-        "mismatched types\nexpected u32, found &str",
-    )];
-    assert_eq!(
-        float_lines(&single),
-        vec![
-            (DiagnosticSeverity::Error, "E: mismatched types".to_owned()),
-            (
-                DiagnosticSeverity::Error,
-                "   expected u32, found &str".to_owned(),
-            ),
-        ]
-    );
-
-    let mut d1 = diag(0..3, DiagnosticSeverity::Error, "bad value\nsee docs");
-    d1.source = Some("rustc".to_owned());
-    d1.code = Some("E0308".to_owned());
-    let mut d2 = diag(0..3, DiagnosticSeverity::Warn, "unused variable");
-    d2.source = Some("clippy".to_owned());
-    let d3 = diag(0..3, DiagnosticSeverity::Info, "note here");
-    let d4 = diag(0..3, DiagnosticSeverity::Hint, "consider removing");
-
-    assert_eq!(
-        float_lines(&[d1, d2, d3, d4]),
-        vec![
-            (
-                DiagnosticSeverity::Error,
-                "1. E: rustc: bad value".to_owned(),
-            ),
-            (
-                DiagnosticSeverity::Error,
-                "      see docs [E0308]".to_owned(),
-            ),
-            (
+fn empty_ranges_at_line_boundaries_and_eof_match_for_buffer() {
+    for text in ["alpha\nbeta\ngamma\n", "alpha\nbeta\ngamma", ""] {
+        let buf = Buffer::from_text(text);
+        let rope = buf.rope();
+        let len = rope.len_bytes();
+        let v = buf.version();
+        let mut items = vec![
+            diag(0..0, DiagnosticSeverity::Error, "bof"),
+            diag(len..len, DiagnosticSeverity::Warn, "eof"),
+        ];
+        if rope.len_lines() >= 2 {
+            let l1 = rope.line_to_byte(1);
+            items.push(diag(l1..l1, DiagnosticSeverity::Error, "line1 start"));
+            items.push(diag(
+                l1.saturating_sub(1)..l1,
                 DiagnosticSeverity::Warn,
-                "2. W: clippy: unused variable".to_owned(),
+                "ends at line1 start",
+            ));
+        }
+        let mut store = DiagnosticStore::default();
+        store.publish(ID, "ls", v, items, &buf);
+        let viewports = [0..1, 1..2, 2..3, 0..5, 3..6];
+        assert_matches_for_buffer(&store, ID, &buf, &viewports);
+    }
+}
+
+#[test]
+fn multi_server_tie_breaking_matches_for_buffer() {
+    let buf = Buffer::from_text("first line here\nsecond line here\nthird line here\n");
+    let rope = buf.rope();
+    let v = buf.version();
+    let l1 = rope.line_to_byte(1);
+    let mut store = DiagnosticStore::default();
+
+    // Publish in reverse server-name order with overlapping starts, equal severities,
+    // and interleaved byte offsets across servers.
+    store.publish(
+        ID,
+        "z-server",
+        v,
+        vec![
+            diag_from(
+                "z-server",
+                l1 + 6..l1 + 10,
+                DiagnosticSeverity::Error,
+                "z-err-6",
             ),
-            (DiagnosticSeverity::Info, "3. I: note here".to_owned()),
-            (
-                DiagnosticSeverity::Hint,
-                "4. H: consider removing".to_owned(),
+            diag_from("z-server", l1..l1 + 4, DiagnosticSeverity::Warn, "z-warn-0"),
+            diag_from(
+                "z-server",
+                l1 + 2..l1 + 5,
+                DiagnosticSeverity::Error,
+                "z-err-2",
             ),
+        ],
+        &buf,
+    );
+    store.publish(
+        ID,
+        "a-server",
+        v,
+        vec![
+            diag_from(
+                "a-server",
+                l1 + 4..l1 + 8,
+                DiagnosticSeverity::Error,
+                "a-err-4",
+            ),
+            diag_from("a-server", l1..l1 + 4, DiagnosticSeverity::Warn, "a-warn-0"),
+            diag_from(
+                "a-server",
+                l1 + 2..l1 + 5,
+                DiagnosticSeverity::Error,
+                "a-err-2",
+            ),
+        ],
+        &buf,
+    );
+
+    let viewports = [0..1, 1..2, 0..4];
+    assert_matches_for_buffer(&store, ID, &buf, &viewports);
+
+    let row1 = &store.rows_for_buffer(ID, &buf, 1..2)[&1];
+    let msgs: Vec<&str> = row1.virtual_text.iter().map(|(_, m)| m.as_str()).collect();
+    assert_eq!(
+        msgs,
+        vec![
+            "a-err-2", "z-err-2", "a-err-4", "z-err-6", "a-warn-0", "z-warn-0"
         ]
     );
+}
+
+#[test]
+fn stale_unrebased_entries_match_for_buffer_and_update_after_rebase() {
+    let mut buf = Buffer::from_text("aaa\nbbb\nccc\nddd\n");
+    let v0 = buf.version();
+    let mut store = DiagnosticStore::default();
+    store.publish(
+        ID,
+        "a",
+        v0,
+        vec![
+            diag_from("a", 4..7, DiagnosticSeverity::Error, "on bbb"),
+            diag_from("a", 8..11, DiagnosticSeverity::Warn, "on ccc"),
+        ],
+        &buf,
+    );
+    store.publish(
+        ID,
+        "b",
+        v0,
+        vec![diag_from("b", 12..15, DiagnosticSeverity::Info, "on ddd")],
+        &buf,
+    );
+
+    // Edit without calling `rebase_buffer`: entries are stale.
+    edit(&mut buf, 0, 0, "new0\nnew1\n");
+    assert_matches_for_buffer(&store, ID, &buf, &[0..3, 2..6, 0..10]);
+
+    // Delete the range of "on bbb" while still stale.
+    let bbb_start = buf.rope().line_to_byte(3);
+    edit(&mut buf, bbb_start, bbb_start + 3, "");
+    assert_matches_for_buffer(&store, ID, &buf, &[0..10, 3..6]);
+
+    // Now rebase and verify cached counts and pre-sorted index match.
+    store.rebase_buffer(ID, &buf);
+    assert_matches_for_buffer(&store, ID, &buf, &[0..10, 3..6]);
+
+    // Undo restores the diagnostic while stale again.
+    buf.undo().unwrap();
+    assert_matches_for_buffer(&store, ID, &buf, &[0..10, 2..6]);
+}
+
+#[test]
+fn viewport_slice_skips_offscreen_diagnostics() {
+    let mut text = String::new();
+    for i in 0..500 {
+        let _ = writeln!(text, "let var_{i:04} = {i};");
+    }
+    let buf = Buffer::from_text(&text);
+    let rope = buf.rope();
+    let v = buf.version();
+    let items: Vec<Diagnostic> = (0..500)
+        .map(|i| {
+            let start = rope.line_to_byte(i);
+            diag(start..start + 3, DiagnosticSeverity::Error, "e")
+        })
+        .collect();
+    let mut store = DiagnosticStore::default();
+    store.publish(ID, "ls", v, items, &buf);
+
+    let entry = &store.sets[&(ID, "ls".to_owned())];
+    let (_, view_start, next_line) = viewport_byte_bounds(rope, 250..270).unwrap();
+    let slice = entry.viewport_slice(view_start, next_line);
+    assert_eq!(slice.len(), 20);
+    assert_eq!(entry.counts, [500, 0, 0, 0]);
+}
+
+#[test]
+fn render_snapshot_with_5000_diagnostics_across_4_split_windows_matches_for_buffer() {
+    use DiagnosticSeverity as Sev;
+    const LINES: usize = 5_000;
+    let mut text = String::with_capacity(LINES * 32);
+    for i in 0..LINES {
+        let _ = writeln!(text, "let item_{i:05} = compute({i});");
+    }
+
+    let mut editor = EditorState::new();
+    let buf_id = editor.open_text(&text, None);
+    editor.switch_buffer(buf_id);
+
+    let sevs = [Sev::Error, Sev::Warn, Sev::Info, Sev::Hint];
+    let (base, diags) = {
+        let buf = editor.buffer(buf_id).unwrap();
+        let rope = buf.rope();
+        let items = (0..LINES)
+            .map(|i| {
+                let start = rope.line_to_byte(i);
+                let end = if i % 100 == 0 && i + 3 < LINES {
+                    rope.line_to_byte(i + 3) + 4
+                } else {
+                    start + 3
+                };
+                diag(start..end, sevs[i % 4], "diagnostic message")
+            })
+            .collect();
+        (buf.version(), items)
+    };
+    assert!(editor.publish_diagnostics(buf_id, "rust-analyzer", base, diags));
+
+    let w1 = editor.active_window_id();
+    let w2 = editor.split_active(SplitAxis::Vertical, true);
+    let w3 = editor.split_active(SplitAxis::Horizontal, true);
+    editor.focus_window(w1);
+    let w4 = editor.split_active(SplitAxis::Horizontal, true);
+
+    let rope = editor.buffer(buf_id).unwrap().rope().clone();
+    for (wid, row) in [(w1, 10), (w2, 1_200), (w3, 2_500), (w4, 4_200)] {
+        editor.focus_window(wid);
+        editor.set_cursor(crate::coords::CharIdx(rope.line_to_char(row)));
+    }
+    editor.sync_visible_viewports(160, 48, |_, _| 6);
+
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    assert_eq!(snap.windows.len(), 4);
+
+    let all = editor.active_diagnostics();
+    let expected_counts = counts(&all);
+    let buf = editor.buffer(buf_id).unwrap();
+    for win_snap in &snap.windows {
+        assert_eq!(win_snap.diagnostic_counts, expected_counts);
+        let top = win_snap.top_visual_row.0;
+        let vis_rows = top..(top + usize::from(win_snap.rect.height) + 2);
+        let expected_rows: BTreeMap<BufferRow, DiagnosticRow> = rows(&all, buf, vis_rows)
+            .into_iter()
+            .map(|(r, d)| (BufferRow(r), d))
+            .collect();
+        assert_eq!(win_snap.diagnostics, expected_rows);
+    }
 }

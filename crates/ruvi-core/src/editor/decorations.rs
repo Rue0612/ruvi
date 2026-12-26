@@ -135,8 +135,8 @@ impl EditorState {
         if self.diagnostics.is_empty() {
             return BTreeMap::new();
         }
-        let all = self.diagnostics.for_buffer(win.buffer_id, buf);
-        crate::diagnostics::rows(&all, buf, visible_buffer_rows(win, height))
+        self.diagnostics
+            .rows_for_buffer(win.buffer_id, buf, visible_buffer_rows(win, height))
             .into_iter()
             .map(|(row, d)| (BufferRow(row), d))
             .collect()
