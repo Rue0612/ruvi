@@ -19,6 +19,10 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
+//! `<leader>sw` searches the word under the cursor, and `<leader>sh`,
+//! `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
+//! all given by the host.
+//!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
 //!
@@ -40,6 +44,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::choose::Choosing;
 use self::files::FilesSource;
 use self::grep::GrepSource;
+use self::list::ListSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
@@ -49,6 +54,7 @@ use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
+pub(crate) use self::list::ListItem;
 pub use self::worker::Hooks;
 
 /// Name of the plugin.
@@ -179,6 +185,22 @@ impl Picker {
         self.poll();
         let (index, scanning) = self.prepare_index();
         self.show(GrepSource::new(index, scanning, self.have_nerd_font));
+    }
+
+    /// Shows the text search over the whole word `word`.
+    pub(crate) fn open_word(&mut self, word: String) {
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(GrepSource::new(index, scanning, self.have_nerd_font).of_word(word.clone()));
+        self.query = word;
+        self.refilter();
+    }
+
+    /// Shows the picker over a fixed list: help, keys or commands.
+    pub(crate) fn open_list(&mut self, title: &'static str, items: Vec<ListItem>) {
+        self.worker.cancel_grep();
+        self.show(ListSource::new(title, items));
+        self.refilter();
     }
 
     /// Shows the picker over what waits for the user.
@@ -317,6 +339,9 @@ mod files;
 
 #[path = "picker_grep.rs"]
 mod grep;
+
+#[path = "picker_list.rs"]
+mod list;
 
 #[path = "picker_pending.rs"]
 mod pending;

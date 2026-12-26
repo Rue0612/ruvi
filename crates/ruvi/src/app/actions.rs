@@ -249,6 +249,11 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if super::search_lists::is_command(cmd_id.as_str()) =>
+                {
+                    super::search_lists::open(cmd_id.as_str(), editor, modal, services);
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if super::open_list::is_command(cmd_id.as_str()) =>
                 {
                     super::open_list::open(editor, services);
@@ -346,6 +351,9 @@ pub(crate) fn apply_host_requests(
                 let _ = editor.take_yank_event();
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
+            chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
+                super::search_lists::accept(chosen, editor, modal, config, grid, services);
+            }
             HostRequest::PathRenamed { old_path, new_path } => {
                 editor.rename_open_buffer_path(&old_path, &new_path);
                 if let Some(ref mut w) = services.watcher {

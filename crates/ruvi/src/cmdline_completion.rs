@@ -16,7 +16,10 @@ use ruvi_modal::{
 use crate::file_index::Ranker;
 use crate::help;
 
+mod listed;
 mod plugin_args;
+
+pub(crate) use listed::listed_commands;
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
