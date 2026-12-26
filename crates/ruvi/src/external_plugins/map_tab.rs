@@ -14,7 +14,7 @@
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
-use ruvi_core::flow::{CardMenu, FlowSession, FlowViewMode};
+use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
@@ -26,6 +26,7 @@ use super::flow::PluginFlows;
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
+use super::map_typing::OverCard;
 use super::review::PluginReviews;
 
 /// What the label of a map tab starts with, before the review's title.
@@ -42,8 +43,8 @@ pub(super) struct MapTab {
     view: MapView,
     /// The code shown in place of the map, if any.
     code: Option<MapCode>,
-    /// The open menu of a card, over the map.
-    pub(super) menu: Option<CardMenu>,
+    /// What is open over the map, for one of its cards.
+    pub(super) over: Option<OverCard>,
     /// The mode the flow had when last synced.
     mode: FlowViewMode,
     /// The tab the user was in when it opened.
@@ -278,10 +279,11 @@ impl MapTabs {
         let map = tab.view.layout(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area, session));
         let theme = theme.for_plugin(&session.plugin);
+        grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let keys = &self.card_keys;
             map_cards::render(
-                (session, &map, tab.menu.as_ref()),
+                (session, &map, tab.over.as_ref()),
                 placement,
                 keys,
                 editor,
@@ -291,7 +293,6 @@ impl MapTabs {
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         }
-        grid.set_cursor(None, grid.cursor_shape());
     }
 
     /// A click at screen `(col, row)` in the map tab of the active tab:
@@ -451,7 +452,7 @@ pub(super) fn open_tab(
         buffer,
         view: MapView::default(),
         code: None,
-        menu: None,
+        over: None,
         mode,
         came_from,
         waiting: review.filter(|_| mode == FlowViewMode::Map),

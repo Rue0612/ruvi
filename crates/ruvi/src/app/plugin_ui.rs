@@ -63,11 +63,13 @@ pub(crate) fn tab_key(
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))
         || (normal && ui.home_key(kp, editor))
         || ui.menu_key(kp, editor)
+        || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
 }
 
-/// Whether the editor takes a paste: not when the docked input of the
-/// active tab has the focus (it takes the text) or a plugin view does.
+/// Whether the editor takes a paste: not when the docked input or the map's
+/// text box of the active tab has the focus (it takes the text) or a plugin
+/// view does.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
@@ -76,11 +78,11 @@ pub(crate) fn editor_takes_paste(
     if services.plugins.has_focus() {
         return false;
     }
-    let docked = services
-        .externals
-        .as_mut()
-        .is_some_and(|ext| ext.plugin_ui_mut().docked.paste(text, editor));
-    !docked
+    let taken = services.externals.as_mut().is_some_and(|ext| {
+        let ui = ext.plugin_ui_mut();
+        ui.docked.paste(text, editor) || ui.typing_paste(text, editor)
+    });
+    !taken
 }
 
 /// Feeds a mouse event to the map tab or the chat on screen: the map takes

@@ -12,9 +12,9 @@ use super::docked::Docked;
 use super::host_ui::Notice;
 use super::{invalid, to_value};
 
-/// What a key does in a focused box.
+/// What a key does in a text box.
 #[derive(Clone, Copy, Debug)]
-enum InputKey {
+pub(super) enum InputKey {
     Submit,
     Leave,
     Edit(fn(&mut TextInput)),
@@ -23,7 +23,7 @@ enum InputKey {
     Ignore,
 }
 
-fn input_key(key: KeyPress) -> InputKey {
+pub(super) fn input_key(key: KeyPress) -> InputKey {
     let m = key.modifiers;
     let plain = !m.ctrl && !m.alt;
     match key.code {

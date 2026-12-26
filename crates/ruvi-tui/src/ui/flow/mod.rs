@@ -6,6 +6,7 @@
 
 mod card_links;
 mod card_menu;
+mod card_typing;
 mod cards;
 mod layers;
 mod map;
@@ -20,6 +21,7 @@ use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
 pub use self::card_menu::{CardMenuHit, hit_test_card_menu, render_card_menu};
+pub use self::card_typing::render_card_typing;
 pub use self::cards::{CardsFrame, cards_canvas, hit_test_cards, keys_fit, render_cards};
 pub use self::layers::FlowMapHit;
 pub use self::map::{

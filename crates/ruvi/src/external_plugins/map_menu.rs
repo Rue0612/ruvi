@@ -7,9 +7,9 @@ use ruvi_core::overlays::DialogInput;
 use ruvi_modal::KeyPress;
 use ruvi_tui::ui::flow::{CardMenuHit, hit_test_card_menu};
 
-use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
 use super::map_tab::{MapTabs, canvas_size, layout_here, map_area};
+use super::map_typing::OverCard;
 use crate::app::dialog::input_for_key;
 
 /// Told when the selected card has no actions.
@@ -32,20 +32,10 @@ fn is_free(key: char) -> bool {
 
 impl MapTabs {
     /// The open menu of the map in the active tab.
-    fn menu_here(&mut self, editor: &EditorState) -> Option<&mut Option<CardMenu>> {
+    fn menu_here(&mut self, editor: &EditorState) -> Option<&mut Option<OverCard>> {
         let here = editor.active_tab_id();
         let tab = self.tabs.iter_mut().find(|t| t.tab == here)?;
-        tab.menu.is_some().then_some(&mut tab.menu)
-    }
-
-    /// Closes each menu whose card is gone.
-    pub(super) fn drop_old_menus(&mut self, flows: &PluginFlows) {
-        for tab in &mut self.tabs {
-            let session = flows.sessions().iter().find(|s| s.id == tab.flow);
-            tab.menu.take_if(|menu| {
-                !session.is_some_and(|s| s.nodes.iter().any(|n| n.id == menu.node))
-            });
-        }
+        matches!(tab.over, Some(OverCard::Menu(_))).then_some(&mut tab.over)
     }
 }
 
@@ -60,7 +50,7 @@ impl PluginUi {
         }
         let here = editor.active_tab_id();
         if let Some(tab) = self.maps.tabs.iter_mut().find(|t| t.tab == here) {
-            tab.menu = menu;
+            tab.over = menu.map(OverCard::Menu);
         }
         None
     }
@@ -68,11 +58,11 @@ impl PluginUi {
     /// Feeds `key` to the open menu of the active tab. It takes every key.
     /// Returns whether a menu was open.
     pub(crate) fn menu_key(&mut self, key: KeyPress, editor: &EditorState) -> bool {
-        self.maps.drop_old_menus(&self.flows);
+        self.maps.drop_old_boxes(&self.flows);
         let Some(open) = self.maps.menu_here(editor) else {
             return false;
         };
-        let Some(menu) = open else {
+        let Some(OverCard::Menu(menu)) = open else {
             return false;
         };
         let row = match input_for_key(key.normalized()) {
@@ -108,7 +98,8 @@ impl PluginUi {
     pub(super) fn menu_click(&mut self, editor: &EditorState, at: (u16, u16)) -> bool {
         let area = map_area(editor);
         let over_map = at.1 >= area.row && at.1 < area.row + area.height;
-        let Some(Some(menu)) = self.maps.menu_here(editor).map(|m| m.clone()) else {
+        let Some(Some(OverCard::Menu(menu))) = self.maps.menu_here(editor).map(|m| m.clone())
+        else {
             return false;
         };
         if !over_map {
@@ -135,7 +126,8 @@ impl PluginUi {
     /// Closes the menu and runs the action of its line `row` on its card, if
     /// the card still offers it.
     fn run_menu_row(&mut self, row: usize, editor: &EditorState) {
-        let Some(menu) = self.maps.menu_here(editor).and_then(Option::take) else {
+        let open = self.maps.menu_here(editor).and_then(Option::take);
+        let Some(OverCard::Menu(menu)) = open else {
             return;
         };
         let flow = self.maps.flow_in(editor.active_tab_id());
@@ -144,7 +136,7 @@ impl PluginUi {
         };
         let session = self.flows.session_mut(flow);
         if session.is_some_and(|s| s.select_node(&menu.node)) {
-            self.flows.trigger(flow, &row.action);
+            self.run_card_action(flow, &row.action, editor);
         }
     }
 }
