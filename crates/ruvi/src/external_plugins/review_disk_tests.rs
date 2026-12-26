@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use ruvi_core::editor::EditorState;
 use ruvi_protocols::plugin::{
-    Position, ReviewDecision, ReviewFileChange, ReviewId, ReviewLayout, ReviewProposeParams,
-    STALE_VERSION, TextEdit,
+    Position, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewId, ReviewLayout,
+    ReviewProposeParams, STALE_VERSION, TextEdit,
 };
 use tempfile::{TempDir, tempdir};
 
@@ -15,6 +15,20 @@ use super::PluginReviews;
 
 const BASE: &str = "one\ntwo\n";
 const MINE: &str = "one\ntwo\nmine\n";
+
+/// A change that puts `NEW` before the first line of `path`.
+fn change(path: &str) -> ReviewFileChange {
+    ReviewFileChange {
+        path: Some(path.to_owned()),
+        buffer: None,
+        version: None,
+        edits: vec![TextEdit {
+            start: Position { line: 0, col: 0 },
+            end: Position { line: 0, col: 0 },
+            text: "NEW\n".to_owned(),
+        }],
+    }
+}
 
 /// An accepted review that puts `NEW` before the first line of each file.
 struct Accepted {
@@ -31,39 +45,41 @@ impl Accepted {
         for path in existing {
             fs::write(dir.path().join(path), BASE).unwrap();
         }
-        let change = |path: &&str| ReviewFileChange {
-            path: Some((*path).to_owned()),
-            buffer: None,
-            version: None,
-            edits: vec![TextEdit {
-                start: Position { line: 0, col: 0 },
-                end: Position { line: 0, col: 0 },
-                text: "NEW\n".to_owned(),
-            }],
+        let mut review = Self {
+            dir,
+            editor: EditorState::new(),
+            reviews: PluginReviews::default(),
+            id: 0,
         };
+        review.propose(paths.iter().map(|path| change(path)).collect());
+        review
+    }
+
+    /// Opens a review of `changes`, every change of it accepted.
+    fn propose(&mut self, changes: Vec<ReviewFileChange>) {
         let params = ReviewProposeParams {
             title: None,
             description: None,
             layout: ReviewLayout::SideBySide,
-            changes: paths.iter().map(change).collect(),
+            changes,
         };
-        let (mut editor, mut reviews) = (EditorState::new(), PluginReviews::default());
-        let roots = [dir.path().to_path_buf()];
-        let ReviewId(id) = reviews
-            .propose("agent", &params, &mut editor, &roots)
+        let roots = [self.dir.path().to_path_buf()];
+        let ReviewId(id) = self
+            .reviews
+            .propose("agent", &params, &mut self.editor, &roots)
             .unwrap()
             .review;
-        for file in &mut reviews.store_mut().active_mut().unwrap().files {
+        for file in &mut self.reviews.store_mut().active_mut().unwrap().files {
             for hunk in &mut file.hunks {
                 hunk.decision = ruvi_core::review::HunkDecision::Accepted;
             }
         }
-        Self {
-            dir,
-            editor,
-            reviews,
-            id,
-        }
+        self.id = id;
+    }
+
+    fn finish(&mut self) -> ReviewAppliedFile {
+        let done = self.reviews.finish(self.id, &mut self.editor).unwrap();
+        done.params.applied[0].clone()
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -226,4 +242,47 @@ fn several_changed_files_are_all_named() {
         "a.rs changed on disk, c.rs was deleted on disk; \
          reject them to apply the rest",
     );
+}
+
+/// The first finish leaves the buffer it saved through, which the user
+/// never saw.
+#[test]
+fn every_later_review_of_a_file_is_saved_too() {
+    let mut review = Accepted::new(&["a.rs"], &["a.rs"]);
+    let buffer = review.finish().buffer;
+    for (by_buffer, lines) in [(false, 2), (true, 3)] {
+        let mut next = change("a.rs");
+        if by_buffer {
+            (next.path, next.buffer) = (None, buffer);
+        }
+        review.propose(vec![next]);
+        assert_eq!(review.finish().buffer, buffer);
+        assert_eq!(review.read("a.rs"), "NEW\n".repeat(lines) + BASE);
+    }
+    assert!(!review.editor.any_dirty());
+}
+
+/// Once shown, the buffer is the user's: they decide when it is written.
+#[test]
+fn a_file_the_user_opened_after_a_review_is_left_unsaved() {
+    let mut review = Accepted::new(&["a.rs"], &["a.rs"]);
+    review.finish();
+    review.editor.open_file(&review.path("a.rs")).unwrap();
+    review.editor.open_text("", None);
+    review.propose(vec![change("a.rs")]);
+    review.finish();
+    assert_eq!(review.read("a.rs"), "NEW\n".to_owned() + BASE);
+    assert!(review.editor.any_dirty());
+}
+
+/// The unseen buffer can be older than the file, which is what is reviewed.
+#[test]
+fn a_file_changed_between_two_reviews_is_saved_as_it_is_now() {
+    let mut review = Accepted::new(&["a.rs"], &["a.rs"]);
+    review.finish();
+    fs::write(review.path("a.rs"), "mine\r\n").unwrap();
+    review.propose(vec![change("a.rs")]);
+    review.finish();
+    assert_eq!(review.read("a.rs"), "NEW\r\nmine\r\n");
+    assert!(!review.editor.any_dirty());
 }

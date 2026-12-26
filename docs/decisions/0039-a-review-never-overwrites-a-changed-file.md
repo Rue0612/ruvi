@@ -3,6 +3,7 @@
 Accepted, 2026-12-24
 
 **Decision:** `review/propose` remembers what each unopened file held. `<leader>hf` checks every file with accepted changes against that first. If one was changed, deleted, created or put behind a link, nothing is applied, the message names it, and the review stays open. Rejecting that file applies the rest.
+- **Unopened:** a buffer no window has shown and with no unsaved change doesn't make a file open. A finished review leaves one, and the next review of that file is saved too.
 - **What counts:** the bytes, not the date. A file written again with the same text is no change.
 - **Links:** a review never writes through a link that was not there when it opened, whatever the link leads to.
 - **While saving:** each file is checked again right before the new one takes its place, and a new file never replaces one. If a file fails then, the ones before it stay saved and the review stays open for the rest.

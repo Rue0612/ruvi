@@ -34,6 +34,8 @@ pub(super) struct Unsaved {
     /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
     /// the statusline shows only their name, no file details.
     pub(super) views: BTreeSet<BufferId>,
+    /// File buffers that no window has shown yet.
+    pub(super) unseen: BTreeSet<BufferId>,
 }
 
 /// Why a draft buffer cannot be written.
