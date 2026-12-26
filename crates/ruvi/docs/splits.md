@@ -2,8 +2,8 @@
 
 ## Windows & Splits
 
-- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`)
-- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`)
+- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`), only with `split = "split"` (`:help window-placement`)
+- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`), the same way
 - `<C-w>c` / `<C-w>q` / `:close` — Close the window, and the file if nothing else shows it
 - `<C-w>o` / `:only` — Close the others in this tab; stops if that would lose unsaved changes
 - `<C-w>w` / `<C-w>W` — Next / previous window
@@ -12,7 +12,7 @@
 
 ## Where New Windows Open (`window-placement`)
 
-New windows open in a new tab after the current one: `:help`, lists and splits. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
+Ruvi doesn't divide the screen by default. `:help` and lists open in a new tab after the current one, and `:sp file` goes to the file's tab. `:sp` with no file only says that the file is already open. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
 
 ```toml
 [windows]

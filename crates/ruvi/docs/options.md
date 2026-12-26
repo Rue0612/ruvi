@@ -56,7 +56,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `windows.open` — String, `"tab"`. Where new windows open: `"tab"` or `"split"` (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
 - `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
-- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s` and `<C-w>v`
+- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins. With `"tab"` they go to the file's tab and never divide the screen
 - `windows.diff` — String, `"split"`. The same for `:diffsplit`
 
 ## Search & Editing

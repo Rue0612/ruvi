@@ -12,6 +12,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
+use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
@@ -181,7 +182,13 @@ pub fn handle_editor_open(
     let (canonical, existing) =
         resolve_and_authorize(editor, &params.path, project_root, allowed_roots)?;
 
-    let buf_id = match params.target {
+    let splits = editor.window_placement().mode_for(WindowKind::Split) == WindowOpen::Split;
+    let target = match params.target {
+        // The user decides whether the screen is divided.
+        OpenTarget::Split if !splits => OpenTarget::Tab,
+        target => target,
+    };
+    let buf_id = match target {
         OpenTarget::Current => {
             let id = match existing {
                 Some(id) => {

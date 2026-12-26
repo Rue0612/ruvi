@@ -389,3 +389,26 @@ fn a_file_opened_from_a_plugin_tab_follows_its_root() {
     let _ = tabs.remove(plugin_tab);
     assert_eq!(all_tab_roots(&tabs), [] as [std::path::PathBuf; 0]);
 }
+
+/// By default the screen is not divided, also when a plugin asks for it.
+#[test]
+fn a_plugin_split_is_a_tab_unless_the_user_turned_splits_on() {
+    let project = tempdir().unwrap();
+    std::fs::write(project.path().join("a.rs"), "a\n").unwrap();
+    let mut editor = EditorState::new();
+    editor.open_text("mine", None);
+    editor.set_window_placement(ruvi_core::placement::WindowPlacement::default());
+    let params = EditorOpenParams {
+        path: "a.rs".to_owned(),
+        line: None,
+        col: None,
+        target: OpenTarget::Split,
+        focus: true,
+    };
+    let roots = [project.path().canonicalize().unwrap()];
+    for _ in 0..2 {
+        handle_editor_open(&mut editor, &params, Some(project.path()), &roots).unwrap();
+        assert_eq!(editor.active_tab_window_count(), 1);
+        assert_eq!(editor.tab_count(), 2);
+    }
+}
