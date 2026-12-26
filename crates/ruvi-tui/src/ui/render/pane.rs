@@ -1101,10 +1101,14 @@ pub(super) fn resolve_highlight_colors(
         (
             theme.cursearch_fg,
             theme.cursearch_bg,
-            CellModifiers::MARKED,
+            CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
         )
     } else if is_search {
-        (theme.search_fg, theme.search_bg, CellModifiers::MARKED)
+        (
+            theme.search_fg,
+            theme.search_bg,
+            CellModifiers::MARKED_SUBTLE,
+        )
     } else if is_inline_diff {
         (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {
