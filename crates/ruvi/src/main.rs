@@ -501,8 +501,8 @@ fn event_loop(
             .and_then(ruvi_core::watcher::FileWatcher::next_debounce_deadline)
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
-        let yank_wait = editor
-            .yank_flash_deadline()
+        let animation_wait = editor
+            .next_animation_deadline()
             .map(|dl| dl.saturating_duration_since(now));
         let progress_wait = services
             .progress
@@ -513,7 +513,7 @@ fn event_loop(
             watcher_wait,
             syntax_wait,
             hold_wait,
-            yank_wait,
+            animation_wait,
             progress_wait,
             services.questions.wait(now),
             services.recovery.wait(now),
@@ -632,6 +632,7 @@ fn event_loop(
                             let asked = editor.dialog().is_some();
                             let answer = services.questions.answer(kp, asked);
                             cursor_hold_fired = false;
+                            editor.skip_preview_word();
                             let term = (grid.width(), grid.height());
                             let prompt = app::messages::key(kp, editor, modal, term);
                             needs_redraw |= prompt != PromptOutcome::NoPrompt;

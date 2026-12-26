@@ -152,6 +152,8 @@ pub(crate) fn externals_tick(
         .is_some_and(crate::features::picker::Picker::poll);
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
+    // The next letter of the preview tab's word, when it is due.
+    redraw |= editor.advance_preview_word(Instant::now());
     modal.follow_active_buffer(editor);
     services.late_plugins.note_work(editor, modal);
     redraw |= services

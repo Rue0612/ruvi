@@ -27,6 +27,10 @@ The preview tab:
 - Files named on the command line or with `:tabnew` are not previews.
 - The preview closes like any tab, so its local marks go with it. It had no changes to lose.
 
+- When a file enters it, the tab types the word `preview` next to its dotted mark, holds it for `tab_preview_hold` and erases it. The word and the mark are gray. Any key skips it, the mouse over the tab brings the word back, and with `tab_preview_animation` off the word stays.
+- Only a letter due wakes the editor, so it is idle once the word is gone. The core keeps how much of the word shows, so every frontend draws the same.
+- Tabs that don't fit are paged as if the whole word were there, so none moves to another page while it is typed. A row too narrow drops the word, not the name.
+
 Files opened in the background:
 - One with unsaved changes gets a tab at the end of the bar, and the user stays where they are. A language server's rename does this.
 - One with none, such as a file a review already saved, has no tab and is not listed. Ruvi keeps its text only so that undo still works.

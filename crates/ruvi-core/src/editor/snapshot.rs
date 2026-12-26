@@ -158,18 +158,25 @@ impl EditorState {
                         .and_then(|w| self.buffers.get(&w.buffer_id))
                         .is_some_and(Buffer::is_dirty)
                 });
+                let preview = tp.root.window_ids().len() == 1
+                    && self
+                        .windows
+                        .get(&tp.active_window)
+                        .is_some_and(|w| self.is_preview(w.buffer_id));
+                let hovered = self.hovered_tab == Some(*tid);
                 TabSnapshot {
                     id: *tid,
                     label,
                     active: *tid == self.active_tab,
                     dirty,
                     window_count: tp.root.window_ids().len(),
-                    hovered: self.hovered_tab == Some(*tid),
-                    preview: tp.root.window_ids().len() == 1
-                        && self
-                            .windows
-                            .get(&tp.active_window)
-                            .is_some_and(|w| self.is_preview(w.buffer_id)),
+                    hovered,
+                    preview,
+                    preview_word: if preview {
+                        self.preview_word_shown(hovered)
+                    } else {
+                        ""
+                    },
                 }
             })
             .collect()

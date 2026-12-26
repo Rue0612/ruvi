@@ -675,6 +675,10 @@ pub struct RuviConfig {
     pub tab_close_icon: String,
     /// Blank columns between a tab's label and its close button (`2`).
     pub tab_close_padding: u16,
+    /// Type the word `preview` on the preview tab, then erase it (`true`).
+    pub tab_preview_animation: bool,
+    /// Milliseconds the typed word stays before it is erased (`2000`).
+    pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
@@ -803,6 +807,8 @@ impl Default for RuviConfig {
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
+            tab_preview_animation: true,
+            tab_preview_hold: 2000,
             updatetime: 250,
             timeoutlen: 300,
             question_delay: 500,

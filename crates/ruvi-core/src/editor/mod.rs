@@ -11,6 +11,7 @@ mod marks;
 mod message_area;
 mod open_files;
 mod preview;
+mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
@@ -22,6 +23,7 @@ mod viewport;
 mod virtual_lines;
 mod windows;
 
+pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
     SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
@@ -315,6 +317,8 @@ pub struct TabSnapshot {
     /// `true` if this is the preview tab, which the next file only looked
     /// at takes over.
     pub preview: bool,
+    /// What shows of the word `preview` next to the preview tab's mark.
+    pub preview_word: &'static str,
 }
 
 /// Whether the tabline row is shown, like Vim's `showtabline`: `0` never,
@@ -607,6 +611,7 @@ pub struct EditorState {
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
     tab_close: TabClose,
+    preview_word: preview_word::PreviewWord,
     hovered_tab: Option<TabId>,
     clicked_tab: Option<(TabId, std::time::Instant)>,
     /// Where new windows open (`[windows]`); Vim's splits until configured.
@@ -705,6 +710,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             tab_close: TabClose::hidden(),
+            preview_word: preview_word::PreviewWord::default(),
             hovered_tab: None,
             clicked_tab: None,
             window_placement: WindowPlacement::uniform(WindowOpen::Split),

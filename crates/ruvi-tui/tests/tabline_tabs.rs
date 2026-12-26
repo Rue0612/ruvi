@@ -48,8 +48,8 @@ fn tabs_are_separated_and_the_current_one_is_marked() {
     assert_eq!(cell(30).bg, theme.tabline.fill_bg);
 }
 
-/// The preview tab has a dotted mark and an italic label. Current, its mark
-/// is gray and not the current tab's color.
+/// The preview tab has a dotted mark, the word `preview` and an italic label.
+/// Current, its mark and word are gray and not the current tab's color.
 #[test]
 fn the_preview_tab_is_dotted_and_italic() {
     let theme = UiTheme::default();
@@ -61,11 +61,14 @@ fn the_preview_tab_is_dotted_and_italic() {
     let snapshot = editor.render_snapshot("NORMAL", None, None);
     let mut grid = CellGrid::new(COLS, ROWS);
     render_snapshot_to_grid(&snapshot, &mut grid, &theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ┋p.rs "));
+    assert!(grid.row_text(0).starts_with("┃a.rs ┋preview p.rs "));
     let cell = |col| grid.get(0, col).unwrap();
-    assert_eq!(cell(6).fg, theme.tabline.preview_gray());
+    for gray in [6, 7, 13] {
+        assert_eq!(cell(gray).fg, theme.tabline.preview_gray(), "column {gray}");
+    }
+    assert_eq!(cell(7).modifiers, CellModifiers::NONE);
     assert_eq!(
-        cell(7).modifiers,
+        cell(15).modifiers,
         CellModifiers::BOLD | CellModifiers::ITALIC
     );
 }
