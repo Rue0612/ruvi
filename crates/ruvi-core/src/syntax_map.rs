@@ -135,6 +135,19 @@ impl SyntaxMap {
         rope: &Rope,
         rows: std::ops::Range<usize>,
     ) -> BTreeMap<BufferRow, RowHighlights> {
+        self.row_highlights_ranges(id, rope, &[rows])
+    }
+
+    /// Highlight spans for disjoint row `ranges` of buffer `id`, keyed by row,
+    /// sharing a single 4 ms query budget across all segments.
+    #[must_use]
+    pub fn row_highlights_ranges(
+        &self,
+        id: BufferId,
+        rope: &Rope,
+        ranges: &[std::ops::Range<usize>],
+    ) -> BTreeMap<BufferRow, RowHighlights> {
+        const BUDGET: Duration = Duration::from_millis(4);
         let mut out: BTreeMap<BufferRow, RowHighlights> = BTreeMap::new();
         let Some(entry) = self.entries.get(&id) else {
             return out;
@@ -143,33 +156,40 @@ impl SyntaxMap {
             return out;
         };
         let lines = rope.len_lines();
-        let first = rows.start.min(lines);
-        let last = rows.end.min(lines);
-        if first >= last {
-            return out;
-        }
-        let start_byte = rope.line_to_byte(first);
-        let end_byte = rope.line_to_byte(last);
-        let spans = syntax.highlights(rope, start_byte..end_byte, Duration::from_millis(4));
-        for span in spans {
-            let Some(group) = entry.groups.get(span.capture as usize).copied().flatten() else {
+        let started = Instant::now();
+        for rows in ranges {
+            let first = rows.start.min(lines);
+            let last = rows.end.min(lines);
+            if first >= last {
                 continue;
-            };
-            // Split multi-line spans (block comments, strings) per row.
-            let mut row = rope.byte_to_line(span.start_byte);
-            let mut from = span.start_byte;
-            while from < span.end_byte && row < last {
-                let row_start = rope.line_to_byte(row);
-                let row_end = rope.line_to_byte(row + 1).min(span.end_byte);
-                if row_end > from {
-                    out.entry(BufferRow(row)).or_default().push((
-                        from - row_start,
-                        row_end - row_start,
-                        group,
-                    ));
+            }
+            let remaining = BUDGET.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            let start_byte = rope.line_to_byte(first);
+            let end_byte = rope.line_to_byte(last);
+            let spans = syntax.highlights(rope, start_byte..end_byte, remaining);
+            for span in spans {
+                let Some(group) = entry.groups.get(span.capture as usize).copied().flatten() else {
+                    continue;
+                };
+                // Split multi-line spans (block comments, strings) per row.
+                let mut row = rope.byte_to_line(span.start_byte);
+                let mut from = span.start_byte;
+                while from < span.end_byte && row < last {
+                    let row_start = rope.line_to_byte(row);
+                    let row_end = rope.line_to_byte(row + 1).min(span.end_byte);
+                    if row_end > from {
+                        out.entry(BufferRow(row)).or_default().push((
+                            from - row_start,
+                            row_end - row_start,
+                            group,
+                        ));
+                    }
+                    from = row_end;
+                    row += 1;
                 }
-                from = row_end;
-                row += 1;
             }
         }
         out

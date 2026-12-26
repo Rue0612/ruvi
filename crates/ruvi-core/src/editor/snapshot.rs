@@ -265,13 +265,19 @@ impl EditorState {
                     .filter(|f| f.buffer_id == w.buffer_id)
                     .map(|f| f.rows.clone())
                     .unwrap_or_default();
-                let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
+                let (syntax_highlights, todo_context) =
+                    self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
-                let todo_comments =
-                    self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
+                let todo_comments = self.window_todo_comments(
+                    w,
+                    b,
+                    wr.rect.height,
+                    &syntax_highlights,
+                    &todo_context,
+                );
                 let diagnostics = self.window_diagnostics(w, b, wr.rect.height);
                 let diagnostic_counts = if self.diagnostics.is_empty() {
                     [0; 4]

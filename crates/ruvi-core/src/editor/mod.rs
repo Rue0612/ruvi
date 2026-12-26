@@ -1188,6 +1188,28 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
     first..last + 2
 }
 
+/// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
+/// inside closed folds (while keeping each closed fold's visible header row).
+#[cfg(feature = "treesitter")]
+fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
+    let dm = &win.display_map;
+    let start_vrow = win.top_visual_row.0;
+    let end_vrow = start_vrow.saturating_add(usize::from(height));
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for v in start_vrow..=end_vrow {
+        let Some(entry) = dm.visual_row(VisualRow(v)) else {
+            break;
+        };
+        let row = entry.buffer_row.0;
+        match ranges.last_mut() {
+            Some(last) if row < last.end => {}
+            Some(last) if row == last.end => last.end = row + 1,
+            _ => ranges.push(row..row + 1),
+        }
+    }
+    ranges
+}
+
 /// The operator behind a [`YankEvent`] (Vim's `v:event.operator`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum YankOperator {
