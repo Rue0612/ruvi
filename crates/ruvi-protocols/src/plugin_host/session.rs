@@ -45,6 +45,9 @@ pub struct Launch {
     /// The sites it reaches, through a filter Ruvi runs. With any, it starts
     /// only in bubblewrap (`:help plugin-sites`).
     pub sites: BTreeSet<Site>,
+    /// What to tell the user about the sites the manifest lists that stay
+    /// blocked, said once with [`PluginDef::missing`](super::PluginDef).
+    pub blocked_sites: Option<String>,
     /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
     /// -- <command>`, inside bubblewrap when installed (`:help
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
@@ -74,6 +77,7 @@ impl Default for Launch {
             root: None,
             granted: Vec::new(),
             sites: BTreeSet::new(),
+            blocked_sites: None,
             sandbox: None,
             env: Vec::new(),
             allow_unsandboxed: false,
