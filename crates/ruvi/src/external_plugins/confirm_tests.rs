@@ -93,6 +93,7 @@ fn mcp_connect_params(cancel_id: Option<&str>) -> UiConfirmParams {
         ],
         cancel_id: cancel_id.map(str::to_owned),
         default_id: None,
+        chat: None,
     }
 }
 
@@ -103,6 +104,7 @@ fn simple_params(title: &str) -> UiConfirmParams {
         choices: vec![choice("yes", "Yes", None), choice("no", "No", None)],
         cancel_id: None,
         default_id: None,
+        chat: None,
     }
 }
 
@@ -269,6 +271,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
         choices: vec![choice("ok", "\x1b[1mAllow\u{202E}\x7f", None)],
         cancel_id: None,
         default_id: None,
+        chat: None,
     };
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
@@ -298,11 +301,8 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
 #[test]
 fn validation_rejects_bad_choice_counts_duplicates_and_empty_labels() {
     let make = |choices| UiConfirmParams {
-        title: "T".to_owned(),
-        message: String::new(),
         choices,
-        cancel_id: None,
-        default_id: None,
+        ..simple_params("T")
     };
     // 0 choices and >9 choices.
     assert_eq!(
@@ -374,15 +374,12 @@ fn validation_rejects_oversized_strings_bad_ids_and_normalizes_shortcuts() {
     }
 
     let p = UiConfirmParams {
-        title: "Shortcuts".to_owned(),
-        message: String::new(),
         choices: vec![
             choice("a", "Quit", Some('q')),
             choice("b", "Yes", Some('y')),
             choice("c", "Also Yes", Some('Y')),
         ],
-        cancel_id: None,
-        default_id: None,
+        ..simple_params("Shortcuts")
     };
     let v = validate_confirm("p", &p).unwrap();
     assert_eq!(v.snapshot().choices[0].shortcut, Some('1'));

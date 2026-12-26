@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ChatBlockRef;
+
 /// How a view is placed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -232,6 +234,9 @@ pub struct UiConfirmParams {
     /// Choice id selected initially; `None` selects the cancel choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_id: Option<String>,
+    /// Ask in this block of the plugin's chat instead of in a dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatBlockRef>,
 }
 
 /// `ui/confirm` result.

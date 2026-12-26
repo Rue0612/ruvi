@@ -28,6 +28,7 @@ fn draw_found(
     };
     let frame = ChatFrame {
         marked: &std::collections::BTreeSet::new(),
+        cards: &BTreeMap::new(),
         blocks: log.blocks(),
         layout: &layout,
         view: &view,
@@ -139,6 +140,7 @@ fn marked_selected_block_keeps_mark_bar_and_focus_glyph_distinct() {
     };
     let marked = BTreeSet::from([0usize]);
     let frame = ChatFrame {
+        cards: &BTreeMap::new(),
         marked: &marked,
         blocks: log.blocks(),
         layout: &layout,

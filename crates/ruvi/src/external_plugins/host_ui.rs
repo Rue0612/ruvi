@@ -24,7 +24,7 @@ use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::chat_tab::ChatTabs;
+use super::chat_tab::{ChatTabs, is_in_chat};
 use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
@@ -136,6 +136,10 @@ impl PluginUi {
         let mut call = call;
         self.dirty = true;
         if call.method == methods::UI_CONFIRM {
+            if is_in_chat(&call.params) {
+                self.chats.ask(editor, call);
+                return;
+            }
             self.confirms.enqueue_host_call(call);
             return;
         }

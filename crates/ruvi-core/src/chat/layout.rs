@@ -31,6 +31,10 @@ pub enum ChatRowKind {
         /// End byte in the block's text.
         end: usize,
     },
+    /// The answer at this index of a question.
+    Answer(usize),
+    /// The keys that answer a question.
+    Hint,
 }
 
 /// One row of the chat.
@@ -232,6 +236,12 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
             kind: ChatRowKind::Text { first, start, end },
         });
         first = false;
+    }
+    if block.answers > 0 {
+        let row = |kind| ChatRow { block: index, kind };
+        out.push(row(ChatRowKind::Pad));
+        out.extend((0..block.answers).map(|i| row(ChatRowKind::Answer(i))));
+        out.extend([row(ChatRowKind::Pad), row(ChatRowKind::Hint)]);
     }
     if panel {
         out.push(ChatRow {
