@@ -53,6 +53,7 @@ pub(crate) mod tabs;
 mod ui_loop;
 mod view_style;
 pub mod views;
+mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};

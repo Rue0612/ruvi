@@ -1,5 +1,5 @@
-use ruvi_protocols::plugin::ViewKey;
-use ruvi_tui::ui::PluginRole;
+use ruvi_protocols::plugin::{Span, Style, ViewKey};
+use ruvi_tui::ui::{CellModifiers, Color, PluginRole, SELECTION_GLYPH};
 
 use super::*;
 
@@ -235,4 +235,259 @@ fn views_of_a_stopped_plugin_can_be_dropped() {
     assert_eq!(views.owners().len(), 2);
     views.close_all_of("store");
     assert_eq!(views.owners().into_iter().collect::<Vec<_>>(), ["other"]);
+}
+
+fn screen_sized(views: &PluginViews, cols: u16, rows: u16) -> (CellGrid, UiTheme) {
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(cols, rows);
+    views.render(&mut grid, &theme);
+    (grid, theme)
+}
+
+fn linearize(channel: u8) -> f64 {
+    let s = f64::from(channel) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn contrast_ratio(a: Color, b: Color) -> f64 {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else {
+        panic!("expected RGB colors, got {a:?} and {b:?}");
+    };
+    let l1 = 0.2126 * linearize(r1) + 0.7152 * linearize(g1) + 0.0722 * linearize(b1);
+    let l2 = 0.2126 * linearize(r2) + 0.7152 * linearize(g2) + 0.0722 * linearize(b2);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[test]
+fn list_view_draws_selection_marker_bold_text_and_aligned_padding() {
+    let mut views = PluginViews::new(SIZES);
+    views.open("store", list_view(3)).unwrap();
+    let (grid, theme) = screen(&views);
+
+    let sel_row = (0..grid.height())
+        .find(|&r| grid.row_text(r).contains("item 0"))
+        .expect("selected row");
+    let unsel_row = (0..grid.height())
+        .find(|&r| grid.row_text(r).contains("item 1"))
+        .expect("unselected row");
+
+    let sel_text = grid.row_text(sel_row);
+    let unsel_text = grid.row_text(unsel_row);
+    assert!(
+        sel_text.contains(&format!(" {SELECTION_GLYPH} item 0")),
+        "expected selection marker before item 0:\n{sel_text}"
+    );
+    assert!(
+        unsel_text.contains("   item 1"),
+        "expected matching padding spaces before item 1:\n{unsel_text}"
+    );
+
+    let marker_col = u16::try_from(sel_text.chars().position(|c| c == '❯').unwrap()).unwrap();
+    let marker_cell = grid.get(sel_row, marker_col).unwrap();
+    assert_eq!(marker_cell.fg, theme.dialog_key_fg);
+    assert_eq!(marker_cell.bg, theme.cursorline_bg);
+    assert!(marker_cell.modifiers.contains(CellModifiers::BOLD));
+
+    let item0_col = u16::try_from(sel_text.chars().position(|c| c == 'i').unwrap()).unwrap();
+    let item1_col = u16::try_from(unsel_text.chars().position(|c| c == 'i').unwrap()).unwrap();
+    assert_eq!(
+        item0_col, item1_col,
+        "selected and unselected text columns must stay aligned"
+    );
+    assert!(
+        grid.get(sel_row, item0_col)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    assert!(
+        !grid
+            .get(unsel_row, item1_col)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+}
+
+#[test]
+fn selected_muted_text_meets_wcag_aa_contrast_over_cursorline_bg() {
+    let mut views = PluginViews::new(SIZES);
+    let view = View {
+        title: Some("Chats".to_owned()),
+        list: true,
+        lines: vec![
+            vec![
+                span("2m ago  ", Style::Muted),
+                span("Refactor plugin views", Style::Normal),
+            ],
+            vec![
+                span("1h ago  ", Style::Muted),
+                span("Old chat", Style::Normal),
+            ],
+        ],
+        ..View::default()
+    };
+    views.open("harness", view).unwrap();
+    let (grid, theme) = screen(&views);
+
+    let sel_row = (0..grid.height())
+        .find(|&r| grid.row_text(r).contains("2m ago"))
+        .expect("selected row");
+    let col = u16::try_from(
+        grid.row_text(sel_row)
+            .chars()
+            .position(|c| c == '2')
+            .unwrap(),
+    )
+    .unwrap();
+    let cell = grid.get(sel_row, col).unwrap();
+    assert_eq!(cell.bg, theme.cursorline_bg);
+    let ratio = contrast_ratio(cell.fg, cell.bg);
+    assert!(
+        ratio >= 4.5,
+        "selected Style::Muted contrast was {ratio:.2}:1, expected >= 4.5:1"
+    );
+}
+
+fn key(k: &str, action: &str, desc: &str) -> ViewKey {
+    ViewKey {
+        key: k.to_owned(),
+        action: action.to_owned(),
+        desc: desc.to_owned(),
+    }
+}
+
+#[test]
+fn narrow_views_soft_wrap_content_and_legend_and_keep_logical_line_indices() {
+    let mut views = PluginViews::new(SIZES);
+    let view = View {
+        title: Some("Narrow".to_owned()),
+        width: Some(100),
+        height: Some(100),
+        list: true,
+        lines: vec![
+            vec![span(
+                "First chat title that is long enough to wrap across multiple rows in a 30 column pane",
+                Style::Normal,
+            )],
+            vec![span("Second item sentinel", Style::Accent)],
+        ],
+        keys: vec![
+            key("c", "setup", "setup tab"),
+            key("r", "start", "start/retry"),
+            key("s", "stop", "stop"),
+            key("d", "disconnect", "disconnect"),
+        ],
+        ..View::default()
+    };
+    let id = views.open("harness", view).unwrap();
+
+    for cols in [30u16, 40u16] {
+        let (grid, _) = screen_sized(&views, cols, 22);
+        let shown = text(&grid);
+        assert!(
+            shown.contains("multiple"),
+            "wrapped word visible at {cols} cols:\n{shown}"
+        );
+        assert!(
+            shown.contains("pane"),
+            "end of wrapped line visible at {cols} cols:\n{shown}"
+        );
+        assert!(
+            shown.contains("c setup tab"),
+            "first key visible at {cols} cols:\n{shown}"
+        );
+        assert!(
+            shown.contains("d disconnect"),
+            "last plugin key visible at {cols} cols:\n{shown}"
+        );
+        assert!(
+            shown.contains("q close"),
+            "close key visible at {cols} cols:\n{shown}"
+        );
+    }
+
+    // Moving down once selects logical item 1 even though item 0 wrapped across multiple rows.
+    views.handle_key_inner(KeyPress::char('j'), (30, 22));
+    views.handle_key_inner(KeyPress::char('c'), (30, 22));
+    assert_eq!(
+        views.take_outgoing(),
+        vec![Outgoing::Key {
+            plugin: "harness".to_owned(),
+            params: UiKeyParams {
+                view: id,
+                action: "setup".to_owned(),
+                line: Some(1),
+            },
+        }]
+    );
+}
+
+#[test]
+fn text_view_vertical_scrolling_reaches_wrapped_tail_lines() {
+    let mut views = PluginViews::new(SIZES);
+    let view = View {
+        title: Some("MCP Bridge".to_owned()),
+        width: Some(100),
+        height: Some(100),
+        list: false,
+        lines: vec![vec![span(
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon TAIL_TOKEN",
+            Style::Normal,
+        )]],
+        ..View::default()
+    };
+    views.open("mcp", view).unwrap();
+    let term = (24, 8);
+    let (before, _) = screen_sized(&views, term.0, term.1);
+    assert!(
+        !text(&before).contains("TAIL_TOKEN"),
+        "tail starts below the short viewport"
+    );
+
+    views.handle_key_inner(KeyPress::char('G'), term);
+    let (after, _) = screen_sized(&views, term.0, term.1);
+    assert!(
+        text(&after).contains("TAIL_TOKEN"),
+        "scrolling reaches wrapped tail:\n{}",
+        text(&after)
+    );
+}
+
+#[test]
+fn small_viewports_draw_close_notice_while_focused_and_close_on_esc_or_q() {
+    for (cols, rows) in [(18u16, 6u16), (15, 5), (30, 2), (1, 1)] {
+        let mut views = PluginViews::new(SIZES);
+        views.open("store", list_view(2)).unwrap();
+        assert!(views.has_focus());
+
+        let (grid, _) = screen_sized(&views, cols, rows);
+        let shown = text(&grid);
+        assert!(
+            !shown.trim().is_empty(),
+            "small viewport {cols}x{rows} must draw a visible notice"
+        );
+        if cols >= 14 {
+            assert!(
+                shown.contains("Esc/q"),
+                "notice at {cols}x{rows} should mention Esc/q:\n{shown}"
+            );
+        }
+
+        views.handle_key_inner(
+            KeyPress::new(KeyCode::Esc, ruvi_modal::KeyModifiers::default()),
+            (cols, rows),
+        );
+        assert!(!views.has_focus(), "Esc closes view at {cols}x{rows}");
+    }
+
+    let mut views = PluginViews::new(SIZES);
+    views.open("store", list_view(2)).unwrap();
+    views.handle_key_inner(KeyPress::char('q'), (18, 6));
+    assert!(!views.has_focus(), "q closes view below 20x7");
 }
