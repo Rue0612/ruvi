@@ -237,7 +237,7 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 - `grn` — Opens `:LspRename` with the word under the cursor; `<CR>` renames it in every file
 - `gra` — Lists the code actions, also for a selection; `<CR>` or a digit runs one
 
-A change applies to all files or to none, as one undo step per file. Files that weren't open stay unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
+A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
 
 ### Format
 

@@ -2,6 +2,7 @@
 
 mod background;
 mod buffers;
+mod close;
 mod decorations;
 pub mod diagnostics;
 mod diff;
@@ -9,12 +10,14 @@ mod folds;
 mod git_signs;
 mod marks;
 mod message_area;
+mod open_files;
 mod quickfix;
 mod registers;
 mod scratch;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
+mod tab_label;
 mod viewport;
 mod virtual_lines;
 mod windows;
@@ -326,36 +329,6 @@ pub const fn tabline_visible(showtabline: u8, tab_count: usize, term_rows: u16) 
         }
 }
 
-/// Shortens every directory of `path` to its first character, like Vim's
-/// tabline labels: `crates/ruvi/src/main.rs` becomes `c/r/s/main.rs`.
-#[must_use]
-pub fn shorten_dirs(path: &str) -> String {
-    let parts: Vec<&str> = path.split('/').collect();
-    let last = parts.len().saturating_sub(1);
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            if i == last || part.is_empty() {
-                (*part).to_owned()
-            } else {
-                let mut chars = part.chars();
-                let first = chars.next().unwrap_or_default();
-                if first == '.' {
-                    chars
-                        .next()
-                        .map_or_else(|| ".".to_owned(), |c| format!(".{c}"))
-                } else if first == '~' {
-                    "~".to_owned()
-                } else {
-                    first.to_string()
-                }
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 /// Distinguishes global quickfix windows from per-window location list windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QfWindowKind {
@@ -484,6 +457,8 @@ pub struct WindowState {
     pub jumplist: JumpList,
     /// Per-window location list (`:lopen` / `:lnext`).
     pub loclist: QuickfixList,
+    /// The window whose location list led here, when it isn't this one's.
+    pub loclist_owner: Option<WindowId>,
     /// Synchronize vertical scrolling with sibling `scrollbind` windows.
     pub scrollbind: bool,
     /// Enable side-by-side structural diff highlights in this window.
@@ -530,6 +505,7 @@ impl WindowState {
             options,
             jumplist: JumpList::new(),
             loclist: QuickfixList::new(),
+            loclist_owner: None,
             scrollbind: false,
             diff_mode: false,
             qf_kind: None,
@@ -609,6 +585,8 @@ pub struct EditorState {
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
+    /// The buffer `search_highlights` are for.
+    search_buffer: BufferId,
     search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
@@ -702,6 +680,7 @@ impl EditorState {
             floats: Vec::new(),
             visual_selection: None,
             search_highlights: Arc::new(BTreeMap::new()),
+            search_buffer: BufferId(0),
             search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,
@@ -1269,14 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_labels_shorten_dirs_and_count_windows() {
-        assert_eq!(shorten_dirs("crates/ruvi/src/main.rs"), "c/r/s/main.rs");
-        assert_eq!(
-            shorten_dirs("/home/.config/nvim/init.lua"),
-            "/h/.c/n/init.lua"
-        );
-        assert_eq!(shorten_dirs("main.rs"), "main.rs");
-
+    fn tabline_shows_by_option_and_counts_windows() {
         assert!(!tabline_visible(1, 1, 24));
         assert!(tabline_visible(1, 2, 24));
         assert!(tabline_visible(2, 1, 24));
@@ -1290,7 +1262,7 @@ mod tests {
         ed.open_text("x", Some(PathBuf::from("/work/ruvi/crates/core/lib.rs")));
         ed.split_active(SplitAxis::Vertical, true);
         let tabs = ed.tab_snapshots();
-        assert_eq!(tabs[0].label, "c/c/lib.rs");
+        assert_eq!(tabs[0].label, "lib.rs");
         assert_eq!(tabs[0].window_count, 2);
 
         assert!(!ed.tabline_shown(24));

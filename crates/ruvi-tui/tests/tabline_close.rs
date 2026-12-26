@@ -54,11 +54,11 @@ fn hover_shows_the_icon_without_moving_tabs() {
     let (still_row, _) = row(&still, &theme);
     let (hover_row, grid) = row(&hover, &theme);
     assert!(
-        still_row.starts_with("▎a.rs    ▎b.rs    ▎c.rs    "),
+        still_row.starts_with("┃a.rs    ┃b.rs    ┃c.rs    "),
         "{still_row:?}"
     );
     assert!(
-        hover_row.starts_with("▎a.rs  x ▎b.rs    ▎c.rs    "),
+        hover_row.starts_with("┃a.rs  x ┃b.rs    ┃c.rs    "),
         "{hover_row:?}"
     );
     let icon = grid.get(0, 7).unwrap();
@@ -76,12 +76,12 @@ fn current_and_all_modes_pick_their_tabs() {
     assert!(
         row(&current, &theme)
             .0
-            .starts_with("▎a.rs    ▎b.rs  x ▎c.rs    ")
+            .starts_with("┃a.rs    ┃b.rs  x ┃c.rs    ")
     );
     assert!(
         row(&all, &theme)
             .0
-            .starts_with("▎a.rs  x ▎b.rs  x ▎c.rs  x ")
+            .starts_with("┃a.rs  x ┃b.rs  x ┃c.rs  x ")
     );
 }
 
@@ -91,7 +91,7 @@ fn never_keeps_no_room() {
     assert!(
         row(&editor, &UiTheme::default())
             .0
-            .starts_with("▎a.rs ▎b.rs ▎c.rs ")
+            .starts_with("┃a.rs ┃b.rs ┃c.rs ")
     );
 }
 
@@ -112,8 +112,7 @@ fn icon_clicks_name_their_tab() {
     assert_eq!(tabline_tab_close_hit(&tabs, &never, COLS, 7, 0), None);
 }
 
-/// Narrow terminal: tabs keep the 6-column minimum, labels are cut from
-/// their start, and the loop stops 4 columns early.
+/// Narrow terminal: only the current tab fits, with no count of the other.
 #[test]
 fn narrow_tabline_hit_tests_match_the_layout() {
     let tab = |id, label: &str, active, dirty| TabSnapshot {
@@ -134,6 +133,6 @@ fn narrow_tabline_hit_tests_match_the_layout() {
         tabline_hit_test(&narrow_tabs, &tc, 10, 5, 0),
         Some(TabId(1))
     );
-    assert_eq!(tabline_hit_test(&narrow_tabs, &tc, 10, 6, 0), None);
+    assert_eq!(tabline_hit_test(&narrow_tabs, &tc, 10, 8, 0), None);
     assert!(tabline_close_hit(&narrow_tabs, &tc, 10, 9, 0));
 }

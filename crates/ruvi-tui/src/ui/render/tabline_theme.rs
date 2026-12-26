@@ -19,9 +19,11 @@ pub struct TablineTheme {
     pub fill_bg: Color,
     /// Tabline window-count color (Neovim's `Title`).
     pub count_fg: Color,
-    /// Color of the mark (`▎`) before the current tab's label.
+    /// Color of the count of tabs hidden past each end of the row, on `fill_bg`.
+    pub hidden_fg: Color,
+    /// Color of the mark (`┃`) before the current tab's label.
     pub indicator_fg: Color,
-    /// Color of the mark (`▎`) before every other tab's label.
+    /// Color of the mark (`┃`) before every other tab's label.
     pub inactive_indicator_fg: Color,
     /// Background of a tab under the mouse that is not the current tab.
     pub hover_bg: Color,
@@ -40,6 +42,7 @@ impl TablineTheme {
             active_bg: Color::Rgb(69, 71, 90),                // Surface1 #45475A
             fill_bg: Color::Rgb(17, 17, 27),                  // Crust #11111B
             count_fg: Color::Rgb(137, 180, 250),              // Blue #89B4FA (Title)
+            hidden_fg: Color::Rgb(137, 180, 250),             // Blue #89B4FA
             indicator_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
             inactive_indicator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             hover_bg: Color::Rgb(49, 50, 68),                 // Surface0 #313244

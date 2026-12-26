@@ -391,7 +391,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     editor.set_cursor(c10);
     assert!(editor.set_mark('A'));
 
-    // Open file_b in same window -> alternate buffer is file_a, "# resolves to file_a
+    // Open file_b in its own tab -> alternate buffer is file_a, "# resolves to file_a
     let bid_b = editor.open_file(&file_b).unwrap();
     assert_ne!(bid_a, bid_b);
     let ctx = editor.register_read_context(Some("pat"), Some("w"), Some("ins"));
@@ -433,14 +433,13 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
 
     // Split vertically, open file_b in w2, enable diff pair + scrollbind
     let w2 = editor.split_active(SplitAxis::Vertical, true);
-    editor.open_file(&file_b).unwrap();
+    editor.switch_buffer(bid_b);
     editor.enable_diff_pair(w1, w2);
     editor.sync_visible_viewports(80, 24, |_, _| 5);
 
     let snap = editor.render_snapshot("NORMAL", None, None);
-    assert_eq!(snap.windows.len(), 2);
-    assert_eq!(snap.dividers.len(), 1);
-    assert_eq!(snap.tabs.len(), 1);
+    let counts = (snap.windows.len(), snap.dividers.len(), snap.tabs.len());
+    assert_eq!(counts, (2, 1, 2));
     let left_snap = snap.windows.iter().find(|w| w.window_id == w1).unwrap();
     let right_snap = snap.windows.iter().find(|w| w.window_id == w2).unwrap();
     assert_eq!(
@@ -507,6 +506,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
 
     // Tabs & E444 close behavior
     let t1 = editor.active_tab_id();
+    editor.close_tab_by_id(editor.tab_order()[1]).unwrap();
     let t2 = editor.new_tab();
     assert_eq!(editor.tab_count(), 2);
     assert_eq!(editor.next_tab(), t1);
@@ -527,7 +527,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     assert_eq!(editor.active_tab_id(), t1);
 
     // Collapse splits on t1, then closing last window returns E444
-    editor.only_active_window();
+    editor.only_active_window().unwrap();
     assert_eq!(
         editor.close_active_window(),
         Err(LayoutError::CannotCloseLastWindow)

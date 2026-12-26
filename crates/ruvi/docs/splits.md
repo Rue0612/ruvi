@@ -2,17 +2,17 @@
 
 ## Windows & Splits
 
-- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`)
-- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`)
-- `<C-w>c` / `<C-w>q` / `:close` — Close the window
-- `<C-w>o` / `:only` — Close the others in this tab
+- `<C-w>s` / `:sp [file]` — Horizontal split (`splitbelow`), only with `split = "split"` (`:help window-placement`)
+- `<C-w>v` / `:vs [file]` — Vertical split (`splitright`), the same way
+- `<C-w>c` / `<C-w>q` / `:close` — Close the window, and the file if nothing else shows it
+- `<C-w>o` / `:only` — Close the others in this tab; stops if that would lose unsaved changes
 - `<C-w>w` / `<C-w>W` — Next / previous window
 - `<C-Left/Down/Up/Right>` / `<C-w>h/j/k/l` — Window on that side
 - `<C-w><`, `<C-w>>`, `<C-w>+`, `<C-w>-`, `<C-w>=` — Resize, or make them equal
 
 ## Where New Windows Open (`window-placement`)
 
-New windows open in a new tab after the current one: `:help`, lists and splits. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
+Ruvi doesn't divide the screen by default. `:help` and lists open in a new tab after the current one, and `:sp file` goes to the file's tab. `:sp` with no file only says that the file is already open. `:diffsplit` still splits. `[windows]` changes it, for all (`open`) or per kind (`help`, `lists`, `split`, `diff`), with `"tab"` or `"split"`:
 
 ```toml
 [windows]
@@ -26,16 +26,24 @@ lists = "tab"    # except quickfix and LSP lists
 
 `<S-Tab>` in Normal mode works like Alt+Tab, across tabs. One press goes to the last window you used. Quick presses, within 0.6 seconds, go further back. The action is `window.switch_recent`.
 
+## Open Files (`open-files`)
+
+Every open file has a tab, and no file stays open out of sight.
+
+- Opening a file that is already open goes to its tab, whoever opens it: `:e`, the file tree, a search, a language server or a plugin
+- Closing the last window of a file closes the file. With unsaved changes, Ruvi asks first: save, close without saving, or cancel
+- Files changed in the background, such as by a rename, get tabs at the end of the bar, unsaved. You stay where you are, and `:wa` saves them all
+
 ## Tabpages
 
-- `:tabnew [file]` (`:tabe`) — New tab
-- `:tabc` (`:tabclose`) — Close the tab
-- `gt` / `:tabn` — Next tab
-- `gT` / `:tabp` — Previous tab
+- `:tabnew [file]` (`:tabe`) — New tab, or the tab the file already has
+- `:tabc` (`:tabclose`) — Close the tab and its files
+- `gt` / `:tabn` / `:bn` — Next tab
+- `gT` / `:tabp` / `:bp` — Previous tab
 
-With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab keeps its buffers.
+With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab closes its files (`:help open-files`).
 
-` 2+ c/r/s/main.rs ` means two windows (`2`), unsaved changes (`+`) and a shortened path. Plugin tabs show the plugin's title. A `▎` mark starts each tab: blue on the current one, gray on the others. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hover_bg`, `tabline_close_fg`.
+` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A `┃` mark starts each tab: blue on the current one, gray on the others. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`.
 
 ## Quickfix & Location Lists
 

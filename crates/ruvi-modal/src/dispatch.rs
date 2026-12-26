@@ -519,28 +519,9 @@ impl ModalEngine {
             Action::PlayMacro { reg, count } => self.execute_play_macro(reg, count.max(1), editor),
 
             // --- Splits, Tabs, Quickfix, Diff ---
-            Action::SplitWindow { axis, path } => {
-                self.exit_visual_on_focus_change();
-                let place_second = match axis {
-                    SplitAxis::Horizontal => editor.splitbelow(),
-                    SplitAxis::Vertical => editor.splitright(),
-                };
-                editor.open_window(WindowKind::Split, axis, place_second);
-                if let Some(p) = path {
-                    self.open_file_and_warn(editor, Path::new(&p))?;
-                }
-                Ok(DispatchOutcome::Continue)
-            }
-            Action::CloseWindow => {
-                self.exit_visual_on_focus_change();
-                editor.close_active_window().map_err(map_layout_error)?;
-                Ok(DispatchOutcome::Continue)
-            }
-            Action::OnlyWindow => {
-                self.exit_visual_on_focus_change();
-                editor.only_active_window();
-                Ok(DispatchOutcome::Continue)
-            }
+            Action::SplitWindow { axis, path } => self.open_split(axis, path.as_deref(), editor),
+            Action::CloseWindow => self.execute_ex_command(ExCommand::Close, editor),
+            Action::OnlyWindow => self.execute_ex_command(ExCommand::Only, editor),
             Action::CycleWindow { forward, count } => {
                 self.exit_visual_on_focus_change();
                 for _ in 0..count.max(1) {

@@ -145,7 +145,12 @@ impl ModalEngine {
         pending: ExCommand,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
-        let saved = if matches!(pending, ExCommand::Quit | ExCommand::QuitAll) {
+        let quits = match pending {
+            ExCommand::QuitAll => true,
+            ExCommand::Quit => crate::closing::is_last_window(editor),
+            _ => false,
+        };
+        let saved = if quits {
             save_all(editor, |_| true)
         } else if editor.active_buffer().is_dirty() {
             self.save_buffer(editor, None, false)
