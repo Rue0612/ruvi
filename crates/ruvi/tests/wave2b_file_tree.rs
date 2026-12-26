@@ -547,7 +547,7 @@ fn delete_uses_mock_trash_backend_and_handles_cancel_and_errors() {
     )));
     select_name(&mut tree, modal.registry(), "keep.txt");
     let _ = tree.handle_popup_key(KeyPress::char('d'), modal.registry());
-    let err_outcome = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    let err_outcome = tree.handle_prompt_key(KeyPress::char('y'));
     assert!(matches!(
         err_outcome,
         FileTreeOutcome::Message(ref m) if m.contains("trash daemon unavailable")

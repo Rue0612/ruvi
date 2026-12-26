@@ -175,7 +175,7 @@ fn empty_catalog_transitions_from_loading_to_empty_state() {
 }
 
 #[test]
-fn remove_requires_inline_confirmation_and_supports_cancel_and_enter() {
+fn remove_requires_inline_confirmation_and_cancels_on_enter() {
     let mut rig = Rig::new(Wanted::default());
     install_server(&rig.dirs, "alpha", "1.0.0");
     rig.open();
@@ -185,7 +185,10 @@ fn remove_requires_inline_confirmation_and_supports_cancel_and_enter() {
     assert!(!rig.screen.is_busy());
     assert_eq!(rig.state_of("alpha"), State::Installed);
     let prompt = rig.text();
-    assert!(prompt.contains("Remove server alpha?"), "{prompt}");
+    assert!(
+        prompt.contains("Remove server alpha? [y] confirm, [n/Enter/Esc] cancel"),
+        "{prompt}"
+    );
 
     // `n` cancels the confirmation.
     rig.press('n');
@@ -200,10 +203,29 @@ fn remove_requires_inline_confirmation_and_supports_cancel_and_enter() {
     assert!(rig.screen.is_open());
     assert_eq!(rig.state_of("alpha"), State::Installed);
 
-    // `Enter` confirms and starts removal.
+    // `Enter` cancels confirmation without closing `:Packages`.
     rig.press('X');
+    assert!(rig.text().contains("Remove server alpha?"));
     rig.screen
         .handle_key_inner(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(rig.screen.is_open());
+    assert!(!rig.screen.is_busy());
+    assert!(!rig.text().contains("Remove server alpha?"));
+    assert_eq!(rig.state_of("alpha"), State::Installed);
+
+    // Modified `y` (Ctrl+y / Alt+y) does not start removal.
+    rig.press('X');
+    for key in [
+        KeyPress::new(KeyCode::Char('y'), KeyModifiers::CTRL),
+        KeyPress::new(KeyCode::Char('y'), KeyModifiers::ALT),
+    ] {
+        rig.screen.handle_key_inner(key);
+        assert!(!rig.screen.is_busy());
+        assert!(rig.text().contains("Remove server alpha?"));
+    }
+
+    // `y` confirms and starts removal.
+    rig.press('y');
     rig.wait_idle();
     assert_eq!(rig.state_of("alpha"), State::Available);
 }

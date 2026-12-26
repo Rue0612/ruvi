@@ -465,15 +465,10 @@ impl Packages {
                     self.start(Job::Remove(kind, name));
                 }
             }
-            KeyCode::Enter => {
-                if let Some((kind, name)) = self.confirm_remove.take() {
-                    self.start(Job::Remove(kind, name));
-                }
-            }
             KeyCode::Char('n' | 'N') if !ctrl && !key.modifiers.alt => {
                 self.confirm_remove = None;
             }
-            KeyCode::Esc => {
+            KeyCode::Enter | KeyCode::Esc => {
                 self.confirm_remove = None;
             }
             KeyCode::Char('c') if ctrl => {

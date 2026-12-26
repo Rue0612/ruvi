@@ -178,7 +178,7 @@ impl Packages {
         let (footer, fg) = if let Some((kind, name)) = &self.confirm_remove {
             (
                 format!(
-                    "Remove {} {name}? [y/Enter] confirm, [n/Esc] cancel",
+                    "Remove {} {name}? [y] confirm, [n/Enter/Esc] cancel",
                     kind_label(*kind)
                 ),
                 ctx.theme.packages_outdated_fg,
