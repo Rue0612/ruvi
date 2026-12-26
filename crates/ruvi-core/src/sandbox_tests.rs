@@ -33,7 +33,7 @@ fn args_round_trip() {
         write: vec![PathBuf::from("/data")],
         execute: vec![PathBuf::from("/usr/bin/sh")],
         listen_local: vec![PathBuf::from("/data")],
-        network: true,
+        site_filter: Some(PathBuf::from("/run/ruvi/filter.sock")),
         require_landlock: true,
         ..SandboxPolicy::default()
     };
@@ -58,6 +58,10 @@ fn bad_args_are_refused() {
     assert_eq!(
         parse(&["--listen-local"]),
         Err(ArgsError::MissingPath("--listen-local".into()))
+    );
+    assert_eq!(
+        parse(&["--site-filter"]),
+        Err(ArgsError::MissingPath("--site-filter".into()))
     );
     assert_eq!(
         parse(&["--bogus", "--"]),
@@ -87,17 +91,12 @@ fn report_lines() {
 }
 
 /// The user hears about a missing sandbox. Without bubblewrap they also
-/// hear what stays open: Unix sockets always, UDP and (on old kernels) TCP
-/// when the plugin has no `network`, `.git` when it may write the project,
+/// hear what stays open: Unix sockets, UDP and (on old kernels) TCP, `.git` when it may write the project,
 /// and the other worktrees' admin files with `git-write`. With bubblewrap
 /// and Landlock nothing is left to say.
 #[test]
 fn report_warnings() {
     let closed = SandboxPolicy::default();
-    let open = SandboxPolicy {
-        network: true,
-        ..SandboxPolicy::default()
-    };
     let writes_project = SandboxPolicy {
         write: vec![PathBuf::from("/work/project")],
         protected: vec![PathBuf::from("/work/project/.git")],
@@ -128,20 +127,19 @@ fn report_warnings() {
     let text = |report: SandboxReport, policy: &SandboxPolicy, layered| {
         report.warning(policy, layered).unwrap_or_default()
     };
-    assert!(text(none, &open, false).contains("WITHOUT a sandbox"));
-    assert!(text(none, &open, true).contains("bubblewrap only"));
+    assert!(text(none, &closed, false).contains("WITHOUT a sandbox"));
+    assert!(text(none, &closed, true).contains("bubblewrap only"));
     assert!(text(old, &closed, false).contains("TCP"));
     assert!(text(old, &closed, false).contains("UDP"));
-    assert!(!text(old, &open, false).contains("UDP"));
     assert!(!text(new, &closed, false).contains("TCP"));
-    assert!(text(new, &open, false).contains("Unix sockets"));
+    assert!(text(new, &closed, false).contains("Unix sockets"));
     assert!(text(new, &writes_project, false).contains(".git"));
     assert!(!text(new, &closed, false).contains(".git"));
     let git_warn = text(new, &writes_git, false);
     assert!(git_warn.contains(".git/worktrees"), "{git_warn}");
     assert!(git_warn.contains("Landlock"), "{git_warn}");
     assert!(!text(new, &writes_git_alone, false).contains(".git"));
-    for policy in [&closed, &open, &writes_project, &writes_git] {
+    for policy in [&closed, &writes_project, &writes_git] {
         assert_eq!(old.warning(policy, true), None);
         assert_eq!(new.warning(policy, true), None);
     }
@@ -156,7 +154,7 @@ fn no_grants_policy() {
     let program = dir.path().join("bin");
     std::fs::write(&program, b"\x7fELF").expect("write");
     let policy = plugin(dir.path(), &[], &program, None).policy();
-    assert!(!policy.network);
+    assert_eq!(policy.site_filter, None);
     assert_eq!(policy.listen_local, [] as [PathBuf; 0]);
     assert!(has(&policy.read, "/usr"));
     assert!(policy.read.contains(&dir.path().to_path_buf()));
@@ -171,9 +169,9 @@ fn no_grants_policy() {
 }
 
 /// `project-read` opens the project read-only; `project-write` opens it
-/// for writing too; `network` lifts the TCP block.
+/// for writing too.
 #[test]
-fn project_and_network_grants() {
+fn project_grants() {
     let program = Path::new("/nonexistent/prog");
     let src = Path::new("/src");
     let read = plugin(src, &[Capability::ProjectRead], program, None).policy();
@@ -183,8 +181,6 @@ fn project_and_network_grants() {
     let write = plugin(src, &[Capability::ProjectWrite], program, None).policy();
     assert!(has(&write.write, "/work/project"));
     assert!(has(&write.protected, "/work/project/.git"));
-    let net = plugin(src, &[Capability::Network], program, None).policy();
-    assert!(net.network);
     let listen = plugin(src, &[Capability::ListenLocal], program, None).policy();
     assert_eq!(listen.listen_local, vec![PathBuf::from("/data/plugin")]);
     assert!(
@@ -211,7 +207,7 @@ fn binds(args: &[OsString]) -> Vec<(String, String)> {
 }
 
 /// bubblewrap builds a world with only the policy's paths: new namespaces
-/// (network only with the grant), read paths read-only, write paths
+/// (never the host's network), read paths read-only, write paths
 /// read-write, `.git` read-only on top of a writable project, `/dev` and
 /// `/proc` bubblewrap's own, and the trampoline visible so it can run.
 #[test]
@@ -228,7 +224,7 @@ fn bubblewrap_world() {
         ],
         write: vec![PathBuf::from("/work/project"), PathBuf::from("/dev/null")],
         execute: vec![PathBuf::from("/usr/lib")],
-        network: false,
+        site_filter: Some(PathBuf::from("/run/ruvi/filter.sock")),
         protected: vec![PathBuf::from("/work/project/.git")],
         ..SandboxPolicy::default()
     };
@@ -237,7 +233,7 @@ fn bubblewrap_world() {
     assert!(has_arg(BWRAP_UNSHARE_ALL));
     assert!(has_arg(BWRAP_DIE_WITH_PARENT));
     assert!(has_arg(BWRAP_NEW_SESSION));
-    assert!(!has_arg(BWRAP_SHARE_NET), "no network without the grant");
+    assert!(!has_arg("--share-net"), "never the host's network");
     assert_eq!(args.last(), Some(&OsString::from(PROGRAM_SEPARATOR)));
     let ro = BWRAP_RO_BIND_TRY.to_owned();
     let rw = BWRAP_BIND_TRY.to_owned();
@@ -247,6 +243,7 @@ fn bubblewrap_world() {
         (rw.clone(), "/work/project"),
         (ro.clone(), "/work/project/.git"),
         (ro.clone(), "/opt/ruvi/bin/ruvi"),
+        (ro.clone(), "/run/ruvi/filter.sock"),
     ];
     for (flag, path) in &expected {
         assert!(
@@ -258,12 +255,6 @@ fn bubblewrap_world() {
     let depth = |p: &str| Path::new(p).components().count();
     let depths: Vec<usize> = found.iter().map(|(_, p)| depth(p)).collect();
     assert!(depths.is_sorted(), "parents before children: {found:?}");
-    let net = SandboxPolicy {
-        network: true,
-        ..policy
-    };
-    let net_args = net.bubblewrap_args(Path::new("/opt/ruvi/bin/ruvi"));
-    assert!(net_args.iter().any(|x| x == BWRAP_SHARE_NET));
 }
 
 /// The launcher puts bubblewrap in front of the trampoline only when it is
@@ -479,4 +470,19 @@ fn current_system_matches_the_build_target() {
         Unsandboxed::current() == Some(Unsandboxed::Windows),
         cfg!(windows)
     );
+}
+
+/// Why: with anything less than bubblewrap a plugin has a way around the
+/// site filter, and no setting may start it then (decision 0057).
+#[test]
+fn sites_need_bubblewrap() {
+    let mut launcher = SandboxLauncher::default();
+    let refused = refuse_sites(Some(&launcher), None).expect("must refuse");
+    assert!(refused.contains("Install `bwrap`"), "{refused}");
+    let refused = refuse_sites(None, Some(Unsandboxed::Windows)).expect("must refuse");
+    assert!(refused.contains("WSL"), "{refused}");
+    let refused = refuse_sites(None, Some(Unsandboxed::Other)).expect("must refuse");
+    assert!(!refused.contains(ALLOW_UNSANDBOXED_KEY), "{refused}");
+    launcher.bubblewrap = Some(PathBuf::from("/usr/bin/bwrap"));
+    assert_eq!(refuse_sites(Some(&launcher), None), None);
 }

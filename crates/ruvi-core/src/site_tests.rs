@@ -1,4 +1,4 @@
-use super::{Site, SiteError};
+use super::{Site, SiteError, granted_sites};
 
 #[test]
 fn a_site_is_lowercased_and_loses_its_trailing_dot() {
@@ -38,4 +38,14 @@ fn anything_but_a_public_domain_name_is_refused() {
     for (raw, expected) in cases {
         assert_eq!(raw.parse::<Site>(), Err(expected), "{raw:?}");
     }
+}
+
+#[test]
+fn only_sites_both_requested_and_allowed_are_granted() {
+    let site = |name: &str| name.parse::<Site>().unwrap();
+    let requested = [site("a.example.com"), site("b.example.com")];
+    let allowed = [site("b.example.com"), site("c.example.com")];
+    let granted = granted_sites(&requested, &allowed);
+    assert_eq!(granted, [site("b.example.com")].into());
+    assert!(granted_sites(&requested, &[]).is_empty());
 }

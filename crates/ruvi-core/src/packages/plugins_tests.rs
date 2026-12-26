@@ -271,6 +271,38 @@ fn allow_unsandboxed_is_off_unless_set() {
 }
 
 #[test]
+fn sites_are_read_strictly_and_a_project_can_replace_them() {
+    let entry = |sites: &str| {
+        toml::from_str::<PluginSpec>(&format!(
+            "name = \"a\"\nurl = \"https://example.com/a\"\nversion = \"1\"\n{sites}"
+        ))
+    };
+    assert_eq!(entry("").unwrap().sites, []);
+    let spec = entry(
+        "sites = [\"API.example.com\"]\n\
+         [[projects]]\npath = \"/work\"\nsites = []\n\
+         [[projects]]\npath = \"/other\"\nenv = []",
+    )
+    .unwrap();
+    let names = |root: &str| -> Vec<String> {
+        let resolved = spec.resolved_for_project(Path::new(root));
+        resolved.sites.iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(names("/elsewhere"), ["api.example.com"]);
+    assert_eq!(names("/other"), ["api.example.com"]);
+    assert_eq!(names("/work"), [""; 0]);
+    for bad in [
+        "*.example.com",
+        "https://example.com",
+        "localhost",
+        "10.0.0.1",
+    ] {
+        let error = entry(&format!("sites = [\"{bad}\"]")).unwrap_err();
+        assert!(error.to_string().contains(&format!("`{bad}`")), "{error}");
+    }
+}
+
+#[test]
 fn project_overrides_match_longest_prefix_and_shallow_merge_config() {
     let raw = r#"
 name = "harness"
