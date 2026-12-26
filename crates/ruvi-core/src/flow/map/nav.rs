@@ -454,11 +454,4 @@ impl MapView {
         self.scroll = (0, 0);
         true
     }
-
-    /// Whether the selected box is a group whose nodes are hidden in it.
-    #[must_use]
-    pub fn on_collapsed_group(&self, map: &MapLayout) -> bool {
-        map.selected()
-            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden, .. } if hidden > 0))
-    }
 }
