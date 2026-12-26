@@ -322,7 +322,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission` or `notice`, and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
 3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |
