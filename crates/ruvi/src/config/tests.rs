@@ -355,3 +355,22 @@ fn a_trusted_folder_outside_git_covers_only_itself() {
     assert!(!roots.is_trusted(&project));
     assert!(roots.is_trusted(project.parent().unwrap()));
 }
+
+#[test]
+fn parse_log_targets_supports_global_scoped_and_fallback_values() {
+    use tracing_subscriber::filter::LevelFilter;
+
+    let default = parse_log_targets("");
+    assert_eq!(default.default_level(), Some(LevelFilter::WARN));
+
+    let invalid = parse_log_targets("not=a=valid=level");
+    assert_eq!(invalid.default_level(), Some(LevelFilter::WARN));
+
+    let global = parse_log_targets("debug");
+    assert_eq!(global.default_level(), Some(LevelFilter::DEBUG));
+
+    let scoped = parse_log_targets("ruvi::lsp=debug,warn");
+    assert_eq!(scoped.default_level(), Some(LevelFilter::WARN));
+    assert!(scoped.would_enable("ruvi::lsp", &tracing::Level::DEBUG));
+    assert!(!scoped.would_enable("ruvi::tui", &tracing::Level::DEBUG));
+}
