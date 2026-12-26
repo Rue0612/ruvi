@@ -6,6 +6,7 @@
 
 mod card_links;
 mod card_menu;
+mod card_more;
 mod card_typing;
 mod cards;
 mod layers;

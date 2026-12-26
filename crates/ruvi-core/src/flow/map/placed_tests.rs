@@ -118,17 +118,17 @@ fn a_card_goes_where_its_place_says() {
 }
 
 #[test]
-fn a_card_keeps_its_distance_to_the_middle_when_others_come_and_go() {
+fn a_card_stays_where_it_is_on_screen_when_others_come_and_go() {
     let mut store = teams();
-    let from_middle = |store: &mut FlowStore| {
-        let map = MapView::default().layout(session(store), SIZES);
-        let (a, middle) = (map.find("a").unwrap(), map.middle.unwrap());
-        (
-            a.x.cast_signed() - middle.0.cast_signed(),
-            a.y.cast_signed() - middle.1.cast_signed(),
-        )
+    let on_screen = |store: &mut FlowStore| {
+        let view = MapView::default();
+        let map = view.layout(session(store), SIZES);
+        let a = map.find("a").unwrap();
+        view.placement(&map, SIZES.view)
+            .to_view((a.x, a.y), SIZES.view)
     };
-    let before = from_middle(&mut store);
+    let before = on_screen(&mut store);
+    assert!(before.is_some());
     let id = store.sessions()[0].id;
     let more = FlowUpdateSpec {
         upsert_nodes: vec![
@@ -140,7 +140,7 @@ fn a_card_keeps_its_distance_to_the_middle_when_others_come_and_go() {
         ..FlowUpdateSpec::default()
     };
     store.update("harness", id, more).unwrap();
-    assert_eq!(from_middle(&mut store), before);
+    assert_eq!(on_screen(&mut store), before);
 }
 
 #[test]
@@ -291,4 +291,89 @@ fn a_goal_between_two_teams_fits_a_hundred_columns() {
     for side in ["left", "right"] {
         assert_eq!(map.find(side).unwrap().width, COMFORTABLE_WIDTH);
     }
+}
+
+#[test]
+fn from_afar_five_columns_fit_and_every_card_keeps_its_place() {
+    let places = [(0, 0), (-2, 0), (-1, -1), (1, 0), (2, 1)];
+    let nodes = places.map(|at| node(&format!("{at:?}"), "", Some(at), ""));
+    let mut store = open(nodes.to_vec(), Vec::new()).unwrap();
+    let session = session(&mut store);
+    let mut view = MapView::default();
+    let near = view.layout(session, SIZES);
+    assert!(near.width > SIZES.view.0);
+    assert!(view.zoom_out(session));
+    assert!(!view.zoom_out(session), "there is nothing further");
+    let far = view.layout(session, SIZES);
+    assert!(far.from_afar && far.width <= SIZES.view.0);
+    let order = |map: &MapLayout, at: fn(&MapBox) -> usize| {
+        let mut boxes: Vec<_> = map.boxes.iter().map(|b| (at(b), b.id.clone())).collect();
+        boxes.sort();
+        boxes.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    assert_eq!(order(&near, |b| b.x), order(&far, |b| b.x));
+    assert_eq!(order(&near, |b| b.y), order(&far, |b| b.y));
+    assert!(view.zoom_in());
+    assert_eq!(view.layout(session, SIZES), near);
+}
+
+#[test]
+fn a_new_far_column_moves_nothing_beside_another_team() {
+    let mut store = teams();
+    let mut view = MapView::default();
+    assert!(view.enter_placed(session(&mut store), "a"));
+    for size in [(100, 23), (200, 60)] {
+        let sizes = MapSizes {
+            view: size,
+            ..SIZES
+        };
+        let at = |store: &mut FlowStore| {
+            let map = view.layout(session(store), sizes);
+            let goal = map.find("a.goal").unwrap();
+            view.placement(&map, size).to_view((goal.x, goal.y), size)
+        };
+        let before = at(&mut store);
+        let id = store.sessions()[0].id;
+        let new = FlowUpdateSpec {
+            upsert_nodes: vec![node("a.new", "team-a", Some((2, 0)), "")],
+            upsert_edges: vec![edge("a.hub", "a.new")],
+            ..FlowUpdateSpec::default()
+        };
+        store.update("harness", id, new).unwrap();
+        assert_eq!(at(&mut store), before, "{size:?}");
+        let gone = FlowUpdateSpec {
+            remove_nodes: vec!["a.new".to_owned()],
+            ..FlowUpdateSpec::default()
+        };
+        store.update("harness", id, gone).unwrap();
+    }
+}
+
+#[test]
+fn a_view_the_user_moved_stays_when_a_column_comes_on_its_left() {
+    let mut store = teams();
+    let mut view = MapView::default();
+    let wide = node("far", "", Some((2, 0)), "");
+    let add = |store: &mut FlowStore, node: FlowNodeState| {
+        let id = store.sessions()[0].id;
+        let spec = FlowUpdateSpec {
+            upsert_nodes: vec![node],
+            ..FlowUpdateSpec::default()
+        };
+        store.update("harness", id, spec).unwrap();
+    };
+    add(&mut store, wide);
+    view.select(session(&mut store), "far");
+    let map = view.layout(session(&mut store), SIZES);
+    view.keep_visible(&map, SIZES.view);
+    let at = |view: &MapView, store: &mut FlowStore| {
+        let map = view.layout(session(store), SIZES);
+        let far = map.find("far").unwrap();
+        view.placement(&map, SIZES.view)
+            .to_view((far.x, far.y), SIZES.view)
+    };
+    let before = at(&view, &mut store);
+    assert!(before.is_some());
+    add(&mut store, node("left", "", Some((-2, 0)), ""));
+    assert_eq!(at(&view, &mut store), before);
 }

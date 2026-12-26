@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::card::{FlowCardState, FlowLayout, FlowPlace};
 use super::super::session::FlowSession;
 use super::around::{
-    CARD_COLUMN_GAP, MAX_CARD_WIDTH, MIN_CARD_WIDTH, around_slot, behind, card_box, card_rows,
-    row_step,
+    CARD_COLUMN_GAP, MAX_CARD_WIDTH, MIN_CARD_WIDTH, ROWS, around_slot, behind, card_box,
+    card_rows, row_step,
 };
-use super::{MapBox, MapLayout, MapLink, MapSizes, MapStep, MapView};
+use super::{MapBox, MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
@@ -107,6 +107,18 @@ struct Widths {
 }
 
 impl Widths {
+    /// For a map seen from afar, whose columns are all alike.
+    fn from_afar(view: usize) -> Self {
+        let room = view.saturating_sub(afar::COLUMN_GAP * (afar::COLUMNS - 1));
+        let card = (room / afar::COLUMNS).clamp(afar::WIDTHS.0, afar::WIDTHS.1);
+        Self {
+            middle: card,
+            card,
+            gap: afar::COLUMN_GAP,
+            beyond_gap: afar::COLUMN_GAP,
+        }
+    }
+
     /// For `beyond` narrow columns around the three that share the view.
     /// When those would get too thin for what an agent's card says, the gaps
     /// and the middle give their room to the cards.
@@ -142,7 +154,12 @@ struct Columns {
 }
 
 impl Columns {
-    fn new(cards: &[(usize, FlowPlace)], beyond: &BTreeSet<usize>, view: usize) -> Self {
+    fn new(
+        cards: &[(usize, FlowPlace)],
+        beyond: &BTreeSet<usize>,
+        view: usize,
+        from_afar: bool,
+    ) -> Self {
         let columns = || cards.iter().map(|(_, at)| at.column);
         let first = columns().min().unwrap_or(0).min(-1);
         let last = columns().max().unwrap_or(0).max(1);
@@ -151,9 +168,16 @@ impl Columns {
                 .iter()
                 .filter(|(_, at)| at.column == column)
                 .peekable();
-            column.abs() > 1 && here.peek().is_some() && here.all(|(n, _)| beyond.contains(n))
+            !from_afar
+                && column.abs() > 1
+                && here.peek().is_some()
+                && here.all(|(n, _)| beyond.contains(n))
         };
-        let widths = Widths::new((first..=last).filter(|c| narrow(*c)).count(), view);
+        let widths = if from_afar {
+            Widths::from_afar(view)
+        } else {
+            Widths::new((first..=last).filter(|c| narrow(*c)).count(), view)
+        };
         let mut x = 0;
         let mut before = None;
         let at = (first..=last).map(|column| {
@@ -180,6 +204,17 @@ impl Columns {
         }
     }
 
+    /// The middle of the columns that show together: the middle one, one on
+    /// each side, and the narrow ones next to those.
+    fn view_middle(&self) -> usize {
+        let is_narrow = |column: i16| self.of(column).1 == BEYOND_WIDTH;
+        let first = if is_narrow(-2) { -2 } else { -1 };
+        let last = if is_narrow(2) { 2 } else { 1 };
+        let (start, _) = self.of(first);
+        let (end, width) = self.of(last);
+        usize::midpoint(start, end + width)
+    }
+
     fn of(&self, column: i16) -> (usize, usize) {
         let index = usize::try_from(column - self.first).unwrap_or(0);
         self.at.get(index).copied().unwrap_or_default()
@@ -190,38 +225,51 @@ impl Columns {
     }
 }
 
-/// The boxes and links of map `name`, with nothing selected.
-fn whole(session: &FlowSession, name: Option<&str>, sizes: MapSizes) -> MapLayout {
+/// The boxes and links of map `name`, with nothing selected, and the index of
+/// the card in its middle.
+fn whole(
+    session: &FlowSession,
+    name: Option<&str>,
+    sizes: MapSizes,
+    from_afar: bool,
+) -> (MapLayout, Option<usize>) {
     let cards = cards_of(session, name);
     let middle = cards.iter().position(|(_, at)| *at == MIDDLE);
     let links = links(session, &cards, middle);
     let to_middle: BTreeSet<_> = links.iter().filter(|l| l.tree).collect_ends();
     let linked = links.iter().collect_ends();
     let beyond = linked.difference(&to_middle).map(|&at| cards[at].0);
-    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0);
+    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0, from_afar);
     let rows = |(n, _): &(usize, FlowPlace)| card_rows(session, *n);
     let tallest = cards.iter().map(rows).max().unwrap_or(1);
     let above = cards.iter().map(|(_, at)| at.row.unsigned_abs()).max();
     let above = usize::from(above.unwrap_or(0));
-    let step = row_step(tallest, sizes);
+    let step = if from_afar && 2 * above + 1 > ROWS {
+        tallest + 1
+    } else {
+        row_step(tallest, sizes)
+    };
     let boxes = cards.iter().map(|(n, at)| {
         let (x, width) = columns.of(at.column);
         let row = above.saturating_add_signed(isize::from(at.row));
         let y = row * step + (tallest - card_rows(session, *n)) / 2;
-        card_box(session, *n, (x, y), width)
+        let mut b = card_box(session, *n, (x, y), width);
+        if from_afar {
+            afar::shorten(&mut b);
+        }
+        b
     });
-    MapLayout {
+    let map = MapLayout {
         width: columns.width(),
         height: 2 * above * step + tallest,
         boxes: boxes.collect(),
         links,
         shape: FlowLayout::Around,
-        middle: middle.map(|_| {
-            let (x, width) = columns.of(MIDDLE.column);
-            (x + width / 2, above * step + tallest / 2)
-        }),
+        from_afar,
+        middle: middle.map(|_| (columns.view_middle(), above * step + tallest / 2)),
         ..MapLayout::default()
-    }
+    };
+    (map, middle)
 }
 
 trait CollectEnds {
@@ -266,56 +314,49 @@ fn links(
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
     let level = view.level.as_deref();
     let level = level.filter(|name| exists(session, Some(name)));
-    let mut map = whole(session, level, sizes);
+    let from_afar = view.zoom == MapZoom::Groups;
+    let (mut map, middle) = whole(session, level, sizes, from_afar);
     let selected = [view.selected.as_deref(), Some(session.active_node.as_str())];
     let mut wanted = selected.into_iter().flatten();
     let at = wanted.find_map(|id| map.boxes.iter().position(|b| b.id == id));
-    let middle = middle_box(&map);
     if let Some(b) = map.boxes.get_mut(at.or(middle).unwrap_or(0)) {
         b.selected = true;
     }
     if level.is_some()
         && let Some(came) = view.came.last()
     {
-        let outer = whole(session, came.map.as_deref(), sizes);
+        let (outer, _) = whole(session, came.map.as_deref(), sizes, false);
         map.behind = middle
             .zip(outer.find(&came.card))
             .map_or_else(Vec::new, |(here, there)| {
                 behind(&map.boxes[here], there, &outer)
             });
-        map.trail = trail(session, view, &map);
+        map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
         map.level = map.trail.last().cloned();
     }
-    only_what_it_shares(&mut map);
+    only_what_it_shares(&mut map, middle);
     map
 }
 
-fn middle_box(map: &MapLayout) -> Option<usize> {
-    let (x, y) = map.middle?;
-    let holds = |b: &MapBox| b.x <= x && x < b.x + b.width && b.y <= y && y < b.y + b.height;
-    map.boxes.iter().position(holds)
-}
-
 /// The titles in the middle of each map on the way to this one.
-fn trail(session: &FlowSession, view: &MapView, map: &MapLayout) -> Vec<String> {
+fn trail(session: &FlowSession, view: &MapView, middle: Option<&MapBox>) -> Vec<String> {
     let title = |step: &MapStep| {
         let cards = cards_of(session, step.map.as_deref());
         let middle = cards.iter().find(|(_, at)| *at == MIDDLE)?;
         Some(session.nodes[middle.0].title.clone())
     };
-    let here = middle_box(map).map(|at| map.boxes[at].title.clone());
+    let here = middle.map(|b| b.title.clone());
     view.came.iter().filter_map(title).chain(here).collect()
 }
 
 /// Leaves out what the selected card has nothing to do with, when it is one
 /// that reaches the middle only through others.
-fn only_what_it_shares(map: &mut MapLayout) {
+fn only_what_it_shares(map: &mut MapLayout, middle: Option<usize>) {
     let Some(selected) = map.boxes.iter().position(|b| b.selected) else {
         return;
     };
     let of_it = |l: &&MapLink| l.from == selected || l.to == selected;
     let mine: Vec<_> = map.links.iter().filter(of_it).collect();
-    let middle = middle_box(map);
     if mine.is_empty() || Some(selected) == middle || mine.iter().any(|l| l.tree) {
         return;
     }
@@ -360,7 +401,7 @@ impl MapView {
             card: card.to_owned(),
         });
         self.scroll = (0, 0);
-        self.scrolled = false;
+        self.scrolled = None;
         first.is_none_or(|first| self.select(session, &first)) || self.level.is_some()
     }
 
@@ -377,7 +418,7 @@ impl MapView {
             let card = card.or_else(|| first_to_see(session, step.map.as_deref()));
             self.level = step.map;
             self.scroll = (0, 0);
-            self.scrolled = false;
+            self.scrolled = None;
             if let Some(card) = card {
                 let _ = self.select(session, &card);
             }
@@ -391,12 +432,18 @@ impl MapView {
         self.came.clear();
         self.level = None;
         self.scroll = (0, 0);
-        self.scrolled = false;
+        self.scrolled = None;
         let cards = cards_of(session, None);
         let middle = cards.iter().find(|(_, at)| *at == MIDDLE);
         if let Some(id) = middle.map(|(n, _)| session.nodes[*n].id.clone()) {
             let _ = self.select(session, &id);
         }
+    }
+
+    /// Shows the map from afar. Returns whether it did not before.
+    pub(super) fn go_afar(&mut self) -> bool {
+        self.scrolled = None;
+        std::mem::replace(&mut self.zoom, MapZoom::Groups) != MapZoom::Groups
     }
 
     /// Selects the next card of this map in the order the flow lists them,

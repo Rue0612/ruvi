@@ -16,7 +16,7 @@ use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_actions::{
-    ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP,
+    ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP, ZOOM_IN,
 };
 use super::map_menu::menu_keys;
 use super::map_tab::{MapTabs, layout_here, map_area};
@@ -24,6 +24,8 @@ use super::map_typing::{OverCard, typing_keys};
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
+/// Word for the key that shows a map seen from afar closer.
+const CLOSER: &str = "closer";
 /// Word for `<CR>` on a card that opens its own map.
 const GO_IN: &str = "go in";
 /// Word for the key that opens the menu of a card.
@@ -44,6 +46,7 @@ pub(crate) struct CardKeys {
     moves: String,
     pub(super) enter: String,
     actions: String,
+    zoom_in: String,
     up: String,
     back: String,
 }
@@ -55,6 +58,7 @@ impl CardKeys {
             moves: keys(&[SELECT_LEFT, SELECT_DOWN, SELECT_UP, SELECT_RIGHT]),
             enter: keys(&[ENTER]),
             actions: keys(&[ACTIONS]),
+            zoom_in: keys(&[ZOOM_IN]),
             up: keys(&[UP]),
             back: keys(&[BACK]),
         }
@@ -71,6 +75,9 @@ impl CardKeys {
         fit: impl Fn(&[(String, String)]) -> bool,
     ) -> Vec<(String, String)> {
         let mut keys = vec![(self.moves.clone(), MOVE.to_owned())];
+        if map.from_afar {
+            keys.push((self.zoom_in.clone(), CLOSER.to_owned()));
+        }
         let selected = map.selected();
         let node = selected.and_then(|b| session.nodes.iter().find(|n| n.id == b.id));
         let actions = node.map_or(&[][..], |n| &n.actions);
