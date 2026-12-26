@@ -53,6 +53,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `2`. Blank columns before the close icon
+- `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
+- `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open: `"tab"` or `"split"` (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
 - `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
