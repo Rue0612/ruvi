@@ -49,10 +49,10 @@ pub(super) enum Rank {
 }
 
 #[derive(Clone, Copy)]
-struct Pipe {
-    rank: Rank,
-    arms: u8,
-    color: Color,
+pub(super) struct Pipe {
+    pub(super) rank: Rank,
+    pub(super) arms: u8,
+    pub(super) color: Color,
 }
 
 /// Where the columns of cards of a map start and end.
@@ -92,18 +92,20 @@ impl Gaps {
 }
 
 /// The cells of the links of one map.
-struct Pipes<'a> {
-    cells: BTreeMap<(usize, usize), Pipe>,
+pub(super) struct Pipes<'a> {
+    pub(super) cells: BTreeMap<(usize, usize), Pipe>,
     gaps: Gaps,
-    boxes: &'a [MapBox],
+    pub(super) boxes: &'a [MapBox],
+    /// The columns and rows of the map.
+    pub(super) size: (usize, usize),
     /// Where a link meets a card.
-    joints: Joints,
+    pub(super) joints: Joints,
 }
 
 impl Pipes<'_> {
     /// Adds `new` at map cell `at`. Links of one rank join there; else the
     /// higher rank has the cell.
-    fn add(&mut self, at: (usize, usize), new: Pipe) {
+    pub(super) fn add(&mut self, at: (usize, usize), new: Pipe) {
         let pipe = self.cells.entry(at).or_insert(new);
         if new.rank > pipe.rank {
             *pipe = new;
@@ -117,7 +119,7 @@ impl Pipes<'_> {
     /// cards between them. Between cards on a diagonal, one corner, unless a
     /// card is in the way. Else out of a side of `from` and up or down the
     /// gap beside it.
-    fn link(&mut self, from: &MapBox, to: &MapBox, rank: Rank, color: Color) {
+    pub(super) fn link(&mut self, from: &MapBox, to: &MapBox, rank: Rank, color: Color) {
         if from.x != to.x && self.one_corner(from, to, rank, color) {
             return;
         }
@@ -281,18 +283,32 @@ pub(super) fn draw_links(
         cells: BTreeMap::new(),
         gaps: Gaps::new(map),
         boxes: &map.boxes,
+        size: (map.width, map.height),
         joints: Joints::default(),
     };
+    // Those with a style between two cards go last: they keep off the others.
+    let mut beside: BTreeMap<usize, Vec<&MapLink>> = BTreeMap::new();
     for link in &map.links {
         let Some((from, to)) = ends(map, link) else {
             continue;
         };
         let rank = match link.style {
             FlowStyle::Default | FlowStyle::Muted => Rank::Plain,
-            _ if !link.tree => Rank::BetweenCards,
+            _ if !link.tree => {
+                beside.entry(link.from).or_default().push(link);
+                continue;
+            }
             _ => Rank::Styled,
         };
         pipes.link(from, to, rank, link_color(link.style, theme));
+    }
+    for links in beside.values() {
+        let mut own = BTreeSet::new();
+        for link in links {
+            if let Some((from, to)) = ends(map, link) {
+                pipes.route(from, to, link_color(link.style, theme), &mut own);
+            }
+        }
     }
     for (at, pipe) in pipes.cells {
         let glyphs = if pipe.rank == Rank::Plain {

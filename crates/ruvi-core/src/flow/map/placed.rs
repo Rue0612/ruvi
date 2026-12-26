@@ -334,7 +334,11 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
         map.level = map.trail.last().cloned();
     }
-    only_what_it_shares(&mut map, middle);
+    // On the outer map the cursor hides nothing: every card stays within
+    // reach.
+    if level.is_some() {
+        only_what_it_shares(&mut map, middle);
+    }
     map
 }
 

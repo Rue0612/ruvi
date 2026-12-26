@@ -48,6 +48,16 @@ impl Joints {
         }
     }
 
+    /// Adds those of `other`.
+    pub(super) fn merge(&mut self, other: &Self) {
+        for (&cell, &new) in &other.0 {
+            let joint = self.0.entry(cell).or_insert(new);
+            if new.rank > joint.rank {
+                *joint = new;
+            }
+        }
+    }
+
     /// Joins each link to the border it meets. Other cards, and text on a
     /// border, stay as they are.
     pub(super) fn draw(&self, canvas: Canvas, grid: &mut CellGrid) {
