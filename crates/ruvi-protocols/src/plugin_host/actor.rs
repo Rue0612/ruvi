@@ -142,7 +142,6 @@ impl Actor {
                     s.state = PluginState::Running;
                     s.subscribed = subscribed;
                 });
-                self.tell_missing();
                 self.tell_sandbox(sandbox_warning);
                 Ok(conn)
             }
@@ -153,25 +152,24 @@ impl Actor {
         }
     }
 
-    fn tell_missing(&mut self) {
-        if self.told_missing || self.def.missing.is_empty() {
-            return;
+    /// What the plugin asked for and was not given, the first time only.
+    fn take_missing(&mut self) -> Option<String> {
+        if std::mem::replace(&mut self.told_missing, true) {
+            return None;
         }
-        self.told_missing = true;
-        let list = self
-            .def
-            .missing
-            .iter()
-            .map(|c| format!("\"{c}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let name = self.name();
-        self.out.notice(
-            name,
-            format!(
-                "Plugin {name} wants permissions it was not given (add {list} to allow = [...] in its [plugin.{name}] table)"
-            ),
-        );
+        let sites = self.def.launch.blocked_sites.as_deref();
+        missing_message(self.name(), &self.def.missing, sites)
+    }
+
+    /// Starts the plugin for something that has no answer to show, then says
+    /// what is missing.
+    async fn start_and_tell(&mut self) -> Option<Arc<Connection>> {
+        // Failures are already reported; there is no caller to tell.
+        let conn = self.ensure_started().await.ok()?;
+        if let Some(message) = self.take_missing() {
+            self.out.notice(self.name(), message);
+        }
+        Some(conn)
     }
 
     /// Tells the user once (not on every restart) that the kernel could not
@@ -232,8 +230,7 @@ impl Actor {
             Msg::Complete(params) => self.complete(params),
             Msg::Event { event, params } => self.deliver_event(&event, params).await,
             Msg::Activate => {
-                // Failures are already reported; there is no caller to tell.
-                let _ = self.ensure_started().await;
+                self.start_and_tell().await;
             }
             Msg::Notify { method, params } => {
                 if let Some(conn) = self.running() {
@@ -293,6 +290,7 @@ impl Actor {
         };
         let out = self.out.clone();
         let timeout = self.options.request_timeout;
+        let missing = self.take_missing();
         tokio::spawn(async move {
             let value = serde_json::to_value(&params).unwrap_or(Value::Null);
             let result =
@@ -307,10 +305,14 @@ impl Actor {
                 Ok(Ok(_)) => Ok(()),
             };
             out.send(HostEvent::CommandFinished {
-                plugin: name,
+                plugin: name.clone(),
                 command,
                 result,
             });
+            // Last: a command's error would take its place on the screen.
+            if let Some(message) = missing {
+                out.notice(&name, message);
+            }
         });
     }
 
@@ -353,7 +355,7 @@ impl Actor {
     async fn deliver_event(&mut self, event: &str, params: Value) {
         let activates = self.def.activation_events.contains(event);
         let conn = if activates {
-            self.ensure_started().await.ok()
+            self.start_and_tell().await
         } else {
             let subscribed = self
                 .live
@@ -365,6 +367,26 @@ impl Actor {
             let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
         }
     }
+}
+
+/// One message for both, so that neither hides the other on the screen.
+fn missing_message(name: &str, missing: &[Capability], sites: Option<&str>) -> Option<String> {
+    let list = missing
+        .iter()
+        .map(|c| format!("\"{c}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let permissions = (!missing.is_empty()).then(|| {
+        format!(
+            "Plugin {name} wants permissions it was not given (add {list} to allow = [...] in its [plugin.{name}] table)"
+        )
+    });
+    let parts: Vec<&str> = permissions
+        .iter()
+        .map(String::as_str)
+        .chain(sites)
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 pub(super) async fn actor_main(
@@ -393,4 +415,22 @@ pub(super) async fn actor_main(
     }
     // The supervisor went away without `Shutdown`: dropping `actor` kills
     // the process (`kill_on_drop`).
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Why: two messages at once would leave only the last on the screen.
+    #[test]
+    fn missing_permissions_and_blocked_sites_are_one_message() {
+        let both = missing_message("a", &[Capability::Ui], Some("sites text")).unwrap();
+        assert!(both.contains("\"ui\""), "{both}");
+        assert!(both.ends_with("\nsites text"), "{both}");
+        assert_eq!(
+            missing_message("a", &[], Some("sites text")).as_deref(),
+            Some("sites text")
+        );
+        assert_eq!(missing_message("a", &[], None), None);
+    }
 }

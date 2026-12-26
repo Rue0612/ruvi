@@ -20,4 +20,4 @@ Accepted, 2026-12-26
 - Keeping `network` beside the list.
 - A new proxy crate: the filter is small and needs no dependency.
 
-**Status:** plugins are blocked. Saying which site is missing, applying the list without a restart, and `sites` for agents come next.
+**Status:** plugins are blocked, and Ruvi says which site is missing. Applying the list without a restart and `sites` for agents come next.
