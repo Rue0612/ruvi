@@ -68,7 +68,8 @@ pub(crate) fn answer(resolution: DialogResolution, more: bool) -> Action {
     Action::RunEx(ExCommand::AnswerOverwrite(answer))
 }
 
-/// Runs the answer the user gave since the last frame, like any command.
+/// Asks what a click on a tab's close button stopped at, and runs the answer
+/// the user gave since the last frame, like any command.
 pub(crate) fn run_answer(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -77,6 +78,7 @@ pub(crate) fn run_answer(
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
+    super::save_question::ask(editor, modal, services);
     let actions = services.dialog.answered.take().into_iter().collect();
     execute_actions(actions, editor, modal, config, grid, frontend, services)
 }

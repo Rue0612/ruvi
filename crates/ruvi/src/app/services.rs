@@ -150,6 +150,9 @@ pub(crate) fn externals_tick(
         .plugins
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
+    // Files changed in the background, by a rename or a plugin.
+    redraw |= editor.show_hidden_changes();
+    modal.follow_active_buffer(editor);
     services.late_plugins.note_work(editor, modal);
     redraw |= services
         .dialog

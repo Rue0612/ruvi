@@ -291,7 +291,14 @@ impl ReviewView {
     pub(crate) fn close(self, editor: &mut EditorState) {
         let here = editor.active_tab_id();
         let _ = editor.set_tab_dock_rows(self.tab, 0);
-        if editor.switch_tab(self.tab) && editor.close_tab().is_err() {
+        // Files the user opened next to the review stay.
+        let _ = editor.set_tab_label(self.tab, None);
+        for win in [self.base_win, Some(self.draft_win)].into_iter().flatten() {
+            if editor.tab_of_window(win) == Some(self.tab) && editor.focus_window(win) {
+                let _ = editor.close_active_window();
+            }
+        }
+        if editor.switch_tab(self.tab) {
             editor.diffoff_tab();
         }
         for buffers in &self.files {

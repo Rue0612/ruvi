@@ -29,9 +29,9 @@ fn press(engine: &mut ModalEngine, editor: &mut EditorState, keys: &str) {
 /// Three windows in three tabs, opened in order; returns their ids.
 fn three_tabs(engine: &mut ModalEngine, editor: &mut EditorState) -> [WindowId; 3] {
     let first = editor.active_window_id();
-    press(engine, editor, ":split<CR>");
+    press(engine, editor, ":tabnew<CR>");
     let second = editor.active_window_id();
-    press(engine, editor, ":split<CR>");
+    press(engine, editor, ":tabnew<CR>");
     let third = editor.active_window_id();
     assert_eq!(editor.tab_count(), 3);
     [first, second, third]

@@ -165,6 +165,11 @@ impl EditorState {
                     dirty,
                     window_count: tp.root.window_ids().len(),
                     hovered: self.hovered_tab == Some(*tid),
+                    preview: tp.root.window_ids().len() == 1
+                        && self
+                            .windows
+                            .get(&tp.active_window)
+                            .is_some_and(|w| self.is_preview(w.buffer_id)),
                 }
             })
             .collect()
@@ -234,8 +239,8 @@ impl EditorState {
                 });
 
                 let is_active_win = wr.window_id == self.active_window;
-                let (search_highlights, current_search_match, search_match_count) = if is_active_win
-                {
+                let searched = is_active_win && w.buffer_id == self.search_buffer;
+                let (search_highlights, current_search_match, search_match_count) = if searched {
                     (
                         self.window_search_highlights(w, wr.rect.height),
                         self.current_search_match,

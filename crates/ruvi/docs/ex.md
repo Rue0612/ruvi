@@ -5,12 +5,13 @@
 ## Files and quitting
 
 - `:w [file]` / `:w! [file]` — Save, or write a copy to `file` / force (`:help files`)
-- `:q` / `:q!` — Close the window; the last one quits (`E37` with unsaved changes)
+- `:q` / `:q!` — Close the window, and the file if nothing else shows it (`:help open-files`); the last window quits (`E37` with unsaved changes). `:q!` drops the changes
 - `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
 - `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit
 - `:wa` (`:wall`) — Save every changed file that has a name
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
-- `:e [file]` / `:e! [file]` — Open a file / reload from disk
+- `:e [file]` — Open a file in its own tab, or go to the tab it has
+- `:e!` — Reload from disk, dropping unsaved changes
 - `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
 - `:LspInfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:LspRestart [server]` — Stop and start the language servers (or one), also one that failed to start
@@ -19,12 +20,15 @@
 - `:PluginRestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
 - `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 
-## Buffer Management
+## Open Files
 
-- `:bn` / `:bnext` — Next buffer
-- `:bp` / `:bprev` — Previous buffer
-- `:bd` / `:bd!` — Close the buffer, keep the windows
-- `:ls` / `:buffers` — List buffers
+Every open file has a tab (`:help open-files`).
+
+- `:bn` / `:bnext` — Next tab
+- `:bp` / `:bprev` — Previous tab
+- `:bd` — Close the file and its windows; asks first with unsaved changes
+- `:bd!` — Close it and drop the changes
+- `:ls` / `:buffers` — List the open files
 
 ## Message History (`:messages`)
 
@@ -51,11 +55,13 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
 
 ## `:confirm` Interactive Prompt
 
-- `:confirm <cmd>` — Ask about unsaved changes instead of failing (`:confirm q`, `:confirm qa`, `:confirm bd`, `:confirm e!`)
-  - `s` / `y` — Save and go on
-  - `d` / `n` — Discard and go on
-  - `c` / `<Esc>` — Cancel
-- `:set confirm` / `:set noconfirm` — Always ask on `:q`, `:qa`, `:bd` and `:e`, or don't (the default for now)
+- `:confirm <cmd>` — Ask about unsaved changes instead of failing (`:confirm q`, `:confirm qa`, `:confirm e`)
+  - `s` **Save** — Save and go on. Not offered for a file without a name
+  - **Close without saving** — Drop the changes. It has no letter: choose it with `j` / `k` and `<CR>`
+  - `c` **Cancel** — Also `<Esc>`
+- `:set confirm` / `:set noconfirm` — Always ask on `:q` and `:qa` when Ruvi would quit, and on `:e` with no file, or don't (the default for now)
+
+Closing a file with unsaved changes while others stay open always asks.
 
 ## `:set` Options
 

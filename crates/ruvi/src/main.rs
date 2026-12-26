@@ -320,6 +320,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     for target in &parsed_cli.files {
         match editor.open_file(&target.path) {
             Ok(id) => {
+                // Named on the command line, so not just looked at.
+                let _ = editor.pin(id);
                 if first_file_id.is_none() {
                     first_file_id = Some(id);
                 }
@@ -330,7 +332,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         }
     }
     if let Some(first_id) = first_file_id {
-        editor.switch_buffer(first_id);
+        editor.go_to_buffer(first_id);
     }
 
     let (init_line, init_col) = parsed_cli.primary_cursor();

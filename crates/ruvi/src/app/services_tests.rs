@@ -109,3 +109,28 @@ fn turning_the_progress_window_off_hides_packages_too() {
     assert!(!redraw);
     assert_eq!(services.progress.shown(), None);
 }
+
+/// A rename leaves changes in files that were not open: the next frame gives
+/// them tabs, and the user stays where they were.
+#[test]
+fn files_changed_in_the_background_get_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("b.rs");
+    std::fs::write(&file, "old").unwrap();
+    let mut editor = EditorState::new();
+    let mut modal = ModalEngine::new();
+    let here = editor.open_text("a", Some(PathBuf::from("a.rs")));
+    let id = editor.open_file_hidden(&file).unwrap();
+    let rope = editor.buffer(id).unwrap().rope();
+    let (start, end) = (ruvi_core::coords::ByteIdx(0), ruvi_core::coords::ByteIdx(3));
+    let edit = ruvi_core::tx::Edit::new(start, end, "new");
+    let changes = ruvi_core::tx::ChangeSet::single(edit, rope).unwrap();
+    let origin = ruvi_core::tx::TxOrigin::External;
+    let tx = ruvi_core::tx::Transaction::new(changes, None, None, None, origin);
+    editor.commit_buffer(id, tx).unwrap();
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    assert!(externals_tick(&mut editor, &mut modal, &mut services));
+    assert_eq!(editor.tab_count(), 2);
+    assert_eq!(editor.active_buffer_id(), here);
+    assert!(!externals_tick(&mut editor, &mut modal, &mut services));
+}

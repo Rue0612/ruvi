@@ -404,6 +404,7 @@ impl PluginUi {
         let names: Vec<String> = running.iter().cloned().collect();
         self.homes.retain(editor, &names);
         let tabs_before = self.tabs.len();
+        tabs::follow_opened_files(&mut self.tabs, editor);
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);

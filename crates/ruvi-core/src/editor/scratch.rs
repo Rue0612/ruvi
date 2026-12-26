@@ -41,6 +41,9 @@ pub(super) struct Unsaved {
     pub(super) views: BTreeSet<BufferId>,
     /// File buffers that no window has shown yet.
     pub(super) unseen: BTreeSet<BufferId>,
+    /// The file opened last to be looked at, in the preview tab
+    /// ([`EditorState::is_preview`]).
+    pub(super) preview: Option<BufferId>,
 }
 
 /// Why a draft buffer cannot be written.
@@ -162,12 +165,17 @@ impl EditorState {
     }
 
     /// Open buffers the user sees in lists: every buffer but scratch and
-    /// draft ones.
+    /// draft ones, and files no window has shown.
     pub fn listed_buffer_ids(&self) -> impl Iterator<Item = BufferId> + '_ {
-        self.buffers
-            .keys()
-            .copied()
-            .filter(|id| !self.unsaved.scratch.contains(id) && !self.unsaved.drafts.contains(id))
+        self.buffers.keys().copied().filter(|id| {
+            let Unsaved {
+                scratch,
+                drafts,
+                unseen,
+                ..
+            } = &self.unsaved;
+            ![scratch, drafts, unseen].iter().any(|set| set.contains(id))
+        })
     }
 
     /// The owner's change to a scratch buffer (or any buffer): applied like
