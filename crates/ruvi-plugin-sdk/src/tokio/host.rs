@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use ::tokio::sync::{mpsc, oneshot};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-pub use crate::host::{HostError, INTERNAL_ERROR, JSONRPC};
+pub use crate::host::{CANCEL_REQUEST, HostError, INTERNAL_ERROR, JSONRPC};
 use crate::host::{notification_message, parse_completion, request_message, response_message};
 
 type Waiter = oneshot::Sender<Result<Value, HostError>>;
@@ -42,14 +42,14 @@ impl Host {
         }
     }
 
-    /// Sends a request and waits for Ruvi's answer. Requests that wait for
-    /// the user (a question, a review) have no timeout: Ruvi answers when the
-    /// user does, or the plugin stops.
-    pub async fn request<P: Serialize, R: DeserializeOwned>(
+    /// Sends a request and returns its JSON-RPC id along with the oneshot
+    /// receiver for Ruvi's answer. Call [`Self::cancel`] with the id to abort
+    /// the request and ignore any late answer.
+    pub fn start_request<P: Serialize>(
         &self,
         method: &str,
         params: &P,
-    ) -> Result<R, HostError> {
+    ) -> Result<(u64, oneshot::Receiver<Result<Value, HostError>>), HostError> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.lock_pending().insert(id, tx);
@@ -58,6 +58,26 @@ impl Host {
             self.lock_pending().remove(&id);
             return Err(HostError::internal("Ruvi is gone"));
         }
+        Ok((id, rx))
+    }
+
+    /// Cancels an in-flight request started via [`Self::start_request`]:
+    /// forgets its waiter so any late answer is ignored, and sends
+    /// `$/cancelRequest` so Ruvi can dismiss any active UI.
+    pub fn cancel(&self, id: u64) {
+        self.lock_pending().remove(&id);
+        self.notify(CANCEL_REQUEST, &json!({ "id": id }));
+    }
+
+    /// Sends a request and waits for Ruvi's answer. Requests that wait for
+    /// the user (a question, a review) have no timeout: Ruvi answers when the
+    /// user does, or the plugin stops.
+    pub async fn request<P: Serialize, R: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &P,
+    ) -> Result<R, HostError> {
+        let (_id, rx) = self.start_request(method, params)?;
         let value = rx
             .await
             .map_err(|_| HostError::internal("Ruvi is gone"))??;
