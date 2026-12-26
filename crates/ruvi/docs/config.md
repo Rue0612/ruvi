@@ -203,7 +203,7 @@ Ruvi installs servers from official releases (SHA-256 checked) or with `cargo in
 | `taplo` | `toml` | download |
 | `lua_ls` | `lua` | download |
 
-- `[servers] ensure_installed` or `ruvi --install-server <name>` installs. Downloads need `curl`, `gzip`, `tar` and `unzip`.
+- `[servers] ensure_installed` (default: `rust_analyzer` and `taplo`) or `ruvi --install-server <name>` installs. Downloads need `curl`, `gzip`, `tar` and `unzip`.
 - A server Ruvi installed wins over one in `$PATH`. One you install yourself is used once it is in `$PATH`.
 - After you install, update or remove a server, open files switch to it at once.
 

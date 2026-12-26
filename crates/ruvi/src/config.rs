@@ -205,14 +205,14 @@ impl Default for TreesitterConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer"]`).
+    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
     pub ensure_installed: Vec<String>,
 }
 
 impl Default for ServersConfig {
     fn default() -> Self {
         Self {
-            ensure_installed: vec!["rust_analyzer".to_owned()],
+            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
         }
     }
 }
