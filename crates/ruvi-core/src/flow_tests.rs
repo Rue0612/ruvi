@@ -455,7 +455,7 @@ fn anti_spoofing_sanitization_bounds_and_ownership_cleanup() {
     };
     assert_eq!(
         store.open("p", too_many_nodes),
-        Err(FlowError::TooManyNodes)
+        Err(FlowError::TooManyNodes(MAX_FLOW_NODES))
     );
 
     let long_title = FlowOpenSpec {

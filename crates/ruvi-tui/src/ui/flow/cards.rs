@@ -2,8 +2,8 @@
 //! text on top, the cards and their links, and the keys at the bottom. Every
 //! color comes from the theme (AGENTS.md rule 4).
 
-use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
-use ruvi_core::flow::{FlowBorder, FlowSpan, FlowStyle};
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement, wrap_text};
+use ruvi_core::flow::{FlowBorder, FlowCardState, FlowSpan, FlowStyle};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -125,7 +125,13 @@ fn draw_header(
 ) {
     let muted = theme.plugin_fg(PluginRole::Muted);
     let mut runs: Vec<(&str, Color)> = Vec::new();
-    if let Some(level) = &map.level {
+    if map.trail.len() > 1 {
+        let (here, before) = map.trail.split_last().unwrap_or((&map.trail[0], &[]));
+        for title in before {
+            runs.extend([(title.as_str(), muted), (TRAIL_SEPARATOR, muted)]);
+        }
+        runs.push((here, theme.fg));
+    } else if let Some(level) = &map.level {
         runs.extend([(frame.title, muted), (TRAIL_SEPARATOR, muted)]);
         runs.push((level, theme.fg));
     } else {
@@ -288,8 +294,12 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     } else {
         theme.fg
     };
-    pen.write(&b.title, title_fg, CellModifiers::BOLD);
-    pen.end = end;
+    let title = title_rows(&b.title, card, end - left, pen.end.saturating_sub(pen.at.0));
+    for (row, text) in (b.y + inset..).zip(&title) {
+        pen.write(text, title_fg, CellModifiers::BOLD);
+        pen.at = (left, row + 1);
+        pen.end = end;
+    }
     for (row, spans) in (b.y + inset + 1..).zip(&card.lines) {
         pen.at = (left, row);
         for span in spans {
@@ -299,6 +309,19 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
                 CellModifiers::NONE,
             );
         }
+    }
+}
+
+/// The title of a card with `first` columns beside its label and status, and
+/// `room` in the rows under it. One that doesn't fit goes on in the empty
+/// lines at the top of the card, when those have room for all of it.
+fn title_rows(title: &str, card: &FlowCardState, room: usize, first: usize) -> Vec<String> {
+    let empty = card.lines.iter().take_while(|line| line.is_empty()).count();
+    let rows = wrap_text(title, first.min(room).max(1));
+    if rows.len() > 1 && rows.len() - 1 <= empty {
+        rows
+    } else {
+        vec![title.to_owned()]
     }
 }
 

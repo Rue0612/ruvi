@@ -103,6 +103,34 @@ pub struct FlowCard {
     /// The lines under the title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<Vec<FlowSpan>>,
+    /// Name of the map the card is on; without one, the outer map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
+    /// Its fixed place on that map. Without one it takes the free place
+    /// nearest to the middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<FlowPlace>,
+    /// Name of the map it opens. Several cards may open the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
+}
+
+/// A place on an `around` map, counted from the card in the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowPlace {
+    /// Columns to the right; negative to the left.
+    pub column: i16,
+    /// Rows down; negative up.
+    pub row: i16,
+}
+
+/// The two ends of an edge to remove.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowEdgeEnds {
+    /// Source node id.
+    pub from: String,
+    /// Destination node id.
+    pub to: String,
 }
 
 /// Tri-state update for [`UiFlowUpdateParams::active_filter`]: omitted keeps
@@ -335,7 +363,8 @@ pub struct UiFlowOpenResult {
 
 /// `ui/flow/update` parameters (Plugin → Ruvi): supports either full
 /// replacement (`nodes`/`edges`) or incremental mutations
-/// (`upsertNodes`/`upsertEdges`/`removeNodes`), plus optional `active`/`mode`.
+/// (`upsertNodes`/`upsertEdges`/`removeNodes`/`removeEdges`), plus optional
+/// `active`/`mode`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFlowUpdateParams {
@@ -359,6 +388,9 @@ pub struct UiFlowUpdateParams {
     /// Remove nodes by id (and any incident edges).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_nodes: Vec<String>,
+    /// Remove edges by their two ends, before `upsertEdges`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_edges: Vec<FlowEdgeEnds>,
     /// Set active node id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<String>,
