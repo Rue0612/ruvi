@@ -876,7 +876,7 @@ pub fn mouse_click_to_char_idx(
         win,
         buf,
         mode,
-        diff_fillers.as_ref(),
+        diff_fillers.as_deref(),
     )
 }
 

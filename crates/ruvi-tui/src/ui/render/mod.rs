@@ -170,7 +170,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             file_name: snapshot.file_name.as_deref(),
             view: snapshot.view,
             active: true,
-            diff_highlights: win0.map(|w| &w.diff_highlights),
+            diff_highlights: win0.map(|w| w.diff_highlights.as_ref()),
             diff_inline: win0.map(|w| &w.diff_inline),
             between: win0.map_or(Between::NONE, Between::of),
             search_highlights: win0.map(|w| &w.search_highlights),

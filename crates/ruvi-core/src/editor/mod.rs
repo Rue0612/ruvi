@@ -6,6 +6,8 @@ mod close;
 mod decorations;
 pub mod diagnostics;
 mod diff;
+#[cfg(test)]
+mod diff_tests;
 mod folds;
 mod git_signs;
 mod marks;
@@ -42,6 +44,7 @@ use self::viewport::{
 };
 pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -555,12 +558,11 @@ struct DiffPairCache {
     right_ver: BufferVersion,
     hunks: Vec<DiffHunk>,
     aligned_rows: Vec<AlignedDiffRow>,
-    left_highlights: BTreeMap<BufferRow, DiffRowKind>,
-    right_highlights: BTreeMap<BufferRow, DiffRowKind>,
-    left_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    right_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    left_filler_before: BTreeMap<BufferRow, u16>,
-    right_filler_before: BTreeMap<BufferRow, u16>,
+    left_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
+    right_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
+    modified_pairs: Vec<(BufferRow, BufferRow)>,
+    left_filler_before: Arc<BTreeMap<BufferRow, u16>>,
+    right_filler_before: Arc<BTreeMap<BufferRow, u16>>,
     left_filler_eof: u16,
     right_filler_eof: u16,
 }
@@ -607,7 +609,10 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
-    diff_cache: Option<Arc<DiffPairCache>>,
+    diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
+    diff_dirty: Cell<bool>,
+    #[cfg(test)]
+    diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
     default_options: WindowOptions,
@@ -708,7 +713,10 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
-            diff_cache: None,
+            diff_cache: RefCell::new(None),
+            diff_dirty: Cell::new(false),
+            #[cfg(test)]
+            diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]

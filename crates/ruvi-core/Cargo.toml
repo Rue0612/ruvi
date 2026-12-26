@@ -42,3 +42,7 @@ workspace = true
 [[bench]]
 name = "display_map_edit"
 harness = false
+
+[[bench]]
+name = "diff_snapshot"
+harness = false
