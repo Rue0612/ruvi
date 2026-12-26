@@ -3,6 +3,7 @@
 mod bars;
 mod cmdline;
 mod cursor_float;
+mod gutter;
 pub(crate) mod message;
 mod pane;
 mod pane_ranges;
@@ -42,6 +43,7 @@ use ruvi_core::editor::{
     RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
+use ruvi_core::git_signs::GitCell;
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
 use ruvi_core::layout::Rect;
@@ -178,6 +180,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
             mark_signs: win0.map(|w| &w.mark_signs),
+            git_signs: win0.map(|w| &w.git_signs),
             indent_guides: win0.map(|w| &w.indent_guides),
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
@@ -227,6 +230,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 syntax_highlights: None,
                 fold_markers: None,
                 mark_signs: None,
+                git_signs: None,
                 indent_guides: None,
                 todo_comments: None,
                 diagnostics: None,
@@ -264,6 +268,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
                     mark_signs: Some(&win.mark_signs),
+                    git_signs: Some(&win.git_signs),
                     indent_guides: Some(&win.indent_guides),
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
@@ -422,6 +427,7 @@ struct PaneView<'a> {
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
+    git_signs: Option<&'a BTreeMap<BufferRow, GitCell>>,
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,

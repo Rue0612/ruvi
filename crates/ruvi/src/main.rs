@@ -259,6 +259,7 @@ struct RuntimeServices {
     /// Which of it stays on disk (`[history]`).
     history: app::history::History,
     watcher: Option<FileWatcher>,
+    git_signs: ruvi_core::git_signs::GitSignsWorker,
     plugins: PluginHost,
     /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.
     externals: Option<external_plugins::Externals>,
@@ -725,7 +726,7 @@ fn event_loop(
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
-                    InputEvent::FocusGained | InputEvent::FocusLost => {}
+                    InputEvent::FocusGained | InputEvent::FocusLost => services.focus_changed(),
                 },
             }
         }

@@ -177,6 +177,7 @@ impl UiTheme {
             statusline_inactive_fg: Color::Rgb(224, 230, 240), // #E0E6F0
             statusline_inactive_bg: Color::Rgb(0, 0, 0),       // #000000
             diff: DiffTheme::high_contrast(),
+            git: GitTheme::high_contrast(),
             search_fg: Color::Rgb(0, 0, 0),          // #000000
             search_bg: Color::Rgb(166, 248, 255),    // #A6F8FF (17.5:1)
             cursearch_fg: Color::Rgb(0, 0, 0),       // #000000

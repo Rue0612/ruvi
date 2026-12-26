@@ -166,6 +166,20 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("search.clear_highlight", Action::ClearSearchHighlight),
         ("diagnostics.to_loclist", Action::DiagnosticsToLoclist),
         ("diagnostics.float", Action::OpenDiagnosticFloat),
+        (
+            "git.next_change",
+            Action::JumpDiffHunk {
+                forward: true,
+                count: 1,
+            },
+        ),
+        (
+            "git.prev_change",
+            Action::JumpDiffHunk {
+                forward: false,
+                count: 1,
+            },
+        ),
         ("quickfix.select", Action::QuickfixSelectCurrent),
         ("wrap.toggle", Action::ToggleWrap),
         ("fold.toggle", Action::FoldToggle(1)),

@@ -69,6 +69,8 @@ pub struct WindowRenderSnapshot {
     pub fold_markers: BTreeMap<BufferRow, bool>,
     /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
     pub mark_signs: BTreeMap<BufferRow, char>,
+    /// Visible rows that differ from the Git index (`git_signs`).
+    pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
@@ -266,6 +268,7 @@ impl EditorState {
                 let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
+                let git_signs = self.window_git_signs(w, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments =
                     self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
@@ -308,6 +311,7 @@ impl EditorState {
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
+                    git_signs,
                     indent_guides,
                     todo_comments,
                     diagnostics,
