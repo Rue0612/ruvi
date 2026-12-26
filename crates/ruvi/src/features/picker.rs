@@ -42,7 +42,6 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::files::FilesSource;
 use self::grep::GrepSource;
 pub(crate) use self::open::OpenEntry;
-use self::open::OpenSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
@@ -147,28 +146,6 @@ impl Picker {
         source.downcast_mut()
     }
 
-    /// Relative paths of the current matches, best first.
-    #[must_use]
-    pub fn visible_files(&self) -> Vec<&str> {
-        self.source_as::<FilesSource>()
-            .map(FilesSource::visible)
-            .unwrap_or_default()
-    }
-
-    /// `true` when showing the live text search.
-    #[must_use]
-    pub fn is_grep(&self) -> bool {
-        self.source_as::<GrepSource>().is_some()
-    }
-
-    /// Matching lines of the text search as `(path, 1-based line)`, in order.
-    #[must_use]
-    pub fn grep_lines(&self) -> Vec<(&str, usize)> {
-        self.source_as::<GrepSource>()
-            .map(GrepSource::lines)
-            .unwrap_or_default()
-    }
-
     /// Number of rows in the list.
     fn len(&self) -> usize {
         self.source.as_ref().map_or(0, |s| s.len())
@@ -236,30 +213,6 @@ impl Picker {
         self.worker.cancel_grep();
         self.show(RecentSource::new(files, &self.root, self.have_nerd_font));
         self.refilter();
-    }
-
-    /// Shows the picker over the open files, the one used last first.
-    pub(crate) fn open_files(&mut self, entries: Vec<OpenEntry>) {
-        self.worker.cancel_grep();
-        self.show(OpenSource::new(entries, &self.root, self.have_nerd_font));
-        self.refilter();
-    }
-
-    /// Lists `entries` instead, keeping the text typed and the row. Does
-    /// nothing unless the open files are listed.
-    pub(crate) fn refresh_open_files(&mut self, entries: Vec<OpenEntry>) {
-        if self.source_as::<OpenSource>().is_none() {
-            return;
-        }
-        let (selected, scroll) = (self.selected, self.scroll.get());
-        self.source = Some(Box::new(OpenSource::new(
-            entries,
-            &self.root,
-            self.have_nerd_font,
-        )));
-        self.refilter();
-        self.selected = selected.min(self.len().saturating_sub(1));
-        self.scroll.set(scroll);
     }
 
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.

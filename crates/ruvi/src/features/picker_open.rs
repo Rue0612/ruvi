@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::BufferId;
 
+use super::Picker;
 use super::files::path_spans;
 use super::recent::shown_path;
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
@@ -20,6 +21,32 @@ pub(crate) struct OpenEntry {
     pub(crate) id: BufferId,
     pub(crate) path: Option<PathBuf>,
     pub(crate) unsaved: bool,
+}
+
+impl Picker {
+    /// Shows the picker over the open files, the one used last first.
+    pub(crate) fn open_files(&mut self, entries: Vec<OpenEntry>) {
+        self.worker.cancel_grep();
+        self.show(OpenSource::new(entries, &self.root, self.have_nerd_font));
+        self.refilter();
+    }
+
+    /// Lists `entries` instead, keeping the text typed and the row. Does
+    /// nothing unless the open files are listed.
+    pub(crate) fn refresh_open_files(&mut self, entries: Vec<OpenEntry>) {
+        if self.source_as::<OpenSource>().is_none() {
+            return;
+        }
+        let (selected, scroll) = (self.selected, self.scroll.get());
+        self.source = Some(Box::new(OpenSource::new(
+            entries,
+            &self.root,
+            self.have_nerd_font,
+        )));
+        self.refilter();
+        self.selected = selected.min(self.len().saturating_sub(1));
+        self.scroll.set(scroll);
+    }
 }
 
 /// The open files, the one used last first.
