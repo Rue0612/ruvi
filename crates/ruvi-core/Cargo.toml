@@ -18,6 +18,7 @@ lz4_flex = { workspace = true }
 notify = { workspace = true }
 postcard = { workspace = true }
 ropey = { workspace = true }
+ruvi-plugin-sdk = { workspace = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
