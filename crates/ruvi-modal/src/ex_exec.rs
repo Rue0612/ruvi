@@ -63,15 +63,18 @@ impl ModalEngine {
                     })
                     .flatten()
             })
-            .unwrap_or_else(|| editor.split_active(SplitAxis::Horizontal, false));
+            // The window it came from is gone: the entry gets its own tab.
+            .unwrap_or(qf_win_id);
 
         editor.focus_window(target_win);
-        if let QfWindowKind::Location(loc_win_id) = qf_kind
-            && target_win == loc_win_id
-        {
-            editor.active_loclist_mut().select(row);
+        if let QfWindowKind::Location(owner) = qf_kind {
+            if let Some(list) = editor.loclist_mut(owner) {
+                list.select(row);
+            }
+            editor.jump_to_loclist_entry(owner, &entry)?;
+        } else {
+            editor.jump_to_quickfix_entry(&entry)?;
         }
-        editor.jump_to_quickfix_entry(&entry)?;
         Ok(DispatchOutcome::Continue)
     }
 
@@ -84,15 +87,7 @@ impl ModalEngine {
         match cmd {
             ExCommand::NoOp => Ok(DispatchOutcome::Continue),
             ExCommand::Quit => self.quit_or_close_window(editor),
-            ExCommand::ForceQuit => {
-                if editor.active_tab_window_count() > 1 || editor.tab_count() > 1 {
-                    self.exit_visual_on_focus_change();
-                    editor.close_active_window().map_err(map_layout_error)?;
-                    Ok(DispatchOutcome::Continue)
-                } else {
-                    Ok(DispatchOutcome::Quit)
-                }
-            }
+            ExCommand::ForceQuit => self.force_quit(editor),
             ExCommand::Write(path) => {
                 self.save_buffer(editor, path.as_deref(), false)?;
                 Ok(DispatchOutcome::Continue)
@@ -131,7 +126,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Edit(path) => {
-                if self.confirm_on_ex && editor.active_buffer().is_dirty() {
+                if path.is_none() && self.confirm_on_ex && editor.active_buffer().is_dirty() {
                     self.start_confirm_prompt(ExCommand::Edit(path), editor);
                     return Ok(DispatchOutcome::Continue);
                 }
@@ -151,54 +146,37 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Split(path) => {
-                self.exit_visual_on_focus_change();
-                editor.open_window(
-                    WindowKind::Split,
-                    SplitAxis::Horizontal,
-                    editor.splitbelow(),
-                );
-                if let Some(p) = path {
-                    self.open_file_and_warn(editor, Path::new(&p))?;
-                }
-                Ok(DispatchOutcome::Continue)
+                self.open_split(SplitAxis::Horizontal, path.as_deref(), editor)
             }
             ExCommand::VSplit(path) => {
-                self.exit_visual_on_focus_change();
-                editor.open_window(WindowKind::Split, SplitAxis::Vertical, editor.splitright());
-                if let Some(p) = path {
-                    self.open_file_and_warn(editor, Path::new(&p))?;
-                }
-                Ok(DispatchOutcome::Continue)
+                self.open_split(SplitAxis::Vertical, path.as_deref(), editor)
             }
             ExCommand::Close => {
-                self.exit_visual_on_focus_change();
-                editor.close_active_window().map_err(map_layout_error)?;
-                Ok(DispatchOutcome::Continue)
+                self.close_or_ask(ExCommand::Close, editor, EditorState::close_active_window)
             }
             ExCommand::Only => {
                 self.exit_visual_on_focus_change();
-                editor.only_active_window();
+                editor.only_active_window().map_err(map_layout_error)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::TabNew(path) => {
                 self.exit_visual_on_focus_change();
-                editor.new_tab();
                 if let Some(p) = path {
                     self.open_file_and_warn(editor, Path::new(&p))?;
+                } else {
+                    editor.new_tab();
                 }
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::TabClose => {
-                self.exit_visual_on_focus_change();
-                editor.close_tab().map_err(map_layout_error)?;
-                Ok(DispatchOutcome::Continue)
+                self.close_or_ask(ExCommand::TabClose, editor, EditorState::close_tab)
             }
-            ExCommand::TabNext => {
+            ExCommand::TabNext | ExCommand::BufNext => {
                 self.exit_visual_on_focus_change();
                 editor.next_tab();
                 Ok(DispatchOutcome::Continue)
             }
-            ExCommand::TabPrev => {
+            ExCommand::TabPrev | ExCommand::BufPrev => {
                 self.exit_visual_on_focus_change();
                 editor.prev_tab();
                 Ok(DispatchOutcome::Continue)
@@ -258,81 +236,23 @@ impl ModalEngine {
                 editor.close_quickfix_window(QfWindowKind::Quickfix);
                 Ok(DispatchOutcome::Continue)
             }
-            ExCommand::LNext => {
-                let wid = Self::loclist_owner_window(editor);
-                let entry = {
-                    if editor.active_window_id() != wid {
-                        editor.focus_window(wid);
-                    }
-                    editor.active_loclist_mut().next().cloned()
-                }
-                .ok_or(ModalError::NoQuickfixEntry)?;
-                editor.jump_to_quickfix_entry(&entry)?;
-                Ok(DispatchOutcome::Continue)
-            }
-            ExCommand::LPrev => {
-                let wid = Self::loclist_owner_window(editor);
-                let entry = {
-                    if editor.active_window_id() != wid {
-                        editor.focus_window(wid);
-                    }
-                    editor.active_loclist_mut().prev().cloned()
-                }
-                .ok_or(ModalError::NoQuickfixEntry)?;
-                editor.jump_to_quickfix_entry(&entry)?;
-                Ok(DispatchOutcome::Continue)
-            }
-            ExCommand::LFirst => {
-                let wid = Self::loclist_owner_window(editor);
-                let entry = {
-                    if editor.active_window_id() != wid {
-                        editor.focus_window(wid);
-                    }
-                    editor.active_loclist_mut().first().cloned()
-                }
-                .ok_or(ModalError::NoQuickfixEntry)?;
-                editor.jump_to_quickfix_entry(&entry)?;
-                Ok(DispatchOutcome::Continue)
-            }
-            ExCommand::LLast => {
-                let wid = Self::loclist_owner_window(editor);
-                let entry = {
-                    if editor.active_window_id() != wid {
-                        editor.focus_window(wid);
-                    }
-                    editor.active_loclist_mut().last().cloned()
-                }
-                .ok_or(ModalError::NoQuickfixEntry)?;
-                editor.jump_to_quickfix_entry(&entry)?;
-                Ok(DispatchOutcome::Continue)
-            }
-            ExCommand::LL(idx) => {
-                let wid = Self::loclist_owner_window(editor);
-                let entry = {
-                    if editor.active_window_id() != wid {
-                        editor.focus_window(wid);
-                    }
-                    match idx {
-                        Some(n) => editor
-                            .active_loclist_mut()
-                            .select(n.saturating_sub(1))
-                            .cloned(),
-                        None => editor.active_loclist().current().cloned(),
-                    }
-                }
-                .ok_or(ModalError::NoQuickfixEntry)?;
-                editor.jump_to_quickfix_entry(&entry)?;
-                Ok(DispatchOutcome::Continue)
-            }
+            ExCommand::LNext => Self::jump_in_loclist(editor, |list| list.next().cloned()),
+            ExCommand::LPrev => Self::jump_in_loclist(editor, |list| list.prev().cloned()),
+            ExCommand::LFirst => Self::jump_in_loclist(editor, |list| list.first().cloned()),
+            ExCommand::LLast => Self::jump_in_loclist(editor, |list| list.last().cloned()),
+            ExCommand::LL(idx) => Self::jump_in_loclist(editor, |list| match idx {
+                Some(n) => list.select(n.saturating_sub(1)).cloned(),
+                None => list.current().cloned(),
+            }),
             ExCommand::LOpen => {
                 self.exit_visual_on_focus_change();
-                let wid = Self::loclist_owner_window(editor);
+                let wid = editor.loclist_window();
                 editor.open_quickfix_window(QfWindowKind::Location(wid));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LClose => {
                 self.exit_visual_on_focus_change();
-                let wid = Self::loclist_owner_window(editor);
+                let wid = editor.loclist_window();
                 editor.close_quickfix_window(QfWindowKind::Location(wid));
                 Ok(DispatchOutcome::Continue)
             }
@@ -353,7 +273,9 @@ impl ModalEngine {
                 let left = editor.active_window_id();
                 let right =
                     editor.open_window(WindowKind::Diff, SplitAxis::Vertical, editor.splitright());
-                self.open_file_and_warn(editor, Path::new(&path))?;
+                let id = editor.open_file_hidden(Path::new(&path))?;
+                editor.switch_buffer(id);
+                self.warn_if_guarded(editor);
                 editor.enable_diff_pair(left, right);
                 Ok(DispatchOutcome::Continue)
             }
@@ -421,31 +343,16 @@ impl ModalEngine {
                 crate::overwrite::save_all(editor, |_| true)?;
                 Ok(DispatchOutcome::Quit)
             }
+            ExCommand::AnswerConfirm(choice) => self.answer_confirm(choice, editor),
             ExCommand::AnswerOverwrite(answer) => self.answer_overwrite(answer, editor),
-            ExCommand::BufNext => {
-                self.exit_visual_on_focus_change();
-                editor.next_buffer();
-                self.sync_search_highlights(editor, None);
-                Ok(DispatchOutcome::Continue)
-            }
-            ExCommand::BufPrev => {
-                self.exit_visual_on_focus_change();
-                editor.prev_buffer();
-                self.sync_search_highlights(editor, None);
-                Ok(DispatchOutcome::Continue)
-            }
             ExCommand::BufDelete { force } => {
                 self.exit_visual_on_focus_change();
                 let bid = editor.active_buffer_id();
                 if !force && editor.active_buffer().is_dirty() {
-                    if self.confirm_on_ex {
-                        self.start_confirm_prompt(ExCommand::BufDelete { force: false }, editor);
-                        return Ok(DispatchOutcome::Continue);
-                    }
-                    return Err(ModalError::DirtyBuffer);
+                    self.ask_before_closing(ExCommand::BufDelete { force: false }, bid, editor);
+                    return Ok(DispatchOutcome::Continue);
                 }
-                editor.delete_buffer(bid, force)?;
-                self.sync_search_highlights(editor, None);
+                editor.close_file(bid);
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::BufList => {
@@ -467,7 +374,7 @@ impl ModalEngine {
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {
-                if crate::ex_guards::needs_confirm_prompt(&inner, editor) {
+                if crate::closing::needs_confirm_prompt(&inner, editor) {
                     let prev_confirm = self.confirm_on_ex;
                     self.confirm_on_ex = true;
                     let result = self.execute_ex_command(*inner, editor);
@@ -640,52 +547,16 @@ impl ModalEngine {
         }
     }
 
-    pub(crate) fn start_confirm_prompt(&mut self, pending: ExCommand, editor: &mut EditorState) {
-        let name = match &pending {
-            ExCommand::Quit | ExCommand::QuitAll => editor
-                .buffer_ids()
-                .filter_map(|id| editor.buffer(id))
-                .find(|b| b.is_dirty())
-                .and_then(|b| b.path())
-                .map(|p| p.display().to_string()),
-            _ => editor
-                .active_buffer()
-                .path()
-                .map(|p| p.display().to_string()),
-        };
-        let prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
-        editor.set_confirm_prompt(Some(prompt.message.clone()));
-        self.status_message.prompt(prompt.message.clone());
-        self.pending_confirm = Some(prompt);
-    }
-
     pub(crate) fn handle_confirm_key_action(
         &mut self,
         key: KeyPress,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
-        if let Some(prompt) = self.pending_confirm.take() {
-            match ConfirmPrompt::handle_key(key) {
-                Some(ConfirmChoice::Save) => {
-                    editor.set_confirm_prompt(None);
-                    return self.save_then(prompt.pending, editor);
-                }
-                Some(ConfirmChoice::Discard) => {
-                    editor.set_confirm_prompt(None);
-                    let forced = ConfirmPrompt::discard_variant(&prompt.pending);
-                    return self.execute_ex_command(forced, editor);
-                }
-                Some(ConfirmChoice::Cancel) => {
-                    editor.set_confirm_prompt(None);
-                    self.status_message.clear();
-                    return Ok(DispatchOutcome::Continue);
-                }
-                None => {
-                    editor.set_confirm_prompt(Some(prompt.message.clone()));
-                    self.pending_confirm = Some(prompt);
-                    return Ok(DispatchOutcome::Continue);
-                }
-            }
+        if self.pending_confirm.is_some() {
+            return ConfirmPrompt::handle_key(key)
+                .map_or(Ok(DispatchOutcome::Continue), |choice| {
+                    self.answer_confirm(choice, editor)
+                });
         }
 
         if let Some(mut session) = self.pending_sub_confirm.take() {

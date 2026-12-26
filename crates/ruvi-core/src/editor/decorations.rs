@@ -307,6 +307,7 @@ impl EditorState {
         if !starts.is_sorted() {
             starts.sort_unstable();
         }
+        self.search_buffer = self.active_buffer_id();
         self.search_highlights = Arc::new(highlights);
         self.search_match_starts = Arc::new(starts);
         self.current_search_match = current_match;
@@ -319,13 +320,21 @@ impl EditorState {
         match_starts: Arc<Vec<(BufferRow, usize)>>,
         current_match: Option<(BufferRow, usize, usize)>,
     ) {
+        self.search_buffer = self.active_buffer_id();
         self.search_highlights = highlights;
         self.search_match_starts = match_starts;
         self.current_search_match = current_match;
     }
 
+    /// The buffer the search highlights were last set for.
+    #[must_use]
+    pub const fn search_buffer(&self) -> BufferId {
+        self.search_buffer
+    }
+
     /// Clears all search match highlights from [`RenderSnapshot`].
     pub fn clear_search_highlights(&mut self) {
+        self.search_buffer = self.active_buffer_id();
         if !self.search_highlights.is_empty() {
             self.search_highlights = Arc::new(BTreeMap::new());
         }

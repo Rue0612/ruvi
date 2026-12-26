@@ -16,6 +16,10 @@ pub enum LayoutError {
     /// Returned when a target window ID does not exist in the layout tree.
     #[error("window {0:?} not found")]
     WindowNotFound(WindowId),
+    /// Returned when closing would lose the unsaved changes of a file no
+    /// other window shows (`E445`).
+    #[error("E445: No write since last change in a file this would close")]
+    UnsavedChanges(BufferId),
 }
 
 /// Maximum number of entries retained in [`JumpList`].
@@ -536,6 +540,8 @@ pub struct TabPage {
     pub active_window: WindowId,
     /// Optional custom tab label.
     pub label: Option<String>,
+    /// The tab the user was in when a file opened in this one.
+    pub opened_from: Option<TabId>,
 }
 
 impl TabPage {
@@ -547,6 +553,7 @@ impl TabPage {
             root: LayoutNode::Leaf(window_id),
             active_window: window_id,
             label: None,
+            opened_from: None,
         }
     }
 }
