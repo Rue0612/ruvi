@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [features]
 default = []
-treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver"]
+treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver", "dep:serde_json"]
 
 [dependencies]
 compact_str = { workspace = true }
@@ -21,6 +21,7 @@ ropey = { workspace = true }
 ruvi-plugin-sdk = { workspace = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }

@@ -4,6 +4,7 @@
 use super::super::lock::Lockfile;
 use super::super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
 use super::super::plugins::{self, PluginSpec};
+use super::super::programs::{self, Newest};
 use super::super::sidecars::{self, SidecarSpec};
 use super::{Kind, Manager, Outcome, Report, installed_outcome};
 
@@ -41,7 +42,10 @@ impl Manager<'_> {
         };
         for found in sidecars::sidecar_specs(spec, &decl) {
             match found {
-                Ok(sidecar) => self.install_sidecar(&sidecar, lock, newest, report, on_progress),
+                Ok(sidecar) => {
+                    self.install_sidecar(&sidecar, lock, newest, report, on_progress);
+                    self.install_program(&sidecar, report, on_progress);
+                }
                 Err(e) => report.push(Kind::Plugin, &spec.name, Outcome::Failed(e)),
             }
         }
@@ -89,6 +93,36 @@ impl Manager<'_> {
         let outcome = match result {
             Ok(Some(m)) => installed_outcome(from, m.version),
             Ok(None) => Outcome::UpToDate(from.unwrap_or_default()),
+            Err(e) => Outcome::Failed(e),
+        };
+        report.push(Kind::Plugin, &label, outcome);
+    }
+
+    /// Installs the newest version of the program that an installed sidecar
+    /// runs, if it declares one (decision 0058).
+    fn install_program(
+        &self,
+        spec: &SidecarSpec,
+        report: &mut Report,
+        on_progress: &mut dyn FnMut(Kind, &str),
+    ) {
+        let sidecars = sidecars::sidecars_root(&self.dirs.plugins);
+        if !spec.download || sidecars::read_installed(&sidecars, &spec.plugin, &spec.name).is_none()
+        {
+            return;
+        }
+        let (decl, source) = match programs::declared(&self.dirs.plugins, spec) {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(e) => return report.push(Kind::Plugin, &spec.label(), Outcome::Failed(e)),
+        };
+        let label = format!("{}/{}", spec.label(), decl.executable);
+        on_progress(Kind::Plugin, &label);
+        let root = programs::programs_root(&self.dirs.plugins);
+        let from = programs::read_installed(&root, &spec.plugin, &spec.name).map(|m| m.version);
+        let outcome = match programs::install_newest(&root, spec, &decl, &source) {
+            Ok(Newest::Installed(m)) => installed_outcome(from, m.version),
+            Ok(Newest::Kept(version)) => Outcome::UpToDate(version),
             Err(e) => Outcome::Failed(e),
         };
         report.push(Kind::Plugin, &label, outcome);
