@@ -75,7 +75,9 @@ use crate::app::actions::{
 use crate::app::buffers::{
     on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
 };
-use crate::app::input::{coalesce_events, input_to_app_event, map_ui_key_event};
+use crate::app::input::{
+    build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
+};
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
@@ -273,6 +275,8 @@ struct RuntimeServices {
     tree_float: Option<FloatId>,
     /// Who the choice dialog on screen belongs to.
     dialog: app::dialog::DialogState,
+    /// Keeps typing from answering a question that opens by itself.
+    questions: app::questions::Questions,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
@@ -471,7 +475,6 @@ fn event_loop(
     let mut raw_burst: Vec<AppEvent> = Vec::with_capacity(32);
     let mut coalesced: Vec<AppEvent> = Vec::with_capacity(32);
     let mut tty_permit_held = permit_tx.try_send(()).is_ok();
-    let mut last_key_at = Instant::now();
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
 
@@ -483,9 +486,8 @@ fn event_loop(
         let hold_armed = !cursor_hold_fired
             && matches!(modal.mode(), Mode::Normal)
             && services.plugins.wants(EventKind::CursorHold);
-        let hold_wait = hold_armed.then(|| {
-            Duration::from_millis(config.updatetime).saturating_sub(now.duration_since(last_key_at))
-        });
+        let updatetime = Duration::from_millis(config.updatetime);
+        let hold_wait = hold_armed.then(|| services.questions.idle_in(updatetime, now));
         let pending_wait = modal.pending_timeout();
         let watcher_wait = services
             .watcher
@@ -507,6 +509,7 @@ fn event_loop(
             hold_wait,
             yank_wait,
             progress_wait,
+            services.questions.wait(now),
             services.recovery.wait(now),
         ]
         .into_iter()
@@ -562,7 +565,7 @@ fn event_loop(
             if editor.expire_yank_flash(Instant::now()) {
                 needs_redraw = true;
             }
-            if hold_armed && last_key_at.elapsed() >= Duration::from_millis(config.updatetime) {
+            if hold_armed && services.questions.is_idle(updatetime) {
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
@@ -620,7 +623,8 @@ fn event_loop(
                 AppEvent::Input(input) => match input {
                     InputEvent::Key(key_ev) => {
                         if let Some(kp) = map_ui_key_event(key_ev) {
-                            last_key_at = Instant::now();
+                            let asked = editor.dialog().is_some();
+                            let answer = services.questions.answer(kp, asked);
                             cursor_hold_fired = false;
                             let term = (grid.width(), grid.height());
                             let prompt = app::messages::key(kp, editor, modal, term);
@@ -633,9 +637,9 @@ fn event_loop(
                                 .and_then(|lsp| lsp.menu_key(editor, kp))
                             {
                                 needs_redraw |= redraw;
-                            } else if editor.dialog().is_some() {
+                            } else if asked {
                                 // The dialog blocks the editor: it takes every key.
-                                if let Some(input) = app::dialog::input_for_key(kp) {
+                                if let Some(input) = answer {
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, config, services);
                                 }
@@ -686,12 +690,9 @@ fn event_loop(
                             // `mouse` disabled: ignore all mouse input.
                         } else if let Some(dialog) = editor.dialog() {
                             // The dialog blocks the editor: it takes every click.
-                            if let Some(input) = app::dialog::input_for_mouse(
-                                dialog,
-                                mouse,
-                                grid.width(),
-                                grid.height(),
-                            ) {
+                            let (cols, rows) = (grid.width(), grid.height());
+                            let input = app::dialog::input_for_mouse(dialog, mouse, cols, rows);
+                            if let Some(input) = services.questions.click(input) {
                                 needs_redraw |=
                                     app::dialog::feed(input, editor, modal, config, services);
                             }
@@ -722,6 +723,11 @@ fn event_loop(
             }
         }
 
+        if let Some(code) =
+            app::overwrite::run_answer(editor, modal, config, grid, frontend, services)?
+        {
+            return Ok(code);
+        }
         if process_watcher_events(editor, modal, config, frontend, services) {
             needs_redraw = true;
         }
@@ -753,17 +759,6 @@ fn event_loop(
             tty_permit_held = true;
         }
     }
-}
-
-fn build_scope_context(editor: &EditorState) -> ScopeContext {
-    let mut ctx = ScopeContext::new(editor.active_buffer_id());
-    if let Some(ft) = editor.active_buffer().filetype() {
-        ctx = ctx.with_filetype(ft);
-    }
-    if let Some(layer) = editor.active_key_layer() {
-        ctx = ctx.with_layer(layer);
-    }
-    ctx
 }
 
 fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> bool {

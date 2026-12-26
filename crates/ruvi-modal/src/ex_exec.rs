@@ -76,7 +76,7 @@ impl ModalEngine {
     }
 
     #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-    pub(crate) fn execute_ex_command(
+    pub(crate) fn run_ex_command(
         &mut self,
         cmd: ExCommand,
         editor: &mut EditorState,
@@ -403,16 +403,7 @@ impl ModalEngine {
             }
             ExCommand::ForceQuitAll => Ok(DispatchOutcome::Quit),
             ExCommand::WriteAll => {
-                let ids: Vec<BufferId> = editor.buffer_ids().collect();
-                for bid in ids {
-                    if editor
-                        .buffer(bid)
-                        .is_some_and(|b| b.is_dirty() && b.path().is_some())
-                        && let Some(buf) = editor.buffer_mut(bid)
-                    {
-                        io::save_file(buf, None, false)?;
-                    }
-                }
+                crate::overwrite::save_all(editor, |b| b.path().is_some())?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LspRename(name) => Ok(DispatchOutcome::Custom(CommandId::new(format!(
@@ -427,16 +418,10 @@ impl ModalEngine {
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {
-                let ids: Vec<BufferId> = editor.buffer_ids().collect();
-                for bid in ids {
-                    if editor.buffer(bid).is_some_and(Buffer::is_dirty)
-                        && let Some(buf) = editor.buffer_mut(bid)
-                    {
-                        io::save_file(buf, None, false)?;
-                    }
-                }
+                crate::overwrite::save_all(editor, |_| true)?;
                 Ok(DispatchOutcome::Quit)
             }
+            ExCommand::AnswerOverwrite(answer) => self.answer_overwrite(answer, editor),
             ExCommand::BufNext => {
                 self.exit_visual_on_focus_change();
                 editor.next_buffer();
@@ -683,29 +668,7 @@ impl ModalEngine {
             match ConfirmPrompt::handle_key(key) {
                 Some(ConfirmChoice::Save) => {
                     editor.set_confirm_prompt(None);
-                    match &prompt.pending {
-                        ExCommand::Quit | ExCommand::QuitAll => {
-                            let active_id = editor.active_buffer_id();
-                            if editor.active_buffer().is_dirty() {
-                                self.save_buffer(editor, None, false)?;
-                            }
-                            let ids: Vec<BufferId> = editor.buffer_ids().collect();
-                            for bid in ids {
-                                if bid != active_id
-                                    && editor.buffer(bid).is_some_and(Buffer::is_dirty)
-                                    && let Some(buf) = editor.buffer_mut(bid)
-                                {
-                                    io::save_file(buf, None, false)?;
-                                }
-                            }
-                        }
-                        _ => {
-                            if editor.active_buffer().is_dirty() {
-                                self.save_buffer(editor, None, false)?;
-                            }
-                        }
-                    }
-                    return self.execute_ex_command(prompt.pending, editor);
+                    return self.save_then(prompt.pending, editor);
                 }
                 Some(ConfirmChoice::Discard) => {
                     editor.set_confirm_prompt(None);

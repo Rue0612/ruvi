@@ -1,6 +1,8 @@
 //! What the chat tab's keys do (decision 0032): commands bound in the
 //! `chat` context of `[keymaps]`, active only in a plugin's chat tab.
 
+use std::time::Instant;
+
 use ruvi_core::editor::EditorState;
 use ruvi_core::layout::Rect;
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
@@ -182,7 +184,9 @@ impl PluginUi {
             true
         } else if rect_has(chat_area(editor), at) {
             self.docked.set_focus(tab, false);
-            self.chats.click(editor, at.1);
+            if !self.chats.click_answer(editor, at, Instant::now()) {
+                self.chats.click(editor, at.1);
+            }
             true
         } else {
             false

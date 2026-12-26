@@ -2,6 +2,7 @@
 
 mod cell_modifiers;
 pub mod chat;
+pub mod chat_card;
 mod dialog;
 pub mod docked_input;
 pub mod flow;

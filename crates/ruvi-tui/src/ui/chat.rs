@@ -11,6 +11,7 @@ use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use crate::ui::chat_card::{ChatCard, render_card_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::selection::SELECTION_GLYPH;
 use crate::ui::shown_text::{cells, shown_cells};
@@ -67,6 +68,8 @@ pub struct ChatFrame<'a> {
     pub matches: &'a BTreeMap<usize, Vec<ChatMatch>>,
     /// Indices of the blocks marked to reply to.
     pub marked: &'a BTreeSet<usize>,
+    /// The questions that wait for an answer, by block.
+    pub cards: &'a BTreeMap<usize, ChatCard<'a>>,
 }
 
 /// Draws the rows of `frame.layout` from `frame.view.top` into `area`.
@@ -77,6 +80,7 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
         view,
         matches,
         marked,
+        cards,
     } = *frame;
     let selected = view.selected(layout);
     for screen_row in 0..area.height {
@@ -110,6 +114,9 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
             && area.width > 0
         {
             grid.set_cell(row, area.col, bar, color, bg, None, CellModifiers::NONE);
+        }
+        if let Some(card) = cards.get(&line.block) {
+            render_card_row(grid, (row, area), line.kind, card, bg, theme);
         }
         if let ChatRowKind::Text { first, start, end } = line.kind {
             if is_selected && first {

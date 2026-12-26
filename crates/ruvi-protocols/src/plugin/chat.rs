@@ -63,6 +63,16 @@ pub struct ChatWriteParams {
     pub text: String,
 }
 
+/// One block of a chat, for a question the chat itself shows
+/// (`ui/confirm` with `chat`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatBlockRef {
+    /// The tab whose chat it is.
+    pub tab: TabRef,
+    /// The block's id.
+    pub block: u64,
+}
+
 /// `chat/open` parameters (Ruvi → plugin): the user opened a block, with
 /// `<CR>` or a click on a review. The plugin decides what to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

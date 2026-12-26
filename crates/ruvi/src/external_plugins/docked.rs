@@ -311,6 +311,13 @@ impl Docked {
         self.inputs.get(&tab).is_some_and(|i| i.focused)
     }
 
+    /// Whether the user has a half-written text in the input of `tab`.
+    pub(crate) fn is_writing(&self, tab: TabId) -> bool {
+        self.inputs
+            .get(&tab)
+            .is_some_and(|i| i.focused && !i.text.text().is_empty())
+    }
+
     /// The notifications queued since the last call.
     pub(super) fn take_outgoing(&mut self) -> Vec<Notice> {
         std::mem::take(&mut self.outgoing)

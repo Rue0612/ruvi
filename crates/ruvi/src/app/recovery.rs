@@ -19,7 +19,7 @@ use ruvi_core::persistence::{
     rope_sha256, unix_now_secs,
 };
 use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::{ModalEngine, Mode};
+use ruvi_modal::ModalEngine;
 
 use super::dialog::{DialogOwner, DialogResolution};
 use super::recovery_writer::{Job, Snapshot, Writer};
@@ -359,8 +359,8 @@ fn age(secs: u64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
-/// Keeps the copies up to date and asks about one an earlier session left, in
-/// Normal mode with no other question open. Returns `true` when the screen
+/// Keeps the copies up to date and asks about one an earlier session left,
+/// when a question may open ([`super::questions::may_open`]). Returns `true` when the screen
 /// needs a redraw.
 pub(crate) fn tick(
     editor: &mut EditorState,
@@ -371,19 +371,19 @@ pub(crate) fn tick(
     services
         .recovery
         .sync(editor, config.swapfile, Instant::now());
-    if modal.mode() != Mode::Normal
-        || modal.has_pending_confirm()
-        || services.dialog.is_open()
-        || editor.dialog().is_some()
-    {
+    if !super::questions::may_open(editor, modal, services) {
         return false;
     }
     let Some(dialog) = services.recovery.next_question(editor) else {
         return false;
     };
-    services
+    let asked = services
         .dialog
-        .open_host_question(editor, DialogOwner::Recovery, dialog)
+        .open_host_question(editor, DialogOwner::Recovery, dialog);
+    if asked {
+        services.questions.opened(Instant::now());
+    }
+    asked
 }
 
 /// Handles the user's answer to the recovery question.
