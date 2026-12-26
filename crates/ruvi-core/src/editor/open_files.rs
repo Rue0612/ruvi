@@ -63,8 +63,9 @@ impl EditorState {
     }
 
     /// Takes the user to buffer `id`: to the window that shows it, in this tab
-    /// first, or to a new tab after the current one. An empty buffer without
-    /// a name gives its place instead. Returns `false` when there is no such
+    /// first, or to a tab of its own, which is the preview tab for a file not
+    /// changed since it was read. An empty buffer without a name gives its
+    /// place instead. Returns `false` when there is no such
     /// buffer.
     pub fn go_to_buffer(&mut self, id: BufferId) -> bool {
         if !self.buffers.contains_key(&id) {
@@ -82,9 +83,13 @@ impl EditorState {
             if !self.is_shown(active) {
                 self.drop_buffer(active);
             }
+            self.start_preview(id);
             return true;
         }
-        self.show_in_new_tab(id);
+        if !self.take_over_preview(id) {
+            self.show_in_new_tab(id);
+            self.start_preview(id);
+        }
         true
     }
 
@@ -123,7 +128,7 @@ impl EditorState {
     }
 
     /// Shows buffer `id` in a new tab after the current one and goes there.
-    fn show_in_new_tab(&mut self, id: BufferId) {
+    pub(super) fn show_in_new_tab(&mut self, id: BufferId) {
         let from = self.active_tab;
         let win_id = self.new_window_of(id);
         let before = &self.windows[&self.active_window];

@@ -449,6 +449,8 @@ pub enum ExCommand {
     TabNew(Option<String>),
     /// Close active tabpage (`:tabclose` / `:tabc`).
     TabClose,
+    /// `:pin`: keep the preview tab.
+    Pin,
     /// Switch to next tabpage (`:tabnext` / `:tabn`).
     TabNext,
     /// Switch to previous tabpage (`:tabprev` / `:tabp` / `:tabN`).
@@ -814,6 +816,8 @@ pub enum Action {
     /// Focus the previously used window in any tabpage, like Alt+Tab
     /// (`<S-Tab>`); quick repeated presses go further back.
     SwitchRecentWindow,
+    /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
+    PinTab,
     /// Switch to next tabpage (`gt`).
     NextTab(usize),
     /// Switch to previous tabpage (`gT`).

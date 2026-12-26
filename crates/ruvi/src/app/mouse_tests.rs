@@ -89,3 +89,27 @@ fn the_icon_of_an_unsaved_file_asks_first() {
     assert_eq!(dialog.body, ["a.rs has unsaved changes."]);
     assert!(editor.confirm_prompt().is_none(), "asked in one place");
 }
+
+#[test]
+fn a_double_click_keeps_the_preview_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.rs");
+    std::fs::write(&file, "a\n").unwrap();
+    let mut editor = EditorState::new();
+    let _ = editor.new_tab();
+    editor.open_file(&file).unwrap();
+    let mut modal = ModalEngine::new();
+    let grid = CellGrid::new(COLS, ROWS);
+    sync_viewport(&mut editor, COLS, ROWS);
+    assert!(editor.tab_snapshots()[1].preview);
+    // `┃[No Name]  ` takes the first columns, the file's tab follows.
+    let tab_close = editor.tab_close().clone();
+    let tabs = editor.tab_snapshots();
+    let column = (0..COLS)
+        .find(|&col| tabline_hit_test(&tabs, &tab_close, COLS, col, 0) == Some(tabs[1].id))
+        .unwrap();
+    let click = mouse(MouseKind::Down(MouseButton::Left), column);
+    assert!(!handle_mouse_event(click, &mut editor, &mut modal, &grid));
+    assert!(handle_mouse_event(click, &mut editor, &mut modal, &grid));
+    assert!(!editor.tab_snapshots()[1].preview);
+}

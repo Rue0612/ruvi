@@ -385,7 +385,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
     let mut editor = EditorState::new();
     let bid_a = editor.open_file(&file_a).unwrap();
     let w1 = editor.active_window_id();
-
+    editor.pin(bid_a);
     // Global mark 'A on file_a row 10
     let c10 = CharIdx(editor.active_buffer().rope().line_to_char(10) + 2);
     editor.set_cursor(c10);

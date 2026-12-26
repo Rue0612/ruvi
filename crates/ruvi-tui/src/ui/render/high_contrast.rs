@@ -116,6 +116,7 @@ impl TablineTheme {
             inactive_indicator_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
             hover_bg: Color::Rgb(86, 90, 112),                // #565A70 (3.08:1 vs black)
             close_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
+            preview_fg: None,
         }
     }
 }

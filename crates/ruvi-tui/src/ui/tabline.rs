@@ -44,6 +44,8 @@ pub(crate) struct TabSpan {
     pub label: String,
     /// The mouse is over this tab.
     pub hovered: bool,
+    /// The preview tab: a dotted mark and an italic label.
+    pub preview: bool,
     /// Column of the close icon, when the tab kept room for it.
     pub close: Option<u16>,
 }
@@ -237,6 +239,7 @@ fn place_tabs(
                 modified: tab.dirty,
                 label,
                 hovered: tab.hovered,
+                preview: tab.preview,
                 close: (reserve > 0).then(|| to_col(label_end + usize::from(tab_close.padding))),
             }
         })
@@ -324,6 +327,7 @@ mod tests {
             dirty,
             window_count: windows,
             hovered: false,
+            preview: false,
         }
     }
 

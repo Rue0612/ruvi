@@ -53,6 +53,8 @@ impl EditorState {
         let new_id = WindowId(self.next_window_id);
         self.next_window_id = self.next_window_id.saturating_add(1);
 
+        // A file shown twice is being worked on, so it keeps its tab.
+        let _ = self.pin(self.active_buffer_id());
         let cur = &self.windows[&self.active_window];
         let mut new_win =
             WindowState::new(new_id, cur.buffer_id, cur.options.clone(), cur.viewport);

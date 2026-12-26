@@ -491,6 +491,7 @@ mod tests {
         assert_eq!(
             keys(&hints),
             vec![
+                ("k".into(), "[K]eep this tab".into(), false),
                 ("O".into(), "Open all folds".into(), false),
                 ("q".into(), "Open diagnostic [Q]uickfix list".into(), false),
                 ("z".into(), "Toggle [Z]fold".into(), false),
@@ -500,7 +501,6 @@ mod tests {
         );
         // The popup holds the prefix: no timeout, so `<Space>` never runs as a motion.
         assert_eq!(engine.pending_timeout(), None);
-
         press(&mut engine, "u");
         let hints = engine.key_hints().unwrap();
         assert_eq!(hints.prefix, "<Space>u");

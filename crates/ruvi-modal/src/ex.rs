@@ -543,6 +543,10 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             Ok(ExCommand::Only)
         }
         "tabnew" | "tabe" | "tabedit" => Ok(ExCommand::TabNew(opt_arg(rest))),
+        "pin" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::Pin)
+        }
         "tabc" | "tabclose" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::TabClose)

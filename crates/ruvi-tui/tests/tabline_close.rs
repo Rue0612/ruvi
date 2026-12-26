@@ -122,6 +122,7 @@ fn narrow_tabline_hit_tests_match_the_layout() {
         dirty,
         window_count: 1,
         hovered: false,
+        preview: false,
     };
     let narrow_tabs = vec![tab(1, "abcdef", true, false), tab(2, "xyz", false, true)];
     let tc = TabClose::hidden();

@@ -34,16 +34,23 @@ Every open file has a tab, and no file stays open out of sight.
 - Closing the last window of a file closes the file. With unsaved changes, Ruvi asks first: save, close without saving, or cancel
 - Files changed in the background, such as by a rename, get tabs at the end of the bar, unsaved. You stay where you are, and `:wa` saves them all
 
+## Preview Tab (`preview-tab`)
+
+A file you only look at shares one tab: the next file you open takes it over, and the one there closes. Its mark is dotted (`┋`) and its name italic.
+
+A file keeps its tab once you edit it, split it, or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. The action is `tab.pin`.
+
 ## Tabpages
 
 - `:tabnew [file]` (`:tabe`) — New tab, or the tab the file already has
 - `:tabc` (`:tabclose`) — Close the tab and its files
+- `:pin` — Keep the preview tab (`:help preview-tab`)
 - `gt` / `:tabn` / `:bn` — Next tab
 - `gT` / `:tabp` / `:bp` — Previous tab
 
 With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab closes its files (`:help open-files`).
 
-` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A `┃` mark starts each tab: blue on the current one, gray on the others. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`.
+` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A `┃` mark starts each tab: blue on the current one, gray on the others. The preview tab (`:help preview-tab`) has a gray dotted mark `┋` and an italic name. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`, `tabline_preview_fg`.
 
 ## Quickfix & Location Lists
 
