@@ -80,7 +80,7 @@ impl MapView {
             self.scrolled = None;
         }
         let _ = self.select(session, &id);
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         self.keep_visible(&map, view);
         true
     }

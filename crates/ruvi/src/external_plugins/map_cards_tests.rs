@@ -117,7 +117,7 @@ fn a_project_opens_its_own_map_and_past_its_edge_is_the_way_out() {
     assert_eq!(actions(&mut ui), [], "going in is no action");
     let level = |ui: &mut PluginUi, editor: &EditorState| {
         let (_, _, map) = layout_here(&mut ui.maps, &mut ui.flows, editor).unwrap();
-        map.level
+        map.level.clone()
     };
     assert_eq!(level(&mut ui, &editor).as_deref(), Some("p1"));
     for out in [SELECT_LEFT, UP, WHOLE] {
@@ -225,6 +225,108 @@ fn asking_for_an_open_map_goes_to_it_and_back_returns() {
     assert_eq!(editor.active_tab_id(), map);
     let _ = ui.map_command(BACK, &mut editor);
     assert_eq!(editor.active_tab_id(), elsewhere);
+}
+
+#[test]
+fn idle_ticks_skip_layout_and_navigation_runs_layout_at_most_once() {
+    use ruvi_core::flow::map::around_layout_calls;
+    use ruvi_protocols::plugin::UiFlowUpdateParams;
+
+    let mut editor = EditorState::new();
+    editor.open_text("mine\n", None);
+    let other_tab = editor.active_tab_id();
+    editor.sync_visible_viewports(100, 28, |_, _| 0);
+    let mut reg = registry();
+    let mut ui = PluginUi::default();
+    let flow = open(&mut ui, &mut editor, &[3, 2]);
+    let map_tab = editor.active_tab_id();
+    assert!(ui.in_map_tab(&editor));
+
+    let mut grid = CellGrid::new(100, 28);
+    let theme = UiTheme::default();
+    let tick = |ui: &mut PluginUi, editor: &mut EditorState, reg: &KeymapRegistry| {
+        let _ = ui.sync_maps(editor);
+        ui.sync_card_keys(editor, reg);
+    };
+    let draw = |ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid| {
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, &theme);
+    };
+
+    // Initial tick + render populates layout cache and reads CardKeys once.
+    let layouts_before = around_layout_calls();
+    let reads_before = card_keys_reads();
+    tick(&mut ui, &mut editor, &reg);
+    draw(&ui, &editor, &mut grid);
+    assert_eq!(around_layout_calls() - layouts_before, 1);
+    assert_eq!(card_keys_reads() - reads_before, 1);
+
+    // Repeated idle ticks + renders must perform zero `around::layout` and zero `CardKeys::read`.
+    let layouts_before = around_layout_calls();
+    let reads_before = card_keys_reads();
+    for _ in 0..5 {
+        tick(&mut ui, &mut editor, &reg);
+        draw(&ui, &editor, &mut grid);
+    }
+    assert_eq!(around_layout_calls() - layouts_before, 0);
+    assert_eq!(card_keys_reads() - reads_before, 0);
+
+    // One directional keypress + tick + render must run `around::layout` at most once.
+    let layouts_before = around_layout_calls();
+    let reads_before = card_keys_reads();
+    let _ = ui.map_command(SELECT_RIGHT, &mut editor);
+    tick(&mut ui, &mut editor, &reg);
+    draw(&ui, &editor, &mut grid);
+    assert_eq!(selected(&mut ui, &editor), "p1");
+    assert_eq!(around_layout_calls() - layouts_before, 1);
+    assert_eq!(card_keys_reads() - reads_before, 0);
+
+    // Updating a keymap re-reads CardKeys once on the next tick without recomputing layout.
+    let layouts_before = around_layout_calls();
+    let reads_before = card_keys_reads();
+    reg.bind_notation(
+        KeyScope::ModeFiletype {
+            mode: Mode::Normal,
+            filetype: MAP_FILETYPE.into(),
+        },
+        "g",
+        ruvi_modal::Action::NoOp,
+        "test",
+    )
+    .unwrap();
+    tick(&mut ui, &mut editor, &reg);
+    assert_eq!(around_layout_calls() - layouts_before, 0);
+    assert_eq!(card_keys_reads() - reads_before, 1);
+
+    // Switching away and back re-syncs CardKeys once without recomputing layout.
+    let layouts_before = around_layout_calls();
+    let reads_before = card_keys_reads();
+    assert!(editor.switch_tab(other_tab));
+    tick(&mut ui, &mut editor, &reg);
+    assert_eq!(card_keys_reads() - reads_before, 0);
+    assert!(editor.switch_tab(map_tab));
+    tick(&mut ui, &mut editor, &reg);
+    assert_eq!(around_layout_calls() - layouts_before, 0);
+    assert_eq!(card_keys_reads() - reads_before, 1);
+
+    // Live plugin `ui/flow/update` bumps revision and invalidates cached layout.
+    let layouts_before = around_layout_calls();
+    let update: UiFlowUpdateParams = serde_json::from_value(json!({
+        "flow": flow,
+        "upsertNodes": [{
+            "id": "p0",
+            "title": "p0 updated",
+            "card": { "label": "PROJECT", "border": "double", "style": "info" }
+        }]
+    }))
+    .unwrap();
+    let _ = ui.flows.handle_update("harness", update).unwrap();
+    draw(&ui, &editor, &mut grid);
+    assert_eq!(around_layout_calls() - layouts_before, 1);
+    let text: String = (0..28)
+        .map(|r| grid.row_text(r))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("p0 updated"), "{text}");
 }
 
 /// Sends the map's flow `method` with `params`, as its plugin would.

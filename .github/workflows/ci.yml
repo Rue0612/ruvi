@@ -75,11 +75,17 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy (ruvi-plugin-sdk --all-features)
+        run: cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
       # Runs after Clippy so it reuses the dependency metadata already built.
       - name: Rustdoc
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --locked
+      - name: Rustdoc (ruvi-plugin-sdk --all-features)
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc -p ruvi-plugin-sdk --no-deps --all-features --locked
 
   test:
     name: Tests (with Neovim oracle)
@@ -122,6 +128,8 @@ jobs:
         env:
           RUVI_VIM_ORACLE: "1"
         run: cargo test --workspace --locked
+      - name: Test ruvi-plugin-sdk (--all-features)
+        run: cargo test -p ruvi-plugin-sdk --all-features --locked
 
   msrv:
     name: MSRV
@@ -147,6 +155,8 @@ jobs:
       # compiler without affecting the promise made to users.
       - name: Check on Rust ${{ env.RUSTUP_TOOLCHAIN }}
         run: cargo check --workspace --locked
+      - name: Check ruvi-plugin-sdk (--all-features) on Rust ${{ env.RUSTUP_TOOLCHAIN }}
+        run: cargo check -p ruvi-plugin-sdk --all-features --locked
 
   deny:
     name: cargo-deny
@@ -222,6 +232,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check all targets
         run: cargo check --workspace --all-targets --locked
+      - name: Check ruvi-plugin-sdk (--all-features)
+        run: cargo check -p ruvi-plugin-sdk --all-targets --all-features --locked
 
   ci-success:
     name: CI success

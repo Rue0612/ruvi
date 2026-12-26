@@ -319,3 +319,108 @@ fn narrow_dialogs_scroll_to_completion_confirm_and_hit_test_accurately() {
         assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
     }
 }
+
+#[test]
+fn render_dialog_places_block_cursor_on_selected_choice_and_tracks_movement() {
+    let theme = UiTheme::default();
+    let mut d = dialog();
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &theme);
+    let text = screen(&grid);
+    let not_now_row =
+        u16::try_from(text.iter().position(|l| l.contains("Not now")).unwrap()).unwrap();
+    let marker_col = u16::try_from(
+        text[usize::from(not_now_row)]
+            .chars()
+            .position(|c| c == '❯')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((not_now_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+
+    // Move selection to "Trust" (index 0) and verify hardware cursor follows.
+    d.selected = 0;
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &theme);
+    let text = screen(&grid);
+    let trust_row =
+        u16::try_from(text.iter().position(|l| l.contains("❯ Trust")).unwrap()).unwrap();
+    assert_eq!(grid.cursor_pos(), Some((trust_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+}
+
+#[test]
+fn render_dialog_parks_cursor_on_position_row_while_scrolling_long_question() {
+    let theme = UiTheme::default();
+    let mut d = long_dialog(20);
+    let mut grid = CellGrid::new(100, 16);
+    render_dialog(&d, &mut grid, &theme);
+    let text = screen(&grid);
+    let pos_row = u16::try_from(
+        text.iter()
+            .position(|l| l.contains("read to the end to answer"))
+            .unwrap(),
+    )
+    .unwrap();
+    let (cur_row, _cur_col) = grid.cursor_pos().expect("cursor set on scroll status");
+    assert_eq!(cur_row, pos_row);
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+
+    // Scroll to the end so choices become answerable, then verify cursor moves to selected choice.
+    if let Some(window) = dialog_window(&d, 100, 16) {
+        d.shown(window);
+    }
+    while !allows(&d) {
+        d.input(DialogInput::Next);
+        if let Some(window) = dialog_window(&d, 100, 16) {
+            d.shown(window);
+        }
+    }
+    let mut grid = CellGrid::new(100, 16);
+    render_dialog(&d, &mut grid, &theme);
+    let text = screen(&grid);
+    let deny_row = u16::try_from(text.iter().position(|l| l.contains("❯ Deny")).unwrap()).unwrap();
+    assert_eq!(grid.cursor_pos().map(|(r, _)| r), Some(deny_row));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+}
+
+#[test]
+fn render_dialog_draws_compact_fallback_on_tiny_viewports() {
+    let theme = UiTheme::default();
+    for (w, h) in [(4, 2), (3, 1)] {
+        let mut grid = CellGrid::new(w, h);
+        render_dialog(&dialog(), &mut grid, &theme);
+        let full = screen(&grid).join("\n");
+        assert!(full.contains("Esc"), "{w}x{h} missing Esc hint:\n{full}");
+        assert_eq!(grid.cursor_pos(), Some((0, 0)));
+        assert_eq!(grid.cursor_shape(), CursorShape::Block);
+    }
+    let mut one = CellGrid::new(1, 1);
+    render_dialog(&dialog(), &mut one, &theme);
+    assert_ne!(row_text(&one, 0).trim(), "");
+    assert_eq!(one.cursor_pos(), Some((0, 0)));
+    assert_eq!(one.cursor_shape(), CursorShape::Block);
+}
+
+#[test]
+fn render_snapshot_to_grid_preserves_dialog_cursor_over_editor() {
+    let mut editor = ruvi_core::editor::EditorState::new();
+    editor.set_dialog(Some(dialog()));
+    let snapshot = editor.render_snapshot("INSERT", None, None);
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(100, 30);
+    crate::ui::render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+    let text = screen(&grid);
+    let not_now_row =
+        u16::try_from(text.iter().position(|l| l.contains("❯ Not now")).unwrap()).unwrap();
+    let marker_col = u16::try_from(
+        text[usize::from(not_now_row)]
+            .chars()
+            .position(|c| c == '❯')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((not_now_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+}

@@ -10,7 +10,7 @@ use super::types::{
 use super::validate::{format_flow_title, paths_match};
 
 /// State of a single open flow overlay.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq)]
 pub struct FlowSession {
     /// Unique session identifier.
     pub id: u64,
@@ -42,9 +42,40 @@ pub struct FlowSession {
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// Monotonic revision incremented on every state mutation.
+    pub(crate) revision: u64,
+}
+
+impl PartialEq for FlowSession {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.plugin == other.plugin
+            && self.title == other.title
+            && self.nodes == other.nodes
+            && self.edges == other.edges
+            && self.active_node == other.active_node
+            && self.asked == other.asked
+            && self.mode == other.mode
+            && self.input == other.input
+            && self.filters == other.filters
+            && self.active_filter == other.active_filter
+            && self.groups == other.groups
+            && self.layout == other.layout
+            && self.summary == other.summary
+            && self.back == other.back
+    }
 }
 
 impl FlowSession {
+    /// Monotonic revision incremented on every state mutation.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) const fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
     /// Anti-spoofing display title: always prefixed with `Plugin <name>`.
     #[must_use]
     pub fn display_title(&self) -> String {
@@ -108,6 +139,7 @@ impl FlowSession {
         if self.active_node != id {
             id.clone_into(&mut self.active_node);
             self.input = None;
+            self.bump_revision();
         }
         true
     }
@@ -118,6 +150,7 @@ impl FlowSession {
             FlowViewMode::Step => FlowViewMode::Map,
             FlowViewMode::Map => FlowViewMode::Step,
         };
+        self.bump_revision();
         self.mode
     }
 
@@ -134,6 +167,7 @@ impl FlowSession {
                     .map(|f| f.id.clone())
             }
         };
+        self.bump_revision();
         true
     }
 
@@ -151,12 +185,13 @@ impl FlowSession {
                     .map(|f| f.id.clone())
             }
         };
+        self.bump_revision();
         true
     }
 
     /// Selects a specific layer filter (`None` resets to `All`).
     pub fn set_filter(&mut self, filter_id: Option<&str>) -> bool {
-        match filter_id {
+        let changed = match filter_id {
             None => {
                 let changed = self.active_filter.is_some();
                 self.active_filter = None;
@@ -170,7 +205,11 @@ impl FlowSession {
                 self.active_filter = Some(id.to_owned());
                 changed
             }
+        };
+        if changed {
+            self.bump_revision();
         }
+        changed
     }
 
     /// Triggers an action by id on the active node.
@@ -191,6 +230,7 @@ impl FlowSession {
                 buffer: String::new(),
                 cursor: 0,
             });
+            self.bump_revision();
             return None;
         }
         Some(FlowActionEvent {
@@ -229,6 +269,7 @@ impl FlowSession {
         let byte_idx = char_to_byte_idx(&input.buffer, input.cursor);
         input.buffer.insert(byte_idx, ch);
         input.cursor += 1;
+        self.bump_revision();
         true
     }
 
@@ -244,6 +285,7 @@ impl FlowSession {
         let start = char_to_byte_idx(&input.buffer, input.cursor - 1);
         input.buffer.replace_range(start..end, "");
         input.cursor -= 1;
+        self.bump_revision();
         true
     }
 
@@ -256,6 +298,7 @@ impl FlowSession {
             return false;
         }
         input.cursor -= 1;
+        self.bump_revision();
         true
     }
 
@@ -268,12 +311,14 @@ impl FlowSession {
             return false;
         }
         input.cursor += 1;
+        self.bump_revision();
         true
     }
 
     /// Submits the inline reply, closing only the input box while keeping the flow open.
     pub fn input_submit(&mut self) -> Option<FlowActionEvent> {
         let input = self.input.take()?;
+        self.bump_revision();
         Some(FlowActionEvent {
             flow: self.id,
             plugin: self.plugin.clone(),
@@ -285,7 +330,11 @@ impl FlowSession {
 
     /// Cancels the inline reply prompt without closing the flow.
     pub fn input_cancel(&mut self) -> bool {
-        self.input.take().is_some()
+        let cancelled = self.input.take().is_some();
+        if cancelled {
+            self.bump_revision();
+        }
+        cancelled
     }
 
     /// Returns all buffer code anchors belonging to `path`.
@@ -429,6 +478,7 @@ impl FlowSession {
         }
         self.active_node = id;
         self.input = None;
+        self.bump_revision();
         true
     }
 }

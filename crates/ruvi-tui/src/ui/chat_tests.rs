@@ -109,6 +109,67 @@ fn search_matches_use_the_search_colors() {
     assert_eq!(grid.get(0, 2).unwrap().bg, theme.cursearch_bg);
     assert_eq!(grid.get(0, 15).unwrap().bg, theme.search_bg);
     assert_eq!(grid.get(0, 8).unwrap().bg, theme.chat_selected_bg());
+
+    let cur_mods = grid.get(0, 2).unwrap().modifiers;
+    assert!(cur_mods.contains(CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE));
+    let other_mods = grid.get(0, 15).unwrap().modifiers;
+    assert!(other_mods.contains(CellModifiers::MARKED_SUBTLE));
+    assert!(!other_mods.contains(CellModifiers::MARKED));
+}
+
+#[test]
+fn chat_search_matches_emit_distinct_sgr_under_no_color() {
+    use crate::tui::FrameSerializer;
+
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "alpha beta alpha")
+        .unwrap();
+    let found = |start, end, current| ChatMatch {
+        block: 0,
+        start,
+        end,
+        current,
+    };
+    let matches = BTreeMap::from([(0, vec![found(0, 5, true), found(11, 16, false)])]);
+    let (grid, _) = draw_found(&log, ChatView::default(), (30, 2), &matches);
+
+    let mut no_color = FrameSerializer::with_no_color(true);
+    let nc_out = String::from_utf8_lossy(no_color.serialize(&grid)).into_owned();
+    assert!(!nc_out.contains("\x1b[38;"), "{nc_out:?}");
+    assert!(!nc_out.contains("\x1b[48;"), "{nc_out:?}");
+    assert!(!nc_out.contains("\x1b[58;"), "{nc_out:?}");
+    let first_alpha = nc_out.find("alpha").expect("current match");
+    let beta = nc_out.find("beta").expect("gap text");
+    let second_alpha = nc_out[beta..].find("alpha").expect("other match") + beta;
+    let cur_seg = &nc_out[..first_alpha];
+    let other_seg = &nc_out[beta..second_alpha];
+    assert!(
+        cur_seg.contains("\x1b[7m"),
+        "current match needs REVERSE: {cur_seg:?}"
+    );
+    assert!(
+        cur_seg.contains("\x1b[4m"),
+        "current match needs UNDERLINE: {cur_seg:?}"
+    );
+    assert!(
+        other_seg.contains("\x1b[4m"),
+        "other match needs UNDERLINE: {other_seg:?}"
+    );
+    assert!(
+        !other_seg.contains("\x1b[7m"),
+        "other match must not be REVERSE: {other_seg:?}"
+    );
+
+    let mut color = FrameSerializer::with_no_color(false);
+    let color_out = String::from_utf8_lossy(color.serialize(&grid)).into_owned();
+    assert!(
+        !color_out.contains("\x1b[7m"),
+        "color mode must omit REVERSE: {color_out:?}"
+    );
+    assert!(
+        !color_out.contains("\x1b[4m"),
+        "color mode must omit UNDERLINE: {color_out:?}"
+    );
 }
 
 #[test]

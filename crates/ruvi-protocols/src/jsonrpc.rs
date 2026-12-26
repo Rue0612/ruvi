@@ -279,47 +279,91 @@ impl Message {
     /// Encodes the message as a JSON frame body.
     #[must_use]
     pub fn to_vec(&self) -> Vec<u8> {
-        let mut map = Map::new();
-        map.insert("jsonrpc".into(), Value::from("2.0"));
         match self {
-            Self::Request(req) => {
-                map.insert("id".into(), id_value(&req.id));
-                map.insert("method".into(), Value::from(req.method.as_str()));
-                if let Some(params) = &req.params {
-                    map.insert("params".into(), params.clone());
-                }
-            }
-            Self::Notification(note) => {
-                map.insert("method".into(), Value::from(note.method.as_str()));
-                if let Some(params) = &note.params {
-                    map.insert("params".into(), params.clone());
-                }
-            }
-            Self::Response(resp) => {
-                map.insert("id".into(), resp.id.as_ref().map_or(Value::Null, id_value));
-                match &resp.result {
-                    Ok(result) => {
-                        map.insert("result".into(), result.clone());
-                    }
-                    Err(error) => {
-                        map.insert(
-                            "error".into(),
-                            serde_json::to_value(error).unwrap_or(Value::Null),
-                        );
-                    }
-                }
-            }
+            Self::Request(req) => encode_request(&req.id, &req.method, req.params.as_ref()),
+            Self::Notification(note) => encode_notification(&note.method, note.params.as_ref()),
+            Self::Response(resp) => encode_response(resp.id.as_ref(), resp.result.as_ref()),
         }
-        // Serializing a `Value` tree with string keys cannot fail.
-        serde_json::to_vec(&Value::Object(map)).unwrap_or_default()
     }
 }
 
-fn id_value(id: &RequestId) -> Value {
-    match id {
-        RequestId::Number(n) => Value::from(*n),
-        RequestId::String(s) => Value::from(s.as_str()),
+#[derive(Serialize)]
+struct OutgoingRequest<'a, P: Serialize + ?Sized> {
+    jsonrpc: &'static str,
+    id: &'a RequestId,
+    method: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<&'a P>,
+}
+
+#[derive(Serialize)]
+struct OutgoingNotification<'a, P: Serialize + ?Sized> {
+    jsonrpc: &'static str,
+    method: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<&'a P>,
+}
+
+#[derive(Serialize)]
+struct OutgoingResponseOk<'a, R: Serialize + ?Sized> {
+    jsonrpc: &'static str,
+    id: Option<&'a RequestId>,
+    result: &'a R,
+}
+
+#[derive(Serialize)]
+struct OutgoingResponseErr<'a> {
+    jsonrpc: &'static str,
+    id: Option<&'a RequestId>,
+    error: &'a ResponseError,
+}
+
+/// Encodes a JSON-RPC 2.0 request directly from borrowed typed parameters.
+#[must_use]
+pub fn encode_request<P: Serialize + ?Sized>(
+    id: &RequestId,
+    method: &str,
+    params: Option<&P>,
+) -> Vec<u8> {
+    serde_json::to_vec(&OutgoingRequest {
+        jsonrpc: "2.0",
+        id,
+        method,
+        params,
+    })
+    .unwrap_or_default()
+}
+
+/// Encodes a JSON-RPC 2.0 notification directly from borrowed typed parameters.
+#[must_use]
+pub fn encode_notification<P: Serialize + ?Sized>(method: &str, params: Option<&P>) -> Vec<u8> {
+    serde_json::to_vec(&OutgoingNotification {
+        jsonrpc: "2.0",
+        method,
+        params,
+    })
+    .unwrap_or_default()
+}
+
+/// Encodes a JSON-RPC 2.0 response directly from borrowed values.
+#[must_use]
+pub fn encode_response<R: Serialize + ?Sized>(
+    id: Option<&RequestId>,
+    result: Result<&R, &ResponseError>,
+) -> Vec<u8> {
+    match result {
+        Ok(result) => serde_json::to_vec(&OutgoingResponseOk {
+            jsonrpc: "2.0",
+            id,
+            result,
+        }),
+        Err(error) => serde_json::to_vec(&OutgoingResponseErr {
+            jsonrpc: "2.0",
+            id,
+            error,
+        }),
     }
+    .unwrap_or_default()
 }
 
 #[cfg(test)]

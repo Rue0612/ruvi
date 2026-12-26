@@ -29,5 +29,6 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 
 ## Checks
 
-- `./scripts/check.sh --fast`: formatting, file sizes and Clippy. `.githooks/pre-commit` runs the same; its header says how to install a copy.
-- `./scripts/check.sh`: everything CI runs on Linux.
+- `./scripts/check.sh --fast`: formatting, file sizes and Clippy (including `ruvi-plugin-sdk --all-features`). `.githooks/pre-commit` runs the same; its header says how to install a copy.
+- `./scripts/check.sh`: everything CI runs on Linux, including the `tokio` feature of `ruvi-plugin-sdk`.
+- `cargo test -p ruvi-plugin-sdk --all-features --locked`: run all `ruvi-plugin-sdk` unit tests (default and `tokio`) directly.
