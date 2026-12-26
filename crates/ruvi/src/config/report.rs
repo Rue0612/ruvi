@@ -4,10 +4,12 @@
 //! only a line in the log). The editor shows [`describe`]'s text on its
 //! message line at startup, so the user sees where the file is wrong.
 
+use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 
 use super::version::{Upgrade, plan};
-use super::{RuviConfig, XdgPaths};
+use super::{RuviConfig, XdgPaths, shipped, validate, version};
 
 /// First line and column number (editors count from 1).
 const FIRST: usize = 1;
@@ -15,24 +17,94 @@ const FIRST: usize = 1;
 /// Name shown in front of the position, as the user knows the file.
 pub(super) const FILE_LABEL: &str = "config.toml";
 
+/// Combines one or more warnings into a single concise message-bar line using
+/// the `(+N more, see the log)` suffix when more than one warning occurred.
+#[must_use]
+pub fn summarize_warnings(warnings: &[String]) -> Option<String> {
+    let first = warnings.first()?;
+    let first_line = first.lines().next().unwrap_or_default();
+    match warnings.len() - 1 {
+        0 => Some(first_line.to_owned()),
+        more => Some(format!("{first_line} (+{more} more, see the log)")),
+    }
+}
+
+/// Appends an optional extra warning to `warnings` and summarizes them into one line.
+#[must_use]
+pub fn combine(mut warnings: Vec<String>, extra: Option<String>) -> Option<String> {
+    if let Some(msg) = extra {
+        warnings.push(msg);
+    }
+    summarize_warnings(&warnings)
+}
+
 impl RuviConfig {
+    /// Loads configuration from `path`, returning `(config, all_warnings)`.
+    #[must_use]
+    pub(crate) fn load_from_path_warnings(path: &Path) -> (Self, Vec<String>) {
+        let raw = match fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return (shipped::shipped_config(), Vec::new());
+            }
+            Err(err) => {
+                return (
+                    Self::default(),
+                    vec![format!("failed to read {FILE_LABEL}: {err}")],
+                );
+            }
+        };
+
+        // The common case parses once: a file already at the current
+        // version. Anything else goes through the migrators (decision 0026).
+        match toml::from_str::<Self>(&raw) {
+            Ok(cfg) if cfg.config_version == version::CURRENT_CONFIG_VERSION => {
+                let mut warnings = Vec::new();
+                validate::validate_raw(&raw, &cfg, &mut warnings);
+                (cfg, warnings)
+            }
+            _ => version::load_other_version_warnings(path, &raw),
+        }
+    }
+
     /// Loads configuration from `paths.config_file()`, falling back safely to Layer 1
-    /// defaults when missing or malformed. The reason is logged.
+    /// defaults when missing or malformed. Every warning is logged.
     #[must_use]
     pub fn load(paths: &XdgPaths) -> Self {
         Self::load_reporting(paths).0
     }
 
-    /// Like [`RuviConfig::load`], and also returns the one-line reason (see [`describe`])
-    /// when the file could not be used, so the caller can show it to the user.
+    /// Like [`RuviConfig::load`], logging every warning and returning all of them
+    /// so startup can combine them with theme warnings before summarizing.
     #[must_use]
-    pub fn load_reporting(paths: &XdgPaths) -> (Self, Option<String>) {
+    pub(crate) fn load_reporting_all(paths: &XdgPaths) -> (Self, Vec<String>) {
         let path = paths.config_file();
-        let (cfg, warning) = Self::load_from_path(&path);
-        if let Some(msg) = &warning {
+        let (cfg, warnings) = Self::load_from_path_warnings(&path);
+        for msg in &warnings {
             tracing::warn!(path = %path.display(), "{msg}");
         }
-        (cfg, warning)
+        (cfg, warnings)
+    }
+
+    /// Like [`RuviConfig::load`], and also returns the one-line reason (see [`describe`])
+    /// when the file could not be fully used, so the caller can show it to the user.
+    #[must_use]
+    pub fn load_reporting(paths: &XdgPaths) -> (Self, Option<String>) {
+        let (cfg, warnings) = Self::load_reporting_all(paths);
+        (cfg, summarize_warnings(&warnings))
+    }
+
+    /// Loads `config.toml` and its configured theme together, logging every
+    /// warning and combining them into one message-bar line.
+    #[must_use]
+    pub fn load_with_theme(paths: &XdgPaths) -> (Self, ruvi_tui::ui::UiTheme, Option<String>) {
+        let (cfg, warnings) = Self::load_reporting_all(paths);
+        let (theme, warning) = crate::theme::load_theme_or_default(
+            &cfg.theme,
+            &paths.themes_dir(),
+            cfg.transparent_background,
+        );
+        (cfg, theme, combine(warnings, warning))
     }
 
     /// Like [`RuviConfig::load`] for a command-line run (`--sync`, `--plugin`,
@@ -51,7 +123,7 @@ impl RuviConfig {
 #[derive(Debug)]
 pub enum Reload {
     /// The file was usable: the new config and the line to show, if any (a
-    /// section with a bad value is dropped and the rest applied, see [`recover`]).
+    /// section with a bad value is dropped and the rest applied, see [`recover_with_table`]).
     Loaded(Box<RuviConfig>, Option<String>),
     /// The file could not be read at all (invalid TOML, unreadable, a version
     /// newer than this Ruvi): keep the running config and show this line.
@@ -59,53 +131,75 @@ pub enum Reload {
 }
 
 impl RuviConfig {
+    /// Reads `config.toml` again for a running editor, returning `Ok((cfg, warnings))`
+    /// or `Err(kept_message)` when the file could not be read at all.
+    pub(crate) fn load_for_reload_warnings(
+        paths: &XdgPaths,
+    ) -> Result<(Self, Vec<String>), String> {
+        let path = paths.config_file();
+        match fs::read_to_string(&path) {
+            Ok(raw) => {
+                if let Err(err) = raw.parse::<toml::Table>() {
+                    return Err(describe(&raw, &err, KEPT_PREVIOUS));
+                }
+                if let Upgrade::Refused(message) = plan(&raw) {
+                    return Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS));
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
+                ));
+            }
+        }
+        let (cfg, warnings) = Self::load_from_path_warnings(&path);
+        for msg in &warnings {
+            tracing::warn!(path = %path.display(), "{msg}");
+        }
+        Ok((cfg, warnings))
+    }
+
     /// Reads `config.toml` again for a running editor. Unlike [`RuviConfig::load`], a file
     /// that cannot be used at all yields [`Reload::Kept`] instead of the defaults, so a typo
     /// while editing never resets the editor.
     #[must_use]
     pub fn load_for_reload(paths: &XdgPaths) -> Reload {
-        let path = paths.config_file();
-        match std::fs::read_to_string(&path) {
-            Ok(raw) => {
-                if let Err(err) = raw.parse::<toml::Table>() {
-                    return Reload::Kept(describe(&raw, &err, KEPT_PREVIOUS));
-                }
-                if let Upgrade::Refused(message) = plan(&raw) {
-                    return Reload::Kept(message.replace(DROPPED_ALL, KEPT_PREVIOUS));
-                }
-            }
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            Err(err) => {
-                return Reload::Kept(format!(
-                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
-                ));
-            }
+        match Self::load_for_reload_warnings(paths) {
+            Ok((cfg, warnings)) => Reload::Loaded(Box::new(cfg), summarize_warnings(&warnings)),
+            Err(message) => Reload::Kept(message),
         }
-        let (cfg, warning) = Self::load_from_path(&path);
-        if let Some(msg) = &warning {
-            tracing::warn!(path = %path.display(), "{msg}");
-        }
-        Reload::Loaded(Box::new(cfg), warning)
     }
 }
 
 /// Builds the config from the valid top-level sections of `raw`, whose full parse failed with
 /// `err` (Rue, 2026-12-16: one bad section must not discard the rest). Invalid TOML syntax,
-/// where no section can be told apart, gives the defaults. Returns the config and the message.
-pub(super) fn recover(raw: &str, err: &toml::de::Error) -> (RuviConfig, String) {
+/// where no section can be told apart, gives the defaults. Also returns the accepted table so
+/// callers can validate only the sections that were kept.
+pub(super) fn recover_with_table(
+    raw: &str,
+    err: &toml::de::Error,
+) -> (RuviConfig, String, Option<toml::Table>) {
     let Ok(table) = raw.parse::<toml::Table>() else {
-        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL));
+        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL), None);
     };
     let (valid, bad): (toml::Table, toml::Table) = table.into_iter().partition(|(key, value)| {
         let single = toml::Table::from_iter([(key.clone(), value.clone())]);
         single.try_into::<RuviConfig>().is_ok()
     });
-    let Ok(cfg) = valid.try_into::<RuviConfig>() else {
-        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL));
+    let Ok(cfg) = valid.clone().try_into::<RuviConfig>() else {
+        return (RuviConfig::default(), describe(raw, err, DROPPED_ALL), None);
     };
     let names: Vec<_> = bad.keys().map(String::as_str).collect();
     let note = format!("ignored `{}`, rest applied", names.join("`, `"));
-    (cfg, describe(raw, err, &note))
+    (cfg, describe(raw, err, &note), Some(valid))
+}
+
+/// Builds the config from the valid top-level sections of `raw` (see [`recover_with_table`]).
+#[cfg(test)]
+pub(super) fn recover(raw: &str, err: &toml::de::Error) -> (RuviConfig, String) {
+    let (cfg, message, _) = recover_with_table(raw, err);
+    (cfg, message)
 }
 
 /// What the message says when no section could be kept.
@@ -247,5 +341,60 @@ mod tests {
     fn column_counts_characters() {
         assert_eq!(line_col("ação = 1\nx", 11), (2, 1));
         assert_eq!(line_col("ação", 5), (1, 4));
+    }
+
+    /// Multiple warnings collapse into one message-bar line with `(+N more, see the log)`.
+    #[test]
+    fn summarize_warnings_formats_single_and_multiple_messages() {
+        assert_eq!(summarize_warnings(&[]), None);
+        assert_eq!(
+            summarize_warnings(&["config.toml: one\nignored second line".to_owned()]),
+            Some("config.toml: one".to_owned())
+        );
+        let combined = summarize_warnings(&[
+            "config.toml: first".to_owned(),
+            "config.toml: second".to_owned(),
+            "config.toml: third".to_owned(),
+        ])
+        .unwrap();
+        assert_eq!(combined, "config.toml: first (+2 more, see the log)");
+        assert!(!combined.contains('\n'));
+    }
+
+    /// Hot-reload surfaces unknown keys and semantic warnings while keeping valid sibling settings.
+    #[test]
+    fn reload_reports_unknown_keys_and_semantic_fallbacks_non_destructively() {
+        let Reload::Loaded(cfg, warning) =
+            reload_from("scrolloff = 6\nscroll_off = 5\nsigncolumn = \"maybe\"\n")
+        else {
+            panic!("unknown keys and invalid string options must still load");
+        };
+        assert_eq!(cfg.scrolloff, 6, "valid sibling key stays applied");
+        let warning = warning.expect("must report warnings");
+        assert!(warning.contains("scroll_off"), "{warning}");
+        assert!(warning.contains("(+1 more, see the log)"), "{warning}");
+        assert!(!warning.contains('\n'), "{warning}");
+    }
+
+    /// Startup combines config warnings and theme fallback warnings into one line.
+    #[test]
+    fn load_with_theme_combines_config_and_theme_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = XdgPaths::from_dirs(
+            dir.path().to_path_buf(),
+            dir.path().join("data"),
+            dir.path().join("state"),
+        );
+        fs::write(
+            paths.config_file(),
+            "config_version = 3\nscroll_off = 5\ntheme = \"nonexistent\"\n",
+        )
+        .unwrap();
+        let (_cfg, theme, warning) = RuviConfig::load_with_theme(&paths);
+        assert_eq!(theme, crate::theme::builtin_catppuccin_mocha(true));
+        let warning = warning.expect("must report combined startup warnings");
+        assert!(warning.contains("scroll_off"), "{warning}");
+        assert!(warning.contains("(+1 more, see the log)"), "{warning}");
+        assert!(!warning.contains('\n'), "{warning}");
     }
 }

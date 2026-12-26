@@ -867,30 +867,13 @@ impl RuviConfig {
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
     /// decision 0019). Invalid TOML or an I/O error returns
     /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
-    /// dropped and the valid sections stay (see [`report::recover`]). A file
+    /// dropped and the valid sections stay (see [`report::recover_with_table`]). A file
     /// at an older `config_version` is migrated and rewritten first, and one
     /// newer than this Ruvi is not read (see [`version`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
-        let raw = match fs::read_to_string(path) {
-            Ok(s) => s,
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                return (shipped::shipped_config(), None);
-            }
-            Err(err) => {
-                return (
-                    Self::default(),
-                    Some(format!("failed to read config.toml: {err}")),
-                );
-            }
-        };
-
-        // The common case parses once: a file already at the current
-        // version. Anything else goes through the migrators (decision 0026).
-        match toml::from_str::<Self>(&raw) {
-            Ok(cfg) if cfg.config_version == version::CURRENT_CONFIG_VERSION => (cfg, None),
-            _ => version::load_other_version(path, &raw),
-        }
+        let (cfg, warnings) = Self::load_from_path_warnings(path);
+        (cfg, report::summarize_warnings(&warnings))
     }
 
     /// Converts editor display options into [`WindowOptions`].
@@ -1166,4 +1149,5 @@ pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
+mod validate;
 pub mod version;

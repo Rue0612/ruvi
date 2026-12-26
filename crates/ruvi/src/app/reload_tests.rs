@@ -172,3 +172,94 @@ fn hot_reload_activates_newly_allowed_installed_plugin_without_restart() {
     assert!(externals.declares("home"));
     externals.shutdown();
 }
+
+fn reload_harness(
+    initial_toml: &str,
+) -> (
+    tempfile::TempDir,
+    RuviConfig,
+    EditorState,
+    ModalEngine,
+    RuntimeServices,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(paths.config_file(), initial_toml).unwrap();
+    let (cfg, _) = RuviConfig::load_reporting(&paths);
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    services.xdg_paths = Some(paths);
+    let mut editor = EditorState::new();
+    editor.open_text("", None);
+    let modal = ModalEngine::new();
+    (tmp, cfg, editor, modal, services)
+}
+
+/// Editing only a pinned option such as `lsp = false` returns `true` and
+/// displays the `restart to apply` notice instead of staying silent.
+#[test]
+fn pinned_only_hot_reload_displays_restart_notice() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 3\nlsp = true\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(&config_file, "config_version = 3\nlsp = false\n").unwrap();
+
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(changed, "pinned-only edit must redraw and show notice");
+    assert!(cfg.lsp, "running lsp value stays pinned");
+    assert_eq!(
+        modal.status_message(),
+        Some("config.toml reloaded (restart to apply: lsp)")
+    );
+}
+
+/// Switching to an uninstalled theme during hot-reload falls back to
+/// `catppuccin-mocha` and shows a single-line warning naming both.
+#[test]
+fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 3\ntheme = \"catppuccin-mocha\"\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(
+        &config_file,
+        "config_version = 3\ntheme = \"nonexistent\"\n",
+    )
+    .unwrap();
+
+    let mut invalidated = false;
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {
+        invalidated = true;
+    });
+    assert!(changed);
+    assert!(invalidated);
+    let msg = modal.status_message().expect("theme fallback warning");
+    assert!(msg.contains("nonexistent"), "{msg}");
+    assert!(msg.contains("catppuccin-mocha"), "{msg}");
+    assert!(!msg.contains('\n'), "{msg}");
+}
+
+/// Multiple config and theme warnings during hot-reload combine into one
+/// message-bar line with `(+N more, see the log)`.
+#[test]
+fn multiple_warnings_on_hot_reload_combine_with_count() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 3\nscrolloff = 10\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(
+        &config_file,
+        "config_version = 3\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
+    )
+    .unwrap();
+
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(changed);
+    assert_eq!(cfg.scrolloff, 5, "valid sibling key still applies");
+    let msg = modal.status_message().expect("combined warning");
+    assert!(msg.contains("scroll_off"), "{msg}");
+    assert!(msg.contains("(+1 more, see the log)"), "{msg}");
+    assert!(!msg.contains('\n'), "{msg}");
+}
