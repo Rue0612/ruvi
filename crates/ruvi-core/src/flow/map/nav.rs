@@ -1,11 +1,14 @@
 //! Moving around a map: node to node by position or in the lesson order,
 //! zooming, panning, the whole map and framing the selected node.
 
+use std::sync::Arc;
+
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
 use super::around;
 use super::place::{Density, layout};
-use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
+use super::placed;
+use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
 
 /// Rows count this many times a column when weighing distances: a
 /// terminal cell is about twice as tall as it is wide.
@@ -76,22 +79,45 @@ impl MapLayout {
     /// whole map, when there is more than one.
     #[must_use]
     pub fn goes_in(&self, session: &FlowSession) -> bool {
-        self.level.is_none()
-            && around::has_levels(session)
-            && self
+        if placed::is_placed(session) {
+            let opens = self
                 .selected()
-                .is_some_and(|b| around::hub_id(session, &b.id).as_ref() == Some(&b.id))
+                .and_then(|b| placed::opened_by(session, &b.id));
+            return opens.is_some();
+        }
+        self.can_enter_hub
     }
 }
 
 impl MapView {
+    /// The map of `session` as this view shows it, reusing the cached layout
+    /// when flow id, session revision, view state, and sizes match.
+    #[must_use]
+    pub fn layout_cached(&self, session: &FlowSession, sizes: MapSizes) -> Arc<MapLayout> {
+        let key = LayoutKey {
+            flow_id: session.id,
+            revision: session.revision(),
+            nodes_len: session.nodes.len(),
+            edges_len: session.edges.len(),
+            zoom: self.zoom,
+            selected: self.selected.clone(),
+            level: self.level.clone(),
+            came: self.came.clone(),
+            sizes,
+        };
+        self.cache.get_or_insert_with(key, || match session.layout {
+            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
+            FlowLayout::Around if placed::is_placed(session) => {
+                placed::layout(session, self, sizes)
+            }
+            FlowLayout::Around => around::layout(session, self, sizes),
+        })
+    }
+
     /// The map of `session` as this view shows it.
     #[must_use]
     pub fn layout(&self, session: &FlowSession, sizes: MapSizes) -> MapLayout {
-        match session.layout {
-            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
-            FlowLayout::Around => around::layout(session, self, sizes),
-        }
+        (*self.layout_cached(session, sizes)).clone()
     }
 
     /// The minimap of this view: titles only, cut short, with the same
@@ -109,15 +135,33 @@ impl MapView {
     /// How `map` sits in a `cols` x `rows` view.
     #[must_use]
     pub fn placement(&self, map: &MapLayout, (cols, rows): (usize, usize)) -> MapPlacement {
-        let axis = |size: usize, view: usize, scroll: usize| {
+        let centered = map.middle.is_some() && self.scrolled.is_none();
+        let from = self.scrolled.or(map.middle).unwrap_or_default();
+        let to = map.middle.unwrap_or(from);
+        let moved = |scroll: usize, from: usize, to: usize| (scroll + to).saturating_sub(from);
+        let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
+        let axis = |size: usize, view: usize, scroll: usize, middle: usize| {
+            let half = view / 2;
             if size <= view {
-                ((view - size) / 2, 0)
+                (half.saturating_sub(middle).min(view - size), 0)
+            } else if centered {
+                (half.saturating_sub(middle), middle.saturating_sub(half))
             } else {
                 (0, scroll.min(size - view))
             }
         };
-        let (pad_cols, scroll_x) = axis(map.width, cols, self.scroll.0);
-        let (pad_rows, scroll_y) = axis(map.height, rows, self.scroll.1);
+        let (pad_cols, scroll_x) = axis(
+            map.width,
+            cols,
+            moved(self.scroll.0, from.0, to.0),
+            middle.0,
+        );
+        let (pad_rows, scroll_y) = axis(
+            map.height,
+            rows,
+            moved(self.scroll.1, from.1, to.1),
+            middle.1,
+        );
         MapPlacement {
             pad_cols,
             pad_rows,
@@ -159,7 +203,7 @@ impl MapView {
         sizes: MapSizes,
         direction: MapDirection,
     ) -> bool {
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         let Some(from) = map.selected() else {
             return false;
         };
@@ -187,6 +231,9 @@ impl MapView {
     /// Selects the next node in the order the flow lists them (the lesson
     /// order the agent recommends), or the previous one.
     pub fn select_in_lesson(&mut self, session: &mut FlowSession, forward: bool) -> bool {
+        if session.layout == FlowLayout::Around && placed::is_placed(session) {
+            return self.step_placed(session, forward);
+        }
         let selected = self
             .selected
             .as_deref()
@@ -230,6 +277,7 @@ impl MapView {
     /// Zooms one level closer. Returns whether the zoom changed.
     pub fn zoom_in(&mut self) -> bool {
         self.zoom.closer().is_some_and(|zoom| {
+            self.scrolled = None;
             self.zoom = zoom;
             true
         })
@@ -238,6 +286,9 @@ impl MapView {
     /// Zooms one level further out. Returns whether the zoom changed. A
     /// node hidden in its group leaves the selection to the group.
     pub fn zoom_out(&mut self, session: &FlowSession) -> bool {
+        if session.layout == FlowLayout::Around {
+            return placed::is_placed(session) && self.go_afar();
+        }
         let Some(zoom) = self.zoom.further() else {
             return false;
         };
@@ -267,24 +318,27 @@ impl MapView {
     /// always shows.
     pub fn whole(&mut self, session: &mut FlowSession, sizes: MapSizes, view: (usize, usize)) {
         self.zoom = MapZoom::Titles;
+        if session.layout == FlowLayout::Around && placed::is_placed(session) {
+            return self.whole_placed(session);
+        }
         if session.layout == FlowLayout::Around {
             self.level = None;
-            let map = self.layout(session, sizes);
+            let map = self.layout_cached(session, sizes);
             let hub = map.selected().and_then(|b| around::hub_id(session, &b.id));
             if let Some(hub) = hub {
                 let _ = self.select(session, &hub);
             }
             self.scroll = (0, 0);
-            let map = self.layout(session, sizes);
+            let map = self.layout_cached(session, sizes);
             self.keep_visible(&map, view);
             return;
         }
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         if map.width > view.0 || map.height > view.1 {
             let _ = self.zoom_out(session);
         }
         self.scroll = (0, 0);
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         self.keep_visible(&map, view);
     }
 
@@ -301,12 +355,13 @@ impl MapView {
         } else {
             self.zoom = MapZoom::Part;
         }
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         let Some(selected) = map.selected() else {
             return;
         };
         let (x, y) = center(selected);
         self.scroll = (x.saturating_sub(view.0 / 2), y.saturating_sub(view.1 / 2));
+        self.scrolled = Some(map.middle.unwrap_or_default());
     }
 
     /// Moves the view one step toward `direction`.
@@ -319,6 +374,7 @@ impl MapView {
             MapDirection::Up => (x, y.saturating_sub(PAN_ROWS)),
             MapDirection::Down => (x, y + PAN_ROWS),
         };
+        self.scrolled = Some(map.middle.unwrap_or_default());
         let clamped = self.placement(map, view);
         self.scroll = (clamped.scroll_x, clamped.scroll_y);
     }
@@ -338,10 +394,14 @@ impl MapView {
             }
         };
         let now = self.placement(map, (cols, rows));
-        self.scroll = (
+        let wanted = (
             fit(now.scroll_x, b.x, b.width, cols),
             fit(now.scroll_y, b.y, b.height, rows),
         );
+        if self.scrolled.is_some() || wanted != (now.scroll_x, now.scroll_y) {
+            self.scrolled = Some(map.middle.unwrap_or_default());
+        }
+        self.scroll = wanted;
         let clamped = self.placement(map, (cols, rows));
         self.scroll = (clamped.scroll_x, clamped.scroll_y);
     }
@@ -379,6 +439,9 @@ impl MapView {
         let Some(hub) = map.selected().map(|b| b.id.clone()) else {
             return false;
         };
+        if placed::is_placed(session) {
+            return self.enter_placed(session, &hub);
+        }
         if !map.goes_in(session) {
             return false;
         }
@@ -392,6 +455,9 @@ impl MapView {
     /// Goes back from the own map of a group or hub to the whole map, with
     /// it selected. Returns whether there was a level to leave.
     pub fn leave_group(&mut self, session: &mut FlowSession) -> bool {
+        if session.layout == FlowLayout::Around && placed::is_placed(session) {
+            return self.leave_placed(session);
+        }
         let Some(label) = self.level.take() else {
             return false;
         };
@@ -403,12 +469,5 @@ impl MapView {
         self.selected = Some(format!("{}{label}", super::GROUP_ID_PREFIX));
         self.scroll = (0, 0);
         true
-    }
-
-    /// Whether the selected box is a group whose nodes are hidden in it.
-    #[must_use]
-    pub fn on_collapsed_group(&self, map: &MapLayout) -> bool {
-        map.selected()
-            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden, .. } if hidden > 0))
     }
 }

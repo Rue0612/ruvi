@@ -1,15 +1,13 @@
 //! The pending list (decision 0032): collects what waits for the user from
 //! the plugins' chats and shows it in the picker.
 
-use ruvi_core::editor::TabId;
 use ruvi_tui::ui::pending_badge_width;
 
-use crate::external_plugins::{Externals, PENDING, is_chat_command, is_home_command};
+use crate::external_plugins::{
+    Externals, NOTHING_PENDING, PENDING, PendingTarget, is_chat_command, is_home_command,
+};
 use crate::features::picker::{self, Picker};
 use crate::*;
-
-/// Told when the list is asked for with nothing to show.
-const NOTHING_PENDING: &str = "Nothing pending";
 
 /// Runs chat, home or map command `id`, or opens the pending list. Returns the
 /// message to show, if any.
@@ -79,10 +77,10 @@ pub(crate) fn badge_hit(
     at.1 + 1 == rect.row + rect.height && at.0 >= end - width && at.0 < end
 }
 
-/// Goes to the waiting block chosen in the list.
+/// Goes to `target`, chosen in the list, or to its card on the map.
 pub(crate) fn go_to(
-    tab: TabId,
-    block: u64,
+    target: &PendingTarget,
+    map: bool,
     editor: &mut EditorState,
     grid: &CellGrid,
     services: &mut RuntimeServices,
@@ -90,11 +88,7 @@ pub(crate) fn go_to(
     let Some(externals) = services.externals.as_mut() else {
         return;
     };
-    let ui = externals.plugin_ui_mut();
-    if ui.chats.go_to(editor, tab, block) {
-        // The chat takes the keys, not its text box.
-        ui.docked.set_focus(tab, false);
-    }
+    externals.plugin_ui_mut().go_to_pending(editor, target, map);
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
     }

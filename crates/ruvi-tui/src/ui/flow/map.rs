@@ -57,7 +57,17 @@ pub(super) struct Canvas {
 }
 
 impl Canvas {
-    fn cell(self, x: usize, y: usize) -> Option<(u16, u16)> {
+    /// The column and row of the view where the map starts, which is
+    /// negative once it scrolled.
+    pub(super) const fn origin(self) -> (isize, isize) {
+        let at = self.placement;
+        (
+            at.pad_cols.cast_signed() - at.scroll_x.cast_signed(),
+            at.pad_rows.cast_signed() - at.scroll_y.cast_signed(),
+        )
+    }
+
+    pub(super) fn cell(self, x: usize, y: usize) -> Option<(u16, u16)> {
         let size = (usize::from(self.rect.width), usize::from(self.rect.height));
         let (col, row) = self.placement.to_view((x, y), size)?;
         Some((
@@ -299,7 +309,7 @@ pub(super) const PIPE_LEFT: u8 = 0b0100;
 pub(super) const PIPE_RIGHT: u8 = 0b1000;
 
 /// Box-drawing pipe glyphs indexed by `PIPE_UP | PIPE_DOWN | PIPE_LEFT | PIPE_RIGHT`.
-const PIPE_GLYPHS: [Option<&str>; 16] = [
+pub(super) const PIPE_GLYPHS: [Option<&str>; 16] = [
     None,
     Some("│"),
     Some("│"),
@@ -365,7 +375,7 @@ pub(super) fn put(
 }
 
 /// Puts `text` from map cell `(x, y)`; returns the map column after it.
-fn put_map_text(
+pub(super) fn put_map_text(
     grid: &mut CellGrid,
     canvas: Canvas,
     (x, y): (usize, usize),

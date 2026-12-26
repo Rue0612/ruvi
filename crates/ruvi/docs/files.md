@@ -9,13 +9,15 @@
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y`/`<CR>` confirms)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
 - `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
 - `R` — Refresh
-- `\` / `q` / `<Esc>` — Close
+- `\` / `q` — Close
+- `<Esc>` — Clear the filter or the message; close when there is neither
+- A right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)
 
@@ -36,6 +38,26 @@ The same window and keys, searching text as you type. The text is literal, not a
 ## Recent Files (`<leader>s.`)
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
+
+## Open Tabs (`<leader><leader>`)
+
+Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
+
+- `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move
+- `<CR>` or a click — Go to the tab
+- `d` or `<C-x>` — Close the tab. With unsaved changes, Ruvi asks first
+- `x` — Save and close the tab
+- `/` — Search. `<Esc>` goes back to choosing
+- `q` / `<Esc>` / `<C-c>` — Close the list
+- A right click — A menu with these actions for that tab
+
+The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
+
+## Right Click
+
+A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs or the text of a window. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
+
+In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. Chats and maps have no menu yet.
 
 ## What Ruvi remembers between sessions (`[history]`)
 

@@ -41,7 +41,57 @@ pub fn load_theme_or_default(
         Ok(loaded) => loaded,
         Err(err) => {
             tracing::warn!(theme = %name, "failed to load theme (falling back to catppuccin-mocha): {err}");
-            (builtin_catppuccin_mocha(transparent_background), None)
+            let warning = if let ThemeError::NotFound(_) = &err {
+                format!("theme `{name}` not found (using catppuccin-mocha)")
+            } else {
+                let detail = err.to_string();
+                let reason = detail.lines().next().unwrap_or_default();
+                format!("theme `{name}`: {reason} (using catppuccin-mocha)")
+            };
+            (
+                builtin_catppuccin_mocha(transparent_background),
+                Some(warning),
+            )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn nonexistent_theme_falls_back_with_warning() {
+        let dir = tempdir().unwrap();
+        let (theme, warning) = load_theme_or_default("nonexistent", dir.path(), true);
+        assert_eq!(theme, builtin_catppuccin_mocha(true));
+        let warning = warning.expect("missing theme must return a warning");
+        assert!(warning.contains("nonexistent"), "{warning}");
+        assert!(warning.contains("catppuccin-mocha"), "{warning}");
+        assert!(!warning.contains('\n'), "must be one line: {warning}");
+    }
+
+    #[test]
+    fn malformed_theme_falls_back_with_single_line_warning() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("broken.toml"), "fg = [unclosed\n").unwrap();
+        let (theme, warning) = load_theme_or_default("broken", dir.path(), false);
+        assert_eq!(theme, builtin_catppuccin_mocha(false));
+        let warning = warning.expect("malformed theme must return a warning");
+        assert!(warning.contains("broken"), "{warning}");
+        assert!(warning.contains("catppuccin-mocha"), "{warning}");
+        assert!(!warning.contains('\n'), "must be one line: {warning}");
+    }
+
+    #[test]
+    fn builtin_theme_loads_without_warning() {
+        let dir = tempdir().unwrap();
+        let (theme, warning) = load_theme_or_default("catppuccin-mocha", dir.path(), true);
+        assert_eq!(theme, builtin_catppuccin_mocha(true));
+        assert_eq!(warning, None);
     }
 }

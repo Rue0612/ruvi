@@ -5,18 +5,20 @@ use ruvi_core::editor::TabClose;
 use super::{CellGrid, CellModifiers, UiTheme, write_span};
 use crate::ui::tabline::TabSpan;
 
-/// The mark before a tab's label.
+/// The mark before an inactive tab's label.
 const MARK: &str = "┃";
+/// The mark before the active tab's label.
+const ACTIVE_MARK: &str = "▸";
 /// The mark of the preview tab.
 const PREVIEW_MARK: &str = "┋";
 
-/// Draws one tab. Every tab starts with a `┃` mark, so neighbouring tabs
-/// read as separate tabs: the current tab's mark has its own color and its
-/// label is bold, as Neovim's `TabLineSel`; the other marks are gray. A tab
-/// under the mouse is lighter, and the close icon shows on the tabs
-/// [`TabClose::shows`] picks, in the room every tab keeps for it. The preview
-/// tab has a dotted mark, gray also when current, the gray word `preview`
-/// while it shows, and an italic label.
+/// Draws one tab. Inactive tabs start with `┃` and the active tab starts with
+/// `▸` (display width 1) and carries [`CellModifiers::MARKED`] across its span
+/// so it remains distinct under `NO_COLOR`. The current tab's label is also
+/// bold, as Neovim's `TabLineSel`. A tab under the mouse is lighter, and the
+/// close icon shows on the tabs [`TabClose::shows`] picks, in the room every
+/// tab keeps for it. The preview tab has a dotted mark (`┋`), gray also when
+/// current, the gray word `preview` while it shows, and an italic label.
 pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose, theme: &UiTheme) {
     let t = &theme.tabline;
     let (fg, bg, label_mods, lead_fg) = if span.active {
@@ -36,10 +38,15 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
     } else {
         (t.fg, t.bg, CellModifiers::NONE, t.inactive_indicator_fg)
     };
-    let none = CellModifiers::NONE;
+    let base = if span.active {
+        CellModifiers::MARKED
+    } else {
+        CellModifiers::NONE
+    };
     let (start, end) = (span.start, span.end);
     let (mark, lead_fg, label_mods) = match (span.preview, span.active) {
-        (false, _) => (MARK, lead_fg, label_mods),
+        (false, true) => (ACTIVE_MARK, lead_fg, label_mods),
+        (false, false) => (MARK, lead_fg, label_mods),
         (true, true) => (
             PREVIEW_MARK,
             t.preview_gray(),
@@ -47,7 +54,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         ),
         (true, false) => (PREVIEW_MARK, lead_fg, label_mods | CellModifiers::ITALIC),
     };
-    let mut col = write_span(grid, 0, start, end, mark, lead_fg, bg, none);
+    let mut col = write_span(grid, 0, start, end, mark, lead_fg, bg, base);
     if let Some(count) = &span.count {
         col = write_span(
             grid,
@@ -57,14 +64,14 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
             count,
             t.count_fg,
             bg,
-            CellModifiers::BOLD,
+            base | CellModifiers::BOLD,
         );
     }
     if span.modified {
-        col = write_span(grid, 0, col, end, "+", fg, bg, none);
+        col = write_span(grid, 0, col, end, "+", fg, bg, base);
     }
     if span.count.is_some() || span.modified {
-        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+        col = write_span(grid, 0, col, end, " ", fg, bg, base);
     }
     if !span.word.is_empty() {
         // Gray like the mark; on other tabs, the gray of their labels.
@@ -73,12 +80,12 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         } else {
             t.fg
         };
-        col = write_span(grid, 0, col, end, span.word, gray, bg, none);
-        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+        col = write_span(grid, 0, col, end, span.word, gray, bg, base);
+        col = write_span(grid, 0, col, end, " ", fg, bg, base);
     }
-    col = write_span(grid, 0, col, end, &span.label, fg, bg, label_mods);
+    col = write_span(grid, 0, col, end, &span.label, fg, bg, base | label_mods);
     let blank = " ".repeat(usize::from(end.saturating_sub(col)));
-    let _ = write_span(grid, 0, col, end, &blank, fg, bg, none);
+    let _ = write_span(grid, 0, col, end, &blank, fg, bg, base);
     if let Some(close_col) = span.close
         && tab_close.shows(span.active, span.hovered)
     {
@@ -90,7 +97,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
             &tab_close.icon,
             t.close_fg,
             bg,
-            none,
+            base,
         );
     }
 }
