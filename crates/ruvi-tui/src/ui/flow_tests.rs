@@ -177,7 +177,7 @@ fn the_map_tab_draws_boxes_and_links_in_theme_colors() {
     assert!(text.contains('┃') && text.contains('▸'), "{text}");
     assert!(text.contains('┌') && text.contains('┴'), "a fork: {text}");
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
-    let line = grid.get(row, col - 2).unwrap();
+    let line = grid.get(row, col - 3).unwrap();
     assert_eq!(grid.resolve_grapheme(&line.grapheme), "┃");
     assert_eq!(
         line.fg,
@@ -227,7 +227,7 @@ fn a_selected_box_keeps_its_kinds_color() {
         &theme,
     );
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
-    let line = grid.get(row, col - 2).unwrap();
+    let line = grid.get(row, col - 3).unwrap();
     assert_eq!(line.fg, theme.plugin_fg(PluginRole::Error));
     assert_eq!(line.bg, theme.map.selected_bg);
     assert_eq!(grid.get(row, col).unwrap().fg, theme.map.selected_fg);
@@ -286,7 +286,7 @@ fn a_group_with_a_risk_draws_red() {
     let (grid, _, _, _) = draw_map(&store, (90, 20));
     let (col, row) = find(&grid, "Checks").unwrap();
     assert_eq!(
-        grid.get(row, col - 2).unwrap().fg,
+        grid.get(row, col - 3).unwrap().fg,
         theme.plugin_fg(PluginRole::Error)
     );
 }
@@ -326,13 +326,15 @@ fn selected_box_emits_selection_glyph_and_marked_modifier() {
     );
 
     let (col, row) = find(&grid, "Checks").unwrap();
-    let marker = grid.get(row, col - 1).unwrap();
+    let marker = grid.get(row, col - 2).unwrap();
     assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
     assert_eq!(marker.fg, theme.dialog_key_fg);
     assert!(marker.modifiers.contains(CellModifiers::BOLD));
     assert!(marker.modifiers.contains(CellModifiers::MARKED));
+    let gap = grid.get(row, col - 1).unwrap();
+    assert_eq!(grid.resolve_grapheme(&gap.grapheme), " ", "room after it");
 
-    let border = grid.get(row, col - 2).unwrap();
+    let border = grid.get(row, col - 3).unwrap();
     assert!(border.modifiers.contains(CellModifiers::MARKED));
 
     let title = grid.get(row, col).unwrap();
@@ -366,7 +368,7 @@ fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
 
     // Unselected dimmed node: dashed border, DIM modifier, readable theme.fg.
     let (col, row) = find(&grid, "Allow User").unwrap();
-    let border = grid.get(row, col - 2).unwrap();
+    let border = grid.get(row, col - 3).unwrap();
     assert_eq!(grid.resolve_grapheme(&border.grapheme), "┆");
     assert!(border.modifiers.contains(CellModifiers::DIM));
     let title = grid.get(row, col).unwrap();
@@ -375,10 +377,10 @@ fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
 
     // Selected + dimmed node: keeps focus marker and MARKED | BOLD visible.
     let (sel_col, sel_row) = find(&grid, "Verify Auth").unwrap();
-    let sel_border = grid.get(sel_row, sel_col - 2).unwrap();
+    let sel_border = grid.get(sel_row, sel_col - 3).unwrap();
     assert_eq!(grid.resolve_grapheme(&sel_border.grapheme), "┆");
     assert!(sel_border.modifiers.contains(CellModifiers::MARKED));
-    let sel_marker = grid.get(sel_row, sel_col - 1).unwrap();
+    let sel_marker = grid.get(sel_row, sel_col - 2).unwrap();
     assert_eq!(grid.resolve_grapheme(&sel_marker.grapheme), SELECTION_GLYPH);
     assert!(sel_marker.modifiers.contains(CellModifiers::MARKED));
     let sel_title = grid.get(sel_row, sel_col).unwrap();
@@ -387,7 +389,7 @@ fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
     assert!(!sel_title.modifiers.contains(CellModifiers::DIM));
 
     // Dimmed tree link arrow entering "Allow User" has DIM modifier.
-    let arrow = grid.get(row, col - 3).unwrap();
+    let arrow = grid.get(row, col - 4).unwrap();
     assert_eq!(grid.resolve_grapheme(&arrow.grapheme), "▸");
     assert!(arrow.modifiers.contains(CellModifiers::DIM));
 }

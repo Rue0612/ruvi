@@ -37,7 +37,7 @@ const TITLE_PILLS_GAP: usize = 2;
 /// Between the steps of the breadcrumb trail on a group's own map.
 const TRAIL_SEPARATOR: &str = " › ";
 /// Columns from a box's left line to its text.
-const TEXT_INSET: usize = 2;
+const TEXT_INSET: usize = 3;
 
 /// The part of `area` the map itself takes, under the header.
 #[must_use]
