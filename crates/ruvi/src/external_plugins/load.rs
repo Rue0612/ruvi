@@ -178,4 +178,39 @@ impl Externals {
         self.show_home(plugin);
         true
     }
+
+    /// Empty `Externals` with no running plugins, for testing `PluginUi`
+    /// routing without spawning subprocesses.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn empty_for_test() -> Self {
+        let config = RuviConfig::default();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let on_changed: OnChanged = Arc::new(|_| {});
+        let paths = XdgPaths {
+            config_dir: std::env::temp_dir(),
+            data_dir: std::env::temp_dir(),
+            state_dir: std::env::temp_dir(),
+        };
+        let packages = PackageBridge::new(
+            paths,
+            crate::packages::wanted(&config),
+            Arc::clone(&wake),
+            on_changed,
+        );
+        Self {
+            host: PluginHost::new(config.plugin_host.host_options(), wake),
+            declared: BTreeMap::new(),
+            by_filetype: BTreeMap::new(),
+            watched: None,
+            streams: Streams::default(),
+            writes: Vec::new(),
+            registered: BTreeSet::new(),
+            packages,
+            project_root: None,
+            data_dirs: BTreeMap::new(),
+            ui: PluginUi::default(),
+            home_viewport: None,
+        }
+    }
 }

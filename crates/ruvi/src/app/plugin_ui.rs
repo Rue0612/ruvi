@@ -20,6 +20,9 @@ pub(crate) fn key(
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> Option<bool> {
+    if services.plugins.has_focus() {
+        return None;
+    }
     let externals = services.externals.as_mut()?;
     if tab_key(
         externals.plugin_ui_mut(),
@@ -187,9 +190,9 @@ pub(crate) fn home_plugin<'a>(
     (asked && !config.home.is_empty()).then_some(config.home.as_str())
 }
 
-/// Draws the home screen, the review bar or the chat, then the plugin views
-/// and the flow over the editor. The dialog goes on top again, so a question
-/// is never hidden.
+/// Draws the home screen, the review bar, the chat, map tabs and flows, then
+/// the plugin views over the editor. The dialog goes on top again, so a
+/// question is never hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
     editor: &EditorState,
@@ -200,8 +203,9 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat is the tab's content,
-/// so ruvi's own floats (the pickers) go over it.
+/// The layers of [`render`], bottom to top. Chat tabs, map tabs and flow
+/// overlays paint below Ruvi's focused plugin windows (pickers, file tree,
+/// packages and plugin views), and dialogs paint last on top.
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -214,15 +218,13 @@ pub(crate) fn draw_layers(
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
         ui.render_home(editor, grid, theme);
+        render_on_top(ui, editor, grid, theme);
     }
     if plugins.has_focus() {
-        // The text box below no longer has the keyboard.
+        // The text box or overlay below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }
     plugins.render(grid, theme);
-    if let Some(ui) = ui {
-        render_on_top(ui, editor, grid, theme);
-    }
     if let Some(dialog) = editor.dialog() {
         render_dialog(dialog, grid, theme);
     }
@@ -235,7 +237,7 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     }
 }
 
-/// Draws the map tab or the flow over the editor and the plugin views.
+/// Draws the map tab or the flow over the editor, below focused plugin windows.
 pub(crate) fn render_on_top(
     ui: &PluginUi,
     editor: &EditorState,
