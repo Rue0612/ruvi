@@ -6,8 +6,8 @@
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 
 use super::dialog::{DialogOwner, DialogResolution};
-use crate::external_plugins::ReviewCommand;
 use crate::external_plugins::review_runs::RunningFile;
+use crate::external_plugins::{ReviewAt, ReviewCommand};
 use crate::*;
 
 /// Title of the question before accepting a whole file.
@@ -26,7 +26,7 @@ const OTHER_QUESTION: &str = "Answer the open question first";
 /// The file a pending "accept file" question is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AcceptFileTarget {
-    pub(crate) review: u64,
+    pub(crate) review: ReviewAt,
     pub(crate) file: usize,
 }
 
@@ -120,7 +120,7 @@ fn finish_dialog(files: &[RunningFile]) -> DialogSnapshot {
 
 /// Carries out the answer to the question before applying `review`.
 pub(crate) fn answer_finish(
-    review: u64,
+    review: ReviewAt,
     resolution: DialogResolution,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -128,7 +128,7 @@ pub(crate) fn answer_finish(
 ) {
     if resolution == DialogResolution::Chosen(APPLY)
         && let Some(externals) = services.externals.as_mut()
-        && let Some(refused) = externals.plugin_ui_mut().finish_review(review, editor)
+        && let Some(refused) = externals.plugin_ui_mut().confirm_finish(review, editor)
     {
         modal.set_status_message(Some(refused));
     }
@@ -138,14 +138,16 @@ pub(crate) fn answer_finish(
 pub(crate) fn answer_accept_file(
     target: AcceptFileTarget,
     resolution: DialogResolution,
+    modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) {
     if resolution == DialogResolution::Chosen(ACCEPT_ALL)
         && let Some(externals) = services.externals.as_mut()
-    {
-        externals
+        && let Some(refused) = externals
             .plugin_ui_mut()
-            .accept_review_file(target.review, target.file);
+            .accept_review_file(target.review, target.file)
+    {
+        modal.set_status_message(Some(refused));
     }
 }
 
