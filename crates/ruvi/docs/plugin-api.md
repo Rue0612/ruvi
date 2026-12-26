@@ -377,6 +377,7 @@ A flow is a graph of cards, for a tour or a review:
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.
 - **`summary`, for `around`:** the runs of text on the first line. `ui/flow/update` replaces it.
+- **`back`, optional, for `around`:** `true` when there is something behind this map, such as another map it was opened from. `-` on the outer map then closes it, as `q` does, and the plugin gets `ui/flow/closed`; it shows what was behind. It is set on `ui/flow/open` only. An older Ruvi ignores it, and `q` still closes.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
 - **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in an `around` flow, over all its maps), 8 actions (16 on a card) and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label, its section and group 48, edge label and tag 32, filter and count label 24. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80.
