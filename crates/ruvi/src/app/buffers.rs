@@ -164,6 +164,7 @@ pub(crate) fn on_buffer_saved(
         path: path.clone(),
     });
     invalidate_picker_paths(services, &[path]);
+    let _ = invalidate_file_tree_paths(services, &[path]);
     services.git_signs.refresh(bid);
     if let Some(lsp) = services.lsp.as_mut() {
         lsp.saved(editor, bid);
@@ -254,6 +255,7 @@ pub(crate) fn process_watcher_events(
     let mut changed = false;
     for ev in events {
         invalidate_picker_for_watch_event(services, &ev);
+        changed |= invalidate_file_tree_for_watch_event(services, &ev);
         match ev {
             WatchEvent::ThemeChanged(_) => {
                 if let Some(ref xp) = services.xdg_paths {
@@ -370,6 +372,23 @@ pub(crate) fn invalidate_picker_paths(services: &mut RuntimeServices, paths: &[&
     }
 }
 
+/// Invalidates cached file-tree directories covering `paths` without lazily loading the plugin.
+pub(crate) fn invalidate_file_tree_paths(
+    services: &mut RuntimeServices,
+    paths: &[&std::path::Path],
+) -> bool {
+    let mut changed = false;
+    if let Some(tree) = services
+        .plugins
+        .get_mut::<crate::features::file_tree::FileTree>()
+    {
+        for path in paths {
+            changed |= tree.invalidate_path(path);
+        }
+    }
+    changed
+}
+
 fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &WatchEvent) {
     match event {
         WatchEvent::BufferFileChanged(path) | WatchEvent::BufferFileRemoved(path) => {
@@ -384,6 +403,22 @@ fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &Wat
             }
         }
         WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => {}
+    }
+}
+
+fn invalidate_file_tree_for_watch_event(
+    services: &mut RuntimeServices,
+    event: &WatchEvent,
+) -> bool {
+    match event {
+        WatchEvent::BufferFileChanged(path) | WatchEvent::BufferFileRemoved(path) => {
+            invalidate_file_tree_paths(services, &[path])
+        }
+        WatchEvent::GitStateChanged(_) => services
+            .plugins
+            .get_mut::<crate::features::file_tree::FileTree>()
+            .is_some_and(crate::features::file_tree::FileTree::invalidate_all),
+        WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => false,
     }
 }
 

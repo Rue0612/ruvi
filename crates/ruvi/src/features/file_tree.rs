@@ -7,11 +7,16 @@
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
 //! - Rounded floating window rendering into [`CellGrid`] with C0/C1/BiDi sanitization
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+
+#[path = "file_tree_cache.rs"]
+mod cache;
+
+use self::cache::CachedDirEntry;
 
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use compact_str::CompactString;
@@ -240,6 +245,10 @@ pub struct FileTree {
     filter_query: String,
     entries: Vec<FileTreeEntry>,
     expanded_dirs: BTreeSet<PathBuf>,
+    dir_cache: HashMap<PathBuf, Vec<CachedDirEntry>>,
+    root_canonical: Option<PathBuf>,
+    #[cfg(test)]
+    scan_dir_count: usize,
     selected: usize,
     scroll_offset: usize,
     /// The editor's `scrolloff`, kept around the selection.
@@ -269,6 +278,10 @@ impl FileTree {
             filter_query: String::new(),
             entries: Vec::new(),
             expanded_dirs: BTreeSet::new(),
+            dir_cache: HashMap::new(),
+            root_canonical: None,
+            #[cfg(test)]
+            scan_dir_count: 0,
             selected: 0,
             scroll_offset: 0,
             scrolloff: default_scrolloff(),
@@ -308,7 +321,7 @@ impl FileTree {
         self.open = true;
         self.pending_keys.clear();
         self.prompt = None;
-        self.refresh();
+        self.refresh_from_disk();
     }
 
     /// Opens the tree with `path` selected, expanding its parent folders.
@@ -320,7 +333,7 @@ impl FileTree {
         self.open(None);
         self.filter_query.clear();
         self.expand_ancestors(path);
-        self.refresh();
+        self.rebuild_visible_entries();
         self.select_path(path);
     }
 
@@ -338,7 +351,7 @@ impl FileTree {
                 && new_root != self.root
             {
                 self.set_root_internal(new_root);
-                self.refresh();
+                self.refresh_from_disk();
                 return;
             }
             self.close();
@@ -480,17 +493,17 @@ impl FileTree {
             PromptState::Filter { input, cursor } => {
                 if is_cancel_key(key) {
                     self.filter_query.clear();
-                    self.refresh();
+                    self.rebuild_visible_entries();
                     return FileTreeOutcome::None;
                 }
                 if key.code == KeyCode::Enter && key.modifiers.is_empty() {
                     self.filter_query.clone_from(input);
-                    self.refresh();
+                    self.rebuild_visible_entries();
                     return FileTreeOutcome::None;
                 }
                 if apply_text_edit_key(input, cursor, key) {
                     self.filter_query.clone_from(input);
-                    self.refresh();
+                    self.rebuild_visible_entries();
                     self.select_first_direct_match();
                 }
                 self.prompt = Some(prompt);
@@ -664,7 +677,7 @@ impl FileTree {
             }
             "file_tree.toggle_hidden" => {
                 self.show_hidden = !self.show_hidden;
-                self.refresh();
+                self.refresh_from_disk();
                 FileTreeOutcome::None
             }
             "file_tree.filter" => {
@@ -675,7 +688,7 @@ impl FileTree {
                 FileTreeOutcome::None
             }
             "file_tree.refresh" => {
-                self.refresh();
+                self.refresh_from_disk();
                 FileTreeOutcome::None
             }
             _ => FileTreeOutcome::None,
@@ -1067,112 +1080,12 @@ impl FileTree {
         if new_root != self.root {
             self.root = new_root;
             self.expanded_dirs.clear();
+            self.dir_cache.clear();
+            self.root_canonical = None;
             self.filter_query.clear();
             self.selected = 0;
             self.scroll_offset = 0;
         }
-    }
-
-    fn refresh(&mut self) {
-        let prev_selected = self.entries.get(self.selected).map(|e| e.path.clone());
-        let mut rebuilt = Vec::new();
-        let mut visited = BTreeSet::new();
-        if let Ok(canon) = fs::canonicalize(&self.root) {
-            visited.insert(canon);
-        }
-
-        let query_lower = self.filter_query.to_lowercase();
-        self.collect_dir_entries(&self.root, 0, &query_lower, &mut visited, &mut rebuilt);
-        self.entries = rebuilt;
-
-        if let Some(prev) = prev_selected
-            && let Some(idx) = self.entries.iter().position(|e| e.path == prev)
-        {
-            self.selected = idx;
-        } else if self.selected >= self.entries.len() {
-            self.selected = self.entries.len().saturating_sub(1);
-        }
-    }
-
-    fn collect_dir_entries(
-        &self,
-        dir: &Path,
-        depth: usize,
-        query_lower: &str,
-        visited: &mut BTreeSet<PathBuf>,
-        out: &mut Vec<FileTreeEntry>,
-    ) -> bool {
-        let Ok(read_dir) = fs::read_dir(dir) else {
-            return false;
-        };
-
-        let mut items: Vec<(PathBuf, String, bool)> = Vec::new();
-        for entry_res in read_dir {
-            let Ok(entry) = entry_res else {
-                continue;
-            };
-            let os_name = entry.file_name();
-            let name = os_name.to_string_lossy().into_owned();
-            if name == "." || name == ".." {
-                continue;
-            }
-            if !self.show_hidden && name.starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            let is_dir = match entry.file_type() {
-                Ok(ft) if ft.is_dir() => true,
-                Ok(ft) if ft.is_symlink() => fs::metadata(&path).is_ok_and(|m| m.is_dir()),
-                _ => false,
-            };
-            items.push((path, name, is_dir));
-        }
-
-        items.sort_by(|(_, name_a, dir_a), (_, name_b, dir_b)| {
-            dir_b
-                .cmp(dir_a)
-                .then_with(|| name_a.to_lowercase().cmp(&name_b.to_lowercase()))
-                .then_with(|| name_a.cmp(name_b))
-        });
-
-        let mut any_match = false;
-        for (path, name, is_dir) in items {
-            let expanded = is_dir && self.expanded_dirs.contains(&path);
-            let direct_match = query_lower.is_empty() || name.to_lowercase().contains(query_lower);
-
-            let mut children = Vec::new();
-            let mut child_matched = false;
-            if expanded {
-                let canon_opt = fs::canonicalize(&path).ok();
-                let can_descend = canon_opt.as_ref().is_none_or(|c| visited.insert(c.clone()));
-                if can_descend {
-                    child_matched = self.collect_dir_entries(
-                        &path,
-                        depth + 1,
-                        query_lower,
-                        visited,
-                        &mut children,
-                    );
-                    if let Some(c) = canon_opt {
-                        visited.remove(&c);
-                    }
-                }
-            }
-
-            if query_lower.is_empty() || direct_match || child_matched {
-                any_match = true;
-                out.push(FileTreeEntry {
-                    path,
-                    name,
-                    is_dir,
-                    depth,
-                    expanded,
-                    direct_match,
-                });
-                out.extend(children);
-            }
-        }
-        any_match
     }
 
     fn select_first_direct_match(&mut self) {
@@ -1188,10 +1101,11 @@ impl FileTree {
         if entry.is_dir {
             if self.expanded_dirs.contains(&entry.path) {
                 self.expanded_dirs.remove(&entry.path);
+                self.evict_cached_subtree(&entry.path);
             } else {
                 self.expanded_dirs.insert(entry.path.clone());
             }
-            self.refresh();
+            self.rebuild_visible_entries();
             self.select_path(&entry.path);
             FileTreeOutcome::None
         } else {
@@ -1205,7 +1119,8 @@ impl FileTree {
         };
         if entry.is_dir && entry.expanded {
             self.expanded_dirs.remove(&entry.path);
-            self.refresh();
+            self.evict_cached_subtree(&entry.path);
+            self.rebuild_visible_entries();
             self.select_path(&entry.path);
             return;
         }
@@ -1269,7 +1184,7 @@ impl FileTree {
         }
 
         self.expand_ancestors(&target);
-        self.refresh();
+        self.refresh_from_disk();
         self.select_path(&target);
         let msg = format!("Created {}", target.display());
         self.status_message = Some(msg.clone());
@@ -1312,7 +1227,7 @@ impl FileTree {
             hook.did_rename(&old_path, &new_path);
         }
 
-        self.refresh();
+        self.refresh_from_disk();
         self.select_path(&new_path);
         self.status_message = Some(format!("Renamed to {new_name}"));
         FileTreeOutcome::Renamed { old_path, new_path }
@@ -1322,7 +1237,7 @@ impl FileTree {
         match self.trash_backend.trash(&target) {
             Ok(()) => {
                 self.remove_tracked_paths(&target);
-                self.refresh();
+                self.refresh_from_disk();
                 self.status_message = Some(format!("Trashed {}", target.display()));
                 FileTreeOutcome::Deleted(target)
             }
@@ -1418,7 +1333,7 @@ impl FileTree {
                 hook.did_rename(&src, &dest);
             }
             self.expand_ancestors(&dest);
-            self.refresh();
+            self.refresh_from_disk();
             self.select_path(&dest);
             self.status_message = Some(format!("Moved to {}", dest.display()));
             FileTreeOutcome::Renamed {
@@ -1432,7 +1347,7 @@ impl FileTree {
                 return FileTreeOutcome::Message(msg);
             }
             self.expand_ancestors(&dest);
-            self.refresh();
+            self.refresh_from_disk();
             self.select_path(&dest);
             let msg = format!("Copied to {}", dest.display());
             self.status_message = Some(msg.clone());
