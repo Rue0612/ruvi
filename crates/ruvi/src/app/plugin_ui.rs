@@ -119,8 +119,8 @@ pub(crate) fn mouse(
 
 /// After the plugins' calls were served: closes the dialog of a plugin that
 /// stopped, sends the notifications, and shows the next queued `ui/confirm`
-/// (only in Normal mode and when no other question is open, like the
-/// language server trust question). Returns whether the screen changed.
+/// when it may open ([`super::questions::may_open`]). Returns whether the screen
+/// changed.
 pub(crate) fn tick(
     editor: &mut EditorState,
     modal: &ModalEngine,
@@ -143,9 +143,14 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    if modal.mode() == Mode::Normal && !modal.has_pending_confirm() {
-        let confirms = &mut externals.plugin_ui_mut().confirms;
-        redraw |= services.dialog.try_present_confirm(editor, confirms);
+    if super::questions::may_open(editor, modal, services)
+        && let Some(externals) = services.externals.as_mut()
+        && services
+            .dialog
+            .try_present_confirm(editor, &mut externals.plugin_ui_mut().confirms)
+    {
+        services.questions.opened(Instant::now());
+        redraw = true;
     }
     redraw
 }

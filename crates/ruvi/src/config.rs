@@ -685,6 +685,8 @@ pub struct RuviConfig {
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
     pub timeoutlen: u64,
+    /// Milliseconds the keyboard must be still before a question that opens by itself takes a key (`500`).
+    pub question_delay: u64,
     /// Open vertical splits to the right (`true`).
     pub splitright: bool,
     /// Open horizontal splits below (`true`).
@@ -800,6 +802,7 @@ impl Default for RuviConfig {
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
             updatetime: 250,
             timeoutlen: 300,
+            question_delay: 500,
             splitright: true,
             splitbelow: true,
             list: true,
@@ -952,6 +955,12 @@ impl RuviConfig {
     #[must_use]
     pub const fn timeoutlen_duration(&self) -> Duration {
         Duration::from_millis(self.timeoutlen)
+    }
+
+    /// Returns `question_delay` as a [`Duration`].
+    #[must_use]
+    pub const fn question_delay(&self) -> Duration {
+        Duration::from_millis(self.question_delay)
     }
 
     /// Converts search-related config fields into [`ruvi_modal::SearchOptions`].

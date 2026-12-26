@@ -34,13 +34,16 @@ pub(crate) fn lsp_tick(
             modal.set_status_message(Some(message));
             redraw = true;
         }
-        if modal.mode() == Mode::Normal
-            && !modal.has_pending_confirm()
-            && editor.dialog().is_none()
-            && let Some(dialog) = lsp.take_prompt()
-        {
-            redraw |= services.dialog.open_lsp_trust(editor, dialog);
-        }
+    }
+    if app::questions::may_open(editor, modal, services)
+        && let Some(dialog) = services
+            .lsp
+            .as_mut()
+            .and_then(lsp::sync::LspSync::take_prompt)
+        && services.dialog.open_lsp_trust(editor, dialog)
+    {
+        services.questions.opened(now);
+        redraw = true;
     }
     redraw |= services.progress.update(editor, now);
     redraw
@@ -179,24 +182,19 @@ pub(crate) fn externals_tick(
         redraw |= externals.flush_views(views);
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
-    let Some(externals) = services.externals.as_mut() else {
-        return redraw;
-    };
     // Every message enters `:messages`; the newest stays on the command line.
     for message in std::mem::take(&mut update.messages) {
         modal.set_status_message(Some(message));
         redraw = true;
     }
-    // A plugin asks before it removes anything or changes a plugin. Like the
-    // language server trust question, only in Normal mode with no other
-    // question on the screen.
-    if modal.mode() == Mode::Normal
-        && !modal.has_pending_confirm()
-        && !services.dialog.is_open()
-        && editor.dialog().is_none()
+    // A plugin asks before it removes anything or changes a plugin.
+    if app::questions::may_open(editor, modal, services)
+        && let Some(externals) = services.externals.as_mut()
         && let Some(dialog) = externals.take_package_dialog()
+        && services.dialog.open_package_confirm(editor, dialog)
     {
-        redraw |= services.dialog.open_package_confirm(editor, dialog);
+        services.questions.opened(Instant::now());
+        redraw = true;
     }
     redraw
 }
@@ -400,6 +398,7 @@ pub(crate) fn init_post_frame1_services(
     let mut services = RuntimeServices {
         tree_float: config.file_tree.then_some(tree_float_id),
         dialog: app::dialog::DialogState::new(),
+        questions: app::questions::Questions::new(config.question_delay(), Instant::now()),
         xdg_paths,
         persistence,
         persistent_state,
@@ -430,6 +429,7 @@ pub(crate) fn init_post_frame1_services(
         services
             .dialog
             .open_unsandboxed_home(editor, os, app::unsandboxed_home::dialog(os));
+        services.questions.opened(Instant::now());
     }
 
     sync_buffer_services(

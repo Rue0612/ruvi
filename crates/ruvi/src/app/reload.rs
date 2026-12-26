@@ -251,6 +251,7 @@ fn apply_changes(
     services: &mut RuntimeServices,
 ) -> Option<String> {
     apply_live(new, editor, modal);
+    services.questions.set_delay(new.question_delay());
     if let Some(ext) = services.externals.as_mut() {
         ext.apply_config(new);
     }

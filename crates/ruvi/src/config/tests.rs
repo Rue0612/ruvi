@@ -38,6 +38,7 @@ fn layer1_defaults_match_rue_nvim_config() {
     assert_eq!(cfg.signcolumn, "yes");
     assert_eq!(cfg.updatetime, 250);
     assert_eq!(cfg.timeoutlen, 300);
+    assert_eq!(cfg.question_delay, 500);
     assert!(cfg.splitright);
     assert!(cfg.splitbelow);
     assert!(cfg.list);
