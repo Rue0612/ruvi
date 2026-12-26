@@ -39,7 +39,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-modal/src/ai.rs", 811),
     ("ruvi-modal/src/autopairs.rs", 711),
     ("ruvi-modal/src/dispatch.rs", 770),
-    ("ruvi-modal/src/editing_kit.rs", 503),
     ("ruvi-modal/src/edits.rs", 944),
     ("ruvi-modal/src/ex.rs", 1444),
     ("ruvi-modal/src/ex_exec.rs", 762),

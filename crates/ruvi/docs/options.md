@@ -30,7 +30,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `wrap` — Bool, `true`. Wrap long lines (`<leader>uw` toggles it)
 - `breakindent` — Bool, `true`. Wrapped lines keep their indent
 - `tabstop` — Integer, `8`. Width of a tab
-- `expandtab` — Bool, `true`. Indent with spaces; `.editorconfig` or `guess_indent` can change it per file
+- `expandtab` — Bool, `true`. `<Tab>`, `>` and `<` indent with spaces, not tab characters; `.editorconfig` or `guess_indent` can change it per file
 - `shiftwidth` — Integer, `4`. Columns per indent (`0` follows `tabstop`); `.editorconfig` or `guess_indent` can change it per file
 - `cursorline` — Bool, `true`. Highlight the cursor line
 - `scrolloff` — Integer, `10`. Lines kept visible around the cursor, also in the file picker and tree

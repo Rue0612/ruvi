@@ -216,6 +216,10 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertChar(ch) => {
+                if ch == '\t' {
+                    self.insert_tab(editor)?;
+                    return Ok(DispatchOutcome::Continue);
+                }
                 if self.autopairs_char(ch, editor)? {
                     return Ok(DispatchOutcome::Continue);
                 }
@@ -238,7 +242,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::Backspace => {
-                if self.autopairs_backspace(editor)? {
+                if self.autopairs_backspace(editor)? || self.backspace_indent(editor)? {
                     return Ok(DispatchOutcome::Continue);
                 }
                 self.insert_backspace(editor)?;

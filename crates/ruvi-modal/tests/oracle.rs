@@ -11,6 +11,8 @@ mod folds;
 mod grammar_and_visual;
 #[path = "oracle/harness.rs"]
 mod harness;
+#[path = "oracle/indent.rs"]
+mod indent;
 #[path = "oracle/mini_nvim.rs"]
 mod mini_nvim;
 #[path = "oracle/motions.rs"]

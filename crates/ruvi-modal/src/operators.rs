@@ -139,7 +139,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Indent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, true, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -152,7 +152,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Dedent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                Self::shift_lines(editor, range.start_row, range.end_row, false, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -263,7 +263,7 @@ impl ModalEngine {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Indent,
+                        op: VisualRepeatOp::Indent(count),
                     });
                 }
             }
@@ -274,7 +274,7 @@ impl ModalEngine {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Dedent,
+                        op: VisualRepeatOp::Dedent(count),
                     });
                 }
             }
