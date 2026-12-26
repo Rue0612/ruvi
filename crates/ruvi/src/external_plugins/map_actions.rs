@@ -224,7 +224,7 @@ impl PluginUi {
             _ => return None,
         }
         let map = view.layout_cached(session, map_sizes);
-        view.keep_visible(&map, view_size);
+        view.center_selected(&map, view_size);
         let moved = matches!(
             id,
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT | NEXT_NODE | PREV_NODE

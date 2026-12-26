@@ -13,7 +13,7 @@ use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use super::tests::{python_def, which_python};
 use super::*;
 use crate::lsp::PositionEncoding;
-use crate::lsp::manager::AttachOutcome;
+use crate::lsp::manager::StartOutcome;
 
 fn apply(
     mut text: Rope,
@@ -275,10 +275,10 @@ async fn hanging_server_times_out_records_failure_and_kills_child() {
     std::fs::write(&file, "x = 1\n").unwrap();
 
     let started = Instant::now();
-    let outcomes = manager.attach(&file, "python").await;
+    let outcomes = manager.attach_for_test(&file, "python").await;
     let elapsed = started.elapsed();
     assert!(
-        matches!(&outcomes[..], [AttachOutcome::Failed(_, why)] if why.contains("initialize")),
+        matches!(&outcomes[..], [StartOutcome::Failed(_, why)] if why.contains("initialize")),
         "expected initialize timeout failure, got {outcomes:?}"
     );
     assert!(
@@ -292,8 +292,8 @@ async fn hanging_server_times_out_records_failure_and_kills_child() {
     wait_for_process_exit(pids[0]);
 
     // Failure is recorded: a second attach fails immediately without spawning.
-    let again = manager.attach(&file, "python").await;
-    assert!(matches!(&again[..], [AttachOutcome::Failed(..)]));
+    let again = manager.attach_for_test(&file, "python").await;
+    assert!(matches!(&again[..], [StartOutcome::CachedFailure]));
     let pids_after: Vec<i32> = std::fs::read_to_string(&pid_file)
         .unwrap()
         .lines()

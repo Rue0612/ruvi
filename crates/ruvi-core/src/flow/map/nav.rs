@@ -1,5 +1,5 @@
 //! Moving around a map: node to node by position or in the lesson order,
-//! zooming, panning, the whole map and framing the selected node.
+//! zooming, the whole map and framing the selected node.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use super::super::session::FlowSession;
 use super::around;
 use super::place::{Density, layout};
 use super::placed;
-use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
+use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapPlacement, MapSizes, MapView, MapZoom};
 
 /// Rows count this many times a column when weighing distances: a
 /// terminal cell is about twice as tall as it is wide.
@@ -16,8 +16,6 @@ const ROW_ASPECT: usize = 2;
 /// How much more a step off the direction asked counts than a step along
 /// it, so `l` prefers the box straight to the right.
 const OFF_AXIS_WEIGHT: usize = 2;
-/// Columns one pan step moves the view.
-const PAN_COLS: usize = 8;
 /// Rows one pan step moves the view.
 pub const PAN_ROWS: usize = 4;
 
@@ -32,42 +30,6 @@ pub enum MapDirection {
     Up,
     /// Away from the root.
     Right,
-}
-
-/// How the map sits in a view: centered while it fits, scrolled when not.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MapPlacement {
-    /// Empty columns left of the map in the view.
-    pub pad_cols: usize,
-    /// Empty rows above the map in the view.
-    pub pad_rows: usize,
-    /// First map column shown.
-    pub scroll_x: usize,
-    /// First map row shown.
-    pub scroll_y: usize,
-}
-
-impl MapPlacement {
-    /// The view cell `(col, row)` of map cell `(x, y)`, or `None` outside
-    /// a `cols` x `rows` view.
-    #[must_use]
-    pub fn to_view(
-        self,
-        (x, y): (usize, usize),
-        (cols, rows): (usize, usize),
-    ) -> Option<(usize, usize)> {
-        let col = (x + self.pad_cols).checked_sub(self.scroll_x)?;
-        let row = (y + self.pad_rows).checked_sub(self.scroll_y)?;
-        (col < cols && row < rows).then_some((col, row))
-    }
-
-    /// The map cell under view cell `(col, row)`.
-    #[must_use]
-    pub fn to_map(self, (col, row): (usize, usize)) -> Option<(usize, usize)> {
-        let x = (col + self.scroll_x).checked_sub(self.pad_cols)?;
-        let y = (row + self.scroll_y).checked_sub(self.pad_rows)?;
-        Some((x, y))
-    }
 }
 
 fn center(b: &MapBox) -> (usize, usize) {
@@ -105,12 +67,18 @@ impl MapView {
             came: self.came.clone(),
             sizes,
         };
-        self.cache.get_or_insert_with(key, || match session.layout {
-            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
-            FlowLayout::Around if placed::is_placed(session) => {
-                placed::layout(session, self, sizes)
+        self.cache.get_or_insert_with(key, || {
+            let map = match session.layout {
+                FlowLayout::Tree => layout(session, self, sizes, Density::Full),
+                FlowLayout::Around if placed::is_placed(session) => {
+                    placed::layout(session, self, sizes)
+                }
+                FlowLayout::Around => around::layout(session, self, sizes),
+            };
+            MapLayout {
+                line_detour: sizes.line_detour,
+                ..map
             }
-            FlowLayout::Around => around::layout(session, self, sizes),
         })
     }
 
@@ -130,44 +98,6 @@ impl MapView {
             ..self.clone()
         };
         layout(session, &mini, sizes, Density::Mini)
-    }
-
-    /// How `map` sits in a `cols` x `rows` view.
-    #[must_use]
-    pub fn placement(&self, map: &MapLayout, (cols, rows): (usize, usize)) -> MapPlacement {
-        let centered = map.middle.is_some() && self.scrolled.is_none();
-        let from = self.scrolled.or(map.middle).unwrap_or_default();
-        let to = map.middle.unwrap_or(from);
-        let moved = |scroll: usize, from: usize, to: usize| (scroll + to).saturating_sub(from);
-        let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
-        let axis = |size: usize, view: usize, scroll: usize, middle: usize| {
-            let half = view / 2;
-            if size <= view {
-                (half.saturating_sub(middle).min(view - size), 0)
-            } else if centered {
-                (half.saturating_sub(middle), middle.saturating_sub(half))
-            } else {
-                (0, scroll.min(size - view))
-            }
-        };
-        let (pad_cols, scroll_x) = axis(
-            map.width,
-            cols,
-            moved(self.scroll.0, from.0, to.0),
-            middle.0,
-        );
-        let (pad_rows, scroll_y) = axis(
-            map.height,
-            rows,
-            moved(self.scroll.1, from.1, to.1),
-            middle.1,
-        );
-        MapPlacement {
-            pad_cols,
-            pad_rows,
-            scroll_x,
-            scroll_y,
-        }
     }
 
     /// Where a minimap `map` sits in a `cols` x `rows` corner: centered when
@@ -277,7 +207,7 @@ impl MapView {
     /// Zooms one level closer. Returns whether the zoom changed.
     pub fn zoom_in(&mut self) -> bool {
         self.zoom.closer().is_some_and(|zoom| {
-            self.scrolled = None;
+            self.reframe();
             self.zoom = zoom;
             true
         })
@@ -292,6 +222,7 @@ impl MapView {
         let Some(zoom) = self.zoom.further() else {
             return false;
         };
+        self.reframe();
         self.zoom = zoom;
         if zoom == MapZoom::Groups {
             let selected = self
@@ -328,7 +259,7 @@ impl MapView {
             if let Some(hub) = hub {
                 let _ = self.select(session, &hub);
             }
-            self.scroll = (0, 0);
+            self.reframe();
             let map = self.layout_cached(session, sizes);
             self.keep_visible(&map, view);
             return;
@@ -337,7 +268,7 @@ impl MapView {
         if map.width > view.0 || map.height > view.1 {
             let _ = self.zoom_out(session);
         }
-        self.scroll = (0, 0);
+        self.reframe();
         let map = self.layout_cached(session, sizes);
         self.keep_visible(&map, view);
     }
@@ -362,48 +293,7 @@ impl MapView {
         let (x, y) = center(selected);
         self.scroll = (x.saturating_sub(view.0 / 2), y.saturating_sub(view.1 / 2));
         self.scrolled = Some(map.middle.unwrap_or_default());
-    }
-
-    /// Moves the view one step toward `direction`.
-    pub fn pan(&mut self, map: &MapLayout, direction: MapDirection, view: (usize, usize)) {
-        let start = self.placement(map, view);
-        let (x, y) = (start.scroll_x, start.scroll_y);
-        self.scroll = match direction {
-            MapDirection::Left => (x.saturating_sub(PAN_COLS), y),
-            MapDirection::Right => (x + PAN_COLS, y),
-            MapDirection::Up => (x, y.saturating_sub(PAN_ROWS)),
-            MapDirection::Down => (x, y + PAN_ROWS),
-        };
-        self.scrolled = Some(map.middle.unwrap_or_default());
-        let clamped = self.placement(map, view);
-        self.scroll = (clamped.scroll_x, clamped.scroll_y);
-    }
-
-    /// Scrolls as little as needed so the selected box is in the view.
-    pub fn keep_visible(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
-        let Some(b) = map.selected() else {
-            return;
-        };
-        let fit = |scroll: usize, start: usize, size: usize, view: usize| {
-            if start < scroll {
-                start
-            } else if start + size > scroll + view {
-                (start + size).saturating_sub(view).min(start)
-            } else {
-                scroll
-            }
-        };
-        let now = self.placement(map, (cols, rows));
-        let wanted = (
-            fit(now.scroll_x, b.x, b.width, cols),
-            fit(now.scroll_y, b.y, b.height, rows),
-        );
-        if self.scrolled.is_some() || wanted != (now.scroll_x, now.scroll_y) {
-            self.scrolled = Some(map.middle.unwrap_or_default());
-        }
-        self.scroll = wanted;
-        let clamped = self.placement(map, (cols, rows));
-        self.scroll = (clamped.scroll_x, clamped.scroll_y);
+        self.dragged = None;
     }
 
     /// Opens the own map of the selected group box, with its first node
@@ -428,7 +318,7 @@ impl MapView {
             .map(|n| n.id.clone());
         self.level = Some(label);
         self.zoom = MapZoom::Titles;
-        self.scroll = (0, 0);
+        self.reframe();
         if let Some(first) = first {
             let _ = self.select(session, &first);
         }
@@ -448,7 +338,7 @@ impl MapView {
         let first = around::first_to_see(session, &hub);
         let _ = self.select(session, &first);
         self.level = Some(hub);
-        self.scroll = (0, 0);
+        self.reframe();
         true
     }
 
@@ -463,18 +353,11 @@ impl MapView {
         };
         if session.layout == FlowLayout::Around {
             let _ = self.select(session, &label);
-            self.scroll = (0, 0);
+            self.reframe();
             return true;
         }
         self.selected = Some(format!("{}{label}", super::GROUP_ID_PREFIX));
-        self.scroll = (0, 0);
+        self.reframe();
         true
-    }
-
-    /// Whether the selected box is a group whose nodes are hidden in it.
-    #[must_use]
-    pub fn on_collapsed_group(&self, map: &MapLayout) -> bool {
-        map.selected()
-            .is_some_and(|b| matches!(b.kind, MapBoxKind::Group { hidden, .. } if hidden > 0))
     }
 }

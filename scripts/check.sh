@@ -82,6 +82,7 @@ cargo test --quiet --locked -p ruvi --test file_size_limits
 
 step "Clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
 
 if [ "$mode" = "fast" ]; then
   printf '\nFast checks passed.\n'
@@ -90,6 +91,7 @@ fi
 
 step "Rustdoc"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+RUSTDOCFLAGS="-D warnings" cargo doc -p ruvi-plugin-sdk --no-deps --all-features --locked
 
 # The version the oracle's expected values follow; ci.yml is the source.
 nvim_version="$(sed -n 's/^  NVIM_VERSION: *"\(.*\)"/\1/p' .github/workflows/ci.yml)"
@@ -109,6 +111,9 @@ else
   cargo test --workspace --locked
 fi
 
+step "ruvi-plugin-sdk tests (--all-features)"
+cargo test -p ruvi-plugin-sdk --all-features --locked
+
 step "MSRV check"
 msrv="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml)"
 if [ -z "$msrv" ]; then
@@ -117,6 +122,7 @@ if [ -z "$msrv" ]; then
 fi
 if command -v rustup >/dev/null 2>&1 && rustup run "$msrv" rustc --version >/dev/null 2>&1; then
   RUSTUP_TOOLCHAIN="$msrv" cargo check --workspace --locked
+  RUSTUP_TOOLCHAIN="$msrv" cargo check -p ruvi-plugin-sdk --all-features --locked
 else
   note_missing_tool \
     "Rust $msrv" \

@@ -10,6 +10,7 @@
 mod afar;
 mod around;
 mod build;
+mod camera;
 mod follow;
 mod nav;
 mod place;
@@ -21,7 +22,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
-pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
+pub use self::camera::MapPlacement;
+pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
@@ -126,12 +128,6 @@ pub struct MapBox {
 }
 
 impl MapBox {
-    /// Whether the box is one Ruvi draws for a group.
-    #[must_use]
-    pub const fn is_group(&self) -> bool {
-        matches!(self.kind, MapBoxKind::Group { .. })
-    }
-
     /// The row at the middle of the box, where links meet it.
     #[must_use]
     pub const fn middle_row(&self) -> usize {
@@ -212,6 +208,9 @@ pub struct MapLayout {
     pub shape: FlowLayout,
     /// Precomputed hub-entry state for [`FlowLayout::Around`] maps.
     pub can_enter_hub: bool,
+    /// The columns a link between two cards may go round, beyond half as
+    /// long again as the straight way, before it is left out.
+    pub line_detour: usize,
 }
 
 impl MapLayout {
@@ -246,6 +245,8 @@ pub struct MapSizes {
     /// Columns and rows of the view: the cards of an
     /// [`FlowLayout::Around`] map take their size from it.
     pub view: (usize, usize),
+    /// `map_line_detour`: see [`MapLayout::line_detour`].
+    pub line_detour: usize,
 }
 
 /// A map the user went through to the one on screen.
@@ -320,6 +321,9 @@ pub struct MapView {
     /// that come later don't move what is on screen. `None` until the user
     /// moved the view: a map with a middle is centered then.
     pub scrolled: Option<(usize, usize)>,
+    /// The map cell at the view's top left after the user dragged the map,
+    /// which may be off the map. It holds until the view is framed again.
+    pub dragged: Option<(isize, isize)>,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -332,6 +336,7 @@ impl PartialEq for MapView {
             && self.level == other.level
             && self.came == other.came
             && self.scrolled == other.scrolled
+            && self.dragged == other.dragged
     }
 }
 

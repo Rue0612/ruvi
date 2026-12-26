@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -690,10 +690,17 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
     /// The minimap full-screen code in the map tab starts with (`"current_level"`).
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// The map glides when it moves, instead of jumping (`true`).
+    pub map_smooth_scroll: bool,
+    /// How long that glide takes, in milliseconds (`150`).
+    pub map_smooth_scroll_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -804,8 +811,11 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            map_smooth_scroll: true,
+            map_smooth_scroll_duration: 150,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -867,30 +877,13 @@ impl RuviConfig {
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
     /// decision 0019). Invalid TOML or an I/O error returns
     /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
-    /// dropped and the valid sections stay (see [`report::recover`]). A file
+    /// dropped and the valid sections stay (see [`report::recover_with_table`]). A file
     /// at an older `config_version` is migrated and rewritten first, and one
     /// newer than this Ruvi is not read (see [`version`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
-        let raw = match fs::read_to_string(path) {
-            Ok(s) => s,
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                return (shipped::shipped_config(), None);
-            }
-            Err(err) => {
-                return (
-                    Self::default(),
-                    Some(format!("failed to read config.toml: {err}")),
-                );
-            }
-        };
-
-        // The common case parses once: a file already at the current
-        // version. Anything else goes through the migrators (decision 0026).
-        match toml::from_str::<Self>(&raw) {
-            Ok(cfg) if cfg.config_version == version::CURRENT_CONFIG_VERSION => (cfg, None),
-            _ => version::load_other_version(path, &raw),
-        }
+        let (cfg, warnings) = Self::load_from_path_warnings(path);
+        (cfg, report::summarize_warnings(&warnings))
     }
 
     /// Converts editor display options into [`WindowOptions`].
@@ -919,6 +912,7 @@ impl RuviConfig {
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
+            map_line_detour: self.map_line_detour,
         }
     }
 
@@ -1099,5 +1093,6 @@ pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 #[cfg(test)]
 mod tests;
+mod validate;
 pub mod version;
 mod windows;

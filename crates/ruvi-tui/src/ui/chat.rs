@@ -193,15 +193,16 @@ fn put_text(
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
         let hit = found.iter().find(|m| m.start <= at && at < m.end);
-        let colors = match hit {
-            Some(m) if m.current => (theme.cursearch_fg, theme.cursearch_bg),
-            Some(_) => (theme.search_fg, theme.search_bg),
-            None => (fg, bg),
-        };
-        let mods = if hit.is_some() {
-            mods | CellModifiers::MARKED
-        } else {
-            mods
+        let (colors, mods) = match hit {
+            Some(m) if m.current => (
+                (theme.cursearch_fg, theme.cursearch_bg),
+                mods | CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
+            ),
+            Some(_) => (
+                (theme.search_fg, theme.search_bg),
+                mods | CellModifiers::MARKED_SUBTLE,
+            ),
+            None => ((fg, bg), mods),
         };
         let (shown, (fg, bg)) = shown_cells(g, colors, theme);
         let w = shown.width();

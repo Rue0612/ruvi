@@ -41,6 +41,7 @@ mod map_cards;
 mod map_code;
 mod map_menu;
 mod map_minimap;
+mod map_pointer;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -50,11 +51,13 @@ mod review_actions;
 mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
+mod right_click;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
 mod view_style;
 pub mod views;
+mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -83,6 +86,7 @@ pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
+pub(crate) use self::right_click::{MenuRun, Offer};
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 
@@ -182,6 +186,7 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
+        self.ui.maps.set_motion_options(config);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 

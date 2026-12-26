@@ -9,6 +9,7 @@ use super::*;
 const SIZES: MapSizes = MapSizes {
     textwidth: 80,
     view: (100, 30),
+    line_detour: 30,
 };
 
 fn node(id: &str, title: &str, body: &str) -> FlowNodeState {

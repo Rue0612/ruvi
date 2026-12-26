@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{BufferId, SearchRows};
@@ -51,8 +50,6 @@ pub(crate) struct SearchCacheKey {
 #[derive(Clone, Debug)]
 pub(crate) struct SearchCacheEntry {
     pub(crate) key: SearchCacheKey,
-    #[expect(dead_code, reason = "cached alongside matches per design spec")]
-    pub(crate) regex: Regex,
     pub(crate) matches: Vec<SearchMatch>,
     pub(crate) highlights: Option<CachedHighlights>,
 }
@@ -119,7 +116,6 @@ impl SearchCache {
                     options,
                     force_ignorecase_only,
                 },
-                regex,
                 matches,
                 highlights: None,
             });
