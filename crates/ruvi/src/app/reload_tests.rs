@@ -204,9 +204,9 @@ fn reload_harness(
 #[test]
 fn pinned_only_hot_reload_displays_restart_notice() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 3\nlsp = true\n");
+        reload_harness("config_version = 4\nlsp = true\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
-    std::fs::write(&config_file, "config_version = 3\nlsp = false\n").unwrap();
+    std::fs::write(&config_file, "config_version = 4\nlsp = false\n").unwrap();
 
     let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
     assert!(changed, "pinned-only edit must redraw and show notice");
@@ -222,11 +222,11 @@ fn pinned_only_hot_reload_displays_restart_notice() {
 #[test]
 fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 3\ntheme = \"catppuccin-mocha\"\n");
+        reload_harness("config_version = 4\ntheme = \"catppuccin-mocha\"\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
     std::fs::write(
         &config_file,
-        "config_version = 3\ntheme = \"nonexistent\"\n",
+        "config_version = 4\ntheme = \"nonexistent\"\n",
     )
     .unwrap();
 
@@ -247,11 +247,11 @@ fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
 #[test]
 fn multiple_warnings_on_hot_reload_combine_with_count() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 3\nscrolloff = 10\n");
+        reload_harness("config_version = 4\nscrolloff = 10\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
     std::fs::write(
         &config_file,
-        "config_version = 3\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
+        "config_version = 4\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
     )
     .unwrap();
 

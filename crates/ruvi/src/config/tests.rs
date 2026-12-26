@@ -367,7 +367,7 @@ fn unknown_top_level_and_nested_keys_warn_without_resetting_siblings() {
     fs::write(
         &path,
         r#"
-config_version = 3
+config_version = 4
 scrolloff = 7
 scroll_off = 5
 
@@ -377,7 +377,7 @@ max_items = 4
 bogus_opt = true
 
 [windows]
-open = "split"
+open = "tab"
 lists = "tab"
 extra_win = "tab"
 "#,
@@ -411,7 +411,7 @@ fn plugin_config_and_keymaps_tables_do_not_trigger_unknown_key_warnings() {
     fs::write(
         &path,
         r#"
-config_version = 3
+config_version = 4
 
 [plugin.demo]
 url = "https://github.com/example/demo"
@@ -441,7 +441,7 @@ fn invalid_semantic_options_warn_and_apply_safe_fallbacks() {
     fs::write(
         &path,
         r#"
-config_version = 3
+config_version = 4
 leader = "ab"
 localleader = ""
 signcolumn = "maybe"

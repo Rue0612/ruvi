@@ -1,6 +1,5 @@
-//! Drawing of one window (pane): text with syntax and search highlights,
-//! the gutter, folds, diff filler rows, the substitute preview and
-//! diagnostics.
+//! Drawing of one window (pane): text with syntax and search highlights, the gutter,
+//! folds, diff filler rows, the substitute preview and diagnostics.
 
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
