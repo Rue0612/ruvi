@@ -2,11 +2,15 @@
 //! [`super::views::PluginViews`].
 
 use ruvi_protocols::plugin::{Span, Style, View};
-use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text, wrapped_styled_row_count};
+use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, SELECTION_MARKER_WIDTH, UiTheme, draw_rounded_box,
     draw_selection_marker,
 };
+
+#[path = "views_rows.rs"]
+mod rows;
+pub(super) use rows::{RowIndex, row_index};
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
 use super::views::{CLOSE_DESC, CLOSE_KEY, LEGEND_GAP, RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING};
@@ -87,41 +91,12 @@ pub(super) fn content_rows(view: &View, rect: Rect) -> usize {
 
 type SpanStyle = (Style, Option<Style>);
 
-fn line_wrapped_count(line: &[Span], width: usize) -> usize {
-    let borrowed: Vec<(&str, SpanStyle)> = line
-        .iter()
-        .map(|s| (s.text.as_str(), (s.style, s.bg)))
-        .collect();
-    wrapped_styled_row_count(&borrowed, width)
-}
-
 fn wrap_line(line: &[Span], width: usize) -> Vec<Vec<(String, SpanStyle)>> {
     let borrowed: Vec<(&str, SpanStyle)> = line
         .iter()
         .map(|s| (s.text.as_str(), (s.style, s.bg)))
         .collect();
     wrap_styled_spans(&borrowed, width)
-}
-
-/// Returns `(cursor_start_row, cursor_height, total_display_rows)` for `lines`
-/// wrapped at `width`.
-pub(super) fn wrapped_metrics(
-    lines: &[Vec<Span>],
-    cursor: usize,
-    width: usize,
-) -> (usize, usize, usize) {
-    let mut total = 0usize;
-    let mut cursor_start = 0usize;
-    let mut cursor_height = 1usize;
-    for (idx, line) in lines.iter().enumerate() {
-        let count = line_wrapped_count(line, width);
-        if idx == cursor {
-            cursor_start = total;
-            cursor_height = count;
-        }
-        total = total.saturating_add(count);
-    }
-    (cursor_start, cursor_height, total)
 }
 
 /// The display-row scroll offset that keeps an item spanning
@@ -164,6 +139,7 @@ pub(super) fn draw_view(
     view: &View,
     cursor: usize,
     scroll: usize,
+    cache: &mut Option<RowIndex>,
     rect: Rect,
     grid: &mut CellGrid,
     theme: &UiTheme,
@@ -185,14 +161,16 @@ pub(super) fn draw_view(
     let rows = inner_rows.saturating_sub(legend.len());
     let width = text_width(inner_cols, view.list);
 
-    let (item_start, item_height, total_rows) = wrapped_metrics(&view.lines, cursor, width);
+    let index = row_index(cache, &view.lines, width);
+    let (item_start, item_height) = index.span(cursor);
+    let total_rows = index.total();
     let display_scroll = if view.list {
         scroll_for_span(scroll, item_start, item_height, total_rows, rows)
     } else {
         scroll.min(total_rows.saturating_sub(rows))
     };
 
-    draw_content(view, cursor, display_scroll, rect, rows, width, grid, theme);
+    draw_content(view, index, cursor, display_scroll, rect, rows, grid, theme);
     draw_legend(&legend, rect, base_col, inner_cols, grid, theme);
 }
 
@@ -202,29 +180,26 @@ pub(super) fn draw_view(
 )]
 fn draw_content(
     view: &View,
+    index: &RowIndex,
     cursor: usize,
     display_scroll: usize,
     rect: Rect,
     rows: usize,
-    width: usize,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
     let inner_cols = usize::from(rect.width.saturating_sub(2));
     let base_col = rect.left + 1;
-    let mut display_row = 0usize;
+    let first = index.line_at(display_scroll);
+    let mut display_row = index.span(first).0;
     let mut painted = 0usize;
 
-    for (line_idx, line) in view.lines.iter().enumerate() {
+    for (line_idx, line) in view.lines.iter().enumerate().skip(first) {
         if painted >= rows {
             break;
         }
-        let count = line_wrapped_count(line, width);
-        if display_row.saturating_add(count) <= display_scroll {
-            display_row = display_row.saturating_add(count);
-            continue;
-        }
-        let wrapped = wrap_line(line, width);
+        let count = index.span(line_idx).1;
+        let wrapped = wrap_line(line, index.width);
         let is_selected = view.list && line_idx == cursor;
         let row_bg = if is_selected {
             theme.cursorline_bg

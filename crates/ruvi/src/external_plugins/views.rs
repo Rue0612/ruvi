@@ -16,6 +16,7 @@
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
 //! the text.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
@@ -23,7 +24,7 @@ use ruvi_protocols::plugin::{UiKeyParams, View, ViewId, ViewKind};
 use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
 
 use super::views_draw::{
-    content_rows, draw_too_small, draw_view, scroll_for_span, text_width, wrapped_metrics,
+    RowIndex, content_rows, draw_too_small, draw_view, row_index, scroll_for_span, text_width,
 };
 use crate::config::PluginHostConfig;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
@@ -116,6 +117,8 @@ struct OpenView {
     keys: Vec<(KeyPress, usize)>,
     cursor: usize,
     scroll: usize,
+    /// How `view.lines` wrap, filled when first needed.
+    wrapped: RefCell<Option<RowIndex>>,
 }
 
 /// Where a view is drawn, in screen cells.
@@ -202,6 +205,7 @@ impl PluginViews {
             keys,
             cursor: 0,
             scroll: 0,
+            wrapped: RefCell::default(),
         });
         Ok(id)
     }
@@ -228,6 +232,7 @@ impl PluginViews {
             open.scroll = 0;
         }
         open.view = view;
+        open.wrapped = RefCell::default();
         open.keys = keys;
         Ok(())
     }
@@ -345,11 +350,14 @@ impl PluginViews {
         let last = open.view.lines.len().saturating_sub(1);
         if open.view.list {
             open.cursor = open.cursor.saturating_add_signed(delta).min(last);
-            let (item_start, item_height, total_rows) =
-                wrapped_metrics(&open.view.lines, open.cursor, width);
+            let cache = open.wrapped.get_mut();
+            let index = row_index(cache, &open.view.lines, width);
+            let (item_start, item_height) = index.span(open.cursor);
+            let total_rows = index.total();
             open.scroll = scroll_for_span(open.scroll, item_start, item_height, total_rows, rows);
         } else {
-            let (_, _, total_rows) = wrapped_metrics(&open.view.lines, 0, width);
+            let cache = open.wrapped.get_mut();
+            let total_rows = row_index(cache, &open.view.lines, width).total();
             let max_scroll = total_rows.saturating_sub(rows);
             open.scroll = open.scroll.saturating_add_signed(delta).min(max_scroll);
         }
@@ -436,6 +444,7 @@ impl Plugin for PluginViews {
                     &open.view,
                     open.cursor,
                     open.scroll,
+                    &mut open.wrapped.borrow_mut(),
                     rect,
                     grid,
                     &plugin_theme,
