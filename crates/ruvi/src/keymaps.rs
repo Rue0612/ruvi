@@ -16,7 +16,9 @@ use ruvi_modal::keymap_spec::{
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
-use crate::config::{KeymapValue, KeymapsConfig};
+use crate::config::{
+    APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
+};
 
 use crate::external_plugins::{KEY_TABLES, REVIEW_GROUPS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
@@ -225,6 +227,11 @@ pub fn apply_user_keymaps(
     };
     let mut warnings = Vec::new();
     for (context, keys) in &config.contexts {
+        // Questions read their one key themselves (`RuviConfig::approve_key`).
+        if context == DIALOG_CONTEXT {
+            warnings.extend(dialog_warnings(keys));
+            continue;
+        }
         apply_context(registry, context, keys, &env, &mut warnings);
     }
     for (ft, modes) in &config.filetype {
@@ -234,6 +241,18 @@ pub fn apply_user_keymaps(
         }
     }
     warnings
+}
+
+/// What in `[keymaps.dialog]` cannot be used.
+fn dialog_warnings(keys: &BTreeMap<String, KeymapValue>) -> impl Iterator<Item = String> {
+    keys.iter()
+        .filter(|(keys, value)| !is_approve(value) || approve_letter(keys).is_none())
+        .map(|(keys, _)| {
+            format!(
+                "[keymaps.{DIALOG_CONTEXT}] {keys}: only one letter, not j, k or q, \
+                 bound to \"{APPROVE_ACTION}\""
+            )
+        })
 }
 
 fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {

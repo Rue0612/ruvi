@@ -79,6 +79,7 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
         choices: vec![choice(OPEN, "Open"), choice(CANCEL, "Don't open")],
         cancel_id: Some(CANCEL.to_owned()),
         default_id: None,
+        approve_id: Some(OPEN.to_owned()),
         chat: None,
     })
 }

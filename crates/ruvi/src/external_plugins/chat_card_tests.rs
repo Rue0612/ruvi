@@ -2,7 +2,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use ruvi_core::editor::{MemoryClipboard, TabId, WindowOptions};
 use ruvi_core::tab_context::{TabContext, TabContextMap};
-use ruvi_modal::{KeyCode, KeyModifiers, ModalEngine};
+use ruvi_modal::{KeyCode, KeyModifiers, ModalEngine, ScopeContext};
 use ruvi_protocols::plugin::{self as wire, TabRef};
 use serde_json::json;
 
@@ -92,6 +92,7 @@ impl Rig {
                 { "id": "always", "label": "Always", "shortcut": "a" },
             ],
             "cancelId": "deny",
+            "approveId": "allow",
             "chat": { "tab": self.tab.0, "block": block },
         });
         assert!(is_in_chat(&params));
@@ -144,18 +145,48 @@ fn cancelled(answered: &Answered) -> bool {
 }
 
 #[test]
-fn a_number_or_letter_answers_the_selected_question() {
-    for (press, id) in [('2', "allow"), ('d', "deny")] {
+fn a_letter_or_the_approve_key_answers_the_selected_question() {
+    for (press, id) in [('y', "allow"), ('d', "deny")] {
         let mut rig = Rig::new(20);
         let answered = rig.ask(QUESTION, "wc -w README.md");
         assert_eq!(rig.text(1), "Allow shell?\nwc -w README.md");
         rig.read();
-        assert!(!rig.press(ch('9')), "no such answer");
+        assert!(!rig.press(ch('2')), "numbers pick nothing");
+        assert!(!rig.press(ch('Y')), "its case counts");
         assert!(!rig.press(ch('j')), "j still moves in the chat");
         assert!(!rig.press(ch('a')), "and a still writes");
         assert!(rig.press(ch(press)));
         assert_eq!(choice(&answered), id);
         assert!(!rig.press(ch(press)), "it is over");
+    }
+}
+
+#[test]
+fn the_approve_key_answers_only_on_the_selected_question() {
+    let mut rig = Rig::new(20);
+    let answered = rig.ask(QUESTION, "wc");
+    rig.read();
+    rig.ui.chats.step(&mut rig.editor, ChatStep::Up);
+    assert!(!rig.press(ch('y')), "on another message `y` copies");
+    assert!(waits(&answered));
+}
+
+#[test]
+fn the_y_of_a_copy_approves_nothing() {
+    for keys in ["\"", "\"+", "3", "y", "v", "V"] {
+        let mut rig = Rig::new(20);
+        let answered = rig.ask(QUESTION, "wc");
+        rig.read();
+        let mut modal = ModalEngine::new();
+        let ctx = ScopeContext::new(rig.editor.active_buffer_id());
+        for key in keys.chars() {
+            for action in modal.handle_key(ch(key), &ctx) {
+                let _ = modal.execute_action(action, &mut rig.editor);
+            }
+        }
+        let windows = PluginHost::default();
+        tab_key(&mut rig.ui, &windows, ch('y'), &mut rig.editor, &modal);
+        assert!(waits(&answered), "after {keys}");
     }
 }
 
@@ -186,12 +217,12 @@ fn enter_twice_picks_the_safe_answer() {
 fn keys_do_nothing_before_the_question_was_there_for_the_delay() {
     let mut rig = Rig::new(20);
     let answered = rig.ask(QUESTION, "wc");
-    assert!(rig.press(ch('2')), "not drawn yet");
+    assert!(rig.press(ch('y')), "not drawn yet");
     rig.ui.chats.note_shown(&rig.editor, rig.now);
-    assert!(rig.press(ch('2')) && rig.press(ENTER) && rig.press(ENTER));
+    assert!(rig.press(ch('y')) && rig.press(ENTER) && rig.press(ENTER));
     assert!(waits(&answered));
     rig.now += DELAY;
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('y')));
     assert_eq!(choice(&answered), "allow");
 }
 
@@ -202,7 +233,7 @@ fn another_message_or_the_text_box_keeps_its_keys() {
     let answered = rig.ask(QUESTION, "wc");
     rig.read();
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::First);
-    assert!(!rig.press(ch('2')) && !rig.press(ENTER));
+    assert!(!rig.press(ch('y')) && !rig.press(ENTER));
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Last);
 
     let mut tabs = TabContextMap::default();
@@ -216,9 +247,9 @@ fn another_message_or_the_text_box_keeps_its_keys() {
     rig.ui.docked.open(PLUGIN, params, &tabs).unwrap();
     let (none, modal) = (PluginHost::new(), ModalEngine::new());
     let mut type_key = |k| tab_key(&mut rig.ui, &none, k, &mut rig.editor, &modal);
-    assert!(type_key(ch('2')) && type_key(ch('d')) && type_key(ENTER));
+    assert!(type_key(ch('y')) && type_key(ch('d')) && type_key(ENTER));
     assert!(waits(&answered), "the text box took them");
-    assert!(type_key(ESC) && type_key(ch('2')));
+    assert!(type_key(ESC) && type_key(ch('y')));
     assert_eq!(choice(&answered), "allow");
 }
 
@@ -228,14 +259,14 @@ fn a_long_question_is_read_to_its_end_first() {
     let answered = rig.ask(QUESTION, &"line\n".repeat(30));
     // It follows the newest block, so its end shows first.
     rig.read();
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('y')));
     assert!(waits(&answered));
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::First);
     for _ in 0..60 {
         rig.read();
         let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Down);
     }
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('y')));
     assert_eq!(choice(&answered), "allow");
 }
 
@@ -302,7 +333,7 @@ fn a_new_question_does_not_take_the_place_of_the_one_being_answered() {
     rig.append(3, wire::ChatBlockKind::Permission);
     let second = rig.ask(3, "second");
     rig.read();
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('y')));
     assert_eq!(choice(&first), "allow");
     assert!(waits(&second));
 }

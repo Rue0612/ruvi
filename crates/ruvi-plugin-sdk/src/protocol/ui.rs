@@ -239,6 +239,10 @@ pub struct UiConfirmParams {
     /// Choice id selected initially; `None` selects the cancel choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_id: Option<String>,
+    /// Choice id that says yes: the user's approve key picks it, and Ruvi
+    /// shows the key on it. Never the cancel choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approve_id: Option<String>,
     /// Ask in this block of the plugin's chat instead of in a dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<ChatBlockRef>,

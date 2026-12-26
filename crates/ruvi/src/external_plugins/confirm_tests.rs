@@ -29,7 +29,7 @@ impl Harness {
         Self {
             editor: EditorState::new(),
             modal: ModalEngine::new(),
-            dialog: DialogState::new(),
+            dialog: DialogState::default(),
             queue: ConfirmQueue::new(),
         }
     }
@@ -93,6 +93,7 @@ fn mcp_connect_params(cancel_id: Option<&str>) -> UiConfirmParams {
         ],
         cancel_id: cancel_id.map(str::to_owned),
         default_id: None,
+        approve_id: None,
         chat: None,
     }
 }
@@ -104,6 +105,7 @@ fn simple_params(title: &str) -> UiConfirmParams {
         choices: vec![choice("yes", "Yes", None), choice("no", "No", None)],
         cancel_id: None,
         default_id: None,
+        approve_id: None,
         chat: None,
     }
 }
@@ -164,13 +166,13 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
     assert!(redraw);
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("always"));
 
-    // 4. Numeric shortcut '1' picks "once".
+    // 4. Numbers pick nothing.
     h.queue
         .enqueue("ruvi-mcp", 13, &mcp_connect_params(None))
         .unwrap();
     assert!(h.present());
     let (_, reply) = h.feed_key(press(KeyCode::Char('1')));
-    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("once"));
+    assert!(reply.is_none() && h.dialog.is_open());
 }
 
 #[test]
@@ -271,6 +273,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
         choices: vec![choice("ok", "\x1b[1mAllow\u{202E}\x7f", None)],
         cancel_id: None,
         default_id: None,
+        approve_id: None,
         chat: None,
     };
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
@@ -286,7 +289,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
     assert!(snap.body[0].contains("Line 1") && snap.body[1].contains("Line 2"));
     assert!(snap.body[2].contains("Indented"));
     assert!(!snap.choices[0].label.chars().any(is_unsafe_control));
-    assert_eq!(snap.choices[0].shortcut, Some('1'));
+    assert_eq!(snap.choices[0].shortcut, None);
 
     let empty_title = UiConfirmParams {
         title: "   \x1b\u{202E}".to_owned(),
@@ -382,9 +385,9 @@ fn validation_rejects_oversized_strings_bad_ids_and_normalizes_shortcuts() {
         ..simple_params("Shortcuts")
     };
     let v = validate_confirm("p", &p).unwrap();
-    assert_eq!(v.snapshot().choices[0].shortcut, Some('1'));
+    assert_eq!(v.snapshot().choices[0].shortcut, None);
     assert_eq!(v.snapshot().choices[1].shortcut, Some('y'));
-    assert_eq!(v.snapshot().choices[2].shortcut, Some('3'));
+    assert_eq!(v.snapshot().choices[2].shortcut, None);
 }
 
 #[test]

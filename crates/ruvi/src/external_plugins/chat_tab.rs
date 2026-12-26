@@ -138,6 +138,8 @@ pub(crate) struct ChatOptions {
     pub(crate) max_height: f64,
     /// `question_delay`.
     pub(crate) question_delay: Duration,
+    /// The key that says yes (`[keymaps.dialog]`).
+    pub(crate) approve_key: char,
 }
 
 impl Default for ChatOptions {
@@ -148,7 +150,7 @@ impl Default for ChatOptions {
 
 impl ChatOptions {
     /// The chat settings of `config`.
-    pub(crate) const fn of(config: &RuviConfig) -> Self {
+    pub(crate) fn of(config: &RuviConfig) -> Self {
         Self {
             how: match config.chat_move {
                 ChatMoveName::Mixed => ChatMove::Mixed,
@@ -157,6 +159,7 @@ impl ChatOptions {
             },
             max_height: config.chat_block_max_height,
             question_delay: config.question_delay(),
+            approve_key: config.approve_key(),
         }
     }
 }

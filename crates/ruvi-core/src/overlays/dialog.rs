@@ -160,6 +160,9 @@ pub struct DialogChoice {
     /// Letter that picks it at once (`y`), matched without case. `j`, `k`
     /// and `q` move and cancel in every dialog, so they never work here.
     pub shortcut: Option<char>,
+    /// Says yes: the host shows the approve key on it
+    /// ([`DialogSnapshot::bind_approve`]).
+    pub approve: bool,
 }
 
 impl DialogChoice {
@@ -169,7 +172,30 @@ impl DialogChoice {
         Self {
             label: label.into(),
             shortcut,
+            approve: false,
         }
+    }
+
+    /// The answer the approve key picks: the yes of a question.
+    #[must_use]
+    pub fn approve(label: impl Into<String>) -> Self {
+        Self {
+            approve: true,
+            ..Self::new(label, None)
+        }
+    }
+
+    /// Whether typing `letter` picks this answer. The approve key is matched
+    /// with its case, so the other case of it approves nothing.
+    #[must_use]
+    pub fn takes(&self, letter: char) -> bool {
+        self.shortcut.is_some_and(|s| {
+            if self.approve {
+                s == letter
+            } else {
+                s.to_lowercase().eq(letter.to_lowercase())
+            }
+        })
     }
 }
 
@@ -187,7 +213,7 @@ pub enum DialogInput {
     Confirm,
     /// Answer with the cancel choice.
     Cancel,
-    /// Answer with the choice at this index (a number key or a click).
+    /// Answer with the choice at this index (a click).
     Pick(usize),
     /// Answer with the choice whose shortcut is this letter.
     Shortcut(char),
@@ -230,6 +256,23 @@ impl DialogSnapshot {
     pub fn select(mut self, selected: usize) -> Self {
         self.selected = selected.min(self.choices.len().saturating_sub(1));
         self
+    }
+
+    /// Gives the approve answer `key`, which no other answer keeps.
+    pub fn bind_approve(&mut self, key: char) {
+        if !self.choices.iter().any(|c| c.approve) {
+            return;
+        }
+        for choice in &mut self.choices {
+            if choice.approve {
+                choice.shortcut = Some(key);
+            } else if choice
+                .shortcut
+                .is_some_and(|s| s.eq_ignore_ascii_case(&key))
+            {
+                choice.shortcut = None;
+            }
+        }
     }
 
     /// First row to draw of a scrollable dialog region of `total` rows (whose
@@ -299,11 +342,7 @@ impl DialogSnapshot {
             DialogInput::Pick(index) if index < len => return DialogOutcome::Chosen(index),
             DialogInput::Pick(_) => {}
             DialogInput::Shortcut(letter) => {
-                let found = self.choices.iter().position(|choice| {
-                    choice
-                        .shortcut
-                        .is_some_and(|s| s.to_lowercase().eq(letter.to_lowercase()))
-                });
+                let found = self.choices.iter().position(|c| c.takes(letter));
                 if let Some(index) = found {
                     return DialogOutcome::Chosen(index);
                 }

@@ -45,7 +45,7 @@ fn keys_move_choose_pick_and_cancel() {
         (press(KeyCode::Esc), Some(DialogInput::Cancel)),
         (press(KeyCode::Char('q')), Some(DialogInput::Cancel)),
         (ctrl('c'), Some(DialogInput::Cancel)),
-        (press(KeyCode::Char('2')), Some(DialogInput::Pick(1))),
+        (press(KeyCode::Char('2')), Some(DialogInput::Shortcut('2'))),
         (press(KeyCode::Char('y')), Some(DialogInput::Shortcut('y'))),
         (press(KeyCode::Left), None),
         (ctrl('x'), None),
@@ -58,7 +58,7 @@ fn keys_move_choose_pick_and_cancel() {
 #[test]
 fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
     let mut editor = EditorState::new();
-    let mut state = DialogState::new();
+    let mut state = DialogState::default();
     assert!(!state.is_open());
 
     assert!(state.open_lsp_trust(&mut editor, trust_dialog()));
@@ -116,7 +116,7 @@ fn dialog_state_tracks_lsp_trust_choose_and_cancel() {
 #[test]
 fn dialog_state_tracks_package_confirm_ownership() {
     let mut editor = EditorState::new();
-    let mut state = DialogState::new();
+    let mut state = DialogState::default();
     let dialog = DialogSnapshot::new(
         "Plugin demo: Allow package change?",
         vec!["Plugin demo wants to remove server:".into(), "taplo".into()],
