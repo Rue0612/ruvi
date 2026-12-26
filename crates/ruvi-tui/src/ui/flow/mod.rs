@@ -4,6 +4,7 @@
 //! branches, action bar, and inline reply prompt) and the map tab (decision
 //! 0031) using exclusively [`UiTheme`] keys.
 
+mod card_beside;
 mod card_folder;
 mod card_joints;
 mod card_links;

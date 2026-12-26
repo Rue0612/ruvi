@@ -67,8 +67,12 @@ impl Window<'_> {
 
     /// The arms of another card's line at `at`.
     fn taken(&self, at: At) -> Option<u8> {
-        let line = self.lines.get(&at).filter(|_| !self.own.contains(&at));
-        line.map(|pipe| pipe.arms)
+        let line = self.lines.get(&at)?;
+        if self.own.contains(&at) {
+            // A path may run along its own, not along what that one covers.
+            return (line.under != 0).then_some(line.under);
+        }
+        Some(line.arms | line.under)
     }
 }
 
@@ -248,7 +252,15 @@ impl Pipes<'_> {
     ) {
         let rank = Rank::BetweenCards;
         for &(at, arms) in &path.cells {
-            self.add(at, Pipe { rank, arms, color });
+            self.add(
+                at,
+                Pipe {
+                    rank,
+                    arms,
+                    color,
+                    under: 0,
+                },
+            );
             own.insert(at);
         }
         for (card, (side, at)) in [(from, path.leaves), (to, path.enters)] {
@@ -271,9 +283,14 @@ impl Pipes<'_> {
             if let Some(card) = self.boxes.iter().find(inside) {
                 return card.id == from.id || card.id == to.id;
             }
-            let other = self.cells.get(&(x, y)).filter(|_| !own.contains(&(x, y)));
-            let crossable = |other: &Pipe| !apart || other.rank == Rank::Plain;
-            other.is_none_or(|other| other.arms & pipe.arms == 0 && crossable(other))
+            let Some(other) = self.cells.get(&(x, y)) else {
+                return true;
+            };
+            if own.contains(&(x, y)) {
+                return other.under & pipe.arms == 0;
+            }
+            let crossable = !apart || other.rank == Rank::Plain;
+            (other.arms | other.under) & pipe.arms == 0 && crossable
         })
     }
 

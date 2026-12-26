@@ -12,6 +12,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 
+use super::card_beside::draw_beside;
 use super::card_joints::{Joints, Side};
 use super::layers::style_color;
 use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP, put};
@@ -56,9 +57,12 @@ pub(super) struct Pipe {
     pub(super) rank: Rank,
     pub(super) arms: u8,
     pub(super) color: Color,
+    /// The arms of a plain line this one covers.
+    pub(super) under: u8,
 }
 
 /// Where the columns of cards of a map start and end.
+#[derive(Clone)]
 struct Gaps {
     starts: BTreeSet<usize>,
     ends: BTreeSet<usize>,
@@ -106,6 +110,17 @@ pub(super) struct Pipes<'a> {
 }
 
 impl<'a> Pipes<'a> {
+    /// The same lines, to try a group on.
+    pub(super) fn copy(&self) -> Self {
+        Self {
+            cells: self.cells.clone(),
+            gaps: self.gaps.clone(),
+            boxes: self.boxes,
+            size: self.size,
+            joints: self.joints.clone(),
+        }
+    }
+
     pub(super) fn new(map: &'a MapLayout) -> Self {
         Self {
             cells: BTreeMap::new(),
@@ -121,7 +136,12 @@ impl<'a> Pipes<'a> {
     pub(super) fn add(&mut self, at: (usize, usize), new: Pipe) {
         let pipe = self.cells.entry(at).or_insert(new);
         if new.rank > pipe.rank {
-            *pipe = new;
+            let under = if pipe.rank == Rank::Plain {
+                pipe.arms
+            } else {
+                pipe.under
+            };
+            *pipe = Pipe { under, ..new };
         } else if new.rank == pipe.rank {
             pipe.arms |= new.arms;
             pipe.color = new.color;
@@ -144,7 +164,16 @@ impl<'a> Pipes<'a> {
             self.joints.add(left, left_row, Side::Right, rank, color);
             self.joints.add(after, after_row, Side::Left, rank, color);
         }
-        let mut put = |at, arms| self.add(at, Pipe { rank, arms, color });
+        let under = 0;
+        let mut put = |at, arms| {
+            let pipe = Pipe {
+                rank,
+                arms,
+                color,
+                under,
+            };
+            self.add(at, pipe);
+        };
         let (row_from, row_to) = side_rows(from, to);
         let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
         if from.x == to.x {
@@ -233,7 +262,12 @@ impl Pipes<'_> {
         if blocked {
             return false;
         }
-        let pipe = |arms| Pipe { rank, arms, color };
+        let pipe = |arms| Pipe {
+            rank,
+            arms,
+            color,
+            under: 0,
+        };
         for y in rows.0..=rows.1 {
             if y != row {
                 self.add((x, y), pipe(PIPE_UP | PIPE_DOWN));
@@ -285,11 +319,11 @@ fn between(a: &MapBox, b: &MapBox) -> (usize, usize) {
 }
 
 /// The two cards of `link`.
-fn ends<'a>(map: &'a MapLayout, link: &MapLink) -> Option<(&'a MapBox, &'a MapBox)> {
+pub(super) fn ends<'a>(map: &'a MapLayout, link: &MapLink) -> Option<(&'a MapBox, &'a MapBox)> {
     Some((map.boxes.get(link.from)?, map.boxes.get(link.to)?))
 }
 
-const fn link_color(style: FlowStyle, theme: &UiTheme) -> Color {
+pub(super) const fn link_color(style: FlowStyle, theme: &UiTheme) -> Color {
     match style {
         FlowStyle::Default | FlowStyle::Muted => theme.map.link_fg,
         style => style_color(style, theme),
@@ -326,35 +360,7 @@ pub(super) fn draw_links(
         };
         pipes.link(from, to, rank, link_color(link.style, theme));
     }
-    let selected = map.boxes.iter().position(|b| b.selected);
-    let mut left_out = Vec::new();
-    // Short ones first: a long line drawn first can be in the way of several.
-    let length = |link: &&MapLink| {
-        ends(map, link).map_or(0, |(a, b)| {
-            (a.x + a.width / 2).abs_diff(b.x + b.width / 2)
-                + a.middle_row().abs_diff(b.middle_row())
-        })
-    };
-    let mut beside: Vec<_> = beside.into_values().collect();
-    beside.sort_by_key(|links| links.iter().map(length).sum::<usize>());
-    for links in &beside {
-        let drawn: Vec<_> = links
-            .iter()
-            .filter_map(|link| {
-                let (from, to) = ends(map, link)?;
-                Some((from, to, link_color(link.style, theme)))
-            })
-            .collect();
-        if !pipes.group(&drawn, true) {
-            let touched = |l: &&MapLink| selected == Some(l.from) || selected == Some(l.to);
-            left_out.push((links.iter().any(touched), drawn));
-        }
-    }
-    // Those of the card under the cursor, or of one it is linked to, show
-    // whatever they cross.
-    for (_, drawn) in left_out.iter().filter(|(asked, _)| *asked) {
-        pipes.group(drawn, false);
-    }
+    draw_beside(&mut pipes, map, beside.into_values().collect(), theme);
     for (at, pipe) in pipes.cells {
         let glyphs = if pipe.rank == Rank::Plain {
             PIPE_GLYPHS
