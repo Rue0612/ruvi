@@ -63,13 +63,10 @@ mod tests {
     fn grants_only_what_was_both_requested_and_allowed() {
         let g = Grants::resolve(
             &[Capability::Ui, Capability::PackagesWrite],
-            &[Capability::Ui, Capability::Network],
+            &[Capability::Ui, Capability::Exec],
         );
         assert!(g.allows(Capability::Ui));
-        assert!(
-            !g.allows(Capability::Network),
-            "allowed but never requested"
-        );
+        assert!(!g.allows(Capability::Exec), "allowed but never requested");
         assert!(!g.allows(Capability::PackagesWrite));
         assert_eq!(
             g.missing.into_iter().collect::<Vec<_>>(),

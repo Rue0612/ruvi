@@ -1,13 +1,14 @@
 //! The mouse on the map tab, and how its view glides: a click selects, a
 //! drag on empty space moves the map, and a move the user did not drag
-//! (the keys, another card opened) slides there instead of jumping
-//! (`map_smooth_scroll`, `:help map-tab`).
+//! (the keys, another card opened) slides there instead of jumping. So
+//! does a card that moves among the others (`map_smooth_scroll`,
+//! `:help map-tab`).
 
 use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_tui::ui::flow::{FlowMapHit, hit_test_map_tab};
+use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, hit_test_map_tab};
 
 use super::flow::PluginFlows;
 use super::map_cards::{self, is_cards};
@@ -20,24 +21,36 @@ const FRAME: Duration = Duration::from_millis(16);
 /// A screen cell, or a distance in cells.
 type Cells = (isize, isize);
 
+/// How far from its place each gliding card shows.
+type CardOffsets = Vec<GlidingCard>;
+
 /// Where each box of the map shows.
 #[derive(Clone, Debug)]
 struct Shot {
     tab: TabId,
     /// The size of the canvas: a resized one does not glide.
     size: (usize, usize),
+    /// Whether it is a map of cards, whose cards glide one by one.
+    cards: bool,
+    /// The first card is the one in the middle, which stays put.
     boxes: Vec<(String, Cells)>,
     selected: Option<String>,
 }
 
 impl Shot {
-    fn new(tab: TabId, size: (usize, usize), map: &MapLayout, at: MapPlacement) -> Self {
+    fn new(
+        (tab, cards): (TabId, bool),
+        size: (usize, usize),
+        map: &MapLayout,
+        at: MapPlacement,
+    ) -> Self {
         let (x, y) = at.origin();
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
         Self {
             tab,
             size,
+            cards,
             boxes: map.boxes.iter().map(|b| (b.id.clone(), cell(b))).collect(),
             selected: map.selected().map(|b| b.id.clone()),
         }
@@ -57,6 +70,36 @@ impl Shot {
             .or_else(|| self.boxes.iter().find_map(|(id, _)| both(id)))?;
         Some((was.0 - is.0, was.1 - is.1))
     }
+
+    /// The cards that moved among the others since `before`, each with the
+    /// way it came, and how far the screen itself moved. Only on the same
+    /// map of cards, where the card in the middle tells the two apart.
+    fn moved_cards(&self, before: &Self) -> Option<(Cells, CardOffsets)> {
+        let (root, is) = self.boxes.first()?;
+        if !self.cards || before.boxes.first().map(|(id, _)| id) != Some(root) {
+            return None;
+        }
+        let was = before.cell_of(root)?;
+        let by = (was.0 - is.0, was.1 - is.1);
+        let moved: CardOffsets = self
+            .boxes
+            .iter()
+            .filter_map(|(id, is)| {
+                let was = before.cell_of(id)?;
+                let way = (was.0 - is.0 - by.0, was.1 - is.1 - by.1);
+                (way != (0, 0)).then(|| (id.clone(), way))
+            })
+            .collect();
+        (!moved.is_empty()).then_some((by, moved))
+    }
+}
+
+/// A glide under way: where the view and the cards started from, and when.
+#[derive(Clone, Debug)]
+struct Glide {
+    view: Cells,
+    cards: CardOffsets,
+    start: Instant,
 }
 
 /// The glide and the drag of the map on screen.
@@ -67,8 +110,9 @@ pub(super) struct Motion {
     last: Option<Shot>,
     /// How far behind its place the map shows now.
     offset: Cells,
-    /// The offset a glide started from, and when.
-    glide: Option<(Cells, Instant)>,
+    /// How far behind their places the cards that move show now.
+    cards: CardOffsets,
+    glide: Option<Glide>,
     /// The tab, screen cell and view origin where a drag started.
     grab: Option<(TabId, (u16, u16), Cells)>,
 }
@@ -79,6 +123,7 @@ impl Default for Motion {
             duration: Duration::ZERO,
             last: None,
             offset: (0, 0),
+            cards: Vec::new(),
             glide: None,
             grab: None,
         }
@@ -103,6 +148,41 @@ impl Motion {
         MapPlacement::at((x - self.offset.0, y - self.offset.1))
     }
 
+    /// The cards that glide now, with how far from their places they show.
+    pub(super) fn gliding(&self) -> &[GlidingCard] {
+        &self.cards
+    }
+
+    /// Starts a glide from what shows now, toward `shot`.
+    fn start(&mut self, before: &Shot, shot: &Shot, now: Instant) {
+        let (by, moved) = match shot.moved_cards(before) {
+            Some(moved) => moved,
+            None => match shot.moved_from(before).filter(|by| *by != (0, 0)) {
+                Some(by) => (by, Vec::new()),
+                None => return,
+            },
+        };
+        let cap = |way: isize, size: usize| way.clamp(-size.cast_signed(), size.cast_signed());
+        let add = |from: Cells, by: Cells| {
+            (
+                cap(from.0 + by.0, shot.size.0),
+                cap(from.1 + by.1, shot.size.1),
+            )
+        };
+        let mut cards = self.cards.clone();
+        for (id, way) in moved {
+            match cards.iter_mut().find(|(card, _)| *card == id) {
+                Some((_, from)) => *from = add(*from, way),
+                None => cards.push((id, add((0, 0), way))),
+            }
+        }
+        self.glide = Some(Glide {
+            view: add(self.offset, by),
+            cards,
+            start: now,
+        });
+    }
+
     fn step(&mut self, shot: Option<Shot>, now: Instant) -> bool {
         let dragging = self.grab.is_some();
         match (&self.last, &shot) {
@@ -112,33 +192,31 @@ impl Motion {
                     && before.tab == shot.tab
                     && before.size == shot.size =>
             {
-                if let Some(by) = shot.moved_from(before).filter(|by| *by != (0, 0)) {
-                    let cap =
-                        |by: isize, size: usize| by.clamp(-size.cast_signed(), size.cast_signed());
-                    let from = (
-                        cap(self.offset.0 + by.0, shot.size.0),
-                        cap(self.offset.1 + by.1, shot.size.1),
-                    );
-                    self.glide = Some((from, now));
-                }
+                let before = before.clone();
+                self.start(&before, shot, now);
             }
             _ => self.glide = None,
         }
         self.last = shot;
         // The frame about to be drawn already moves.
-        let offset = self.glide.map_or((0, 0), |(from, start)| {
-            let passed = now.saturating_duration_since(start) + FRAME;
-            left(from, passed, self.duration)
+        let (offset, cards) = self.glide.as_ref().map_or_else(Default::default, |glide| {
+            let passed = now.saturating_duration_since(glide.start) + FRAME;
+            let at = |from| left(from, passed, self.duration);
+            let cards = glide.cards.iter().map(|(id, from)| (id.clone(), at(*from)));
+            let cards: CardOffsets = cards.filter(|(_, way)| *way != (0, 0)).collect();
+            (at(glide.view), cards)
         });
-        if offset == (0, 0) {
+        if offset == (0, 0) && cards.is_empty() {
             self.glide = None;
         }
-        std::mem::replace(&mut self.offset, offset) != offset
+        let moved = self.offset != offset || self.cards != cards;
+        (self.offset, self.cards) = (offset, cards);
+        moved
     }
 
     /// The time until the next frame, while a glide runs.
     pub(super) fn wait(&self) -> Option<Duration> {
-        self.glide.map(|_| FRAME)
+        self.glide.as_ref().map(|_| FRAME)
     }
 }
 
@@ -184,7 +262,7 @@ impl MapTabs {
                 let map = tab.view.layout_cached(session, sizes(editor));
                 let size = canvas_size(map_area(editor), session);
                 let at = tab.view.placement(&map, size);
-                Some(Shot::new(here, size, &map, at))
+                Some(Shot::new((here, is_cards(session)), size, &map, at))
             });
         self.motion.step(shot, now)
     }

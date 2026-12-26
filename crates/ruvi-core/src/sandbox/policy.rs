@@ -8,9 +8,8 @@ use thiserror::Error;
 
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
-    LISTEN_LOCAL_FLAG, LOADER_DIRS, NETWORK_FLAG, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR,
-    READ_FLAG, REQUIRE_LANDLOCK_FLAG, RESOLV_CONF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG,
-    git,
+    LISTEN_LOCAL_FLAG, LOADER_DIRS, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
+    REQUIRE_LANDLOCK_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
 };
 use crate::plugin_api::Capability;
 
@@ -31,8 +30,9 @@ pub struct SandboxPolicy {
     /// Paths where the program may create local Unix sockets (`listen-local`,
     /// Landlock `AccessFs::MakeSock`).
     pub listen_local: Vec<PathBuf>,
-    /// TCP connections and listening are allowed.
-    pub network: bool,
+    /// Socket of the site filter, when the plugin reaches any site. Only
+    /// safe inside bubblewrap, whose network namespace has no other way out.
+    pub site_filter: Option<PathBuf>,
     /// Refuse to run the program when the kernel has no Landlock: nothing
     /// else would confine it.
     pub require_landlock: bool,
@@ -99,8 +99,9 @@ impl SandboxPolicy {
                 args.push(path.as_os_str().to_owned());
             }
         }
-        if self.network {
-            args.push(OsString::from(NETWORK_FLAG));
+        if let Some(socket) = &self.site_filter {
+            args.push(OsString::from(SITE_FILTER_FLAG));
+            args.push(socket.as_os_str().to_owned());
         }
         if self.require_landlock {
             args.push(OsString::from(REQUIRE_LANDLOCK_FLAG));
@@ -134,8 +135,11 @@ impl SandboxPolicy {
                         args: args.collect(),
                     });
                 }
-                Some(NETWORK_FLAG) => {
-                    policy.network = true;
+                Some(SITE_FILTER_FLAG) => {
+                    let socket = args.next().ok_or_else(|| {
+                        ArgsError::MissingPath(arg.to_string_lossy().into_owned())
+                    })?;
+                    policy.site_filter = Some(PathBuf::from(socket));
                     continue;
                 }
                 Some(REQUIRE_LANDLOCK_FLAG) => {
@@ -187,15 +191,12 @@ pub struct PluginSandbox<'a> {
 
 impl PluginSandbox<'_> {
     /// The policy: system files read-only, the plugin's own directory
-    /// readable and runnable, its data directory writable, and the project,
-    /// network and other programs only when granted.
+    /// readable and runnable, its data directory writable, and the project
+    /// and other programs only when granted. Never the network.
     #[must_use]
     pub fn policy(&self) -> SandboxPolicy {
         let has = |cap| self.granted.contains(&cap);
-        let mut policy = SandboxPolicy {
-            network: has(Capability::Network),
-            ..SandboxPolicy::default()
-        };
+        let mut policy = SandboxPolicy::default();
         policy.read.extend(paths(SYSTEM_READ_DIRS));
         policy.read.extend(paths(DEVICE_READ_PATHS));
         policy.read.push(PathBuf::from(PROC_SELF));
@@ -214,9 +215,6 @@ impl PluginSandbox<'_> {
                 has(Capability::ProjectWrite),
                 has(Capability::GitWrite),
             );
-        }
-        if policy.network {
-            policy.read.extend(resolver_target());
         }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.push(self.source.to_path_buf());
@@ -269,13 +267,6 @@ fn apply_project_rules(
 
 fn paths(list: &[&str]) -> impl Iterator<Item = PathBuf> {
     list.iter().map(PathBuf::from)
-}
-
-/// Where [`RESOLV_CONF`] really is, when it is a link elsewhere (often
-/// into `/run`, which is otherwise closed).
-fn resolver_target() -> Option<PathBuf> {
-    let target = std::fs::canonicalize(RESOLV_CONF).ok()?;
-    (target != Path::new(RESOLV_CONF)).then_some(target)
 }
 
 /// Removes repeated paths, keeping the first of each.

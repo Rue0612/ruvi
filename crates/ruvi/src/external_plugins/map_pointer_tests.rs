@@ -149,3 +149,58 @@ fn a_glide_slows_down_and_ends() {
     assert_eq!(after(50), (10, -5));
     assert_eq!(after(100), (0, 0));
 }
+
+fn card_at_place(id: &str, column: i16, row: i16) -> serde_json::Value {
+    json!({ "id": id, "title": id,
+        "card": { "label": "TEAM", "place": { "column": column, "row": row } } })
+}
+
+/// A card shown, then moved by its plugin to another place.
+fn with_a_moved_card(smooth: bool) -> (PluginUi, EditorState, Instant) {
+    let (mut ui, editor) = with_map();
+    let config = RuviConfig {
+        map_smooth_scroll: smooth,
+        map_smooth_scroll_duration: 100,
+        ..RuviConfig::default()
+    };
+    ui.maps.set_motion_options(&config);
+    let now = Instant::now();
+    let update = |ui: &mut PluginUi, node| {
+        let flow = ui.flows.sessions()[0].id;
+        let params = json!({ "flow": flow, "upsertNodes": [node] });
+        let params = serde_json::from_value(params).unwrap();
+        let _ = ui.flows.handle_update("harness", params).unwrap();
+    };
+    update(&mut ui, card_at_place("p/a", -1, 0));
+    let _ = ui.maps.animate(&ui.flows, &editor, now);
+    update(&mut ui, card_at_place("p/a", 1, 0));
+    (ui, editor, now)
+}
+
+#[test]
+fn a_card_that_moves_glides_to_its_new_place() {
+    let (mut ui, editor, now) = with_a_moved_card(true);
+    assert!(ui.maps.animate(&ui.flows, &editor, now));
+    let [(id, (right, down))] = ui.maps.motion.gliding() else {
+        panic!("one card glides: {:?}", ui.maps.motion.gliding());
+    };
+    assert_eq!(id, "p/a");
+    assert!(
+        *right < 0 && *down == 0,
+        "still to the left: {right} {down}"
+    );
+    assert!(ui.maps.motion_wait().is_some());
+
+    let later = now + Duration::from_millis(100);
+    assert!(ui.maps.animate(&ui.flows, &editor, later));
+    assert_eq!(ui.maps.motion.gliding(), []);
+    assert_eq!(ui.maps.motion_wait(), None, "idle again");
+}
+
+#[test]
+fn without_smooth_scroll_a_moved_card_jumps() {
+    let (mut ui, editor, now) = with_a_moved_card(false);
+    assert!(!ui.maps.animate(&ui.flows, &editor, now));
+    assert_eq!(ui.maps.motion.gliding(), []);
+    assert_eq!(ui.maps.motion_wait(), None);
+}

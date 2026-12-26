@@ -9,7 +9,7 @@
 
 use std::ffi::OsStr;
 
-use super::{BUBBLEWRAP_PROGRAM, GIT_DIR, SandboxPolicy};
+use super::{BUBBLEWRAP_PROGRAM, GIT_DIR, SandboxLauncher, SandboxPolicy};
 
 /// Prefix of the one line the trampoline writes on stderr before it runs
 /// the program: either a [`SandboxReport`] or an error.
@@ -102,12 +102,12 @@ impl SandboxReport {
         if layered {
             return None;
         }
-        let mut open = vec!["Unix sockets (such as the D-Bus session bus and the ssh agent)"];
-        if !policy.network {
-            open.push("UDP");
-            if self.landlock_abi < NETWORK_MIN_LANDLOCK_ABI {
-                open.push("TCP (Landlock blocks it from Linux 6.7)");
-            }
+        let mut open = vec![
+            "Unix sockets (such as the D-Bus session bus and the ssh agent)",
+            "UDP",
+        ];
+        if self.landlock_abi < NETWORK_MIN_LANDLOCK_ABI {
+            open.push("TCP (Landlock blocks it from Linux 6.7)");
         }
         let leaked = policy.protected_only_with_bubblewrap();
         if leaked
@@ -188,6 +188,27 @@ impl Unsandboxed {
                 .to_owned()),
         }
     }
+}
+
+/// Why a plugin that asks for sites can't start here, or `None` when it can:
+/// only bubblewrap closes every way around the site filter (decision 0057).
+/// `os` is [`Unsandboxed::current`].
+#[must_use]
+pub fn refuse_sites(launcher: Option<&SandboxLauncher>, os: Option<Unsandboxed>) -> Option<String> {
+    if launcher.is_some_and(|launcher| launcher.bubblewrap.is_some()) {
+        return None;
+    }
+    let why = match os {
+        None => format!(
+            "needs bubblewrap. Install `{BUBBLEWRAP_PROGRAM}` with your system \
+             package manager"
+        ),
+        Some(Unsandboxed::Windows) => "doesn't work on Windows. Run Ruvi under WSL".to_owned(),
+        Some(Unsandboxed::Other) => "doesn't work on this system yet".to_owned(),
+    };
+    Some(format!(
+        "was not started: keeping it to the sites you allow {why} (`:help plugin-sites`)"
+    ))
 }
 
 /// Formats the config table label for `plugin`, avoiding any uninterpolated
