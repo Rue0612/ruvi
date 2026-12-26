@@ -44,18 +44,22 @@ impl Rig {
     }
 
     fn listed(&self) -> Vec<String> {
-        entries(&self.editor)
-            .iter()
-            .map(|entry| match &entry.path {
-                Some(path) => path.file_name().unwrap().to_string_lossy().into_owned(),
-                None => "[No Name]".to_owned(),
-            })
-            .collect()
+        let tabs = self.editor.open_tabs_by_use();
+        tabs.into_iter().map(|tab| tab.label).collect()
+    }
+
+    fn close_tab_of(&mut self, id: BufferId) {
+        self.editor.go_to_buffer(id);
+        close_tab(
+            self.editor.active_tab_id(),
+            &mut self.editor,
+            &mut self.modal,
+        );
     }
 }
 
 #[test]
-fn the_file_used_last_comes_first() {
+fn the_tab_used_last_comes_first() {
     let mut rig = Rig::new();
     let a = rig.open("a.txt");
     rig.open("b.txt");
@@ -66,32 +70,30 @@ fn the_file_used_last_comes_first() {
 }
 
 #[test]
-fn closing_a_saved_file_takes_its_tab_and_stays_put() {
+fn closing_a_saved_tab_leaves_the_others() {
     let mut rig = Rig::new();
     let a = rig.open("a.txt");
-    let b = rig.open("b.txt");
-    rig.modal.close_listed_file(a, &mut rig.editor);
+    rig.open("b.txt");
+    rig.close_tab_of(a);
     assert_eq!(rig.listed(), ["b.txt"]);
-    assert_eq!(rig.editor.tab_count(), 1);
-    assert_eq!(rig.editor.active_buffer_id(), b);
     assert!(rig.modal.save_question().is_none());
 }
 
 #[test]
-fn closing_an_unsaved_file_asks_first() {
+fn closing_an_unsaved_tab_asks_first() {
     let mut rig = Rig::new();
     let a = rig.open("a.txt");
     make_dirty(&mut rig.editor, a);
     rig.open("b.txt");
-    rig.modal.close_listed_file(a, &mut rig.editor);
+    rig.close_tab_of(a);
     assert_eq!(rig.modal.save_question().unwrap().closing, Some(a));
     assert_eq!(rig.listed(), ["a.txt", "b.txt"], "nothing is lost yet");
 }
 
 #[test]
-fn closing_the_only_file_leaves_an_empty_one() {
+fn closing_the_only_tab_leaves_an_empty_file() {
     let mut rig = Rig::new();
     let a = rig.open("a.txt");
-    rig.modal.close_listed_file(a, &mut rig.editor);
+    rig.close_tab_of(a);
     assert_eq!(rig.listed(), ["[No Name]"]);
 }

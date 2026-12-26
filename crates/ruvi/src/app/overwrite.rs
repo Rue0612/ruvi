@@ -79,8 +79,13 @@ pub(crate) fn run_answer(
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     super::save_question::ask(editor, modal, services);
-    let actions = services.dialog.answered.take().into_iter().collect();
-    execute_actions(actions, editor, modal, config, grid, frontend, services)
+    let actions: Vec<Action> = services.dialog.answered.take().into_iter().collect();
+    let answered = !actions.is_empty();
+    let done = execute_actions(actions, editor, modal, config, grid, frontend, services);
+    if answered {
+        super::open_list::refresh(editor, services);
+    }
+    done
 }
 
 /// Tells the services about each buffer a command saved. `written` says the

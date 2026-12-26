@@ -20,6 +20,7 @@ mod snapshot;
 mod substitute_preview;
 mod tab_close;
 mod tab_label;
+pub use tab_label::OpenTab;
 mod viewport;
 mod virtual_lines;
 mod windows;

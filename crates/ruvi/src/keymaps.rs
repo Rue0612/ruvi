@@ -20,6 +20,9 @@ use crate::config::{KeymapValue, KeymapsConfig};
 
 use crate::external_plugins::{KEY_TABLES, REVIEW_GROUPS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
+use crate::features::picker::choose::{
+    CONTEXT as TAB_LIST_CONTEXT, FLOAT as TAB_LIST_FLOAT, KEYS as KEYS_TAB_LIST,
+};
 
 const fn row(
     context: &'static str,
@@ -43,7 +46,7 @@ const TERMINAL: &[DefaultBinding] = &[row(
     "Open external terminal in current file directory",
 )];
 
-/// File picker, live grep, recent files and open files.
+/// File picker, live grep, recent files and open tabs.
 const PICKER: &[DefaultBinding] = &[
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
@@ -57,7 +60,7 @@ const PICKER: &[DefaultBinding] = &[
         "normal",
         "<leader><leader>",
         "picker.buffers",
-        "[ ] Find open files",
+        "[ ] Find open tabs",
     ),
 ];
 
@@ -137,6 +140,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         TERMINAL,
         PICKER,
         LSP,
+        KEYS_TAB_LIST,
     ];
     own.into_iter().chain(KEY_TABLES).collect()
 }
@@ -149,7 +153,11 @@ fn is_known_command(id: &str) -> bool {
 }
 
 fn popup_of(tree: Option<FloatId>) -> impl Fn(&str) -> Option<FloatId> {
-    move |name| (name == FILE_TREE_CONTEXT).then_some(tree).flatten()
+    move |name| match name {
+        TAB_LIST_CONTEXT => Some(TAB_LIST_FLOAT),
+        FILE_TREE_CONTEXT => tree,
+        _ => None,
+    }
 }
 
 /// Registers the default keys of the features that are on.
@@ -243,6 +251,7 @@ fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {
         KeyScope::Global(m) => mode(*m).to_owned(),
         KeyScope::ModeFiletype { mode: m, filetype } => format!("filetype.{filetype}.{}", mode(*m)),
         KeyScope::Popup(id) if Some(*id) == tree => FILE_TREE_CONTEXT.to_owned(),
+        KeyScope::Popup(id) if *id == TAB_LIST_FLOAT => TAB_LIST_CONTEXT.to_owned(),
         KeyScope::Popup(_) => "popup".to_owned(),
         KeyScope::Buffer(_) => "buffer".to_owned(),
     }

@@ -17,7 +17,8 @@
 use std::any::Any;
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::{BufferId, EditorState, TabId, YankEvent};
+use ruvi_core::editor::BufferId;
+use ruvi_core::editor::{EditorState, TabId, YankEvent};
 use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme};
 
@@ -115,10 +116,14 @@ pub enum HostRequest {
         /// 0-based byte column.
         col: usize,
     },
-    /// Show this open file, in the tab it has.
-    GoToFile(BufferId),
-    /// Close this open file, asking first when it has unsaved changes.
-    CloseFile(BufferId),
+    /// Go to this tab.
+    GoToTab(TabId),
+    /// Close this tab, asking first when unsaved changes would be lost.
+    CloseTab {
+        tab: TabId,
+        /// Save its file first, without asking.
+        save: bool,
+    },
     /// Go to this waiting block of a plugin's chat and open it.
     OpenPending {
         /// The chat's tab.

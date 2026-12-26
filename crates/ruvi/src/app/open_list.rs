@@ -1,13 +1,16 @@
-//! The list of open files (`<leader><leader>`): what the picker shows, and
-//! closing a file from it.
+//! The list of open tabs (`<leader><leader>`): what the picker shows, and
+//! closing a tab from it.
 
 use std::path::Path;
 
+use ruvi_core::editor::TabId;
+use ruvi_modal::{ConfirmChoice, ExCommand};
+
 use crate::app::services::finish_open_file;
-use crate::features::picker::{self, OpenEntry, Picker};
+use crate::features::picker::{self, Picker};
 use crate::*;
 
-/// Command that lists the open files.
+/// Command that lists the open tabs.
 const COMMAND: &str = "picker.buffers";
 
 /// Whether `id` is the list this module opens.
@@ -15,22 +18,7 @@ pub(crate) fn is_command(id: &str) -> bool {
     id == COMMAND
 }
 
-fn entries(editor: &EditorState) -> Vec<OpenEntry> {
-    editor
-        .open_files_by_use()
-        .into_iter()
-        .filter_map(|id| {
-            let buffer = editor.buffer(id)?;
-            Some(OpenEntry {
-                id,
-                path: buffer.path().cloned(),
-                unsaved: buffer.is_dirty(),
-            })
-        })
-        .collect()
-}
-
-/// Opens the open files in the picker.
+/// Opens the open tabs in the picker.
 pub(crate) fn open(editor: &EditorState, services: &mut RuntimeServices) {
     let tab_root = services
         .externals
@@ -40,31 +28,58 @@ pub(crate) fn open(editor: &EditorState, services: &mut RuntimeServices) {
     services.plugins.load(picker::PLUGIN_NAME);
     if let Some(picker) = services.plugins.get_mut::<Picker>() {
         picker.follow_tab_root(tab_root.as_deref());
-        picker.open_files(entries(editor));
+        picker.open_tabs(editor.open_tabs_by_use());
     }
 }
 
-/// Closes file `id` for the list. A saved one goes and the list stays; for
-/// unsaved changes the list gives way to the question.
+/// Brings the list up to date, when it is showing.
+pub(crate) fn refresh(editor: &EditorState, services: &mut RuntimeServices) {
+    if let Some(picker) = services.plugins.get_mut::<Picker>() {
+        picker.refresh_open_tabs(editor.open_tabs_by_use());
+    }
+}
+
+/// Closes `tab` as a click on its mark does. The last tab keeps its place,
+/// with an empty file.
+fn close_tab(tab: TabId, editor: &mut EditorState, modal: &mut ModalEngine) {
+    if editor.tab_count() > 1 {
+        // The only error is the last tab, ruled out here.
+        let _ = modal.close_tab(tab, editor);
+    } else {
+        modal.close_listed_file(editor.active_buffer_id(), editor);
+    }
+}
+
+/// Closes `tab` for the list, saving its file first when `save` says so. A
+/// question takes the list's place.
 pub(crate) fn close(
-    id: BufferId,
+    tab: TabId,
+    save: bool,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) {
-    modal.close_listed_file(id, editor);
+    close_tab(tab, editor, modal);
     let asks = editor.confirm_prompt().is_some();
-    if let Some(picker) = services.plugins.get_mut::<Picker>() {
-        if asks {
+    // Saving is the answer to that question, given by the key. A file without
+    // a name can't be saved, so it is asked about.
+    let save_now = asks && save && editor.active_buffer().path().is_some();
+    if save_now {
+        let answer = ExCommand::AnswerConfirm(ConfirmChoice::Save);
+        services.dialog.answered = Some(Action::RunEx(answer));
+    } else if asks {
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
             picker.close();
-        } else {
-            picker.refresh_open_files(entries(editor));
         }
+    } else {
+        refresh(editor, services);
     }
     finish_open_file(editor, modal, config, grid, services);
-    super::save_question::ask(editor, modal, services);
+    if !save_now {
+        super::save_question::ask(editor, modal, services);
+    }
 }
 
 #[cfg(test)]

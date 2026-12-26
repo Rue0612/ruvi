@@ -268,13 +268,14 @@ pub(crate) fn apply_host_requests(
                 Ok(_) => finish_open_file(editor, modal, config, grid, services),
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
-            HostRequest::GoToFile(id) => {
-                if editor.go_to_buffer(id) {
+            HostRequest::GoToTab(tab) => {
+                if editor.switch_tab(tab) {
+                    modal.exit_visual_on_focus_change();
                     finish_open_file(editor, modal, config, grid, services);
                 }
             }
-            HostRequest::CloseFile(id) => {
-                super::open_list::close(id, editor, modal, config, grid, services);
+            HostRequest::CloseTab { tab, save } => {
+                super::open_list::close(tab, save, editor, modal, config, grid, services);
             }
             HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
                 Ok(_) => {

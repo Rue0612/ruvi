@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::path::PathBuf;
 
+use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, file_icon};
 
 use crate::plugin::HostRequest;
@@ -54,8 +55,15 @@ pub(crate) trait PickerSource: Any {
     /// What `<CR>` on the match at `index` asks the host to do.
     fn accept(&self, index: usize) -> Option<HostRequest>;
 
-    /// What `<C-x>` on the match at `index` asks the host to close.
-    fn close_item(&self, _index: usize) -> Option<HostRequest> {
+    /// Whether the list opens ready to choose, with keys that act on its
+    /// rows, and searches only after `/`.
+    fn opens_choosing(&self) -> bool {
+        false
+    }
+
+    /// The tab the match at `index` stands for, which its keys and its menu
+    /// act on.
+    fn tab(&self, _index: usize) -> Option<TabId> {
         None
     }
 

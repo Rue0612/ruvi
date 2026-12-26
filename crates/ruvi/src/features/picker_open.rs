@@ -1,9 +1,9 @@
-//! The open files (`<leader><leader>`), after snacks.nvim's `buffers`.
+//! The open tabs (`<leader><leader>`), after snacks.nvim's `buffers`.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::BufferId;
+use ruvi_core::editor::{OpenTab, TabId};
 
 use super::Picker;
 use super::files::path_spans;
@@ -12,98 +12,85 @@ use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
 
-const OPEN_FOOTER: &str = "Enter go · Ctrl-x close · Ctrl-n/p move · Ctrl-t tree · Esc leave";
-/// What a file without a name is called, as on the tabline.
-const NO_NAME: &str = "[No Name]";
-
-/// One open file, as the host reports it.
-pub(crate) struct OpenEntry {
-    pub(crate) id: BufferId,
-    pub(crate) path: Option<PathBuf>,
-    pub(crate) unsaved: bool,
-}
+const OPEN_FOOTER: &str = "Enter go · d close · x save and close · / search · Esc leave";
 
 impl Picker {
-    /// Shows the picker over the open files, the one used last first.
-    pub(crate) fn open_files(&mut self, entries: Vec<OpenEntry>) {
+    /// Shows the picker over the open tabs, the one used last first.
+    pub(crate) fn open_tabs(&mut self, tabs: Vec<OpenTab>) {
         self.worker.cancel_grep();
-        self.show(OpenSource::new(entries, &self.root, self.have_nerd_font));
+        self.show(OpenSource::new(tabs, &self.root, self.have_nerd_font));
         self.refilter();
     }
 
-    /// Lists `entries` instead, keeping the text typed and the row. Does
-    /// nothing unless the open files are listed.
-    pub(crate) fn refresh_open_files(&mut self, entries: Vec<OpenEntry>) {
+    /// Lists `tabs` instead, keeping the text typed, the mode and the row.
+    /// Does nothing unless the open tabs are listed.
+    pub(crate) fn refresh_open_tabs(&mut self, tabs: Vec<OpenTab>) {
         if self.source_as::<OpenSource>().is_none() {
             return;
         }
         let (selected, scroll) = (self.selected, self.scroll.get());
         self.source = Some(Box::new(OpenSource::new(
-            entries,
+            tabs,
             &self.root,
             self.have_nerd_font,
         )));
+        self.choosing.menu = None;
         self.refilter();
         self.selected = selected.min(self.len().saturating_sub(1));
         self.scroll.set(scroll);
     }
 }
 
-/// The open files, the one used last first.
+/// The open tabs, the one used last first.
 pub(crate) struct OpenSource {
-    /// Each file and how it is shown.
-    files: Vec<(OpenEntry, String)>,
+    /// Each tab and how it is shown.
+    tabs: Vec<(OpenTab, String)>,
     ranker: Ranker,
     have_nerd_font: bool,
-    /// Indices into `files`, best match first.
+    /// Indices into `tabs`, best match first.
     hits: Vec<usize>,
 }
 
 impl OpenSource {
-    pub(crate) fn new(entries: Vec<OpenEntry>, root: &Path, have_nerd_font: bool) -> Self {
-        let files = entries
+    pub(crate) fn new(tabs: Vec<OpenTab>, root: &Path, have_nerd_font: bool) -> Self {
+        let tabs = tabs
             .into_iter()
-            .map(|entry| {
-                let shown = entry
-                    .path
+            .map(|tab| {
+                let shown = tab
+                    .file
                     .as_deref()
-                    .map_or_else(|| NO_NAME.to_owned(), |path| shown_path(path, root));
-                (entry, shown)
+                    .map_or_else(|| tab.label.clone(), |file| shown_path(file, root));
+                (tab, shown)
             })
             .collect();
         Self {
-            files,
+            tabs,
             ranker: Ranker::new(),
             have_nerd_font,
             hits: Vec::new(),
         }
     }
 
-    fn entry(&self, index: usize) -> Option<&OpenEntry> {
-        let (entry, _) = self.files.get(*self.hits.get(index)?)?;
-        Some(entry)
+    fn entry(&self, index: usize) -> Option<&(OpenTab, String)> {
+        self.tabs.get(*self.hits.get(index)?)
     }
 }
 
 impl PickerSource for OpenSource {
     fn title(&self) -> &'static str {
-        " Open Files "
+        " Open Tabs "
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.files.len())
+        format!("{}/{}", self.hits.len(), self.tabs.len())
     }
 
     fn len(&self) -> usize {
         self.hits.len()
     }
 
-    fn display_state(&self, query: &str) -> DisplayState {
-        if self.files.is_empty() && query.is_empty() {
-            DisplayState::Empty("No open files")
-        } else {
-            DisplayState::Ready
-        }
+    fn display_state(&self, _query: &str) -> DisplayState {
+        DisplayState::Ready
     }
 
     fn footer(&self) -> &'static str {
@@ -113,12 +100,12 @@ impl PickerSource for OpenSource {
     fn filter(&mut self, query: &str) {
         let ranker = &mut self.ranker;
         let mut scored: Vec<(i32, usize)> = self
-            .files
+            .tabs
             .iter()
             .enumerate()
             .filter_map(|(i, (_, shown))| ranker.score(shown, query).map(|score| (score, i)))
             .collect();
-        // Ties keep their order: the file used last comes first.
+        // Ties keep their order: the tab used last comes first.
         scored.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
         self.hits = scored.into_iter().map(|(_, i)| i).collect();
     }
@@ -130,10 +117,12 @@ impl PickerSource for OpenSource {
             .iter()
             .skip(range.start)
             .take(range.len())
-            .filter_map(|&i| self.files.get(i))
-            .map(|(entry, shown)| {
-                let mut spans = path_spans(shown, query, &mut ranker, self.have_nerd_font);
-                if entry.unsaved {
+            .filter_map(|&i| self.tabs.get(i))
+            .map(|(tab, shown)| {
+                // Only a file has a file icon.
+                let icon = self.have_nerd_font && tab.file.is_some();
+                let mut spans = path_spans(shown, query, &mut ranker, icon);
+                if tab.unsaved {
                     spans.push(Span::new(" +", Role::Text));
                 }
                 Row {
@@ -145,16 +134,20 @@ impl PickerSource for OpenSource {
     }
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
-        self.entry(index).map(|file| HostRequest::GoToFile(file.id))
+        self.entry(index)
+            .map(|(tab, _)| HostRequest::GoToTab(tab.id))
     }
 
-    fn close_item(&self, index: usize) -> Option<HostRequest> {
-        self.entry(index)
-            .map(|file| HostRequest::CloseFile(file.id))
+    fn opens_choosing(&self) -> bool {
+        true
+    }
+
+    fn tab(&self, index: usize) -> Option<TabId> {
+        self.entry(index).map(|(tab, _)| tab.id)
     }
 
     fn reveal(&self, index: usize) -> Option<PathBuf> {
-        self.entry(index)?.path.clone()
+        self.entry(index)?.0.file.clone()
     }
 }
 
