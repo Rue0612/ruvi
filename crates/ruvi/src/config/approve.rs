@@ -6,9 +6,9 @@ use super::{KeymapValue, RuviConfig};
 pub const DIALOG_CONTEXT: &str = "dialog";
 /// Its one action: pick the answer that says yes.
 pub const APPROVE_ACTION: &str = "dialog.approve";
-/// The approve key without one in `config.toml`. A capital is rarely typed
-/// by accident, and it is free in the chat.
-pub const DEFAULT_APPROVE_KEY: char = 'Y';
+/// The approve key without one in `config.toml`. In a chat it copies, and
+/// approves only on the selected open question.
+pub const DEFAULT_APPROVE_KEY: char = 'y';
 /// Keys that move or cancel in every question.
 const TAKEN: [char; 3] = ['j', 'k', 'q'];
 

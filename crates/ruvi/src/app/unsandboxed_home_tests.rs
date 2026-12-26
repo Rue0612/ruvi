@@ -143,7 +143,7 @@ fn approving_persists_opt_in_and_awaits_home_screen() {
 
     // Pick choice 0 ("Enable ruvi-home (unsandboxed)") with the approve key.
     assert!(app::dialog::feed(
-        DialogInput::Shortcut('Y'),
+        DialogInput::Shortcut('y'),
         &mut editor,
         &mut modal,
         &mut config,

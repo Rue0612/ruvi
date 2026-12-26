@@ -279,7 +279,8 @@ impl ChatTabs {
 
     /// Feeds `key` to the question on the selected block of the active tab.
     /// `<CR>` starts choosing; an answer's letter picks it at
-    /// once, unless `[keymaps]` uses the key in a chat. While the user is
+    /// once, unless `[keymaps]` uses the key in a chat. The approve key
+    /// picks the yes even then, so `y` copies everywhere else. While the user is
     /// choosing, the question has every key. Returns whether it took the key.
     pub(crate) fn answer_key(
         &mut self,
@@ -304,6 +305,7 @@ impl ChatTabs {
         let (block, input) = (card.block, input_for_key(key));
         let picked = input.and_then(|input| card.picked(input));
         let count = card.question.choices().len();
+        let approves = picked.is_some_and(|at| card.question.choices()[at].approve);
         let answered = match (card.choosing, input) {
             (None, Some(DialogInput::Confirm)) => {
                 if card.takes_answer(now, delay) {
@@ -314,7 +316,8 @@ impl ChatTabs {
                 return true;
             }
             (None, _)
-                if picked.is_none() || is_bound(registry, CHAT_FILETYPE, key.normalized()) =>
+                if picked.is_none()
+                    || (!approves && is_bound(registry, CHAT_FILETYPE, key.normalized())) =>
             {
                 return false;
             }

@@ -286,7 +286,12 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
         vec![header, names],
         vec![
             DialogChoice::new("Deny", Some('n')),
-            DialogChoice::approve("Allow"),
+            // No key says yes to a removal: it takes `j` and `<CR>`.
+            if matches!(params.op, PackageOp::Remove) {
+                DialogChoice::new("Allow", None)
+            } else {
+                DialogChoice::approve("Allow")
+            },
         ],
         DENY_CHOICE,
     )

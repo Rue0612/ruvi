@@ -72,6 +72,8 @@ pub(crate) fn tab_key(
     let normal = is_idle(modal);
     ui.input_key(kp, editor, normal)
         || (normal
+            // `"+y` or `3y` started a copy, so its `y` approves nothing.
+            && !modal.waits_for_key()
             && ui
                 .chats
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))

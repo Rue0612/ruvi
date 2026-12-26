@@ -79,14 +79,22 @@ fn a_plugin_name_with_control_characters_cannot_forge_the_dialog() {
 }
 
 #[test]
+fn no_key_says_yes_to_a_removal() {
+    let p = parse_run_params(&params("remove", "plugin", &["demo"])).unwrap();
+    let mut dialog = confirm_dialog("store", &p);
+    dialog.bind_approve('y');
+    assert_eq!(dialog.choices[ALLOW_CHOICE].shortcut, None);
+}
+
+#[test]
 fn sixty_four_packages_wrap_and_scroll_on_80_columns_without_clipping() {
     let names: Vec<String> = (0..MAX_NAMES_PER_RUN)
         .map(|i| format!("pkg-{i:02}-long-package-name"))
         .collect();
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let p = parse_run_params(&params("remove", "plugin", &name_refs)).unwrap();
+    let p = parse_run_params(&params("update", "plugin", &name_refs)).unwrap();
     let mut dialog = confirm_dialog("store", &p);
-    dialog.bind_approve('Y');
+    dialog.bind_approve('y');
 
     let mut drawn = String::new();
     for _ in 0..200 {
@@ -101,7 +109,7 @@ fn sixty_four_packages_wrap_and_scroll_on_80_columns_without_clipping() {
             .join("\n");
         assert!(frame.contains("Deny") && frame.contains("Allow"), "{frame}");
         drawn.push_str(&frame);
-        if dialog.input(DialogInput::Shortcut('Y')) == DialogOutcome::Chosen(ALLOW_CHOICE) {
+        if dialog.input(DialogInput::Shortcut('y')) == DialogOutcome::Chosen(ALLOW_CHOICE) {
             for name in &names {
                 assert!(drawn.contains(name), "missing {name} in rendered frames");
             }
