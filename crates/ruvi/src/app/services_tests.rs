@@ -17,6 +17,7 @@ impl RuntimeServices {
             theme: UiTheme::default(),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
+            last_used: crate::app::recent::LastUsed::default(),
             lsp: None,
             progress: lsp::progress::ProgressOverlay::new(
                 Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),

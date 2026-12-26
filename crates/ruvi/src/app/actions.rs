@@ -207,6 +207,11 @@ pub(crate) fn execute_actions(
                             )));
                         }
                     }
+                    DispatchOutcome::Custom(cmd_id)
+                        if super::recent::is_list_command(cmd_id.as_str()) =>
+                    {
+                        super::recent::open_list(editor, services);
+                    }
                     DispatchOutcome::Custom(cmd_id) => {
                         let term = (grid.width(), grid.height());
                         sync_tab_root(editor, services);
