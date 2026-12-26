@@ -2,9 +2,9 @@
 //!
 //! Both ask the servers for the edits of the whole file and apply them as one
 //! undo step ([`refactor::apply_plan`](super::refactor::apply_plan)). Format
-//! on save runs just before a write and waits for the server a bounded time
-//! ([`FormatConfig::timeout_ms`]); when the server is slow or fails, the
-//! file is written as it is.
+//! on save starts asynchronously before a write and waits on the main event
+//! loop for at most [`FormatConfig::timeout_ms`]; when the server is slow or
+//! fails, the file is written as it is.
 
 use std::time::{Duration, Instant};
 
@@ -19,11 +19,20 @@ use crate::config::FormatConfig;
 /// The key command that formats the buffer.
 pub const FORMAT_COMMAND: &str = "lsp.format";
 
+/// Status message shown when format-on-save exceeds `FormatConfig::timeout_ms`.
+pub const FORMAT_TIMEOUT_MESSAGE: &str = "Format timed out; written as it was";
+
 /// How long `<leader>f` waits for a server, in seconds (it does not block).
 const FORMAT_KEY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How often the main thread looks for the server's answer while a write waits.
-const SAVE_POLL_INTERVAL: Duration = Duration::from_millis(1);
+/// In-flight format-on-save request tracked by the main event loop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingFormat {
+    /// The [`LspSync`] refactor request identifier.
+    pub id: u64,
+    /// When the editor stops waiting and writes the buffer as it is.
+    pub deadline: Instant,
+}
 
 /// Whether a buffer of `filetype` is formatted before it is written.
 #[must_use]
@@ -48,15 +57,14 @@ impl LspSync {
         self.ask_refactor(editor, 0, RefactorKind::Format { save: false }, op)
     }
 
-    /// Formats the active buffer right before it is written, waiting at most
-    /// `config.timeout_ms` for the server. Returns a message to show when the
-    /// buffer was formatted or the server failed; `None` when no server
-    /// formats this file or nothing changed.
-    pub fn format_before_write(
+    /// Starts formatting the active buffer before a write without blocking the
+    /// main thread. Returns the pending refactor ID and deadline when a server
+    /// is attached; `None` when no server tracks this buffer.
+    pub fn start_format_before_write(
         &mut self,
-        editor: &mut EditorState,
+        editor: &EditorState,
         config: &FormatConfig,
-    ) -> Option<String> {
+    ) -> Option<PendingFormat> {
         let timeout = Duration::from_millis(config.timeout_ms);
         let op = RefactorOp::Format(settings(editor, timeout));
         // No server attached: the question is not even sent.
@@ -66,15 +74,10 @@ impl LspSync {
         {
             return None;
         }
-        let deadline = Instant::now() + timeout;
-        while self.pending_refactor.is_some() && Instant::now() < deadline {
-            self.sync(editor, false);
-            std::thread::sleep(SAVE_POLL_INTERVAL);
-        }
-        if self.pending_refactor.take().is_some() {
-            return Some("Format timed out; written as it was".to_owned());
-        }
-        self.take_message()
+        Some(PendingFormat {
+            id: self.next_refactor_id,
+            deadline: Instant::now() + timeout,
+        })
     }
 }
 
