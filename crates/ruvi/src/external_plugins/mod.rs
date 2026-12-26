@@ -42,6 +42,7 @@ mod map_code;
 mod map_menu;
 mod map_minimap;
 mod map_tab;
+mod map_typing;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;

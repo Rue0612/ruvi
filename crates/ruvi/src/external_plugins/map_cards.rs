@@ -4,11 +4,13 @@
 
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_core::flow::{CardMenu, FlowLayout, FlowSession};
+use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
-use ruvi_tui::ui::flow::{CardsFrame, hit_test_cards, keys_fit, render_card_menu, render_cards};
-use ruvi_tui::ui::{CellGrid, UiTheme};
+use ruvi_tui::ui::flow::{
+    CardsFrame, hit_test_cards, keys_fit, render_card_menu, render_card_typing, render_cards,
+};
+use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
 use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
@@ -18,6 +20,7 @@ use super::map_actions::{
 };
 use super::map_menu::menu_keys;
 use super::map_tab::{MapTabs, layout_here, map_area};
+use super::map_typing::{OverCard, typing_keys};
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
@@ -99,7 +102,7 @@ impl CardKeys {
 
 /// Draws the cards of `session` over the map tab.
 pub(super) fn render(
-    (session, map, menu): (&FlowSession, &MapLayout, Option<&CardMenu>),
+    (session, map, over): (&FlowSession, &MapLayout, Option<&OverCard>),
     placement: MapPlacement,
     keys: &CardKeys,
     editor: &EditorState,
@@ -111,15 +114,23 @@ pub(super) fn render(
     let frame = CardsFrame {
         title: &session.title,
         summary: &session.summary,
-        keys: &if menu.is_some() {
-            menu_keys()
-        } else {
-            keys.shown(session, map, goes_in, |keys| keys_fit(keys, area))
+        keys: &match over {
+            Some(OverCard::Menu(_)) => menu_keys(),
+            Some(OverCard::Typing(_)) => typing_keys(),
+            None => keys.shown(session, map, goes_in, |keys| keys_fit(keys, area)),
         },
     };
     render_cards(map, placement, frame, area, grid, theme);
-    if let Some(menu) = menu {
-        render_card_menu(menu, (map, placement), &keys.enter, area, grid, theme);
+    let placed = (map, placement);
+    match over {
+        Some(OverCard::Menu(menu)) => {
+            render_card_menu(menu, placed, &keys.enter, area, grid, theme);
+        }
+        Some(OverCard::Typing(typing)) => {
+            let cursor = render_card_typing(typing, placed, area, grid, theme);
+            grid.set_cursor(cursor, CursorShape::Bar);
+        }
+        None => {}
     }
 }
 
@@ -193,7 +204,7 @@ impl PluginUi {
             return false;
         };
         let (flow, action) = (session.id, action.id.clone());
-        self.flows.trigger(flow, &action);
+        self.run_card_action(flow, &action, editor);
         true
     }
 
@@ -205,7 +216,7 @@ impl PluginUi {
         let first = session.active().and_then(|n| n.actions.first());
         if let Some(action) = first.map(|a| a.id.clone()) {
             let flow = session.id;
-            self.flows.trigger(flow, &action);
+            self.run_card_action(flow, &action, editor);
         }
     }
 
@@ -223,7 +234,7 @@ impl PluginUi {
 
     /// Reads the keys shown under the cards from the user's `[keymaps]`.
     pub(crate) fn sync_card_keys(&mut self, editor: &EditorState, registry: &KeymapRegistry) {
-        self.maps.drop_old_menus(&self.flows);
+        self.maps.drop_old_boxes(&self.flows);
         if self.cards_here(editor).is_some() {
             self.maps.card_keys = CardKeys::read(registry);
         }

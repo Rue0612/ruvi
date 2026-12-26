@@ -312,6 +312,21 @@ impl PluginFlows {
         }
     }
 
+    /// Sends `text` to action `action` of node `node` of flow `id`, which
+    /// asked for it.
+    pub fn send_text(&mut self, id: u64, (node, action): (&str, &str), text: &str) {
+        if let Some(session) = self.store.get(id) {
+            let event = FlowActionEvent {
+                flow: id,
+                plugin: session.plugin.clone(),
+                node: node.to_owned(),
+                action: action.to_owned(),
+                text: Some(text.to_owned()),
+            };
+            self.push_action_event(event);
+        }
+    }
+
     /// Closes flow `id` because the user closed its map tab, and tells its
     /// plugin (`ui/flow/closed`).
     pub fn close_from_user(&mut self, id: u64) {
