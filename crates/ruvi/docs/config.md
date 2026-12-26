@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]`, `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 
@@ -207,7 +207,7 @@ Ruvi installs servers from official releases (SHA-256 checked) or with `cargo in
 | `taplo` | `toml` | download |
 | `lua_ls` | `lua` | download |
 
-- `[servers] ensure_installed` or `ruvi --install-server <name>` installs. Downloads need `curl`, `gzip`, `tar` and `unzip`.
+- `[servers] ensure_installed` (default: `rust_analyzer` and `taplo`) or `ruvi --install-server <name>` installs. Downloads need `curl`, `gzip`, `tar` and `unzip`.
 - A server Ruvi installed wins over one in `$PATH`. One you install yourself is used once it is in `$PATH`.
 - After you install, update or remove a server, open files switch to it at once.
 

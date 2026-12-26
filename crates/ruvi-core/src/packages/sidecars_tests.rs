@@ -70,6 +70,7 @@ fn spec(url: &str) -> SidecarSpec {
         name: "claude".into(),
         url: url.into(),
         version: "0.1".into(),
+        download: true,
     }
 }
 
@@ -114,6 +115,19 @@ fn lists_the_tables_with_a_url() {
     assert_eq!(names, ["claude", "zed"]);
     assert_eq!(found[0].label(), "harness/claude");
     assert_eq!(found[0].version, "0.1");
+}
+
+/// The program that a sidecar runs comes with it, unless the user says no.
+#[test]
+fn download_is_on_unless_it_is_false() {
+    let read = |line: &str| {
+        let table = "[agents.claude]\nurl = \"https://github.com/o/claude\"\nversion = \"0.1\"\n";
+        sidecar_specs(&plugin_with(&format!("{table}{line}\n")), &decl()).remove(0)
+    };
+    assert!(read("").unwrap().download);
+    assert!(!read("download = false").unwrap().download);
+    let err = read("download = \"no\"").unwrap_err().to_string();
+    assert!(err.contains("`download` must be"), "{err}");
 }
 
 /// A sidecar comes from a release, so `version` is required.

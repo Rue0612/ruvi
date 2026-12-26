@@ -24,14 +24,15 @@ pub(super) struct SiteGate {
 }
 
 impl SiteGate {
-    /// Starts the filter for the sites of `launch`; `None` when it has none.
+    /// Starts the filter for the sites of `launch`; `None` when its manifest
+    /// lists none.
     ///
     /// # Errors
     /// [`StartError::Sandbox`] when nothing would keep the plugin to them.
     pub fn open(launch: &Launch) -> Result<Option<Self>, StartError> {
-        if launch.sites.is_empty() {
+        let Some(sites) = &launch.sites else {
             return Ok(None);
-        }
+        };
         if let Some(reason) = refuse_sites(launch.sandbox.as_ref(), Unsandboxed::current()) {
             return Err(StartError::Sandbox(reason));
         }
@@ -47,8 +48,8 @@ impl SiteGate {
                 base_dir().display()
             )));
         }
-        let filter = SiteFilter::start(&dir.path().join(SOCKET_NAME), launch.sites.clone())
-            .map_err(failed)?;
+        let filter =
+            SiteFilter::start(&dir.path().join(SOCKET_NAME), sites.clone()).map_err(failed)?;
         Ok(Some(Self {
             _filter: filter,
             dir,
@@ -78,10 +79,11 @@ mod tests {
     use ruvi_core::sandbox::SandboxLauncher;
 
     use super::*;
+    use crate::site_filter::LiveSites;
 
     fn launch(root: Option<PathBuf>, bubblewrap: bool) -> Launch {
         Launch {
-            sites: ["api.example.com".parse().unwrap()].into(),
+            sites: Some(LiveSites::default()),
             root,
             sandbox: Some(SandboxLauncher {
                 bubblewrap: bubblewrap.then(|| PathBuf::from("/usr/bin/bwrap")),

@@ -13,7 +13,7 @@ pub(super) enum SiteGate {}
 
 impl SiteGate {
     pub fn open(launch: &Launch) -> Result<Option<Self>, StartError> {
-        if launch.sites.is_empty() {
+        if launch.sites.is_none() {
             return Ok(None);
         }
         let reason = refuse_sites(None, Unsandboxed::current()).unwrap_or_default();

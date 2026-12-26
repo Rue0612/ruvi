@@ -34,6 +34,9 @@ pub const SIDECAR_FORMAT: u32 = 1;
 const URL_KEY: &str = "url";
 /// Config key of a sidecar table with its release requirement.
 const VERSION_KEY: &str = "version";
+/// Config key of a sidecar table that, when `false`, leaves the program that
+/// the sidecar runs to the user.
+const DOWNLOAD_KEY: &str = "download";
 
 /// One sidecar a plugin's config asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +49,8 @@ pub struct SidecarSpec {
     pub url: String,
     /// Release requirement, like a plugin's `version`.
     pub version: String,
+    /// Whether Ruvi also installs the program it runs (decision 0058).
+    pub download: bool,
 }
 
 impl SidecarSpec {
@@ -157,7 +162,11 @@ pub fn sidecar_specs(
                 name: format!("{}/{name}", spec.name),
                 message: message.to_owned(),
             };
+            let download = table
+                .get(DOWNLOAD_KEY)
+                .map_or(Some(true), toml::Value::as_bool);
             Some(match (url.as_str(), table.get(VERSION_KEY)) {
+                _ if download.is_none() => Err(bad("`download` must be `true` or `false`")),
                 _ if !valid_name(name) => Err(bad(
                     "the table name must be ASCII letters, digits, `_` or `-`",
                 )),
@@ -173,6 +182,7 @@ pub fn sidecar_specs(
                             name: name.clone(),
                             url: url.to_owned(),
                             version: version.to_owned(),
+                            download: download.unwrap_or(true),
                         })
                     },
                 ),

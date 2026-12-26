@@ -82,7 +82,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
-- `servers.ensure_installed` — Array of strings, `["rust_analyzer"]`. Servers installed when missing, unless already in `$PATH`
+- `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
 - `statusline.style` — String, `"modern"`. Or `"classic"`: mode, file name, `row:col`
 - `cmdline_completion.enabled` — Bool, `true`. Completion popup for `:` (`:help cmdline-completion`)
 - `cmdline_completion.max_items` — Integer, `200`. Most candidates listed

@@ -99,4 +99,5 @@ The others are in `:help cli`.
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars
+- `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/` — The programs that sidecars run
 - `.prev/<name>/` — The previous version, inside each of these folders

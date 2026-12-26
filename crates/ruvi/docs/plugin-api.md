@@ -95,6 +95,19 @@ assets = { x86_64-linux = "my-driver-x86_64-linux" }
 
 Ruvi installs it after the plugin, with the same rules, in `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/`: `bin/<executable>`, `source/` and `installed.toml` (`url`, `version`, `rev`). The plugin runs it; Ruvi never does.
 
+A sidecar that needs another company's program, such as an AI's command line tool, can declare it. Ruvi then installs the newest version from its maker, each time it installs or updates the sidecar's plugin:
+
+```toml
+[program]
+executable = "tool"
+url = "https://downloads.example.com/tool"  # has latest and <version>/manifest.json
+key = "maker.gpg"                           # the maker's OpenPGP keyring, in this repository
+fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567"
+platforms = { x86_64-linux = "linux-x64" }  # the maker's names
+```
+
+`manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
+
 ## Running plugins
 
 - `plugin-commands` — The commands show in the `:` popup. A built-in name, or one another plugin has, in any case, is refused, and a range isn't sent yet
@@ -156,6 +169,7 @@ It can never gain privileges, read other processes' environment or write core du
 - `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
+- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)
@@ -168,7 +182,7 @@ sites = ["api.example.com"]
 ```
 
 - A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
-- The list is read when Ruvi starts, so restart after you change it.
+- Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.

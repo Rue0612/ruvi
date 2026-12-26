@@ -54,6 +54,7 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
@@ -155,6 +156,10 @@ pub struct Externals {
     packages: PackageBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
     project_root: Option<PathBuf>,
+    /// The site list of each plugin that asks for sites.
+    sites: BTreeMap<String, sites::Listed>,
+    /// The tables of the last save, once one changed `sites`.
+    site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
     /// Dialogs, flows, reviews and tabs the plugins opened.

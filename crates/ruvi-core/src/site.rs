@@ -76,7 +76,7 @@ pub fn blocked_sites_message(
     let line: Vec<String> = line.iter().map(|site| format!("\"{site}\"")).collect();
     Some(format!(
         "Plugin {plugin} can't reach {}.\nTo allow {them}, set this under {table} in config.toml \
-         and restart Ruvi:\nsites = [{}]",
+         and save it:\nsites = [{}]",
         blocked.join(", "),
         line.join(", ")
     ))
