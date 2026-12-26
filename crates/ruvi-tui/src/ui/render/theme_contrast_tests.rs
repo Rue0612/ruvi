@@ -165,10 +165,17 @@ fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
             theme.map.selected_fg,
             theme.map.selected_bg,
         ),
+        ("fg on map.node_bg", theme.fg, theme.map.node_bg),
+        ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
         (
             "map.group_fg on map.node_bg",
             theme.map.group_fg,
             theme.map.node_bg,
+        ),
+        (
+            "fg on dialog_selected_bg",
+            theme.fg,
+            theme.dialog_selected_bg,
         ),
         (
             "dialog_key_fg on dialog_selected_bg",
@@ -281,6 +288,7 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
         ("whitespace_fg on bg", theme.whitespace_fg, theme.bg),
         ("tilde_fg on bg", theme.tilde_fg, theme.bg),
         ("map.link_fg on bg", theme.map.link_fg, theme.bg),
+        ("map.link_fg on float_bg", theme.map.link_fg, theme.float_bg),
         ("map.selected_bg on bg", theme.map.selected_bg, theme.bg),
         ("visual_bg on bg", theme.visual_bg, theme.bg),
         (
@@ -330,19 +338,67 @@ fn a_selected_state_differs_from_the_state_around_it() {
         ),
         ("high-contrast", opaque_high_contrast(), HC_STATE_CONTRAST),
     ] {
-        let pairs = [
-            ("visual on cursorline", theme.visual_bg, theme.cursorline_bg),
-            ("map selected", theme.map.selected_bg, theme.map.node_bg),
-        ];
+        let pairs = [("visual on cursorline", theme.visual_bg, theme.cursorline_bg)];
         assert_min_contrast(name, &pairs, least);
     }
+    let catppuccin = UiTheme::catppuccin_mocha_transparent();
+    assert_min_contrast(
+        "catppuccin-mocha",
+        &[(
+            "map selected",
+            catppuccin.map.selected_bg,
+            catppuccin.map.node_bg,
+        )],
+        STATE_CONTRAST,
+    );
     let theme = opaque_high_contrast();
+    assert_min_contrast(
+        "high-contrast",
+        &[("map selected", theme.map.selected_bg, theme.map.node_bg)],
+        WCAG_AA_NON_TEXT,
+    );
     let chat = [(
         "chat selected",
         theme.chat_selected_bg(),
         theme.chat_panel_bg(),
     )];
     assert_min_contrast("high-contrast", &chat, HC_STATE_CONTRAST);
+}
+
+#[test]
+fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
+    const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    let text_pairs = [
+        (
+            "map.selected_fg on map.selected_bg",
+            theme.map.selected_fg,
+            theme.map.selected_bg,
+        ),
+        ("fg on map.node_bg", theme.fg, theme.map.node_bg),
+        ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
+        (
+            "fg on dialog_selected_bg",
+            theme.fg,
+            theme.dialog_selected_bg,
+        ),
+        (
+            "dialog_key_fg on dialog_selected_bg",
+            theme.dialog_key_fg,
+            theme.dialog_selected_bg,
+        ),
+    ];
+    assert_min_contrast("catppuccin-mocha flow text", &text_pairs, WCAG_AA_TEXT);
+
+    let nontext_pairs = [
+        ("map.link_fg on base", theme.map.link_fg, CATPPUCCIN_BASE),
+        ("map.link_fg on float_bg", theme.map.link_fg, theme.float_bg),
+    ];
+    assert_min_contrast(
+        "catppuccin-mocha flow non-text",
+        &nontext_pairs,
+        WCAG_AA_NON_TEXT,
+    );
 }
 
 #[test]

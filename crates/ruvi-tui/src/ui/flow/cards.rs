@@ -12,6 +12,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::selection::SELECTION_MARKER;
 
 use super::card_folder::{draw_tab, folder_tint};
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
@@ -312,18 +313,26 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let end = pen.end;
     if border.is_some() {
         draw_on_border(&mut pen, b, card, line.0, theme);
+        if b.selected {
+            pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
+        }
     } else {
         let label = if folder { "" } else { &card.label };
-        draw_beside_title(&mut pen, card, label, theme);
+        draw_beside_title(&mut pen, card, label, b.selected, theme);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
+    let title_weight = if b.selected {
+        CellModifiers::BOLD
+    } else {
+        CellModifiers::NONE
+    };
     let title = title_rows(&b.title, card, end - left, pen.end.saturating_sub(pen.at.0));
     for (row, text) in (b.y + top..).zip(&title) {
-        pen.write(text, title_fg, CellModifiers::BOLD);
+        pen.write(text, title_fg, title_weight);
         pen.at = (left, row + 1);
         pen.end = end;
     }
@@ -378,7 +387,13 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 
 /// The status of a card with no border at the right end of its first row,
 /// and its kind before the title. Leaves the pen where the title goes.
-fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme: &UiTheme) {
+fn draw_beside_title(
+    pen: &mut Pen<'_>,
+    card: &FlowCardState,
+    label: &str,
+    selected: bool,
+    theme: &UiTheme,
+) {
     let (left, row) = pen.at;
     if let Some(status) = &card.status {
         let start = pen.end.saturating_sub(status.text.as_str().width());
@@ -388,9 +403,11 @@ fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
     }
+    if selected {
+        pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
+    }
     if !label.is_empty() {
-        let muted = theme.plugin_fg(PluginRole::Muted);
-        pen.write(&format!("{label} "), muted, CellModifiers::NONE);
+        pen.write(&format!("{label} "), theme.fg, CellModifiers::NONE);
     }
 }
 
