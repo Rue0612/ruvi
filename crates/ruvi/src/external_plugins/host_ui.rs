@@ -105,6 +105,8 @@ pub struct PluginUi {
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
     dirty: bool,
+    /// The message about a review that arrived, not yet shown.
+    pub(super) announce: Option<String>,
 }
 
 fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
@@ -167,11 +169,11 @@ impl PluginUi {
             methods::REVIEW_PROPOSE => take_params::<ReviewProposeParams>(params)
                 .and_then(|p| {
                     let roots = self.allowed_roots(scope);
-                    self.reviews.propose(&plugin, &p, editor, &roots)
+                    self.propose_review(&plugin, &p, editor, &roots)
                 })
                 .map(|result| to_value(&result)),
             methods::REVIEW_FOCUS => take_params::<ReviewFocusParams>(params)
-                .and_then(|p| self.reviews.focus(&plugin, &p, editor))
+                .and_then(|p| self.focus_review(&plugin, &p, editor))
                 .map(|()| Value::Null),
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
@@ -279,7 +281,12 @@ impl PluginUi {
                         layout,
                         note: None,
                     };
-                    let _ = self.reviews.focus(&plugin, &params, editor);
+                    if self.is_viewing(review.0, editor) {
+                        let _ = self.reviews.focus(&plugin, &params, editor);
+                    } else {
+                        let reviews = &mut self.reviews;
+                        let _ = editor.in_background(|e| reviews.focus(&plugin, &params, e));
+                    }
                 }
             }
             // Plugin views keep their own scroll position for now.
@@ -431,7 +438,7 @@ impl PluginUi {
         let Some(session) = self.flows.active() else {
             return false;
         };
-        match super::map_tab::review_of(session) {
+        match super::arrivals::review_of(session) {
             Some(review) => self.reviews.tab_of(review) == Some(here),
             None => true,
         }

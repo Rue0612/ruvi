@@ -15,6 +15,7 @@
 //! [`packages`] (`packages/*`), [`views`] (`ui/*`), and `host_ui`
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
+mod arrivals;
 mod chat_actions;
 mod chat_mirror;
 mod chat_tab;
