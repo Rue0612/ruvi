@@ -70,6 +70,8 @@ pub const EDITOR_TEXT: &str = "editor/text";
 pub const EDITOR_OPEN: &str = "editor/open";
 /// Plugin → Ruvi request: query diagnostics for one or all buffers.
 pub const EDITOR_DIAGNOSTICS: &str = "editor/diagnostics";
+/// Plugin → Ruvi request: replace what the plugin marks as wrong in a buffer.
+pub const EDITOR_DIAGNOSTICS_SET: &str = "editor/diagnostics/set";
 /// Plugin → Ruvi request: change a buffer, as one undoable step.
 pub const EDITOR_EDIT: &str = "editor/edit";
 /// Plugin → Ruvi request: choose which editor events to receive.

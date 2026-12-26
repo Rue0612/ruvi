@@ -261,6 +261,43 @@ pub struct EditorDiagnosticsResult {
     pub diagnostics: Vec<PluginDiagnostic>,
 }
 
+/// `editor/diagnostics/set` parameters (Plugin → Ruvi): everything the plugin
+/// marks in one buffer, in place of what it marked there before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorDiagnosticsSetParams {
+    /// Buffer.
+    pub buffer: BufferRef,
+    /// Version the positions are for; the buffer's current one when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
+    /// The new list; empty clears it.
+    pub diagnostics: Vec<SetDiagnostic>,
+}
+
+/// One entry of `editor/diagnostics/set`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetDiagnostic {
+    /// 0-based start line.
+    pub line: usize,
+    /// 0-based start char column; the line's first non-blank when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col: Option<usize>,
+    /// 0-based end line; `line` when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<usize>,
+    /// 0-based end char column; the end of the line when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_col: Option<usize>,
+    /// Severity.
+    pub severity: DiagnosticSeverity,
+    /// Diagnostic code, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// What is wrong.
+    pub message: String,
+}
+
 /// A tabpage, as plugins see it (`tab/open`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TabRef(pub u64);

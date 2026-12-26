@@ -4,6 +4,7 @@ mod background;
 mod buffers;
 mod close;
 mod decorations;
+mod diagnostic_lines;
 pub mod diagnostics;
 mod diff;
 #[cfg(test)]
@@ -482,6 +483,8 @@ pub struct WindowState {
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
+    /// The messages of plugin diagnostics, by the row they are drawn above.
+    diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<CompactString>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
@@ -524,6 +527,7 @@ impl WindowState {
             qf_kind: None,
             qf_origin_window: None,
             virtual_lines: None,
+            diagnostic_lines: Arc::default(),
             key_layer: None,
             gutter_hidden: false,
             viewport,

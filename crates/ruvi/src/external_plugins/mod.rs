@@ -22,6 +22,7 @@ mod chat_tab;
 mod commit;
 mod complete;
 pub(crate) mod confirm;
+pub mod diagnostics_set;
 mod dispatch;
 mod docked;
 mod docked_keys;

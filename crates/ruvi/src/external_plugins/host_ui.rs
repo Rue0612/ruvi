@@ -403,6 +403,7 @@ impl PluginUi {
             .into_iter()
             .filter(|owner| !running.contains(owner))
             .collect();
+        let unmarked = editor.retain_plugin_diagnostics(running);
         for plugin in &gone {
             self.confirms.drop_plugin(plugin).cancel_all();
             self.flows.drop_plugin(plugin);
@@ -417,7 +418,7 @@ impl PluginUi {
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);
-        !gone.is_empty() || self.tabs.len() != tabs_before || docked
+        !gone.is_empty() || self.tabs.len() != tabs_before || docked || unmarked
     }
 
     /// Opens and closes the map tabs with their flows (decision 0031).

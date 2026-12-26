@@ -230,6 +230,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity": "error"\|"warning"\|"info"\|"hint", "source"?, "code"?, "message" }] }`. Without `buffer`, every open buffer |
+| `editor/diagnostics/set` | `ui` + `editor-read` | `{ "buffer", "version"?, "diagnostics": [{ "line", "col"?, "endLine"?, "endCol"?, "severity", "code"?, "message" }] }` → `null`. What you mark as wrong in the buffer (`:help plugin-diagnostics`) |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
 | `editor/stream/open` | `editor-write` * | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
@@ -393,6 +394,17 @@ A flow is a graph of cards, for a tour or a review:
 - **Positions:** the end of a line is the column before its break. A range ending at column 0 of the next line includes the break.
 - **Editing:** all edits refer to `version` and must not overlap. They apply together, as one undo step, or not at all. 100000 per call at most.
 - **Events:** `editor/subscribe` replaces the whole list. State events come at most once per screen update and carry no text: `TextChanged` (`buffer`, `version`), `CursorMoved` (`buffer`, `cursor`), `ModeChanged` (`mode`) and `SelectionChanged` (`buffer`, `selection` as `{ "mode", "start", "end" }`, absent when cleared).
+
+### Marking lines (`plugin-diagnostics`)
+
+`editor/diagnostics/set` replaces everything your plugin marked in one buffer; an empty list clears it. Another plugin's marks and the language server's stay.
+
+- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines.
+- `source` is your plugin's name. You can't set it.
+- Without `col`, the mark starts at the line's first non-blank; without `endCol`, it ends at the end of the line.
+- With `version`, positions must be for the buffer as it is now, or the call fails like `editor/edit`.
+- 1000 entries per call, 1000 characters of each message.
+- The marks move with the text, and go when your plugin stops.
 
 ### Packages
 
