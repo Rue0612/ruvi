@@ -20,13 +20,14 @@ use super::report::{self, FILE_LABEL};
 
 mod v1_to_v2;
 mod v2_to_v3;
+mod v3_to_v4;
 
 /// The version of a file without `config_version`: the format before
 /// decision 0026, when no release existed yet.
 pub const FIRST_CONFIG_VERSION: u32 = 1;
 
 /// The format this Ruvi writes and reads.
-pub const CURRENT_CONFIG_VERSION: u32 = 3;
+pub const CURRENT_CONFIG_VERSION: u32 = 4;
 
 /// The top-level key that holds the version.
 pub const CONFIG_VERSION_KEY: &str = "config_version";
@@ -37,7 +38,7 @@ type Migrator = fn(&mut DocumentMut) -> Result<(), String>;
 
 /// `MIGRATORS[i]` turns version `FIRST_CONFIG_VERSION + i` into the next.
 /// Append one for every new version; never edit or remove an old one.
-const MIGRATORS: &[Migrator] = &[v1_to_v2::migrate, v2_to_v3::migrate];
+const MIGRATORS: &[Migrator] = &[v1_to_v2::migrate, v2_to_v3::migrate, v3_to_v4::migrate];
 
 /// Appended to the file name of `config.toml` for the copy of the old text.
 const BACKUP_SUFFIX: &str = ".bak";

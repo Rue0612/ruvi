@@ -1,5 +1,5 @@
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 3
+config_version = 4
 
 # My settings, from before config_version existed.
 scrolloff = 8
