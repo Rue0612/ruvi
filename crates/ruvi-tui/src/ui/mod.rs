@@ -3,6 +3,7 @@
 mod cell_modifiers;
 pub mod chat;
 pub mod chat_card;
+mod context_menu;
 mod dialog;
 pub mod docked_input;
 pub mod flow;
@@ -20,6 +21,7 @@ mod shown_text;
 mod statusline;
 mod tabline;
 
+pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
 pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,

@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::Picker;
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
@@ -151,5 +152,15 @@ impl PickerSource for FilesSource {
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {
         self.path(index).map(HostRequest::RevealInTree)
+    }
+}
+
+impl Picker {
+    /// Relative paths of the current matches, best first.
+    #[must_use]
+    pub fn visible_files(&self) -> Vec<&str> {
+        self.source_as::<FilesSource>()
+            .map(FilesSource::visible)
+            .unwrap_or_default()
     }
 }
