@@ -76,8 +76,7 @@ impl MapView {
                 .as_deref()
                 .map_or_else(Vec::new, |name| way_to(session, name));
             self.level = level;
-            self.scroll = (0, 0);
-            self.scrolled = None;
+            self.reframe();
         }
         let _ = self.select(session, &id);
         let map = self.layout(session, sizes);

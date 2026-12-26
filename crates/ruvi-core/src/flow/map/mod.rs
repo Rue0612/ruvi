@@ -10,6 +10,7 @@
 mod afar;
 mod around;
 mod build;
+mod camera;
 mod follow;
 mod nav;
 mod place;
@@ -18,7 +19,8 @@ mod tidy;
 mod wrap;
 
 pub use self::around::CARD_COLUMN_GAP;
-pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
+pub use self::camera::MapPlacement;
+pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
@@ -272,6 +274,9 @@ pub struct MapView {
     /// that come later don't move what is on screen. `None` until the user
     /// moved the view: a map with a middle is centered then.
     pub scrolled: Option<(usize, usize)>,
+    /// The map cell at the view's top left after the user dragged the map,
+    /// which may be off the map. It holds until the view is framed again.
+    pub dragged: Option<(isize, isize)>,
 }
 
 #[cfg(test)]

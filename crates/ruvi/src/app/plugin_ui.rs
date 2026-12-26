@@ -12,6 +12,20 @@ use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
 
+/// The time until the next frame of an animation: the preview tab's word or
+/// the map's glide.
+pub(crate) fn animation_wait(
+    editor: &EditorState,
+    services: &RuntimeServices,
+    now: Instant,
+) -> Option<std::time::Duration> {
+    let glide = services.externals.as_ref().and_then(Externals::glide_wait);
+    [editor.animation_wait(now), glide]
+        .into_iter()
+        .flatten()
+        .min()
+}
+
 /// Feeds a key to the review, home or flow on screen.
 /// Returns `Some(redraw)` when one of them took it.
 pub(crate) fn key(
@@ -122,6 +136,8 @@ pub(crate) fn mouse(
             externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }
+        MouseKind::Drag(MouseButton::Left) if externals.plugin_ui_drag(editor, at) => true,
+        MouseKind::Up(MouseButton::Left) if externals.plugin_ui_release() => true,
         MouseKind::Drag(_) | MouseKind::Up(_) => externals.plugin_ui().over_chat(editor, at),
         _ => false,
     }

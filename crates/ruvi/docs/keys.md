@@ -170,7 +170,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
 
-Click a box or filter to select it. Closing the tab ends the walkthrough.
+Click a box or filter to select it. Drag an empty space to move the view with the mouse, also past the edges of the map; zooming or opening another map frames it again. A move that isn't a drag glides there (`map_smooth_scroll`, `:help options`). Closing the tab ends the walkthrough.
 
 ### A map of cards (`map-cards`)
 

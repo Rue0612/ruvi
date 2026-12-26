@@ -164,6 +164,7 @@ pub(crate) fn externals_tick(
     let Some(externals) = services.externals.as_mut() else {
         return redraw;
     };
+    redraw |= externals.glide_maps(editor, Instant::now());
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
     // `:` completion of plugin command arguments (`:help plugin-completion`).

@@ -39,6 +39,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`) and in the note over its code (`:help map-code`)
 - `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab, and over the chat of an agent on a map: `"current_level"` or `"whole_map"` (`:help map-minimap`)
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
+- `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view moves, instead of jumping (`:help map-tab`)
+- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open

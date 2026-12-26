@@ -109,6 +109,28 @@ impl Externals {
             || ui.maps.click(&mut ui.flows, editor, (col, row))
     }
 
+    /// The mouse moved to `(col, row)` with the left button held. Returns
+    /// whether the map moved with it.
+    pub fn plugin_ui_drag(&mut self, editor: &EditorState, at: (u16, u16)) -> bool {
+        self.ui.maps.drag(&mut self.ui.flows, editor, at)
+    }
+
+    /// The left button was let go. Returns whether it held the map.
+    pub fn plugin_ui_release(&mut self) -> bool {
+        self.ui.maps.release()
+    }
+
+    /// Moves the map's glide on to `now`. Returns whether to redraw.
+    pub fn glide_maps(&mut self, editor: &EditorState, now: std::time::Instant) -> bool {
+        self.ui.maps.animate(&self.ui.flows, editor, now)
+    }
+
+    /// The time until the next frame of the map's glide, while one runs.
+    #[must_use]
+    pub fn glide_wait(&self) -> Option<std::time::Duration> {
+        self.ui.maps.motion_wait()
+    }
+
     /// Removes the home screen for good once the user started working:
     /// `working` is true when a file is open, the text changed or Insert
     /// mode started. Returns whether the home was on screen.

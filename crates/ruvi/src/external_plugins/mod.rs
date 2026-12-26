@@ -41,6 +41,7 @@ mod map_cards;
 mod map_code;
 mod map_menu;
 mod map_minimap;
+mod map_pointer;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -182,6 +183,7 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
+        self.ui.maps.set_motion_options(config);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 
