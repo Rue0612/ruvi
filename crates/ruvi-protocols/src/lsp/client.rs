@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lsp_types::notification::{
@@ -206,13 +206,13 @@ impl LspClient {
         let params = initialize_params(&options.root, root_uri, options.initialization_options);
         let value = tokio::time::timeout(
             initialize_timeout,
-            conn.request(Initialize::METHOD, Some(to_value(&params))),
+            conn.request_typed(Initialize::METHOD, Some(&params)),
         )
         .await
         .map_err(|_| StartError::Timeout(initialize_timeout))??;
         let result: InitializeResult =
             serde_json::from_value(value).map_err(|err| RequestError::Decode(err.to_string()))?;
-        conn.notify(Initialized::METHOD, Some(to_value(&InitializedParams {})))?;
+        conn.notify_typed(Initialized::METHOD, Some(&InitializedParams {}))?;
 
         let encoding =
             PositionEncoding::from_server(result.capabilities.position_encoding.as_ref());
@@ -300,10 +300,7 @@ impl LspClient {
     ///
     /// See [`RequestError`].
     pub async fn request<R: Request>(&self, params: R::Params) -> Result<R::Result, RequestError> {
-        let value = self
-            .conn
-            .request(R::METHOD, Some(to_value(&params)))
-            .await?;
+        let value = self.conn.request_typed(R::METHOD, Some(&params)).await?;
         serde_json::from_value(value).map_err(|err| RequestError::Decode(err.to_string()))
     }
 
@@ -340,7 +337,7 @@ impl LspClient {
     ///
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn notify<N: Notification>(&self, params: &N::Params) -> Result<(), RequestError> {
-        self.conn.notify(N::METHOD, Some(to_value(&params)))
+        self.conn.notify_typed(N::METHOD, Some(params))
     }
 
     /// Answers a server-to-client request from the [`IncomingReceiver`] mailbox.
@@ -386,6 +383,17 @@ impl LspClient {
         })
     }
 
+    /// Records `uri` at `version` and sends a pre-encoded `didOpen` frame.
+    pub(super) fn did_open_raw(
+        &self,
+        uri: Uri,
+        version: BufferVersion,
+        frame: Arc<[u8]>,
+    ) -> Result<(), RequestError> {
+        lock(&self.documents).insert(uri, lsp_version(version));
+        self.conn.notify_raw(frame)
+    }
+
     /// Sends `textDocument/didChange` with the new version.
     ///
     /// # Errors
@@ -403,6 +411,17 @@ impl LspClient {
             text_document: VersionedTextDocumentIdentifier { uri, version },
             content_changes,
         })
+    }
+
+    /// Records `uri` at `version` and sends a pre-encoded `didChange` frame.
+    pub(super) fn did_change_raw(
+        &self,
+        uri: Uri,
+        version: BufferVersion,
+        frame: Arc<[u8]>,
+    ) -> Result<(), RequestError> {
+        lock(&self.documents).insert(uri, lsp_version(version));
+        self.conn.notify_raw(frame)
     }
 
     /// Sends `textDocument/didSave` if the server asked for it, with the
@@ -450,11 +469,6 @@ impl LspClient {
             let _ = child.kill().await;
         }
     }
-}
-
-fn to_value<T: serde::Serialize>(value: &T) -> Value {
-    // lsp-types params are plain data; serializing them cannot fail.
-    serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 fn initialize_params(

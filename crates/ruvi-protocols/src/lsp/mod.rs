@@ -54,6 +54,8 @@ mod complete_tests;
 #[cfg(test)]
 mod fanout_tests;
 #[cfg(test)]
+mod frame_sharing_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod trust_tests;
