@@ -172,9 +172,8 @@ impl PluginUi {
             return None;
         }
         let map_sizes = sizes(editor);
-        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)
-            .ok_or(NO_MAP)
-            .ok()?;
+        let (flow, view) = self.maps.view_mut(editor.active_tab_id())?;
+        let session = self.flows.session_mut(flow)?;
         let view_size = canvas_size(map_area(editor), session);
         let direction = |id: &str| match id {
             SELECT_LEFT | PAN_LEFT => MapDirection::Left,
@@ -190,6 +189,7 @@ impl PluginUi {
                 }
             }
             PAN_LEFT | PAN_DOWN | PAN_UP | PAN_RIGHT => {
+                let map = view.layout_cached(session, map_sizes);
                 view.pan(&map, direction(id), view_size);
                 return None;
             }
@@ -223,7 +223,7 @@ impl PluginUi {
             }
             _ => return None,
         }
-        let map = view.layout(session, map_sizes);
+        let map = view.layout_cached(session, map_sizes);
         view.center_selected(&map, view_size);
         let moved = matches!(
             id,

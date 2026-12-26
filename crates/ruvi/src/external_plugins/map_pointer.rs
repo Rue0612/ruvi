@@ -181,7 +181,7 @@ impl MapTabs {
             .find(|t| t.tab == here && self.code_in(here).is_none())
             .and_then(|tab| {
                 let session = flows.sessions().iter().find(|s| s.id == tab.flow)?;
-                let map = tab.view.layout(session, sizes(editor));
+                let map = tab.view.layout_cached(session, sizes(editor));
                 let size = canvas_size(map_area(editor), session);
                 let at = tab.view.placement(&map, size);
                 Some(Shot::new(here, size, &map, at))
@@ -211,7 +211,7 @@ impl MapTabs {
         let Some(session) = flows.session_mut(flow) else {
             return true;
         };
-        let map = view.layout(session, sizes(editor));
+        let map = view.layout_cached(session, sizes(editor));
         let placement = view.placement(&map, canvas_size(area, session));
         let inside = area.row <= at.1 && at.1 < area.row + area.height;
         let mut empty = false;
@@ -259,7 +259,7 @@ impl MapTabs {
         let Some(session) = flows.session_mut(flow) else {
             return false;
         };
-        let map = view.layout(session, sizes(editor));
+        let map = view.layout_cached(session, sizes(editor));
         let size = canvas_size(map_area(editor), session);
         let by =
             |from: u16, to: u16| isize::from(to.cast_signed()) - isize::from(from.cast_signed());

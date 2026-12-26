@@ -9,13 +9,14 @@
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y`/`<CR>` confirms)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
 - `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
 - `R` — Refresh
-- `\` / `q` / `<Esc>` — Close
+- `\` / `q` — Close
+- `<Esc>` — Clear the filter or the message; close when there is neither
 - A right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)
@@ -54,9 +55,11 @@ The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, 
 
 ## Right Click
 
-A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs or the text of a window. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
+A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs, the text of a window, a plugin's chat or a map. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
 
-In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. Chats and maps have no menu yet.
+In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
+
+On a map, the card you click is selected and the menu lists its actions, under the headings the plugin gives them, then the map's own (go up, show the whole map, go back). The keys are yours from `[keymaps.chat]` and `[keymaps.map]`; a command with no key is left out.
 
 ## What Ruvi remembers between sessions (`[history]`)
 

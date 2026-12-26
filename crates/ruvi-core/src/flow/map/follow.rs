@@ -79,7 +79,7 @@ impl MapView {
             self.reframe();
         }
         let _ = self.select(session, &id);
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         self.center_selected(&map, view);
         true
     }

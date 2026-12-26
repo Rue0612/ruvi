@@ -42,3 +42,16 @@ workspace = true
 [[bench]]
 name = "display_map_edit"
 harness = false
+
+[[bench]]
+name = "syntax_highlights"
+harness = false
+required-features = ["treesitter"]
+
+[[bench]]
+name = "diff_snapshot"
+harness = false
+
+[[bench]]
+name = "diagnostics_snapshot"
+harness = false
