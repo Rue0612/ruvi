@@ -47,7 +47,6 @@ harness = false
 name = "syntax_highlights"
 harness = false
 required-features = ["treesitter"]
-harness = false
 
 [[bench]]
 name = "diff_snapshot"

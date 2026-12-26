@@ -18,7 +18,6 @@
 
 use std::collections::BTreeSet;
 
-use ruvi_core::list_scroll::list_scroll;
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
 use ruvi_protocols::plugin::{UiKeyParams, View, ViewId, ViewKind};
 use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
