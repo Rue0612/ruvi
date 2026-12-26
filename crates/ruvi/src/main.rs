@@ -23,6 +23,7 @@ pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
 pub mod theme;
+pub(crate) mod trash;
 
 mod app;
 
