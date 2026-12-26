@@ -203,8 +203,9 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat is the tab's content,
-/// so ruvi's own floats (the pickers) go over it.
+/// The layers of [`render`], bottom to top. The chat and the map are the
+/// tab's content, so ruvi's own floats (the pickers) and the windows of
+/// plugins go over them.
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -216,6 +217,9 @@ pub(crate) fn draw_layers(
         render_docked(ui, editor, grid, theme);
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
+        if ui.in_map_tab(editor) {
+            ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+        }
         ui.render_home(editor, grid, theme);
     }
     if plugins.has_focus() {
@@ -238,16 +242,15 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     }
 }
 
-/// Draws the map tab or the flow over the editor and the plugin views.
+/// Draws the card of a flow over the editor and the plugin views. In a map
+/// tab the map has it.
 pub(crate) fn render_on_top(
     ui: &PluginUi,
     editor: &EditorState,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    if ui.in_map_tab(editor) {
-        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-    } else if ui.step_card_here(editor) {
+    if !ui.in_map_tab(editor) && ui.step_card_here(editor) {
         ui.flows.render(grid, theme);
     }
 }
