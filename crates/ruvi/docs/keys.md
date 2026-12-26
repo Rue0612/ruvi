@@ -172,9 +172,10 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
 - An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
+- `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `q` — Close the map
 
-A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Zoom and filters do nothing here.
+A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
 
 ### Code in the map tab (`map-code`)
 

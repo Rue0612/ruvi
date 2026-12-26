@@ -119,21 +119,20 @@ impl MapView {
     /// How `map` sits in a `cols` x `rows` view.
     #[must_use]
     pub fn placement(&self, map: &MapLayout, (cols, rows): (usize, usize)) -> MapPlacement {
-        let scroll = match map.middle {
-            Some((x, y)) if !self.scrolled => {
-                (x.saturating_sub(cols / 2), y.saturating_sub(rows / 2))
-            }
-            _ => self.scroll,
-        };
-        let axis = |size: usize, view: usize, scroll: usize| {
+        let centered = map.middle.is_some() && !self.scrolled;
+        let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
+        let axis = |size: usize, view: usize, scroll: usize, middle: usize| {
+            let half = view / 2;
             if size <= view {
-                ((view - size) / 2, 0)
+                (half.saturating_sub(middle).min(view - size), 0)
+            } else if centered {
+                (half.saturating_sub(middle), middle.saturating_sub(half))
             } else {
                 (0, scroll.min(size - view))
             }
         };
-        let (pad_cols, scroll_x) = axis(map.width, cols, scroll.0);
-        let (pad_rows, scroll_y) = axis(map.height, rows, scroll.1);
+        let (pad_cols, scroll_x) = axis(map.width, cols, self.scroll.0, middle.0);
+        let (pad_rows, scroll_y) = axis(map.height, rows, self.scroll.1, middle.1);
         MapPlacement {
             pad_cols,
             pad_rows,
@@ -249,6 +248,7 @@ impl MapView {
     /// Zooms one level closer. Returns whether the zoom changed.
     pub fn zoom_in(&mut self) -> bool {
         self.zoom.closer().is_some_and(|zoom| {
+            self.scrolled = false;
             self.zoom = zoom;
             true
         })
@@ -257,6 +257,9 @@ impl MapView {
     /// Zooms one level further out. Returns whether the zoom changed. A
     /// node hidden in its group leaves the selection to the group.
     pub fn zoom_out(&mut self, session: &FlowSession) -> bool {
+        if session.layout == FlowLayout::Around {
+            return placed::is_placed(session) && self.go_afar();
+        }
         let Some(zoom) = self.zoom.further() else {
             return false;
         };

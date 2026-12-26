@@ -379,3 +379,19 @@ fn a_bar_fills_the_room_its_text_leaves() {
     assert_eq!(drawn.color("━"), style_color(FlowStyle::Ok, &theme));
     assert_eq!(drawn.color("━ 2 of 5"), theme.map.link_fg);
 }
+
+#[test]
+fn the_status_of_a_bordered_card_is_on_its_border() {
+    let card = FlowCardState {
+        label: "GOAL".to_owned(),
+        border: FlowBorder::Square,
+        status: Some(span("new", FlowStyle::Ok)),
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Show types", card)], "goal");
+    let text = draw(&store, &MapView::default(), AREA, &[]).text();
+    let row = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(row("GOAL").starts_with("┌─ GOAL ─"), "{text}");
+    assert!(row("GOAL").ends_with("─ new ─┐"), "{text}");
+    assert!(!row("Show types").contains("new"), "{text}");
+}

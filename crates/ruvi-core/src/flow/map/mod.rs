@@ -7,6 +7,7 @@
 //! in cells, and a frontend only draws it. The map is built from any flow's
 //! nodes and edges, whatever made them.
 
+mod afar;
 mod around;
 mod build;
 mod nav;
@@ -31,7 +32,8 @@ pub const GROUP_ID_PREFIX: &str = "\ngroup:";
 /// How much of the map shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MapZoom {
-    /// Furthest out: each group is one box that counts its nodes.
+    /// Furthest out: each group is one box that counts its nodes. On a map of
+    /// cards, each card is narrower and says less.
     Groups,
     /// The whole map, titles only, with the links drawn.
     #[default]
@@ -193,11 +195,15 @@ pub struct MapLayout {
     /// The titles of the maps on the way to this one, itself last, on a map
     /// whose cards say where they go.
     pub trail: Vec<String>,
-    /// The cell the view centers on while the user has not moved it.
+    /// The cell the view centers on while the user has not moved it. It
+    /// depends only on the cards next to the middle, so one that comes
+    /// further out moves nothing.
     pub middle: Option<(usize, usize)>,
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// Whether it is a map of cards seen from afar.
+    pub from_afar: bool,
     /// How the boxes are placed, and so how the links run.
     pub shape: FlowLayout,
 }

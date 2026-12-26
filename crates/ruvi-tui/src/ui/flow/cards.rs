@@ -14,6 +14,7 @@ use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
+use super::card_more::draw_more;
 use super::layers::style_color;
 use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put, put_text};
 
@@ -98,6 +99,7 @@ pub fn render_cards(
     for b in &map.boxes {
         draw_card(b, canvas, grid, theme);
     }
+    draw_more(map, canvas, grid, theme);
     draw_keys(frame.keys, area, grid, theme);
 }
 
@@ -270,27 +272,10 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         bg,
     };
     let end = pen.end;
-    let status = card.status.as_ref().map(|s| (s, s.text.as_str().width()));
-    if let Some((status, cells)) = status {
-        pen.at.0 = end.saturating_sub(cells).max(left);
-        pen.write(
-            &status.text,
-            text_color(status.style, theme),
-            CellModifiers::NONE,
-        );
-        pen.end = end.saturating_sub(cells + STATUS_GAP).max(left);
-        pen.at.0 = left;
-    }
-    if !card.label.is_empty() {
-        if border.is_some() {
-            pen.at = (b.x + LABEL_COL, b.y);
-            pen.end = end;
-            pen.write(&format!(" {} ", card.label), line.0, CellModifiers::NONE);
-            pen.at = (left, b.y + inset);
-        } else {
-            let muted = theme.plugin_fg(PluginRole::Muted);
-            pen.write(&format!("{} ", card.label), muted, CellModifiers::NONE);
-        }
+    if border.is_some() {
+        draw_on_border(&mut pen, b, card, line.0, theme);
+    } else {
+        draw_beside_title(&mut pen, card, theme);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
@@ -332,17 +317,57 @@ fn draw_line(pen: &mut Pen<'_>, spans: &[FlowSpan], theme: &UiTheme) {
     }
 }
 
+/// The kind of a bordered card and its status, at both ends of the top
+/// border.
+fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color, theme: &UiTheme) {
+    let (title, end) = (pen.at, pen.end);
+    pen.end = b.x + b.width - LABEL_COL;
+    if let Some(status) = &card.status {
+        let text = format!(" {} ", status.text);
+        let start = pen.end.saturating_sub(text.as_str().width());
+        pen.at = (start.max(b.x + LABEL_COL), b.y);
+        let color = text_color(status.style, theme);
+        pen.write(&text, color, CellModifiers::NONE);
+        pen.end = start;
+    }
+    if !card.label.is_empty() {
+        pen.at = (b.x + LABEL_COL, b.y);
+        pen.write(&format!(" {} ", card.label), fg, CellModifiers::NONE);
+    }
+    (pen.at, pen.end) = (title, end);
+}
+
+/// The status of a card with no border at the right end of its first row,
+/// and its kind before the title. Leaves the pen where the title goes.
+fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, theme: &UiTheme) {
+    let (left, row) = pen.at;
+    if let Some(status) = &card.status {
+        let start = pen.end.saturating_sub(status.text.as_str().width());
+        pen.at.0 = start.max(left);
+        let color = text_color(status.style, theme);
+        pen.write(&status.text, color, CellModifiers::NONE);
+        pen.end = start.saturating_sub(STATUS_GAP).max(left);
+        pen.at = (left, row);
+    }
+    if !card.label.is_empty() {
+        let muted = theme.plugin_fg(PluginRole::Muted);
+        pen.write(&format!("{} ", card.label), muted, CellModifiers::NONE);
+    }
+}
+
 /// The title of a card with `first` columns beside its label and status, and
-/// `room` in the rows under it. One that doesn't fit goes on in the empty
-/// lines at the top of the card, when those have room for all of it.
+/// `room` in the rows under it. One that doesn't fgoes on in the empty
+/// lines at the top of the card.
 fn title_rows(title: &str, card: &FlowCardState, room: usize, first: usize) -> Vec<String> {
     let empty = card.lines.iter().take_while(|line| line.is_empty()).count();
-    let rows = wrap_text(title, first.min(room).max(1));
-    if rows.len() > 1 && rows.len() - 1 <= empty {
-        rows
-    } else {
-        vec![title.to_owned()]
+    let mut rows = wrap_text(title, first.min(room).max(1));
+    if rows.len() < 2 || empty == 0 {
+        return vec![title.to_owned()];
     }
+    // What the last row can't hold is cut there.
+    let last = rows.split_off(empty.min(rows.len() - 1)).join(" ");
+    rows.push(last);
+    rows
 }
 
 fn draw_border(
