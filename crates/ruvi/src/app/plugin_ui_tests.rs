@@ -51,6 +51,7 @@ fn sample_flow_params(mode: FlowViewMode) -> UiFlowOpenParams {
                         key: Some('a'),
                         input: false,
                         placeholder: None,
+                        section: None,
                     },
                     FlowAction {
                         id: "note".to_owned(),
@@ -58,6 +59,7 @@ fn sample_flow_params(mode: FlowViewMode) -> UiFlowOpenParams {
                         key: Some('i'),
                         input: true,
                         placeholder: Some("Write a note".to_owned()),
+                        section: None,
                     },
                 ],
                 group: None,

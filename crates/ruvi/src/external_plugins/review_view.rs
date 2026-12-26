@@ -10,13 +10,17 @@
 use std::collections::BTreeSet;
 
 use compact_str::CompactString;
+use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::layout::SplitAxis;
-use ruvi_core::review::{DiffSide, ReviewLayout, ReviewSession, ReviewSnapshot};
+use ruvi_core::review::{
+    BaseLines, DiffSide, ReviewFile, ReviewLayout, ReviewSession, ReviewSnapshot,
+};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
+use ruvi_protocols::jsonrpc::ResponseError;
 
-use super::review::PluginReviews;
+use super::review::{PluginReviews, req_failed};
 
 /// Rows the review bar takes under the windows of a review tab.
 pub(crate) const REVIEW_BAR_ROWS: u16 = 1;
@@ -61,6 +65,32 @@ pub(crate) enum ViewSync {
     Broken,
 }
 
+/// Opens the two buffers of `file`.
+fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
+    let filetype = guess_filetype(&file.path).map(CompactString::from);
+    let base = editor.add_unsaved(&file.before_text());
+    let _ = editor.set_scratch(base);
+    let draft = editor.add_unsaved(&file.after_text());
+    let _ = editor.set_draft(draft);
+    let name = CompactString::from(file.path.display().to_string());
+    let _ = editor.set_unsaved_name(base, Some(name.clone()));
+    let _ = editor.set_unsaved_name(draft, Some(name));
+    for id in [base, draft] {
+        if let Some(buf) = editor.buffer_mut(id) {
+            buf.set_filetype(filetype.clone());
+        }
+    }
+    FileBuffers {
+        base,
+        draft,
+        synced: version_of(editor, draft),
+    }
+}
+
+fn version_of(editor: &EditorState, id: BufferId) -> BufferVersion {
+    editor.buffer(id).map(Buffer::version).unwrap_or_default()
+}
+
 impl ReviewView {
     /// Opens `session` in a new tab and shows its active file.
     pub(crate) fn open(editor: &mut EditorState, session: &ReviewSession) -> Self {
@@ -71,30 +101,7 @@ impl ReviewView {
         let files: Vec<FileBuffers> = session
             .files
             .iter()
-            .map(|file| {
-                let filetype = guess_filetype(&file.path).map(CompactString::from);
-                let base = editor.open_text(&file.before_text(), None);
-                let _ = editor.set_scratch(base);
-                let draft = editor.open_text(&file.after_text(), None);
-                let _ = editor.set_draft(draft);
-                let name = CompactString::from(file.path.display().to_string());
-                let _ = editor.set_unsaved_name(base, Some(name.clone()));
-                let _ = editor.set_unsaved_name(draft, Some(name));
-                for id in [base, draft] {
-                    if let Some(buf) = editor.buffer_mut(id) {
-                        buf.set_filetype(filetype.clone());
-                    }
-                }
-                let synced = editor
-                    .buffer(draft)
-                    .map(ruvi_core::buffer::Buffer::version)
-                    .unwrap_or_default();
-                FileBuffers {
-                    base,
-                    draft,
-                    synced,
-                }
-            })
+            .map(|file| open_buffers(editor, file))
             .collect();
         let base_win = editor.active_window().id;
         let draft_win = editor.split_active(SplitAxis::Vertical, true);
@@ -158,6 +165,38 @@ impl ReviewView {
             let line = row.min(rope.len_lines().saturating_sub(1));
             editor.set_cursor(ruvi_core::coords::CharIdx(rope.line_to_char(line)));
         }
+    }
+
+    /// Shows `session` after its files changed. `same` has, for each file it
+    /// had, the base lines of the hunks that still do the same, before and
+    /// now. New files come after those.
+    pub(super) fn update(
+        &mut self,
+        editor: &mut EditorState,
+        session: &ReviewSession,
+        same: &[Vec<(BaseLines, BaseLines)>],
+    ) -> Result<(), ResponseError> {
+        for (buffers, file) in self.files.iter_mut().zip(&session.files) {
+            editor
+                .rewrite_unsaved(buffers.base, &file.before_text())
+                .and_then(|()| editor.rewrite_unsaved(buffers.draft, &file.after_text()))
+                .map_err(req_failed)?;
+            buffers.synced = version_of(editor, buffers.draft);
+        }
+        for file in session.files.iter().skip(self.files.len()) {
+            self.files.push(open_buffers(editor, file));
+        }
+        self.opened = std::mem::take(&mut self.opened)
+            .into_iter()
+            .filter_map(|(file, start, count)| {
+                let hunks = same.get(file)?.iter();
+                let (_, now) = hunks.clone().find(|(old, _)| *old == (start, count))?;
+                Some((file, now.0, now.1))
+            })
+            .collect();
+        self.drawn = None;
+        self.draw_virtual_lines(editor, session);
+        Ok(())
     }
 
     /// Copies the user's edits of the proposals into `session`, and makes
