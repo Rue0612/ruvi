@@ -318,7 +318,7 @@ impl ConfirmSubstituteSession {
 }
 
 /// Interactive confirmation choice for `:confirm`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConfirmChoice {
     /// Save dirty target buffer(s) and continue (`[S]ave` / `y`).
     Save,
@@ -335,6 +335,8 @@ pub struct ConfirmPrompt {
     pub message: String,
     /// Pending command awaiting confirmation.
     pub pending: ExCommand,
+    /// The file `pending` would close, when it closes only that one.
+    pub closing: Option<ruvi_core::editor::BufferId>,
 }
 
 impl ConfirmPrompt {
@@ -345,6 +347,7 @@ impl ConfirmPrompt {
         Self {
             message: format!("Save changes to \"{label}\"? [S]ave / [D]iscard / [C]ancel"),
             pending,
+            closing: None,
         }
     }
 
@@ -540,6 +543,10 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             Ok(ExCommand::Only)
         }
         "tabnew" | "tabe" | "tabedit" => Ok(ExCommand::TabNew(opt_arg(rest))),
+        "pin" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::Pin)
+        }
         "tabc" | "tabclose" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::TabClose)

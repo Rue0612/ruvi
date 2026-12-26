@@ -15,7 +15,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
 - `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
-- `confirm` — Bool, `true`. No effect yet: `:q`, `:qa`, `:bd` and `:e` fail with unsaved changes. `:set confirm` makes them ask
+- `confirm` — Bool, `true`. No effect yet: `:q` and `:qa` fail when quitting would lose changes, and so does `:e` with no file. `:set confirm` makes them ask. Closing one file always asks
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
@@ -53,10 +53,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `2`. Blank columns before the close icon
+- `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
+- `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open: `"tab"` or `"split"` (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
 - `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
-- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s` and `<C-w>v`
+- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins. With `"tab"` they go to the file's tab and never divide the screen
 - `windows.diff` — String, `"split"`. The same for `:diffsplit`
 
 ## Search & Editing
@@ -93,6 +95,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
 - `statuscolumn.marks` — Bool, `true`. Show marks in the sign column
 - `statuscolumn.folds_open` — Bool, `true`. Show `▾` on open folds too
+- `git_signs.enabled` — Bool, `true`. Mark lines that differ from the Git index (`:help git-signs`)
+- `git_signs.signs` — Bool, `true`. A character in the sign column
+- `git_signs.number` — Bool, `true`. Color the numbers of changed lines
+- `git_signs.line` — Bool, `false`. Color the background of changed lines
+- `git_signs.backline` — Bool, `false`. Color the background of their numbers and signs
+- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `"┆"`. One cell each; `""` draws none
 - `textobjects.ai` — Bool, `true`. mini.ai text objects (`:help text-objects`)
 - `textobjects.n_lines` — Integer, `500`. Lines they search around the cursor
 - `surround.enabled` — Bool, `true`. The `sa`, `sd` and `sr` keys

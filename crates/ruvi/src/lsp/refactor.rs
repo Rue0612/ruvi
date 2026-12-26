@@ -11,9 +11,7 @@
 //! [`LspSync`]: crate::lsp::sync::LspSync
 
 use std::fmt::Write as _;
-use std::path::Path;
 
-use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState, VisualSelectionKind, VisualSelectionSnapshot};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
@@ -182,7 +180,7 @@ fn resolve_all(
 ) -> Result<Vec<Resolved>, String> {
     let mut resolved = Vec::new();
     for file in &plan.files {
-        let open = buffer_for(editor, &file.path);
+        let open = editor.buffer_of_file(&file.path);
         let id = if let Some(id) = open {
             id
         } else {
@@ -284,17 +282,6 @@ fn map_cursor(changes: &ChangeSet, byte: usize) -> usize {
             - isize::try_from(edit.old_end.0 - edit.start.0).unwrap_or(0);
     }
     byte.saturating_add_signed(delta)
-}
-
-/// The open buffer that shows `path`, if any.
-fn buffer_for(editor: &EditorState, path: &Path) -> Option<BufferId> {
-    editor.buffer_ids().find(|id| {
-        editor
-            .buffer(*id)
-            .and_then(Buffer::path)
-            .and_then(|p| std::path::absolute(p).ok())
-            .is_some_and(|p| p == path)
-    })
 }
 
 /// What a key did to the menu.
@@ -400,6 +387,7 @@ mod tests {
         CodeAction, CodeActionOrCommand, Position, Range, TextEdit,
     };
     use ruvi_protocols::lsp::refactor::FileEdits;
+    use std::path::Path;
 
     use super::*;
 
@@ -580,7 +568,7 @@ mod tests {
         );
         // The cursor stayed on the same text.
         assert_eq!(editor.cursor(), CharIdx(11));
-        let other = buffer_for(&editor, &hidden).unwrap();
+        let other = editor.buffer_of_file(&hidden).unwrap();
         assert_eq!(
             editor.buffer(other).unwrap().rope().to_string(),
             "use new;\n"
@@ -614,10 +602,22 @@ mod tests {
         });
         assert!(apply_plan(&mut editor, &bad).is_err());
         assert_eq!(editor.active_buffer().rope().to_string(), "let x = 1;\n");
-        assert!(
-            buffer_for(&editor, &other).is_none(),
-            "hidden buffer dropped"
-        );
+        assert!(editor.buffer_of_file(&other).is_none());
+    }
+
+    /// A plan that fails must not close a file open under another name.
+    #[cfg(unix)]
+    #[test]
+    fn a_bad_plan_keeps_a_file_open_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, link) = (dir.path().join("a.rs"), dir.path().join("link.rs"));
+        std::fs::write(&file, "let x = 1;\n").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let mut editor = EditorState::new();
+        let id = editor.open_file(&link);
+        let edits = vec![edit(0, 0, 2, "a"), edit(0, 1, 3, "b")];
+        assert!(apply_plan(&mut editor, &plan(&file, edits, None)).is_err());
+        assert!(editor.buffer(id.unwrap()).is_some());
     }
 
     #[test]

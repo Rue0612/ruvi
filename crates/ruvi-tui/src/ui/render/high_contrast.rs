@@ -116,6 +116,7 @@ impl TablineTheme {
             inactive_indicator_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
             hover_bg: Color::Rgb(86, 90, 112),                // #565A70 (3.08:1 vs black)
             close_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
+            preview_fg: None,
         }
     }
 }
@@ -176,6 +177,7 @@ impl UiTheme {
             statusline_inactive_fg: Color::Rgb(224, 230, 240), // #E0E6F0
             statusline_inactive_bg: Color::Rgb(0, 0, 0),       // #000000
             diff: DiffTheme::high_contrast(),
+            git: GitTheme::high_contrast(),
             search_fg: Color::Rgb(0, 0, 0),          // #000000
             search_bg: Color::Rgb(166, 248, 255),    // #A6F8FF (17.5:1)
             cursearch_fg: Color::Rgb(0, 0, 0),       // #000000
