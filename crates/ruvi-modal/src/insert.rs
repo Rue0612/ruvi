@@ -447,28 +447,7 @@ impl ModalEngine {
         text: &str,
         editor: &mut EditorState,
     ) -> Result<(), ModalError> {
-        let gid = self.ensure_insert_undo_group(editor);
-        if !text.is_empty() {
-            self.pending_autoindent_row = None;
-        }
-        let cursor = editor.cursor();
-        let rope = editor.active_buffer().rope();
-        let clamped = cursor.0.min(rope.len_chars());
-        let byte_pos = rope.char_to_byte(clamped);
-        let inserted_chars = text.chars().count();
-        let new_cursor = CharIdx(clamped + inserted_chars);
-
-        let cs = ChangeSet::single(Edit::new(ByteIdx(byte_pos), ByteIdx(byte_pos), text), rope)?;
-        let tx = Transaction::new(
-            cs,
-            Some(CharIdx(clamped)),
-            Some(new_cursor),
-            Some(gid),
-            TxOrigin::InsertGroup,
-        );
-        editor.commit_active(tx)?;
-        self.motion_state.curswant = None;
-        Ok(())
+        self.replace_before_cursor(0, text, editor)
     }
 
     pub(crate) fn insert_backspace(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {

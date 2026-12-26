@@ -246,21 +246,11 @@ impl ModalEngine {
         let (row, _) = cursor_row_char_col(editor);
         let buf = editor.active_buffer();
         let indent = leading_indent_string(buf, row);
-        let mut middle = indent.clone();
-        if opens_block {
-            let opts = buf.options();
-            if opts.expandtab {
-                let tabstop = editor.active_window().options.tabstop.max(1);
-                let width = if opts.shiftwidth == 0 {
-                    tabstop
-                } else {
-                    opts.shiftwidth
-                };
-                middle.push_str(&" ".repeat(usize::from(width)));
-            } else {
-                middle.push('\t');
-            }
-        }
+        let middle = if opens_block {
+            IndentOptions::of(editor).shifted(&indent, 1, true)
+        } else {
+            indent.clone()
+        };
         let middle_chars = middle.chars().count();
         self.insert_text(&format!("\n{middle}\n{indent}"), editor)?;
         set_cursor_row_char_col(editor, row + 1, middle_chars);

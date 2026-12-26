@@ -228,11 +228,21 @@ impl ModalEngine {
                         VisualRepeatOp::Delete => {
                             self.execute_visual_operator(editor, OperatorKind::Delete, None, 1)?;
                         }
-                        VisualRepeatOp::Indent => {
-                            self.execute_visual_operator(editor, OperatorKind::Indent, None, 1)?;
+                        VisualRepeatOp::Indent(levels) => {
+                            self.execute_visual_operator(
+                                editor,
+                                OperatorKind::Indent,
+                                None,
+                                levels,
+                            )?;
                         }
-                        VisualRepeatOp::Dedent => {
-                            self.execute_visual_operator(editor, OperatorKind::Dedent, None, 1)?;
+                        VisualRepeatOp::Dedent(levels) => {
+                            self.execute_visual_operator(
+                                editor,
+                                OperatorKind::Dedent,
+                                None,
+                                levels,
+                            )?;
                         }
                         VisualRepeatOp::ToggleCase => {
                             self.execute_toggle_case(editor, 1)?;

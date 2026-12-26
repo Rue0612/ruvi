@@ -18,7 +18,7 @@
 - `d` — Delete (`dd` a line)
 - `c` — Change (`cc` a line)
 - `y` — Yank (`yy` a line)
-- `>` / `<` — Indent / dedent (`>>`, `<<`)
+- `>` / `<` — Indent / dedent (`>>`, `<<`) by `shiftwidth`; in Visual mode a count gives the levels (`2>`)
 
 ## Visual Mode
 

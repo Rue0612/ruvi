@@ -139,7 +139,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Indent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                self.shift_lines(editor, range.start_row, range.end_row, true, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -152,7 +152,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Dedent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                self.shift_lines(editor, range.start_row, range.end_row, false, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -257,24 +257,24 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Indent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, true, count)?;
+                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Indent,
+                        op: VisualRepeatOp::Indent(count),
                     });
                 }
             }
             OperatorKind::Dedent => {
-                Self::shift_lines(editor, range.start_row, range.end_row, false, count)?;
+                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Dedent,
+                        op: VisualRepeatOp::Dedent(count),
                     });
                 }
             }
@@ -376,10 +376,10 @@ impl ModalEngine {
                 }));
             }
             OperatorKind::Indent => {
-                Self::shift_lines(editor, geom.min_row, geom.max_row, true, count)?;
+                self.shift_lines(editor, geom.min_row, geom.max_row, true, count)?;
             }
             OperatorKind::Dedent => {
-                Self::shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
+                self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
             }
             OperatorKind::Hook(hook_id) => {
                 let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {

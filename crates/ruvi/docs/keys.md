@@ -43,8 +43,9 @@ More: `:help motions`, `:help editing`.
 ## Insert mode
 
 - `<Esc>` / `<C-[>` — Normal mode
-- `<BS>` / `<CR>` — Delete back / new line with indent
+- `<BS>` / `<CR>` — Delete back (one `shiftwidth` in the indent) / new line with indent
 - `<Tab>` / `<C-y>` — Accept the completion (menu open)
+- `<Tab>` — Indent to the next stop (menu closed): `shiftwidth` before the text, `tabstop` after it
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
