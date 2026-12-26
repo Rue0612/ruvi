@@ -159,7 +159,9 @@ impl Columns {
         beyond: &BTreeSet<usize>,
         view: usize,
         from_afar: bool,
+        lane: usize,
     ) -> Self {
+        let view = view.saturating_sub(2 * lane);
         let columns = || cards.iter().map(|(_, at)| at.column);
         let first = columns().min().unwrap_or(0).min(-1);
         let last = columns().max().unwrap_or(0).max(1);
@@ -178,7 +180,7 @@ impl Columns {
         } else {
             Widths::new((first..=last).filter(|c| narrow(*c)).count(), view)
         };
-        let mut x = 0;
+        let mut x = lane;
         let mut before = None;
         let at = (first..=last).map(|column| {
             let beyond = narrow(column);
@@ -237,9 +239,12 @@ fn whole(
     let middle = cards.iter().position(|(_, at)| *at == MIDDLE);
     let links = links(session, &cards, middle);
     let to_middle: BTreeSet<_> = links.iter().filter(|l| l.tree).collect_ends();
+    // Room outside the cards for a line between two that are not the middle.
+    let lane = std::env::var("LANE").map_or(2, |n| n.parse().unwrap_or(2));
+    let lane = if name.is_none() && links.iter().any(|l| !l.tree) { lane } else { 0 };
     let linked = links.iter().collect_ends();
     let beyond = linked.difference(&to_middle).map(|&at| cards[at].0);
-    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0, from_afar);
+    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0, from_afar, lane);
     let rows = |(n, _): &(usize, FlowPlace)| card_rows(session, *n);
     let tallest = cards.iter().map(rows).max().unwrap_or(1);
     let above = cards.iter().map(|(_, at)| at.row.unsigned_abs()).max();
@@ -252,7 +257,7 @@ fn whole(
     let boxes = cards.iter().map(|(n, at)| {
         let (x, width) = columns.of(at.column);
         let row = above.saturating_add_signed(isize::from(at.row));
-        let y = row * step + (tallest - card_rows(session, *n)) / 2;
+        let y = lane + row * step + (tallest - card_rows(session, *n)) / 2;
         let mut b = card_box(session, *n, (x, y), width);
         if from_afar {
             afar::shorten(&mut b);
@@ -260,13 +265,13 @@ fn whole(
         b
     });
     let map = MapLayout {
-        width: columns.width(),
-        height: 2 * above * step + tallest,
+        width: columns.width() + lane,
+        height: 2 * above * step + tallest + 2 * lane,
         boxes: boxes.collect(),
         links,
         shape: FlowLayout::Around,
         from_afar,
-        middle: middle.map(|_| (columns.view_middle(), above * step + tallest / 2)),
+        middle: middle.map(|_| (columns.view_middle(), lane + above * step + tallest / 2)),
         ..MapLayout::default()
     };
     (map, middle)

@@ -12,13 +12,13 @@ use crate::flow::{FlowEdgeState, FlowStyle};
 /// Columns of cards around one hub.
 const COLUMNS: usize = 3;
 /// Empty columns between two columns of cards, where the links run.
-pub const CARD_COLUMN_GAP: usize = 4;
+pub const CARD_COLUMN_GAP: usize = match option_env!("COLGAP") { Some(_) => 6, None => 4 };
 /// The widest a card gets.
 pub(super) const MAX_CARD_WIDTH: usize = 30;
 /// The narrowest a card gets; a narrower view scrolls.
 pub(super) const MIN_CARD_WIDTH: usize = 20;
 /// Empty rows between two rows of cards, as many as fit.
-const ROW_GAPS: (usize, usize) = (1, 3);
+const ROW_GAPS: (usize, usize) = match option_env!("COLGAP") { Some(_) => (3, 4), None => (1, 3) };
 /// Rows of cards that should fit in the view.
 pub(super) const ROWS: usize = 3;
 

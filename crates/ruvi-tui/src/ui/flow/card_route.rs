@@ -13,7 +13,7 @@ use ruvi_core::flow::map::MapBox;
 
 use crate::ui::grid::Color;
 
-use super::card_joints::Side;
+use super::card_joints::{Joints, Side};
 use super::card_links::{Pipe, Pipes, Rank};
 use super::map::{PIPE_DOWN, PIPE_LEFT, PIPE_RIGHT, PIPE_UP};
 
@@ -35,7 +35,7 @@ const CORNER: usize = 10;
 const CROSSING: usize = 12;
 /// Most cells a search looks at, so that a crowded map still draws at once.
 /// A line that would take more is as one with no way through.
-const MOST_LOOKS: usize = 12_000;
+static MOST_LOOKS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| std::env::var("LOOKS").map_or(100_000, |n| n.parse().unwrap()));
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
 
@@ -132,7 +132,7 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
     let mut looks = 0;
     while let Some(Reverse((spent, at, step))) = next.pop() {
         looks += 1;
-        if looks > MOST_LOOKS {
+        if looks > *MOST_LOOKS {
             break;
         }
         if state(at, step).is_none_or(|s| cost[s] < spent) {
@@ -192,6 +192,27 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
 }
 
 impl Pipes<'_> {
+    /// Draws every group that can keep apart, those that could not first in
+    /// up to `TRIES` more tries. Says which were left out in the best one.
+    pub(super) fn groups(&mut self, groups: &[&[(&MapBox, &MapBox, Color)]]) -> Vec<usize> {
+        let tries = std::env::var("TRIES").map_or(3, |n| n.parse().unwrap());
+        let clean = (self.cells.clone(), self.joints.clone());
+        let mut order: Vec<usize> = (0..groups.len()).collect();
+        let mut best: Option<(Vec<usize>, BTreeMap<At, Pipe>, Joints)> = None;
+        for _ in 0..=tries {
+            (self.cells, self.joints) = clean.clone();
+            let failed: Vec<usize> = order.iter().copied().filter(|&at| !self.group(groups[at], true)).collect();
+            order.sort_by_key(|at| !failed.contains(at));
+            if best.as_ref().is_none_or(|b| failed.len() < b.0.len()) {
+                best = Some((failed, mem::take(&mut self.cells), mem::take(&mut self.joints)));
+            }
+            if best.as_ref().is_some_and(|b| b.0.is_empty()) { break; }
+        }
+        let Some((failed, cells, joints)) = best else { return Vec::new() };
+        (self.cells, self.joints) = (cells, joints);
+        failed
+    }
+
     /// Draws the links from one card to others beside the middle. With
     /// `apart`, draws all of them only if none crosses another card's line,
     /// and says whether it did.

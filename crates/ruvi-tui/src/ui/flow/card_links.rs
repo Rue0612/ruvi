@@ -337,19 +337,22 @@ pub(super) fn draw_links(
     };
     let mut beside: Vec<_> = beside.into_values().collect();
     beside.sort_by_key(|links| links.iter().map(length).sum::<usize>());
-    for links in &beside {
-        let drawn: Vec<_> = links
-            .iter()
-            .filter_map(|link| {
-                let (from, to) = ends(map, link)?;
-                Some((from, to, link_color(link.style, theme)))
-            })
-            .collect();
-        if !pipes.group(&drawn, true) {
+    let ready: Vec<_> = beside
+        .iter()
+        .map(|links| {
+            let drawn: Vec<_> = links
+                .iter()
+                .filter_map(|link| {
+                    let (from, to) = ends(map, link)?;
+                    Some((from, to, link_color(link.style, theme)))
+                })
+                .collect();
             let touched = |l: &&MapLink| selected == Some(l.from) || selected == Some(l.to);
-            left_out.push((links.iter().any(touched), drawn));
-        }
-    }
+            (links.iter().any(touched), drawn)
+        })
+        .collect();
+    let failed = pipes.groups(&ready.iter().map(|r| &r.1[..]).collect::<Vec<_>>());
+    for at in failed { left_out.push(ready[at].clone()); }
     // Those of the card under the cursor, or of one it is linked to, show
     // whatever they cross.
     for (_, drawn) in left_out.iter().filter(|(asked, _)| *asked) {
@@ -438,3 +441,7 @@ pub(super) fn draw_shapes(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, 
         }
     }
 }
+
+#[cfg(test)]
+#[path = "card_links_fuzz.rs"]
+mod fuzz;
