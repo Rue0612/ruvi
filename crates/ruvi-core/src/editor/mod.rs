@@ -410,6 +410,10 @@ pub struct RenderSnapshot {
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
     pub status_msg: Option<String>,
+    /// Severity of `status_msg`.
+    pub status_msg_severity: crate::message_pager::MessageSeverity,
+    /// Number of additional unseen messages hidden behind `status_msg`.
+    pub status_msg_unread: usize,
     /// First row of `status_msg` on the more prompt's page.
     pub status_msg_top: usize,
     /// Floating window overlays.

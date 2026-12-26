@@ -292,18 +292,18 @@ struct RuntimeServices {
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
+    let (xdg_paths, mut config, ui_theme, trusted_roots, config_problem, theme_warning) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
             let (cfg, problem) = RuviConfig::load_reporting(&paths);
             let (theme, warning) =
                 load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
             let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust, problem.or(warning))
+            (Some(paths), cfg, theme, trust, problem, warning)
         } else {
             let cfg = RuviConfig::default();
             let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
-            (None, cfg, theme, TrustedRoots::default(), None)
+            (None, cfg, theme, TrustedRoots::default(), None, None)
         };
 
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
@@ -312,24 +312,20 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let mut modal = ModalEngine::with_leaders(config.leaders());
     app::reload::apply_live(&config, &mut editor, &mut modal);
 
-    let mut startup_error = config_error;
     if let Some(bytes) = stdin_bytes {
         editor.open_bytes(&bytes, None);
     }
 
     let mut first_file_id = None;
+    let mut open_errors = Vec::new();
     for target in &parsed_cli.files {
         match editor.open_file(&target.path) {
             Ok(id) => {
                 // Named on the command line, so not just looked at.
                 let _ = editor.pin(id);
-                if first_file_id.is_none() {
-                    first_file_id = Some(id);
-                }
+                first_file_id.get_or_insert(id);
             }
-            Err(err) => {
-                startup_error = Some(err.to_string());
-            }
+            Err(err) => open_errors.push(err.to_string()),
         }
     }
     if let Some(first_id) = first_file_id {
@@ -338,8 +334,13 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
 
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
-
-    modal.set_status_message(startup_error.or_else(|| editor.active_buffer().guard_warning()));
+    app::messages::record_startup_notices(
+        &mut modal,
+        config_problem,
+        theme_warning,
+        open_errors,
+        editor.active_buffer().guard_warning(),
+    );
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;

@@ -59,6 +59,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::message_pager::StatusMessage;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
@@ -108,7 +109,7 @@ fn to_value<T: Serialize>(value: &T) -> Value {
 #[derive(Debug, Default)]
 pub struct Update {
     /// Messages for the command line, oldest first.
-    pub messages: Vec<String>,
+    pub messages: Vec<StatusMessage>,
     /// `ui/*` and `command/register` calls. They need the view host and the
     /// command table, so the event loop serves them with
     /// [`Externals::serve_ui`].
@@ -336,10 +337,12 @@ impl Externals {
         let mut update = Update::default();
         for event in self.host.poll() {
             match event {
-                HostEvent::Notice { message, .. } => update.messages.push(message),
+                HostEvent::Notice { message, .. } => {
+                    update.messages.push(StatusMessage::warn(message));
+                }
                 HostEvent::CommandFinished { result, .. } => {
                     if let Err(message) = result {
-                        update.messages.push(message);
+                        update.messages.push(StatusMessage::error(message));
                     }
                 }
                 HostEvent::Call(call) if dispatch::is_ui_method(&call.method) => {

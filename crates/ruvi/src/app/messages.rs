@@ -43,7 +43,10 @@ pub(crate) fn key(
     if modal.cmdline_snapshot().is_some() || editor.confirm_prompt().is_some() {
         return PromptOutcome::NoPrompt;
     }
-    let Some(message) = modal.status_message().map(str::to_owned) else {
+    let Some(message) = modal
+        .status_message_display()
+        .map(std::borrow::Cow::into_owned)
+    else {
         return PromptOutcome::NoPrompt;
     };
     let layout = message_layout(&message, cols);
@@ -110,6 +113,31 @@ fn more_key(key: KeyPress) -> PromptKey {
         KeyCode::Char(':') => return PromptKey::DismissAndRun,
         _ => return PromptKey::Ignore,
     })
+}
+
+/// Records startup errors and warnings individually with explicit severity so
+/// every notice enters `:messages` and the highest-severity notice stays visible.
+pub(crate) fn record_startup_notices(
+    modal: &mut ModalEngine,
+    config_problem: Option<String>,
+    theme_warning: Option<String>,
+    open_errors: Vec<String>,
+    guard_warning: Option<String>,
+) {
+    if let Some(msg) = config_problem {
+        let severity = if msg.contains("migrated to config_version") {
+            ruvi_modal::MessageSeverity::Info
+        } else {
+            ruvi_modal::MessageSeverity::Error
+        };
+        modal.push_status_message(msg, severity);
+    }
+    for err in open_errors {
+        modal.push_status_message(err, ruvi_modal::MessageSeverity::Error);
+    }
+    for warn in theme_warning.into_iter().chain(guard_warning) {
+        modal.push_status_message(warn, ruvi_modal::MessageSeverity::Warn);
+    }
 }
 
 #[cfg(test)]

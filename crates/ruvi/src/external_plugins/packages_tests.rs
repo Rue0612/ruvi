@@ -141,7 +141,13 @@ impl Rig {
         let (mut opened, mut messages) = (None, Vec::new());
         let deadline = Instant::now() + Duration::from_secs(20);
         while messages.is_empty() && Instant::now() < deadline {
-            messages.extend(self.externals.poll(&mut self.editor, &self.modal).messages);
+            messages.extend(
+                self.externals
+                    .poll(&mut self.editor, &self.modal)
+                    .messages
+                    .into_iter()
+                    .map(|m| m.text),
+            );
             if let Some(dialog) = self.externals.take_package_dialog() {
                 opened = Some(dialog.clone());
                 assert!(dialog_state.open_package_confirm(&mut self.editor, dialog));

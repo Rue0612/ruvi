@@ -116,8 +116,10 @@ pub(crate) fn open(text: &str, filetype: &'static str, editor: &mut EditorState)
 }
 
 /// `:messages`: the message history, newest last, with the cursor on the
-/// newest. Like Vim, an empty history shows nothing.
-pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid: &CellGrid) {
+/// newest. Like Vim, an empty history shows nothing. Opening `:messages`
+/// marks all pending unseen notices as seen.
+pub(crate) fn open_messages(editor: &mut EditorState, modal: &mut ModalEngine, grid: &CellGrid) {
+    modal.mark_messages_seen();
     if modal.message_history().len() == 0 {
         return;
     }
@@ -132,17 +134,22 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid:
 }
 
 /// The history as text: one message per line (a multi-line message keeps its
-/// lines), oldest first.
+/// lines), oldest first, each prefixed with its severity tag.
 fn messages_text(modal: &ModalEngine) -> String {
-    modal.message_history().collect::<Vec<_>>().join("\n")
+    modal
+        .message_history_entries()
+        .map(|entry| format!("{} {}", entry.severity.tag(), entry.text))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `:messages` opens a read-only view of the history, newest last, with
-    /// the cursor on the newest; a second `:messages` reuses that window.
+    /// `:messages` opens a read-only view of the history with severity tags,
+    /// newest last, with the cursor on the newest; a second `:messages` reuses
+    /// that window and resets the unseen count.
     #[test]
     fn open_messages_shows_the_history_newest_last() {
         let mut editor = EditorState::new();
@@ -150,17 +157,26 @@ mod tests {
         let mut modal = ModalEngine::new();
         let grid = CellGrid::new(40, 10);
         modal.set_status_message(Some("first".to_owned()));
-        modal.set_status_message(Some("second".to_owned()));
+        modal.push_status_message("second".to_owned(), ruvi_modal::MessageSeverity::Warn);
+        modal.push_status_message("third".to_owned(), ruvi_modal::MessageSeverity::Error);
+        assert_eq!(modal.unseen_more_count(), 2);
 
-        open_messages(&mut editor, &modal, &grid);
+        open_messages(&mut editor, &mut modal, &grid);
+        assert_eq!(modal.unseen_more_count(), 0);
         let windows = editor.tabs()[&editor.active_tab_id()].len();
         let buf = editor.active_buffer();
-        assert_eq!(buf.rope().to_string(), "first\nsecond");
+        assert_eq!(
+            buf.rope().to_string(),
+            "[INFO] first\n[WARN] second\n[ERROR] third"
+        );
         assert_eq!(buf.filetype(), Some(MESSAGES_FILETYPE));
         assert!(buf.readonly());
-        assert_eq!(editor.cursor(), CharIdx("first\n".len()));
+        assert_eq!(
+            editor.cursor(),
+            CharIdx("[INFO] first\n[WARN] second\n".len())
+        );
 
-        open_messages(&mut editor, &modal, &grid);
+        open_messages(&mut editor, &mut modal, &grid);
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows);
     }
 
@@ -170,7 +186,7 @@ mod tests {
         let mut editor = EditorState::new();
         editor.open_text("text\n", None);
         let before = editor.active_buffer_id();
-        open_messages(&mut editor, &ModalEngine::new(), &CellGrid::new(40, 10));
+        open_messages(&mut editor, &mut ModalEngine::new(), &CellGrid::new(40, 10));
         assert_eq!(editor.active_buffer_id(), before);
     }
 }

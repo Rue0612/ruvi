@@ -41,6 +41,11 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
         modal.cmdline_snapshot(),
         modal.status_message(),
     );
+    snapshot.status_msg_severity = modal.status_message_severity();
+    snapshot.status_msg_unread = modal.unseen_more_count();
+    if let Some(display) = modal.status_message_display() {
+        snapshot.status_msg_top = editor.message_pager().top_for(&display);
+    }
     snapshot.statusline.pending = overlay
         .and_then(|services| services.externals.as_ref())
         .map_or(0, |ext| ext.plugin_ui().chats.pending_count());

@@ -136,12 +136,13 @@ impl Rig {
         let mut editor = ruvi_core::editor::EditorState::new();
         while messages.len() < count && Instant::now() < deadline {
             let update = self.externals.poll(&mut editor, &self.modal);
-            messages.extend(update.messages);
-            messages.extend(self.externals.serve_ui(
-                update.ui_calls,
-                &mut self.views,
-                &mut self.modal,
-            ));
+            messages.extend(update.messages.into_iter().map(|m| m.text));
+            messages.extend(
+                self.externals
+                    .serve_ui(update.ui_calls, &mut self.views, &mut self.modal)
+                    .into_iter()
+                    .map(|m| m.text),
+            );
             self.externals.flush_views(&mut self.views);
             std::thread::sleep(Duration::from_millis(10));
         }
