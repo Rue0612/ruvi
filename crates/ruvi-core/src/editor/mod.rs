@@ -1,5 +1,6 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
+mod background;
 mod buffers;
 mod decorations;
 pub mod diagnostics;

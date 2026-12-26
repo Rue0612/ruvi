@@ -14,13 +14,14 @@
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
-use ruvi_core::flow::{FlowSession, FlowTarget, FlowViewMode};
+use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
 use ruvi_tui::ui::review::{MapCodeBar, render_map_code_bar};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
+use super::arrivals::review_of;
 use super::flow::PluginFlows;
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
@@ -45,6 +46,8 @@ pub(super) struct MapTab {
     mode: FlowViewMode,
     /// The tab the user was in when it opened.
     pub(super) came_from: TabId,
+    /// The review whose map this is, until the user is taken to it.
+    pub(super) waiting: Option<u64>,
 }
 
 /// The map tabs of the open flows.
@@ -57,14 +60,6 @@ pub(crate) struct MapTabs {
     minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
-}
-
-/// The review a flow points into: the one its first review target names.
-pub(super) fn review_of(session: &FlowSession) -> Option<u64> {
-    session.nodes.iter().find_map(|n| match n.target {
-        FlowTarget::Review { review, .. } => Some(review),
-        _ => None,
-    })
 }
 
 impl MapTabs {
@@ -96,7 +91,7 @@ impl MapTabs {
         self.tabs.retain(|t| live.contains(&t.flow));
         for session in flows.sessions() {
             if !self.tabs.iter().any(|t| t.flow == session.id) {
-                let tab = open_tab(editor, session, reviews);
+                let tab = super::arrivals::open_map(editor, session, reviews);
                 self.tabs.push(tab);
                 changed = true;
             }
@@ -412,7 +407,11 @@ fn render_code_bar(
     render_map_code_bar(bar, area, grid, theme);
 }
 
-fn open_tab(editor: &mut EditorState, session: &FlowSession, reviews: &PluginReviews) -> MapTab {
+pub(super) fn open_tab(
+    editor: &mut EditorState,
+    session: &FlowSession,
+    reviews: &PluginReviews,
+) -> MapTab {
     let came_from = editor.active_tab_id();
     let review = review_of(session);
     if let Some(review_tab) = review.and_then(|id| reviews.tab_of(id)) {
@@ -452,6 +451,7 @@ fn open_tab(editor: &mut EditorState, session: &FlowSession, reviews: &PluginRev
         code: None,
         mode,
         came_from,
+        waiting: review.filter(|_| mode == FlowViewMode::Map),
     }
 }
 

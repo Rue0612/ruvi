@@ -99,7 +99,7 @@ After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<lea
 
 ## Plugin review
 
-A review opens in its own tab: the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
+A review opens in its own tab, behind the current one (a message says it waits): the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
 - `]c` / `[c` — Next / previous change, then the next file
 - `<leader>hah` — Accept the change

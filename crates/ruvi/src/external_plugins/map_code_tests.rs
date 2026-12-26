@@ -55,6 +55,9 @@ fn walkthrough() -> (PluginUi, EditorState, u64) {
     .unwrap();
     let flow = ui.flows.handle_open("agent", params).unwrap().0.flow.0;
     let _ = ui.sync_maps(&mut editor);
+    let params = serde_json::from_value(json!({ "review": review })).unwrap();
+    ui.focus_review("agent", &params, &mut editor).unwrap();
+    let _ = ui.sync_maps(&mut editor);
     let tab = editor.active_tab_id();
     let (_, view) = ui.maps.view_mut(tab).unwrap();
     let session = ui.flows.session_mut(flow).unwrap();
