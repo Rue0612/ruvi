@@ -221,9 +221,9 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
     let builtin = builtin_catppuccin_mocha(true);
     assert_eq!(builtin.map.node_bg, builtin.cursorline_bg);
     assert_eq!(builtin.map.selected_bg, builtin.visual_bg);
-    assert_eq!(builtin.map.selected_fg, builtin.float_border_fg);
+    assert_eq!(builtin.map.selected_fg, builtin.float_title_fg);
     assert_eq!(builtin.map.group_fg, builtin.diagnostic_hint_fg);
-    assert_eq!(builtin.map.link_fg, builtin.whitespace_fg);
+    assert_eq!(builtin.map.link_fg, builtin.gutter_fg);
 
     let dir = tempfile::tempdir().unwrap();
     fs::write(

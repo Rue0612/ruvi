@@ -91,8 +91,8 @@ impl MapTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            node_bg: Color::Rgb(36, 40, 54), // #242836 (2.2:1 vs selected_bg)
-            selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            node_bg: Color::Rgb(24, 28, 40), // #181C28 (3.03:1 vs selected_bg)
+            selected_bg: Color::Rgb(92, 102, 142), // #5C668E (3.75:1 vs black)
             selected_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             group_fg: Color::Rgb(186, 255, 232), // #BAFFE8
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)

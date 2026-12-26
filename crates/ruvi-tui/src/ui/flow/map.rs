@@ -17,14 +17,17 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::selection::SELECTION_GLYPH;
 
 use super::kind_color;
 use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar};
 
 /// Rows of the tab above the map: the title and the filter pills.
 pub const MAP_HEADER_ROWS: u16 = 1;
-/// The solid line on the left edge of every box.
+/// The solid line on the left edge of every active box.
 const BOX_LINE: &str = "┃";
+/// The dashed line on the left edge of a dimmed box (non-color cue).
+const BOX_LINE_DIMMED: &str = "┆";
 /// Where a link reaches a box.
 const LINK_ARROW: &str = "▸";
 /// Columns left of a box where the vertical part of its link runs.
@@ -194,6 +197,12 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     } else {
         theme.map.node_bg
     };
+    let mut base_mods = CellModifiers::NONE;
+    if b.selected {
+        base_mods.insert(CellModifiers::MARKED);
+    } else if b.dimmed {
+        base_mods.insert(CellModifiers::DIM);
+    }
     // The line keeps the kind's color when the box is selected, so a risk
     // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
@@ -206,38 +215,46 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
-        (theme.map.selected_fg, bg, CellModifiers::BOLD)
-    } else if b.dimmed {
-        (theme.plugin_fg(PluginRole::Muted), bg, CellModifiers::NONE)
+        (
+            theme.map.selected_fg,
+            bg,
+            CellModifiers::BOLD | CellModifiers::MARKED,
+        )
     } else {
-        (theme.fg, bg, CellModifiers::NONE)
+        (theme.fg, bg, base_mods)
     };
-    let body_fg = if b.dimmed {
-        theme.plugin_fg(PluginRole::Muted)
-    } else {
-        theme.fg
-    };
-    (
-        (line_fg, bg, CellModifiers::NONE),
-        title,
-        (body_fg, bg, CellModifiers::NONE),
-    )
+    ((line_fg, bg, base_mods), title, (theme.fg, bg, base_mods))
 }
 
 fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let (line, title, body) = box_styles(b, theme);
+    let border = if b.dimmed { BOX_LINE_DIMMED } else { BOX_LINE };
     for dy in 0..b.height {
         for dx in 0..b.width {
             put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
         }
-        put(grid, canvas, (b.x, b.y + dy), BOX_LINE, line);
+        put(grid, canvas, (b.x, b.y + dy), border, line);
+    }
+    if b.selected && b.width > 1 && b.height > 0 {
+        let marker = (
+            theme.dialog_key_fg,
+            line.1,
+            CellModifiers::BOLD | CellModifiers::MARKED,
+        );
+        put(grid, canvas, (b.x + 1, b.y), SELECTION_GLYPH, marker);
     }
     let text_x = b.x + TEXT_INSET;
     let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
     if let MapBoxKind::Group { hidden, .. } = b.kind
         && hidden > 0
     {
-        let count = (theme.map.group_fg, line.1, CellModifiers::BOLD);
+        let mut count_mods = CellModifiers::BOLD;
+        if b.selected {
+            count_mods.insert(CellModifiers::MARKED);
+        } else if b.dimmed {
+            count_mods.insert(CellModifiers::DIM);
+        }
+        let count = (theme.map.group_fg, line.1, count_mods);
         let _ = put_map_text(grid, canvas, (end, b.y), &hidden_label(hidden), count);
     }
     for (i, text) in b.body.iter().enumerate() {
@@ -257,12 +274,12 @@ fn draw_tree_link(
     let (Some(from), Some(to)) = (map.boxes.get(link.from), map.boxes.get(link.to)) else {
         return;
     };
-    let fg = if link.dimmed {
-        theme.plugin_fg(PluginRole::Muted)
+    let (fg, mods) = if link.dimmed {
+        (theme.plugin_fg(PluginRole::Muted), CellModifiers::DIM)
     } else {
-        theme.map.link_fg
+        (theme.map.link_fg, CellModifiers::NONE)
     };
-    let style = (fg, theme.bg, CellModifiers::NONE);
+    let style = (fg, theme.bg, mods);
     let (start, row_from, row_to) = (from.x + from.width, from.middle_row(), to.middle_row());
     let Some(elbow) = to.x.checked_sub(LINK_ELBOW_OFFSET).filter(|&x| x >= start) else {
         return;

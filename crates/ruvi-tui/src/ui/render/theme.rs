@@ -175,9 +175,9 @@ impl MapTheme {
         Self {
             node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
             selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
-            selected_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            selected_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
             group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
-            link_fg: Color::Rgb(88, 91, 112),       // Surface2 #585B70
+            link_fg: Color::Rgb(108, 112, 134),     // Overlay0 #6C7086
         }
     }
 }
