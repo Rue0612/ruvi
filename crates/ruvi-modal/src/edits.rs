@@ -619,6 +619,7 @@ impl ModalEngine {
     }
 
     pub(crate) fn shift_lines(
+        &mut self,
         editor: &mut EditorState,
         start_row: usize,
         end_row: usize,
@@ -626,6 +627,11 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         let orig_cursor = editor.cursor();
+        // Neovim's `nostartofline`: the cursor keeps its column on the first line.
+        let want = self
+            .motion_state
+            .curswant
+            .unwrap_or_else(|| current_display_col(editor));
         let buf = editor.active_buffer();
         let rope = buf.rope();
         let options = IndentOptions::of(editor);
@@ -654,9 +660,11 @@ impl ModalEngine {
         );
         editor.commit_active(tx)?;
         let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
-        let g = lg.first_non_blank_normal_grapheme();
-        let c = lg.grapheme_to_char_col(g, false);
+        let tabstop = editor.active_window().options.tabstop;
+        let g = lg.display_col_to_grapheme(want, tabstop);
+        let c = lg.grapheme_to_char_col(g.min(lg.max_normal_grapheme()), false);
         set_cursor_row_char_col(editor, start_row, c);
+        self.motion_state.curswant = Some(want);
         Ok(())
     }
 

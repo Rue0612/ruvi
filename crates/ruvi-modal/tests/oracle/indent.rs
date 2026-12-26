@@ -74,11 +74,11 @@ fn oracle_backspace_removes_one_level_of_indent() {
 
 #[test]
 fn oracle_shift_rewrites_the_indent() {
-    check("shift_spaces", SPACES, "x", ">>", "    x", 0, 4);
-    check("shift_adds_to_indent", SPACES, "  x", ">>", "      x", 0, 6);
-    check("shift_hard", TABS, "x", ">>", "\tx", 0, 1);
-    check("shift_mixed", MIXED, "    x", ">>", "\tx", 0, 1);
-    check("unshift_mixed", MIXED, "\tx", "<lt><lt>", "    x", 0, 4);
+    check("shift_spaces", SPACES, "x", ">>", "    x", 0, 0);
+    check("shift_adds_to_indent", SPACES, "  x", ">>", "      x", 0, 0);
+    check("shift_hard", TABS, "x", ">>", "\tx", 0, 0);
+    check("shift_mixed", MIXED, "    x", ">>", "\tx", 0, 0);
+    check("unshift_mixed", MIXED, "\tx", "<lt><lt>", "    x", 0, 0);
     check("unshift_short", SPACES, "  x", "<lt><lt>", "x", 0, 0);
     check(
         "shift_count_is_lines",
@@ -87,9 +87,9 @@ fn oracle_shift_rewrites_the_indent() {
         "3>>",
         "    a\n    b\n    c\nd",
         0,
-        4,
+        0,
     );
-    check("shift_motion", SPACES, "a\nb", ">j", "    a\n    b", 0, 4);
+    check("shift_motion", SPACES, "a\nb", ">j", "    a\n    b", 0, 0);
     check(
         "shift_skips_empty",
         SPACES,
@@ -97,7 +97,7 @@ fn oracle_shift_rewrites_the_indent() {
         ">2j",
         "    a\n\n    b",
         0,
-        4,
+        0,
     );
     check(
         "shift_visual_count",
@@ -106,7 +106,7 @@ fn oracle_shift_rewrites_the_indent() {
         "Vj2>",
         "        a\n        b",
         0,
-        8,
+        0,
     );
     check(
         "shift_visual_repeat",
@@ -115,7 +115,7 @@ fn oracle_shift_rewrites_the_indent() {
         "V2>.",
         "                a",
         0,
-        16,
+        0,
     );
     check(
         "unshift_visual",
@@ -124,7 +124,45 @@ fn oracle_shift_rewrites_the_indent() {
         "Vj<lt>",
         "    a\n    b",
         0,
-        4,
+        0,
     );
-    check("shift_repeat", SPACES, "a", ">>.", "        a", 0, 8);
+    check("shift_repeat", SPACES, "a", ">>.", "        a", 0, 0);
+    // The cursor keeps its column (`nostartofline`).
+    check(
+        "shift_keeps_column",
+        SPACES,
+        "abcdef",
+        "3l>>",
+        "    abcdef",
+        0,
+        3,
+    );
+    check(
+        "unshift_keeps_column",
+        SPACES,
+        "    abcdef",
+        "6l<lt><lt>",
+        "abcdef",
+        0,
+        5,
+    );
+    check("shift_keeps_eol", SPACES, "abc", "$>>", "    abc", 0, 6);
+    check(
+        "shift_column_in_tab",
+        TABS,
+        "abcdef",
+        "3l>>",
+        "\tabcdef",
+        0,
+        0,
+    );
+    check(
+        "shift_up_keeps_column",
+        SPACES,
+        "abc\ndef",
+        "j2l>k",
+        "    abc\n    def",
+        0,
+        2,
+    );
 }
