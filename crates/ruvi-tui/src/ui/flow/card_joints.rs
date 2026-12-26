@@ -28,7 +28,7 @@ struct Joint {
 }
 
 /// The joints of the links of one map, to draw once the cards are drawn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Joints(BTreeMap<(usize, usize), Joint>);
 
 impl Joints {

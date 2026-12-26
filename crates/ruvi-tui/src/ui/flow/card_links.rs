@@ -102,7 +102,17 @@ pub(super) struct Pipes<'a> {
     pub(super) joints: Joints,
 }
 
-impl Pipes<'_> {
+impl<'a> Pipes<'a> {
+    pub(super) fn new(map: &'a MapLayout) -> Self {
+        Self {
+            cells: BTreeMap::new(),
+            gaps: Gaps::new(map),
+            boxes: &map.boxes,
+            size: (map.width, map.height),
+            joints: Joints::default(),
+        }
+    }
+
     /// Adds `new` at map cell `at`. Links of one rank join there; else the
     /// higher rank has the cell.
     pub(super) fn add(&mut self, at: (usize, usize), new: Pipe) {
@@ -279,13 +289,7 @@ pub(super) fn draw_links(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> Joints {
-    let mut pipes = Pipes {
-        cells: BTreeMap::new(),
-        gaps: Gaps::new(map),
-        boxes: &map.boxes,
-        size: (map.width, map.height),
-        joints: Joints::default(),
-    };
+    let mut pipes = Pipes::new(map);
     // Those with a style between two cards go last: they keep off the others.
     let mut beside: BTreeMap<usize, Vec<&MapLink>> = BTreeMap::new();
     for link in &map.links {
@@ -302,13 +306,25 @@ pub(super) fn draw_links(
         };
         pipes.link(from, to, rank, link_color(link.style, theme));
     }
+    let selected = map.boxes.iter().position(|b| b.selected);
+    let mut left_out = Vec::new();
     for links in beside.values() {
-        let mut own = BTreeSet::new();
-        for link in links {
-            if let Some((from, to)) = ends(map, link) {
-                pipes.route(from, to, link_color(link.style, theme), &mut own);
-            }
+        let drawn: Vec<_> = links
+            .iter()
+            .filter_map(|link| {
+                let (from, to) = ends(map, link)?;
+                Some((from, to, link_color(link.style, theme)))
+            })
+            .collect();
+        if !pipes.group(&drawn, true) {
+            let touched = |l: &&MapLink| selected == Some(l.from) || selected == Some(l.to);
+            left_out.push((links.iter().any(touched), drawn));
         }
+    }
+    // Those of the card under the cursor, or of one it is linked to, show
+    // whatever they cross.
+    for (_, drawn) in left_out.iter().filter(|(asked, _)| *asked) {
+        pipes.group(drawn, false);
     }
     for (at, pipe) in pipes.cells {
         let glyphs = if pipe.rank == Rank::Plain {

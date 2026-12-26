@@ -1,7 +1,9 @@
 //! Lines between two cards that are not the middle one, such as a goal and its
 //! teams. Such a line never runs behind a card or along another line, which
-//! would read as one line: it may only cross one at a right angle. It takes
-//! the usual path when that one is so, and else goes round through the gaps.
+//! would read as one line. It takes the usual path when that one is so, and
+//! else goes round through the gaps. The lines of one card are all left out
+//! when one of them would cross another card's, until the cursor is on one of
+//! their cards.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -31,6 +33,9 @@ const COSTS: (usize, usize) = (2, 4);
 /// What a corner and a crossing cost on top, so that a path has few of them.
 const CORNER: usize = 10;
 const CROSSING: usize = 12;
+/// Most cells a search looks at, so that a crowded map still draws at once.
+/// A line that would take more is as one with no way through.
+const MOST_LOOKS: usize = 12_000;
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
 
@@ -44,6 +49,8 @@ struct Window<'a> {
     lines: &'a BTreeMap<At, Pipe>,
     /// Cells of lines from the same card, which a path may share.
     own: &'a BTreeSet<At>,
+    /// Whether no other card's line with a style may be crossed.
+    apart: bool,
 }
 
 impl Window<'_> {
@@ -53,7 +60,9 @@ impl Window<'_> {
     }
 
     fn open(&self, at: At) -> bool {
-        self.index(at).is_some_and(|i| !self.card[i])
+        let styled = |pipe: &Pipe| pipe.rank != Rank::Plain;
+        let shut = self.apart && !self.own.contains(&at) && self.lines.get(&at).is_some_and(styled);
+        !shut && self.index(at).is_some_and(|i| !self.card[i])
     }
 
     /// The arms of another card's line at `at`.
@@ -98,7 +107,12 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
             next.push(Reverse((0, at, step)));
         }
     }
+    let mut looks = 0;
     while let Some(Reverse((spent, at, step))) = next.pop() {
+        looks += 1;
+        if looks > MOST_LOOKS {
+            break;
+        }
         if state(at, step).is_none_or(|s| cost[s] < spent) {
             continue;
         }
@@ -154,42 +168,72 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
 }
 
 impl Pipes<'_> {
-    /// Draws the link between two cards beside the middle. `own` has the
-    /// cells of the lines already drawn from `from`.
-    pub(super) fn route(
+    /// Draws the links from one card to others beside the middle. With
+    /// `apart`, draws all of them only if none crosses another card's line,
+    /// and says whether it did.
+    pub(super) fn group(&mut self, links: &[(&MapBox, &MapBox, Color)], apart: bool) -> bool {
+        let before = apart.then(|| (self.cells.clone(), self.joints.clone()));
+        let mut own = BTreeSet::new();
+        let all = links
+            .iter()
+            .all(|&(from, to, color)| self.route(from, to, color, (&mut own, apart)));
+        if !all && let Some((cells, joints)) = before {
+            (self.cells, self.joints) = (cells, joints);
+        }
+        all
+    }
+
+    /// Draws one link of a group. `own` has the cells of those drawn before
+    /// it. Says whether it could; without `apart` it always does.
+    fn route(
         &mut self,
         from: &MapBox,
         to: &MapBox,
         color: Color,
-        own: &mut BTreeSet<At>,
-    ) {
+        (own, apart): (&mut BTreeSet<At>, bool),
+    ) -> bool {
         let lines = mem::take(&mut self.cells);
         let joints = mem::take(&mut self.joints);
         self.link(from, to, Rank::BetweenCards, color);
         let usual = mem::replace(&mut self.cells, lines);
         let usual_joints = mem::replace(&mut self.joints, joints);
-        if !self.is_clean(&usual, (from, to), own)
-            && let Some(path) = self.around(from, to, own)
-        {
-            for &(at, arms) in &path.cells {
-                let rank = Rank::BetweenCards;
-                self.add(at, Pipe { rank, arms, color });
-                own.insert(at);
+        if !self.is_clean(&usual, (from, to), (own, apart)) {
+            if let Some(path) = self.around(from, to, (own, apart)) {
+                self.follow(&path, (from, to), color, own);
+                return true;
             }
-            for (card, side) in [(from, path.leaves), (to, path.enters)] {
-                let at = match side {
-                    Side::Above | Side::Below => card.x + card.width / 2,
-                    Side::Left | Side::Right => card.middle_row(),
-                };
-                self.joints.add(card, at, side, Rank::BetweenCards, color);
+            if apart {
+                return false;
             }
-            return;
         }
         for (at, pipe) in usual {
             self.add(at, pipe);
             own.insert(at);
         }
         self.joints.merge(&usual_joints);
+        true
+    }
+
+    /// Draws `path` between its two cards.
+    fn follow(
+        &mut self,
+        path: &Path,
+        (from, to): (&MapBox, &MapBox),
+        color: Color,
+        own: &mut BTreeSet<At>,
+    ) {
+        let rank = Rank::BetweenCards;
+        for &(at, arms) in &path.cells {
+            self.add(at, Pipe { rank, arms, color });
+            own.insert(at);
+        }
+        for (card, side) in [(from, path.leaves), (to, path.enters)] {
+            let at = match side {
+                Side::Above | Side::Below => card.x + card.width / 2,
+                Side::Left | Side::Right => card.middle_row(),
+            };
+            self.joints.add(card, at, side, rank, color);
+        }
     }
 
     /// Whether `path` runs behind no card but its two, and along no line but
@@ -198,7 +242,7 @@ impl Pipes<'_> {
         &self,
         path: &BTreeMap<At, Pipe>,
         (from, to): (&MapBox, &MapBox),
-        own: &BTreeSet<At>,
+        (own, apart): (&BTreeSet<At>, bool),
     ) -> bool {
         path.iter().all(|(&(x, y), pipe)| {
             let inside = |b: &&MapBox| {
@@ -208,12 +252,18 @@ impl Pipes<'_> {
                 return card.id == from.id || card.id == to.id;
             }
             let other = self.cells.get(&(x, y)).filter(|_| !own.contains(&(x, y)));
-            other.is_none_or(|other| other.arms & pipe.arms == 0)
+            let crossable = |other: &Pipe| !apart || other.rank == Rank::Plain;
+            other.is_none_or(|other| other.arms & pipe.arms == 0 && crossable(other))
         })
     }
 
     /// A path through the gaps from `from` to `to`.
-    fn around(&self, from: &MapBox, to: &MapBox, own: &BTreeSet<At>) -> Option<Path> {
+    fn around(
+        &self,
+        from: &MapBox,
+        to: &MapBox,
+        (own, apart): (&BTreeSet<At>, bool),
+    ) -> Option<Path> {
         let left = from.x.min(to.x).saturating_sub(MARGIN.0);
         let top = from.y.min(to.y).saturating_sub(MARGIN.1);
         let right = (from.x + from.width).max(to.x + to.width) + MARGIN.0;
@@ -236,7 +286,12 @@ impl Pipes<'_> {
             card,
             lines: &self.cells,
             own,
+            apart,
         };
         search(&window, from, to)
     }
 }
+
+#[cfg(test)]
+#[path = "card_route_tests.rs"]
+mod tests;
