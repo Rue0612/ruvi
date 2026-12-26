@@ -1,27 +1,39 @@
 //! The file tree's menu of a right click: the entry's actions, each with the
 //! tree's key for it.
 
-use ruvi_core::overlays::{ContextMenu, MenuInput, MenuItem, MenuOutcome};
+use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::{Action, KeymapRegistry};
 use ruvi_modal::{CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeySequence};
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, context_menu_item_at};
 
 use super::{FileTree, FileTreeOutcome};
 
-/// What the menu offers, in groups: label, key shown, command.
-const MENU: [&[(&str, &str, &str)]; 4] = [
-    &[("Open", "<CR>", "file_tree.activate")],
-    &[
-        ("New file", "a", "file_tree.create"),
-        ("Rename", "r", "file_tree.rename"),
-    ],
-    &[
-        ("Copy", "c", "file_tree.copy"),
-        ("Cut", "x", "file_tree.cut"),
-        ("Paste", "p", "file_tree.paste"),
-        ("Copy path", "y", "file_tree.yank_path"),
-    ],
-    &[("Move to trash", "d", "file_tree.delete")],
+/// A group's name and actions: label, key shown, command.
+type Group = (
+    Option<&'static str>,
+    &'static [(&'static str, &'static str, &'static str)],
+);
+
+/// What the menu offers.
+const MENU: [Group; 4] = [
+    (None, &[("Open", "<CR>", "file_tree.activate")]),
+    (
+        Some("File"),
+        &[
+            ("New file", "a", "file_tree.create"),
+            ("Rename", "r", "file_tree.rename"),
+        ],
+    ),
+    (
+        Some("Clipboard"),
+        &[
+            ("Copy", "c", "file_tree.copy"),
+            ("Cut", "x", "file_tree.cut"),
+            ("Paste", "p", "file_tree.paste"),
+            ("Copy path", "y", "file_tree.yank_path"),
+        ],
+    ),
+    (None, &[("Move to trash", "d", "file_tree.delete")]),
 ];
 
 impl FileTree {
@@ -29,11 +41,12 @@ impl FileTree {
     pub(super) fn open_menu(&mut self, at: (u16, u16)) {
         let groups = MENU
             .iter()
-            .map(|group| {
-                group
+            .map(|&(name, items)| {
+                let items = items
                     .iter()
                     .map(|&(label, key, _)| MenuItem::new(label, key))
-                    .collect()
+                    .collect();
+                MenuGroup::new(name, items)
             })
             .collect();
         self.menu = Some(ContextMenu::new(groups, at));
@@ -57,8 +70,9 @@ impl FileTree {
             }
             MenuOutcome::Chosen(index) => {
                 self.menu = None;
-                MENU.concat()
-                    .get(index)
+                MENU.iter()
+                    .flat_map(|(_, items)| items.iter())
+                    .nth(index)
                     .map_or(FileTreeOutcome::None, |(_, _, command)| {
                         self.handle_command(&CommandId::new(*command))
                     })

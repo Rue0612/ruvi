@@ -19,6 +19,8 @@ const KEY_AT: u16 = 2;
 const KEY_GAP: usize = 2;
 /// Blank columns at the right.
 const RIGHT_PAD: usize = 2;
+/// Columns of blank and line left after a group's name.
+const AFTER_NAME: usize = 3;
 
 fn key_text(item: &MenuItem) -> &str {
     if item.key == "<CR>" {
@@ -45,7 +47,7 @@ fn key_cols(menu: &ContextMenu) -> usize {
 
 /// The row of item `index`, counted from the menu's top.
 fn row_of(menu: &ContextMenu, index: usize) -> usize {
-    index + menu.group_starts.iter().filter(|&&at| at <= index).count()
+    index + menu.lines.iter().filter(|line| line.above <= index).count()
 }
 
 /// Below and at the pointer, moved as needed to stay on a `cols` x `rows`
@@ -53,9 +55,13 @@ fn row_of(menu: &ContextMenu, index: usize) -> usize {
 #[must_use]
 pub fn context_menu_area(menu: &ContextMenu, cols: u16, rows: u16) -> Option<MenuArea> {
     let label = menu.items.iter().map(|item| item.label.width()).max()?;
-    let wide = usize::from(KEY_AT) + key_cols(menu) + KEY_GAP + label + RIGHT_PAD;
+    let items = key_cols(menu) + KEY_GAP + label;
+    let names = menu.lines.iter().filter_map(|line| line.name.as_deref());
+    // A name starts its line, which goes on after it.
+    let named = names.map(|name| name.width() + AFTER_NAME).max();
+    let wide = usize::from(KEY_AT) + items.max(named.unwrap_or(0)) + RIGHT_PAD;
     let width = u16::try_from(wide).ok()?;
-    let height = u16::try_from(menu.items.len() + menu.group_starts.len()).ok()?;
+    let height = u16::try_from(menu.items.len() + menu.lines.len()).ok()?;
     (width <= cols && height <= rows).then(|| MenuArea {
         top: menu.at.0.saturating_add(1).min(rows - height),
         left: menu.at.1.min(cols - width),
@@ -122,6 +128,21 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
                 col,
                 end,
                 LINE,
+                theme.gutter_fg,
+                theme.cursorline_bg,
+            );
+        }
+    }
+    for (before, line) in menu.lines.iter().enumerate() {
+        if let Some(name) = &line.name {
+            let row = area.top + u16::try_from(line.above + before).unwrap_or(0);
+            let text = format!("{name} ");
+            put(
+                grid,
+                row,
+                key_at,
+                end,
+                &text,
                 theme.gutter_fg,
                 theme.cursorline_bg,
             );

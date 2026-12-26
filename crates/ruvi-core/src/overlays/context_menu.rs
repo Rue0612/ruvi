@@ -48,13 +48,39 @@ pub enum MenuOutcome {
     Closed,
 }
 
+/// Items that belong together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuGroup {
+    /// What they are (`LSP`), written on the line above them.
+    pub name: Option<String>,
+    pub items: Vec<MenuItem>,
+}
+
+impl MenuGroup {
+    #[must_use]
+    pub fn new(name: Option<&str>, items: Vec<MenuItem>) -> Self {
+        Self {
+            name: name.map(str::to_owned),
+            items,
+        }
+    }
+}
+
+/// A line of the menu that separates groups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuLine {
+    /// The index of the item it is above.
+    pub above: usize,
+    pub name: Option<String>,
+}
+
 /// An open menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContextMenu {
     /// Every item, in the order shown.
     pub items: Vec<MenuItem>,
-    /// Indices into `items` that start a group: a line goes above each.
-    pub group_starts: Vec<usize>,
+    /// The lines between groups, top to bottom.
+    pub lines: Vec<MenuLine>,
     /// The highlighted item.
     pub selected: usize,
     /// The pointer's `(row, column)` on the screen.
@@ -62,20 +88,30 @@ pub struct ContextMenu {
 }
 
 impl ContextMenu {
-    /// A menu of `groups`, asked for at `at`. Empty groups are left out.
+    /// A menu of `groups`, asked for at `at`. Empty groups are left out. A
+    /// group after the first has a line above it, and so does a named first
+    /// group. A menu of one group has nothing to tell apart, so no line.
     #[must_use]
-    pub fn new(groups: Vec<Vec<MenuItem>>, at: (u16, u16)) -> Self {
+    pub fn new(groups: Vec<MenuGroup>, at: (u16, u16)) -> Self {
         let mut items: Vec<MenuItem> = Vec::new();
-        let mut group_starts = Vec::new();
-        for group in groups.into_iter().filter(|group| !group.is_empty()) {
-            if !items.is_empty() {
-                group_starts.push(items.len());
+        let mut lines = Vec::new();
+        let groups: Vec<MenuGroup> = groups
+            .into_iter()
+            .filter(|group| !group.items.is_empty())
+            .collect();
+        let several = groups.len() > 1;
+        for group in groups {
+            if several && (!items.is_empty() || group.name.is_some()) {
+                lines.push(MenuLine {
+                    above: items.len(),
+                    name: group.name,
+                });
             }
-            items.extend(group);
+            items.extend(group.items);
         }
         Self {
             items,
-            group_starts,
+            lines,
             selected: 0,
             at,
         }
@@ -107,15 +143,38 @@ impl ContextMenu {
 mod tests {
     use super::*;
 
+    fn group(name: Option<&str>, label: &str, key: &str) -> MenuGroup {
+        MenuGroup::new(name, vec![MenuItem::new(label, key)])
+    }
+
     fn menu() -> ContextMenu {
-        let go = vec![MenuItem::new("Go", "<CR>")];
-        let close = vec![MenuItem::new("Close", "d")];
-        ContextMenu::new(vec![go, Vec::new(), close], (3, 4))
+        let empty = MenuGroup::new(Some("None"), Vec::new());
+        let go = group(None, "Go", "<CR>");
+        ContextMenu::new(vec![go, empty, group(Some("Close"), "Close", "d")], (3, 4))
+    }
+
+    fn lines(groups: Vec<MenuGroup>) -> Vec<(usize, Option<String>)> {
+        let menu = ContextMenu::new(groups, (0, 0));
+        menu.lines.into_iter().map(|l| (l.above, l.name)).collect()
     }
 
     #[test]
-    fn each_group_after_the_first_has_a_line_above_it() {
-        assert_eq!(menu().group_starts, [1]);
+    fn each_group_after_the_first_has_a_named_line_above_it() {
+        let menu = menu();
+        assert_eq!(menu.lines.len(), 1);
+        assert_eq!(menu.lines[0].above, 1);
+        assert_eq!(menu.lines[0].name.as_deref(), Some("Close"));
+    }
+
+    #[test]
+    fn a_named_first_group_has_a_line_only_beside_others() {
+        let edit = || group(Some("Edit"), "Paste", "p");
+        assert_eq!(lines(vec![edit()]), Vec::new());
+        let two = lines(vec![edit(), group(Some("LSP"), "Rename", "grn")]);
+        assert_eq!(
+            two,
+            [(0, Some("Edit".to_owned())), (1, Some("LSP".to_owned()))]
+        );
     }
 
     #[test]

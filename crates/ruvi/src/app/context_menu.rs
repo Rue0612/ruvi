@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use ruvi_core::editor::TabId;
-use ruvi_core::overlays::{ContextMenu, MenuInput, MenuItem, MenuOutcome};
+use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::KeySequence;
 use ruvi_tui::ui::{context_menu_item_at, draw_context_menu};
 
@@ -16,31 +16,37 @@ const PLUGIN_NAME: &str = "editor_menu";
 /// Label and keys of an editor action: taking it types the keys.
 type Typed = (&'static str, &'static str);
 
-const SELECTION: &[&[Typed]] = &[&[("Copy", "y"), ("Cut", "d"), ("Paste", "p")]];
-const TEXT: &[&[Typed]] = &[&[("Paste", "p")]];
+/// A group's name and actions.
+type Group = (Option<&'static str>, &'static [Typed]);
+
+const SELECTION: &[Group] = &[(None, &[("Copy", "y"), ("Cut", "d"), ("Paste", "p")])];
+const TEXT: &[Group] = &[(None, &[("Paste", "p")])];
 /// Added where a language server may answer.
-const CODE: &[&[Typed]] = &[
-    &[("Go to definition", "gd"), ("References", "grr")],
+const CODE: &[Group] = &[(
+    Some("LSP"),
     &[
+        ("Go to definition", "gd"),
+        ("References", "grr"),
         ("Rename", "grn"),
         ("Code actions", "gra"),
         ("Documentation", "K"),
     ],
+)];
+
+/// A tab's actions.
+const TAB: &[Group] = &[
+    (None, &[("Go to tab", "<CR>")]),
+    (None, &[("Save and close", "x"), ("Close", "d")]),
 ];
 
-/// A tab's actions, in groups.
-const TAB: &[&[Typed]] = &[
-    &[("Go to tab", "<CR>")],
-    &[("Save and close", "x"), ("Close", "d")],
-];
-
-fn groups(of: &[&[Typed]]) -> Vec<Vec<MenuItem>> {
+fn groups(of: &[Group]) -> Vec<MenuGroup> {
     of.iter()
-        .map(|group| {
-            group
+        .map(|&(name, items)| {
+            let items = items
                 .iter()
                 .map(|&(label, keys)| MenuItem::new(label, keys))
-                .collect()
+                .collect();
+            MenuGroup::new(name, items)
         })
         .collect()
 }
@@ -68,7 +74,7 @@ pub(crate) struct EditorMenu {
 }
 
 impl EditorMenu {
-    fn open(&mut self, target: Target, groups: Vec<Vec<MenuItem>>, at: (u16, u16)) {
+    fn open(&mut self, target: Target, groups: Vec<MenuGroup>, at: (u16, u16)) {
         self.target = target;
         self.pending.clear();
         self.menu = Some(ContextMenu::new(groups, at));
