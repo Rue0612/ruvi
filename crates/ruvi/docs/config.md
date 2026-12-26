@@ -114,6 +114,14 @@ Theme keys: `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo
 external_terminal = ["kitty", "--directory", "{dir}"]
 ```
 
+## Web browser
+
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. The command is `browser`:
+
+```toml
+browser = ["firefox", "{url}"]
+```
+
 ## Statusline
 
 Works like mini.statusline: mode, Git branch, diagnostics, file name, file info, search count and `LINE:COL`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.

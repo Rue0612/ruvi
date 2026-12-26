@@ -470,8 +470,8 @@ pub(crate) fn feed(
         &mut services.dialog,
         confirms,
     );
-    if let Some(reply) = reply {
-        reply.respond();
+    if let Some((ext, reply)) = services.externals.as_mut().zip(reply) {
+        ext.plugin_ui().answer(reply);
     }
     redraw
 }

@@ -39,6 +39,7 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+pub mod site;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;

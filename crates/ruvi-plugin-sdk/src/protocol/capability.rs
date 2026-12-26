@@ -30,6 +30,8 @@ pub enum Capability {
     PackagesRead,
     /// Install, update, remove and roll back packages.
     PackagesWrite,
+    /// Ask the user to open a web page in their browser.
+    OpenLinks,
     /// Open network connections (enforced by the sandbox).
     Network,
     /// Read files in the project (enforced by the sandbox).
@@ -50,12 +52,13 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Ui,
         Self::EditorRead,
         Self::EditorWrite,
         Self::PackagesRead,
         Self::PackagesWrite,
+        Self::OpenLinks,
         Self::Network,
         Self::ProjectRead,
         Self::ProjectWrite,
@@ -74,6 +77,7 @@ impl Capability {
             Self::EditorWrite => "editor-write",
             Self::PackagesRead => "packages-read",
             Self::PackagesWrite => "packages-write",
+            Self::OpenLinks => "open-links",
             Self::Network => "network",
             Self::ProjectRead => "project-read",
             Self::ProjectWrite => "project-write",
@@ -94,6 +98,7 @@ impl Capability {
             Self::EditorWrite => "change the text of your buffers (each change can be undone)",
             Self::PackagesRead => "list grammars, language servers and plugins",
             Self::PackagesWrite => "install, update, remove and roll back packages",
+            Self::OpenLinks => "ask you to open web pages in your browser",
             Self::Network => "connect to the network",
             Self::ProjectRead => "read files in the project",
             Self::ProjectWrite => "create and change files in the project",

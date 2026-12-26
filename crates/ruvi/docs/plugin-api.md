@@ -12,6 +12,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-read` — List packages
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject
+- `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no network, and `network` doesn't give it
 - `network` — Use the network
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
@@ -19,7 +20,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `listen-local` — Listen on a Unix socket in its data directory
 - `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first six on every call. The sandbox enforces the last six, on Linux only.
+Ruvi checks the first seven on every call. The sandbox enforces the last six, on Linux only.
 
 ## `ruvi-plugin.toml`
 
@@ -244,6 +245,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map`. `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
+| `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }] }` → `{ "input" }`. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |

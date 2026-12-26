@@ -24,7 +24,7 @@ use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::chat_tab::{ChatTabs, is_in_chat};
+use super::chat_tab::ChatTabs;
 use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
@@ -48,6 +48,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
             | methods::TAB_FOCUS
+            | methods::BROWSER_OPEN
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
@@ -86,6 +87,8 @@ pub(crate) struct Notice {
 pub struct PluginUi {
     /// Queued and active `ui/confirm` questions.
     pub(crate) confirms: ConfirmQueue<HostCall>,
+    /// The command that opens a web page (`browser` in `config.toml`).
+    pub(super) browser: Vec<String>,
     /// Open `ui/flow` overlays.
     pub(crate) flows: PluginFlows,
     /// Open `review/propose` sessions.
@@ -136,18 +139,12 @@ impl PluginUi {
     }
 
     /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
-    /// is answered later, when the user picks a choice.
+    /// and `browser/open` are answered later, when the user picks a choice.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
-        let mut call = call;
         self.dirty = true;
-        if call.method == methods::UI_CONFIRM {
-            if is_in_chat(&call.params) {
-                self.chats.ask(editor, call);
-                return;
-            }
-            self.confirms.enqueue_host_call(call);
+        let Some(mut call) = self.ask_user(editor, call) else {
             return;
-        }
+        };
         let params = std::mem::take(&mut call.params);
         let plugin = call.plugin.clone();
         let result = match call.method.as_str() {
