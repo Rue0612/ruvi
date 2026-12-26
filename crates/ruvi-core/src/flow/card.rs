@@ -13,6 +13,11 @@ pub const MAX_SPAN_CHARS: usize = 120;
 /// Maximum character length of a card's label.
 pub const MAX_CARD_LABEL_CHARS: usize = 24;
 
+/// Maximum character length of the name of a map.
+pub const MAX_MAP_NAME_CHARS: usize = 80;
+/// The furthest a card can be from the middle, in columns or rows.
+pub const MAX_PLACE: i16 = 64;
+
 /// How the map of a flow places its nodes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FlowLayout {
@@ -36,6 +41,8 @@ pub enum FlowBorder {
     Rounded,
     /// A dashed line.
     Dashed,
+    /// One plain line, square corners.
+    Square,
 }
 
 /// A run of text with one style.
@@ -45,6 +52,37 @@ pub struct FlowSpan {
     pub text: String,
     /// Theme role of the text.
     pub style: FlowStyle,
+    /// In a card's lines: it and what follows go to the right end.
+    pub right: bool,
+    /// In a card's lines: a bar before the text, in the line's free room.
+    pub progress: Option<FlowProgress>,
+}
+
+/// How far something is, drawn as a bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlowProgress {
+    /// Steps done.
+    pub done: u32,
+    /// All steps.
+    pub total: u32,
+}
+
+impl FlowProgress {
+    /// How many of `cells` are filled. Work that has started shows, and only
+    /// what is done is full.
+    #[must_use]
+    pub fn filled(self, cells: usize) -> usize {
+        let wide = |n: u32| u128::from(n);
+        if self.done == 0 || self.total == 0 {
+            return 0;
+        }
+        if self.done >= self.total {
+            return cells;
+        }
+        let part = wide(self.done) * cells as u128 / wide(self.total);
+        let part = usize::try_from(part).unwrap_or(cells);
+        part.max(1).min(cells.saturating_sub(1))
+    }
 }
 
 /// What a node shows beside its title.
@@ -60,14 +98,26 @@ pub struct FlowCardState {
     pub status: Option<FlowSpan>,
     /// The lines under the title.
     pub lines: Vec<Vec<FlowSpan>>,
+    /// The map the card is on; `None` is the outer one.
+    pub map: Option<String>,
+    /// Where it is on that map. Without one it takes a free place.
+    pub place: Option<FlowPlace>,
+    /// The map it opens.
+    pub opens: Option<String>,
 }
 
-fn validate_span(
-    FlowSpan { text, style }: FlowSpan,
-    field: &'static str,
-) -> Result<FlowSpan, FlowError> {
-    let text = sanitize_checked_single(&text, field, MAX_SPAN_CHARS)?;
-    Ok(FlowSpan { text, style })
+/// A place on a map of cards, counted from the card in the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FlowPlace {
+    /// Columns to the right; negative to the left.
+    pub column: i16,
+    /// Rows down; negative up.
+    pub row: i16,
+}
+
+fn validate_span(mut span: FlowSpan, field: &'static str) -> Result<FlowSpan, FlowError> {
+    span.text = sanitize_checked_single(&span.text, field, MAX_SPAN_CHARS)?;
+    Ok(span)
 }
 
 /// Checks one line of text: a card's, or the map's summary.
@@ -86,6 +136,15 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         return Err(FlowError::TooMuchText("card"));
     }
     let status = raw.status.map(|s| validate_span(s, "card.status"));
+    let far = |n: i16| n.unsigned_abs() > MAX_PLACE.unsigned_abs();
+    if raw.place.is_some_and(|p| far(p.column) || far(p.row)) {
+        return Err(FlowError::PlaceTooFar);
+    }
+    let name = |raw: Option<String>, field| {
+        raw.map(|name| sanitize_checked_single(&name, field, MAX_MAP_NAME_CHARS))
+            .transpose()
+            .map(|name| name.filter(|name| !name.is_empty()))
+    };
     let lines = raw.lines.into_iter();
     Ok(FlowCardState {
         label: sanitize_checked_single(&raw.label, "card.label", MAX_CARD_LABEL_CHARS)?,
@@ -93,6 +152,8 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         lines: lines
             .map(|line| validate_line(line, "card.lines"))
             .collect::<Result<_, _>>()?,
+        map: name(raw.map, "card.map")?,
+        opens: name(raw.opens, "card.opens")?,
         ..raw
     })
 }

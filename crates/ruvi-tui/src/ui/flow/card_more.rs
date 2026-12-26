@@ -1,0 +1,143 @@
+//! How many cards of a map are off the screen on each side, at that side.
+
+use ruvi_core::flow::FlowStyle;
+use ruvi_core::flow::map::{MapBox, MapLayout};
+use unicode_width::UnicodeWidthStr;
+
+use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::render::UiTheme;
+
+use super::layers::style_color;
+use super::map::{Canvas, put_text};
+
+/// Empty columns between a notice and a card or the edge.
+const GAP: u16 = 1;
+
+/// The cards off each side of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Hidden {
+    left: usize,
+    right: usize,
+    above: usize,
+    below: usize,
+}
+
+/// A card as `(column, row, width, height)` of `canvas`, negative off its
+/// left and top.
+fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isize) {
+    let (left, top) = canvas.origin();
+    (
+        b.x.cast_signed() + left,
+        b.y.cast_signed() + top,
+        b.width.cast_signed(),
+        b.height.cast_signed(),
+    )
+}
+
+/// Counts the cards whose middle is off the screen.
+fn hidden(map: &MapLayout, canvas: Canvas) -> Hidden {
+    let (cols, rows) = (canvas.rect.width, canvas.rect.height);
+    let (cols, rows) = (
+        isize::from(cols.cast_signed()),
+        isize::from(rows.cast_signed()),
+    );
+    let mut hidden = Hidden::default();
+    for b in &map.boxes {
+        let (x, y, width, height) = on_canvas(b, canvas);
+        let (x, y) = (x + width / 2, y + height / 2);
+        let side = match (x, y) {
+            _ if x >= cols => &mut hidden.right,
+            _ if x < 0 => &mut hidden.left,
+            _ if y >= rows => &mut hidden.below,
+            _ if y < 0 => &mut hidden.above,
+            _ => continue,
+        };
+        *side += 1;
+    }
+    hidden
+}
+
+/// Whether no card touches the `wide` cells at `(col, row)` of `canvas`.
+fn is_free(map: &MapLayout, canvas: Canvas, (col, row): (u16, u16), wide: u16) -> bool {
+    let (col, row) = (
+        isize::from(col.cast_signed()),
+        isize::from(row.cast_signed()),
+    );
+    let (from, to) = (col - 1, col + isize::from(wide.cast_signed()) + 1);
+    !map.boxes.iter().any(|b| {
+        let (x, y, width, height) = on_canvas(b, canvas);
+        x < to && x + width > from && y <= row && row < y + height
+    })
+}
+
+/// `size` positions, the ones nearest to the middle first.
+fn from_middle(size: u16) -> impl Iterator<Item = u16> {
+    let middle = size / 2;
+    let near = (0..=middle).flat_map(move |d| [middle.checked_add(d), middle.checked_sub(d)]);
+    near.flatten().filter(move |at| *at < size)
+}
+
+/// How many cards one side hides, what says so, and the cells it may start
+/// at, best first.
+type Notice = (usize, String, Vec<(u16, u16)>);
+
+/// The notice of each side of `canvas`.
+fn notices(hidden: Hidden, canvas: Canvas) -> [Notice; 4] {
+    let (cols, rows) = (canvas.rect.width, canvas.rect.height);
+    let beside = |text: &str, at_right: bool| -> Vec<_> {
+        let end = cols.saturating_sub(cells(text) + GAP);
+        let col = if at_right { end } else { GAP };
+        from_middle(rows).map(|row| (col, row)).collect()
+    };
+    let along = |text: &str, row: u16| -> Vec<_> {
+        let cols = from_middle(cols.saturating_sub(cells(text)));
+        cols.map(|col| (col, row)).collect()
+    };
+    let left = format!("◂ {} more", hidden.left);
+    let right = format!("{} more ▸", hidden.right);
+    let above = format!("▴ {} more", hidden.above);
+    let below = format!("▾ {} more", hidden.below);
+    let spots = [
+        beside(&left, false),
+        beside(&right, true),
+        along(&above, 0),
+        along(&below, rows.saturating_sub(1)),
+    ];
+    let [on_left, on_right, on_top, on_bottom] = spots;
+    [
+        (hidden.left, left, on_left),
+        (hidden.right, right, on_right),
+        (hidden.above, above, on_top),
+        (hidden.below, below, on_bottom),
+    ]
+}
+
+fn cells(text: &str) -> u16 {
+    u16::try_from(text.width()).unwrap_or(u16::MAX)
+}
+
+/// Says at each side of the map how many cards are off the screen there, in
+/// a place no card has.
+pub(super) fn draw_more(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+    let rect = canvas.rect;
+    let style = (
+        style_color(FlowStyle::Ok, theme),
+        theme.bg,
+        CellModifiers::BOLD,
+    );
+    for (count, text, spots) in notices(hidden(map, canvas), canvas) {
+        let wide = cells(&text);
+        if count == 0 || wide + 2 * GAP > rect.width {
+            continue;
+        }
+        let mut spots = spots.into_iter();
+        if let Some((col, row)) = spots.find(|at| is_free(map, canvas, *at, wide)) {
+            let at = (rect.row + row, rect.col + col);
+            put_text(grid, at, &text, wide, style);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "card_more_tests.rs"]
+mod tests;

@@ -26,6 +26,9 @@ pub const UI_CLOSED: &str = "ui/closed";
 pub const HOME_SHOW: &str = "home/show";
 /// Ruvi → plugin notification: the user finished or cancelled a review.
 pub const REVIEW_RESOLVED: &str = "review/resolved";
+/// Ruvi → plugin notification: code the user accepted in a finished review
+/// left their files, or came back.
+pub const REVIEW_UNDONE: &str = "review/undone";
 /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
 pub const UI_FLOW_ACTION: &str = "ui/flow/action";
 /// Ruvi → plugin notification: the user closed a flow overlay.
@@ -79,6 +82,9 @@ pub const EDITOR_STREAM_WRITE: &str = "editor/stream/write";
 pub const EDITOR_STREAM_CLOSE: &str = "editor/stream/close";
 /// Plugin → Ruvi request: propose edits for the user to review.
 pub const REVIEW_PROPOSE: &str = "review/propose";
+/// Plugin → Ruvi request: propose an open review again, because the user's
+/// files changed.
+pub const REVIEW_UPDATE: &str = "review/update";
 /// Plugin → Ruvi request: focus a file, hunk, layout or note in a review.
 pub const REVIEW_FOCUS: &str = "review/focus";
 /// Plugin → Ruvi request: open a tab rooted at a directory.

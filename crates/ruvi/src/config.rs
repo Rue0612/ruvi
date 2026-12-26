@@ -5,7 +5,7 @@
 //! - **OS Boundary Hygiene:** XDG directories created with `0o700`; sensitive state
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -18,7 +18,6 @@ use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::placement::WindowPlacement;
-use ruvi_core::project::{holds_home, repository_root};
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -747,6 +746,7 @@ pub struct RuviConfig {
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
     /// Where new windows open (`[windows]`): in a new tab by default.
+    #[serde(deserialize_with = "windows::terminal_placement")]
     pub windows: WindowPlacement,
 }
 
@@ -985,75 +985,6 @@ impl RuviConfig {
     }
 }
 
-/// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TrustedRoots {
-    /// Canonicalized or normalized directory roots marked as trusted.
-    pub roots: BTreeSet<PathBuf>,
-}
-
-impl TrustedRoots {
-    /// Loads `trusted_roots.toml` from `path`, returning an empty set if missing.
-    pub fn load_from_path(path: &Path) -> Result<Self, ConfigError> {
-        match fs::read_to_string(path) {
-            Ok(raw) => Ok(toml::from_str(&raw)?),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(ConfigError::Io(err)),
-        }
-    }
-
-    /// Loads `trusted_roots.toml` using [`XdgPaths::trusted_roots_file`], logging and
-    /// falling back to empty on parse/read errors.
-    #[must_use]
-    pub fn load_or_default(paths: &XdgPaths) -> Self {
-        let path = paths.trusted_roots_file();
-        match Self::load_from_path(&path) {
-            Ok(roots) => roots,
-            Err(err) => {
-                tracing::warn!(path = %path.display(), "failed to load trusted_roots.toml: {err}");
-                Self::default()
-            }
-        }
-    }
-
-    /// Saves `self` atomically/securely to `path` with `0o700` parent dir and `0o600` file mode.
-    pub fn save_to_path(&self, path: &Path) -> Result<(), ConfigError> {
-        let serialized = toml::to_string_pretty(self)?;
-        write_secure_file(path, serialized.as_bytes())?;
-        Ok(())
-    }
-
-    /// Marks `root` as trusted (canonicalizing when the path exists).
-    pub fn trust(&mut self, root: &Path) {
-        self.roots.insert(normalize_trust_path(root));
-    }
-
-    /// Returns `true` if `candidate` is a trusted root, or lies beneath one
-    /// in the same git repository. Another repository inside it, or a folder
-    /// beneath a root outside git, came from somewhere else and needs its own
-    /// answer. The home directory (or one above it) covers only itself, even
-    /// with a `.git` of dotfiles.
-    #[must_use]
-    pub fn is_trusted(&self, candidate: &Path) -> bool {
-        self.is_trusted_with_home(candidate, etcetera::home_dir().ok().as_deref())
-    }
-
-    fn is_trusted_with_home(&self, candidate: &Path, home: Option<&Path>) -> bool {
-        let target = normalize_trust_path(candidate);
-        let repository = repository_root(&target);
-        let covers = |root: &Path| {
-            repository.is_some()
-                && target.starts_with(root)
-                && repository_root(root) == repository
-                && !home.is_some_and(|home| holds_home(root, home))
-        };
-        self.roots
-            .iter()
-            .any(|root| target == *root || covers(root))
-    }
-}
-
 /// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
 pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
     let mut builder = DirBuilder::new();
@@ -1162,8 +1093,11 @@ pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
 mod lsp_progress;
 mod tab_close;
+mod trusted_roots;
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
+pub use self::trusted_roots::TrustedRoots;
 #[cfg(test)]
 mod tests;
 pub mod version;
+mod windows;
