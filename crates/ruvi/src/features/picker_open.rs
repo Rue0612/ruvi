@@ -36,6 +36,11 @@ impl Picker {
         )));
         self.choosing.menu = None;
         self.refilter();
+        // A search whose matches are all gone would leave an empty list.
+        if self.len() == 0 {
+            self.query.clear();
+            self.refilter();
+        }
         self.selected = selected.min(self.len().saturating_sub(1));
         self.scroll.set(scroll);
     }

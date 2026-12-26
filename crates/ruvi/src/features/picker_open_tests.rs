@@ -148,3 +148,19 @@ fn the_menu_takes_the_keys_and_escape_closes_only_it() {
     rig.click(MouseButton::Right, row, column);
     assert_eq!(rig.press(KeyCode::Char('x')), [close(1, true)]);
 }
+
+#[test]
+fn a_search_left_without_matches_gives_way_to_the_whole_list() {
+    let mut rig = Rig::new();
+    rig.press(KeyCode::Char('/'));
+    for c in "Chat".chars() {
+        rig.press(KeyCode::Char(c));
+    }
+    rig.press(KeyCode::Esc);
+    let left = vec![tab(1, "main.rs", Some("/work/src/main.rs"), true)];
+    rig.host
+        .get_mut::<Picker>()
+        .unwrap()
+        .refresh_open_tabs(left);
+    assert!(rig.screen().contains("/work/src/main.rs"));
+}
