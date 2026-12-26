@@ -3,8 +3,10 @@
 //! corner (language server `$/progress`, like fidget.nvim) and the
 //! standard choice dialog in the middle of the screen.
 
+mod context_menu;
 mod dialog;
 
+pub use context_menu::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuLine, MenuOutcome};
 pub use dialog::{DialogChoice, DialogInput, DialogOutcome, DialogSnapshot, DialogWindow};
 
 /// The progress window: one group per source (a language server), oldest

@@ -58,9 +58,9 @@ pub(super) struct MapTab {
 pub(crate) struct MapTabs {
     pub(super) tabs: Vec<MapTab>,
     /// The minimap settings of `config.toml`.
-    options: MinimapOptions,
+    pub(super) options: MinimapOptions,
     /// The minimap shown first now (`<leader>hto` switches it).
-    minimap: MinimapScope,
+    pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
 }

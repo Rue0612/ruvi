@@ -11,6 +11,15 @@ fn text(text: &str, style: FlowStyle) -> Vec<FlowSpan> {
 }
 
 fn seen(title: &str, border: FlowBorder, lines: Vec<Vec<FlowSpan>>) -> FlowCardState {
+    with_status(title, border, lines, None)
+}
+
+fn with_status(
+    title: &str,
+    border: FlowBorder,
+    lines: Vec<Vec<FlowSpan>>,
+    status: Option<FlowSpan>,
+) -> FlowCardState {
     let mut b = MapBox {
         id: "a".to_owned(),
         title: title.to_owned(),
@@ -26,6 +35,7 @@ fn seen(title: &str, border: FlowBorder, lines: Vec<Vec<FlowSpan>>) -> FlowCardS
             label: "KIND".to_owned(),
             border,
             lines,
+            status,
             ..FlowCardState::default()
         }),
     };
@@ -69,4 +79,13 @@ fn an_agent_shows_its_name_and_not_its_kind() {
     let lines = vec![text("Task: add-go", FlowStyle::Default)];
     let card = seen("claude-5", FlowBorder::None, lines.clone());
     assert_eq!((card.label.as_str(), card.lines), ("", lines));
+}
+
+#[test]
+fn a_folder_keeps_its_name_whole_before_its_status() {
+    let status = text("2 agents", FlowStyle::Muted).pop();
+    let card = with_status("Interface", FlowBorder::Folder, Vec::new(), status.clone());
+    assert_eq!(card.status, None);
+    let card = with_status("Git", FlowBorder::Folder, Vec::new(), status.clone());
+    assert_eq!(card.status, status);
 }

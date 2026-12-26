@@ -99,6 +99,14 @@ pub const CHAT_WRITE: &str = "chat/write";
 pub const CHAT_UPDATE: &str = "chat/update";
 /// Plugin → Ruvi request: say which chat blocks wait for the user.
 pub const CHAT_PENDING: &str = "chat/pending";
+/// Plugin → Ruvi request: say where a tab's chat is on the plugin's map.
+pub const CHAT_PLACE: &str = "chat/place";
+/// Ruvi → plugin notification: the user wants a chat's card on the map.
+pub const CHAT_MAP: &str = "chat/map";
+/// Plugin → Ruvi request: say what waits for the user outside open chats.
+pub const UI_PENDING: &str = "ui/pending";
+/// Ruvi → plugin notification: the user chose something that waits.
+pub const UI_PENDING_OPEN: &str = "ui/pending/open";
 /// Ruvi → plugin notification: the user opened a chat block.
 pub const CHAT_OPEN: &str = "chat/open";
 /// Plugin → Ruvi request: replace what a home tab shows.

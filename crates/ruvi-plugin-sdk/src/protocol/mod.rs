@@ -30,6 +30,7 @@ mod home;
 mod input;
 pub mod methods;
 mod packages;
+mod pending;
 mod review;
 mod ui;
 
@@ -42,8 +43,8 @@ pub use self::capability::{
     Capability, EVENT_NAMES, PROTOCOL_VERSION, STATE_EVENT_NAMES, UnknownCapability,
 };
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatOpenParams, ChatPendingParams,
-    ChatUpdateParams, ChatWriteParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
+    ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -70,6 +71,7 @@ pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
     PackagesRunResult,
 };
+pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,

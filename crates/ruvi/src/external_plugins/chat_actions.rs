@@ -8,10 +8,13 @@ use ruvi_core::layout::Rect;
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_modal::KeyPress;
 use ruvi_modal::keymap_spec::{CHAT_CONTEXT, DefaultBinding};
+use ruvi_protocols::jsonrpc::ResponseError;
+use ruvi_protocols::plugin::TabFocusParams;
 
-use super::chat_tab::{ChatStep, chat_area};
+use super::chat_tab::{ChatStep, PendingTarget, chat_area};
 use super::docked::dock_area;
 use super::host_ui::PluginUi;
+use super::tabs;
 
 /// Selects the next message.
 pub(crate) const NEXT_MESSAGE: &str = "chat.next_message";
@@ -33,6 +36,10 @@ pub(crate) const CLEAR_MARKS: &str = "chat.clear_marks";
 pub(crate) const OPEN_MESSAGE: &str = "chat.open_message";
 /// Lists what waits for the user, from every chat; works in any tab.
 pub(crate) const PENDING: &str = "chat.pending";
+/// Goes to what waits for the user next.
+pub(crate) const NEXT_PENDING: &str = "chat.next_pending";
+/// Shows the chat's card on its plugin's map.
+pub(crate) const MAP: &str = "chat.map";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -61,6 +68,8 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
         desc: "[H]arness [P]ending",
     },
     key("p", PENDING, "What waits for you"),
+    key("<C-n>", NEXT_PENDING, "Next thing that waits for you"),
+    key("-", MAP, "Show the chat on the map"),
     key("j", NEXT_MESSAGE, "Next message"),
     key("<Down>", NEXT_MESSAGE, "Next message"),
     key("k", PREV_MESSAGE, "Previous message"),
@@ -91,6 +100,10 @@ pub(crate) fn is_chat_command(id: &str) -> bool {
 
 /// Told when a chat key runs outside a chat tab.
 const NO_CHAT: &str = "No chat in this tab";
+/// Told when nothing waits for the user.
+pub(crate) const NOTHING_PENDING: &str = "Nothing pending";
+/// Told when a chat has no card to show.
+const NOT_ON_MAP: &str = "This chat is not on a map";
 
 /// Copies of more lines than this are told, as Vim's `report` option.
 const REPORT_LINES: usize = 2;
@@ -116,6 +129,11 @@ impl PluginUi {
             MARK_MESSAGE => self.chats.toggle_mark(editor),
             CLEAR_MARKS => self.chats.clear_marks(editor),
             OPEN_MESSAGE => self.chats.open_selected(editor),
+            NEXT_PENDING => return self.next_pending(editor),
+            MAP => {
+                let shown = self.chats.show_on_map(editor);
+                return (!shown).then(|| NOT_ON_MAP.to_owned());
+            }
             _ => {}
         }
         let step = match id {
@@ -131,6 +149,51 @@ impl PluginUi {
         };
         let _ = self.chats.step(editor, step);
         None
+    }
+
+    /// Goes to what waits for the user next. Returns the message to show.
+    fn next_pending(&mut self, editor: &mut EditorState) -> Option<String> {
+        let Some(target) = self.chats.next_pending(editor) else {
+            return Some(NOTHING_PENDING.to_owned());
+        };
+        self.go_to_pending(editor, &target, false);
+        None
+    }
+
+    /// Goes to `target`, or to its card on the map when `map` is set.
+    pub(crate) fn go_to_pending(
+        &mut self,
+        editor: &mut EditorState,
+        target: &PendingTarget,
+        map: bool,
+    ) {
+        match *target {
+            PendingTarget::Block { tab, block } if !map => {
+                if self.chats.go_to(editor, tab, block) {
+                    // The chat takes the keys, not its text box.
+                    self.docked.set_focus(tab, false);
+                }
+            }
+            _ => self.chats.ask_for(target, map),
+        }
+    }
+
+    /// `tab/focus`: goes to a tab of `plugin`, and to a block of its chat.
+    pub(super) fn focus_tab(
+        &mut self,
+        editor: &mut EditorState,
+        plugin: &str,
+        params: TabFocusParams,
+    ) -> Result<(), ResponseError> {
+        tabs::focus(editor, &self.tabs, plugin, params)?;
+        let tab = editor.active_tab_id();
+        if let Some(block) = params.block
+            && self.chats.select(editor, tab, block)
+        {
+            // The chat takes the keys, not its text box.
+            self.docked.set_focus(tab, false);
+        }
+        Ok(())
     }
 
     /// Copies the selected message to the unnamed register, line-wise.

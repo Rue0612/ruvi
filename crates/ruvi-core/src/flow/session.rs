@@ -40,6 +40,8 @@ pub struct FlowSession {
     pub layout: FlowLayout,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
+    /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
+    pub back: bool,
 }
 
 impl FlowSession {

@@ -270,6 +270,9 @@ pub struct TabRef(pub u64);
 pub struct TabFocusParams {
     /// A tab the plugin opened.
     pub tab: TabRef,
+    /// The block of the tab's chat to select.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u64>,
 }
 
 /// `tab/open` parameters (Plugin → Ruvi).

@@ -86,6 +86,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::CHAT_WRITE
         | m::CHAT_UPDATE
         | m::CHAT_PENDING
+        | m::CHAT_PLACE
+        | m::UI_PENDING
         | m::HOME_UPDATE
         | m::HOME_CLOSE
         | m::UI_INPUT_RESTORE
@@ -139,6 +141,8 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
     methods::CHAT_PENDING,
+    methods::CHAT_PLACE,
+    methods::UI_PENDING,
     methods::HOME_UPDATE,
     methods::HOME_CLOSE,
     methods::UI_INPUT_RESTORE,
