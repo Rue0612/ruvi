@@ -11,7 +11,7 @@ use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
 use super::startup_tests::{FAKE_SERVER, TIMED_SERVER};
 use super::*;
 use crate::lsp::complete::CompletionRequest;
-use crate::lsp::manager::AttachOutcome;
+use crate::lsp::manager::StartOutcome;
 use crate::lsp::navigate::{self, NavRequest};
 use crate::lsp::progress::ProgressKind;
 use crate::lsp::refactor::RefactorRequest;
@@ -485,8 +485,8 @@ async fn stop_all_shuts_down_multiple_servers_concurrently() {
     }
     let (mut manager, _events) = LspManager::new(defs, Arc::new(|_: &Path| true));
     for (file, lang) in &files {
-        let outcomes = manager.attach(file, lang).await;
-        assert!(matches!(outcomes.as_slice(), [AttachOutcome::Attached(..)]));
+        let outcomes = manager.attach_for_test(file, lang).await;
+        assert!(matches!(outcomes.as_slice(), [StartOutcome::Attached(..)]));
     }
     let started = std::time::Instant::now();
     manager.stop_all().await;

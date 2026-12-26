@@ -99,6 +99,10 @@ pub(crate) fn mouse(
     if super::context_menu::right_click(mouse, services) {
         return true;
     }
+    // A window over the tab, such as a menu, takes the mouse.
+    if services.plugins.has_focus() {
+        return false;
+    }
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };

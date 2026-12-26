@@ -32,6 +32,7 @@ pub use grid::{
     InternedGraphemeId,
 };
 pub use icons::file_icon;
+pub use overlays::render_compact_fallback;
 pub(crate) use pending_badge::draw_pending_badge;
 pub use pending_badge::pending_badge_width;
 pub use render::message::message_layout;

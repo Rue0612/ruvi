@@ -1,7 +1,7 @@
 //! Multi-server routing: which servers run for a file, in which workspace
 //! root, and only in trusted workspaces.
 //!
-//! [`LspManager::attach`] maps `(file, language)` to the servers configured
+//! Background attachment maps `(file, language)` to the servers configured
 //! for that language, finds each server's workspace root from its root
 //! markers, checks the Workspace Trust gate, and starts the server once per
 //! `(server, root)` pair, reusing it for every later file in that root.
@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::mpsc as async_mpsc;
 
-use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand, StartError};
+use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand};
 use super::connection::Incoming;
 use super::mailbox::{self, IncomingKey, IncomingReceiver};
 use super::manager_roots::{ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent};
@@ -81,19 +81,21 @@ pub type ServerEvents = mailbox::Receiver<(ServerKey, IncomingKey), (ServerKey, 
 
 type EventSender = mailbox::Sender<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
 
-/// What [`LspManager::attach`] did for one server.
+/// Outcome of driving [`LspManager::start_attach`] and [`LspManager::finish_start`]
+/// to completion in tests.
+#[cfg(test)]
 #[derive(Debug)]
-pub enum AttachOutcome {
+pub(super) enum StartOutcome {
     /// The server runs for this file (started now or reused).
     Attached(ServerKey, Arc<LspClient>),
-    /// The workspace is not trusted; nothing was started. The UI should ask.
+    /// The workspace is not trusted; nothing was started.
     Untrusted(ServerKey),
-    /// Nothing may run for this file (see [`WorkspaceTrust::is_off_limits`]);
-    /// there is nothing to ask.
+    /// Nothing may run for this file (see [`WorkspaceTrust::is_off_limits`]).
     OffLimits(ServerKey),
-    /// The server failed to start; it is not retried until
-    /// [`LspManager::forget_failure`].
+    /// The server failed to start during background startup; reason from [`LspManager::failed`].
     Failed(ServerKey, String),
+    /// Startup had already failed earlier and was not retried.
+    CachedFailure,
 }
 
 /// Starts and tracks language servers for open files.
@@ -186,54 +188,6 @@ impl LspManager {
     #[must_use]
     pub fn client(&self, key: &ServerKey) -> Option<&Arc<LspClient>> {
         self.clients.get(key)
-    }
-
-    /// Starts (or reuses) every server for `language` that applies to
-    /// `file`. Must run inside a tokio runtime.
-    ///
-    /// A file inside the root of an already running server of the same kind
-    /// reuses it, even when a nearer root marker exists, so one Cargo
-    /// workspace gets one rust-analyzer. Not across repositories: a clone or
-    /// worktree inside the project needs its own trust.
-    pub async fn attach(&mut self, file: &Path, language: &str) -> Vec<AttachOutcome> {
-        let resolved = self.resolve_for(file, language).await;
-        let mut outcomes = Vec::new();
-        for item in resolved {
-            let ResolvedRoot {
-                def,
-                key,
-                reusable_running,
-                ..
-            } = item;
-            if self.trust.is_off_limits(file) || self.trust.is_off_limits(&key.root) {
-                outcomes.push(AttachOutcome::OffLimits(key));
-                continue;
-            }
-            if let Some(running_key) = reusable_running
-                && let Some(client) = self.clients.get(&running_key)
-            {
-                outcomes.push(AttachOutcome::Attached(running_key, Arc::clone(client)));
-                continue;
-            }
-            if !self.trust.is_trusted(&key.root) {
-                outcomes.push(AttachOutcome::Untrusted(key));
-                continue;
-            }
-            if let Some(reason) = self.failed.get(&key) {
-                outcomes.push(AttachOutcome::Failed(key, reason.clone()));
-                continue;
-            }
-            match self.start(&def, &key).await {
-                Ok(client) => outcomes.push(AttachOutcome::Attached(key, client)),
-                Err(err) => {
-                    let reason = err.to_string();
-                    tracing::warn!(target: "ruvi::lsp", "{} in {}: {reason}", key.name, key.root.display());
-                    self.failed.insert(key.clone(), reason.clone());
-                    outcomes.push(AttachOutcome::Failed(key, reason));
-                }
-            }
-        }
-        outcomes
     }
 
     /// Resolves roots off the async thread, enforces trust, reuses running or
@@ -365,19 +319,61 @@ impl LspManager {
         }
     }
 
-    async fn start(
+    /// Runs `start_attach` and drains `finish_start` for every background
+    /// startup, returning outcomes in definition order.
+    #[cfg(test)]
+    pub(super) async fn attach_for_test(
         &mut self,
-        def: &ServerDefinition,
-        key: &ServerKey,
-    ) -> Result<Arc<LspClient>, StartError> {
-        let options = ClientOptions {
-            server_name: def.name.clone(),
-            root: key.root.clone(),
-            initialization_options: def.initialization_options.clone(),
-        };
-        let (client, incoming) =
-            LspClient::spawn_with_timeout(&def.command, options, self.initialize_timeout).await?;
-        Ok(self.insert_client(key.clone(), client, incoming, def.settings.clone()))
+        file: &Path,
+        language: &str,
+    ) -> Vec<StartOutcome> {
+        use std::collections::HashSet;
+
+        let (start_tx, mut start_rx) = async_mpsc::unbounded_channel();
+        let states = self.start_attach(file, language, &start_tx).await;
+        let mut pending: HashSet<ServerKey> = states
+            .iter()
+            .filter_map(|state| match state {
+                AttachState::Starting(key) => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut completed = HashMap::with_capacity(pending.len());
+        while !pending.is_empty() {
+            let finished = start_rx
+                .recv()
+                .await
+                .expect("background startup channel closed before completing");
+            let key = finished.key.clone();
+            let complete = self.finish_start(finished);
+            pending.remove(&key);
+            completed.insert(key, complete);
+        }
+        states
+            .into_iter()
+            .map(|state| match state {
+                AttachState::Attached(key, client) => StartOutcome::Attached(key, client),
+                AttachState::Untrusted(key) => StartOutcome::Untrusted(key),
+                AttachState::OffLimits(key) => StartOutcome::OffLimits(key),
+                AttachState::Failed => StartOutcome::CachedFailure,
+                AttachState::Starting(key) => match completed.get(&key) {
+                    Some(StartComplete::Attached(k, client)) => {
+                        StartOutcome::Attached(k.clone(), Arc::clone(client))
+                    }
+                    Some(StartComplete::Failed(k)) => {
+                        let reason = self
+                            .failed()
+                            .find(|(failed_key, _)| *failed_key == k)
+                            .map(|(_, why)| why.to_owned())
+                            .unwrap_or_default();
+                        StartOutcome::Failed(k.clone(), reason)
+                    }
+                    Some(StartComplete::Ignored) | None => {
+                        panic!("unexpected startup completion for {key:?}")
+                    }
+                },
+            })
+            .collect()
     }
 
     /// Adds an already started client (a TCP server, or a test double),
@@ -440,7 +436,7 @@ impl LspManager {
     /// removed or rolled back).
     ///
     /// Running servers whose definition is gone or changed are stopped and
-    /// returned, so the next [`attach`](Self::attach) starts the new
+    /// returned, so the next background attachment starts the new
     /// version. Servers that did not change keep running. Every earlier
     /// start failure is forgotten: the program may exist now.
     pub async fn set_definitions(&mut self, definitions: Vec<ServerDefinition>) -> Vec<ServerKey> {

@@ -1,6 +1,5 @@
-//! Drawing of one window (pane): text with syntax and search highlights,
-//! the gutter, folds, diff filler rows, the substitute preview and
-//! diagnostics.
+//! Drawing of one window (pane): text with syntax and search highlights, the gutter,
+//! folds, diff filler rows, the substitute preview and diagnostics.
 
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
@@ -1101,10 +1100,14 @@ pub(super) fn resolve_highlight_colors(
         (
             theme.cursearch_fg,
             theme.cursearch_bg,
-            CellModifiers::MARKED,
+            CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
         )
     } else if is_search {
-        (theme.search_fg, theme.search_bg, CellModifiers::MARKED)
+        (
+            theme.search_fg,
+            theme.search_bg,
+            CellModifiers::MARKED_SUBTLE,
+        )
     } else if is_inline_diff {
         (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {
@@ -1262,9 +1265,14 @@ pub(super) fn render_diagnostics(
         let d1_abs = display_width_advance(line, from, d0_abs, to, layout.tabstop);
         let d0 = d0_abs - seg_dcol;
         let d1 = d1_abs - seg_dcol;
+        let color = diagnostic_fg(severity, theme);
         for d in d0..d1 {
             if let Some(sc) = screen_col(entry.breakindent_cols + d) {
-                curl_cell(grid, abs_row, sc, diagnostic_fg(severity, theme));
+                match severity {
+                    DiagnosticSeverity::Error => curl_cell(grid, abs_row, sc, color),
+                    DiagnosticSeverity::Warn => underline_cell(grid, abs_row, sc, color),
+                    DiagnosticSeverity::Info | DiagnosticSeverity::Hint => {}
+                }
             }
         }
     }
@@ -1282,7 +1290,9 @@ pub(super) fn render_diagnostics(
             diagnostic_fg(*severity, theme),
             diagnostic_bg(*severity, theme),
         );
-        for ch in std::iter::once('\u{25a0}')
+        for ch in severity
+            .prefix()
+            .chars()
             .chain(std::iter::once(' '))
             .chain(sanitize_text(message).chars())
         {

@@ -3,8 +3,8 @@
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot, DialogWindow};
 
-use crate::ui::grid::{CellGrid, CellModifiers};
-use crate::ui::overlays::{BORDER, put_spans, width};
+use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
+use crate::ui::overlays::{BORDER, put_spans, render_compact_fallback, width};
 use crate::ui::render::{PluginRole, UiTheme, draw_rounded_box};
 use crate::ui::responsive::wrap_text as wrap;
 use crate::ui::selection::{SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING};
@@ -262,6 +262,12 @@ fn position_text(window: DialogWindow, answerable: bool, text_width: usize) -> S
 /// lines are on the screen, and its answers stay dimmed until the last one was.
 pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
     let Some(layout) = dialog_layout(dialog, grid.width(), grid.height()) else {
+        let label = if dialog.title.trim().is_empty() {
+            "Dialog"
+        } else {
+            dialog.title.as_str()
+        };
+        render_compact_fallback(grid, label, "Esc", theme);
         return;
     };
     draw_rounded_box(
@@ -280,18 +286,34 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
     } else {
         DIALOG_READ_HINT
     };
+    let mut selected_row = None;
+    let mut position_row = None;
+    let mut too_small_row = None;
+    let mut hint_row = None;
     for (i, line) in layout.rows.iter().enumerate() {
         let row = layout.top + 1 + u16::try_from(i).unwrap_or(0);
         let (text, fg) = match line {
             DialogRow::Text(text) => (text.clone(), theme.float_fg),
             DialogRow::Blank => continue,
-            DialogRow::Position(window) => (
-                position_text(*window, answerable, layout.text_width),
-                theme.more_msg_fg,
-            ),
-            DialogRow::Hint => (hint.to_owned(), theme.float_border_fg),
-            DialogRow::TooSmall => (DIALOG_TOO_SMALL.to_owned(), theme.more_msg_fg),
+            DialogRow::Position(window) => {
+                position_row = Some(row);
+                (
+                    position_text(*window, answerable, layout.text_width),
+                    theme.more_msg_fg,
+                )
+            }
+            DialogRow::Hint => {
+                hint_row = Some(row);
+                (hint.to_owned(), theme.float_border_fg)
+            }
+            DialogRow::TooSmall => {
+                too_small_row = Some(row);
+                (DIALOG_TOO_SMALL.to_owned(), theme.more_msg_fg)
+            }
             DialogRow::Choice(index) => {
+                if answerable && *index == dialog.selected {
+                    selected_row = Some(row);
+                }
                 draw_choice(dialog, *index, answerable, &layout, row, grid, theme);
                 continue;
             }
@@ -305,6 +327,12 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
             theme.float_bg,
         );
     }
+    let cursor_row = selected_row
+        .or(position_row)
+        .or(too_small_row)
+        .or(hint_row)
+        .unwrap_or(layout.top + 1);
+    grid.set_cursor(Some((cursor_row, layout.text_col())), CursorShape::Block);
 }
 
 /// Draws the answer at `index` on `row`. One that cannot be picked yet has

@@ -207,6 +207,10 @@ fn render_grid(ui: &PluginUi, plugins: &PluginHost, editor: &EditorState) -> Cel
     grid
 }
 
+fn ui_of(services: &RuntimeServices) -> &PluginUi {
+    services.externals.as_ref().unwrap().plugin_ui()
+}
+
 /// The pending list opens from the chat too, so it must show over it.
 #[test]
 fn the_picker_draws_over_the_chat() {
@@ -348,7 +352,7 @@ fn plugin_ui_key_yields_to_focused_window_over_flow_step_card() {
     }
 
     // Flow stayed open on the first node without emitting actions.
-    let flows = &services.externals.as_ref().unwrap().plugin_ui().flows;
+    let flows = &ui_of(&services).flows;
     assert!(flows.has_open());
     assert_eq!(flows.active().unwrap().active_node, "n1");
 
@@ -357,46 +361,19 @@ fn plugin_ui_key_yields_to_focused_window_over_flow_step_card() {
         .plugins
         .handle_key(plain(KeyCode::Esc), &editor, modal.registry(), (80, 24));
     assert!(!services.plugins.has_focus());
-    assert!(
-        services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .has_open()
-    );
+    assert!(ui_of(&services).flows.has_open());
 
     // Once unfocused, the flow handles navigation and dismiss keys again.
     assert_eq!(
         key(ch('j'), &mut editor, &mut modal, &mut services),
         Some(true)
     );
-    assert_eq!(
-        services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .active()
-            .unwrap()
-            .active_node,
-        "n2"
-    );
+    assert_eq!(ui_of(&services).flows.active().unwrap().active_node, "n2");
     assert_eq!(
         key(plain(KeyCode::Esc), &mut editor, &mut modal, &mut services),
         Some(true)
     );
-    assert!(
-        !services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .has_open()
-    );
+    assert!(!ui_of(&services).flows.has_open());
 }
 
 #[test]
@@ -419,15 +396,7 @@ fn plugin_ui_key_yields_to_focused_window_over_flow_inline_input() {
         key(ch('i'), &mut editor, &mut modal, &mut services),
         Some(true)
     );
-    assert!(
-        services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .is_input_active()
-    );
+    assert!(ui_of(&services).flows.is_input_active());
 
     // Focus a Picker over the active inline input; all keys must bypass plugin_ui::key.
     services.plugins = host_with_picker(tab);
@@ -445,14 +414,7 @@ fn plugin_ui_key_yields_to_focused_window_over_flow_inline_input() {
             "focused PluginHost window must receive {kp:?} instead of flow inline input"
         );
     }
-    let active = services
-        .externals
-        .as_ref()
-        .unwrap()
-        .plugin_ui()
-        .flows
-        .active()
-        .unwrap();
+    let active = ui_of(&services).flows.active().unwrap();
     let input = active.input.as_ref().expect("inline input stays active");
     assert_eq!(input.buffer, "");
 
@@ -465,32 +427,56 @@ fn plugin_ui_key_yields_to_focused_window_over_flow_inline_input() {
         key(ch('z'), &mut editor, &mut modal, &mut services),
         Some(true)
     );
-    assert_eq!(
-        services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .active()
-            .unwrap()
-            .input
-            .as_ref()
-            .unwrap()
-            .buffer,
-        "z"
-    );
+    let input = ui_of(&services)
+        .flows
+        .active()
+        .unwrap()
+        .input
+        .as_ref()
+        .unwrap();
+    assert_eq!(input.buffer, "z");
     assert_eq!(
         key(plain(KeyCode::Esc), &mut editor, &mut modal, &mut services),
         Some(true)
     );
-    assert!(
-        !services
-            .externals
-            .as_ref()
-            .unwrap()
-            .plugin_ui()
-            .flows
-            .is_input_active()
-    );
+    assert!(!ui_of(&services).flows.is_input_active());
+}
+
+#[test]
+fn draw_layers_places_hardware_cursor_on_dialog_choice_over_focused_plugin() {
+    let mut editor = EditorState::new();
+    let _ = editor.compute_tab_layout(80, 24);
+    editor.set_dialog(Some(ruvi_core::overlays::DialogSnapshot::new(
+        "Confirm package",
+        vec!["Plugin demo wants to install plugin:".into(), "toy".into()],
+        vec![
+            ruvi_core::overlays::DialogChoice::new("Deny", Some('n')),
+            ruvi_core::overlays::DialogChoice::new("Allow", Some('y')),
+        ],
+        0,
+    )));
+    let mut plugins = PluginHost::new();
+    plugins.register(picker::plugin_spec(
+        std::env::temp_dir(),
+        false,
+        picker::Hooks::default(),
+    ));
+    assert!(plugins.load(picker::PLUGIN_NAME));
+    plugins.get_mut::<Picker>().unwrap().open_pending(vec![]);
+    assert!(plugins.has_focus());
+
+    let mut grid = CellGrid::new(80, 24);
+    draw_layers(None, &plugins, &editor, &mut grid, &UiTheme::default());
+    let deny_row = (0..24)
+        .find(|&r| grid.row_text(r).contains("❯ Deny"))
+        .expect("Deny choice visible");
+    let marker_col = u16::try_from(
+        grid.row_text(deny_row)
+            .chars()
+            .position(|c| c == '❯')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((deny_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
 }
