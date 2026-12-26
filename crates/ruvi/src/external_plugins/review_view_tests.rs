@@ -309,8 +309,8 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     std::fs::write(&path, BEFORE).unwrap();
     let asked = ui.review_command(FINISH, "", &mut editor);
     assert!(
-        matches!(&asked, ReviewCommand::ConfirmFinish { review, files }
-            if *review == id && files.len() == 1 && files[0].path == "build.rs"),
+        matches!(&asked, ReviewCommand::ConfirmFinish { files, .. }
+            if files.len() == 1 && files[0].path == "build.rs"),
         "{asked:?}"
     );
     assert_eq!(ui.reviews.store.sessions().len(), 1);

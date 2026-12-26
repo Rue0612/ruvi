@@ -77,7 +77,9 @@ pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
-pub(crate) use self::review_actions::{GROUPS as REVIEW_GROUPS, ReviewCommand, is_review_command};
+pub(crate) use self::review_actions::{
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+};
 pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
