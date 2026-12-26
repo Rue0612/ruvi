@@ -54,6 +54,9 @@ pub enum IoError {
     /// Normal save refused because the file on disk changed since it was read.
     #[error("file changed on disk since it was read (use force to overwrite): {}", .0.display())]
     ChangedOnDisk(PathBuf),
+    /// Normal save refused because the other file it names already exists.
+    #[error("E13: File exists (add ! to override)")]
+    Exists(PathBuf),
 }
 
 /// Extracts `(st_dev, st_ino)` from file metadata on Unix platforms.
@@ -304,7 +307,8 @@ fn targets_own_file(
 /// `true`; saving to a new path clears `truncated` once persisted.
 ///
 /// Without `force`, refuses to overwrite the buffer's own file when its bytes
-/// are not the ones last read or written there ([`DiskStamp`]).
+/// are not the ones last read or written there ([`DiskStamp`]), and to replace
+/// any other file that exists.
 pub fn save_file(
     buffer: &mut Buffer,
     path: Option<&Path>,
@@ -320,6 +324,11 @@ pub fn save_file(
 
     if buffer.truncated() && is_own_file {
         return Err(IoError::TruncatedBuffer(target_arg));
+    }
+
+    // A directory is left to fail on its own when the save replaces it.
+    if !force && !is_own_file && resolved_target.exists() && !resolved_target.is_dir() {
+        return Err(IoError::Exists(target_arg));
     }
 
     if !force && is_own_file {

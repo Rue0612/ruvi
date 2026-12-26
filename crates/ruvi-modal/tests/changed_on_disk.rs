@@ -219,3 +219,41 @@ fn a_file_created_after_a_new_buffer_opened_is_not_replaced_silently() {
     assert_eq!(s.asked().as_deref(), Some("new"));
     assert_eq!(s.read("new"), "theirs\n");
 }
+
+#[test]
+fn writing_to_another_existing_file_needs_a_bang() {
+    let mut s = Session::edited(&["a"]);
+    s.change("other");
+    let command = format!(":w {}<CR>", s.path("other").display());
+    let err = s.keys(&command).unwrap_err().to_string();
+    assert!(
+        err.contains("E13: File exists (add ! to override)"),
+        "{err}"
+    );
+    assert_eq!(s.asked(), None);
+    assert_eq!(s.read("other"), "theirs\n");
+    assert_eq!(s.editor.active_buffer().path(), Some(&s.path("a")));
+    assert!(s.editor.active_buffer().is_dirty());
+
+    s.keys(&command.replacen(":w", ":w!", 1)).unwrap();
+    assert_eq!(s.read("other"), "mine a\n");
+}
+
+#[test]
+fn a_buffer_without_a_name_does_not_replace_a_file_either() {
+    let mut s = Session::edited(&[]);
+    s.change("other");
+    s.keys("Imine<Esc>").unwrap();
+    let command = format!(":w {}<CR>", s.path("other").display());
+    assert!(s.keys(&command).is_err());
+    assert_eq!(s.read("other"), "theirs\n");
+    assert_eq!(s.editor.active_buffer().path(), None);
+}
+
+#[test]
+fn writing_to_the_own_file_by_name_needs_no_bang() {
+    let mut s = Session::edited(&["a"]);
+    let command = format!(":w {}<CR>", s.path("a").display());
+    s.keys(&command).unwrap();
+    assert_eq!(s.read("a"), "mine a\n");
+}
