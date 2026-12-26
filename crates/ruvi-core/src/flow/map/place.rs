@@ -105,6 +105,7 @@ pub(super) fn layout(
         links,
         level: level.map(str::to_owned),
         shape: FlowLayout::Tree,
+        line_detour: sizes.line_detour,
         can_enter_hub: false,
     }
 }

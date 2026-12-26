@@ -99,6 +99,7 @@ fn thin_line(style: FlowStyle, theme: &UiTheme) -> Color {
     let sizes = MapSizes {
         textwidth: 80,
         view: size,
+        line_detour: 30,
     };
     let view = MapView::default();
     let map = view.layout(&session, sizes);
