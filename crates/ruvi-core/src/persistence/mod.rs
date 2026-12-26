@@ -1,5 +1,6 @@
 //! Persistence helpers for undo history, crash recovery, and editor state (`T2.3`).
 
+pub mod history;
 pub mod recovery;
 pub mod state;
 pub mod undofile;
@@ -20,6 +21,7 @@ use crate::path_util::{lexical_normalize, resolve_against_cwd};
 
 pub use crate::path_util::strip_windows_verbatim_str;
 
+pub use history::{Keep, Stored, prune_undo_files};
 pub use recovery::{
     RecoveryLiveness, RecoveryRecord, current_hostname, new_recovery_path, read_recovery_record,
     recovery_copies_of, remove_recovery_copy, unix_now_secs, write_recovery_record,
@@ -73,6 +75,8 @@ pub struct PersistencePaths {
     pub recovery_dir: PathBuf,
     /// Path to `state.bin` (MRU, histories, global marks, last cursors).
     pub state_file: PathBuf,
+    /// Path to `history.bin` (when each entry of `state.bin` was last used).
+    pub ages_file: PathBuf,
 }
 
 impl PersistencePaths {
@@ -83,6 +87,7 @@ impl PersistencePaths {
             undo_dir: data_dir.join("undo"),
             recovery_dir: data_dir.join("recovery"),
             state_file: data_dir.join("state.bin"),
+            ages_file: data_dir.join("history.bin"),
         }
     }
 }

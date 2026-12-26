@@ -6,6 +6,7 @@
 pub(crate) mod actions;
 pub(crate) mod buffers;
 pub(crate) mod dialog;
+pub(crate) mod history;
 pub(crate) mod input;
 pub(crate) mod late_plugins;
 pub(crate) mod lifecycle;
@@ -16,6 +17,7 @@ pub(crate) mod pending;
 pub(crate) mod plugin_ui;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;
+pub(crate) mod recent;
 pub(crate) mod recovery;
 mod recovery_writer;
 pub(crate) mod reload;

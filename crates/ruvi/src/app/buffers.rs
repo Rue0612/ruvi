@@ -63,7 +63,7 @@ pub(crate) fn sync_buffer_services(
                 apply_file_indent(editor, config, bid, active_bid, path);
             }
 
-            if config.undofile
+            if config.keeps_undo()
                 && let Some(ref pp) = services.persistence
                 && let Some(buf) = editor.buffer_mut(bid)
                 && buf.undo_depth() == 0
@@ -78,11 +78,19 @@ pub(crate) fn sync_buffer_services(
                 modal.set_status_message(Some(message));
             }
 
-            services
-                .persistent_state
-                .record_mru(normalize_watch_path(path));
+            if !editor.is_untouched(bid) {
+                let norm = normalize_watch_path(path);
+                services.history.used(norm.clone());
+                services.persistent_state.record_mru(norm);
+            }
         }
     }
+    // Last, so that the file in use stays ahead of the ones just opened.
+    services.last_used.note(
+        editor,
+        &mut services.persistent_state,
+        &mut services.history,
+    );
 
     services.known_buffers = current_ids;
 }
@@ -144,7 +152,7 @@ pub(crate) fn on_buffer_saved(
         let _ = w.watch_buffer_file(path);
     }
 
-    if config.undofile
+    if config.keeps_undo()
         && let Some(ref pp) = services.persistence
     {
         let _ = save_undo_file(&pp.undo_dir, path, buf);
@@ -160,8 +168,10 @@ pub(crate) fn on_buffer_saved(
     }
 
     let norm = normalize_watch_path(path);
-    services.persistent_state.record_mru(norm.clone());
     if bid == editor.active_buffer_id() {
+        // Only the file in use: `:wa` must not reorder the recent files.
+        services.history.used(norm.clone());
+        services.persistent_state.record_mru(norm.clone());
         let (row, byte_col) = editor.cursor_row_byte_col();
         services
             .persistent_state
@@ -187,12 +197,13 @@ pub(crate) fn persist_state_on_exit(
         let Some(path) = buf.path() else {
             continue;
         };
-        if !buf.is_dirty() && config.undofile {
+        if !buf.is_dirty() && config.keeps_undo() {
             let _ = save_undo_file(&pp.undo_dir, path, buf);
         }
-        let norm = normalize_watch_path(path);
-        services.persistent_state.record_mru(norm.clone());
         if bid == active_bid {
+            let norm = normalize_watch_path(path);
+            services.history.used(norm.clone());
+            services.persistent_state.record_mru(norm.clone());
             let (row, byte_col) = editor.cursor_row_byte_col();
             services
                 .persistent_state
@@ -219,7 +230,7 @@ pub(crate) fn persist_state_on_exit(
         }
     }
 
-    let _ = services.persistent_state.save(&pp.state_file);
+    services.history.save(&services.persistent_state);
 }
 
 pub(crate) fn process_watcher_events(

@@ -86,7 +86,7 @@ const TOPICS: &[HelpTopic] = &[
             "file-picker",
             "file_picker",
             "persistence",
-            "undofile",
+            "history",
             "recovery",
             "swapfile",
             "editorconfig",

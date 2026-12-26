@@ -256,6 +256,8 @@ struct RuntimeServices {
     /// Copies of unsaved changes, to recover them after a crash.
     recovery: app::recovery::Recovery,
     persistent_state: PersistentState,
+    /// Which of it stays on disk (`[history]`).
+    history: app::history::History,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
     /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.
@@ -267,6 +269,8 @@ struct RuntimeServices {
     theme: UiTheme,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
+    /// The buffer noted last, to keep the recent files in order.
+    last_used: app::recent::LastUsed,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.
