@@ -35,7 +35,7 @@ lists = "tab"    # except quickfix and LSP lists
 
 With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab keeps its buffers.
 
-` 2+ c/r/s/main.rs ` means two windows (`2`), unsaved changes (`+`) and a shortened path. Plugin tabs show the plugin's title. A `▎` mark starts each tab: blue on the current one, gray on the others. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hover_bg`, `tabline_close_fg`.
+` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A `┃` mark starts each tab: blue on the current one, gray on the others. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`.
 
 ## Quickfix & Location Lists
 

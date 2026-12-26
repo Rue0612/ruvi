@@ -5,7 +5,7 @@ use super::*;
 
 /// Drawn in the first cell of the current tab, before its label, so the tab
 /// on top stands out like a raised page.
-const TABLINE_INDICATOR: &str = "▎";
+const TABLINE_INDICATOR: &str = "┃";
 
 pub(super) fn render_dividers(
     dividers: &[ruvi_core::layout::Divider],
@@ -79,11 +79,23 @@ pub(super) fn render_tabline(
         );
     }
 
-    let (spans, close) = layout_tabline(tabs, width, tab_close);
-    for span in &spans {
+    let layout = layout_tabline(tabs, width, tab_close);
+    for span in &layout.spans {
         draw_tab(grid, span, tab_close, theme);
     }
-    if close {
+    for hidden in [&layout.before, &layout.after].into_iter().flatten() {
+        let _ = write_span(
+            grid,
+            0,
+            hidden.start,
+            hidden.end,
+            &hidden.text,
+            theme.tabline.hidden_fg,
+            theme.tabline.fill_bg,
+            CellModifiers::NONE,
+        );
+    }
+    if layout.close {
         grid.set_cell_with_char(
             0,
             width - 1,
@@ -96,7 +108,7 @@ pub(super) fn render_tabline(
     }
 }
 
-/// Draws one tab. Every tab starts with a `▎` mark, so neighbouring tabs
+/// Draws one tab. Every tab starts with a `┃` mark, so neighbouring tabs
 /// read as separate tabs: the current tab's mark has its own color and its
 /// label is bold, as Neovim's `TabLineSel`; the other marks are gray. A tab
 /// under the mouse is lighter, and the close icon shows on the tabs

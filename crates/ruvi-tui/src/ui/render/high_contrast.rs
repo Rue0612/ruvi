@@ -111,6 +111,7 @@ impl TablineTheme {
             active_bg: Color::Rgb(255, 255, 255),             // #FFFFFF (21:1)
             fill_bg: Color::Rgb(0, 0, 0),                     // #000000
             count_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
+            hidden_fg: Color::Rgb(255, 255, 255),             // #FFFFFF on fill_bg
             indicator_fg: Color::Rgb(0, 0, 0),                // #000000 on active_bg
             inactive_indicator_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
             hover_bg: Color::Rgb(86, 90, 112),                // #565A70 (3.08:1 vs black)

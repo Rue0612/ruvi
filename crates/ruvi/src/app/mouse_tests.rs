@@ -32,7 +32,7 @@ fn hover_then_click_on_the_icon_closes_that_tab() {
     let grid = CellGrid::new(COLS, ROWS);
     sync_viewport(&mut editor, COLS, ROWS);
 
-    // `▎a.rs  x ▎b.rs  x `: the first tab's icon is at column 7.
+    // `┃a.rs  x ┃b.rs  x `: the first tab's icon is at column 7.
     assert!(handle_mouse_event(
         mouse(MouseKind::Moved, 2),
         &mut editor,

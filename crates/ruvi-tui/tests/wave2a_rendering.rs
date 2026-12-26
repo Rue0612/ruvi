@@ -212,7 +212,7 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let tabline = grid.row_text(0);
     assert_eq!(
         tabline,
-        "▎alpha.rs ▎+ 日本語.rs ▎gamma.rs                 X"
+        "┃alpha.rs ┃+ 日本語.rs ┃gamma.rs                 X"
     );
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.

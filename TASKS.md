@@ -41,3 +41,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 ## Later, not scheduled
 
 - `T9.1` A standard editing mode with the mouse and common keys, no Vim modes (decision 0011).
+- `T9.2` Folders that group tabs.
+- `T9.3` A tab bar that scrolls, as an option next to the pages of decision 0048.
+- `T9.4` Tabs in a side bar, as in the Arc browser.
+- `T9.5` A hidden tab bar that shows when the mouse reaches the edge of the screen, or in the center with a key.
