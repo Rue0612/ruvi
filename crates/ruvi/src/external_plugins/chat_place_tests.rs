@@ -142,6 +142,26 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
     assert!(shows(&rig, "c-5") > Some(header));
     assert_eq!(shows(&rig, "Themes"), None);
 
+    let mut long = CellGrid::new(WIDTH, HEIGHT);
+    let theme = UiTheme::default();
+    let block = ChatBlock {
+        id: 3,
+        kind: wire::ChatBlockKind::Agent,
+        text: "word ".repeat(400),
+    };
+    let params = ChatAppendParams {
+        tab: TabRef(rig.tab.0),
+        blocks: vec![block],
+    };
+    let chats = &mut rig.ui.chats;
+    chats.append(&mut rig.editor, "harness", params).unwrap();
+    chats.render(&rig.editor, &mut long, &theme, false);
+    let before = long.snapshot_text();
+    let shown = chats.map_here(&rig.editor).unwrap();
+    let maps = &rig.ui.maps;
+    maps.render_over_chat(shown, &rig.editor, &mut long, &theme);
+    assert_eq!(long.snapshot_text(), before, "it hides no text");
+
     let _ = rig.ui.map_command(TOGGLE_OVERVIEW, &mut rig.editor);
     assert!(shows(&rig, "3/4 ruvi").is_some(), "the whole map");
 
