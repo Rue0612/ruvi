@@ -3,7 +3,6 @@
 
 use std::sync::OnceLock;
 
-use super::diagnostic_lines::refresh_diagnostic_lines;
 use super::virtual_lines::shown_virtual_lines;
 use super::*;
 
@@ -152,7 +151,6 @@ impl EditorState {
             };
             win.viewport = (text_cols, text_rows);
             rebuild_window_display_map(win, buf);
-            refresh_diagnostic_lines(win, buf, &self.diagnostics);
             ensure_cursor_visible_in_window(win, buf);
         }
 

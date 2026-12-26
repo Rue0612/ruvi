@@ -8,7 +8,9 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::{VirtualLine, VirtualLineKind, WindowState};
+use super::{
+    EditorState, VirtualLine, VirtualLineKind, WindowState, ensure_cursor_visible_in_window,
+};
 use crate::buffer::Buffer;
 use crate::coords::BufferRow;
 use crate::diagnostics::{Diagnostic, DiagnosticStore};
@@ -23,24 +25,41 @@ const MIN_TEXT: usize = 20;
 /// Most lines of one message.
 const MAX_LINES: usize = 6;
 
-/// Computes again what [`WindowState`] draws under its lines.
-pub(super) fn refresh_diagnostic_lines(
-    win: &mut WindowState,
-    buf: &Buffer,
-    store: &DiagnosticStore,
-) {
-    if !store.has_plugin_sets(win.buffer_id) {
-        if !win.diagnostic_lines.is_empty() {
-            win.diagnostic_lines = Arc::default();
+impl EditorState {
+    /// Brings the plugin messages drawn under lines up to date with the
+    /// diagnostics, the text and the window sizes, keeping each cursor on
+    /// screen. Call before drawing: plugins mark lines at any time.
+    pub fn sync_diagnostic_lines(&mut self) {
+        for win in self.windows.values_mut() {
+            if let Some(buf) = self.buffers.get(&win.buffer_id)
+                && refresh(win, buf, &self.diagnostics)
+            {
+                ensure_cursor_visible_in_window(win, buf);
+            }
         }
-        return;
     }
-    let found = store.for_buffer(win.buffer_id, buf);
+}
+
+/// Computes again what `win` draws under its lines. Returns whether that
+/// changed.
+fn refresh(win: &mut WindowState, buf: &Buffer, store: &DiagnosticStore) -> bool {
+    let found = if store.has_plugin_sets(win.buffer_id) {
+        store.for_buffer(win.buffer_id, buf)
+    } else if win.diagnostic_lines.is_empty() {
+        return false;
+    } else {
+        Vec::new()
+    };
     let size = (
         usize::from(win.viewport.0),
         usize::from(win.options.tabstop),
     );
-    win.diagnostic_lines = Arc::new(lines_under(&found, buf, size));
+    let lines = lines_under(&found, buf, size);
+    let changed = *win.diagnostic_lines != lines;
+    if changed {
+        win.diagnostic_lines = Arc::new(lines);
+    }
+    changed
 }
 
 /// The messages of the plugin diagnostics in `found`, by the row each is
