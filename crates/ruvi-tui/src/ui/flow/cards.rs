@@ -12,6 +12,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::selection::SELECTION_MARKER;
 
 use super::layers::style_color;
 use super::map::{
@@ -320,18 +321,26 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         pen.end = end.saturating_sub(cells + STATUS_GAP).max(left);
         pen.at.0 = left;
     }
-    if !card.label.is_empty() {
-        if border.is_some() {
-            pen.at = (b.x + LABEL_COL, b.y);
-            pen.end = end;
-            pen.write(&format!(" {} ", card.label), line.0, CellModifiers::NONE);
-            pen.at = (left, b.y + inset);
-        } else {
-            let muted = theme.plugin_fg(PluginRole::Muted);
-            pen.write(&format!("{} ", card.label), muted, CellModifiers::NONE);
-        }
+    let title_end = pen.end;
+    if !card.label.is_empty() && border.is_some() {
+        pen.at = (b.x + LABEL_COL, b.y);
+        pen.end = end;
+        pen.write(&format!(" {} ", card.label), line.0, CellModifiers::NONE);
+        pen.at = (left, b.y + inset);
+        pen.end = title_end;
     }
-    pen.write(&b.title, theme.fg, CellModifiers::BOLD);
+    if b.selected {
+        pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
+    }
+    if !card.label.is_empty() && border.is_none() {
+        pen.write(&format!("{} ", card.label), theme.fg, CellModifiers::NONE);
+    }
+    let title_weight = if b.selected {
+        CellModifiers::BOLD
+    } else {
+        CellModifiers::NONE
+    };
+    pen.write(&b.title, theme.fg, title_weight);
     pen.end = end;
     for (row, spans) in (b.y + inset + 1..).zip(&card.lines) {
         pen.at = (left, row);
