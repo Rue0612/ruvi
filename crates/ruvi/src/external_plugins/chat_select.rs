@@ -20,7 +20,7 @@ impl ChatTab {
     }
 
     /// The index of the selected block, after taking in a search's move.
-    fn selected(&mut self, editor: &mut EditorState) -> Option<usize> {
+    pub(super) fn selected(&mut self, editor: &mut EditorState) -> Option<usize> {
         let area = chat_area(editor);
         self.settle(editor, area);
         let layout = self.layout_for(area.width);
@@ -41,7 +41,7 @@ impl ChatTab {
 }
 
 impl ChatTabs {
-    fn active_mut(&mut self, editor: &EditorState) -> Option<&mut ChatTab> {
+    pub(super) fn active_mut(&mut self, editor: &EditorState) -> Option<&mut ChatTab> {
         let tab = editor.active_tab_id();
         self.tabs.iter_mut().find(|t| t.tab == tab)
     }
