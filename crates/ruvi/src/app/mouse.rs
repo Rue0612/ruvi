@@ -1,5 +1,7 @@
 //! Mouse input: clicks, drags, scrolling, fold markers and the tabline.
 
+use std::time::Instant;
+
 use crate::*;
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -145,8 +147,8 @@ pub(crate) fn handle_mouse_event(
 }
 
 /// A left click on the tabline row: a tab's close icon closes that tab, the
-/// `X` in the last column closes the current tab (Neovim), and a tab
-/// switches to it. Returns `true` when something changed.
+/// `X` in the last column closes the current tab (Neovim), a tab switches to
+/// it, and a double click keeps the preview tab. Returns `true` when something changed.
 fn tabline_click(
     column: u16,
     editor: &mut EditorState,
@@ -164,17 +166,20 @@ fn tabline_click(
         if tab == editor.active_tab_id() {
             modal.exit_visual_on_focus_change();
         }
-        if editor.close_tab_by_id(tab).is_err() {
+        if modal.close_tab(tab, editor).is_err() {
             return false;
         }
         let _ = editor.set_hovered_tab(None);
     } else {
-        match tabline_hit_test(&tabs, &tab_close, term_cols, column, 0) {
-            Some(target) if target != editor.active_tab_id() => {
-                modal.exit_visual_on_focus_change();
-                editor.switch_tab(target);
-            }
-            _ => return false,
+        let Some(target) = tabline_hit_test(&tabs, &tab_close, term_cols, column, 0) else {
+            return false;
+        };
+        let double = editor.click_tab(target, Instant::now());
+        if target != editor.active_tab_id() {
+            modal.exit_visual_on_focus_change();
+            editor.switch_tab(target);
+        } else if !(double && editor.pin(editor.active_buffer_id())) {
+            return false;
         }
     }
     if viewports_need_sync(editor, term_cols, term_rows) {

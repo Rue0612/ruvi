@@ -52,3 +52,64 @@ fn hover_then_click_on_the_icon_closes_that_tab() {
     assert_eq!(editor.active_tab_id(), second);
     assert_ne!(first, second);
 }
+
+/// The icon of a tab with unsaved changes goes to that tab and asks.
+#[test]
+fn the_icon_of_an_unsaved_file_asks_first() {
+    let mut editor = EditorState::new();
+    let id = editor.open_text("a", Some(PathBuf::from("a.rs")));
+    let first = editor.active_tab_id();
+    let mut modal = ModalEngine::new();
+    for &key in ruvi_modal::KeySequence::parse("ix<Esc>")
+        .unwrap()
+        .as_slice()
+    {
+        for action in modal.handle_key(key, &build_scope_context(&editor)) {
+            modal.execute_action(action, &mut editor).unwrap();
+        }
+    }
+    let _ = editor.new_tab();
+    editor.set_tab_close(ruvi_core::editor::TabClose {
+        icon: "x".to_owned(),
+        ..ruvi_core::editor::TabClose::default()
+    });
+    let grid = CellGrid::new(COLS, ROWS);
+    sync_viewport(&mut editor, COLS, ROWS);
+    // `┃+ a.rs  x ┃`: the changes mark moves the icon two columns.
+    handle_mouse_event(mouse(MouseKind::Moved, 2), &mut editor, &mut modal, &grid);
+    let click = mouse(MouseKind::Down(MouseButton::Left), 9);
+    assert!(handle_mouse_event(click, &mut editor, &mut modal, &grid));
+    assert_eq!(editor.active_tab_id(), first);
+    assert_eq!(editor.tab_count(), 2);
+    assert_eq!(modal.save_question().unwrap().closing, Some(id));
+
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    app::save_question::ask(&mut editor, &mut modal, &mut services);
+    let dialog = editor.dialog().unwrap();
+    assert_eq!(dialog.body, ["a.rs has unsaved changes."]);
+    assert!(editor.confirm_prompt().is_none(), "asked in one place");
+}
+
+#[test]
+fn a_double_click_keeps_the_preview_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.rs");
+    std::fs::write(&file, "a\n").unwrap();
+    let mut editor = EditorState::new();
+    let _ = editor.new_tab();
+    editor.open_file(&file).unwrap();
+    let mut modal = ModalEngine::new();
+    let grid = CellGrid::new(COLS, ROWS);
+    sync_viewport(&mut editor, COLS, ROWS);
+    assert!(editor.tab_snapshots()[1].preview);
+    // `┃[No Name]  ` takes the first columns, the file's tab follows.
+    let tab_close = editor.tab_close().clone();
+    let tabs = editor.tab_snapshots();
+    let column = (0..COLS)
+        .find(|&col| tabline_hit_test(&tabs, &tab_close, COLS, col, 0) == Some(tabs[1].id))
+        .unwrap();
+    let click = mouse(MouseKind::Down(MouseButton::Left), column);
+    assert!(!handle_mouse_event(click, &mut editor, &mut modal, &grid));
+    assert!(handle_mouse_event(click, &mut editor, &mut modal, &grid));
+    assert!(!editor.tab_snapshots()[1].preview);
+}

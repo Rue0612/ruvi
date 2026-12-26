@@ -62,16 +62,15 @@ fn a_draft_is_edited_but_never_written() {
     assert!(!editor.is_draft(id));
 }
 
-/// `:bnext` skips scratch buffers; deleting one forgets it.
+/// Lists skip scratch buffers; deleting one forgets it.
 #[test]
-fn buffer_cycling_skips_scratch_and_delete_forgets_it() {
+fn listing_skips_scratch_and_delete_forgets_it() {
     let mut editor = EditorState::new();
     let a = editor.open_text("a", Some(PathBuf::from("/tmp/a")));
     let scratch = editor.open_text("s", None);
     let b = editor.open_text("b", Some(PathBuf::from("/tmp/b")));
     editor.set_scratch(scratch);
-    assert_eq!(editor.next_buffer(), a);
-    assert_eq!(editor.next_buffer(), b);
+    assert_eq!(editor.listed_buffer_ids().collect::<Vec<_>>(), [a, b]);
     editor.delete_buffer(scratch, true).unwrap();
     assert!(!editor.is_scratch(scratch));
 }

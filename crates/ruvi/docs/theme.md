@@ -54,6 +54,7 @@ rust = "#fab387"
 - `more_msg_fg` — Prompts under a long message or question
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
+- `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
@@ -69,6 +70,7 @@ rust = "#fab387"
 - `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
 - `tabline_close_fg` — Close icon of a tab
+- `tabline_preview_fg` — `┋` mark of the current tab when it is the preview tab. Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
 - `statusline_replace_bg` — Mode background in Replace mode

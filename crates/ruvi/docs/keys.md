@@ -9,6 +9,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
+- `<leader>k` — Keep this tab (`:help preview-tab`)
 - `<leader>uw` — Toggle line wrap
 - `<leader>tt` — Open a terminal here (`:help external_terminal`)
 - `<leader>z` / `<leader>Z` / `<leader>O` — Toggle fold / close all / open all (`:help folds`)
@@ -20,7 +21,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `gra` — Code actions, also in Visual mode (`:help lsp`)
 - `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `<C-w>d` — Diagnostics of this line (`:help lsp`)
-- `]c` / `[c` — Next / previous diff change
+- `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)

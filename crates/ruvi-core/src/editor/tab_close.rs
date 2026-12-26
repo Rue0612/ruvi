@@ -1,9 +1,11 @@
 //! The close button drawn after each tab's label on the tabline, and the tab
 //! under the mouse that shows it.
 
+use std::time::{Duration, Instant};
+
 use unicode_width::UnicodeWidthStr;
 
-use super::{EditorState, LayoutError, TabId};
+use super::{EditorState, TabId};
 
 /// Close icon used without a Nerd Font.
 pub const TAB_CLOSE_ICON_PLAIN: &str = "✕";
@@ -11,6 +13,9 @@ pub const TAB_CLOSE_ICON_PLAIN: &str = "✕";
 pub const TAB_CLOSE_ICON_NERD: &str = "\u{F0156}";
 /// Default blank columns between a tab's label and its close icon.
 pub const TAB_CLOSE_DEFAULT_PADDING: u16 = 2;
+
+/// Longest time between the two clicks of a double click on a tab.
+const TAB_DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Which tabs show their close button (`tab_close_button` in `config.toml`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,27 +106,20 @@ impl EditorState {
         changed
     }
 
-    /// Closes tabpage `id`, keeping the current tab current when `id` is
-    /// another tab. Buffers stay loaded, as with [`EditorState::close_tab`].
-    ///
-    /// # Errors
-    ///
-    /// `LayoutError::CannotCloseLastWindow` when `id` is the only tabpage.
-    pub fn close_tab_by_id(&mut self, id: TabId) -> Result<TabId, LayoutError> {
-        let current = self.active_tab;
-        if id != current && !self.switch_tab(id) {
-            return Ok(current);
-        }
-        let next = self.close_tab()?;
-        if id != current && self.switch_tab(current) {
-            return Ok(current);
-        }
-        Ok(next)
+    /// Records a left click on tab `id` at `now`, and tells whether it is the
+    /// second of a double click.
+    pub fn click_tab(&mut self, id: TabId, now: Instant) -> bool {
+        let double = self.clicked_tab.is_some_and(|(tab, at)| {
+            tab == id && now.saturating_duration_since(at) <= TAB_DOUBLE_CLICK
+        });
+        self.clicked_tab = (!double).then_some((id, now));
+        double
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::LayoutError;
     use super::*;
 
     #[test]
@@ -132,6 +130,24 @@ mod tests {
         assert!(!editor.set_hovered_tab(Some(tab)));
         assert!(editor.tab_snapshots()[0].hovered);
         assert!(editor.set_hovered_tab(None));
+    }
+
+    #[test]
+    fn a_double_click_is_two_quick_clicks_on_one_tab() {
+        let mut editor = EditorState::new();
+        let (first, second) = (editor.active_tab_id(), editor.new_tab());
+        let start = Instant::now();
+        assert!(!editor.click_tab(first, start));
+        assert!(!editor.click_tab(second, start));
+        assert!(editor.click_tab(second, start + TAB_DOUBLE_CLICK));
+        assert!(
+            !editor.click_tab(second, start + TAB_DOUBLE_CLICK),
+            "a third click"
+        );
+        assert!(
+            !editor.click_tab(second, start + TAB_DOUBLE_CLICK * 3),
+            "too late"
+        );
     }
 
     #[test]

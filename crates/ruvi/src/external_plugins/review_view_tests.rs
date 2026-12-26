@@ -328,3 +328,20 @@ fn finishing_does_not_ask_about_a_rejected_file() {
     assert_eq!(done, ReviewCommand::Done(None));
     assert_eq!(ui.reviews.store.sessions().len(), 0);
 }
+
+/// A file the user opened beside the review keeps its window, and its
+/// unsaved changes, when the review ends.
+#[test]
+fn finishing_keeps_a_file_opened_beside_the_review() {
+    let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let tab = editor.active_tab_id();
+    editor.split_active(SplitAxis::Vertical, true);
+    let notes = editor.open_text("notes", Some(PathBuf::from("/work/notes")));
+    type_at_start(&mut editor, "my ").unwrap();
+    let _ = ui.review_command(FINISH, "", &mut editor);
+    assert_eq!(ui.reviews.store.sessions().len(), 0);
+    let kept = editor.buffer(notes).unwrap();
+    assert!(kept.is_dirty());
+    assert_eq!(kept.rope().to_string(), "my notes");
+    assert_eq!(editor.tabs()[&tab].len(), 1);
+}

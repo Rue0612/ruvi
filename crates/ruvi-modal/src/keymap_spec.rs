@@ -87,6 +87,7 @@ pub const BUILTIN_DEFAULTS: &[DefaultBinding] = &[
         "diagnostics.to_loclist",
         "Open diagnostic [Q]uickfix list",
     ),
+    row("normal", "<leader>k", "tab.pin", "[K]eep this tab"),
     row("normal", "<leader>uw", "wrap.toggle", "Toggle line wrap"),
     row("normal", "<leader>z", "fold.toggle", "Toggle [Z]fold"),
     row("normal", "<leader>Z", "fold.close_all", "Close all folds"),
@@ -165,6 +166,20 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("search.clear_highlight", Action::ClearSearchHighlight),
         ("diagnostics.to_loclist", Action::DiagnosticsToLoclist),
         ("diagnostics.float", Action::OpenDiagnosticFloat),
+        (
+            "git.next_change",
+            Action::JumpDiffHunk {
+                forward: true,
+                count: 1,
+            },
+        ),
+        (
+            "git.prev_change",
+            Action::JumpDiffHunk {
+                forward: false,
+                count: 1,
+            },
+        ),
         ("quickfix.select", Action::QuickfixSelectCurrent),
         ("wrap.toggle", Action::ToggleWrap),
         ("fold.toggle", Action::FoldToggle(1)),
@@ -180,6 +195,7 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("window.only", Action::OnlyWindow),
         ("window.equalize", Action::EqualizeWindows),
         ("window.switch_recent", Action::SwitchRecentWindow),
+        ("tab.pin", Action::PinTab),
         ("tab.next", Action::NextTab(1)),
         ("tab.prev", Action::PrevTab(1)),
         ("scroll.center", Action::ScrollCursorCenter),
