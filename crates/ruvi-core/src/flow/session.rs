@@ -40,6 +40,8 @@ pub struct FlowSession {
     pub layout: FlowLayout,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
+    /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
+    pub back: bool,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -60,6 +62,7 @@ impl PartialEq for FlowSession {
             && self.groups == other.groups
             && self.layout == other.layout
             && self.summary == other.summary
+            && self.back == other.back
     }
 }
 

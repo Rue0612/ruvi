@@ -25,6 +25,9 @@ const BEYOND_WIDTH: usize = 13;
 const COMFORTABLE_WIDTH: usize = 24;
 /// The gaps between columns, and beside a narrow one, when room is short.
 const TIGHT_GAP: usize = 2;
+/// Free columns and rows round the outer map, where a line can go round its
+/// cards.
+const LANE: usize = 4;
 const BEYOND_GAP: usize = 1;
 
 fn card(session: &FlowSession, node: usize) -> Option<&FlowCardState> {
@@ -149,6 +152,8 @@ impl Widths {
 /// Where each column of a map starts and how wide it is.
 struct Columns {
     first: i16,
+    /// Free columns and rows round the cards.
+    lane: usize,
     /// Start and width, from the leftmost column.
     at: Vec<(usize, usize)>,
 }
@@ -159,6 +164,7 @@ impl Columns {
         beyond: &BTreeSet<usize>,
         view: usize,
         from_afar: bool,
+        lane: usize,
     ) -> Self {
         let columns = || cards.iter().map(|(_, at)| at.column);
         let first = columns().min().unwrap_or(0).min(-1);
@@ -173,12 +179,21 @@ impl Columns {
                 && here.peek().is_some()
                 && here.all(|(n, _)| beyond.contains(n))
         };
+        let narrowed = (first..=last).filter(|c| narrow(*c)).count();
+        // Narrow columns beyond the three may leave no room for a lane.
+        let with_lane = Widths::new(narrowed, view.saturating_sub(2 * lane));
+        let lane = if narrowed == 0 || with_lane.gap == CARD_COLUMN_GAP {
+            lane
+        } else {
+            0
+        };
+        let view = view.saturating_sub(2 * lane);
         let widths = if from_afar {
             Widths::from_afar(view)
         } else {
-            Widths::new((first..=last).filter(|c| narrow(*c)).count(), view)
+            Widths::new(narrowed, view)
         };
-        let mut x = 0;
+        let mut x = lane;
         let mut before = None;
         let at = (first..=last).map(|column| {
             let beyond = narrow(column);
@@ -200,6 +215,7 @@ impl Columns {
         });
         Self {
             first,
+            lane,
             at: at.collect(),
         }
     }
@@ -237,9 +253,16 @@ fn whole(
     let middle = cards.iter().position(|(_, at)| *at == MIDDLE);
     let links = links(session, &cards, middle);
     let to_middle: BTreeSet<_> = links.iter().filter(|l| l.tree).collect_ends();
+    // Room outside the cards for a line between two that are not the middle.
+    let lane = if name.is_none() && links.iter().any(|l| !l.tree) {
+        LANE
+    } else {
+        0
+    };
     let linked = links.iter().collect_ends();
     let beyond = linked.difference(&to_middle).map(|&at| cards[at].0);
-    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0, from_afar);
+    let columns = Columns::new(&cards, &beyond.collect(), sizes.view.0, from_afar, lane);
+    let lane = columns.lane;
     let rows = |(n, _): &(usize, FlowPlace)| card_rows(session, *n);
     let tallest = cards.iter().map(rows).max().unwrap_or(1);
     let above = cards.iter().map(|(_, at)| at.row.unsigned_abs()).max();
@@ -252,7 +275,7 @@ fn whole(
     let boxes = cards.iter().map(|(n, at)| {
         let (x, width) = columns.of(at.column);
         let row = above.saturating_add_signed(isize::from(at.row));
-        let y = row * step + (tallest - card_rows(session, *n)) / 2;
+        let y = lane + row * step + (tallest - card_rows(session, *n)) / 2;
         let mut b = card_box(session, *n, (x, y), width);
         if from_afar {
             afar::shorten(&mut b);
@@ -260,13 +283,13 @@ fn whole(
         b
     });
     let map = MapLayout {
-        width: columns.width(),
-        height: 2 * above * step + tallest,
+        width: columns.width() + lane,
+        height: 2 * above * step + tallest + 2 * lane,
         boxes: boxes.collect(),
         links,
         shape: FlowLayout::Around,
         from_afar,
-        middle: middle.map(|_| (columns.view_middle(), above * step + tallest / 2)),
+        middle: middle.map(|_| (columns.view_middle(), lane + above * step + tallest / 2)),
         ..MapLayout::default()
     };
     (map, middle)
@@ -334,7 +357,11 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
         map.level = map.trail.last().cloned();
     }
-    only_what_it_shares(&mut map, middle);
+    // On the outer map the cursor hides nothing: every card stays within
+    // reach.
+    if level.is_some() {
+        only_what_it_shares(&mut map, middle);
+    }
     map
 }
 

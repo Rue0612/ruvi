@@ -72,8 +72,8 @@ use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, 
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
-pub(crate) use self::chat_tab::PendingItem;
+pub(crate) use self::chat_actions::{CLEAR_MARKS, NOTHING_PENDING, PENDING, is_chat_command};
+pub(crate) use self::chat_tab::{PendingItem, PendingTarget};
 pub(crate) use self::docked::dock_area;
 pub(crate) use self::home_actions::is_home_command;
 pub use self::host_ui::PluginUi;

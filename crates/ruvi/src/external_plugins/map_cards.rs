@@ -103,7 +103,7 @@ impl CardKeys {
             .map(|(key, label)| (key.to_string(), label.clone()))
             .collect();
         let at = keys.len();
-        if map.level.is_some() {
+        if map.level.is_some() || session.back {
             keys.push((self.up.clone(), GO_OUT.to_owned()));
         }
         keys.push((self.back.clone(), GO_BACK.to_owned()));

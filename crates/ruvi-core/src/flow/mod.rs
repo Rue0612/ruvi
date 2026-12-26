@@ -115,6 +115,7 @@ impl FlowStore {
             layout: spec.layout,
             summary,
             revision: 1,
+            back: spec.back,
         });
         Ok(id)
     }

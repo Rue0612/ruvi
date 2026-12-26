@@ -1,7 +1,7 @@
 use ruvi_core::editor::{EditorState, TabId};
 
 use super::*;
-use crate::external_plugins::PendingItem;
+use crate::external_plugins::{PendingItem, PendingTarget};
 use crate::features::picker::{self, Picker};
 
 /// The pending list opens from the chat too, so it must show over it.
@@ -24,11 +24,14 @@ fn the_picker_draws_over_the_chat() {
         .get_mut::<Picker>()
         .unwrap()
         .open_pending(vec![PendingItem {
-            tab: TabId(tab.0),
-            block: 1,
-            kind: "question",
+            target: PendingTarget::Block {
+                tab: TabId(tab.0),
+                block: 1,
+            },
+            kind: "question".to_owned(),
             text: "Which crate?".to_owned(),
-            chat: "demo".to_owned(),
+            place: "demo".to_owned(),
+            on_map: false,
         }]);
     let mut grid = CellGrid::new(80, 24);
     draw_layers(Some(&ui), &plugins, &editor, &mut grid, &UiTheme::default());

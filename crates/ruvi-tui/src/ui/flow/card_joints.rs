@@ -1,0 +1,109 @@
+//! Where links meet cards with a light or double border. A line that stops in
+//! the cell beside a border leaves half a cell empty, so the border gets a
+//! glyph that reaches out to the link. Filled cards need none.
+
+use std::collections::BTreeMap;
+
+use ruvi_core::flow::map::MapBox;
+
+use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
+
+use super::card_links::Rank;
+use super::map::{Canvas, put};
+
+/// The side of a card a link comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy)]
+struct Joint {
+    side: Side,
+    rank: Rank,
+    color: Color,
+}
+
+/// The joints of the links of one map, to draw once the cards are drawn.
+#[derive(Clone, Default)]
+pub(super) struct Joints(BTreeMap<(usize, usize), Joint>);
+
+impl Joints {
+    /// Remembers that a link meets `card` on `side`, `at` that column of its
+    /// top or bottom, or that row of its left or right.
+    pub(super) fn add(&mut self, card: &MapBox, at: usize, side: Side, rank: Rank, color: Color) {
+        let cell = match side {
+            Side::Above => (at, card.y),
+            Side::Below => (at, card.y + card.height - 1),
+            Side::Left => (card.x, at),
+            Side::Right => (card.x + card.width - 1, at),
+        };
+        let new = Joint { side, rank, color };
+        let joint = self.0.entry(cell).or_insert(new);
+        if rank > joint.rank {
+            *joint = new;
+        }
+    }
+
+    /// Adds those of `other`.
+    pub(super) fn merge(&mut self, other: &Self) {
+        for (&cell, &new) in &other.0 {
+            let joint = self.0.entry(cell).or_insert(new);
+            if new.rank > joint.rank {
+                *joint = new;
+            }
+        }
+    }
+
+    /// Joins each link to the border it meets. Other cards, and text on a
+    /// border, stay as they are.
+    pub(super) fn draw(&self, canvas: Canvas, grid: &mut CellGrid) {
+        for (&at, joint) in &self.0 {
+            let cell = canvas
+                .cell(at.0, at.1)
+                .and_then(|(row, col)| grid.get(row, col));
+            let Some((glyph, bg)) = cell.and_then(|cell| {
+                let CellGrapheme::Inline(border) = &cell.grapheme else {
+                    return None;
+                };
+                Some((glyph(border.as_str(), *joint)?, cell.bg))
+            }) else {
+                continue;
+            };
+            put(
+                grid,
+                canvas,
+                at,
+                glyph,
+                (joint.color, bg, CellModifiers::NONE),
+            );
+        }
+    }
+}
+
+/// The glyph that joins `joint` to a `border` cell. A double border has no
+/// glyph with a heavy line, so a light one reaches out of it.
+fn glyph(border: &str, joint: Joint) -> Option<&'static str> {
+    let heavy = joint.rank != Rank::Plain;
+    let pick = |light, strong| Some(if heavy { strong } else { light });
+    match (border, joint.side) {
+        ("─" | "╌", Side::Above) => pick("┴", "┸"),
+        // A folder's line is low in its cell, beside the tab.
+        ("▁", Side::Above) => pick("│", "┃"),
+        ("─" | "╌", Side::Below) => pick("┬", "┰"),
+        ("│" | "┆", Side::Left) => pick("┤", "┥"),
+        ("│" | "┆", Side::Right) => pick("├", "┝"),
+        ("═", Side::Above) => Some("╧"),
+        ("═", Side::Below) => Some("╤"),
+        ("║", Side::Left) => Some("╢"),
+        ("║", Side::Right) => Some("╟"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "card_joints_tests.rs"]
+mod tests;
