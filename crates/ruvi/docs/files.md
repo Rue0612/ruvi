@@ -33,6 +33,10 @@ Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Recent Files (`<leader>s.`)
+
+The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
+
 ## What Ruvi remembers between sessions (`[history]`)
 
 Nothing, unless you turn it on: a history is a record of what you worked on. Each one has its own table in `config.toml`, with `enabled` (`false`) and `keep_days` (`30`, counted from the last use):
