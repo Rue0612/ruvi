@@ -88,7 +88,10 @@ pub(crate) fn run_answer(
     if answered {
         super::open_list::refresh(editor, services);
     }
-    done
+    if let Some(code) = done? {
+        return Ok(Some(code));
+    }
+    super::context_menu::run(editor, modal, config, grid, frontend, services)
 }
 
 /// Tells the services about each buffer a command saved. `written` says the

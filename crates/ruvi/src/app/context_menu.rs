@@ -1,0 +1,335 @@
+//! The menu of a right click on the editor or on a tab (the file tree and the
+//! list of open tabs hold their own).
+
+use std::cell::Cell;
+
+use ruvi_core::editor::TabId;
+use ruvi_core::overlays::{ContextMenu, MenuInput, MenuItem, MenuOutcome};
+use ruvi_modal::KeySequence;
+use ruvi_tui::ui::{context_menu_item_at, draw_context_menu};
+
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::*;
+
+const PLUGIN_NAME: &str = "editor_menu";
+
+/// Label and keys of an editor action: taking it types the keys.
+type Typed = (&'static str, &'static str);
+
+const SELECTION: &[&[Typed]] = &[&[("Copy", "y"), ("Cut", "d"), ("Paste", "p")]];
+const TEXT: &[&[Typed]] = &[&[("Paste", "p")]];
+/// Added where a language server may answer.
+const CODE: &[&[Typed]] = &[
+    &[("Go to definition", "gd"), ("References", "grr")],
+    &[
+        ("Rename", "grn"),
+        ("Code actions", "gra"),
+        ("Documentation", "K"),
+    ],
+];
+
+/// A tab's actions, in groups.
+const TAB: &[&[Typed]] = &[
+    &[("Go to tab", "<CR>")],
+    &[("Save and close", "x"), ("Close", "d")],
+];
+
+fn groups(of: &[&[Typed]]) -> Vec<Vec<MenuItem>> {
+    of.iter()
+        .map(|group| {
+            group
+                .iter()
+                .map(|&(label, keys)| MenuItem::new(label, keys))
+                .collect()
+        })
+        .collect()
+}
+
+/// What the open menu acts on.
+#[derive(Clone, Copy, Default)]
+enum Target {
+    #[default]
+    Text,
+    Tab(TabId),
+}
+
+#[derive(Default)]
+pub(crate) struct EditorMenu {
+    menu: Option<ContextMenu>,
+    target: Target,
+    /// A right click still to be answered, at `(row, col)`.
+    asked: Option<(u16, u16)>,
+    /// Keys of the chosen action, for the event loop to type.
+    typed: Option<String>,
+    /// Keys so far of an item whose key is longer than one.
+    pending: String,
+    /// The screen's size at the last draw, which places the menu.
+    screen: Cell<(u16, u16)>,
+}
+
+impl EditorMenu {
+    fn open(&mut self, target: Target, groups: Vec<Vec<MenuItem>>, at: (u16, u16)) {
+        self.target = target;
+        self.pending.clear();
+        self.menu = Some(ContextMenu::new(groups, at));
+    }
+
+    fn input(&mut self, input: &MenuInput, cx: &mut PluginContext<'_>) {
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        match menu.input(input) {
+            MenuOutcome::Open => {}
+            MenuOutcome::Closed => self.menu = None,
+            MenuOutcome::Chosen(index) => {
+                let keys = menu.items.get(index).map(|item| item.key.clone());
+                self.menu = None;
+                let Some(keys) = keys else {
+                    return;
+                };
+                match self.target {
+                    Target::Text => self.typed = Some(keys),
+                    Target::Tab(tab) if keys == "<CR>" => cx.request(HostRequest::GoToTab(tab)),
+                    Target::Tab(tab) => cx.request(HostRequest::CloseTab {
+                        tab,
+                        save: keys == "x",
+                    }),
+                }
+            }
+        }
+    }
+
+    /// The input `key` stands for; `None` while it starts a longer key.
+    fn read(&mut self, key: KeyPress) -> Option<MenuInput> {
+        let key = key.normalized();
+        let started = !self.pending.is_empty();
+        self.pending.push_str(&KeySequence(vec![key]).to_notation());
+        let items = self.menu.as_ref().map_or(&[][..], |menu| &menu.items);
+        if items
+            .iter()
+            .any(|item| item.key != self.pending && item.key.starts_with(&self.pending))
+            && !items.iter().any(|item| item.key == self.pending)
+        {
+            return None;
+        }
+        let typed = std::mem::take(&mut self.pending);
+        Some(match key.code {
+            ModalKeyCode::Esc => MenuInput::Cancel,
+            ModalKeyCode::Enter => MenuInput::Accept,
+            ModalKeyCode::Down => MenuInput::Down,
+            ModalKeyCode::Up => MenuInput::Up,
+            ModalKeyCode::Char('j') if !started => MenuInput::Down,
+            ModalKeyCode::Char('k') if !started => MenuInput::Up,
+            _ => MenuInput::Key(typed),
+        })
+    }
+}
+
+impl Plugin for EditorMenu {
+    fn name(&self) -> &'static str {
+        PLUGIN_NAME
+    }
+
+    fn has_focus(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        if let Some(input) = self.read(key) {
+            self.input(&input, cx);
+        }
+    }
+
+    fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        let at = (mouse.row, mouse.column);
+        match mouse.kind {
+            MouseKind::Down(MouseButton::Left) => {
+                // A click beside the menu only leaves it.
+                let input = self
+                    .menu
+                    .as_ref()
+                    .and_then(|menu| context_menu_item_at(menu, self.screen.get(), at))
+                    .map_or(MenuInput::Cancel, MenuInput::Click);
+                self.input(&input, cx);
+                true
+            }
+            MouseKind::Down(MouseButton::Right) => {
+                self.menu = None;
+                self.asked = Some(at);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
+        self.screen.set((grid.width(), grid.height()));
+        if let Some(menu) = &self.menu {
+            draw_context_menu(grid, theme, menu);
+        }
+    }
+}
+
+pub(crate) fn plugin_spec() -> PluginSpec {
+    PluginSpec {
+        name: PLUGIN_NAME,
+        load_on: LoadOn::Startup,
+        events: &[],
+        command_prefix: None,
+        factory: Box::new(|| Box::<EditorMenu>::default()),
+    }
+}
+
+/// Notes a right click on the editor's screen, for [`run`] to answer. A popup
+/// with focus answers its own.
+pub(crate) fn right_click(mouse: MouseEvent, services: &mut RuntimeServices) -> bool {
+    if mouse.kind != MouseKind::Down(MouseButton::Right) || services.plugins.has_focus() {
+        return false;
+    }
+    let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
+        return false;
+    };
+    plugin.asked = Some((mouse.row, mouse.column));
+    true
+}
+
+/// Opens the menu a right click asked for and types the keys of a chosen
+/// action. Returns the exit code when those keys quit.
+pub(crate) fn run(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    frontend: &mut CrosstermFrontend,
+    services: &mut RuntimeServices,
+) -> Result<Option<i32>, UiError> {
+    let code = services.lsp.is_some();
+    let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
+        return Ok(None);
+    };
+    if let Some(at) = plugin.asked.take() {
+        open_at(
+            plugin,
+            at,
+            editor,
+            modal,
+            (grid.width(), grid.height()),
+            code,
+        );
+    }
+    let Some(typed) = plugin.typed.take() else {
+        return Ok(None);
+    };
+    for key in typed.chars() {
+        let key = KeyPress::new(ModalKeyCode::Char(key), ModalKeyModifiers::NONE);
+        let context = build_scope_context(editor);
+        let actions = modal.handle_key(key, &context);
+        let done = execute_actions(actions, editor, modal, config, grid, frontend, services)?;
+        if done.is_some() {
+            return Ok(done);
+        }
+    }
+    Ok(None)
+}
+
+/// Opens the menu of what is at `(row, col)`: a tab of the tabline, or the
+/// text of a window, where the cursor moves first as with a left click.
+fn open_at(
+    plugin: &mut EditorMenu,
+    (row, col): (u16, u16),
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    (cols, rows): (u16, u16),
+    lsp: bool,
+) {
+    if editor.tabline_shown(rows) && row == 0 {
+        let tabs = editor.tab_snapshots();
+        if let Some(tab) = tabline_hit_test(&tabs, editor.tab_close(), cols, col, 0) {
+            plugin.open(Target::Tab(tab), groups(TAB), (row, col));
+        }
+        return;
+    }
+    let (rects, _, _) = editor.compute_tab_layout(cols, rows);
+    let Some(wr) = rects
+        .iter()
+        .find(|wr| rect_contains(wr.rect, col, row))
+        .copied()
+    else {
+        return;
+    };
+    let Some(buffer) = editor.window(wr.window_id).map(|win| win.buffer_id) else {
+        return;
+    };
+    // A plugin's view (chat, map, home) is a scratch buffer with its own keys.
+    if editor.is_scratch(buffer) {
+        return;
+    }
+    if wr.window_id != editor.active_window_id() {
+        modal.exit_visual_on_focus_change();
+        editor.focus_window(wr.window_id);
+        if viewports_need_sync(editor, cols, rows) {
+            sync_viewport(editor, cols, rows);
+        }
+    }
+    let visual = modal.mode().is_visual();
+    if !visual && modal.mode() != Mode::Normal {
+        return;
+    }
+    if !visual {
+        let fillers = editor.window_diff_filler_before(wr.window_id);
+        let at = editor.window(wr.window_id).and_then(|win| {
+            let buf = editor.buffer(win.buffer_id)?;
+            window_click_to_char_idx(col, row, wr.rect, win, buf, Mode::Normal, fillers.as_ref())
+        });
+        if let Some(at) = at {
+            editor.set_cursor(at);
+        }
+    }
+    let buf = editor.active_buffer();
+    let code = lsp
+        && buf.path().is_some_and(|path| {
+            buf.filetype().is_some() || ruvi_core::statusline::guess_filetype(path).is_some()
+        });
+    let mut all = groups(if visual { SELECTION } else { TEXT });
+    if code && !visual {
+        all.extend(groups(CODE));
+    }
+    plugin.open(Target::Text, all, (row, col));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn menu() -> EditorMenu {
+        let mut menu = EditorMenu::default();
+        menu.open(Target::Text, groups(CODE), (0, 0));
+        menu
+    }
+
+    fn typed(menu: &mut EditorMenu, key: char) -> Option<MenuInput> {
+        menu.read(KeyPress::new(
+            ModalKeyCode::Char(key),
+            ModalKeyModifiers::NONE,
+        ))
+    }
+
+    #[test]
+    fn a_long_key_waits_for_its_end_before_it_takes_an_item() {
+        let mut menu = menu();
+        assert_eq!(typed(&mut menu, 'g'), None);
+        assert_eq!(typed(&mut menu, 'r'), None);
+        assert_eq!(
+            typed(&mut menu, 'n'),
+            Some(MenuInput::Key("grn".to_owned()))
+        );
+    }
+
+    #[test]
+    fn j_and_k_move_and_capital_k_is_an_item() {
+        let mut menu = menu();
+        assert_eq!(typed(&mut menu, 'j'), Some(MenuInput::Down));
+        assert_eq!(typed(&mut menu, 'k'), Some(MenuInput::Up));
+        assert_eq!(typed(&mut menu, 'K'), Some(MenuInput::Key("K".to_owned())));
+    }
+}

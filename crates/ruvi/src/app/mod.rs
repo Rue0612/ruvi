@@ -5,6 +5,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod buffers;
+pub(crate) mod context_menu;
 pub(crate) mod dialog;
 pub(crate) mod history;
 pub(crate) mod input;

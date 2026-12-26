@@ -90,6 +90,9 @@ pub(crate) fn mouse(
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) -> bool {
+    if super::context_menu::right_click(mouse, services) {
+        return true;
+    }
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
