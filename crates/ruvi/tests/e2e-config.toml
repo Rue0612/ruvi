@@ -1,6 +1,6 @@
 # The config of the PTY tests: they wait for the classic `NORMAL` badge,
 # and one of them undoes across runs.
-config_version = 3
+config_version = 4
 
 [statusline]
 style = "classic"

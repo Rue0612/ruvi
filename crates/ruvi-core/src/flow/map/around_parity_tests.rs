@@ -18,6 +18,7 @@ fn node(id: &str, border: FlowBorder) -> FlowNodeState {
     let line = vec![FlowSpan {
         text: "3 agents".to_owned(),
         style: FlowStyle::Muted,
+        ..FlowSpan::default()
     }];
     FlowNodeState {
         id: id.to_owned(),
@@ -94,12 +95,13 @@ fn multi_hub_session(hubs: usize, per_hub: usize) -> FlowSession {
 }
 
 /// Reference implementation of the original `around` hub resolution for parity testing.
-fn ref_parent(session: &FlowSession, node: usize) -> Option<usize> {
+fn ref_parent_edge(session: &FlowSession, node: usize) -> Option<&FlowEdgeState> {
     let id = &session.nodes[node].id;
-    let found = session
-        .edges
-        .iter()
-        .find(|e| e.to == *id && e.from != *id)?;
+    session.edges.iter().find(|e| e.to == *id && e.from != *id)
+}
+
+fn ref_parent(session: &FlowSession, node: usize) -> Option<usize> {
+    let found = ref_parent_edge(session, node)?;
     session.nodes.iter().position(|n| n.id == found.from)
 }
 
@@ -160,18 +162,48 @@ fn ref_layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> (MapLay
         }
     }
     let mut map = place(session, &placed, shown.len() == 1, sizes);
-    map.links = links
-        .into_iter()
-        .map(|(from, to)| MapLink {
-            from,
-            to,
-            tree: true,
-            label: None,
-            style: FlowStyle::Default,
-            dimmed: false,
-        })
-        .collect();
-    map.level = entered.map(|(hub, _)| session.nodes[*hub].title.clone());
+    let make_link = |(from, to), tree, edge: Option<&FlowEdgeState>| MapLink {
+        from,
+        to,
+        tree,
+        label: edge.and_then(|e| e.label.clone()),
+        style: edge.map_or(FlowStyle::Default, |e| e.style),
+        dimmed: false,
+    };
+    let to_hub = links.iter().map(|&(from, to)| {
+        let edge = ref_parent_edge(session, placed[to].0);
+        make_link((from, to), true, edge)
+    });
+    let card = |id: &str| {
+        let node = session.nodes.iter().position(|n| n.id == id)?;
+        placed.iter().position(|(n, _)| *n == node)
+    };
+    let others = session.edges.iter().filter_map(|edge| {
+        let (from, to) = (card(&edge.from)?, card(&edge.to)?);
+        let known = |&(a, b): &(usize, usize)| (a, b) == (from, to) || (a, b) == (to, from);
+        let new = from != to && !links.iter().any(known);
+        new.then(|| make_link((from, to), false, Some(edge)))
+    });
+    map.links = to_hub.chain(others).collect();
+    if shown.len() > 1 {
+        map.links.retain(|link| link.tree);
+    }
+    if let Some((hub, _)) = entered {
+        map.level = Some(session.nodes[*hub].title.clone());
+        let mut all_placed = Vec::new();
+        for (column, (h, nodes)) in hubs.iter().enumerate() {
+            all_placed.push((*h, (column.cast_signed(), 0)));
+            for (index, node) in nodes.iter().enumerate() {
+                let (x, y) = column_slot(index);
+                all_placed.push((*node, (column.cast_signed() + x, y)));
+            }
+        }
+        let whole = place(session, &all_placed, false, sizes);
+        let there = whole.find(&session.nodes[*hub].id);
+        if let Some((here, there)) = map.boxes.first().zip(there) {
+            map.behind = behind(here, there, &whole);
+        }
+    }
     let selected = view.selected.as_deref();
     let at = [selected, Some(session.active_node.as_str())]
         .into_iter()

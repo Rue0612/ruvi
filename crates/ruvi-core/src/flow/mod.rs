@@ -6,26 +6,30 @@
 
 mod card;
 pub mod map;
+mod menu;
 mod session;
 mod types;
+mod typing;
 mod validate;
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 pub use self::card::{
-    FlowBorder, FlowCardState, FlowLayout, FlowSpan, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES,
-    MAX_LINE_SPANS, MAX_SPAN_CHARS,
+    FlowBorder, FlowCardState, FlowLayout, FlowPlace, FlowProgress, FlowSpan, MAX_CARD_LABEL_CHARS,
+    MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE, MAX_SPAN_CHARS,
 };
+pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
     FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowNodeKind,
     FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
-    FlowUpdateSpec, FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS,
-    MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES,
-    MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
-    MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    FlowUpdateSpec, FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_CARD_ACTIONS, MAX_CARD_EDGES,
+    MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
+    MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS,
+    MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
+    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
 
@@ -34,6 +38,8 @@ use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
     validate_edges, validate_filters, validate_groups, validate_nodes,
 };
+
+pub use self::typing::CardTyping;
 
 /// Whether `session` shows step cards. An [`FlowLayout::Around`] map lives
 /// only in its own tab.
@@ -72,8 +78,8 @@ impl FlowStore {
             "title",
             MAX_FLOW_TITLE_CHARS,
         )?;
-        let nodes = validate_nodes(spec.nodes)?;
-        let edges = validate_edges(spec.edges, &nodes)?;
+        let nodes = validate_nodes(spec.nodes, spec.layout)?;
+        let edges = validate_edges(spec.edges, &nodes, spec.layout)?;
         let filters = validate_filters(spec.filters)?;
         let active_filter = validate_active_filter(spec.active_filter, &filters)?;
         let groups = validate_groups(spec.groups)?;
@@ -97,6 +103,7 @@ impl FlowStore {
             nodes,
             edges,
             active_node,
+            asked: None,
             mode: match spec.layout {
                 FlowLayout::Tree => spec.mode,
                 FlowLayout::Around => FlowViewMode::Map,
@@ -141,6 +148,7 @@ impl FlowStore {
             if self.sessions[idx].node_index(&clean).is_none() {
                 return Err(FlowError::UnknownNode(clean));
             }
+            self.sessions[idx].asked = Some(clean.clone());
             if self.sessions[idx].active_node != clean {
                 self.sessions[idx].active_node = clean;
                 self.sessions[idx].input = None;

@@ -2,26 +2,34 @@
 //! keys, the actions of its cards, and what it shows around them. Placing,
 //! moving and the tab itself are the map tab's ([`super::map_tab`]).
 
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
 use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
-use ruvi_tui::ui::flow::{CardsFrame, hit_test_cards, render_cards};
-use ruvi_tui::ui::{CellGrid, UiTheme};
+use ruvi_tui::ui::flow::{
+    CardsFrame, hit_test_cards, keys_fit, render_card_menu, render_card_typing, render_cards,
+};
+use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
 use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_actions::{
-    BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP,
+    ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP, ZOOM_IN,
 };
-use super::map_tab::{MapTabs, layout_here, map_area};
+use super::map_menu::menu_keys;
+use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
+use super::map_typing::{OverCard, typing_keys};
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
+/// Word for the key that shows a map seen from afar closer.
+const CLOSER: &str = "closer";
 /// Word for `<CR>` on a card that opens its own map.
 const GO_IN: &str = "go in";
+/// Word for the key that opens the menu of a card.
+const SHOW_ACTIONS: &str = "actions";
 /// Word for the key that leaves a hub's own map.
 const GO_OUT: &str = "out";
 /// Word for the key that closes the map.
@@ -36,7 +44,9 @@ pub(super) fn is_cards(session: &FlowSession) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CardKeys {
     moves: String,
-    enter: String,
+    pub(super) enter: String,
+    actions: String,
+    zoom_in: String,
     up: String,
     back: String,
 }
@@ -59,19 +69,27 @@ impl CardKeys {
         Self {
             moves: keys(&[SELECT_LEFT, SELECT_DOWN, SELECT_UP, SELECT_RIGHT]),
             enter: keys(&[ENTER]),
+            actions: keys(&[ACTIONS]),
+            zoom_in: keys(&[ZOOM_IN]),
             up: keys(&[UP]),
             back: keys(&[BACK]),
         }
     }
 
     /// The keys that do something on the selected card, in reading order.
+    /// When they don't `fit`, the key of the card's menu stands for those of
+    /// its actions.
     fn shown(
         &self,
         session: &FlowSession,
         map: &MapLayout,
         goes_in: bool,
+        fit: impl Fn(&[(String, String)]) -> bool,
     ) -> Vec<(String, String)> {
         let mut keys = vec![(self.moves.clone(), MOVE.to_owned())];
+        if map.from_afar {
+            keys.push((self.zoom_in.clone(), CLOSER.to_owned()));
+        }
         let selected = map.selected();
         let node = selected.and_then(|b| session.nodes.iter().find(|n| n.id == b.id));
         let actions = node.map_or(&[][..], |n| &n.actions);
@@ -81,19 +99,29 @@ impl CardKeys {
             keys.push((self.enter.clone(), first.label.clone()));
         }
         let with_key = actions.iter().filter_map(|a| Some((a.key?, &a.label)));
-        keys.extend(with_key.map(|(key, label)| (key.to_string(), label.clone())));
+        let with_key: Vec<_> = with_key
+            .map(|(key, label)| (key.to_string(), label.clone()))
+            .collect();
+        let at = keys.len();
         if map.level.is_some() {
             keys.push((self.up.clone(), GO_OUT.to_owned()));
         }
         keys.push((self.back.clone(), GO_BACK.to_owned()));
         keys.retain(|(key, _)| !key.is_empty());
+        let at = at.min(keys.len());
+        let mut all = keys.clone();
+        all.splice(at..at, with_key);
+        if fit(&all) || self.actions.is_empty() {
+            return all;
+        }
+        keys.insert(at, (self.actions.clone(), SHOW_ACTIONS.to_owned()));
         keys
     }
 }
 
 /// Draws the cards of `session` over the map tab.
 pub(super) fn render(
-    (session, map): (&FlowSession, &MapLayout),
+    (session, map, over): (&FlowSession, &MapLayout, Option<&OverCard>),
     placement: MapPlacement,
     keys: &CardKeys,
     editor: &EditorState,
@@ -101,12 +129,28 @@ pub(super) fn render(
     theme: &UiTheme,
 ) {
     let goes_in = map.goes_in(session);
+    let area = map_area(editor);
     let frame = CardsFrame {
         title: &session.title,
         summary: &session.summary,
-        keys: &keys.shown(session, map, goes_in),
+        keys: &match over {
+            Some(OverCard::Menu(_)) => menu_keys(),
+            Some(OverCard::Typing(_)) => typing_keys(),
+            None => keys.shown(session, map, goes_in, |keys| keys_fit(keys, area)),
+        },
     };
-    render_cards(map, placement, frame, map_area(editor), grid, theme);
+    render_cards(map, placement, frame, area, grid, theme);
+    let placed = (map, placement);
+    match over {
+        Some(OverCard::Menu(menu)) => {
+            render_card_menu(menu, placed, &keys.enter, area, grid, theme);
+        }
+        Some(OverCard::Typing(typing)) => {
+            let cursor = render_card_typing(typing, placed, area, grid, theme);
+            grid.set_cursor(cursor, CursorShape::Bar);
+        }
+        None => {}
+    }
 }
 
 /// The card at screen `at`.
@@ -132,6 +176,13 @@ pub(super) fn is_bound(registry: &KeymapRegistry, filetype: &str, key: KeyPress)
 }
 
 impl MapTabs {
+    /// Whether tab `tab` shows a map of cards.
+    pub(super) fn shows_cards(&self, tab: TabId, flows: &PluginFlows) -> bool {
+        let flow = self.flow_in(tab);
+        let mut sessions = flows.sessions().iter();
+        sessions.any(|s| Some(s.id) == flow && is_cards(s))
+    }
+
     /// Goes to the map tab of flow `flow` when it is a map of cards, which
     /// shows nowhere else.
     pub(super) fn show_cards(&mut self, flow: u64, flows: &PluginFlows, editor: &mut EditorState) {
@@ -143,6 +194,24 @@ impl MapTabs {
         };
         map.came_from = here;
         let _ = editor.switch_tab(map.tab);
+    }
+
+    /// Goes to the card each plugin asked for on its open map of cards. While
+    /// a menu or a text box is open over the map, the card waits for it to
+    /// close. Returns whether a map changed.
+    pub(super) fn follow_plugins(&mut self, flows: &mut PluginFlows, editor: &EditorState) -> bool {
+        self.drop_old_boxes(flows);
+        let free = self.tabs.iter().filter(|t| t.over.is_none());
+        let free: Vec<_> = free.map(|t| (t.flow, t.tab)).collect();
+        let mut changed = false;
+        for (flow, tab) in free {
+            let session = flows.session_mut(flow).filter(|s| is_cards(s));
+            if let (Some(session), Some((_, view))) = (session, self.view_mut(tab)) {
+                let area = canvas_size(map_area(editor), session);
+                changed |= view.follow(session, sizes(editor), area);
+            }
+        }
+        changed
     }
 }
 
@@ -172,7 +241,7 @@ impl PluginUi {
             return false;
         };
         let (flow, action) = (session.id, action.id.clone());
-        self.flows.trigger(flow, &action);
+        self.run_card_action(flow, &action, editor);
         true
     }
 
@@ -184,13 +253,13 @@ impl PluginUi {
         let first = session.active().and_then(|n| n.actions.first());
         if let Some(action) = first.map(|a| a.id.clone()) {
             let flow = session.id;
-            self.flows.trigger(flow, &action);
+            self.run_card_action(flow, &action, editor);
         }
     }
 
     /// The flow of cards whose map is the active tab, with the card the map
     /// shows as selected active.
-    fn cards_here(&mut self, editor: &EditorState) -> Option<&FlowSession> {
+    pub(super) fn cards_here(&mut self, editor: &EditorState) -> Option<&FlowSession> {
         let (_, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         if !is_cards(session) {
             return None;
@@ -202,6 +271,7 @@ impl PluginUi {
 
     /// Reads the keys shown under the cards from the user's `[keymaps]`.
     pub(crate) fn sync_card_keys(&mut self, editor: &EditorState, registry: &KeymapRegistry) {
+        self.maps.drop_old_boxes(&self.flows);
         let tab = editor.active_tab_id();
         if !self.maps.shows_cards(tab, &self.flows) {
             self.maps.card_keys_sync = None;

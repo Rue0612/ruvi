@@ -3,7 +3,10 @@ use serde_json::{Value, json};
 
 use super::super::flow::FlowOutgoing;
 use super::super::map_actions::WHOLE;
+use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
+use crate::app::plugin_ui::draw_layers;
+use crate::plugin::PluginHost;
 
 /// A map as the harness sends it: `projects`, each with that many agents.
 fn open(ui: &mut PluginUi, editor: &mut EditorState, projects: &[usize]) -> u64 {
@@ -288,4 +291,91 @@ fn idle_ticks_skip_layout_and_navigation_runs_layout_at_most_once() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(text.contains("p0 updated"), "{text}");
+}
+
+/// Sends the map's flow `method` with `params`, as its plugin would.
+fn ask(ui: &mut PluginUi, editor: &mut EditorState, update: bool, params: Value) {
+    if update {
+        let params = serde_json::from_value(params).unwrap();
+        let _ = ui.flows.handle_update("harness", params).unwrap();
+    } else {
+        let params = serde_json::from_value(params).unwrap();
+        let _ = ui.flows.handle_focus("harness", &params).unwrap();
+    }
+    let _ = ui.sync_maps(editor);
+}
+
+#[test]
+fn an_open_map_goes_to_the_card_its_plugin_asks_for() {
+    let (mut ui, mut editor) = with_map(&[2, 1]);
+    let flow = ui.maps.flow_in(editor.active_tab_id()).unwrap();
+    let _ = ui.map_command(SELECT_RIGHT, &mut editor);
+    assert_eq!(selected(&mut ui, &editor), "p1");
+    ask(
+        &mut ui,
+        &mut editor,
+        false,
+        json!({ "flow": flow, "node": "p0/a1" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0/a1");
+    ask(
+        &mut ui,
+        &mut editor,
+        true,
+        json!({ "flow": flow, "active": "p0" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0");
+    let _ = ui.map_command(SELECT_RIGHT, &mut editor);
+    ask(
+        &mut ui,
+        &mut editor,
+        true,
+        json!({ "flow": flow, "title": "New" }),
+    );
+    ask(&mut ui, &mut editor, false, json!({ "flow": flow }));
+    assert_eq!(selected(&mut ui, &editor), "p1", "the user's card stays");
+}
+
+#[test]
+fn the_card_asked_for_waits_for_an_open_menu() {
+    let (mut ui, mut editor) = with_map(&[1]);
+    let flow = ui.maps.flow_in(editor.active_tab_id()).unwrap();
+    let _ = ui.map_command(ACTIONS, &mut editor);
+    ask(
+        &mut ui,
+        &mut editor,
+        false,
+        json!({ "flow": flow, "node": "p0/a0" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0");
+    ui.maps.tabs[0].over = None;
+    let _ = ui.sync_maps(&mut editor);
+    assert_eq!(selected(&mut ui, &editor), "p0/a0");
+}
+
+/// The window had the keys but was drawn under the map, so nobody saw it.
+#[test]
+fn a_plugin_window_draws_over_the_map() {
+    let (ui, editor) = with_map(&[2]);
+    let _ = editor.compute_tab_layout(80, 24);
+    let mut windows = PluginHost::new();
+    windows.register(views::plugin_spec(ViewSizes {
+        float_width: 60,
+        float_height: 70,
+        panel_width: 40,
+        panel_height: 40,
+    }));
+    assert!(windows.load(views::PLUGIN_NAME));
+    let view = json!({ "kind": "float", "lines": [[{ "text": "in the window" }]] });
+    let view = serde_json::from_value(view).unwrap();
+    let open = windows.get_mut::<PluginViews>().unwrap();
+    open.open("harness", view).unwrap();
+    let mut grid = CellGrid::new(80, 24);
+    draw_layers(Some(&ui), &windows, &editor, &mut grid, &UiTheme::default());
+    let screen: String = (0..24).map(|row| grid.row_text(row) + "\n").collect();
+    assert!(screen.contains("in the window"), "{screen}");
+    assert!(
+        screen.contains("3 agents"),
+        "the map is behind it: {screen}"
+    );
 }

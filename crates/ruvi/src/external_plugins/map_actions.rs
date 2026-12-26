@@ -49,6 +49,8 @@ pub(crate) const PREV_NODE: &str = "map.prev_node";
 pub(crate) const ENTER: &str = "map.enter";
 /// Goes up from a group's own map to the whole map.
 pub(crate) const UP: &str = "map.up";
+/// Opens the menu of the selected card.
+pub(crate) const ACTIONS: &str = "map.actions";
 /// Goes back from the map: to the review it belongs to, or out of a map of
 /// cards, which closes.
 pub(crate) const BACK: &str = "map.back";
@@ -98,6 +100,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("]n", NEXT_NODE, "Next node in the lesson order"),
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
+    key("a", ACTIONS, "Show what the selected card can do"),
     key("-", UP, "Go up one level"),
     key("q", BACK, "Go back"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
@@ -160,6 +163,9 @@ impl PluginUi {
         }
         if id == ENTER {
             return self.enter_map_node(editor);
+        }
+        if id == ACTIONS {
+            return self.open_card_menu(editor);
         }
         let coding = self.maps.code_in(editor.active_tab_id()).is_some();
         if coding && self.code_command(id, editor) {
