@@ -91,7 +91,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
-config_version = 3
+config_version = 4
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
@@ -208,13 +208,17 @@ fn tracing_log_file_permissions() {
     }
 }
 
-/// `[windows]` parses per-kind overrides; unset kinds follow `open`.
+/// `[windows]` parses per-kind overrides, and only `diff` takes `"split"`:
+/// the terminal never splits the screen (decision 0051).
 #[test]
-fn windows_section_parses_overrides() {
+fn windows_section_refuses_splits_but_for_diff() {
     use ruvi_core::placement::{WindowKind, WindowOpen};
-    let cfg: RuviConfig = toml::from_str("[windows]\nopen = \"split\"\nlists = \"tab\"\n").unwrap();
-    assert_eq!(cfg.windows.mode_for(WindowKind::Split), WindowOpen::Split);
-    assert_eq!(cfg.windows.mode_for(WindowKind::List), WindowOpen::Tab);
+    let cfg: RuviConfig = toml::from_str("[windows]\ndiff = \"tab\"\nlists = \"tab\"\n").unwrap();
+    assert_eq!(cfg.windows.mode_for(WindowKind::Diff), WindowOpen::Tab);
+    for key in ["open", "help", "lists", "split"] {
+        let asked = format!("[windows]\n{key} = \"split\"\n");
+        assert!(toml::from_str::<RuviConfig>(&asked).is_err(), "{key}");
+    }
     // The default keeps one window on screen.
     let default = RuviConfig::default().windows;
     assert_eq!(default.mode_for(WindowKind::Help), WindowOpen::Tab);
@@ -354,4 +358,109 @@ fn a_trusted_folder_outside_git_covers_only_itself() {
     roots.trust(project.parent().unwrap());
     assert!(!roots.is_trusted(&project));
     assert!(roots.is_trusted(project.parent().unwrap()));
+}
+
+#[test]
+fn unknown_top_level_and_nested_keys_warn_without_resetting_siblings() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+config_version = 4
+scrolloff = 7
+scroll_off = 5
+
+[completion]
+enabled = false
+max_items = 4
+bogus_opt = true
+
+[windows]
+open = "tab"
+lists = "tab"
+extra_win = "tab"
+"#,
+    )
+    .unwrap();
+    let (cfg, warnings) = RuviConfig::load_from_path_warnings(&path);
+    assert_eq!(cfg.scrolloff, 7);
+    assert!(!cfg.completion.enabled);
+    assert_eq!(cfg.completion.max_items, 4);
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("`scroll_off`")));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("`completion.bogus_opt`"))
+    );
+    assert!(warnings.iter().any(|w| w.contains("`windows.extra_win`")));
+    for w in &warnings {
+        assert!(!w.contains('\n'), "must be one line: {w}");
+    }
+
+    let (_, summary) = RuviConfig::load_from_path(&path);
+    let summary = summary.unwrap();
+    assert!(summary.contains("(+2 more, see the log)"), "{summary}");
+}
+
+#[test]
+fn plugin_config_and_keymaps_tables_do_not_trigger_unknown_key_warnings() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+config_version = 4
+
+[plugin.demo]
+url = "https://github.com/example/demo"
+version = "0.1"
+allow = ["ui"]
+
+[plugin.demo.config]
+custom_flag = true
+nested = { anything = "goes" }
+
+[keymaps.normal]
+"<leader>x" = "fold.toggle"
+
+[keymaps.filetype.rust.normal]
+"<leader>r" = ":write"
+"#,
+    )
+    .unwrap();
+    let (_, warning) = RuviConfig::load_from_path(&path);
+    assert_eq!(warning, None);
+}
+
+#[test]
+fn invalid_semantic_options_warn_and_apply_safe_fallbacks() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+config_version = 4
+leader = "ab"
+localleader = ""
+signcolumn = "maybe"
+inccommand = "bogus"
+"#,
+    )
+    .unwrap();
+    let (cfg, warnings) = RuviConfig::load_from_path_warnings(&path);
+    assert_eq!(warnings.len(), 4, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("`leader`")));
+    assert!(warnings.iter().any(|w| w.contains("`localleader`")));
+    assert!(warnings.iter().any(|w| w.contains("`signcolumn`")));
+    assert!(warnings.iter().any(|w| w.contains("`inccommand`")));
+    assert_eq!(cfg.leaders(), ruvi_modal::Leaders::DEFAULT);
+    assert!(cfg.to_window_options().signcolumn);
+    assert_eq!(cfg.inccommand_mode(), ruvi_modal::IncCommandMode::Split);
+
+    let (_, summary) = RuviConfig::load_from_path(&path);
+    let summary = summary.unwrap();
+    assert!(summary.contains("(+3 more, see the log)"), "{summary}");
+    assert!(!summary.contains('\n'), "{summary}");
 }

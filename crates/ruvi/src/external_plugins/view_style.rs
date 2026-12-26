@@ -23,6 +23,17 @@ pub(super) const fn style_color(style: Style, theme: &UiTheme) -> Color {
     }
 }
 
+/// The theme color of a text style on a selected list row.
+///
+/// `Style::Muted` is promoted to `theme.float_fg` so secondary text rendered
+/// over `theme.cursorline_bg` still meets WCAG 2.2 SC 1.4.3 (>= 4.5:1).
+pub(super) const fn selected_style_color(style: Style, theme: &UiTheme) -> Color {
+    match style {
+        Style::Muted => theme.float_fg,
+        other => style_color(other, theme),
+    }
+}
+
 /// Titles are bold; every other style is plain.
 pub(super) fn span_modifiers(style: Style) -> CellModifiers {
     if style == Style::Title {
@@ -50,6 +61,27 @@ pub(super) fn span_cell(
     (fg, bg, modifiers)
 }
 
+/// Like [`span_cell`], for a selected list row: promotes `Style::Muted` over
+/// `theme.cursorline_bg` to an AA-contrast foreground and adds
+/// [`CellModifiers::BOLD`].
+pub(super) fn selected_span_cell(
+    span: &Span,
+    bg: Color,
+    theme: &UiTheme,
+) -> (Color, Color, CellModifiers) {
+    let fg = if span.bg.is_none() {
+        selected_style_color(span.style, theme)
+    } else {
+        style_color(span.style, theme)
+    };
+    let modifiers = span_modifiers(span.style) | CellModifiers::BOLD;
+    let bg = span.bg.map_or(bg, |style| style_color(style, theme));
+    if span.style == Style::Background && fg == Color::Reset {
+        return (bg, Color::Reset, modifiers | CellModifiers::REVERSE);
+    }
+    (fg, bg, modifiers)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +102,19 @@ mod tests {
         theme.bg = Color::Reset;
         let cell = span_cell(&span, theme.bg, &theme, style_color);
         assert_eq!(cell, (brand, Color::Reset, CellModifiers::REVERSE));
+    }
+
+    #[test]
+    fn selected_muted_span_uses_float_fg_and_bold() {
+        let theme = UiTheme::default();
+        let span = Span {
+            text: "2m ago".into(),
+            style: Style::Muted,
+            bg: None,
+        };
+        let (fg, bg, modifiers) = selected_span_cell(&span, theme.cursorline_bg, &theme);
+        assert_eq!(fg, theme.float_fg);
+        assert_eq!(bg, theme.cursorline_bg);
+        assert!(modifiers.contains(CellModifiers::BOLD));
     }
 }

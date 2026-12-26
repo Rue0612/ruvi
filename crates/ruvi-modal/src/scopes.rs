@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, FloatId};
@@ -598,12 +599,19 @@ pub enum KeyResolution {
     Unmatched,
 }
 
+static NEXT_REGISTRY_REVISION: AtomicU64 = AtomicU64::new(1);
+
+fn next_registry_revision() -> u64 {
+    NEXT_REGISTRY_REVISION.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Layered keymap registry mapping `(KeyScope, KeySequence)` to `(Action, description)`.
 #[derive(Clone, Debug, Default)]
 pub struct KeymapRegistry {
     leaders: Leaders,
     bindings: BTreeMap<KeyScope, BTreeMap<KeySequence, (Action, CompactString)>>,
     groups: BTreeMap<KeySequence, CompactString>,
+    revision: u64,
 }
 
 /// One possible next key after a pending prefix, for key hint popups.
@@ -639,6 +647,12 @@ impl KeymapRegistry {
         self.leaders
     }
 
+    /// Monotonic revision incremented whenever bindings or group labels change.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Binds `seq` in `scope` to `(action, description)`, normalizing key presses.
     pub fn bind(
         &mut self,
@@ -652,6 +666,7 @@ impl KeymapRegistry {
             .entry(scope)
             .or_default()
             .insert(normalized, (action, description.into()));
+        self.revision = next_registry_revision();
     }
 
     /// Parses `notation` (supporting `<leader>` as `<Space>`) and binds it in `scope`.
@@ -681,6 +696,9 @@ impl KeymapRegistry {
         if self.bindings.get(scope).is_some_and(BTreeMap::is_empty) {
             self.bindings.remove(scope);
         }
+        if removed.is_some() {
+            self.revision = next_registry_revision();
+        }
         removed
     }
 
@@ -695,6 +713,7 @@ impl KeymapRegistry {
     ) -> Result<(), ModalError> {
         let seq = KeySequence::parse_with(prefix, self.leaders)?;
         self.groups.insert(seq, label.into());
+        self.revision = next_registry_revision();
         Ok(())
     }
 
@@ -931,41 +950,21 @@ impl KeymapRegistry {
 /// Applies shift transformation when a terminal emits an unshifted character with `SHIFT`
 /// (e.g., Kitty `CSI u` without alternate key reporting).
 fn shift_char(ch: char) -> char {
+    const FROM: &str = "1234567890-=[]\\;',./`";
+    const TO: &str = "!@#$%^&*()_+{}|:\"<>?~";
     if ch.is_ascii_lowercase() {
         return ch.to_ascii_uppercase();
     }
-    match ch {
-        '1' => '!',
-        '2' => '@',
-        '3' => '#',
-        '4' => '$',
-        '5' => '%',
-        '6' => '^',
-        '7' => '&',
-        '8' => '*',
-        '9' => '(',
-        '0' => ')',
-        '-' => '_',
-        '=' => '+',
-        '[' => '{',
-        ']' => '}',
-        '\\' => '|',
-        ';' => ':',
-        '\'' => '"',
-        ',' => '<',
-        '.' => '>',
-        '/' => '?',
-        '`' => '~',
-        _ => {
-            if ch.is_lowercase() {
-                let mut upper = ch.to_uppercase();
-                if let (Some(u), None) = (upper.next(), upper.next()) {
-                    return u;
-                }
-            }
-            ch
+    if let Some(idx) = FROM.find(ch) {
+        return TO.as_bytes()[idx] as char;
+    }
+    if ch.is_lowercase() {
+        let mut upper = ch.to_uppercase();
+        if let (Some(u), None) = (upper.next(), upper.next()) {
+            return u;
         }
     }
+    ch
 }
 
 #[cfg(test)]

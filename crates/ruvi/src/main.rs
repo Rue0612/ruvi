@@ -292,18 +292,18 @@ struct RuntimeServices {
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
-    let (xdg_paths, mut config, ui_theme, trusted_roots, config_problem, theme_warning) =
+    let (xdg_paths, mut config, ui_theme, trusted_roots, config_problems, theme_warning) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
-            let (cfg, problem) = RuviConfig::load_reporting(&paths);
+            let (cfg, problems) = RuviConfig::load_reporting_all(&paths);
             let (theme, warning) =
                 load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
             let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust, problem, warning)
+            (Some(paths), cfg, theme, trust, problems, warning)
         } else {
             let cfg = RuviConfig::default();
             let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
-            (None, cfg, theme, TrustedRoots::default(), None, None)
+            (None, cfg, theme, TrustedRoots::default(), Vec::new(), None)
         };
 
     // Start with zero-cost MemoryClipboard; swap in lazy OsClipboard only after Frame 1.
@@ -336,7 +336,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     apply_initial_cursor(&mut editor, init_line, init_col);
     app::messages::record_startup_notices(
         &mut modal,
-        config_problem,
+        config_problems,
         theme_warning,
         open_errors,
         editor.active_buffer().guard_warning(),
@@ -877,7 +877,7 @@ pub fn mouse_click_to_char_idx(
         win,
         buf,
         mode,
-        diff_fillers.as_ref(),
+        diff_fillers.as_deref(),
     )
 }
 

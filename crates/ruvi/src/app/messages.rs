@@ -119,12 +119,12 @@ fn more_key(key: KeyPress) -> PromptKey {
 /// every notice enters `:messages` and the highest-severity notice stays visible.
 pub(crate) fn record_startup_notices(
     modal: &mut ModalEngine,
-    config_problem: Option<String>,
+    config_problems: Vec<String>,
     theme_warning: Option<String>,
     open_errors: Vec<String>,
     guard_warning: Option<String>,
 ) {
-    if let Some(msg) = config_problem {
+    for msg in config_problems {
         let severity = if msg.contains("migrated to config_version") {
             ruvi_modal::MessageSeverity::Info
         } else {

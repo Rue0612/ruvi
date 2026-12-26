@@ -39,8 +39,10 @@ mod load;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_menu;
 mod map_minimap;
 mod map_tab;
+mod map_typing;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
@@ -53,6 +55,7 @@ pub(crate) mod tabs;
 mod ui_loop;
 mod view_style;
 pub mod views;
+mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -70,15 +73,17 @@ use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, 
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) use self::chat_actions::{CLEAR_MARKS, PENDING, is_chat_command};
-pub(crate) use self::chat_tab::PendingItem;
+pub(crate) use self::chat_actions::{CLEAR_MARKS, NOTHING_PENDING, PENDING, is_chat_command};
+pub(crate) use self::chat_tab::{PendingItem, PendingTarget};
 pub(crate) use self::docked::dock_area;
 pub(crate) use self::home_actions::is_home_command;
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
-pub(crate) use self::review_actions::{GROUPS as REVIEW_GROUPS, ReviewCommand, is_review_command};
+pub(crate) use self::review_actions::{
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+};
 pub(crate) use self::review_reasons::register_review_commands;
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;

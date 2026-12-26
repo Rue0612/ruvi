@@ -49,6 +49,8 @@ pub(crate) const PREV_NODE: &str = "map.prev_node";
 pub(crate) const ENTER: &str = "map.enter";
 /// Goes up from a group's own map to the whole map.
 pub(crate) const UP: &str = "map.up";
+/// Opens the menu of the selected card.
+pub(crate) const ACTIONS: &str = "map.actions";
 /// Goes back from the map: to the review it belongs to, or out of a map of
 /// cards, which closes.
 pub(crate) const BACK: &str = "map.back";
@@ -98,6 +100,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("]n", NEXT_NODE, "Next node in the lesson order"),
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
+    key("a", ACTIONS, "Show what the selected card can do"),
     key("-", UP, "Go up one level"),
     key("q", BACK, "Go back"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
@@ -161,14 +164,16 @@ impl PluginUi {
         if id == ENTER {
             return self.enter_map_node(editor);
         }
+        if id == ACTIONS {
+            return self.open_card_menu(editor);
+        }
         let coding = self.maps.code_in(editor.active_tab_id()).is_some();
         if coding && self.code_command(id, editor) {
             return None;
         }
         let map_sizes = sizes(editor);
-        let (view, session, map) = layout_here(&mut self.maps, &mut self.flows, editor)
-            .ok_or(NO_MAP)
-            .ok()?;
+        let (flow, view) = self.maps.view_mut(editor.active_tab_id())?;
+        let session = self.flows.session_mut(flow)?;
         let view_size = canvas_size(map_area(editor), session);
         let direction = |id: &str| match id {
             SELECT_LEFT | PAN_LEFT => MapDirection::Left,
@@ -184,6 +189,7 @@ impl PluginUi {
                 }
             }
             PAN_LEFT | PAN_DOWN | PAN_UP | PAN_RIGHT => {
+                let map = view.layout_cached(session, map_sizes);
                 view.pan(&map, direction(id), view_size);
                 return None;
             }
@@ -205,7 +211,9 @@ impl PluginUi {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
             UP => {
-                let _ = view.leave_group(session);
+                if !view.leave_group(session) && session.back && is_cards(session) {
+                    return self.leave_map(editor);
+                }
             }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();
@@ -215,7 +223,7 @@ impl PluginUi {
             }
             _ => return None,
         }
-        let map = view.layout(session, map_sizes);
+        let map = view.layout_cached(session, map_sizes);
         view.keep_visible(&map, view_size);
         let moved = matches!(
             id,

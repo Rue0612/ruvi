@@ -1,8 +1,20 @@
 //! Layout of the active tab and the immutable [`RenderSnapshot`] the
 //! frontend draws.
 
+use std::sync::OnceLock;
+
 use super::virtual_lines::shown_virtual_lines;
 use super::*;
+
+fn empty_diff_highlights() -> Arc<BTreeMap<BufferRow, DiffRowKind>> {
+    static EMPTY: OnceLock<Arc<BTreeMap<BufferRow, DiffRowKind>>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(Arc::default))
+}
+
+fn empty_diff_filler_before() -> Arc<BTreeMap<BufferRow, u16>> {
+    static EMPTY: OnceLock<Arc<BTreeMap<BufferRow, u16>>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(Arc::default))
+}
 
 /// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.
 #[derive(Clone, Debug)]
@@ -46,13 +58,13 @@ pub struct WindowRenderSnapshot {
     /// Whether this window is the currently focused window.
     pub active: bool,
     /// Per-row diff classification when paired in diff mode or with virtual lines.
-    pub diff_highlights: BTreeMap<BufferRow, DiffRowKind>,
+    pub diff_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
     /// Virtual lines drawn before each visible buffer row.
     pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
-    /// Per-row inline changed byte ranges `(start, end)` when paired in diff mode.
+    /// Per-row inline changed byte ranges `(start, end)` for visible modified rows in diff mode.
     pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Number of virtual filler rows inserted immediately before each buffer row.
-    pub diff_filler_before: BTreeMap<BufferRow, u16>,
+    pub diff_filler_before: Arc<BTreeMap<BufferRow, u16>>,
     /// Number of virtual filler rows appended after the last buffer row.
     pub diff_filler_eof: u16,
     /// Search match byte ranges `(start, end)` per visible buffer row.
@@ -221,28 +233,38 @@ impl EditorState {
                     if let Some(dc) = diff_ref {
                         if wr.window_id == dc.left_win {
                             (
-                                dc.left_highlights.clone(),
-                                dc.left_inline.clone(),
-                                dc.left_filler_before.clone(),
+                                Arc::clone(&dc.left_highlights),
+                                self.window_diff_inline(dc, true, w, wr.rect.height),
+                                Arc::clone(&dc.left_filler_before),
                                 dc.left_filler_eof,
                             )
                         } else if wr.window_id == dc.right_win {
                             (
-                                dc.right_highlights.clone(),
-                                dc.right_inline.clone(),
-                                dc.right_filler_before.clone(),
+                                Arc::clone(&dc.right_highlights),
+                                self.window_diff_inline(dc, false, w, wr.rect.height),
+                                Arc::clone(&dc.right_filler_before),
                                 dc.right_filler_eof,
                             )
                         } else {
-                            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
+                            (
+                                empty_diff_highlights(),
+                                BTreeMap::new(),
+                                empty_diff_filler_before(),
+                                0,
+                            )
                         }
                     } else {
-                        (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), 0)
+                        (
+                            empty_diff_highlights(),
+                            BTreeMap::new(),
+                            empty_diff_filler_before(),
+                            0,
+                        )
                     };
 
                 let virtual_lines = shown_virtual_lines(w).map_or_else(BTreeMap::new, |lines| {
-                    if diff_highlights.is_empty() {
-                        diff_highlights.clone_from(&lines.row_kinds);
+                    if diff_highlights.is_empty() && !lines.row_kinds.is_empty() {
+                        diff_highlights = Arc::new(lines.row_kinds.clone());
                     }
                     lines.before.clone()
                 });
@@ -265,18 +287,24 @@ impl EditorState {
                     .filter(|f| f.buffer_id == w.buffer_id)
                     .map(|f| f.rows.clone())
                     .unwrap_or_default();
-                let syntax_highlights = self.window_syntax_highlights(w, b, wr.rect.height);
+                let (syntax_highlights, todo_context) =
+                    self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
-                let todo_comments =
-                    self.window_todo_comments(w, b, wr.rect.height, &syntax_highlights);
+                let todo_comments = self.window_todo_comments(
+                    w,
+                    b,
+                    wr.rect.height,
+                    &syntax_highlights,
+                    &todo_context,
+                );
                 let diagnostics = self.window_diagnostics(w, b, wr.rect.height);
                 let diagnostic_counts = if self.diagnostics.is_empty() {
                     [0; 4]
                 } else {
-                    crate::diagnostics::counts(&self.diagnostics.for_buffer(w.buffer_id, b))
+                    self.diagnostics.counts_for_buffer(w.buffer_id, b)
                 };
 
                 Some(WindowRenderSnapshot {

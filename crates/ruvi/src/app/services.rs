@@ -374,6 +374,7 @@ pub(crate) fn init_post_frame1_services(
             },
         ));
     }
+    plugins.register(app::context_menu::plugin_spec());
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
