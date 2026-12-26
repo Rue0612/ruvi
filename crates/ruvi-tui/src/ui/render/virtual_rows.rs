@@ -14,9 +14,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::UiTheme;
-use super::pane::invisible_colors;
+use super::pane::{diagnostic_fg, invisible_colors};
 use crate::ui::flow::kind_color;
-use crate::ui::grid::{CellGrid, CellModifiers};
+use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::sanitize::sanitize_text;
 
 /// A tab in a virtual line's text.
@@ -226,6 +226,50 @@ pub(super) fn render_virtual_line(
             };
             render_note_line(grid, row, cols, &line.text, note, left_col, theme);
         }
+        VirtualLineKind::Diagnostic { indent, severity } => {
+            let color = diagnostic_fg(severity, theme);
+            render_message_line(
+                grid,
+                row,
+                cols,
+                &line.text,
+                (indent, left_col),
+                color,
+                theme,
+            );
+        }
+    }
+}
+
+/// Draws one line of a plugin diagnostic's message: the gutter blank, then,
+/// `indent` columns into the text (less what the window scrolled sideways),
+/// `text` in the severity's color.
+fn render_message_line(
+    grid: &mut CellGrid,
+    row: u16,
+    cols: RowCols,
+    text: &str,
+    (indent, left_col): (u16, usize),
+    fg: Color,
+    theme: &UiTheme,
+) {
+    for c in cols.start..cols.end {
+        grid.set_cell_with_char(row, c, ' ', theme.fg, theme.bg, None, CellModifiers::NONE);
+    }
+    let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
+    let mut col = cols.text.saturating_add(indent.saturating_sub(skip));
+    for grapheme in sanitize_text(text).graphemes(true) {
+        let Ok(w) = u16::try_from(grapheme.width()) else {
+            return;
+        };
+        if w == 0 {
+            continue;
+        }
+        if col.saturating_add(w) > cols.end {
+            return;
+        }
+        grid.set_cell(row, col, grapheme, fg, theme.bg, None, CellModifiers::NONE);
+        col += w;
     }
 }
 

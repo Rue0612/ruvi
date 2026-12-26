@@ -61,6 +61,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
     const UI: &[Capability] = &[Capability::Ui];
     const UI_AND_PROJECT_READ: &[Capability] = &[Capability::Ui, Capability::ProjectRead];
     const EDITOR_READ: &[Capability] = &[Capability::EditorRead];
+    const UI_AND_EDITOR_READ: &[Capability] = &[Capability::Ui, Capability::EditorRead];
     const EDITOR_WRITE: &[Capability] = &[Capability::EditorWrite];
     const REVIEW: &[Capability] = &[Capability::Review];
     const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
@@ -96,6 +97,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
             Access::Needs(EDITOR_READ)
         }
+        // It points at lines, so it needs to be able to read them.
+        m::EDITOR_DIAGNOSTICS_SET => Access::Needs(UI_AND_EDITOR_READ),
         m::EDITOR_EDIT => Access::Needs(EDITOR_WRITE),
         m::EDITOR_STREAM_OPEN | m::EDITOR_STREAM_WRITE | m::EDITOR_STREAM_CLOSE => Access::Scoped {
             all: EDITOR_WRITE,
@@ -127,6 +130,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::EDITOR_TEXT,
     methods::EDITOR_OPEN,
     methods::EDITOR_DIAGNOSTICS,
+    methods::EDITOR_DIAGNOSTICS_SET,
     methods::EDITOR_EDIT,
     methods::EDITOR_SUBSCRIBE,
     methods::EDITOR_STREAM_OPEN,

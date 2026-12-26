@@ -77,6 +77,12 @@ impl EditorState {
         self.diagnostics.publish(id, server, base, items, buf)
     }
 
+    /// Forgets what plugins that are not in `running` marked. Returns whether
+    /// anything went.
+    pub fn retain_plugin_diagnostics(&mut self, running: &BTreeSet<String>) -> bool {
+        self.diagnostics.retain_plugins(running)
+    }
+
     /// Carries every stored diagnostic to its buffer's current version and
     /// forgets those of closed buffers. Cheap when nothing changed.
     pub fn rebase_diagnostics(&mut self) {
