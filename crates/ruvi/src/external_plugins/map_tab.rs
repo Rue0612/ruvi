@@ -302,6 +302,7 @@ pub(crate) fn sizes(editor: &EditorState) -> MapSizes {
     MapSizes {
         textwidth: usize::from(editor.active_window().options.textwidth),
         view: cells(cards_canvas(map_area(editor))),
+        line_detour: usize::from(editor.active_window().options.map_line_detour),
     }
 }
 

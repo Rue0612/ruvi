@@ -1,9 +1,9 @@
 //! Lines between two cards that are not the middle one, such as a goal and its
 //! teams. Such a line never runs behind a card or along another line, which
 //! would read as one line. It takes the usual path when that one is so, and
-//! else goes round through the gaps. The lines of one card are all left out
-//! when one of them would cross another card's, until the cursor is on one of
-//! their cards.
+//! else goes round through the gaps. A line that would cross another card's,
+//! or only fits a long way round, is left out until the cursor is on one of
+//! its cards.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -38,6 +38,26 @@ const CROSSING: usize = 12;
 const MOST_LOOKS: usize = 100_000;
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
+/// What `cells` cost to read: their length, and their corners.
+fn length(cells: impl Iterator<Item = u8>) -> usize {
+    let across = PIPE_LEFT | PIPE_RIGHT;
+    let down = PIPE_UP | PIPE_DOWN;
+    cells
+        .map(|arms| match (arms & across != 0, arms & down != 0) {
+            (true, true) => COSTS.0 + CORNER,
+            (false, true) => COSTS.1,
+            _ => COSTS.0,
+        })
+        .sum()
+}
+
+/// What the way between two cards would cost with nothing around them.
+fn direct(a: &MapBox, b: &MapBox) -> usize {
+    let gap = |a: usize, long: usize, b: usize, wide: usize| {
+        b.saturating_sub(a + long).max(a.saturating_sub(b + wide))
+    };
+    gap(a.x, a.width, b.x, b.width) * COSTS.0 + gap(a.y, a.height, b.y, b.height) * COSTS.1
+}
 
 /// The part of the map a search covers, and what is in each of its cells.
 struct Window<'a> {
@@ -77,8 +97,8 @@ impl Window<'_> {
 }
 
 /// The cells where a line may leave or meet `card`, with the step out of it:
-/// three over and under it, so that several lines need not cross, and one
-/// beside each end.
+/// three over and under it and up to three by each side, so that several
+/// lines need not cross.
 fn doors(card: &MapBox) -> impl Iterator<Item = (At, usize, Side)> {
     let sixth = card.width / 6;
     let across = [card.width / 2, sixth, card.width.saturating_sub(sixth + 1)];
@@ -92,9 +112,17 @@ fn doors(card: &MapBox) -> impl Iterator<Item = (At, usize, Side)> {
     let below = across
         .into_iter()
         .map(move |dx| ((x + dx, under), 1, Side::Below));
-    let left = x.checked_sub(1).map(|left| ((left, y), 2, Side::Left));
-    let right = Some(((x + card.width, y), 3, Side::Right));
-    above.chain(below).chain(left).chain(right)
+    // By the sides, the rows of the card's text, clear of its top and bottom.
+    let up = y - usize::from(y > card.y + 1);
+    let down = y + usize::from(y + 2 < card.y + card.height);
+    let other = |row: usize| (row != y).then_some(row);
+    let rows = [Some(y), other(up), other(down)].into_iter().flatten();
+    let sides = rows.flat_map(move |row| {
+        let left = x.checked_sub(1).map(|left| ((left, row), 2, Side::Left));
+        left.into_iter()
+            .chain([((x + card.width, row), 3, Side::Right)])
+    });
+    above.chain(below).chain(sides)
 }
 
 /// Where along its side a line meets a card, from the cell outside it.
@@ -196,50 +224,41 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
 }
 
 impl Pipes<'_> {
-    /// Draws the links from one card to others beside the middle. With
-    /// `apart`, draws all of them only if none crosses another card's line,
-    /// and says whether it did.
-    pub(super) fn group(&mut self, links: &[(&MapBox, &MapBox, Color)], apart: bool) -> bool {
-        let before = apart.then(|| (self.cells.clone(), self.joints.clone()));
-        let mut own = BTreeSet::new();
-        let all = links
-            .iter()
-            .all(|&(from, to, color)| self.route(from, to, color, (&mut own, apart)));
-        if !all && let Some((cells, joints)) = before {
-            (self.cells, self.joints) = (cells, joints);
-        }
-        all
-    }
-
-    /// Draws one link of a group. `own` has the cells of those drawn before
-    /// it. Says whether it could; without `apart` it always does.
-    fn route(
+    /// Draws one link from a card to another beside the middle. `own` has the
+    /// cells of those drawn before it from the same card. With `apart`, draws
+    /// it only if it crosses no other card's line and takes no long way
+    /// round. Says how much longer than straight it is, if it drew it.
+    pub(super) fn route(
         &mut self,
-        from: &MapBox,
-        to: &MapBox,
-        color: Color,
+        (from, to, color): (&MapBox, &MapBox, Color),
         (own, apart): (&mut BTreeSet<At>, bool),
-    ) -> bool {
+    ) -> Option<usize> {
         let lines = mem::take(&mut self.cells);
         let joints = mem::take(&mut self.joints);
         self.link(from, to, Rank::BetweenCards, color);
         let usual = mem::replace(&mut self.cells, lines);
         let usual_joints = mem::replace(&mut self.joints, joints);
+        let straight = direct(from, to);
         if !self.is_clean(&usual, (from, to), (own, apart)) {
             if let Some(path) = self.around(from, to, (own, apart)) {
+                let cost = length(path.cells.iter().map(|c| c.1));
+                if apart && cost > straight * 3 / 2 + self.detour * COSTS.0 {
+                    return None;
+                }
                 self.follow(&path, (from, to), color, own);
-                return true;
+                return Some(cost.saturating_sub(straight));
             }
             if apart {
-                return false;
+                return None;
             }
         }
+        let cost = length(usual.values().map(|p| p.arms));
         for (at, pipe) in usual {
             self.add(at, pipe);
             own.insert(at);
         }
         self.joints.merge(&usual_joints);
-        true
+        Some(cost.saturating_sub(straight))
     }
 
     /// Draws `path` between its two cards.
