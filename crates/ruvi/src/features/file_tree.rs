@@ -13,6 +13,9 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "file_tree_render.rs"]
+mod render;
+
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
@@ -23,8 +26,7 @@ use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, 
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, MouseButton, MouseEvent, MouseKind, UiTheme,
-    draw_rounded_box, draw_selection_marker, sanitize_text,
+    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, UiTheme, sanitize_text,
 };
 
 const MAX_RENDER_WIDTH: u16 = 64;
@@ -148,11 +150,13 @@ enum PromptState {
         base_dir: PathBuf,
         input: String,
         cursor: usize,
+        error: Option<String>,
     },
     Rename {
         target: PathBuf,
         input: String,
         cursor: usize,
+        error: Option<String>,
     },
     DeleteConfirm {
         target: PathBuf,
@@ -199,7 +203,12 @@ pub(crate) const KEYS_GLOBAL: &[DefaultBinding] = &[row(
 pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "<Bslash>", "file_tree.close", TREE_CLOSE),
     row(CONTEXT, "q", "file_tree.close", TREE_CLOSE),
-    row(CONTEXT, "<Esc>", "file_tree.close", TREE_CLOSE),
+    row(
+        CONTEXT,
+        "<Esc>",
+        "file_tree.dismiss",
+        "Clear filter or close file tree",
+    ),
     row(CONTEXT, "j", "file_tree.down", TREE_DOWN),
     row(CONTEXT, "<Down>", "file_tree.down", TREE_DOWN),
     row(CONTEXT, "k", "file_tree.up", TREE_UP),
@@ -250,6 +259,7 @@ pub struct FileTree {
     prompt: Option<PromptState>,
     clipboard: Option<TreeClipboard>,
     status_message: Option<String>,
+    status_is_error: bool,
     badge_providers: Vec<Arc<dyn FileBadgeProvider>>,
     rename_hooks: Vec<Arc<dyn FileRenameHook>>,
     trash_backend: Box<dyn TrashBackend>,
@@ -277,6 +287,7 @@ impl FileTree {
             prompt: None,
             clipboard: None,
             status_message: None,
+            status_is_error: false,
             badge_providers: Vec::new(),
             rename_hooks: Vec::new(),
             trash_backend: Box::new(OsTrashBackend),
@@ -308,6 +319,7 @@ impl FileTree {
         self.open = true;
         self.pending_keys.clear();
         self.prompt = None;
+        self.clear_status();
         self.refresh();
     }
 
@@ -329,6 +341,7 @@ impl FileTree {
         self.open = false;
         self.pending_keys.clear();
         self.prompt = None;
+        self.clear_status();
     }
 
     /// Toggles the file tree open or closed.
@@ -431,11 +444,11 @@ impl FileTree {
                     self.execute_delete(target_path)
                 }
                 KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc | KeyCode::Enter => {
-                    self.status_message = Some("Delete cancelled".to_owned());
+                    self.set_notice("Delete cancelled".to_owned());
                     FileTreeOutcome::None
                 }
                 KeyCode::Char('c') if key.modifiers.ctrl => {
-                    self.status_message = Some("Delete cancelled".to_owned());
+                    self.set_notice("Delete cancelled".to_owned());
                     FileTreeOutcome::None
                 }
                 _ => {
@@ -443,39 +456,8 @@ impl FileTree {
                     FileTreeOutcome::None
                 }
             },
-            PromptState::Create {
-                base_dir,
-                input,
-                cursor,
-            } => {
-                if is_cancel_key(key) {
-                    return FileTreeOutcome::None;
-                }
-                if key.code == KeyCode::Enter && key.modifiers.is_empty() {
-                    let base = base_dir.clone();
-                    let raw = input.clone();
-                    return self.execute_create(&base, &raw);
-                }
-                apply_text_edit_key(input, cursor, key);
-                self.prompt = Some(prompt);
-                FileTreeOutcome::None
-            }
-            PromptState::Rename {
-                target,
-                input,
-                cursor,
-            } => {
-                if is_cancel_key(key) {
-                    return FileTreeOutcome::None;
-                }
-                if key.code == KeyCode::Enter && key.modifiers.is_empty() {
-                    let old_path = target.clone();
-                    let raw = input.clone();
-                    return self.execute_rename(old_path, &raw);
-                }
-                apply_text_edit_key(input, cursor, key);
-                self.prompt = Some(prompt);
-                FileTreeOutcome::None
+            PromptState::Create { .. } | PromptState::Rename { .. } => {
+                self.handle_path_prompt_key(prompt, key)
             }
             PromptState::Filter { input, cursor } => {
                 if is_cancel_key(key) {
@@ -497,6 +479,57 @@ impl FileTree {
                 FileTreeOutcome::None
             }
         }
+    }
+
+    fn handle_path_prompt_key(
+        &mut self,
+        mut prompt: PromptState,
+        key: KeyPress,
+    ) -> FileTreeOutcome {
+        let (is_create, path, input, cursor, error) = match &mut prompt {
+            PromptState::Create {
+                base_dir,
+                input,
+                cursor,
+                error,
+            } => (true, base_dir.clone(), input, cursor, error),
+            PromptState::Rename {
+                target,
+                input,
+                cursor,
+                error,
+            } => (false, target.clone(), input, cursor, error),
+            _ => return FileTreeOutcome::None,
+        };
+        if is_cancel_key(key) {
+            if error.is_some() {
+                self.clear_status();
+            }
+            return FileTreeOutcome::None;
+        }
+        if key.code == KeyCode::Enter && key.modifiers.is_empty() {
+            let raw = input.clone();
+            let res = if is_create {
+                self.execute_create(&path, &raw)
+            } else {
+                self.execute_rename(path, &raw)
+            };
+            return match res {
+                Ok(outcome) => outcome,
+                Err(msg) => {
+                    *error = Some(msg.clone());
+                    let outcome = self.set_error(msg);
+                    self.prompt = Some(prompt);
+                    outcome
+                }
+            };
+        }
+        if apply_text_edit_key(input, cursor, key) {
+            *error = None;
+            self.clear_status();
+        }
+        self.prompt = Some(prompt);
+        FileTreeOutcome::None
     }
 
     /// Resolves `key` exclusively against `KeyScope::Popup(self.float_id)` in `registry`
@@ -569,30 +602,52 @@ impl FileTree {
                 self.close();
                 FileTreeOutcome::Close
             }
+            "file_tree.dismiss" => {
+                if !self.filter_query.is_empty() {
+                    self.filter_query.clear();
+                    self.refresh();
+                    FileTreeOutcome::None
+                } else if self.status_message.is_some() {
+                    self.clear_status();
+                    FileTreeOutcome::None
+                } else {
+                    self.close();
+                    FileTreeOutcome::Close
+                }
+            }
             "file_tree.down" => {
+                self.clear_status();
                 if !self.entries.is_empty() && self.selected + 1 < self.entries.len() {
                     self.selected += 1;
                 }
                 FileTreeOutcome::None
             }
             "file_tree.up" => {
+                self.clear_status();
                 self.selected = self.selected.saturating_sub(1);
                 FileTreeOutcome::None
             }
             "file_tree.top" => {
+                self.clear_status();
                 self.selected = 0;
                 FileTreeOutcome::None
             }
             "file_tree.bottom" => {
+                self.clear_status();
                 self.selected = self.entries.len().saturating_sub(1);
                 FileTreeOutcome::None
             }
-            "file_tree.activate" => self.activate_selected(),
+            "file_tree.activate" => {
+                self.clear_status();
+                self.activate_selected()
+            }
             "file_tree.collapse_or_parent" => {
+                self.clear_status();
                 self.collapse_or_parent();
                 FileTreeOutcome::None
             }
             "file_tree.create" => {
+                self.clear_status();
                 let base_dir = match self.entries.get(self.selected) {
                     Some(entry) if entry.is_dir && entry.expanded => entry.path.clone(),
                     Some(entry) => entry
@@ -606,29 +661,37 @@ impl FileTree {
                     base_dir,
                     input: String::new(),
                     cursor: 0,
+                    error: None,
                 });
                 FileTreeOutcome::None
             }
             "file_tree.rename" => {
-                if let Some(entry) = self.entries.get(self.selected) {
-                    let input = entry.name.clone();
+                if let Some((target, input)) = self
+                    .entries
+                    .get(self.selected)
+                    .map(|e| (e.path.clone(), e.name.clone()))
+                {
+                    self.clear_status();
                     let cursor = input.len();
                     self.pending_keys.clear();
                     self.prompt = Some(PromptState::Rename {
-                        target: entry.path.clone(),
+                        target,
                         input,
                         cursor,
+                        error: None,
                     });
                 }
                 FileTreeOutcome::None
             }
             "file_tree.delete" => {
-                if let Some(entry) = self.entries.get(self.selected) {
+                if let Some((target, is_dir)) = self
+                    .entries
+                    .get(self.selected)
+                    .map(|e| (e.path.clone(), e.is_dir))
+                {
+                    self.clear_status();
                     self.pending_keys.clear();
-                    self.prompt = Some(PromptState::DeleteConfirm {
-                        target: entry.path.clone(),
-                        is_dir: entry.is_dir,
-                    });
+                    self.prompt = Some(PromptState::DeleteConfirm { target, is_dir });
                 }
                 FileTreeOutcome::None
             }
@@ -636,7 +699,7 @@ impl FileTree {
                 if let Some(entry) = self.entries.get(self.selected) {
                     self.clipboard = Some(TreeClipboard::Copy(entry.path.clone()));
                     let msg = format!("Copy: {}", entry.name);
-                    self.status_message = Some(msg.clone());
+                    self.set_notice(msg.clone());
                     FileTreeOutcome::Message(msg)
                 } else {
                     FileTreeOutcome::None
@@ -646,7 +709,7 @@ impl FileTree {
                 if let Some(entry) = self.entries.get(self.selected) {
                     self.clipboard = Some(TreeClipboard::Cut(entry.path.clone()));
                     let msg = format!("Cut: {}", entry.name);
-                    self.status_message = Some(msg.clone());
+                    self.set_notice(msg.clone());
                     FileTreeOutcome::Message(msg)
                 } else {
                     FileTreeOutcome::None
@@ -656,18 +719,20 @@ impl FileTree {
             "file_tree.yank_path" => {
                 if let Some(entry) = self.entries.get(self.selected) {
                     let path_str = entry.path.to_string_lossy().into_owned();
-                    self.status_message = Some(format!("Yanked {path_str}"));
+                    self.set_notice(format!("Yanked {path_str}"));
                     FileTreeOutcome::YankPath(path_str)
                 } else {
                     FileTreeOutcome::None
                 }
             }
             "file_tree.toggle_hidden" => {
+                self.clear_status();
                 self.show_hidden = !self.show_hidden;
                 self.refresh();
                 FileTreeOutcome::None
             }
             "file_tree.filter" => {
+                self.clear_status();
                 let input = self.filter_query.clone();
                 let cursor = input.len();
                 self.pending_keys.clear();
@@ -675,6 +740,7 @@ impl FileTree {
                 FileTreeOutcome::None
             }
             "file_tree.refresh" => {
+                self.clear_status();
                 self.refresh();
                 FileTreeOutcome::None
             }
@@ -713,22 +779,23 @@ impl FileTree {
             }
             MouseKind::Down(MouseButton::Left) => {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
+                self.clear_status();
                 self.pending_keys.clear();
                 self.selected = idx;
-                let outcome = self.activate_selected();
-                Some(outcome)
+                Some(self.activate_selected())
             }
             MouseKind::Down(MouseButton::Right) => {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
-                self.status_message = Some(RIGHT_CLICK_HINT.to_owned());
+                self.set_notice(RIGHT_CLICK_HINT.to_owned());
                 Some(FileTreeOutcome::Message(RIGHT_CLICK_HINT.to_owned()))
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
                 if self.entries.is_empty() {
                     return None;
                 }
+                self.clear_status();
                 let before = self.selected;
                 self.selected = if matches!(mouse.kind, MouseKind::ScrollDown) {
                     (self.selected + MOUSE_WHEEL_ENTRIES).min(self.entries.len() - 1)
@@ -748,11 +815,7 @@ impl FileTree {
     fn list_rows(&self, term_cols: u16, term_rows: u16) -> usize {
         let geom = compute_float_geometry(term_cols, term_rows);
         let inner_rows = usize::from(geom.height.saturating_sub(2));
-        if self.has_bottom_bar() && inner_rows >= 2 {
-            inner_rows - 1
-        } else {
-            inner_rows
-        }
+        inner_rows.saturating_sub(self.bottom_bar_rows(inner_rows))
     }
 
     /// First visible entry when the list shows `list_rows` entries.
@@ -807,47 +870,51 @@ impl FileTree {
         let geom = compute_float_geometry(term_cols, term_rows);
         let inner_rows = usize::from(geom.height.saturating_sub(2));
         let inner_cols = usize::from(geom.width.saturating_sub(2));
-        let has_bottom_bar = self.has_bottom_bar() && inner_rows >= 2;
-        let list_rows = if has_bottom_bar {
-            inner_rows.saturating_sub(1)
-        } else {
-            inner_rows
-        };
+        let bar_rows = self.bottom_bar_rows(inner_rows);
+        let list_rows = inner_rows.saturating_sub(bar_rows);
 
         let scroll = self.scroll_for(list_rows);
         let mut lines = Vec::with_capacity(inner_rows);
 
-        for entry in self.entries.iter().skip(scroll).take(list_rows) {
-            let mut line = String::new();
-            for _ in 0..entry.depth {
-                line.push_str("  ");
-            }
-            line.push_str(&self.entry_icon(entry));
-            line.push_str(&sanitize_text(&entry.name));
-
-            if let Some(badge) = self.highest_priority_badge(&entry.path, entry.is_dir) {
-                let clean_badge = sanitize_text(badge.symbol.as_str());
-                let badge_width = display_width(clean_badge.as_ref());
-                let line_width = display_width(&line);
-                if inner_cols > badge_width + 1 && line_width + 1 + badge_width <= inner_cols {
-                    let pad = inner_cols - line_width - badge_width;
-                    for _ in 0..pad {
-                        line.push(' ');
-                    }
-                    line.push_str(clean_badge.as_ref());
-                } else if !clean_badge.is_empty() {
-                    line.push(' ');
-                    line.push_str(clean_badge.as_ref());
+        if self.entries.is_empty() && list_rows > 0 {
+            lines.push(format!("  {}", self.empty_state_message()));
+        } else {
+            for entry in self.entries.iter().skip(scroll).take(list_rows) {
+                let mut line = String::new();
+                for _ in 0..entry.depth {
+                    line.push_str("  ");
                 }
+                line.push_str(&self.entry_icon(entry));
+                line.push_str(&sanitize_text(&entry.name));
+
+                if let Some(badge) = self.highest_priority_badge(&entry.path, entry.is_dir) {
+                    let clean_badge = sanitize_text(badge.symbol.as_str());
+                    let badge_width = display_width(clean_badge.as_ref());
+                    let line_width = display_width(&line);
+                    if inner_cols > badge_width + 1 && line_width + 1 + badge_width <= inner_cols {
+                        for _ in 0..(inner_cols - line_width - badge_width) {
+                            line.push(' ');
+                        }
+                        line.push_str(clean_badge.as_ref());
+                    } else if !clean_badge.is_empty() {
+                        line.push(' ');
+                        line.push_str(clean_badge.as_ref());
+                    }
+                }
+                lines.push(line);
             }
-            lines.push(line);
         }
 
-        if has_bottom_bar {
+        if bar_rows > 0 {
             while lines.len() < list_rows {
                 lines.push(String::new());
             }
-            lines.push(self.format_bottom_bar_text());
+            if bar_rows == 2
+                && let Some(err) = self.prompt_error()
+            {
+                lines.push(sanitize_text(err).into_owned());
+            }
+            lines.push(self.format_bottom_bar_for_width(inner_cols));
         }
 
         FloatSnapshot {
@@ -859,208 +926,6 @@ impl FileTree {
             width: geom.width,
             height: geom.height,
         }
-    }
-
-    /// Renders the rounded floating File Tree directly into `grid` using `theme`.
-    ///
-    /// Hides the terminal cursor while browsing (`!is_prompt_active()`) and places a
-    /// [`CursorShape::Bar`] cursor at the active prompt input column when prompting.
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-    pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        if !self.open {
-            return;
-        }
-        let term_cols = grid.width();
-        let term_rows = grid.height();
-        if term_cols < 4 || term_rows < 4 {
-            grid.set_cursor(None, CursorShape::Block);
-            return;
-        }
-
-        let geom = compute_float_geometry(term_cols, term_rows);
-        let title = self.box_title();
-        draw_rounded_box(
-            grid,
-            geom.row,
-            geom.col,
-            geom.width,
-            geom.height,
-            Some(&title),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-
-        let inner_rows = usize::from(geom.height.saturating_sub(2));
-        let inner_cols = usize::from(geom.width.saturating_sub(2));
-        if inner_rows == 0 || inner_cols == 0 {
-            grid.set_cursor(None, CursorShape::Block);
-            return;
-        }
-
-        let has_bottom_bar = self.has_bottom_bar() && inner_rows >= 2;
-        let list_rows = if has_bottom_bar {
-            inner_rows.saturating_sub(1)
-        } else {
-            inner_rows
-        };
-
-        let scroll = self.scroll_for(list_rows);
-        let start_col = geom.col.saturating_add(1);
-
-        for (vis_idx, entry) in self.entries.iter().skip(scroll).take(list_rows).enumerate() {
-            let entry_idx = scroll + vis_idx;
-            let row = geom
-                .row
-                .saturating_add(1 + u16::try_from(vis_idx).unwrap_or(0));
-            if row >= grid.height() {
-                break;
-            }
-
-            let is_selected = entry_idx == self.selected;
-            let row_bg = if is_selected {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            fill_row(grid, row, start_col, inner_cols, theme.float_fg, row_bg);
-
-            let badge = self.highest_priority_badge(&entry.path, entry.is_dir);
-            let badge_text = badge
-                .as_ref()
-                .map(|b| sanitize_text(b.symbol.as_str()).into_owned())
-                .unwrap_or_default();
-            let badge_width = display_width(&badge_text);
-            let reserved_right = if badge_width > 0 && inner_cols > badge_width + 2 {
-                badge_width + 1
-            } else {
-                0
-            };
-            let max_text_cols = inner_cols.saturating_sub(reserved_right);
-            let marker_w = draw_selection_marker(
-                grid,
-                row,
-                start_col,
-                max_text_cols,
-                is_selected,
-                row_bg,
-                theme,
-            );
-            let mut col_off = marker_w
-                .saturating_add(entry.depth.saturating_mul(2))
-                .min(max_text_cols);
-
-            let icon = self.entry_icon(entry);
-            let icon_fg = if entry.is_dir {
-                theme.statusline_mode_bg
-            } else if badge
-                .as_ref()
-                .is_some_and(|b| b.kind == FileBadgeKind::GitIgnored)
-            {
-                theme.gutter_fg
-            } else {
-                theme.file_icons.get(file_icon(&entry.name).1)
-            };
-            let name_fg = if entry.is_dir {
-                theme.float_title_fg
-            } else if badge
-                .as_ref()
-                .is_some_and(|b| b.kind == FileBadgeKind::GitIgnored)
-            {
-                theme.gutter_fg
-            } else {
-                theme.float_fg
-            };
-            let name_mods = if is_selected || entry.is_dir {
-                CellModifiers::BOLD
-            } else {
-                CellModifiers::NONE
-            };
-
-            col_off = write_sanitized_graphemes(
-                grid,
-                row,
-                geom.col + 1,
-                col_off,
-                max_text_cols,
-                &icon,
-                icon_fg,
-                row_bg,
-                CellModifiers::NONE,
-            );
-            let _ = write_sanitized_graphemes(
-                grid,
-                row,
-                geom.col + 1,
-                col_off,
-                max_text_cols,
-                &entry.name,
-                name_fg,
-                row_bg,
-                name_mods,
-            );
-
-            if reserved_right > 0
-                && let Some(ref b) = badge
-            {
-                let start_off = inner_cols.saturating_sub(badge_width);
-                let b_fg = badge_color(b.kind, theme);
-                let _ = write_sanitized_graphemes(
-                    grid,
-                    row,
-                    geom.col + 1,
-                    start_off,
-                    inner_cols,
-                    &badge_text,
-                    b_fg,
-                    row_bg,
-                    CellModifiers::BOLD,
-                );
-            }
-        }
-
-        if has_bottom_bar {
-            let bottom_row = geom
-                .row
-                .saturating_add(1 + u16::try_from(list_rows).unwrap_or(0));
-            if bottom_row < grid.height() {
-                fill_row(
-                    grid,
-                    bottom_row,
-                    start_col,
-                    inner_cols,
-                    theme.cmdline_fg,
-                    theme.float_bg,
-                );
-                let bar_text = self.format_bottom_bar_text();
-                let _ = write_sanitized_graphemes(
-                    grid,
-                    bottom_row,
-                    geom.col + 1,
-                    0,
-                    inner_cols,
-                    &bar_text,
-                    theme.cmdline_fg,
-                    theme.float_bg,
-                    CellModifiers::NONE,
-                );
-
-                if let Some((prefix_len, input_str, cursor_byte)) = self.active_text_prompt_cursor()
-                {
-                    let clean_prefix =
-                        sanitize_text(&input_str[..cursor_byte.min(input_str.len())]);
-                    let cursor_off = prefix_len
-                        .saturating_add(display_width(clean_prefix.as_ref()))
-                        .min(inner_cols.saturating_sub(1));
-                    let cursor_col = geom
-                        .col
-                        .saturating_add(1 + u16::try_from(cursor_off).unwrap_or(0));
-                    grid.set_cursor(Some((bottom_row, cursor_col)), CursorShape::Bar);
-                    return;
-                }
-            }
-        }
-
-        grid.set_cursor(None, CursorShape::Block);
     }
 
     fn set_root_internal(&mut self, new_root: PathBuf) {
@@ -1223,99 +1088,70 @@ impl FileTree {
         }
     }
 
-    fn execute_create(&mut self, base_dir: &Path, raw_input: &str) -> FileTreeOutcome {
+    fn execute_create(
+        &mut self,
+        base_dir: &Path,
+        raw_input: &str,
+    ) -> Result<FileTreeOutcome, String> {
         let trimmed = raw_input.trim();
         let is_dir = trimmed.ends_with('/') || trimmed.ends_with('\\');
-        let rel_str = trimmed.trim_end_matches(['/', '\\']);
-
-        let rel_path = match validate_relative_create_path(rel_str) {
-            Ok(p) => p,
-            Err(msg) => {
-                self.status_message = Some(msg.clone());
-                return FileTreeOutcome::Message(msg);
-            }
-        };
-
+        let rel_path = validate_relative_create_path(trimmed.trim_end_matches(['/', '\\']))?;
         let target = base_dir.join(&rel_path);
         if target.symlink_metadata().is_ok() {
-            let msg = format!("Target already exists: {}", target.display());
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return Err(format!("Target already exists: {}", target.display()));
         }
 
         if is_dir {
-            if let Err(err) = fs::create_dir_all(&target) {
-                let msg = format!("Create dir failed: {err}");
-                self.status_message = Some(msg.clone());
-                return FileTreeOutcome::Message(msg);
-            }
+            fs::create_dir_all(&target).map_err(|err| format!("Create dir failed: {err}"))?;
         } else {
-            if let Some(parent) = target.parent()
-                && let Err(err) = fs::create_dir_all(parent)
-            {
-                let msg = format!("Create parent dirs failed: {err}");
-                self.status_message = Some(msg.clone());
-                return FileTreeOutcome::Message(msg);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|err| format!("Create parent dirs failed: {err}"))?;
             }
-            if let Err(err) = OpenOptions::new()
+            OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&target)
-            {
-                let msg = format!("Create file failed: {err}");
-                self.status_message = Some(msg.clone());
-                return FileTreeOutcome::Message(msg);
-            }
+                .map_err(|err| format!("Create file failed: {err}"))?;
         }
 
         self.expand_ancestors(&target);
         self.refresh();
         self.select_path(&target);
         let msg = format!("Created {}", target.display());
-        self.status_message = Some(msg.clone());
-        FileTreeOutcome::Message(msg)
+        self.set_notice(msg.clone());
+        Ok(FileTreeOutcome::Message(msg))
     }
 
-    fn execute_rename(&mut self, old_path: PathBuf, raw_name: &str) -> FileTreeOutcome {
+    fn execute_rename(
+        &mut self,
+        old_path: PathBuf,
+        raw_name: &str,
+    ) -> Result<FileTreeOutcome, String> {
         let new_name = raw_name.trim();
-        if let Err(msg) = validate_single_filename(new_name) {
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
-        }
+        validate_single_filename(new_name)?;
 
         let parent = old_path.parent().unwrap_or(&self.root);
         let new_path = parent.join(new_name);
         if new_path == old_path {
-            return FileTreeOutcome::None;
+            return Ok(FileTreeOutcome::None);
         }
         if new_path.symlink_metadata().is_ok() {
-            let msg = format!("Target already exists: {}", new_path.display());
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return Err(format!("Target already exists: {}", new_path.display()));
         }
-
         for hook in &self.rename_hooks {
-            if let Err(reason) = hook.will_rename(&old_path, &new_path) {
-                self.status_message = Some(reason.clone());
-                return FileTreeOutcome::Message(reason);
-            }
+            hook.will_rename(&old_path, &new_path)?;
         }
-
-        if let Err(err) = fs::rename(&old_path, &new_path) {
-            let msg = format!("Rename failed: {err}");
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
-        }
+        fs::rename(&old_path, &new_path).map_err(|err| format!("Rename failed: {err}"))?;
 
         self.remap_tracked_paths(&old_path, &new_path);
         for hook in &self.rename_hooks {
             hook.did_rename(&old_path, &new_path);
         }
-
         self.refresh();
         self.select_path(&new_path);
-        self.status_message = Some(format!("Renamed to {new_name}"));
-        FileTreeOutcome::Renamed { old_path, new_path }
+        self.set_notice(format!("Renamed to {new_name}"));
+        Ok(FileTreeOutcome::Renamed { old_path, new_path })
     }
 
     fn execute_delete(&mut self, target: PathBuf) -> FileTreeOutcome {
@@ -1323,24 +1159,17 @@ impl FileTree {
             Ok(()) => {
                 self.remove_tracked_paths(&target);
                 self.refresh();
-                self.status_message = Some(format!("Trashed {}", target.display()));
+                self.set_notice(format!("Trashed {}", target.display()));
                 FileTreeOutcome::Deleted(target)
             }
-            Err(err) => {
-                let msg = format!("Trash failed: {err}");
-                self.status_message = Some(msg.clone());
-                FileTreeOutcome::Message(msg)
-            }
+            Err(err) => self.set_error(format!("Trash failed: {err}")),
         }
     }
 
     fn execute_paste(&mut self) -> FileTreeOutcome {
         let Some(clip) = self.clipboard.clone() else {
-            let msg = "Clipboard is empty".to_owned();
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return self.set_error("Clipboard is empty".to_owned());
         };
-
         let dest_dir = match self.entries.get(self.selected) {
             Some(entry) if entry.is_dir => entry.path.clone(),
             Some(entry) => entry
@@ -1349,51 +1178,36 @@ impl FileTree {
                 .map_or_else(|| self.root.clone(), Path::to_path_buf),
             None => self.root.clone(),
         };
-
         let (is_cut, src) = match clip {
             TreeClipboard::Copy(p) => (false, p),
             TreeClipboard::Cut(p) => (true, p),
         };
-
         let Ok(src_meta) = fs::symlink_metadata(&src) else {
-            let msg = format!("Source no longer exists: {}", src.display());
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return self.set_error(format!("Source no longer exists: {}", src.display()));
         };
-
         if src_meta.is_dir() && is_self_or_descendant(&src, &dest_dir) {
-            let msg = "Cannot copy or move a directory into itself or a descendant".to_owned();
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return self.set_error(
+                "Cannot copy or move a directory into itself or a descendant".to_owned(),
+            );
         }
-
         let Some(file_name) = src.file_name() else {
-            let msg = "Invalid source path".to_owned();
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return self.set_error("Invalid source path".to_owned());
         };
         let dest = dest_dir.join(file_name);
-
         if dest.symlink_metadata().is_ok() {
-            let msg = format!("Target already exists: {}", dest.display());
-            self.status_message = Some(msg.clone());
-            return FileTreeOutcome::Message(msg);
+            return self.set_error(format!("Target already exists: {}", dest.display()));
         }
 
         if is_cut {
             for hook in &self.rename_hooks {
                 if let Err(reason) = hook.will_rename(&src, &dest) {
-                    self.status_message = Some(reason.clone());
-                    return FileTreeOutcome::Message(reason);
+                    return self.set_error(reason);
                 }
             }
-
             if let Err(err) = fs::rename(&src, &dest) {
                 if err.kind() == ErrorKind::CrossesDevices {
                     if let Err(copy_err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
-                        let msg = format!("Move failed: {copy_err}");
-                        self.status_message = Some(msg.clone());
-                        return FileTreeOutcome::Message(msg);
+                        return self.set_error(format!("Move failed: {copy_err}"));
                     }
                     let rm_res = if src_meta.is_dir() {
                         fs::remove_dir_all(&src)
@@ -1401,17 +1215,12 @@ impl FileTree {
                         fs::remove_file(&src)
                     };
                     if let Err(rm_err) = rm_res {
-                        let msg = format!("Move cleanup failed: {rm_err}");
-                        self.status_message = Some(msg.clone());
-                        return FileTreeOutcome::Message(msg);
+                        return self.set_error(format!("Move cleanup failed: {rm_err}"));
                     }
                 } else {
-                    let msg = format!("Move failed: {err}");
-                    self.status_message = Some(msg.clone());
-                    return FileTreeOutcome::Message(msg);
+                    return self.set_error(format!("Move failed: {err}"));
                 }
             }
-
             self.clipboard = None;
             self.remap_tracked_paths(&src, &dest);
             for hook in &self.rename_hooks {
@@ -1420,22 +1229,20 @@ impl FileTree {
             self.expand_ancestors(&dest);
             self.refresh();
             self.select_path(&dest);
-            self.status_message = Some(format!("Moved to {}", dest.display()));
+            self.set_notice(format!("Moved to {}", dest.display()));
             FileTreeOutcome::Renamed {
                 old_path: src,
                 new_path: dest,
             }
         } else {
             if let Err(err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
-                let msg = format!("Copy failed: {err}");
-                self.status_message = Some(msg.clone());
-                return FileTreeOutcome::Message(msg);
+                return self.set_error(format!("Copy failed: {err}"));
             }
             self.expand_ancestors(&dest);
             self.refresh();
             self.select_path(&dest);
             let msg = format!("Copied to {}", dest.display());
-            self.status_message = Some(msg.clone());
+            self.set_notice(msg.clone());
             FileTreeOutcome::Message(msg)
         }
     }
@@ -1545,8 +1352,51 @@ impl FileTree {
         format!("Files: {name}")
     }
 
+    fn clear_status(&mut self) {
+        self.status_message = None;
+        self.status_is_error = false;
+    }
+
+    fn set_notice(&mut self, msg: String) {
+        self.status_message = Some(msg);
+        self.status_is_error = false;
+    }
+
+    fn set_error(&mut self, msg: String) -> FileTreeOutcome {
+        self.status_message = Some(msg.clone());
+        self.status_is_error = true;
+        FileTreeOutcome::Message(msg)
+    }
+
+    fn prompt_error(&self) -> Option<&str> {
+        match &self.prompt {
+            Some(PromptState::Create { error, .. } | PromptState::Rename { error, .. }) => {
+                error.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    fn empty_state_message(&self) -> String {
+        if self.filter_query.is_empty() {
+            "Empty directory".to_owned()
+        } else {
+            format!("No matches for \"{}\"", sanitize_text(&self.filter_query))
+        }
+    }
+
     fn has_bottom_bar(&self) -> bool {
-        self.prompt.is_some() || !self.filter_query.is_empty()
+        self.prompt.is_some() || !self.filter_query.is_empty() || self.status_message.is_some()
+    }
+
+    fn bottom_bar_rows(&self, inner_rows: usize) -> usize {
+        if !self.has_bottom_bar() || inner_rows < 2 {
+            0
+        } else if self.prompt_error().is_some() && inner_rows >= 3 {
+            2
+        } else {
+            1
+        }
     }
 
     fn format_bottom_bar_text(&self) -> String {
@@ -1563,20 +1413,26 @@ impl FileTree {
             }
             Some(PromptState::Filter { input, .. }) => format!("/{input}"),
             None => {
-                if self.filter_query.is_empty() {
-                    String::new()
+                if let Some(msg) = &self.status_message {
+                    sanitize_text(msg).into_owned()
+                } else if !self.filter_query.is_empty() {
+                    format!("Filter: {}", sanitize_text(&self.filter_query))
                 } else {
-                    format!("Filter: {}", self.filter_query)
+                    String::new()
                 }
             }
         }
     }
 
-    fn active_text_prompt_cursor(&self) -> Option<(usize, &str, usize)> {
+    fn active_text_prompt(&self) -> Option<(&'static str, &str, usize)> {
         match &self.prompt {
-            Some(PromptState::Create { input, cursor, .. }) => Some((8, input.as_str(), *cursor)),
-            Some(PromptState::Rename { input, cursor, .. }) => Some((8, input.as_str(), *cursor)),
-            Some(PromptState::Filter { input, cursor }) => Some((1, input.as_str(), *cursor)),
+            Some(PromptState::Create { input, cursor, .. }) => {
+                Some(("Create: ", input.as_str(), *cursor))
+            }
+            Some(PromptState::Rename { input, cursor, .. }) => {
+                Some(("Rename: ", input.as_str(), *cursor))
+            }
+            Some(PromptState::Filter { input, cursor }) => Some(("/", input.as_str(), *cursor)),
             Some(PromptState::DeleteConfirm { .. }) | None => None,
         }
     }
@@ -1618,6 +1474,17 @@ fn fill_row(grid: &mut CellGrid, row: u16, start_col: u16, cols: usize, fg: Colo
             break;
         }
         grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+}
+
+const fn badge_color(kind: FileBadgeKind, theme: &UiTheme) -> Color {
+    match kind {
+        FileBadgeKind::DiagError | FileBadgeKind::GitConflict => theme.undercurl_error,
+        FileBadgeKind::DiagWarn | FileBadgeKind::GitModified => theme.undercurl_warn,
+        FileBadgeKind::DiagInfo | FileBadgeKind::GitUntracked => theme.undercurl_info,
+        FileBadgeKind::DiagHint | FileBadgeKind::GitStaged => theme.undercurl_hint,
+        FileBadgeKind::GitIgnored => theme.gutter_fg,
+        FileBadgeKind::Custom => theme.float_title_fg,
     }
 }
 
@@ -1806,17 +1673,6 @@ impl Plugin for FileTree {
         if self.is_open() {
             self.render_into_grid(grid, theme);
         }
-    }
-}
-
-const fn badge_color(kind: FileBadgeKind, theme: &UiTheme) -> Color {
-    match kind {
-        FileBadgeKind::DiagError | FileBadgeKind::GitConflict => theme.undercurl_error,
-        FileBadgeKind::DiagWarn | FileBadgeKind::GitModified => theme.undercurl_warn,
-        FileBadgeKind::DiagInfo | FileBadgeKind::GitUntracked => theme.undercurl_info,
-        FileBadgeKind::DiagHint | FileBadgeKind::GitStaged => theme.undercurl_hint,
-        FileBadgeKind::GitIgnored => theme.gutter_fg,
-        FileBadgeKind::Custom => theme.float_title_fg,
     }
 }
 
