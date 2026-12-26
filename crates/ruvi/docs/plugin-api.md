@@ -95,6 +95,19 @@ assets = { x86_64-linux = "my-driver-x86_64-linux" }
 
 Ruvi installs it after the plugin, with the same rules, in `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/`: `bin/<executable>`, `source/` and `installed.toml` (`url`, `version`, `rev`). The plugin runs it; Ruvi never does.
 
+A sidecar that needs another company's program, such as an AI's command line tool, can declare it. Ruvi then installs the newest version from its maker, each time it installs or updates the sidecar's plugin:
+
+```toml
+[program]
+executable = "tool"
+url = "https://downloads.example.com/tool"  # has latest and <version>/manifest.json
+key = "maker.gpg"                           # the maker's OpenPGP keyring, in this repository
+fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567"
+platforms = { x86_64-linux = "linux-x64" }  # the maker's names
+```
+
+`manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
+
 ## Running plugins
 
 - `plugin-commands` — The commands show in the `:` popup. A built-in name, or one another plugin has, in any case, is refused, and a range isn't sent yet
