@@ -17,6 +17,7 @@ use crate::plugin::{
     Capability, CommandCompleteParams, CommandCompleteResult, CommandRunParams, MAX_COMPLETE_ITEMS,
     methods,
 };
+use crate::site_filter::LiveSites;
 
 /// How long Ruvi waits for a `command/complete` answer. Typing never waits:
 /// the popup shows the static values at once and adds these when they come.
@@ -157,8 +158,8 @@ impl Actor {
         if std::mem::replace(&mut self.told_missing, true) {
             return None;
         }
-        let sites = self.def.launch.blocked_sites.as_deref();
-        missing_message(self.name(), &self.def.missing, sites)
+        let sites = self.def.launch.sites.as_ref().and_then(LiveSites::blocked);
+        missing_message(self.name(), &self.def.missing, sites.as_deref())
     }
 
     /// Starts the plugin for something that has no answer to show, then says

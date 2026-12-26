@@ -25,6 +25,7 @@ use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_protocols::plugin::CommandRunParams;
 use ruvi_protocols::plugin_host::{HostEvent, HostOptions, Launch, PluginDef, PluginHost};
+use ruvi_protocols::site_filter::LiveSites;
 use sandbox_support::{World, layered};
 
 /// A site the user allows. `.invalid` never has an address (RFC 2606).
@@ -100,10 +101,7 @@ fn run(launcher: SandboxLauncher, with_site: bool, script: &str) -> String {
             // Everything a plugin can be allowed, to show that none of it
             // opens the network.
             granted: Capability::ALL.to_vec(),
-            sites: with_site
-                .then(|| ALLOWED_SITE.parse().unwrap())
-                .into_iter()
-                .collect(),
+            sites: with_site.then(|| LiveSites::new([ALLOWED_SITE.parse().unwrap()].into(), None)),
             sandbox: Some(launcher),
             ..Launch::default()
         },

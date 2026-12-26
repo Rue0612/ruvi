@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]`, `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 

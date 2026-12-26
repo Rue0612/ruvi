@@ -6,10 +6,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
-use ruvi_core::packages::plugins::{self, PluginSpec};
-use ruvi_core::plugin_api::Grants;
+use ruvi_core::packages::plugins;
+use ruvi_core::plugin_api::{Capability, Grants};
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed, refuse_sites};
-use ruvi_core::site::{Site, blocked_sites_message, granted_sites};
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
@@ -49,6 +48,8 @@ impl Externals {
             packages,
             project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
+            sites: BTreeMap::new(),
+            site_tables: None,
             ui: PluginUi::default(),
             home_viewport: None,
         };
@@ -115,8 +116,14 @@ impl Externals {
                 };
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-            let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
-            let blocked_sites = blocked_sites(spec, &manifest.permissions.sites, root);
+            let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
+            if keep_config_read_only(&mut grants, &paths.config_file(), root) {
+                warnings.push(format!(
+                    "Plugin {} can only read this project: it holds config.toml, which no plugin may change",
+                    spec.name
+                ));
+            }
+            let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             self.data_dirs
@@ -129,8 +136,7 @@ impl Externals {
                     data_dir: paths.plugin_data_dir(&spec.name),
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
-                    sites: granted_sites(&manifest.permissions.sites, &resolved.sites),
-                    blocked_sites,
+                    sites,
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -191,12 +197,33 @@ impl Externals {
     }
 }
 
-/// What to say about the sites of `requested` that `spec` doesn't allow in
-/// the project at `root`.
-fn blocked_sites(spec: &PluginSpec, requested: &[Site], root: Option<&Path>) -> Option<String> {
-    let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-    let table = spec.sites_table(root);
-    blocked_sites_message(&spec.name, requested, &resolved.sites, &table)
+/// Turns `project-write` into `project-read` when the project at `root` holds
+/// `config`: a plugin that could write it would give itself permissions and
+/// sites. Returns whether it did.
+fn keep_config_read_only(grants: &mut Grants, config: &Path, root: Option<&Path>) -> bool {
+    if !grants.granted.contains(&Capability::ProjectWrite) || !holds(root, config) {
+        return false;
+    }
+    grants.granted.remove(&Capability::ProjectWrite);
+    grants.granted.insert(Capability::ProjectRead);
+    true
+}
+
+/// Whether `file`, its folder or what either links to is inside `root`.
+fn holds(root: Option<&Path>, file: &Path) -> bool {
+    let Some(root) = root else { return false };
+    let real = |path: &Path| path.canonicalize().ok();
+    let folder = file.parent();
+    let places = [
+        Some(file.to_path_buf()),
+        real(file),
+        folder.map(Path::to_path_buf),
+        folder.and_then(real),
+    ];
+    let real_root = real(root);
+    places.iter().flatten().any(|place| {
+        place.starts_with(root) || real_root.as_ref().is_some_and(|r| place.starts_with(r))
+    })
 }
 
 #[cfg(test)]
