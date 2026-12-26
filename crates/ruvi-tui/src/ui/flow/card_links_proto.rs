@@ -15,8 +15,11 @@ const DIRS: [(isize, isize, u8, u8); 4] = [
 /// The cell outside each side of `b`, the way out and the side.
 fn doors(b: &MapBox) -> Vec<(At, usize, Side)> {
     let (x, y) = (b.x + b.width / 2, b.middle_row());
-    let mut out = vec![((x, b.y + b.height), 1, Side::Below), ((b.x + b.width, y), 3, Side::Right)];
-    if b.y > 0 { out.push(((x, b.y - 1), 0, Side::Above)); }
+    let mut out = vec![((b.x + b.width, y), 3, Side::Right)];
+    for x in [x, b.x + b.width / 6, b.x + b.width * 5 / 6] {
+        if b.y > 0 { out.push(((x, b.y - 1), 0, Side::Above)); }
+        out.push(((x, b.y + b.height), 1, Side::Below));
+    }
     if b.x > 0 { out.push(((b.x - 1, y), 2, Side::Left)); }
     out
 }
@@ -79,9 +82,10 @@ pub(super) fn goal(pipes: &mut Pipes<'_>, map: &MapLayout, links: &[&MapLink], t
     for (link, (path, start, end)) in links.iter().zip(paths) {
         let (from, to) = ends(map, link).unwrap_or((&map.boxes[0], &map.boxes[0]));
         let color = link_color(link.style, theme);
+        let door = (path[0].0.0, path[path.len() - 1].0.0);
         for (at, arms) in path { pipes.add(at, Pipe { rank: Rank::BetweenCards, arms, color }); }
-        for (b, side) in [(from, start), (to, end)] {
-            let at = match side { Side::Above | Side::Below => b.x + b.width / 2, _ => b.middle_row() };
+        for (i, (b, side)) in [(from, start), (to, end)].into_iter().enumerate() {
+            let at = match side { Side::Above | Side::Below => if i == 0 { door.1 } else { door.0 }, _ => b.middle_row() };
             pipes.joints.add(b, at, side, Rank::BetweenCards, color);
         }
     }

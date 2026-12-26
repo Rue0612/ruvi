@@ -302,7 +302,11 @@ pub(super) fn draw_links(
     }
     let selected = map.boxes.iter().position(|b| b.selected);
     let mut hidden = Vec::new();
-    for links in thick.values() {
+    // The shortest first: a long one takes room that many short ones need.
+    let far = |l: &&MapLink| ends(map, l).map_or(0, |(a, b)| a.x.abs_diff(b.x) + 2 * a.y.abs_diff(b.y));
+    let mut thick: Vec<_> = thick.into_values().collect();
+    thick.sort_by_key(|links| links.iter().map(far).sum::<usize>());
+    for links in &thick {
         if !proto::goal(&mut pipes, map, links, theme, std::env::var("PROTO").is_ok_and(|p| p == "2")) { hidden.push(links); }
     }
     for links in hidden {
