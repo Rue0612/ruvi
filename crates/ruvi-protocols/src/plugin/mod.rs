@@ -57,10 +57,10 @@ pub use self::editor::{
     TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId,
-    FlowLayout, FlowNode, FlowNodeKind, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
-    UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
+    FlowGroup, FlowId, FlowLayout, FlowNode, FlowNodeKind, FlowPlace, FlowSpan, FlowStyle,
+    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,

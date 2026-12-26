@@ -386,6 +386,22 @@ fn layered_flow_map_fields_round_trip_and_handle_nullable_filter() {
     assert_eq!(update_omit.active_filter, FlowFilterUpdate::Keep);
 }
 
+/// Decision 0042: a card may say its map, its place there and the map it
+/// opens, and an edge can be removed by its ends.
+#[test]
+fn a_card_says_where_it_is_and_what_it_opens() {
+    let card = json!({
+        "label": "TEAM", "border": "rounded", "style": "ok",
+        "map": "project", "place": { "column": -1, "row": 2 }, "opens": "team-1"
+    });
+    let parsed: FlowCard = serde_json::from_value(card.clone()).unwrap();
+    assert_eq!(parsed.place, Some(FlowPlace { column: -1, row: 2 }));
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), card);
+    let ends = json!({ "flow": 1, "removeEdges": [{ "from": "a", "to": "b" }] });
+    let update: UiFlowUpdateParams = serde_json::from_value(ends).unwrap();
+    assert_eq!(update.remove_edges[0].to, "b");
+}
+
 /// Decision 0022: streams need `editor-write`, or only `ui` when the target
 /// is the plugin's own transcript (checked by the host); `editor/edit` stays
 /// `editor-write` only, and the docked input needs `ui`.

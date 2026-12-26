@@ -4,13 +4,13 @@ use std::path::PathBuf;
 
 use ruvi_core::flow::{
     FlowActionState, FlowBorder, FlowCardState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowNodeKind, FlowNodeState, FlowReviewLayout,
-    FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowNodeKind, FlowNodeState, FlowPlace,
+    FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowAction as ProtoFlowAction, FlowBorder as ProtoFlowBorder, FlowCard as ProtoFlowCard,
-    FlowEdge as ProtoFlowEdge, FlowFilter as ProtoFlowFilter,
+    FlowEdge as ProtoFlowEdge, FlowEdgeEnds, FlowFilter as ProtoFlowFilter,
     FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
     FlowLayout as ProtoFlowLayout, FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind,
     FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
@@ -56,6 +56,11 @@ fn from_proto_span(span: ProtoFlowSpan) -> FlowSpan {
     }
 }
 
+/// The two ends of each edge.
+pub(super) fn map_ends(edges: Vec<FlowEdgeEnds>) -> Vec<(String, String)> {
+    edges.into_iter().map(|e| (e.from, e.to)).collect()
+}
+
 pub(super) fn map_spans(spans: Vec<ProtoFlowSpan>) -> Vec<FlowSpan> {
     spans.into_iter().map(from_proto_span).collect()
 }
@@ -72,6 +77,12 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
         style: from_proto_style(card.style),
         status: card.status.map(from_proto_span),
         lines: card.lines.into_iter().map(map_spans).collect(),
+        map: card.map,
+        place: card.place.map(|place| FlowPlace {
+            column: place.column,
+            row: place.row,
+        }),
+        opens: card.opens,
     }
 }
 

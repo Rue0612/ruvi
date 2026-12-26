@@ -14,9 +14,9 @@ const COLUMNS: usize = 3;
 /// Empty columns between two columns of cards, where the links run.
 pub const CARD_COLUMN_GAP: usize = 4;
 /// The widest a card gets.
-const MAX_CARD_WIDTH: usize = 30;
+pub(super) const MAX_CARD_WIDTH: usize = 30;
 /// The narrowest a card gets; a narrower view scrolls.
-const MIN_CARD_WIDTH: usize = 20;
+pub(super) const MIN_CARD_WIDTH: usize = 20;
 /// Empty rows between two rows of cards, as many as fit.
 const ROW_GAPS: (usize, usize) = (1, 3);
 /// Rows of cards that should fit in the view.
@@ -41,7 +41,7 @@ const NEAR: [Slot; 8] = [
 const FAR_COLUMNS: [isize; 2] = [1, -1];
 
 /// The slot of the `index`-th node around a hub shown alone.
-fn around_slot(index: usize) -> Slot {
+pub(super) fn around_slot(index: usize) -> Slot {
     if let Some(slot) = NEAR.get(index) {
         return *slot;
     }
@@ -135,7 +135,7 @@ pub(super) fn first_to_see(session: &FlowSession, id: &str) -> String {
 }
 
 /// Rows of a card: its title and lines, inside the border if it has one.
-fn card_rows(session: &FlowSession, node: usize) -> usize {
+pub(super) fn card_rows(session: &FlowSession, node: usize) -> usize {
     let card = session.nodes[node].card.as_ref();
     let bordered = card.is_some_and(|c| c.border != FlowBorder::None);
     1 + card.map_or(0, |c| c.lines.len()) + if bordered { 2 } else { 0 }
@@ -185,7 +185,10 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     if let Some((hub, _)) = entered {
         map.level = Some(session.nodes[*hub].title.clone());
         let whole = place(session, &arrange(&hubs).cards, false, sizes);
-        map.behind = behind(&map, &whole);
+        let there = whole.find(&session.nodes[*hub].id);
+        if let Some((here, there)) = map.boxes.first().zip(there) {
+            map.behind = behind(here, there, &whole);
+        }
     }
     let selected = view.selected.as_deref();
     let at = [selected, Some(session.active_node.as_str())]
@@ -226,17 +229,11 @@ fn links(session: &FlowSession, shown: &Arranged) -> Vec<MapLink> {
     to_hub.chain(others).collect()
 }
 
-/// The cards of `whole` as seen behind `map`, the own map of one of its
-/// hubs: the middle of the hub is in the same place in both.
-fn behind(map: &MapLayout, whole: &MapLayout) -> Vec<MapShape> {
+/// The cards of `whole` as seen behind another map: the middle of its card
+/// `there` is in the same place as the middle of `here`.
+pub(super) fn behind(here: &MapBox, there: &MapBox, whole: &MapLayout) -> Vec<MapShape> {
     let middle = |b: &MapBox| (b.x + b.width / 2, b.middle_row());
-    let Some(hub) = map.boxes.first() else {
-        return Vec::new();
-    };
-    let Some(same) = whole.find(&hub.id) else {
-        return Vec::new();
-    };
-    let (here, there) = (middle(hub), middle(same));
+    let (here, there) = (middle(here), middle(there));
     let moved = |at: usize, here: usize, there: usize| {
         at.cast_signed() + here.cast_signed() - there.cast_signed()
     };
@@ -247,6 +244,35 @@ fn behind(map: &MapLayout, whole: &MapLayout) -> Vec<MapShape> {
         height: b.height,
     });
     shapes.collect()
+}
+
+/// From one row of cards to the next, for cards up to `tallest` rows.
+pub(super) fn row_step(tallest: usize, sizes: MapSizes) -> usize {
+    let spare = sizes.view.1.saturating_sub(tallest * ROWS) / (ROWS - 1);
+    tallest + spare.clamp(ROW_GAPS.0, ROW_GAPS.1)
+}
+
+/// The card of `node`, with its corner at `(x, y)`.
+pub(super) fn card_box(
+    session: &FlowSession,
+    node: usize,
+    (x, y): (usize, usize),
+    width: usize,
+) -> MapBox {
+    let state = &session.nodes[node];
+    MapBox {
+        id: state.id.clone(),
+        title: state.title.clone(),
+        body: Vec::new(),
+        kind: MapBoxKind::Node(state.kind),
+        x,
+        y,
+        width,
+        height: card_rows(session, node),
+        selected: false,
+        dimmed: false,
+        card: Some(state.card.clone().unwrap_or_default()),
+    }
 }
 
 /// Turns slots into cells. A hub shown `alone` stays in the middle whatever
@@ -269,26 +295,15 @@ fn place(
     let width = (sizes.view.0.saturating_sub(gaps) / COLUMNS).clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH);
     let tallest = placed.iter().map(|(n, _)| card_rows(session, *n)).max();
     let tallest = tallest.unwrap_or(1);
-    let spare = sizes.view.1.saturating_sub(tallest * ROWS) / (ROWS - 1);
-    let row_step = tallest + spare.clamp(ROW_GAPS.0, ROW_GAPS.1);
+    let row_step = row_step(tallest, sizes);
     let column_step = width + CARD_COLUMN_GAP;
     let boxes = placed.iter().map(|(n, (x, y))| {
-        let node = &session.nodes[*n];
-        let height = card_rows(session, *n);
         let row = y.saturating_add_unsigned(above).unsigned_abs();
-        MapBox {
-            id: node.id.clone(),
-            title: node.title.clone(),
-            body: Vec::new(),
-            kind: MapBoxKind::Node(node.kind),
-            x: (x - first).unsigned_abs() * column_step,
-            y: row * row_step + (tallest - height) / 2,
-            width,
-            height,
-            selected: false,
-            dimmed: false,
-            card: Some(node.card.clone().unwrap_or_default()),
-        }
+        let at = (
+            (x - first).unsigned_abs() * column_step,
+            row * row_step + (tallest - card_rows(session, *n)) / 2,
+        );
+        card_box(session, *n, at, width)
     });
     MapLayout {
         width: (last - first).unsigned_abs() * column_step + width,
