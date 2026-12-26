@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Wave 2A end-to-end PTY integration tests for `ruvi` multi-window splits,
 //! tabpages, tabline/pane mouse hit-testing, Visual mode rendering + focus-change
-//! exit, `scrollbind` mouse wheel, `splitright`/`splitbelow` config, and
+//! exit, `scrollbind` mouse wheel, `splitright` config, and
 //! extended `ThemeFile` palette loading.
 
 use std::fs;
@@ -21,14 +21,15 @@ fn run_ruvi_pty(
     steps: &[(&[u8], &[u8])],
 ) -> (i32, Vec<u8>) {
     let config_home = xdg_root.join("config");
-    // These tests pin screen columns from before the fold marker column, and
-    // test Vim splits, so new windows split instead of opening tabs.
+    // These tests pin screen columns from before the fold marker column. The
+    // terminal has no splits (decision 0050), so the two panes they need come
+    // from `:diffsplit`, with the diff turned off again.
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
         std::fs::write(
             &config_file,
-            "config_version = 2\nfoldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n[windows]\nopen = \"split\"\n",
+            "config_version = 4\nfoldcolumn = false\nwhich_key = false\n[cmdline_completion]\nenabled = false\n[statusline]\nstyle = \"classic\"\n",
         )
         .unwrap();
     }
@@ -287,7 +288,7 @@ fn pty_splits_mouse_click_focus_and_visual_exit() {
     fs::write(&left_file, "left_alpha\nleft_beta\n").unwrap();
     fs::write(&right_file, "right_one\nright_two\n").unwrap();
 
-    let vsplit_cmd = format!(":vsplit {}\r", right_file.display());
+    let vsplit_cmd = format!(":diffsplit {}\r", right_file.display());
     let (rc, raw) = run_ruvi_pty(
         &[left_file.to_str().unwrap()],
         xdg.path(),
@@ -296,7 +297,8 @@ fn pty_splits_mouse_click_focus_and_visual_exit() {
         &[
             (b"\x1b[?2026l", vsplit_cmd.as_bytes()),
             // Enter Visual Char mode in right pane, extend 2 chars -> emits "VISU" delta
-            (b"right_one", b"vll"),
+            (b"right_one", b":diffoff!\r"),
+            (b"__IDLE__", b"vll"),
             // Click left pane at 1-based (col=9, row=2) -> 0-based (col=8, row=1) = 'f' in "left_beta"
             (b"VISU", b"\x1b[<0;9;2M"),
             // Wait for redraw showing 2:3 on left statusline, then close both splits
@@ -384,7 +386,7 @@ fn pty_scrollbind_mouse_wheel_scrolls_hovered_and_sibling_panes() {
     fs::write(&left_file, &content).unwrap();
     fs::write(&right_file, &content).unwrap();
 
-    let vsplit_cmd = format!(":vsplit {}\r", right_file.display());
+    let vsplit_cmd = format!(":diffsplit {}\r", right_file.display());
     let (rc, raw) = run_ruvi_pty(
         &[left_file.to_str().unwrap()],
         xdg.path(),
@@ -392,7 +394,8 @@ fn pty_scrollbind_mouse_wheel_scrolls_hovered_and_sibling_panes() {
         60,
         &[
             (b"\x1b[?2026l", vsplit_cmd.as_bytes()),
-            (b"row_00", b":set scrollbind\r"),
+            (b"row_00", b":diffoff!\r"),
+            (b"__IDLE__", b":set scrollbind\r"),
             (b"__IDLE__", b"\x17h"),
             (b"__IDLE__", b":set scrollbind\r"),
             // Scroll down over the inactive RIGHT split (1-based col=45, row=3) using SGR button 65.
@@ -427,7 +430,7 @@ fn pty_scrollbind_mouse_wheel_scrolls_hovered_and_sibling_panes() {
 }
 
 #[test]
-fn pty_extended_theme_fields_and_splitright_splitbelow_config() {
+fn pty_extended_theme_fields_and_splitright_config() {
     let xdg = tempdir().unwrap();
     let cfg_dir = xdg.path().join("config").join("ruvi");
     let themes_dir = cfg_dir.join("themes");
@@ -436,12 +439,9 @@ fn pty_extended_theme_fields_and_splitright_splitbelow_config() {
     fs::write(
         cfg_dir.join("config.toml"),
         r#"
-config_version = 2
+config_version = 4
 theme = "wave2a"
 splitright = false
-splitbelow = false
-[windows]
-open = "split"
 "#,
     )
     .unwrap();
@@ -463,7 +463,7 @@ statusline_inactive_bg = "#345678"
     fs::write(&f1, "first_content\n").unwrap();
     fs::write(&f2, "second_content\n").unwrap();
 
-    let vsplit_cmd = format!(":vsplit {}\r", f2.display());
+    let vsplit_cmd = format!(":diffsplit {}\r", f2.display());
     let (rc, raw_bytes) = run_ruvi_pty(
         &[f1.to_str().unwrap()],
         xdg.path(),
@@ -471,7 +471,8 @@ statusline_inactive_bg = "#345678"
         80,
         &[
             (b"\x1b[?2026l", vsplit_cmd.as_bytes()),
-            (b"second_content", b"vll"),
+            (b"__IDLE__", b":diffoff!\r"),
+            (b"__IDLE__", b"vll"),
             (b"\x1b[48;2;18;171;52m", b"\x1b"),
             (b"__IDLE__", b":tabnew\r"),
             (b"\x1b[48;2;154;18;188m", b":q\r"),

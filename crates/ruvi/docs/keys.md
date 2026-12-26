@@ -27,7 +27,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `:` — Command line (`:help ex`)
 - `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Window on that side
 - `<S-Tab>` — Last window used, in any tab (`:help window-switch`)
-- `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
+- `<C-w>c` / `<C-w>q` / `<C-w>o` — Close, only (`:help splits`)
+- `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
