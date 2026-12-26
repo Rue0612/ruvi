@@ -14,7 +14,7 @@ use ruvi_core::flow::{
     FlowActionEvent, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
 };
 use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_protocols::jsonrpc::ResponseError;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowId, ReviewId, ReviewLayout, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams, ViewId,
@@ -123,21 +123,9 @@ impl PluginFlows {
         plugin: &str,
         params: UiFlowOpenParams,
     ) -> Result<(UiFlowOpenResult, Option<FlowJumpTarget>), ResponseError> {
-        let spec = FlowOpenSpec {
-            title: params.title,
-            nodes: map_nodes(params.nodes),
-            edges: map_edges(params.edges),
-            active: params.active,
-            mode: from_proto_mode(params.mode),
-            filters: map_filters(params.filters),
-            groups: map_groups(params.groups),
-            active_filter: params.active_filter,
-            layout: from_proto_layout(params.layout),
-            summary: map_spans(params.summary),
-        };
         let id = self
             .store
-            .open(plugin, spec)
+            .open(plugin, open_spec(params))
             .map_err(|e| flow_err_to_rpc(&e))?;
         Ok((UiFlowOpenResult { flow: FlowId(id) }, self.jump_of(id)))
     }
@@ -432,6 +420,35 @@ impl PluginFlows {
                 text: event.text,
             },
         });
+    }
+}
+
+/// The checked map of `params`, for a minimap: it opens no flow.
+pub(super) fn session_of(
+    plugin: &str,
+    params: UiFlowOpenParams,
+) -> Result<FlowSession, ResponseError> {
+    let mut store = FlowStore::new();
+    let opened = store.open(plugin, open_spec(params));
+    let session = opened.map(|id| store.get(id).cloned());
+    session
+        .map_err(|e| flow_err_to_rpc(&e))?
+        .ok_or_else(|| ResponseError::new(error_codes::INVALID_PARAMS, "no map"))
+}
+
+fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
+    FlowOpenSpec {
+        title: params.title,
+        nodes: map_nodes(params.nodes),
+        edges: map_edges(params.edges),
+        active: params.active,
+        mode: from_proto_mode(params.mode),
+        filters: map_filters(params.filters),
+        groups: map_groups(params.groups),
+        active_filter: params.active_filter,
+        layout: from_proto_layout(params.layout),
+        summary: map_spans(params.summary),
+        back: params.back,
     }
 }
 

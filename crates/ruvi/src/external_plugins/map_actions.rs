@@ -211,7 +211,9 @@ impl PluginUi {
                 let _ = view.select_in_lesson(session, id == NEXT_NODE);
             }
             UP => {
-                let _ = view.leave_group(session);
+                if !view.leave_group(session) && session.back && is_cards(session) {
+                    return self.leave_map(editor);
+                }
             }
             NEXT_FILTER => {
                 let _ = session.cycle_filter_next();

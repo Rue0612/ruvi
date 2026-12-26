@@ -1,0 +1,44 @@
+# Notifies the repository owner about their own pull requests.
+#
+# Those pull requests open under the owner's own account, and GitHub neither
+# notifies you about yourself nor lets you request your own review. A mention
+# written by GitHub's bot does notify.
+#
+# Uses `pull_request`, never `pull_request_target`: a pull request from a fork
+# gets a read-only token and is skipped. Nothing from the pull request is
+# checked out or run; only its number reaches the shell.
+
+name: Notify owner
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  mention:
+    name: Mention the owner
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Mention once per pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          comments="repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments"
+          earlier="$(gh api --paginate "$comments" --jq '.[]
+            | select(.user.login == "github-actions[bot]")
+            | select(.body | startswith("@" + env.OWNER + " "))
+            | .id')"
+          if [ -z "$earlier" ]; then
+            gh api "$comments" -f body="@$OWNER this pull request is ready for your review."
+          fi
