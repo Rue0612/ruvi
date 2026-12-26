@@ -24,6 +24,7 @@ fn sample_store() -> FlowStore {
             key: Some('r'),
             input: true,
             placeholder: Some("Ask AI...".into()),
+            section: None,
         }],
         group: None,
         tags: Vec::new(),

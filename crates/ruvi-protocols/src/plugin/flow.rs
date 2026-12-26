@@ -72,16 +72,34 @@ pub enum FlowBorder {
     Rounded,
     /// A dashed line.
     Dashed,
+    /// One plain line, square corners.
+    Square,
 }
 
 /// A run of text of a [`FlowCard`] with one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowSpan {
     /// Text; control characters are dropped.
+    #[serde(default)]
     pub text: String,
     /// Style of the text.
     #[serde(default)]
     pub style: FlowStyle,
+    /// In a card's lines: it and what follows go to the right end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub right: bool,
+    /// In a card's lines: a bar before the text, in the line's free room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<FlowProgress>,
+}
+
+/// How far something is, drawn as a bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowProgress {
+    /// Steps done.
+    pub done: u32,
+    /// All steps.
+    pub total: u32,
 }
 
 /// What a node of an `around` map shows beside its title.
@@ -256,6 +274,10 @@ pub struct FlowAction {
     /// Optional placeholder shown when `input` is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
+    /// In the menu of a card: the heading over it, and over the actions
+    /// after it that have the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 /// One node in a `ui/flow` graph.

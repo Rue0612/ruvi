@@ -19,6 +19,7 @@ fn node(id: &str, border: FlowBorder) -> FlowNodeState {
     let line = vec![FlowSpan {
         text: "3 agents".to_owned(),
         style: FlowStyle::Muted,
+        ..FlowSpan::default()
     }];
     FlowNodeState {
         id: id.to_owned(),

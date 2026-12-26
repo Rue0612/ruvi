@@ -2,7 +2,7 @@ use super::*;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
     FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace,
-    FlowStore, FlowTarget,
+    FlowProgress, FlowStore, FlowTarget,
 };
 
 const AREA: Rect = Rect {
@@ -16,6 +16,7 @@ fn span(text: &str, style: FlowStyle) -> FlowSpan {
     FlowSpan {
         text: text.to_owned(),
         style,
+        ..FlowSpan::default()
     }
 }
 
@@ -347,4 +348,34 @@ fn a_long_title_goes_on_in_the_empty_lines_under_it() {
     assert!(!free.contains('…'), "{free}");
     let full = team(vec![agents(), Vec::new()]);
     assert!(full.contains('…'), "{full}");
+}
+
+#[test]
+fn a_bar_fills_the_room_its_text_leaves() {
+    let progress = |done| FlowSpan {
+        progress: Some(FlowProgress { done, total: 5 }),
+        ..FlowSpan::default()
+    };
+    let tokens = FlowSpan {
+        right: true,
+        ..span("31k", FlowStyle::Muted)
+    };
+    let card = FlowCardState {
+        border: FlowBorder::Square,
+        lines: vec![
+            vec![progress(2), span(" 2 of 5", FlowStyle::Muted)],
+            vec![span("Now", FlowStyle::Muted), tokens],
+        ],
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Faster code", card)], "goal");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let text = drawn.text();
+    let line = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(line("2 of 5").starts_with("│ ━━━━━━"), "{text}");
+    assert!(line("2 of 5").contains("━ 2 of 5 │"), "{text}");
+    assert!(line("Now").ends_with(" 31k │"), "{text}");
+    let theme = UiTheme::default();
+    assert_eq!(drawn.color("━"), style_color(FlowStyle::Ok, &theme));
+    assert_eq!(drawn.color("━ 2 of 5"), theme.map.link_fg);
 }

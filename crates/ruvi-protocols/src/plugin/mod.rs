@@ -58,8 +58,8 @@ pub use self::editor::{
 };
 pub use self::flow::{
     FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
-    FlowGroup, FlowId, FlowLayout, FlowNode, FlowNodeKind, FlowPlace, FlowSpan, FlowStyle,
-    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    FlowGroup, FlowId, FlowLayout, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan,
+    FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::home::{

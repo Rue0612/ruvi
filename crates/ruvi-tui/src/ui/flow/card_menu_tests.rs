@@ -38,6 +38,7 @@ fn menu(count: usize) -> CardMenu {
         action: format!("act{n}"),
         label: format!("Do thing {n}"),
         key: (n > 0).then(|| char::from_digit(u32::try_from(n).unwrap(), 36).unwrap()),
+        section: None,
     };
     CardMenu {
         node: "a".to_owned(),
@@ -108,4 +109,24 @@ fn a_tiny_screen_draws_nothing_and_does_not_panic() {
         let rows = draw(&menu(3), &map(0, 0), tiny);
         assert!(rows.iter().all(|r| r.trim().is_empty()), "{width}x{height}");
     }
+}
+
+#[test]
+fn a_heading_is_over_its_actions_and_does_nothing() {
+    let (mut menu, map) = (menu(4), map(68, 0));
+    for row in &mut menu.rows[2..] {
+        row.section = Some("The goal: More languages".to_owned());
+    }
+    let rows = draw(&menu, &map, AREA);
+    let heading = row_with(&rows, "The goal: More languages");
+    assert_eq!(heading, row_with(&rows, "Do thing 1") + 2);
+    assert_eq!(heading + 1, row_with(&rows, "Do thing 2"));
+    let placed = (&map, MapPlacement::default());
+    let hit = |row: usize| {
+        let at = (80, u16::try_from(row).unwrap());
+        hit_test_card_menu(&menu, placed, "<CR>", AREA, at)
+    };
+    assert_eq!(hit(heading), CardMenuHit::Border);
+    assert_eq!(hit(heading - 1), CardMenuHit::Border);
+    assert_eq!(hit(heading + 1), CardMenuHit::Row(2));
 }

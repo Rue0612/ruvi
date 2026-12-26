@@ -19,6 +19,9 @@ pub const MAX_CARD_NODES: usize = 512;
 pub const MAX_CARD_EDGES: usize = 1024;
 /// Most interactive actions allowed on a single node.
 pub const MAX_FLOW_ACTIONS: usize = 8;
+/// Most actions allowed per [`FlowNodeState`] of a [`FlowLayout::Around`]
+/// map, whose menu lists them.
+pub const MAX_CARD_ACTIONS: usize = 16;
 /// Maximum character length of a flow title.
 pub const MAX_FLOW_TITLE_CHARS: usize = 80;
 /// Maximum character length of a node title.
@@ -172,6 +175,8 @@ pub struct FlowActionState {
     pub input: bool,
     /// Optional placeholder shown when `input` is `true`.
     pub placeholder: Option<String>,
+    /// The heading it is under in a card's menu.
+    pub section: Option<String>,
 }
 
 /// One node inside a flow graph.
@@ -379,6 +384,14 @@ pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
     }
 }
 
+/// Most actions of a node of a flow with `layout`.
+pub(super) const fn max_actions(layout: FlowLayout) -> usize {
+    match layout {
+        FlowLayout::Tree => MAX_FLOW_ACTIONS,
+        FlowLayout::Around => MAX_CARD_ACTIONS,
+    }
+}
+
 /// Validation and ownership errors for flow store operations.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum FlowError {
@@ -406,9 +419,9 @@ pub enum FlowError {
         super::MAX_PLACE
     )]
     PlaceTooFar,
-    /// Action count on a node exceeded [`MAX_FLOW_ACTIONS`].
-    #[error("node `{0}` may have at most {MAX_FLOW_ACTIONS} actions")]
-    TooManyActions(String),
+    /// Action count on a node exceeded what the layout allows.
+    #[error("node `{0}` may have at most {1} actions")]
+    TooManyActions(String, usize),
     /// Duplicate or empty identifier.
     #[error("invalid or duplicate id `{0}`")]
     InvalidId(String),

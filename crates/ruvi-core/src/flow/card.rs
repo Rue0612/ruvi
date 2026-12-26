@@ -41,6 +41,8 @@ pub enum FlowBorder {
     Rounded,
     /// A dashed line.
     Dashed,
+    /// One plain line, square corners.
+    Square,
 }
 
 /// A run of text with one style.
@@ -50,6 +52,37 @@ pub struct FlowSpan {
     pub text: String,
     /// Theme role of the text.
     pub style: FlowStyle,
+    /// In a card's lines: it and what follows go to the right end.
+    pub right: bool,
+    /// In a card's lines: a bar before the text, in the line's free room.
+    pub progress: Option<FlowProgress>,
+}
+
+/// How far something is, drawn as a bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlowProgress {
+    /// Steps done.
+    pub done: u32,
+    /// All steps.
+    pub total: u32,
+}
+
+impl FlowProgress {
+    /// How many of `cells` are filled. Work that has started shows, and only
+    /// what is done is full.
+    #[must_use]
+    pub fn filled(self, cells: usize) -> usize {
+        let wide = |n: u32| u128::from(n);
+        if self.done == 0 || self.total == 0 {
+            return 0;
+        }
+        if self.done >= self.total {
+            return cells;
+        }
+        let part = wide(self.done) * cells as u128 / wide(self.total);
+        let part = usize::try_from(part).unwrap_or(cells);
+        part.max(1).min(cells.saturating_sub(1))
+    }
 }
 
 /// What a node shows beside its title.
@@ -82,12 +115,9 @@ pub struct FlowPlace {
     pub row: i16,
 }
 
-fn validate_span(
-    FlowSpan { text, style }: FlowSpan,
-    field: &'static str,
-) -> Result<FlowSpan, FlowError> {
-    let text = sanitize_checked_single(&text, field, MAX_SPAN_CHARS)?;
-    Ok(FlowSpan { text, style })
+fn validate_span(raw: FlowSpan, field: &'static str) -> Result<FlowSpan, FlowError> {
+    let text = sanitize_checked_single(&raw.text, field, MAX_SPAN_CHARS)?;
+    Ok(FlowSpan { text, ..raw })
 }
 
 /// Checks one line of text: a card's, or the map's summary.
