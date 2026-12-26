@@ -19,7 +19,8 @@ Give nodes actions with `input: true`: `reply` to ask, `edit` to request a chang
 1. Send the model only the node, the code of its target, the user's text and the earlier questions of that branch. Never the whole repository or chat.
 2. For a question, add the answer as a child node with `ui/flow/update`, and make it active.
 3. For an edit, call `review/propose` again and link a node to the new review in the same flow.
-4. On `review/resolved` and `ui/flow/closed`, clean up the plugin's state.
+4. When the user's files change under an open review, call `review/update` with the edits against the files as they are now. Never close it and open another: the user would answer everything again.
+5. On `review/resolved` and `ui/flow/closed`, clean up the plugin's state.
 
 ## Example
 
