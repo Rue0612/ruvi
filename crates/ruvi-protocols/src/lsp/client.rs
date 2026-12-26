@@ -106,23 +106,11 @@ pub struct LspClient {
 
 impl LspClient {
     /// Spawns `command` in `options.root` and runs the `initialize`
-    /// handshake over its stdio. The server's stderr goes to the log.
+    /// handshake over its stdio with an explicit `initialize_timeout`.
+    /// The server's stderr goes to the log.
     ///
     /// Must run inside a tokio runtime. The process is killed if the client
     /// is dropped without [`LspClient::shutdown`].
-    ///
-    /// # Errors
-    ///
-    /// See [`StartError`].
-    pub async fn spawn(
-        command: &ServerCommand,
-        options: ClientOptions,
-    ) -> Result<(Self, IncomingReceiver), StartError> {
-        Self::spawn_with_timeout(command, options, INITIALIZE_TIMEOUT).await
-    }
-
-    /// Like [`LspClient::spawn`], with an explicit timeout for the
-    /// `initialize` request.
     ///
     /// # Errors
     ///
