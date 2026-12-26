@@ -199,12 +199,18 @@ impl FrameSerializer {
     }
 
     /// The modifiers the terminal gets for a cell: without colors, a
-    /// [`CellModifiers::MARKED`] cell is reversed.
+    /// [`CellModifiers::MARKED`] cell is reversed and a
+    /// [`CellModifiers::MARKED_SUBTLE`] cell is underlined.
     fn shown_modifiers(&self, mut mods: CellModifiers) -> CellModifiers {
-        if self.no_color && mods.contains(CellModifiers::MARKED) {
-            mods.insert(CellModifiers::REVERSE);
+        if self.no_color {
+            if mods.contains(CellModifiers::MARKED) {
+                mods.insert(CellModifiers::REVERSE);
+            }
+            if mods.contains(CellModifiers::MARKED_SUBTLE) {
+                mods.insert(CellModifiers::UNDERLINE);
+            }
         }
-        mods.remove(CellModifiers::MARKED);
+        mods.remove(CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE);
         mods
     }
 

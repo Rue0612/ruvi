@@ -76,7 +76,7 @@ Keys:
 - `i` — Install
 - `u` — Update; a plugin goes to the newest release its `version` allows
 - `U` — Update everything
-- `X` — Remove, after a question: `y` or `<CR>` removes, `n` or `<Esc>` keeps it
+- `X` — Remove, after a question: `y` removes, `n`, `<CR>` or `<Esc>` keeps it
 - `r` — Roll back, or bring back a removed package
 - `/` — Filter by name, kind or state (`update`, `failed`); `<CR>` keeps the filter
 - `<Esc>` — Clear the filter, then the message, then close

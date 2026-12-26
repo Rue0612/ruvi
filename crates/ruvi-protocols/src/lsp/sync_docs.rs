@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lsp_types::{Diagnostic, PublishDiagnosticsParams};
+use lsp_types::{Diagnostic, PublishDiagnosticsParams, TextDocumentSyncKind};
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
@@ -20,8 +20,8 @@ use super::sync::Notifier;
 use super::sync_pending::{PendingDoc, Question};
 use super::sync_status::LspStatus;
 use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, build_change_events,
-    latest_text_from_changes,
+    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
+    encode_did_change_full, encode_did_open, encode_did_save, latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
 
@@ -306,6 +306,7 @@ impl Documents {
         };
         let mut keys = Vec::new();
         let mut pending_keys = Vec::new();
+        let mut open_frame: Option<Arc<[u8]>> = None;
         for outcome in self
             .manager
             .start_attach(&path, language, &self.start_tx)
@@ -313,8 +314,10 @@ impl Documents {
         {
             match outcome {
                 AttachState::Attached(key, client) => {
+                    let frame = open_frame
+                        .get_or_insert_with(|| encode_did_open(&uri, language, version, text));
                     if client
-                        .did_open(uri.clone(), language, version, text.to_string())
+                        .did_open_raw(uri.clone(), version, Arc::clone(frame))
                         .is_ok()
                     {
                         keys.push(key);
@@ -358,30 +361,49 @@ impl Documents {
     }
 
     fn handle_change(&mut self, path: &Path, version: BufferVersion, update: &DocUpdate) {
-        if let Some(abs) = absolute(path) {
-            self.versions.insert(abs.clone(), version);
-            if let Some(pending) = self.pending.get_mut(&abs) {
-                pending.version = version;
-                match update {
-                    DocUpdate::Full(text) => pending.text = text.clone(),
-                    DocUpdate::Incremental(changes) => {
-                        if let Some(next) = latest_text_from_changes(changes) {
-                            pending.text = next;
-                        }
+        let Some(abs) = absolute(path) else { return };
+        self.versions.insert(abs.clone(), version);
+        let mut latest_text = None;
+        if let Some(pending) = self.pending.get_mut(&abs) {
+            pending.version = version;
+            match update {
+                DocUpdate::Full(text) => pending.text = text.clone(),
+                DocUpdate::Incremental(changes) => {
+                    latest_text = latest_text_from_changes(changes);
+                    if let Some(next) = &latest_text {
+                        pending.text = next.clone();
                     }
                 }
             }
         }
-        self.change(path, version, update);
+        self.change(&abs, version, update, latest_text);
     }
 
     fn handle_save(&mut self, path: &Path, text: &Rope) {
-        if let Some(abs) = absolute(path)
-            && let Some(pending) = self.pending.get_mut(&abs)
-        {
+        let Some(abs) = absolute(path) else { return };
+        if let Some(pending) = self.pending.get_mut(&abs) {
             pending.text = text.clone();
         }
-        self.each(path, |client, uri| client.did_save(uri, text));
+        let (Some(keys), Some(uri)) = (self.open.get(&abs), path_to_uri(&abs)) else {
+            return;
+        };
+        let (mut with_text, mut without_text) = (None, None);
+        for key in keys {
+            let Some(client) = self.manager.client(key) else {
+                continue;
+            };
+            let Some(policy) = client.save_policy() else {
+                continue;
+            };
+            let frame = if policy.include_text {
+                with_text.get_or_insert_with(|| encode_did_save(&uri, Some(text)))
+            } else {
+                without_text.get_or_insert_with(|| encode_did_save(&uri, None))
+            };
+            if let Err(err) = client.connection().notify_raw(Arc::clone(frame)) {
+                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+            }
+        }
     }
 
     fn handle_close(&mut self, path: &Path) {
@@ -395,14 +417,46 @@ impl Documents {
         self.published.retain(|(file, _), _| *file != key_path);
     }
 
-    fn change(&self, path: &Path, version: BufferVersion, update: &DocUpdate) {
-        let Some(path) = absolute(path) else { return };
-        self.each(&path, |client, uri| {
-            match build_change_events(client.change_kind(), client.position_encoding(), update) {
-                Some(events) => client.did_change(uri, version, events),
-                None => Ok(()),
+    fn change(
+        &self,
+        path: &Path,
+        version: BufferVersion,
+        update: &DocUpdate,
+        mut latest_text: Option<Rope>,
+    ) {
+        let (Some(keys), Some(uri)) = (self.open.get(path), path_to_uri(path)) else {
+            return;
+        };
+        let mut full_frame: Option<Arc<[u8]>> = None;
+        for key in keys {
+            let Some(client) = self.manager.client(key) else {
+                continue;
+            };
+            let result = match (client.change_kind(), update) {
+                (TextDocumentSyncKind::NONE, _) => Ok(()),
+                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+                    let events = content_changes(changes, client.position_encoding());
+                    client.did_change(uri.clone(), version, events)
+                }
+                (_, DocUpdate::Full(text)) => {
+                    let frame = full_frame
+                        .get_or_insert_with(|| encode_did_change_full(&uri, version, text));
+                    client.did_change_raw(uri.clone(), version, Arc::clone(frame))
+                }
+                (_, DocUpdate::Incremental(changes)) => {
+                    let frame = full_frame.get_or_insert_with(|| {
+                        let text = latest_text.get_or_insert_with(|| {
+                            latest_text_from_changes(changes).unwrap_or_default()
+                        });
+                        encode_did_change_full(&uri, version, text)
+                    });
+                    client.did_change_raw(uri.clone(), version, Arc::clone(frame))
+                }
+            };
+            if let Err(err) = result {
+                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
-        });
+        }
     }
 
     /// Runs `f` on every server the document is attached to.
