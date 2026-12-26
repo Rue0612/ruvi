@@ -39,7 +39,7 @@ pub(super) fn is_placed(session: &FlowSession) -> bool {
 }
 
 /// The nodes on map `name`; `None` is the outer one.
-fn nodes_on(session: &FlowSession, name: Option<&str>) -> Vec<usize> {
+pub(super) fn nodes_on(session: &FlowSession, name: Option<&str>) -> Vec<usize> {
     let on = |n: &usize| card(session, *n).and_then(|c| c.map.as_deref()) == name;
     (0..session.nodes.len()).filter(on).collect()
 }
@@ -466,4 +466,4 @@ impl MapView {
 
 #[cfg(test)]
 #[path = "placed_tests.rs"]
-mod tests;
+pub(super) mod tests;

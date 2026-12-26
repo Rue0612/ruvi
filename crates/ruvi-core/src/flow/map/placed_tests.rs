@@ -5,7 +5,7 @@ use crate::flow::{
 };
 
 /// The map's part of a 100x28 terminal.
-const SIZES: MapSizes = MapSizes {
+pub(in crate::flow::map) const SIZES: MapSizes = MapSizes {
     textwidth: 80,
     view: (100, 23),
 };
@@ -43,7 +43,7 @@ fn edge(from: &str, to: &str) -> FlowEdgeState {
 }
 
 /// A project with two teams, one on each side, and a goal both work on.
-fn teams() -> FlowStore {
+pub(in crate::flow::map) fn teams() -> FlowStore {
     let nodes = vec![
         node("project", "", Some((0, 0)), ""),
         node("a", "", Some((1, 0)), "team-a"),
@@ -81,7 +81,7 @@ fn open(nodes: Vec<FlowNodeState>, edges: Vec<FlowEdgeState>) -> Result<FlowStor
     Ok(store)
 }
 
-fn session(store: &mut FlowStore) -> &mut FlowSession {
+pub(in crate::flow::map) fn session(store: &mut FlowStore) -> &mut FlowSession {
     let id = store.sessions()[0].id;
     store.get_mut(id).unwrap()
 }

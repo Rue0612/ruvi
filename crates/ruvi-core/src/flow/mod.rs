@@ -103,6 +103,7 @@ impl FlowStore {
             nodes,
             edges,
             active_node,
+            asked: None,
             mode: match spec.layout {
                 FlowLayout::Tree => spec.mode,
                 FlowLayout::Around => FlowViewMode::Map,
@@ -145,6 +146,7 @@ impl FlowStore {
             if self.sessions[idx].node_index(&clean).is_none() {
                 return Err(FlowError::UnknownNode(clean));
             }
+            self.sessions[idx].asked = Some(clean.clone());
             if self.sessions[idx].active_node != clean {
                 self.sessions[idx].active_node = clean;
                 self.sessions[idx].input = None;

@@ -336,6 +336,7 @@ pub(super) fn apply_update(
         if !session.nodes.iter().any(|n| n.id == clean) {
             return Err(FlowError::UnknownNode(clean));
         }
+        session.asked = Some(clean.clone());
         if session.active_node != clean {
             session.active_node = clean;
             session.input = None;
