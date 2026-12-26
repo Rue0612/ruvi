@@ -411,7 +411,6 @@ fn team(id: &str) -> FlowNodeState {
     let card = FlowCardState {
         label: "TEAM".to_owned(),
         border: FlowBorder::Folder,
-        style: FlowStyle::Ok,
         status: Some(span("2 agents", FlowStyle::Muted)),
         lines: vec![vec![span("1 goal", FlowStyle::Muted)], Vec::new()],
         ..FlowCardState::default()
@@ -440,11 +439,11 @@ fn a_folder_is_a_tab_over_a_tinted_body_in_theme_colors() {
     assert!(body[0].contains("2 agents"), "{text}");
     assert!(!body[0].contains("TEAM"), "{text}");
     assert!(!text.contains(BAR), "{text}");
-    assert_eq!(drawn.color("▙"), theme.plugin_fg(PluginRole::Ok));
+    assert_eq!(drawn.color("▙"), theme.map.group_fg);
 
-    let tint = folder_tint(theme.plugin_fg(PluginRole::Ok), &theme);
+    let tint = folder_tint(theme.map.group_fg, &theme);
     assert_eq!(drawn.bg("Interface"), tint);
-    assert_eq!(drawn.bg("TEAM"), theme.plugin_fg(PluginRole::Ok));
+    assert_eq!(drawn.bg("TEAM"), theme.map.group_fg);
 }
 
 #[test]

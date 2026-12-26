@@ -244,7 +244,12 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let border = glyphs(card.border);
     let folder = card.border == FlowBorder::Folder;
     let muted_card = card.style == FlowStyle::Muted;
-    let color = style_color(card.style, theme);
+    // A folder holds things, as a group box does: without a style it has
+    // that box's color.
+    let color = match card.style {
+        FlowStyle::Default if folder => theme.map.group_fg,
+        style => style_color(style, theme),
+    };
     let bg = match (b.selected, border) {
         (true, _) => theme.map.selected_bg,
         (false, None) if folder => folder_tint(color, theme),
