@@ -9,13 +9,14 @@
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y`/`<CR>` confirms)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
 - `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
 - `R` — Refresh
-- `\` / `q` / `<Esc>` — Close
+- `\` / `q` — Close
+- `<Esc>` — Clear the filter or the message; close when there is neither
 
 ## File Picker (`<leader>sf`)
 

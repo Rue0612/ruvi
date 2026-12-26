@@ -202,10 +202,10 @@ impl EditorState {
         }
 
         self.sync_windows_for_buffer(buffer_id, BufferEdits::Incremental(&edits));
+        self.invalidate_diff_cache_for_buffer(buffer_id);
         if self.windows[&self.active_window].buffer_id == buffer_id {
             self.sync_scrollbind_from_active(old_top);
         }
-        self.invalidate_diff_cache_for_buffer(buffer_id);
         self.keep_draft_clean(buffer_id);
         Ok(edits)
     }
@@ -247,8 +247,8 @@ impl EditorState {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
             self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
-            self.sync_scrollbind_from_active(old_top);
             self.invalidate_diff_cache_for_buffer(bid);
+            self.sync_scrollbind_from_active(old_top);
         }
         self.keep_draft_clean(bid);
         Ok(outcome)
@@ -276,8 +276,8 @@ impl EditorState {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
             self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
-            self.sync_scrollbind_from_active(old_top);
             self.invalidate_diff_cache_for_buffer(bid);
+            self.sync_scrollbind_from_active(old_top);
         }
         self.keep_draft_clean(bid);
         Ok(outcome)

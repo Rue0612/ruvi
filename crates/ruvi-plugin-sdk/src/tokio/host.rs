@@ -63,7 +63,8 @@ impl Host {
 
     /// Cancels an in-flight request started via [`Self::start_request`]:
     /// forgets its waiter so any late answer is ignored, and sends
-    /// `$/cancelRequest` so Ruvi can dismiss any active UI.
+    /// `$/cancelRequest`. Ruvi does not act on it yet, so a question or other
+    /// UI the request opened stays on screen.
     pub fn cancel(&self, id: u64) {
         self.lock_pending().remove(&id);
         self.notify(CANCEL_REQUEST, &json!({ "id": id }));

@@ -263,6 +263,12 @@ pub fn wrap_styled_spans<S: Copy + Eq>(
             !seen_word,
         );
     }
+    // Spaces after the last word are kept when they fit: a span's background shows there.
+    if cur_w + pending_spaces.len() <= limit {
+        for style in pending_spaces {
+            push_styled(&mut cur, " ", style);
+        }
+    }
     if !cur.is_empty() || rows.is_empty() {
         rows.push(cur);
     }
