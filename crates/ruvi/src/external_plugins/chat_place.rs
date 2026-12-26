@@ -2,6 +2,8 @@
 //! chat with the way to it, and the key that shows its card.
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::flow::FlowSession;
+use ruvi_core::flow::map::MapView;
 use ruvi_core::layout::Rect;
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
@@ -13,6 +15,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use super::pending::check_text;
 use super::{ChatTab, ChatTabs, Notice, chat_area};
 use crate::external_plugins::chat_actions::{KEYS, MAP, NEXT_PENDING};
+use crate::external_plugins::flow::session_of;
 use crate::external_plugins::invalid;
 use crate::external_plugins::key_hints::keys_of;
 
@@ -64,6 +67,18 @@ impl ChatTabs {
         for text in p.trail.iter().chain([&p.name]) {
             check_text(text)?;
         }
+        let map = p.map.map(|map| session_of(plugin, map)).transpose()?;
+        // The map opens on the level the chat is in.
+        chat.map = map.map(|session| {
+            let mut nodes = session.nodes.iter();
+            let node = nodes.find(|node| node.id == session.active_node);
+            let level = node.and_then(|node| node.group.clone());
+            let view = MapView {
+                level,
+                ..MapView::default()
+            };
+            (view, session)
+        });
         chat.trail = p.trail;
         chat.name = p.name;
         Ok(())
@@ -77,6 +92,13 @@ impl ChatTabs {
         let has_card = notice.is_some();
         self.outgoing.extend(notice);
         has_card
+    }
+
+    /// The map of the minimap over the chat of the active tab.
+    pub(crate) fn map_here(&self, editor: &EditorState) -> Option<(&MapView, &FlowSession)> {
+        let tab = editor.active_tab_id();
+        let chat = self.tabs.iter().find(|chat| chat.tab == tab)?;
+        chat.map.as_ref().map(|(view, session)| (view, session))
     }
 
     /// Reads the keys the line shows from the user's `[keymaps]`.

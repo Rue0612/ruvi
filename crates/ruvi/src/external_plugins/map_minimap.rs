@@ -14,7 +14,7 @@ use ruvi_core::layout::Rect;
 use ruvi_tui::ui::flow::{MAP_HEADER_ROWS, render_minimap};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
-use super::map_tab::{map_area, sizes};
+use super::map_tab::{MapTabs, map_area, sizes};
 use crate::config::{DefaultMinimap, RuviConfig};
 
 /// How much of the window's width and height a minimap takes at most:
@@ -126,7 +126,21 @@ fn corner(area: Rect, map: &MapLayout, above: u16) -> Option<Rect> {
     })
 }
 
-/// Draws the minimaps over the code of the map tab.
+impl MapTabs {
+    /// Draws the same minimaps over a chat, from the `map` its plugin sent.
+    pub(crate) fn render_over_chat(
+        &self,
+        map: (&MapView, &FlowSession),
+        editor: &EditorState,
+        grid: &mut CellGrid,
+        theme: &UiTheme,
+    ) {
+        let shown = (self.minimap, self.options.max);
+        render_minimaps(map, shown, editor, grid, &theme.for_plugin(&map.1.plugin));
+    }
+}
+
+/// Draws the minimaps over the code of the map tab, or over a chat.
 pub(crate) fn render_minimaps(
     (view, session): (&MapView, &FlowSession),
     (shown, max): (MinimapScope, u8),
