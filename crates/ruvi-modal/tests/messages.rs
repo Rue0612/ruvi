@@ -118,7 +118,9 @@ fn ex_edit_surfaces_guard_warning_and_blocks_force_write_on_truncated_file() {
             &mut editor,
         )
         .unwrap();
-    assert!(!editor.active_buffer().truncated());
+    // A copy: the buffer stays on the big file, still cut short.
+    assert!(editor.active_buffer().truncated());
+    assert_eq!(editor.active_buffer().path(), Some(&big_path));
     assert_eq!(std::fs::read(&new_path).unwrap().len(), limit);
     let _ = std::fs::remove_dir_all(&dir);
 }

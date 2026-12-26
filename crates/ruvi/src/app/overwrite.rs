@@ -5,6 +5,7 @@ use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_modal::{ExCommand, OverwriteAnswer};
 
 use super::dialog::{DialogOwner, DialogResolution};
+use crate::features::picker::Picker;
 use crate::*;
 
 const TITLE: &str = "File changed on disk";
@@ -89,6 +90,10 @@ pub(crate) fn note_saved(
     services: &mut RuntimeServices,
     config: &RuviConfig,
 ) {
+    // `:w other` makes a file no buffer holds, so every file list is stale.
+    if written && let Some(picker) = services.plugins.get_mut::<Picker>() {
+        picker.invalidate_all();
+    }
     let active = editor.active_buffer_id();
     for id in editor.buffer_ids().collect::<Vec<_>>() {
         let clean_named = editor

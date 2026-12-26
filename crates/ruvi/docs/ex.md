@@ -4,7 +4,7 @@
 
 ## Files and quitting
 
-- `:w [file]` / `:w! [file]` — Save / force
+- `:w [file]` / `:w! [file]` — Save, or write a copy to `file` / force (`:help files`)
 - `:q` / `:q!` — Close the window; the last one quits (`E37` with unsaved changes)
 - `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
 - `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit

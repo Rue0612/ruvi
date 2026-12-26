@@ -257,3 +257,56 @@ fn writing_to_the_own_file_by_name_needs_no_bang() {
     s.keys(&command).unwrap();
     assert_eq!(s.read("a"), "mine a\n");
 }
+
+#[test]
+fn writing_to_another_name_leaves_the_buffer_on_its_file() {
+    for command in [":w", ":w!"] {
+        let mut s = Session::edited(&["a"]);
+        let copy = s.path("copy");
+        s.keys(&format!("{command} {}<CR>", copy.display()))
+            .unwrap();
+        assert_eq!(s.read("copy"), "mine a\n", "{command}");
+        assert_eq!(s.read("a"), "a\n", "{command}");
+        assert_eq!(s.editor.active_buffer().path(), Some(&s.path("a")));
+        assert!(s.editor.active_buffer().is_dirty(), "{command}");
+
+        s.keys("Imore <Esc>:w<CR>").unwrap();
+        assert_eq!(s.read("a"), "more mine a\n", "{command}");
+        assert_eq!(s.read("copy"), "mine a\n", "{command}");
+    }
+}
+
+#[test]
+fn a_buffer_without_a_name_takes_the_one_it_is_written_to() {
+    let mut s = Session::edited(&[]);
+    s.keys("Imine<Esc>").unwrap();
+    s.keys(&format!(":w {}<CR>", s.path("new").display()))
+        .unwrap();
+    assert_eq!(s.editor.active_buffer().path(), Some(&s.path("new")));
+    assert!(!s.editor.active_buffer().is_dirty());
+}
+
+#[test]
+fn a_file_open_in_another_buffer_is_not_written_over() {
+    for command in [":w", ":w!"] {
+        let mut s = Session::edited(&["b", "a"]);
+        let err = s
+            .keys(&format!("{command} {}<CR>", s.path("b").display()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("E139"), "{command}: {err}");
+        assert_eq!(s.read("b"), "b\n", "{command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn writing_to_another_name_of_the_own_file_writes_the_own_file() {
+    let mut s = Session::edited(&["a"]);
+    fs::hard_link(s.path("a"), s.path("hard")).unwrap();
+    s.keys(&format!(":w {}<CR>", s.path("hard").display()))
+        .unwrap();
+    assert_eq!(s.read("a"), "mine a\n");
+    assert_eq!(s.editor.active_buffer().path(), Some(&s.path("a")));
+    assert!(!s.editor.active_buffer().is_dirty());
+}

@@ -236,18 +236,14 @@ fn truncated_buffer_blocks_force_save_in_place_and_allows_save_to_new_path() {
     // Original file on disk must be completely unchanged
     assert_eq!(fs::read(&big_path).unwrap(), original);
 
-    // Saving to a brand-new path succeeds and clears truncated so later saves work
+    // Writing a copy to a brand-new path succeeds; the buffer stays on its file
     let new_path = dir.path().join("copy.txt");
     let saved = save_file(&mut buf, Some(&new_path), false).unwrap();
     assert_eq!(saved, new_path);
-    assert!(!buf.truncated());
-    assert!(!buf.readonly());
-    assert_eq!(buf.path().map(PathBuf::as_path), Some(new_path.as_path()));
+    assert!(buf.truncated());
+    assert_eq!(buf.path(), Some(&big_path));
     assert_eq!(fs::read(&new_path).unwrap().len(), limit);
     assert_eq!(fs::read(&big_path).unwrap(), original);
-
-    // Subsequent normal save to the new path succeeds
-    save_file(&mut buf, None, false).unwrap();
 }
 
 #[cfg(unix)]

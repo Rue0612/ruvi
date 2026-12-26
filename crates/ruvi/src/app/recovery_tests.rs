@@ -113,6 +113,20 @@ fn unsaved_changes_are_copied_after_the_delay() {
     assert_eq!(copies[0].content, "one\ntwo\nthree\nfour\n");
 }
 
+#[test]
+fn writing_to_another_name_keeps_the_copy() {
+    let mut f = Fixture::new("one\n");
+    f.type_text("two\n");
+    f.sync(Duration::ZERO);
+    f.sync(WRITE_DELAY);
+    let other = f.file.with_file_name("other.txt");
+    f.editor.save_active(Some(&other), false).unwrap();
+    f.sync(WRITE_DELAY * 2);
+    let copies = f.copies(&f.file);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].content, "one\ntwo\n");
+}
+
 /// Something the user does to unsaved changes.
 type Way<'a> = &'a dyn Fn(&mut Fixture);
 

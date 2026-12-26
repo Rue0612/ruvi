@@ -533,7 +533,7 @@ impl Buffer {
     pub fn guard_warning(&self) -> Option<String> {
         let mut reasons = Vec::new();
         if self.truncated {
-            reasons.push("truncated at 10 MiB; save to a new path with :w <path>");
+            reasons.push("truncated at 10 MiB; write a copy with :w <path>");
         } else if self.large_file_guard {
             reasons.push("long line (>10 KiB)");
         }

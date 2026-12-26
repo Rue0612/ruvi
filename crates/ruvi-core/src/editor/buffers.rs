@@ -199,11 +199,24 @@ impl EditorState {
         if self.unsaved.drafts.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(DRAFT_WRITE_ERROR)));
         }
+        if let Some(path) = path.filter(|path| self.open_elsewhere(bid, path)) {
+            return Err(IoError::OpenElsewhere(path.to_path_buf()));
+        }
         let buf = self
             .buffers
             .get_mut(&bid)
             .expect("active buffer must exist");
         io::save_file(buf, path, force)
+    }
+
+    /// Whether `path` is the file of a buffer other than `bid`, and not also
+    /// of `bid` itself. Writing there would change it under that buffer.
+    fn open_elsewhere(&self, bid: BufferId, path: &Path) -> bool {
+        !io::is_own_file(&self.buffers[&bid], path)
+            && self
+                .buffers
+                .iter()
+                .any(|(&id, other)| id != bid && io::is_own_file(other, path))
     }
 
     /// Commits a [`Transaction`] to the active buffer, updates the cursor, and syncs
