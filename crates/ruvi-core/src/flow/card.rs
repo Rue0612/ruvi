@@ -115,9 +115,9 @@ pub struct FlowPlace {
     pub row: i16,
 }
 
-fn validate_span(raw: FlowSpan, field: &'static str) -> Result<FlowSpan, FlowError> {
-    let text = sanitize_checked_single(&raw.text, field, MAX_SPAN_CHARS)?;
-    Ok(FlowSpan { text, ..raw })
+fn validate_span(mut span: FlowSpan, field: &'static str) -> Result<FlowSpan, FlowError> {
+    span.text = sanitize_checked_single(&span.text, field, MAX_SPAN_CHARS)?;
+    Ok(span)
 }
 
 /// Checks one line of text: a card's, or the map's summary.
