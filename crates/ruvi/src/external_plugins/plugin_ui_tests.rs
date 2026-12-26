@@ -281,10 +281,12 @@ fn an_accepted_review_is_applied_and_resolved() {
     let request = r#"{"jsonrpc":"2.0","id":7,"method":"review/propose","params":{"title":"Fix","changes":[{"path":"{root}/{file}","edits":[{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}]}]}}"#;
     let mut rig = Rig::start(request, true);
     let file = rig.root.join(SOURCE_FILE);
-    rig.until(|rig| {
-        let tab = rig.editor.active_tab_id();
-        rig.externals.plugin_ui().reviews.in_tab(tab).is_some()
-    });
+    rig.until(|rig| rig.editor.tab_order().len() > 1);
+    let message = rig.externals.plugin_ui_mut().take_announcement();
+    assert_eq!(message.as_deref(), Some("Review ready in another tab: Fix"));
+    let opened = rig.editor.tab_order()[1];
+    assert!(rig.editor.switch_tab(opened));
+    let _ = rig.externals.flush_plugin_ui(&mut rig.editor);
     for command in [review_actions::ACCEPT_FILE, review_actions::FINISH] {
         let done = rig
             .externals
@@ -296,6 +298,18 @@ fn an_accepted_review_is_applied_and_resolved() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "ONE\ntwo\n");
     assert!(message.contains("review/resolved"), "{message}");
     assert!(message.contains("decision:accepted"), "{message}");
+}
+
+// Why: a review arrives when the agent finishes, not when the user asks, so
+// it must not take the keys of what they are typing (decision 0046).
+#[test]
+fn a_proposed_review_does_not_take_the_keyboard() {
+    let request = r#"{"jsonrpc":"2.0","id":7,"method":"review/propose","params":{"title":"Fix","changes":[{"path":"{root}/{file}","edits":[{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}]}]}}"#;
+    let mut rig = Rig::start(request, false);
+    let (tab, buffer) = (rig.editor.active_tab_id(), rig.editor.active_buffer_id());
+    rig.until(|rig| rig.editor.tab_order().len() > 1);
+    assert_eq!(rig.editor.active_tab_id(), tab);
+    assert_eq!(rig.editor.active_buffer_id(), buffer);
 }
 
 // Why: `editor/open` must not open a file outside the project and the

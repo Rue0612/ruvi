@@ -247,8 +247,10 @@ impl ReviewView {
     }
 
     /// Closes the review tab and deletes its buffers, then goes back to the
-    /// tab the review came from.
+    /// tab the review came from, or stays where the user is if that is
+    /// elsewhere.
     pub(crate) fn close(self, editor: &mut EditorState) {
+        let here = editor.active_tab_id();
         let _ = editor.set_tab_dock_rows(self.tab, 0);
         if editor.switch_tab(self.tab) && editor.close_tab().is_err() {
             editor.diffoff_tab();
@@ -258,7 +260,12 @@ impl ReviewView {
                 let _ = editor.delete_buffer(id, true);
             }
         }
-        let _ = editor.switch_tab(self.came_from);
+        let back = if here == self.tab {
+            self.came_from
+        } else {
+            here
+        };
+        let _ = editor.switch_tab(back);
     }
 }
 
@@ -283,6 +290,14 @@ impl PluginReviews {
         if let (Some(view), Some(session)) = (self.views.get_mut(&id), self.store.get_mut(id)) {
             view.show(editor, file, hunk, session);
             view.apply_layout(editor, session);
+        }
+    }
+
+    /// Makes finishing review `id` go back to tab `tab`, unless that is
+    /// the review's own.
+    pub(super) fn return_to(&mut self, id: u64, tab: TabId) {
+        if let Some(view) = self.views.get_mut(&id).filter(|v| v.tab != tab) {
+            view.came_from = tab;
         }
     }
 

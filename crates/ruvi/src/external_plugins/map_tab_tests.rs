@@ -2,7 +2,7 @@
 //! with its flow next to the review's tab, follows the flow's mode, closes
 //! with the flow, and its keys move around the map.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::flow::FlowViewMode;
@@ -11,7 +11,7 @@ use ruvi_protocols::plugin::UiFlowOpenParams;
 use serde_json::json;
 
 use super::super::flow::FlowOutgoing;
-use super::super::host_ui::PluginUi;
+use super::super::host_ui::{CallScope, PluginUi};
 use super::super::map_actions::{NEXT_NODE, SELECT_RIGHT, TOGGLE_MAP};
 
 /// A plugin UI with one review open in its tab, from a buffer tab.
@@ -52,20 +52,64 @@ fn open_walkthrough(ui: &mut PluginUi, review: u64, mode: &str) -> u64 {
     ui.flows.handle_open("agent", params).unwrap().0.flow.0
 }
 
+/// The user opens the review from the chat, as `<CR>` on its block does.
+fn open_review(ui: &mut PluginUi, editor: &mut EditorState, review: u64) {
+    let params = serde_json::from_value(json!({ "review": review })).unwrap();
+    ui.focus_review("agent", &params, editor).unwrap();
+    let _ = ui.sync_maps(editor);
+}
+
 /// A flow in map mode opens its map tab right after the review's tab,
-/// named after the flow, and moves there.
+/// named after the flow, without leaving the tab the user is in; opening
+/// the review shows it, once.
 #[test]
 fn a_map_flow_opens_its_tab_after_the_review() {
     let (mut ui, mut editor, review) = with_review();
     let review_tab = ui.reviews.tab_of(review).unwrap();
+    let here = editor.tab_order()[0];
+    let _ = editor.switch_tab(here);
     let flow = open_walkthrough(&mut ui, review, "map");
     assert!(ui.sync_maps(&mut editor));
     let map_tab = ui.maps.tab_of(flow).unwrap();
+    assert_eq!(editor.active_tab_id(), here);
+    open_review(&mut ui, &mut editor, review);
     assert_eq!(editor.active_tab_id(), map_tab);
     let order = editor.tab_order();
     let at = |tab| order.iter().position(|&t| t == tab).unwrap();
     assert_eq!(at(map_tab), at(review_tab) + 1);
     assert!(ui.in_map_tab(&editor));
+    open_review(&mut ui, &mut editor, review);
+    assert_eq!(editor.active_tab_id(), review_tab);
+}
+
+// Why: a walkthrough arrives by itself, so neither its first node, nor the
+// review ending, may move the user (decision 0046).
+#[test]
+fn a_walkthrough_never_moves_the_user() {
+    let (mut ui, mut editor, review) = with_review();
+    let here = editor.tab_order()[0];
+    let _ = editor.switch_tab(here);
+    let params = serde_json::from_value(json!({
+        "title": "Walkthrough",
+        "mode": "step",
+        "active": "one",
+        "nodes": [
+            { "id": "one", "title": "ONE",
+              "target": { "kind": "review", "review": review, "file": "src/lib.rs" } },
+        ],
+    }))
+    .unwrap();
+    let scope = CallScope {
+        project_root: Path::new("/work"),
+        data_dir: Path::new("/data"),
+    };
+    let jump = ui.flows.handle_open("agent", params).unwrap().1;
+    assert!(jump.is_some());
+    let _ = ui.jump(&mut editor, jump, scope);
+    assert_eq!(editor.active_tab_id(), here);
+
+    let _ = ui.reviews.cancel(review, &mut editor);
+    assert_eq!(editor.active_tab_id(), here);
 }
 
 /// A flow in step mode opens its map tab without leaving the tab the user
@@ -93,6 +137,7 @@ fn toggle_map_switches_between_the_map_and_the_review() {
     let (mut ui, mut editor, review) = with_review();
     let flow = open_walkthrough(&mut ui, review, "map");
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
     assert_eq!(Some(editor.active_tab_id()), ui.reviews.tab_of(review));
     assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
@@ -106,6 +151,7 @@ fn the_map_tab_and_its_flow_close_together() {
     let (mut ui, mut editor, review) = with_review();
     let flow = open_walkthrough(&mut ui, review, "map");
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     let tabs = editor.tab_order().len();
     let _ = editor.close_tab();
     let _ = ui.sync_maps(&mut editor);
@@ -115,6 +161,7 @@ fn the_map_tab_and_its_flow_close_together() {
 
     let flow_again = open_walkthrough(&mut ui, review, "map");
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     assert_ne!(flow_again, flow);
     ui.flows
         .handle_close(
@@ -133,6 +180,7 @@ fn map_keys_move_around_the_map() {
     let (mut ui, mut editor, review) = with_review();
     let flow = open_walkthrough(&mut ui, review, "map");
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     assert_eq!(ui.map_command(SELECT_RIGHT, &mut editor), None);
     assert_eq!(ui.map_command(NEXT_NODE, &mut editor), None);
     let session = ui.flows.sessions().iter().find(|s| s.id == flow).unwrap();
@@ -160,6 +208,7 @@ fn clicks_select_boxes_and_filters() {
     .unwrap();
     let flow = ui.flows.handle_open("agent", params).unwrap().0.flow.0;
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     assert_eq!(
         ui.map_command(super::super::map_actions::NEXT_FILTER, &mut editor),
         None
@@ -224,6 +273,7 @@ fn enter_opens_a_group_and_up_comes_back() {
     let (mut ui, mut editor, review) = with_review();
     let flow = open_walkthrough(&mut ui, review, "map");
     let _ = ui.sync_maps(&mut editor);
+    open_review(&mut ui, &mut editor, review);
     let tab = editor.active_tab_id();
     let (_, view) = ui.maps.view_mut(tab).unwrap();
     let group = format!("{GROUP_ID_PREFIX}Core");
