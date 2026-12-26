@@ -25,3 +25,7 @@ Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and 
 - The plugin draws it: each plugin would rebuild moving, scrolling and colors.
 - Asking the plugin for a map when the user opens it: `<CR>` would wait, and a plan can start while nobody looks.
 - A second ring all around the hub: the links to it would run behind cards. More nodes go above and below, in the side columns.
+
+## Links on a diagonal
+
+A link between two cards on a diagonal has one corner: out of the top or bottom of one and into the side of the other, the folder if one of them is. A card in the way keeps the path with two corners in the gap. Where a link leaves a light border it is joined to it (`┸`, `┰`, `┴`, `┬`).

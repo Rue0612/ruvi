@@ -95,11 +95,12 @@ pub fn render_cards(
         placement,
     };
     draw_shapes(map, canvas, grid, theme);
-    draw_links(map, canvas, grid, theme);
+    let joints = draw_links(map, canvas, grid, theme);
     draw_labels(map, canvas, grid, theme);
     for b in &map.boxes {
         draw_card(b, canvas, grid, theme);
     }
+    joints.draw(canvas, grid);
     draw_more(map, canvas, grid, theme);
     draw_keys(frame.keys, area, grid, theme);
 }

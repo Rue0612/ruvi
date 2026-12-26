@@ -5,11 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ruvi_core::flow::FlowStyle;
 use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink};
+use ruvi_core::flow::{FlowBorder, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 
 use super::layers::style_color;
@@ -91,12 +91,16 @@ impl Gaps {
 }
 
 /// The cells of the links of one map.
-struct Pipes {
+struct Pipes<'a> {
     cells: BTreeMap<(usize, usize), Pipe>,
     gaps: Gaps,
+    boxes: &'a [MapBox],
+    /// Where a link leaves the top or bottom of a card, and whether it goes
+    /// up from there.
+    exits: BTreeMap<(usize, usize), (bool, Pipe)>,
 }
 
-impl Pipes {
+impl Pipes<'_> {
     /// Adds `new` at map cell `at`. Links of one rank join there; else the
     /// higher rank has the cell.
     fn add(&mut self, at: (usize, usize), new: Pipe) {
@@ -109,10 +113,23 @@ impl Pipes {
         }
     }
 
+    /// Remembers that a link leaves `card` at column `x`, up or down.
+    fn exit(&mut self, card: &MapBox, x: usize, up: bool, pipe: Pipe) {
+        let y = if up { card.y } else { card.y + card.height - 1 };
+        let exit = self.exits.entry((x, y)).or_insert((up, pipe));
+        if pipe.rank > exit.1.rank {
+            exit.1 = pipe;
+        }
+    }
+
     /// The path of one link: straight up or down in one column, behind the
-    /// cards between them; else out of a side of `from` and up or down the
+    /// cards between them. Between cards on a diagonal, one corner, unless a
+    /// card is in the way. Else out of a side of `from` and up or down the
     /// gap beside it.
     fn link(&mut self, from: &MapBox, to: &MapBox, rank: Rank, color: Color) {
+        if from.x != to.x && self.one_corner(from, to, rank, color) {
+            return;
+        }
         let right = to.x > from.x;
         let turn = self.gaps.turn(to, right);
         let mut put = |at, arms| self.add(at, Pipe { rank, arms, color });
@@ -123,6 +140,14 @@ impl Pipes {
             for y in top..=bottom {
                 put((x, y), PIPE_UP | PIPE_DOWN);
             }
+            let pipe = Pipe {
+                rank,
+                arms: 0,
+                color,
+            };
+            let up = row_to < row_from;
+            self.exit(from, x, up, pipe);
+            self.exit(to, x, !up, pipe);
             return;
         }
         let (start, end) = between(from, to);
@@ -153,6 +178,69 @@ impl Pipes {
     }
 }
 
+/// Whether card `b` has a cell in these columns and rows.
+fn covers(b: &MapBox, (left, right): (usize, usize), (top, bottom): (usize, usize)) -> bool {
+    b.x <= right && left < b.x + b.width && b.y <= bottom && top < b.y + b.height
+}
+
+impl Pipes<'_> {
+    /// Draws the link with one corner: out of the top or bottom of one card
+    /// and into the side of the other, which is the folder if one of them
+    /// is, else `to`. Says whether it could.
+    fn one_corner(&mut self, from: &MapBox, to: &MapBox, rank: Rank, color: Color) -> bool {
+        let folder = |b: &MapBox| {
+            let card = b.card.as_ref();
+            card.is_some_and(|c| c.border == FlowBorder::Folder)
+        };
+        let (out, into) = if folder(from) && !folder(to) {
+            (to, from)
+        } else {
+            (from, to)
+        };
+        let x = out.x + out.width / 2;
+        let row = into.middle_row();
+        let right = x < into.x;
+        let up = row < out.y;
+        if (!right && x < into.x + into.width) || (!up && row < out.y + out.height) {
+            return false;
+        }
+        let columns = if right {
+            (x, into.x - 1)
+        } else {
+            (into.x + into.width, x)
+        };
+        let rows = if up {
+            (row, out.y - 1)
+        } else {
+            (out.y + out.height, row)
+        };
+        let blocked = self.boxes.iter().any(|b| {
+            b.id != out.id
+                && b.id != into.id
+                && (covers(b, (x, x), rows) || covers(b, columns, (row, row)))
+        });
+        if blocked {
+            return false;
+        }
+        let pipe = |arms| Pipe { rank, arms, color };
+        for y in rows.0..=rows.1 {
+            if y != row {
+                self.add((x, y), pipe(PIPE_UP | PIPE_DOWN));
+            }
+        }
+        let back = if up { PIPE_DOWN } else { PIPE_UP };
+        let ahead = if right { PIPE_RIGHT } else { PIPE_LEFT };
+        self.add((x, row), pipe(back | ahead));
+        for at in columns.0..=columns.1 {
+            if at != x {
+                self.add((at, row), pipe(PIPE_LEFT | PIPE_RIGHT));
+            }
+        }
+        self.exit(out, x, up, pipe(0));
+        true
+    }
+}
+
 /// The columns between two cards, from the end of the left one to the start
 /// of the right one.
 fn between(a: &MapBox, b: &MapBox) -> (usize, usize) {
@@ -178,11 +266,46 @@ fn background(grid: &CellGrid, canvas: Canvas, (x, y): (usize, usize), theme: &U
     cell.map_or(theme.bg, |cell| cell.bg)
 }
 
+/// The joints of the links that leave a card's top or bottom, to draw over
+/// its border once the cards are drawn.
+pub(super) struct Joints(BTreeMap<(usize, usize), (bool, Pipe)>);
+
+impl Joints {
+    /// Joins each link to the light border it leaves, so that no gap shows.
+    /// Other cards, and text on a border, stay as they are.
+    pub(super) fn draw(&self, canvas: Canvas, grid: &mut CellGrid) {
+        for (&(x, y), &(up, pipe)) in &self.0 {
+            let cell = canvas.cell(x, y).and_then(|(row, col)| grid.get(row, col));
+            let Some(bg) = cell
+                .filter(|cell| matches!(&cell.grapheme, CellGrapheme::Inline(g) if g == "─" || g == "╌"))
+                .map(|cell| cell.bg)
+            else {
+                continue;
+            };
+            let glyph = match (pipe.rank == Rank::Plain, up) {
+                (true, true) => "┴",
+                (true, false) => "┬",
+                (false, true) => "┸",
+                (false, false) => "┰",
+            };
+            let style = (pipe.color, bg, CellModifiers::NONE);
+            put(grid, canvas, (x, y), glyph, style);
+        }
+    }
+}
+
 /// Draws the links of `map`.
-pub(super) fn draw_links(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+pub(super) fn draw_links(
+    map: &MapLayout,
+    canvas: Canvas,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Joints {
     let mut pipes = Pipes {
         cells: BTreeMap::new(),
         gaps: Gaps::new(map),
+        boxes: &map.boxes,
+        exits: BTreeMap::new(),
     };
     for link in &map.links {
         let Some((from, to)) = ends(map, link) else {
@@ -212,6 +335,7 @@ pub(super) fn draw_links(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, t
             );
         }
     }
+    Joints(pipes.exits)
 }
 
 /// Writes the label of each link between two cards under its line, clear of
