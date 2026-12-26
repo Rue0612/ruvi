@@ -141,30 +141,29 @@ impl MapView {
         self.scroll = (clamped.scroll_x, clamped.scroll_y);
     }
 
+    /// Puts the selected box in the middle of the view, stopping at the
+    /// map's edges, so near one the box is off the middle instead of empty
+    /// space showing. A map that fits the view stays centered as a whole.
+    pub fn center_selected(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
+        let Some(b) = map.selected() else {
+            return;
+        };
+        let axis = |at: usize, view: usize, size: usize| {
+            at.saturating_sub(view / 2).min(size.saturating_sub(view))
+        };
+        self.scroll = (
+            axis(b.x + b.width / 2, cols, map.width),
+            axis(b.middle_row(), rows, map.height),
+        );
+        self.scrolled = Some(map.middle.unwrap_or_default());
+        self.dragged = None;
+    }
+
     /// Scrolls as little as needed so the selected box is in the view.
     pub fn keep_visible(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
         let Some(b) = map.selected() else {
             return;
         };
-        if self.dragged.is_some() {
-            let (x, y) = self.placement(map, (cols, rows)).origin();
-            let fit = |origin: isize, start: usize, size: usize, view: usize| {
-                let (start, size, view) =
-                    (start.cast_signed(), size.cast_signed(), view.cast_signed());
-                if start < origin {
-                    start
-                } else if start + size > origin + view {
-                    (start + size - view).min(start)
-                } else {
-                    origin
-                }
-            };
-            let to = (fit(x, b.x, b.width, cols), fit(y, b.y, b.height, rows));
-            if to != (x, y) {
-                self.drag_to(map, (cols, rows), to);
-            }
-            return;
-        }
         let fit = |scroll: usize, start: usize, size: usize, view: usize| {
             if start < scroll {
                 start

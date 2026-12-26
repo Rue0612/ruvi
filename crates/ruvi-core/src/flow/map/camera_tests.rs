@@ -47,16 +47,6 @@ fn dragging_never_loses_the_map() {
 }
 
 #[test]
-fn a_selected_card_dragged_out_of_sight_comes_back_when_it_is_shown() {
-    let mut view = MapView::default();
-    let map = small_map();
-    let size = (20, 8);
-    view.drag_to(&map, size, (30, 5));
-    view.keep_visible(&map, size);
-    assert_eq!(view.placement(&map, size).origin(), (0, 0));
-}
-
-#[test]
 fn the_pan_keys_go_on_from_where_the_drag_left_the_view() {
     let mut view = MapView::default();
     let map = small_map();
@@ -74,4 +64,48 @@ fn zooming_frames_the_map_again() {
     view.drag_to(&map, (100, 30), (3, 3));
     view.reframe();
     assert_eq!(view.placement(&map, (100, 30)), centered);
+}
+
+/// A 200x100 map with its one card, 10x3, at `(x, y)`.
+fn big_map(x: usize, y: usize) -> MapLayout {
+    let mut map = small_map();
+    (map.width, map.height) = (200, 100);
+    (map.boxes[0].x, map.boxes[0].y) = (x, y);
+    map
+}
+
+fn centered_on(map: &MapLayout) -> (isize, isize) {
+    let mut view = MapView::default();
+    view.center_selected(map, (40, 20));
+    view.placement(map, (40, 20)).origin()
+}
+
+#[test]
+fn the_selected_card_is_in_the_middle_of_a_map_bigger_than_the_view() {
+    assert_eq!(centered_on(&big_map(100, 50)), (105 - 20, 51 - 10));
+}
+
+#[test]
+fn at_the_maps_edges_the_view_stops_and_the_card_leaves_the_middle() {
+    assert_eq!(centered_on(&big_map(0, 0)), (0, 0));
+    assert_eq!(centered_on(&big_map(190, 97)), (160, 80));
+    assert_eq!(centered_on(&big_map(100, 0)), (85, 0), "one edge");
+}
+
+#[test]
+fn a_map_that_fits_does_not_move_with_the_selection() {
+    let map = small_map();
+    let mut view = MapView::default();
+    let before = view.placement(&map, (100, 30));
+    view.center_selected(&map, (100, 30));
+    assert_eq!(view.placement(&map, (100, 30)), before);
+}
+
+#[test]
+fn a_key_brings_a_dragged_view_back_to_the_selected_card() {
+    let map = big_map(100, 50);
+    let mut view = MapView::default();
+    view.drag_to(&map, (40, 20), (0, 0));
+    view.center_selected(&map, (40, 20));
+    assert_eq!(view.placement(&map, (40, 20)).origin(), (85, 41));
 }
