@@ -26,6 +26,7 @@ use super::git::git;
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
@@ -65,6 +66,11 @@ pub struct PluginSpec {
     /// Empty by default: a plugin can do nothing until allowed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<Capability>,
+    /// Sites the plugin may reach (`sites = ["api.example.com"]`), among those
+    /// its `ruvi-plugin.toml` lists. Empty by default: it reaches none
+    /// (`:help plugin-sites`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<Site>,
     /// Names of environment variables passed to the plugin on top of the
     /// basic ones (`env = ["ANTHROPIC_API_KEY"]`). Values come from Ruvi's
     /// own environment, never from the config. Empty by default
@@ -81,7 +87,7 @@ pub struct PluginSpec {
     /// as a JSON object (`{}` when empty).
     #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
     pub config: toml::Table,
-    /// Per-project overrides of `allow`, `env` and `config`
+    /// Per-project overrides of `allow`, `sites`, `env` and `config`
     /// (`[[plugin.<name>.projects]]`, decision 0013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<PluginProjectOverride>,

@@ -35,6 +35,7 @@ struct Rules {
 
 /// A running filter. Dropping it stops listening and removes the socket;
 /// open tunnels end when either side closes.
+#[derive(Debug)]
 pub struct SiteFilter {
     socket: PathBuf,
     stopped: Arc<AtomicBool>,

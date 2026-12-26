@@ -12,15 +12,14 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-read` — List packages
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject
-- `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no network, and `network` doesn't give it
-- `network` — Use the network
+- `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
 - `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first seven on every call. The sandbox enforces the last six, on Linux only.
+Ruvi checks the first seven on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -49,6 +48,7 @@ startup   = false
 
 [permissions]
 request = ["ui", "packages-read", "packages-write"]
+sites   = ["api.example.com"]
 ```
 
 - `run.command` — Runs with no shell, in the source directory. With a `/` it is a path inside the plugin; without one it is looked up in `$PATH`. Absolute paths and `..` are refused
@@ -57,6 +57,7 @@ request = ["ui", "packages-read", "packages-write"]
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
 - `activation.filetypes` / `activation.events` — Also start the plugin
 - `activation.startup` — `true` starts it right after the first screen
+- `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
 Events: `BufReadPost`, `BufWritePost`, `InsertEnter`, `InsertLeave`, `TextYankPost`, `CursorHold`, `ColorScheme`, `FileDidRename`, `TextChanged`, `CursorMoved`, `ModeChanged` and `SelectionChanged`.
 
@@ -141,8 +142,8 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
 | Your home and everything else | nothing | |
 | Other programs | only its own and its `#!` interpreter | `exec`: system programs, `$PATH`, `~/.rustup`, and `bin`, `registry` and `git` in `~/.cargo`, never its `config.toml` or `credentials.toml` |
-| TCP | blocked | `network` |
-| UDP and DNS | blocked (bubblewrap) | `network` |
+| TCP | blocked | only to `sites` (`:help plugin-sites`) |
+| UDP and DNS | blocked (bubblewrap) | |
 | Signals to other processes | blocked | |
 | `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | |
 
@@ -156,6 +157,21 @@ It can never gain privileges, read other processes' environment or write core du
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
+
+### Sites on the internet (`plugin-sites`)
+
+A plugin reaches no site by default. It reaches one only when its manifest lists it and you allow it in `config.toml`:
+
+```toml
+[plugin.weather]
+sites = ["api.example.com"]
+```
+
+- Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
+- The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
+- Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.
+- The filter doesn't read what is sent, so an allowed site can receive anything the plugin can read.
+- It needs bubblewrap. Without it, and on macOS and Windows, a plugin that lists sites doesn't start, even with `allow_unsandboxed`.
 
 ### Without a sandbox: `allow_unsandboxed`
 
@@ -172,7 +188,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - Linux and macOS: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `COLORTERM`, `TZ`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`
 - Windows: `PATH`, `PATHEXT`, `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`, `COMSPEC`, `TEMP`, `TMP`, `USERNAME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `LANG`, `LC_*`, `TERM`, `COLORTERM`, `TZ`
 
-`env = ["ANTHROPIC_API_KEY"]` in its table passes more, by name. With `network`, a plugin can send a secret anywhere.
+`env = ["ANTHROPIC_API_KEY"]` in its table passes more, by name. A site you allow can receive it.
 
 ## Protocol
 

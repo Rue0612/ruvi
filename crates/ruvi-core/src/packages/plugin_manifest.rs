@@ -24,6 +24,7 @@
 //!
 //! [permissions]
 //! request = ["ui", "packages-read", "packages-write"]
+//! sites = ["api.example.com"]
 //! ```
 
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use super::PackageError;
 use super::plugins::valid_name;
 use crate::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
+use crate::site::Site;
 
 /// File name of the manifest, at the root of the plugin's source.
 pub const MANIFEST_NAME: &str = "ruvi-plugin.toml";
@@ -201,6 +203,10 @@ pub struct Permissions {
     /// `allow = [...]` in the plugin's `[plugin.<name>]` table.
     #[serde(default)]
     pub request: Vec<Capability>,
+    /// Sites the plugin needs. The user allows them with `sites = [...]` in
+    /// the plugin's table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<Site>,
 }
 
 impl PluginManifestFile {

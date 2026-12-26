@@ -9,8 +9,11 @@
 
 #[cfg(target_os = "linux")]
 mod seccomp;
+#[cfg(target_os = "linux")]
+mod site_bridge;
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use ruvi_core::sandbox::{SandboxPolicy, error_line};
 
@@ -24,11 +27,16 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         Ok(command) => command,
         Err(err) => return fail(&err.to_string()),
     };
-    match backend::apply(&command.policy) {
+    // Before the rules, which forbid opening a port and starting programs.
+    let proxy_port = match backend::open_sites(&command.policy) {
+        Ok(port) => port,
+        Err(reason) => return fail(&reason),
+    };
+    match backend::apply(&command.policy, proxy_port) {
         Ok(report) => eprintln!("{}", report.to_line()),
         Err(reason) => return fail(&reason),
     }
-    let err = backend::exec(&command.program, &command.args);
+    let err = backend::exec(&command.program, &command.args, proxy_port);
     // The report line was already written, so this is a second line; it
     // still reaches the plugin log.
     eprintln!(
@@ -39,6 +47,16 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         ))
     );
     SANDBOX_FAILURE_EXIT
+}
+
+/// Runs the bridge of the site filter, whose socket is the argument after
+/// `--site-bridge`. Returns only on failure, with the exit code.
+pub fn run_site_bridge(mut args: impl Iterator<Item = OsString>) -> i32 {
+    let socket = args.next().unwrap_or_default();
+    match backend::serve_sites(Path::new(&socket)) {
+        Ok(()) => SANDBOX_FAILURE_EXIT,
+        Err(reason) => fail(&reason),
+    }
 }
 
 fn fail(reason: &str) -> i32 {
@@ -53,10 +71,13 @@ mod backend {
     use std::path::Path;
 
     use landlock::{
-        ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, PathBeneath, PathFd, Ruleset,
-        RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
+        ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, PathFd,
+        Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
     use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+
+    use super::site_bridge;
+    pub use super::site_bridge::run as serve_sites;
 
     /// Newest Landlock ABI these rules were written and tested for. Older
     /// kernels get what they support (best effort); newer rights stay
@@ -65,8 +86,16 @@ mod backend {
     /// No core dumps: a crashing plugin must not write its memory to disk.
     const CORE_DUMP_LIMIT: u64 = 0;
 
+    /// Starts the way to the policy's sites, if any, and returns its port.
+    pub fn open_sites(policy: &SandboxPolicy) -> Result<Option<u16>, String> {
+        let port = policy.site_filter.as_deref().map(site_bridge::start);
+        port.transpose()
+            .map_err(|e| format!("cannot open the way to the plugin's sites: {e}"))
+    }
+
     /// Applies `policy` and the system call filter to this process for good.
-    pub fn apply(policy: &SandboxPolicy) -> Result<SandboxReport, String> {
+    /// The only connection left is to `proxy_port`.
+    pub fn apply(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<SandboxReport, String> {
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();
@@ -75,17 +104,19 @@ mod backend {
         // Strip MakeSock from all default write paths so Unix sockets can only
         // be created under paths explicitly granted via `--listen-local`.
         let write = all & !execute & !make_sock;
-        let mut ruleset = Ruleset::default()
+        let ruleset = Ruleset::default()
             .handle_access(all)
             .map_err(|e| e.to_string())?
             .scope(Scope::from_all(TARGET_ABI))
+            .map_err(|e| e.to_string())?
+            .handle_access(AccessNet::from_all(TARGET_ABI))
             .map_err(|e| e.to_string())?;
-        if !policy.network {
-            ruleset = ruleset
-                .handle_access(AccessNet::from_all(TARGET_ABI))
+        let mut created = ruleset.create().map_err(|e| e.to_string())?;
+        if let Some(port) = proxy_port {
+            created = created
+                .add_rule(NetPort::new(port, AccessNet::ConnectTcp))
                 .map_err(|e| e.to_string())?;
         }
-        let mut created = ruleset.create().map_err(|e| e.to_string())?;
         for (paths, access) in [
             (&policy.read, read),
             (&policy.write, write),
@@ -146,24 +177,41 @@ mod backend {
     }
 
     /// Replaces this process with the program. Returns only on failure.
-    pub fn exec(program: &OsString, args: &[OsString]) -> std::io::Error {
-        std::process::Command::new(program).args(args).exec()
+    pub fn exec(program: &OsString, args: &[OsString], proxy_port: Option<u16>) -> std::io::Error {
+        let mut command = std::process::Command::new(program);
+        if let Some(port) = proxy_port {
+            site_bridge::set_proxy(&mut command, port);
+        }
+        command.args(args).exec()
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod backend {
     use std::ffi::OsString;
+    use std::path::Path;
 
     use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
 
+    const UNAVAILABLE: &str = "the sandbox is not available on this system";
+
     /// No backend on this system yet (macOS comes in its own change; on
     /// Windows the sandbox is WSL, decision 0006).
-    pub fn apply(_policy: &SandboxPolicy) -> Result<SandboxReport, String> {
-        Err("the sandbox is not available on this system".to_owned())
+    pub fn apply(_policy: &SandboxPolicy, _port: Option<u16>) -> Result<SandboxReport, String> {
+        Err(UNAVAILABLE.to_owned())
     }
 
-    pub fn exec(_program: &OsString, _args: &[OsString]) -> std::io::Error {
-        std::io::Error::other("the sandbox is not available on this system")
+    /// `apply` refuses to go on.
+    #[expect(clippy::unnecessary_wraps, reason = "the Linux backend can fail")]
+    pub fn open_sites(_policy: &SandboxPolicy) -> Result<Option<u16>, String> {
+        Ok(None)
+    }
+
+    pub fn serve_sites(_socket: &Path) -> Result<(), String> {
+        Err(UNAVAILABLE.to_owned())
+    }
+
+    pub fn exec(_program: &OsString, _args: &[OsString], _port: Option<u16>) -> std::io::Error {
+        std::io::Error::other(UNAVAILABLE)
     }
 }

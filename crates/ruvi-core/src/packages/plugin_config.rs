@@ -14,6 +14,7 @@ use super::PluginSpec;
 use crate::packages::PackageError;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::site::Site;
 
 /// Per-project override inside a `[plugin.<name>]` table (`[[plugin.<name>.projects]]`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -24,6 +25,9 @@ pub struct PluginProjectOverride {
     /// Replaces the plugin's global `allow` list when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<Capability>>,
+    /// Replaces the plugin's global `sites` list when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sites: Option<Vec<Site>>,
     /// Replaces the plugin's global `env` list when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<String>>,
@@ -38,6 +42,8 @@ pub struct PluginProjectOverride {
 pub struct ResolvedPluginSpec {
     /// Effective capabilities allowed by the user.
     pub allow: Vec<Capability>,
+    /// Effective sites allowed by the user.
+    pub sites: Vec<Site>,
     /// Effective environment variable names forwarded to the plugin.
     pub env: Vec<String>,
     /// Effective configuration table (global `config` shallow-merged with the
@@ -84,16 +90,18 @@ impl PluginSpec {
     pub fn resolved_global(&self) -> ResolvedPluginSpec {
         ResolvedPluginSpec {
             allow: self.allow.clone(),
+            sites: self.sites.clone(),
             env: self.env.clone(),
             config: self.config.clone(),
         }
     }
 
-    /// Resolves `allow`, `env` and `config` for `project_root`.
+    /// Resolves `allow`, `sites`, `env` and `config` for `project_root`.
     ///
     /// Matches the `projects` override with the longest normalized/canonical
     /// path prefix of `project_root`. If an override matches:
     /// - `allow` replaces the global `allow` when `Some`;
+    /// - `sites` replaces the global `sites` when `Some`;
     /// - `env` replaces the global `env` when `Some`;
     /// - `config` keys are shallow-merged on top of the global `config` table.
     #[must_use]
@@ -119,6 +127,9 @@ impl PluginSpec {
         if let Some((_, _, ov)) = best {
             if let Some(allow) = &ov.allow {
                 resolved.allow.clone_from(allow);
+            }
+            if let Some(sites) = &ov.sites {
+                resolved.sites.clone_from(sites);
             }
             if let Some(env) = &ov.env {
                 resolved.env.clone_from(env);
