@@ -74,6 +74,9 @@ pub enum FlowBorder {
     Dashed,
     /// One plain line, square corners.
     Square,
+    /// A folder: a tab with the card's label over a tinted body, no line
+    /// around it.
+    Folder,
 }
 
 /// A run of text of a [`FlowCard`] with one style.

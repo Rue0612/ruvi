@@ -4,7 +4,7 @@ Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and 
 
 **Decision:** `ui/flow` is Ruvi's only map. Optional fields, so old plugins keep working:
 - **`layout`:** `tree` is the map of a review, unchanged. `around` puts each hub (a node no edge reaches) in the middle and its nodes around it, as cards.
-- **`card` on a node:** the name of its kind, a border, a status and up to four lines. The border tells one kind from another: double, rounded, dashed, square, or a filled card with none. A line can hold a progress bar and text at its right end.
+- **`card` on a node:** the name of its kind, a border, a status and up to four lines. The border tells one kind from another: double, rounded, dashed, square, a filled card with none, or a folder (a tab over a tinted body). A line can hold a progress bar and text at its right end.
 - **Several hubs:** each has a column on the whole map, and a map of its own. `<CR>` goes in; `-`, `gg` or moving past the edge goes out.
 - **Maps inside maps:** a card may name the map it is on, its place there and the map it opens. The plugin sends every map at once, so `<CR>` never waits, and later only what changes. The same map can open from several cards, such as a goal two teams share; `-` goes back the way the user came. Without these fields, the edges place the cards as before.
 - **A card with a place never moves** while it exists, so the user learns where things are. Only the plugin knows a card before it is on screen, so it picks the place.
