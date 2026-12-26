@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::Picker;
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::FileIndex;
 use crate::grep::{GrepHit, GrepResults, Needle};
@@ -254,5 +255,21 @@ impl PickerSource for GrepSource {
     fn reveal(&self, index: usize) -> Option<PathBuf> {
         let (files, hit) = self.openable(index)?;
         files.path(hit.file)
+    }
+}
+
+impl Picker {
+    /// `true` when showing the live text search.
+    #[must_use]
+    pub fn is_grep(&self) -> bool {
+        self.source_as::<GrepSource>().is_some()
+    }
+
+    /// Matching lines of the text search as `(path, 1-based line)`, in order.
+    #[must_use]
+    pub fn grep_lines(&self) -> Vec<(&str, usize)> {
+        self.source_as::<GrepSource>()
+            .map(GrepSource::lines)
+            .unwrap_or_default()
     }
 }

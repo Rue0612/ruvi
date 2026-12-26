@@ -11,7 +11,7 @@ use crate::plugin::HostRequest;
 const RECENT_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
 
 /// How `path` reads in a list: from the project's root when it is inside it.
-fn shown_path(path: &Path, root: &Path) -> String {
+pub(super) fn shown_path(path: &Path, root: &Path) -> String {
     let within = |root: &Path| path.strip_prefix(root).ok().map(Path::to_path_buf);
     within(root)
         // Recorded paths are canonical, and the root may not be.

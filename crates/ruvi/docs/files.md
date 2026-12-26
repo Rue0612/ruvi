@@ -37,6 +37,20 @@ The same window and keys, searching text as you type. The text is literal, not a
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
 
+## Open Tabs (`<leader><leader>`)
+
+Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
+
+- `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move
+- `<CR>` or a click — Go to the tab
+- `d` or `<C-x>` — Close the tab. With unsaved changes, Ruvi asks first
+- `x` — Save and close the tab
+- `/` — Search. `<Esc>` goes back to choosing
+- `q` / `<Esc>` / `<C-c>` — Close the list
+- A right click — A menu with these actions for that tab
+
+The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
+
 ## What Ruvi remembers between sessions (`[history]`)
 
 Nothing, unless you turn it on: a history is a record of what you worked on. Each one has its own table in `config.toml`, with `enabled` (`false`) and `keep_days` (`30`, counted from the last use):
