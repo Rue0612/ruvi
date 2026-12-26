@@ -109,7 +109,7 @@ fn the_base_is_what_the_index_holds() {
     assert_eq!(base::read(&outside.path().join("f")), Base::Nothing);
 }
 
-/// Nothing a repository's configuration names runs (rule 1, decision 0040).
+/// Nothing a repository's configuration names runs (decision 0040).
 #[cfg(unix)]
 #[test]
 fn a_hostile_repository_runs_nothing() {
@@ -149,6 +149,18 @@ fn a_hostile_repository_runs_nothing() {
     assert!(!ran.exists(), "the repository ran a program");
 
     // A partial clone would fetch a missing object through its remote.
+    // Its `cat` would answer the fetch with the request and hang it.
+    let remote = path("remote.sh");
+    std::fs::write(
+        &remote,
+        format!("#!/bin/sh\necho x >>'{}'\n", ran.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&remote, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        dir.path(),
+        &["config", "core.sshCommand", &remote.display().to_string()],
+    );
     git(dir.path(), &["config", "extensions.partialClone", "origin"]);
     git(dir.path(), &["config", "core.repositoryformatversion", "1"]);
     git(dir.path(), &["config", "remote.origin.promisor", "true"]);
@@ -253,7 +265,7 @@ fn marks_follow_the_buffer_the_index_and_the_option() {
     let changes = ChangeSet::single(edit, &rope).unwrap();
     let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
     rig.editor.commit_active(tx).unwrap();
-    assert!(!rig.rows().is_empty());
+    assert_eq!(rig.rows(), [(0, Add)]);
 
     assert!(rig.worker.sync(&mut rig.editor, false));
     assert_eq!(rig.marks().signs.len(), 0);

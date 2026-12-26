@@ -16,9 +16,9 @@ pub(super) struct RightColumn {
 
 const fn git_fg(sign: GitSign, theme: &UiTheme) -> Color {
     match sign {
-        GitSign::Add | GitSign::Untracked => theme.git.add_fg,
-        GitSign::Change | GitSign::ChangeDelete => theme.git.change_fg,
-        GitSign::Delete | GitSign::TopDelete => theme.git.delete_fg,
+        GitSign::Add | GitSign::Untracked => theme.git.added,
+        GitSign::Change | GitSign::ChangeDelete => theme.git.changed,
+        GitSign::Delete | GitSign::TopDelete => theme.git.deleted,
     }
 }
 

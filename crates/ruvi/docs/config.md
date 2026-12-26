@@ -16,7 +16,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 2
+config_version = 3
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -65,7 +65,20 @@ You can click the markers too. Theme keys: `folded_fg`, `folded_bg`, `foldcolumn
 
 ## Gutter (`statuscolumn`)
 
-From left to right: signs and marks, line number, fold marker, as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+From left to right: signs and marks, line number, fold marker or Git sign (`:help git-signs`), as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+
+## Git signs (`git-signs`)
+
+Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line, `┆` a file Git doesn't track. Ignored and unmerged files, diffs and reviews have none.
+
+The sign shares the column of the fold marker, which wins. With no fold column it goes in the sign column, and `signcolumn = "no"` hides it.
+
+- `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
+- `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
+
+Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
+
+`[git_signs] enabled = false` turns it off. Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`.
 
 ## Indent Guides
 

@@ -5,6 +5,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 ## Normal mode
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
+- `<leader>s.` — Recent files (`:help picker`)
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
@@ -19,7 +20,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `gra` — Code actions, also in Visual mode (`:help lsp`)
 - `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `<C-w>d` — Diagnostics of this line (`:help lsp`)
-- `]c` / `[c` — Next / previous diff change
+- `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)

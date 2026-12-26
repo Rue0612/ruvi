@@ -47,7 +47,7 @@ fn missing_key_is_version_one() {
     assert_eq!(from, FIRST_CONFIG_VERSION);
     assert!(text.starts_with(VERSION_COMMENT), "{text}");
     assert!(
-        text.ends_with("config_version = 2\n\nnumber = false\n"),
+        text.ends_with("config_version = 3\n\nnumber = false\n"),
         "{text}"
     );
 }
@@ -64,7 +64,7 @@ fn older_file_is_migrated_rewritten_and_backed_up() {
     let message = message.expect("the user is told");
     assert_eq!(
         message,
-        "config.toml: migrated to config_version 2; old file kept as config.toml.bak"
+        "config.toml: migrated to config_version 3; old file kept as config.toml.bak"
     );
     assert!(
         message.chars().count() <= STANDARD_TERMINAL_WIDTH,
@@ -122,7 +122,7 @@ fn newer_version_is_refused_and_left_alone() {
     assert_eq!(cfg, RuviConfig::default());
     let message = message.unwrap();
     assert!(message.contains("is newer than this Ruvi"), "{message}");
-    assert!(message.contains("reads up to 2"), "{message}");
+    assert!(message.contains("reads up to 3"), "{message}");
     assert_eq!(fs::read_to_string(&path).unwrap(), raw);
     assert!(!backup_path(&path).exists());
 }
@@ -143,7 +143,7 @@ fn invalid_versions_are_refused() {
 /// report applies, and the version stays as written.
 #[test]
 fn current_file_with_a_bad_value_is_reported_as_usual() {
-    let raw = "config_version = 2\nscrolloff = \"many\"\nnumber = false\n";
+    let raw = "config_version = 3\nscrolloff = \"many\"\nnumber = false\n";
     assert_eq!(plan(raw), Upgrade::AsIs);
     let (cfg, message) = load_other_version(std::path::Path::new("unused"), raw);
     assert!(!cfg.number);

@@ -30,11 +30,10 @@ fn run_ruvi_pty_steps(
     steps: &[PtyStep<'_>],
 ) -> (i32, Vec<u8>) {
     let config_home = xdg_root.join("config");
-    // These tests wait for the classic statusline's `NORMAL` badge.
     let config_file = config_home.join("ruvi").join("config.toml");
     if !config_file.exists() {
         fs::create_dir_all(config_file.parent().unwrap()).unwrap();
-        fs::write(&config_file, "[statusline]\nstyle = \"classic\"\n").unwrap();
+        fs::write(&config_file, include_str!("e2e-config.toml")).unwrap();
     }
     let data_home = xdg_root.join("data");
     let state_home = xdg_root.join("state");

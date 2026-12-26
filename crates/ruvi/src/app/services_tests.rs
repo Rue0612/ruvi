@@ -9,7 +9,9 @@ impl RuntimeServices {
             persistence: None,
             recovery: app::recovery::Recovery::new(None, mpsc::sync_channel(1).0),
             persistent_state: PersistentState::default(),
+            history: crate::app::history::History::default(),
             watcher: None,
+            git_signs: ruvi_core::git_signs::GitSignsWorker::new(std::sync::Arc::new(|| {})),
             plugins,
             externals: None,
             plugin_events: Vec::new(),
@@ -17,6 +19,7 @@ impl RuntimeServices {
             theme: UiTheme::default(),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
+            last_used: crate::app::recent::LastUsed::default(),
             lsp: None,
             progress: lsp::progress::ProgressOverlay::new(
                 Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),

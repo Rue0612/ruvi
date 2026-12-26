@@ -6,11 +6,11 @@ use super::Color;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GitTheme {
     /// Added and untracked lines (`git_add_fg`).
-    pub add_fg: Color,
+    pub added: Color,
     /// Changed lines (`git_change_fg`).
-    pub change_fg: Color,
+    pub changed: Color,
     /// Where lines were deleted (`git_delete_fg`).
-    pub delete_fg: Color,
+    pub deleted: Color,
 }
 
 impl GitTheme {
@@ -19,9 +19,9 @@ impl GitTheme {
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
         Self {
-            add_fg: Color::Rgb(166, 227, 161),
-            change_fg: Color::Rgb(249, 226, 175),
-            delete_fg: Color::Rgb(243, 139, 168),
+            added: Color::Rgb(166, 227, 161),
+            changed: Color::Rgb(249, 226, 175),
+            deleted: Color::Rgb(243, 139, 168),
         }
     }
 
@@ -29,9 +29,9 @@ impl GitTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            add_fg: Color::Rgb(80, 250, 123),
-            change_fg: Color::Rgb(255, 230, 80),
-            delete_fg: Color::Rgb(255, 85, 85),
+            added: Color::Rgb(80, 250, 123),
+            changed: Color::Rgb(255, 230, 80),
+            deleted: Color::Rgb(255, 85, 85),
         }
     }
 }

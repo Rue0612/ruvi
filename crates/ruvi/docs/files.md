@@ -33,13 +33,38 @@ Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
-## Persistent Undo, Recovery & Session State
+## Recent Files (`<leader>s.`)
+
+The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
+
+## What Ruvi remembers between sessions (`[history]`)
+
+Nothing, unless you turn it on: a history is a record of what you worked on. Each one has its own table in `config.toml`, with `enabled` (`false`) and `keep_days` (`30`, counted from the last use):
+
+```toml
+[history.undo]
+enabled = true
+keep_days = 90
+```
+
+| Table | What is saved |
+| :--- | :--- |
+| `[history.commands]` | `:` command lines |
+| `[history.search]` | Search patterns |
+| `[history.files]` | Names of used files |
+| `[history.marks]` | Marks `A`-`Z` and `0`-`9` |
+| `[history.cursors]` | Where the cursor was in each file |
+| `[history.undo]` | Undo history of each file, which holds text of the file. Used only if the file on disk hasn't changed since |
+
+Within one session they all work whether on or off. What is off is not written, and what was saved before is erased: at once in a running Ruvi, otherwise the next time it starts. What expired is erased when Ruvi starts or quits. While `config.toml` cannot be understood, nothing saved is read, written or erased.
+
+**Updating from an older Ruvi erases what it saved**, unless you turn it on in `config.toml` before the first start of the new one. An old `undofile = true` counts as turning undo on.
+
+## Recovery
 
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.
 
-- **Undo history** (`undofile = true`): used only if the file on disk hasn't changed since.
-- **Recovery** (`swapfile = true`): a copy of your unsaved changes, at most 2 seconds old, in case Ruvi or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
-- **Session** (`state.bin`): recent files, command and search history, global marks and last cursor positions.
+With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
 
 When you open a file that has a copy, Ruvi asks what to do:
 
