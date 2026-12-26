@@ -3,7 +3,7 @@
 //! (a style, or two cards linked to each other) is drawn whole over the
 //! plain ones it shares a line with.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::flow::FlowStyle;
 use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink};
@@ -54,15 +54,53 @@ struct Pipe {
     color: Color,
 }
 
+/// Where the columns of cards of a map start and end.
+struct Gaps {
+    starts: BTreeSet<usize>,
+    ends: BTreeSet<usize>,
+}
+
+impl Gaps {
+    fn new(map: &MapLayout) -> Self {
+        Self {
+            starts: map.boxes.iter().map(|b| b.x).collect(),
+            ends: map.boxes.iter().map(|b| b.x + b.width).collect(),
+        }
+    }
+
+    /// The column where links that go `right` (or left) to `to` turn up or
+    /// down: the same one for all of them, so they share the line. It is in
+    /// the gap beside `to`, since columns before that may have cards in its
+    /// row.
+    fn turn(&self, to: &MapBox, right: bool) -> usize {
+        let end = to.x + to.width;
+        let gap = if right {
+            let before = self.ends.range(..=to.x).next_back();
+            to.x - before.unwrap_or(&to.x)
+        } else {
+            let after = self.starts.range(end..).next();
+            after.unwrap_or(&end) - end
+        };
+        let gap = gap.min(CARD_COLUMN_GAP);
+        if right {
+            to.x - gap.div_ceil(2)
+        } else {
+            end + gap.saturating_sub(1) / 2
+        }
+    }
+}
+
 /// The cells of the links of one map.
-#[derive(Default)]
-struct Pipes(BTreeMap<(usize, usize), Pipe>);
+struct Pipes {
+    cells: BTreeMap<(usize, usize), Pipe>,
+    gaps: Gaps,
+}
 
 impl Pipes {
     /// Adds `new` at map cell `at`. Links of one rank join there; else the
     /// higher rank has the cell.
     fn add(&mut self, at: (usize, usize), new: Pipe) {
-        let pipe = self.0.entry(at).or_insert(new);
+        let pipe = self.cells.entry(at).or_insert(new);
         if new.rank > pipe.rank {
             *pipe = new;
         } else if new.rank == pipe.rank {
@@ -75,6 +113,8 @@ impl Pipes {
     /// cards between them; else out of a side of `from` and up or down the
     /// gap beside it.
     fn link(&mut self, from: &MapBox, to: &MapBox, rank: Rank, color: Color) {
+        let right = to.x > from.x;
+        let turn = self.gaps.turn(to, right);
         let mut put = |at, arms| self.add(at, Pipe { rank, arms, color });
         let (row_from, row_to) = (from.middle_row(), to.middle_row());
         let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
@@ -93,13 +133,6 @@ impl Pipes {
             }
             return;
         }
-        let right = to.x > from.x;
-        // One turn for all the links of a side, so they share the line.
-        let turn = if right {
-            start + CARD_COLUMN_GAP / 2
-        } else {
-            end - CARD_COLUMN_GAP / 2
-        };
         for x in (start..end).filter(|x| *x != turn) {
             let beside_from = (x < turn) == right;
             put((x, if beside_from { row_from } else { row_to }), sides);
@@ -147,19 +180,22 @@ fn background(grid: &CellGrid, canvas: Canvas, (x, y): (usize, usize), theme: &U
 
 /// Draws the links of `map`.
 pub(super) fn draw_links(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
-    let mut pipes = Pipes::default();
+    let mut pipes = Pipes {
+        cells: BTreeMap::new(),
+        gaps: Gaps::new(map),
+    };
     for link in &map.links {
         let Some((from, to)) = ends(map, link) else {
             continue;
         };
         let rank = match link.style {
-            _ if !link.tree => Rank::BetweenCards,
             FlowStyle::Default | FlowStyle::Muted => Rank::Plain,
+            _ if !link.tree => Rank::BetweenCards,
             _ => Rank::Styled,
         };
         pipes.link(from, to, rank, link_color(link.style, theme));
     }
-    for (at, pipe) in pipes.0 {
+    for (at, pipe) in pipes.cells {
         let glyphs = if pipe.rank == Rank::Plain {
             PIPE_GLYPHS
         } else {

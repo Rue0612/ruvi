@@ -11,6 +11,7 @@ mod around;
 mod build;
 mod nav;
 mod place;
+mod placed;
 mod tidy;
 mod wrap;
 
@@ -189,6 +190,11 @@ pub struct MapLayout {
     /// The cards of the whole map, seen behind a hub's own: moved so that
     /// the hub is behind itself.
     pub behind: Vec<MapShape>,
+    /// The titles of the maps on the way to this one, itself last, on a map
+    /// whose cards say where they go.
+    pub trail: Vec<String>,
+    /// The cell the view centers on while the user has not moved it.
+    pub middle: Option<(usize, usize)>,
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
@@ -230,6 +236,15 @@ pub struct MapSizes {
     pub view: (usize, usize),
 }
 
+/// A map the user went through to the one on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapStep {
+    /// Its name; `None` is the outer map.
+    pub map: Option<String>,
+    /// The card that was opened there.
+    pub card: String,
+}
+
 /// What the user sees of one map: how close, which box, and where the
 /// view is. The flow itself stays in its [`super::FlowSession`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -241,9 +256,14 @@ pub struct MapView {
     /// Top-left map cell of the view, when the map is wider or taller
     /// than the view.
     pub scroll: (usize, usize),
-    /// The group (its label) or hub (its id) entered: the map shows its own
-    /// map.
+    /// The group (its label), hub (its id) or named map entered: the map
+    /// shows its own map.
     pub level: Option<String>,
+    /// The named maps the user came through, the outer one first.
+    pub came: Vec<MapStep>,
+    /// Whether [`Self::scroll`] says where the view is; else a map with a
+    /// middle keeps it centered.
+    pub scrolled: bool,
 }
 
 #[cfg(test)]

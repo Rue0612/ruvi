@@ -13,6 +13,11 @@ pub const MAX_SPAN_CHARS: usize = 120;
 /// Maximum character length of a card's label.
 pub const MAX_CARD_LABEL_CHARS: usize = 24;
 
+/// Maximum character length of the name of a map.
+pub const MAX_MAP_NAME_CHARS: usize = 80;
+/// The furthest a card can be from the middle, in columns or rows.
+pub const MAX_PLACE: i16 = 64;
+
 /// How the map of a flow places its nodes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FlowLayout {
@@ -60,6 +65,21 @@ pub struct FlowCardState {
     pub status: Option<FlowSpan>,
     /// The lines under the title.
     pub lines: Vec<Vec<FlowSpan>>,
+    /// The map the card is on; `None` is the outer one.
+    pub map: Option<String>,
+    /// Where it is on that map. Without one it takes a free place.
+    pub place: Option<FlowPlace>,
+    /// The map it opens.
+    pub opens: Option<String>,
+}
+
+/// A place on a map of cards, counted from the card in the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FlowPlace {
+    /// Columns to the right; negative to the left.
+    pub column: i16,
+    /// Rows down; negative up.
+    pub row: i16,
 }
 
 fn validate_span(
@@ -86,6 +106,15 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         return Err(FlowError::TooMuchText("card"));
     }
     let status = raw.status.map(|s| validate_span(s, "card.status"));
+    let far = |n: i16| n.unsigned_abs() > MAX_PLACE.unsigned_abs();
+    if raw.place.is_some_and(|p| far(p.column) || far(p.row)) {
+        return Err(FlowError::PlaceTooFar);
+    }
+    let name = |raw: Option<String>, field| {
+        raw.map(|name| sanitize_checked_single(&name, field, MAX_MAP_NAME_CHARS))
+            .transpose()
+            .map(|name| name.filter(|name| !name.is_empty()))
+    };
     let lines = raw.lines.into_iter();
     Ok(FlowCardState {
         label: sanitize_checked_single(&raw.label, "card.label", MAX_CARD_LABEL_CHARS)?,
@@ -93,6 +122,8 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         lines: lines
             .map(|line| validate_line(line, "card.lines"))
             .collect::<Result<_, _>>()?,
+        map: name(raw.map, "card.map")?,
+        opens: name(raw.opens, "card.opens")?,
         ..raw
     })
 }

@@ -1,8 +1,8 @@
 use super::*;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
-    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowStore,
-    FlowTarget,
+    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace,
+    FlowStore, FlowTarget,
 };
 
 const AREA: Rect = Rect {
@@ -296,4 +296,55 @@ fn the_whole_map_shows_as_shapes_behind_a_hubs_own() {
         ..MapView::default()
     };
     assert!(faint(&inside) > 0);
+}
+
+/// `node` in `place` of the outer map.
+fn placed(mut node: FlowNodeState, (column, row): (i16, i16)) -> FlowNodeState {
+    node.card.as_mut().unwrap().place = Some(FlowPlace { column, row });
+    node
+}
+
+#[test]
+fn a_link_to_a_far_card_turns_beside_it_and_not_behind_the_others() {
+    let nodes = vec![
+        placed(project("hub"), (0, 0)),
+        placed(agent("near"), (1, 1)),
+        placed(agent("far"), (2, 1)),
+    ];
+    let store = store(nodes, "hub");
+    let area = Rect { width: 200, ..AREA };
+    let drawn = draw(&store, &MapView::default(), area, &[]);
+    let far = drawn.map.find("far").unwrap();
+    let near = drawn.map.find("near").unwrap();
+    let canvas = cards_canvas(area);
+    let at = |x| {
+        let row = far.middle_row();
+        let (col, row) = drawn.placement.to_view((x, row), (200, 23)).unwrap();
+        let line = drawn
+            .grid
+            .row_text(canvas.row + u16::try_from(row).unwrap());
+        line.chars().nth(col).unwrap()
+    };
+    let gap: String = (near.x + near.width..far.x).map(at).collect();
+    assert_eq!(gap, "  └─", "{}", drawn.text());
+}
+
+#[test]
+fn a_long_title_goes_on_in_the_empty_lines_under_it() {
+    let team = |lines: Vec<Vec<FlowSpan>>| {
+        let card = FlowCardState {
+            border: FlowBorder::Rounded,
+            lines,
+            ..FlowCardState::default()
+        };
+        let title = "The team that looks after the language server";
+        let store = store(vec![node("team", title, card)], "team");
+        draw(&store, &MapView::default(), AREA, &[]).text()
+    };
+    let agents = || vec![span("4 agents", FlowStyle::Muted)];
+    let free = team(vec![Vec::new(), agents()]);
+    assert!(free.contains("language server"), "{free}");
+    assert!(!free.contains('…'), "{free}");
+    let full = team(vec![agents(), Vec::new()]);
+    assert!(full.contains('…'), "{full}");
 }

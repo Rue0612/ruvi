@@ -269,6 +269,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                     card: None,
                 }],
                 upsert_edges: Vec::new(),
+                remove_edges: Vec::new(),
                 remove_nodes: Vec::new(),
                 active: None,
                 mode: None,
