@@ -16,6 +16,7 @@
 - `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
 - `R` — Refresh
 - `\` / `q` / `<Esc>` — Close
+- A right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)
 
@@ -50,6 +51,12 @@ Every tab, chats and help included, the one used last first. The current tab is 
 - A right click — A menu with these actions for that tab
 
 The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
+
+## Right Click
+
+A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs or the text of a window. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
+
+In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. Chats and maps have no menu yet.
 
 ## What Ruvi remembers between sessions (`[history]`)
 

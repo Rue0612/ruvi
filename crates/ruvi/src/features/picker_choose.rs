@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use ruvi_core::editor::{FloatId, TabId};
-use ruvi_core::overlays::{ContextMenu, MenuInput, MenuItem, MenuOutcome};
+use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, KeyCode, KeyPress, KeyScope, KeySequence};
 use ruvi_tui::ui::{
@@ -31,20 +31,29 @@ const DOWN: &str = "tab_list.down";
 const UP: &str = "tab_list.up";
 const LEAVE: &str = "tab_list.leave";
 
-/// What the menu of a right click offers, in groups: label, key shown,
-/// command.
-const MENU: [&[(&str, &str, &str)]; 2] = [
-    &[("Go to tab", "<CR>", GO)],
-    &[("Save and close", "x", SAVE_CLOSE), ("Close", "d", CLOSE)],
+/// A group's name and actions: label, key shown, command.
+type Group = (
+    Option<&'static str>,
+    &'static [(&'static str, &'static str, &'static str)],
+);
+
+/// What the menu of a right click offers.
+const MENU: [Group; 2] = [
+    (None, &[("Go to tab", "<CR>", GO)]),
+    (
+        None,
+        &[("Save and close", "x", SAVE_CLOSE), ("Close", "d", CLOSE)],
+    ),
 ];
 
-fn menu_groups() -> Vec<Vec<MenuItem>> {
+fn menu_groups() -> Vec<MenuGroup> {
     MENU.iter()
-        .map(|group| {
-            group
+        .map(|&(name, items)| {
+            let items = items
                 .iter()
                 .map(|&(label, key, _)| MenuItem::new(label, key))
-                .collect()
+                .collect();
+            MenuGroup::new(name, items)
         })
         .collect()
 }
@@ -136,7 +145,8 @@ impl Picker {
             MenuOutcome::Open => {}
             MenuOutcome::Closed => self.choosing.menu = None,
             MenuOutcome::Chosen(index) => {
-                if let Some((_, _, command)) = MENU.concat().get(index) {
+                let mut all = MENU.iter().flat_map(|(_, items)| items.iter());
+                if let Some((_, _, command)) = all.nth(index) {
                     self.run_choice(command, cx);
                 }
             }
