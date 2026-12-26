@@ -276,7 +276,7 @@ impl EditorState {
                 let diagnostic_counts = if self.diagnostics.is_empty() {
                     [0; 4]
                 } else {
-                    crate::diagnostics::counts(&self.diagnostics.for_buffer(w.buffer_id, b))
+                    self.diagnostics.counts_for_buffer(w.buffer_id, b)
                 };
 
                 Some(WindowRenderSnapshot {
