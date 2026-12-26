@@ -92,7 +92,7 @@ fn oracle_shift_rewrites_the_indent() {
     check("shift_adds_to_indent", SPACES, "  x", ">>", "      x", 0, 0);
     check("shift_hard", TABS, "x", ">>", "\tx", 0, 0);
     check("shift_mixed", MIXED, "    x", ">>", "\tx", 0, 0);
-    check("unshift_mixed", MIXED, "\tx", "<lt><lt>", "    x", 0, 0);
+    check("unshift_mixed", MIXED, "\tx", "<lt><lt>", "    x", 0, 4);
     check("unshift_short", SPACES, "  x", "<lt><lt>", "x", 0, 0);
     check(
         "shift_count_is_lines",

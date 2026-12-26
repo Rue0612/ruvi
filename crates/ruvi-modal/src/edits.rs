@@ -628,10 +628,7 @@ impl ModalEngine {
     ) -> Result<(), ModalError> {
         let orig_cursor = editor.cursor();
         // Neovim's `nostartofline`: the cursor keeps its column on the first line.
-        let want = self
-            .motion_state
-            .curswant
-            .unwrap_or_else(|| current_display_col(editor));
+        let want = self.column_to_keep(editor);
         let buf = editor.active_buffer();
         let rope = buf.rope();
         let options = IndentOptions::of(editor);

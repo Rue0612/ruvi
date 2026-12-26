@@ -117,6 +117,23 @@ impl ModalEngine {
         Ok(())
     }
 
+    /// The screen column Neovim remembers for the cursor. On a tab in Normal
+    /// mode that is the tab's last cell, not its first.
+    pub(crate) fn column_to_keep(&self, editor: &EditorState) -> usize {
+        let (row, col) = cursor_row_char_col(editor);
+        let line = LineGraphemes::for_line(editor.active_buffer(), row);
+        let tabstop = editor.active_window().options.tabstop;
+        let grapheme = line.char_col_to_grapheme(col);
+        let (start, end) = line.grapheme_display_bounds(grapheme, tabstop);
+        let want = self.motion_state.curswant.unwrap_or(start);
+        let on_tab = editor.active_buffer().rope().line(row).get_char(col) == Some('\t');
+        if on_tab && want == start {
+            end.saturating_sub(1)
+        } else {
+            want
+        }
+    }
+
     /// `<Tab>` in Insert mode.
     pub(crate) fn insert_tab(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
         let options = IndentOptions::of(editor);
