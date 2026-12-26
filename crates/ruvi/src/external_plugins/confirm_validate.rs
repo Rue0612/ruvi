@@ -126,7 +126,7 @@ fn resolve_shortcut(
         .ok()
         .and_then(|n| char::from_digit(n, DECIMAL_RADIX));
     let Some(ch) = requested else {
-        return Ok(default_digit);
+        return Ok(None);
     };
     if is_unsafe_control(ch) || ch.is_whitespace() {
         return Err(invalid("choice shortcut must be printable non-whitespace"));
@@ -135,7 +135,7 @@ fn resolve_shortcut(
     let blocked = RESERVED_SHORTCUTS.contains(&lower)
         || (ch.is_ascii_digit() && Some(ch) != default_digit)
         || !used_shortcuts.insert(lower);
-    Ok(if blocked { default_digit } else { Some(ch) })
+    Ok(if blocked { None } else { Some(ch) })
 }
 
 fn check_max_chars(text: &str, max: usize, field: &str) -> Result<(), ResponseError> {

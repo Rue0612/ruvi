@@ -58,6 +58,11 @@ impl Harness {
     fn feed_key(&mut self, key: KeyPress) -> (bool, Option<ConfirmReply<u64>>) {
         self.feed(input_for_key(key).expect("key decoded"))
     }
+
+    fn open(&mut self, id: u64, params: &UiConfirmParams) {
+        self.queue.enqueue("ruvi-mcp", id, params).unwrap();
+        assert!(self.present());
+    }
 }
 
 fn press(code: KeyCode) -> KeyPress {
@@ -125,10 +130,7 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
     let mut h = Harness::new();
 
     // 1. Explicit shortcut key 'a' (case-insensitive 'A') picks "always".
-    h.queue
-        .enqueue("ruvi-mcp", 10, &mcp_connect_params(None))
-        .unwrap();
-    assert!(h.present());
+    h.open(10, &mcp_connect_params(None));
     let (redraw, reply) = h.feed_key(press(KeyCode::Char('A')));
     assert!(redraw && !h.dialog.is_open() && h.editor.dialog().is_none());
     assert_eq!(
@@ -143,19 +145,13 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
     );
 
     // 2. Safe by default: Enter without moving picks cancel choice ("no").
-    h.queue
-        .enqueue("ruvi-mcp", 11, &mcp_connect_params(None))
-        .unwrap();
-    assert!(h.present());
+    h.open(11, &mcp_connect_params(None));
     let (redraw, reply) = h.feed_key(press(KeyCode::Enter));
     assert!(redraw);
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("no"));
 
     // 3. Arrows (Down, Down) from default index 2 wraps to 0 then 1 ("always").
-    h.queue
-        .enqueue("ruvi-mcp", 12, &mcp_connect_params(None))
-        .unwrap();
-    assert!(h.present());
+    h.open(12, &mcp_connect_params(None));
     for key in [KeyCode::Down, KeyCode::Down] {
         let (redraw, reply) = h.feed_key(press(key));
         assert!(redraw && reply.is_none());
@@ -164,13 +160,25 @@ fn multi_choice_selection_via_shortcut_arrows_enter_and_number() {
     assert!(redraw);
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("always"));
 
-    // 4. Numeric shortcut '1' picks "once".
-    h.queue
-        .enqueue("ruvi-mcp", 13, &mcp_connect_params(None))
-        .unwrap();
-    assert!(h.present());
+    // 4. Omitted shortcuts ignore digits and letters; navigation + Enter picks "yes".
+    h.open(13, &simple_params("No shortcuts"));
+    for key in ['1', '2', 'y', 'o'] {
+        let (redraw, reply) = h.feed_key(press(KeyCode::Char(key)));
+        assert!(!redraw && reply.is_none() && h.dialog.is_open(), "{key}");
+    }
+    assert_eq!(h.feed_key(press(KeyCode::Down)), (true, None));
+    let (redraw, reply) = h.feed_key(press(KeyCode::Enter));
+    assert!(redraw);
+    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("yes"));
+
+    // 5. Explicit digit shortcut '1' still works via DialogInput::Shortcut.
+    let explicit_digit = UiConfirmParams {
+        choices: vec![choice("one", "First", Some('1')), choice("no", "No", None)],
+        ..simple_params("Explicit digit")
+    };
+    h.open(14, &explicit_digit);
     let (_, reply) = h.feed_key(press(KeyCode::Char('1')));
-    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("once"));
+    assert_eq!(reply.unwrap().result.choice.as_deref(), Some("one"));
 }
 
 #[test]
@@ -232,10 +240,7 @@ fn cancel_via_esc_q_and_ctrl_c_returns_none_or_cancel_id() {
     let mut h = Harness::new();
 
     // Without cancel_id -> Esc returns choice: None.
-    h.queue
-        .enqueue("ruvi-mcp", 1, &mcp_connect_params(None))
-        .unwrap();
-    assert!(h.present());
+    h.open(1, &mcp_connect_params(None));
     let (_, reply) = h.feed_key(press(KeyCode::Esc));
     assert_eq!(
         reply,
@@ -247,18 +252,12 @@ fn cancel_via_esc_q_and_ctrl_c_returns_none_or_cancel_id() {
     );
 
     // With cancel_id matching a choice ("no") -> 'q' returns Some("no").
-    h.queue
-        .enqueue("ruvi-mcp", 2, &mcp_connect_params(Some("no")))
-        .unwrap();
-    assert!(h.present());
+    h.open(2, &mcp_connect_params(Some("no")));
     let (_, reply) = h.feed_key(press(KeyCode::Char('q')));
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("no"));
 
     // With custom non-empty cancel_id -> <C-c> returns that cancel_id.
-    h.queue
-        .enqueue("ruvi-mcp", 3, &mcp_connect_params(Some("dismissed")))
-        .unwrap();
-    assert!(h.present());
+    h.open(3, &mcp_connect_params(Some("dismissed")));
     let (_, reply) = h.feed_key(ctrl('c'));
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("dismissed"));
 }
@@ -286,7 +285,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
     assert!(snap.body[0].contains("Line 1") && snap.body[1].contains("Line 2"));
     assert!(snap.body[2].contains("Indented"));
     assert!(!snap.choices[0].label.chars().any(is_unsafe_control));
-    assert_eq!(snap.choices[0].shortcut, Some('1'));
+    assert_eq!(snap.choices[0].shortcut, None);
 
     let empty_title = UiConfirmParams {
         title: "   \x1b\u{202E}".to_owned(),
@@ -382,9 +381,9 @@ fn validation_rejects_oversized_strings_bad_ids_and_normalizes_shortcuts() {
         ..simple_params("Shortcuts")
     };
     let v = validate_confirm("p", &p).unwrap();
-    assert_eq!(v.snapshot().choices[0].shortcut, Some('1'));
+    assert_eq!(v.snapshot().choices[0].shortcut, None);
     assert_eq!(v.snapshot().choices[1].shortcut, Some('y'));
-    assert_eq!(v.snapshot().choices[2].shortcut, Some('3'));
+    assert_eq!(v.snapshot().choices[2].shortcut, None);
 }
 
 #[test]

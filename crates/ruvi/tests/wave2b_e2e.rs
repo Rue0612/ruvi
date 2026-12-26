@@ -367,7 +367,7 @@ fn pty_confirm_prompt_discard_cancel_and_cquit_exit_code() {
             (b"NORMAL", b":confirm q\r"),
             (b"without", b"c"),
             (b"__IDLE__", b":confirm q\r"),
-            (b"without", b"2"),
+            (b"without", b"j\r"),
         ],
     );
     assert_eq!(rc, 0);

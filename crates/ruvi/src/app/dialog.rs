@@ -2,11 +2,11 @@
 //! ([`ruvi_core::overlays::DialogSnapshot`]).
 //!
 //! The keys are the ones the code action menu reads: `j` / `k`, the arrows,
-//! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, a number
-//! picks that answer, an answer's shortcut letter picks it, and `<Esc>`,
-//! `q` or `<C-c>` cancel. The mouse wheel moves and a click on an answer
-//! picks it. A question longer than the screen is read line by line with the
-//! keys that move, and only cancelling answers it before its last line.
+//! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, an
+//! answer's declared shortcut key picks it, and `<Esc>`, `q` or `<C-c>`
+//! cancel. The mouse wheel moves and a click on an answer picks it. A
+//! question longer than the screen is read line by line with the keys that
+//! move, and only cancelling answers it before its last line.
 
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
 use ruvi_core::sandbox::Unsandboxed;
@@ -17,9 +17,6 @@ use crate::external_plugins::confirm::{
     ActivePluginConfirm, ConfirmQueue, ConfirmReply, ConfirmToken, DroppedConfirms,
 };
 use crate::*;
-
-/// Decimal radix for single-digit choice keys (`'1'..='9'`).
-const CHOICE_DIGIT_RADIX: u32 = 10;
 
 /// Marker identifying an active language server workspace trust prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -374,11 +371,7 @@ pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
         KeyCode::Char('j') if plain => DialogInput::Next,
         KeyCode::Char('k') if plain => DialogInput::Prev,
         KeyCode::Char('q') if plain => DialogInput::Cancel,
-        KeyCode::Char(digit @ '1'..='9') if plain => {
-            let number = digit.to_digit(CHOICE_DIGIT_RADIX)? as usize;
-            DialogInput::Pick(number - 1)
-        }
-        KeyCode::Char(letter) if plain => DialogInput::Shortcut(letter),
+        KeyCode::Char(ch) if plain => DialogInput::Shortcut(ch),
         _ => return None,
     })
 }

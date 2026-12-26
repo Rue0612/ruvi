@@ -144,19 +144,18 @@ fn cancelled(answered: &Answered) -> bool {
 }
 
 #[test]
-fn a_number_or_letter_answers_the_selected_question() {
-    for (press, id) in [('2', "allow"), ('d', "deny")] {
-        let mut rig = Rig::new(20);
-        let answered = rig.ask(QUESTION, "wc -w README.md");
-        assert_eq!(rig.text(1), "Allow shell?\nwc -w README.md");
-        rig.read();
-        assert!(!rig.press(ch('9')), "no such answer");
-        assert!(!rig.press(ch('j')), "j still moves in the chat");
-        assert!(!rig.press(ch('a')), "and a still writes");
-        assert!(rig.press(ch(press)));
-        assert_eq!(choice(&answered), id);
-        assert!(!rig.press(ch(press)), "it is over");
-    }
+fn declared_shortcuts_answer_the_selected_question_and_omitted_digits_do_not() {
+    let mut rig = Rig::new(20);
+    let answered = rig.ask(QUESTION, "wc -w README.md");
+    assert_eq!(rig.text(1), "Allow shell?\nwc -w README.md");
+    rig.read();
+    assert!(!rig.press(ch('9')), "no such answer");
+    assert!(!rig.press(ch('2')), "omitted shortcut ignores digit");
+    assert!(!rig.press(ch('j')), "j still moves in the chat");
+    assert!(!rig.press(ch('a')), "and a still writes");
+    assert!(rig.press(ch('d')));
+    assert_eq!(choice(&answered), "deny");
+    assert!(!rig.press(ch('d')), "it is over");
 }
 
 #[test]
@@ -186,13 +185,13 @@ fn enter_twice_picks_the_safe_answer() {
 fn keys_do_nothing_before_the_question_was_there_for_the_delay() {
     let mut rig = Rig::new(20);
     let answered = rig.ask(QUESTION, "wc");
-    assert!(rig.press(ch('2')), "not drawn yet");
+    assert!(rig.press(ch('d')), "not drawn yet");
     rig.ui.chats.note_shown(&rig.editor, rig.now);
-    assert!(rig.press(ch('2')) && rig.press(ENTER) && rig.press(ENTER));
+    assert!(rig.press(ch('d')) && rig.press(ENTER) && rig.press(ENTER));
     assert!(waits(&answered));
     rig.now += DELAY;
-    assert!(rig.press(ch('2')));
-    assert_eq!(choice(&answered), "allow");
+    assert!(rig.press(ch('d')));
+    assert_eq!(choice(&answered), "deny");
 }
 
 #[test]
@@ -202,7 +201,7 @@ fn another_message_or_the_text_box_keeps_its_keys() {
     let answered = rig.ask(QUESTION, "wc");
     rig.read();
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::First);
-    assert!(!rig.press(ch('2')) && !rig.press(ENTER));
+    assert!(!rig.press(ch('d')) && !rig.press(ENTER));
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Last);
 
     let mut tabs = TabContextMap::default();
@@ -218,8 +217,8 @@ fn another_message_or_the_text_box_keeps_its_keys() {
     let mut type_key = |k| tab_key(&mut rig.ui, &none, k, &mut rig.editor, &modal);
     assert!(type_key(ch('2')) && type_key(ch('d')) && type_key(ENTER));
     assert!(waits(&answered), "the text box took them");
-    assert!(type_key(ESC) && type_key(ch('2')));
-    assert_eq!(choice(&answered), "allow");
+    assert!(type_key(ESC) && type_key(ch('d')));
+    assert_eq!(choice(&answered), "deny");
 }
 
 #[test]
@@ -228,15 +227,15 @@ fn a_long_question_is_read_to_its_end_first() {
     let answered = rig.ask(QUESTION, &"line\n".repeat(30));
     // It follows the newest block, so its end shows first.
     rig.read();
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('d')));
     assert!(waits(&answered));
     let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::First);
     for _ in 0..60 {
         rig.read();
         let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Down);
     }
-    assert!(rig.press(ch('2')));
-    assert_eq!(choice(&answered), "allow");
+    assert!(rig.press(ch('d')));
+    assert_eq!(choice(&answered), "deny");
 }
 
 #[test]
@@ -302,7 +301,7 @@ fn a_new_question_does_not_take_the_place_of_the_one_being_answered() {
     rig.append(3, wire::ChatBlockKind::Permission);
     let second = rig.ask(3, "second");
     rig.read();
-    assert!(rig.press(ch('2')));
+    assert!(rig.press(ch('j')) && rig.press(ENTER));
     assert_eq!(choice(&first), "allow");
     assert!(waits(&second));
 }

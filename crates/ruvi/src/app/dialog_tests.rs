@@ -45,7 +45,7 @@ fn keys_move_choose_pick_and_cancel() {
         (press(KeyCode::Esc), Some(DialogInput::Cancel)),
         (press(KeyCode::Char('q')), Some(DialogInput::Cancel)),
         (ctrl('c'), Some(DialogInput::Cancel)),
-        (press(KeyCode::Char('2')), Some(DialogInput::Pick(1))),
+        (press(KeyCode::Char('2')), Some(DialogInput::Shortcut('2'))),
         (press(KeyCode::Char('y')), Some(DialogInput::Shortcut('y'))),
         (press(KeyCode::Left), None),
         (ctrl('x'), None),
