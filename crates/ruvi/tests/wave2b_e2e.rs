@@ -2,7 +2,7 @@
 //! Wave 2B end-to-end PTY integration tests covering:
 //! - `FileTree` (`ruvi <dir>`, `\` toggle, `<CR>` open)
 //! - `:help [topic]` split + `E149:` error
-//! - `:confirm q` (`[S]ave / [D]iscard / [C]ancel`) and `:cq` exit code `1`
+//! - `:confirm q` (the "Save changes?" question) and `:cq` exit code `1`
 //! - `/` search + `:%s/.../.../g` `inccommand=split` live preview
 //! - `FileWatcher` theme hot-reload + `autoread` clean reload vs dirty `WARN:`
 //! - Cross-session `undofile` and `state.bin` persistence under isolated `XDG_DATA_HOME`
@@ -356,7 +356,7 @@ fn pty_confirm_prompt_discard_cancel_and_cquit_exit_code() {
     let file = work.path().join("notes.txt");
     fs::write(&file, "original\n").unwrap();
 
-    // Test cancel ('c') followed by discard ('d') -> exits 0, disk untouched.
+    // Test cancel ('c') followed by discarding (the second answer) -> exits 0, disk untouched.
     let (rc, raw_bytes) = run_ruvi_pty(
         &[file.to_str().unwrap()],
         xdg.path(),
@@ -365,14 +365,14 @@ fn pty_confirm_prompt_discard_cancel_and_cquit_exit_code() {
         &[
             (b"\x1b[?2026l", b"iadded_\x1b"),
             (b"NORMAL", b":confirm q\r"),
-            (b"[D]iscard", b"c"),
+            (b"without", b"c"),
             (b"__IDLE__", b":confirm q\r"),
-            (b"[D]iscard", b"d"),
+            (b"without", b"2"),
         ],
     );
     assert_eq!(rc, 0);
     let text = String::from_utf8_lossy(&raw_bytes);
-    assert!(text.contains("Save") && text.contains("changes") && text.contains("[D]iscard"));
+    assert!(text.contains("Save changes?") && text.contains("Close without saving"));
     assert_eq!(fs::read_to_string(&file).unwrap(), "original\n");
 
     // Test `:cq` on dirty buffer -> exits 1, disk untouched.

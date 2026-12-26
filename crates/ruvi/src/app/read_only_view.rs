@@ -97,12 +97,17 @@ pub(crate) fn open(text: &str, filetype: &'static str, editor: &mut EditorState)
             .is_some_and(|b| b.filetype() == Some(filetype))
     });
 
-    if let Some(wid) = existing {
+    let replaced = if let Some(wid) = existing {
         editor.focus_window(wid);
+        Some(editor.active_buffer_id())
     } else {
         editor.open_window(WindowKind::Help, SplitAxis::Horizontal, false);
-    }
+        None
+    };
     let buf_id = editor.open_text(text, None);
+    if let Some(old) = replaced {
+        editor.close_file(old);
+    }
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
         buf.set_filetype(Some(CompactString::const_new(filetype)));

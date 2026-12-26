@@ -106,6 +106,8 @@ const TOPICS: &[HelpTopic] = &[
             "options",
             "indent_guides",
             "ibl",
+            "git-signs",
+            "git_signs",
             "todo_comments",
             "todo-comments",
             "todo",

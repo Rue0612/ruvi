@@ -66,6 +66,7 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "close",
     "on",
     "only",
+    "pin",
     "tabnew",
     "tabe",
     "tabedit",

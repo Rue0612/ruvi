@@ -398,6 +398,14 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
+    /// Highlights the search in the file the user went to, if the matches on
+    /// record are another file's. Call before drawing.
+    pub fn follow_active_buffer(&mut self, editor: &mut EditorState) {
+        if editor.search_buffer() != editor.active_buffer_id() {
+            self.sync_search_highlights(editor, None);
+        }
+    }
+
     pub(crate) fn sync_search_highlights(
         &mut self,
         editor: &mut EditorState,
@@ -412,41 +420,6 @@ impl ModalEngine {
             return;
         };
         editor.set_search_highlights_shared(hl, starts, cur);
-    }
-
-    pub(crate) fn loclist_owner_window(editor: &EditorState) -> WindowId {
-        match editor.active_window().qf_kind {
-            Some(QfWindowKind::Location(origin)) => origin,
-            _ => editor.active_window_id(),
-        }
-    }
-
-    pub(crate) fn jump_qf_from_ex(
-        editor: &mut EditorState,
-        _kind: QfWindowKind,
-        entry: &ruvi_core::quickfix::QuickfixEntry,
-    ) -> Result<(), ModalError> {
-        if editor.active_window().qf_kind.is_some() {
-            let qf_win_id = editor.active_window_id();
-            let origin = editor.active_window().qf_origin_window;
-            let active_tab_wids = editor
-                .tabs()
-                .get(&editor.active_tab_id())
-                .cloned()
-                .unwrap_or_default();
-            if let Some(target) = origin
-                .filter(|&id| id != qf_win_id && active_tab_wids.contains(&id))
-                .or_else(|| {
-                    active_tab_wids.into_iter().find(|&id| {
-                        id != qf_win_id && editor.window(id).is_some_and(|w| w.qf_kind.is_none())
-                    })
-                })
-            {
-                editor.focus_window(target);
-            }
-        }
-        editor.jump_to_quickfix_entry(entry)?;
-        Ok(())
     }
 
     pub(crate) fn save_buffer(
