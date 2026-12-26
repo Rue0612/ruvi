@@ -35,6 +35,7 @@ mod flow;
 mod home;
 mod input;
 mod packages;
+mod pending;
 mod review;
 mod ui;
 
@@ -45,8 +46,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::chat::{
-    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatOpenParams, ChatPendingParams,
-    ChatUpdateParams, ChatWriteParams,
+    ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
+    ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -57,10 +58,10 @@ pub use self::editor::{
     TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId,
-    FlowLayout, FlowNode, FlowNodeKind, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
-    UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
+    FlowGroup, FlowId, FlowLayout, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan,
+    FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
@@ -73,9 +74,11 @@ pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
     PackagesRunResult,
 };
+pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
+    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::ui::{
     ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
@@ -121,6 +124,9 @@ pub mod methods {
     pub const HOME_SHOW: &str = "home/show";
     /// Ruvi → plugin notification: the user finished or cancelled a review.
     pub const REVIEW_RESOLVED: &str = "review/resolved";
+    /// Ruvi → plugin notification: code the user accepted in a finished review
+    /// left their files, or came back.
+    pub const REVIEW_UNDONE: &str = "review/undone";
     /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
     pub const UI_FLOW_ACTION: &str = "ui/flow/action";
     /// Ruvi → plugin notification: the user closed a flow overlay.
@@ -174,6 +180,9 @@ pub mod methods {
     pub const EDITOR_STREAM_CLOSE: &str = "editor/stream/close";
     /// Plugin → Ruvi request: propose edits for the user to review.
     pub const REVIEW_PROPOSE: &str = "review/propose";
+    /// Plugin → Ruvi request: propose an open review again, because the user's
+    /// files changed.
+    pub const REVIEW_UPDATE: &str = "review/update";
     /// Plugin → Ruvi request: focus a file, hunk, layout or note in a review.
     pub const REVIEW_FOCUS: &str = "review/focus";
     /// Plugin → Ruvi request: open a tab rooted at a directory.
@@ -188,6 +197,14 @@ pub mod methods {
     pub const CHAT_UPDATE: &str = "chat/update";
     /// Plugin → Ruvi request: say which chat blocks wait for the user.
     pub const CHAT_PENDING: &str = "chat/pending";
+    /// Plugin → Ruvi request: say where a tab's chat is on the plugin's map.
+    pub const CHAT_PLACE: &str = "chat/place";
+    /// Ruvi → plugin notification: the user wants a chat's card on the map.
+    pub const CHAT_MAP: &str = "chat/map";
+    /// Plugin → Ruvi request: say what waits for the user outside open chats.
+    pub const UI_PENDING: &str = "ui/pending";
+    /// Ruvi → plugin notification: the user chose something that waits.
+    pub const UI_PENDING_OPEN: &str = "ui/pending/open";
     /// Ruvi → plugin notification: the user opened a chat block.
     pub const CHAT_OPEN: &str = "chat/open";
     /// Plugin → Ruvi request: replace what a home tab shows.
@@ -263,6 +280,8 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::CHAT_WRITE
         | m::CHAT_UPDATE
         | m::CHAT_PENDING
+        | m::CHAT_PLACE
+        | m::UI_PENDING
         | m::HOME_UPDATE
         | m::HOME_CLOSE
         | m::UI_INPUT_RESTORE
@@ -276,7 +295,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
             all: EDITOR_WRITE,
             owned: UI,
         },
-        m::REVIEW_PROPOSE | m::REVIEW_FOCUS => Access::Needs(REVIEW),
+        m::REVIEW_PROPOSE | m::REVIEW_UPDATE | m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
         _ => return None,
@@ -308,6 +327,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::EDITOR_STREAM_WRITE,
     methods::EDITOR_STREAM_CLOSE,
     methods::REVIEW_PROPOSE,
+    methods::REVIEW_UPDATE,
     methods::REVIEW_FOCUS,
     methods::TAB_OPEN,
     methods::TAB_FOCUS,
@@ -315,6 +335,8 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,
     methods::CHAT_PENDING,
+    methods::CHAT_PLACE,
+    methods::UI_PENDING,
     methods::HOME_UPDATE,
     methods::HOME_CLOSE,
     methods::UI_INPUT_RESTORE,

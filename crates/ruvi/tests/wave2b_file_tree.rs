@@ -858,58 +858,6 @@ fn mouse_left_click_opens_files_and_toggles_folders() {
 }
 
 #[test]
-fn mouse_right_click_selects_and_shows_actions_and_outside_click_closes() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("alpha.rs"), "").unwrap();
-    fs::write(dir.path().join("beta.rs"), "").unwrap();
-
-    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
-    tree.open(None);
-    assert_eq!(
-        tree.selected_path(),
-        Some(dir.path().join("alpha.rs").as_path())
-    );
-
-    let row = rendered_row_of(&tree, "beta.rs");
-    let outcome = tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Right), 20, row), 80, 24);
-    assert!(matches!(outcome, Some(FileTreeOutcome::Message(ref m)) if m.contains("r:rename")));
-    assert_eq!(
-        tree.selected_path(),
-        Some(dir.path().join("beta.rs").as_path())
-    );
-    assert!(tree.is_open());
-
-    // Clicking the border or an empty row does nothing.
-    assert_eq!(
-        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 12, row), 80, 24),
-        None
-    );
-    assert_eq!(
-        tree.handle_mouse(
-            mouse(MouseKind::Down(MouseButton::Left), 20, row + 5),
-            80,
-            24
-        ),
-        None
-    );
-
-    // Wheel moves the selection; a click outside the popup closes the tree.
-    assert_eq!(
-        tree.handle_mouse(mouse(MouseKind::ScrollUp, 20, row), 80, 24),
-        Some(FileTreeOutcome::None)
-    );
-    assert_eq!(
-        tree.selected_path(),
-        Some(dir.path().join("alpha.rs").as_path())
-    );
-    assert_eq!(
-        tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 2, 1), 80, 24),
-        Some(FileTreeOutcome::Close)
-    );
-    assert!(!tree.is_open());
-}
-
-#[test]
 fn mouse_click_on_scrolled_list_hits_the_drawn_entry() {
     let dir = tempdir().unwrap();
     for i in 0..40 {

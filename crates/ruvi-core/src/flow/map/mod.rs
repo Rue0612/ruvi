@@ -7,10 +7,13 @@
 //! in cells, and a frontend only draws it. The map is built from any flow's
 //! nodes and edges, whatever made them.
 
+mod afar;
 mod around;
 mod build;
+mod follow;
 mod nav;
 mod place;
+mod placed;
 mod tidy;
 mod wrap;
 
@@ -30,7 +33,8 @@ pub const GROUP_ID_PREFIX: &str = "\ngroup:";
 /// How much of the map shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MapZoom {
-    /// Furthest out: each group is one box that counts its nodes.
+    /// Furthest out: each group is one box that counts its nodes. On a map of
+    /// cards, each card is narrower and says less.
     Groups,
     /// The whole map, titles only, with the links drawn.
     #[default]
@@ -150,6 +154,31 @@ pub struct MapLink {
     pub dimmed: bool,
 }
 
+/// The shape of a card of the map behind a hub's own map, in the cells of
+/// the hub's map: it can start left of it or above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapShape {
+    /// Left column.
+    pub x: isize,
+    /// Top row.
+    pub y: isize,
+    /// Width in cells.
+    pub width: usize,
+    /// Height in rows.
+    pub height: usize,
+}
+
+impl MapShape {
+    /// Whether map cell `(x, y)` is in the shape.
+    #[must_use]
+    pub const fn holds(&self, x: isize, y: isize) -> bool {
+        x >= self.x
+            && y >= self.y
+            && x < self.x + self.width.cast_signed()
+            && y < self.y + self.height.cast_signed()
+    }
+}
+
 /// The map laid out in cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapLayout {
@@ -161,9 +190,21 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
+    /// The cards of the whole map, seen behind a hub's own: moved so that
+    /// the hub is behind itself.
+    pub behind: Vec<MapShape>,
+    /// The titles of the maps on the way to this one, itself last, on a map
+    /// whose cards say where they go.
+    pub trail: Vec<String>,
+    /// The cell the view centers on while the user has not moved it. It
+    /// depends only on the cards next to the middle, so one that comes
+    /// further out moves nothing.
+    pub middle: Option<(usize, usize)>,
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// Whether it is a map of cards seen from afar.
+    pub from_afar: bool,
     /// How the boxes are placed, and so how the links run.
     pub shape: FlowLayout,
 }
@@ -202,6 +243,15 @@ pub struct MapSizes {
     pub view: (usize, usize),
 }
 
+/// A map the user went through to the one on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapStep {
+    /// Its name; `None` is the outer map.
+    pub map: Option<String>,
+    /// The card that was opened there.
+    pub card: String,
+}
+
 /// What the user sees of one map: how close, which box, and where the
 /// view is. The flow itself stays in its [`super::FlowSession`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -213,9 +263,15 @@ pub struct MapView {
     /// Top-left map cell of the view, when the map is wider or taller
     /// than the view.
     pub scroll: (usize, usize),
-    /// The group (its label) or hub (its id) entered: the map shows its own
-    /// map.
+    /// The group (its label), hub (its id) or named map entered: the map
+    /// shows its own map.
     pub level: Option<String>,
+    /// The named maps the user came through, the outer one first.
+    pub came: Vec<MapStep>,
+    /// The middle of the map when [`Self::scroll`] was set, so that cards
+    /// that come later don't move what is on screen. `None` until the user
+    /// moved the view: a map with a middle is centered then.
+    pub scrolled: Option<(usize, usize)>,
 }
 
 #[cfg(test)]
