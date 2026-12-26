@@ -100,3 +100,28 @@ fn lines_kept_apart_never_hide_behind_a_card_or_meet_another_cards_line() {
     }
     assert!(drawn > 300 && left_out > 0, "{drawn} {left_out}");
 }
+
+/// A wall of cards between two, with its only gap far from both.
+#[test]
+fn a_long_way_round_is_found() {
+    let at = |column, row| FlowPlace { column, row };
+    let mut places = vec![at(-2, 0), at(2, 0)];
+    places.extend((-6..=5).map(|row| at(0, row)));
+    let nodes = places.into_iter().enumerate();
+    let spec = FlowOpenSpec {
+        layout: FlowLayout::Around,
+        nodes: nodes.map(|(id, place)| node(id, place)).collect(),
+        ..FlowOpenSpec::default()
+    };
+    let mut store = FlowStore::new();
+    store.open("harness", spec).unwrap();
+    let sizes = MapSizes {
+        textwidth: 80,
+        view: (100, 23),
+    };
+    let map = MapView::default().layout(&store.sessions()[0], sizes);
+    let card = |id: &str| map.boxes.iter().find(|b| b.id == id).unwrap();
+    let mut pipes = Pipes::new(&map);
+    let added = draw_group(&mut pipes, &[(card("0"), card("1"))]);
+    assert!(added.is_some_and(|cells| !cells.is_empty()));
+}

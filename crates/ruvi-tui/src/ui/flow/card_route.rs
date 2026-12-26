@@ -35,7 +35,7 @@ const CORNER: usize = 10;
 const CROSSING: usize = 12;
 /// Most cells a search looks at, so that a crowded map still draws at once.
 /// A line that would take more is as one with no way through.
-const MOST_LOOKS: usize = 12_000;
+const MOST_LOOKS: usize = 100_000;
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
 
