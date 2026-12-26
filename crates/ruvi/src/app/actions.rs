@@ -248,6 +248,11 @@ pub(crate) fn execute_single_action(
                         modal.set_status_message(Some(message.to_owned()));
                     }
                 }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::open_list::is_command(cmd_id.as_str()) =>
+                {
+                    super::open_list::open(editor, services);
+                }
                 DispatchOutcome::Custom(cmd_id) => {
                     let term = (grid.width(), grid.height());
                     sync_tab_root(editor, services);
@@ -293,6 +298,15 @@ pub(crate) fn apply_host_requests(
                 Ok(_) => finish_open_file(editor, modal, config, grid, services),
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
+            HostRequest::GoToTab(tab) => {
+                if editor.switch_tab(tab) {
+                    modal.exit_visual_on_focus_change();
+                    finish_open_file(editor, modal, config, grid, services);
+                }
+            }
+            HostRequest::CloseTab { tab, save } => {
+                super::open_list::close(tab, save, editor, modal, config, grid, services);
+            }
             HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
                 Ok(_) => {
                     let pos = editor
@@ -303,8 +317,8 @@ pub(crate) fn apply_host_requests(
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
-            HostRequest::OpenPending { tab, block } => {
-                super::pending::go_to(tab, block, editor, grid, services);
+            HostRequest::OpenPending { target, map } => {
+                super::pending::go_to(&target, map, editor, grid, services);
                 sync_buffer_services(editor, modal, services, config);
             }
             HostRequest::RevealInTree(path) => {

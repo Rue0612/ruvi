@@ -5,6 +5,7 @@
 //! buffer carries the tab's title so the statusline names the chat.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -12,6 +13,8 @@ use ruvi_core::chat::{
     ChatBlockKind, ChatDelta, ChatError, ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatView,
 };
 use ruvi_core::editor::{BufferId, EditorState, TabId};
+use ruvi_core::flow::FlowSession;
+use ruvi_core::flow::map::MapView;
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -41,6 +44,12 @@ struct ChatTab {
     cards: Vec<Card>,
     /// The chat's name, as its tab shows it.
     title: String,
+    /// The way to the chat on its plugin's map, when it has one.
+    trail: Vec<String>,
+    /// What the pending list calls the chat; its title when empty.
+    name: String,
+    /// The map of its minimap.
+    map: Option<(MapView, FlowSession)>,
 }
 
 impl ChatTab {
@@ -158,6 +167,10 @@ pub(crate) struct ChatTabs {
     tabs: Vec<ChatTab>,
     pub(crate) options: ChatOptions,
     outgoing: Vec<Notice>,
+    /// What waits for the user outside the open chats, by plugin.
+    items: BTreeMap<String, Vec<wire::UiPendingItem>>,
+    /// Keys and what they do, on the line that says where a chat is.
+    place_keys: Vec<(String, String)>,
 }
 
 /// A move in the chat of the active tab.
@@ -234,6 +247,9 @@ impl ChatTabs {
             pending: Vec::new(),
             cards: Vec::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
+            trail: Vec::new(),
+            name: String::new(),
+            map: None,
         });
     }
 
@@ -322,6 +338,7 @@ impl ChatTabs {
         let open = editor.tab_order();
         self.tabs
             .retain(|t| open.contains(&t.tab) && running.contains(&t.plugin));
+        self.items.retain(|plugin, _| running.contains(plugin));
     }
 
     /// Whether the active tab is a chat tab.
@@ -332,14 +349,10 @@ impl ChatTabs {
     /// Moves in the chat of the active tab. Returns whether it is a chat tab.
     pub(crate) fn step(&mut self, editor: &mut EditorState, step: ChatStep) -> bool {
         let options = self.options;
-        let area = chat_area(editor);
-        let Some(chat) = self
-            .tabs
-            .iter_mut()
-            .find(|t| t.tab == editor.active_tab_id())
-        else {
+        let Some(chat) = self.active_mut(editor) else {
             return false;
         };
+        let area = chat.area(editor);
         chat.settle(editor, area);
         let max = ChatView::max_block_rows(area.height, options.max_height);
         let half = isize::try_from(area.height / 2).unwrap_or(1).max(1);
@@ -367,11 +380,8 @@ impl ChatTabs {
 
     /// The text of the selected block in the chat of the active tab.
     pub(crate) fn selected_text(&mut self, editor: &mut EditorState) -> Option<String> {
-        let area = chat_area(editor);
-        let chat = self
-            .tabs
-            .iter_mut()
-            .find(|t| t.tab == editor.active_tab_id())?;
+        let chat = self.active_mut(editor)?;
+        let area = chat.area(editor);
         chat.settle(editor, area);
         let index = {
             let layout = chat.layout_for(area.width);
@@ -390,10 +400,10 @@ impl ChatTabs {
         theme: &UiTheme,
         input_focused: bool,
     ) {
-        let area = chat_area(editor);
         let Some(chat) = self.tabs.iter().find(|t| t.tab == editor.active_tab_id()) else {
             return;
         };
+        let area = chat.area(editor);
         let layout = chat.layout_for(area.width);
         let mut view = chat.view;
         chat.reconcile(&mut view, editor, &layout);
@@ -408,6 +418,7 @@ impl ChatTabs {
             cards: &chat.shown_cards(view.selected(&layout), input_focused),
         };
         render_chat(grid, area, &frame, &theme);
+        self.render_place(chat, editor, grid, &theme);
         if !input_focused {
             grid.set_cursor(None, grid.cursor_shape());
         }
@@ -426,10 +437,13 @@ mod select;
 #[path = "chat_pending.rs"]
 mod pending;
 
+#[path = "chat_place.rs"]
+mod place;
+
 use self::card::Card;
 pub(crate) use self::card::is_in_chat;
 use self::layout::CachedLayout;
-pub(crate) use self::pending::PendingItem;
+pub(crate) use self::pending::{PendingItem, PendingTarget};
 
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {
