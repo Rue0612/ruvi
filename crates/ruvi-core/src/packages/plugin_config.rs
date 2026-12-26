@@ -107,24 +107,7 @@ impl PluginSpec {
     #[must_use]
     pub fn resolved_for_project(&self, project_root: &Path) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
-        if self.projects.is_empty() {
-            return resolved;
-        }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = normalize_path(project_root);
-        let best = self
-            .projects
-            .iter()
-            .filter_map(|ov| {
-                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
-                root.starts_with(&prefix).then_some((
-                    prefix.components().count(),
-                    prefix.as_os_str().len(),
-                    ov,
-                ))
-            })
-            .max_by_key(|&(comps, len, _)| (comps, len));
-        if let Some((_, _, ov)) = best {
+        if let Some(ov) = self.project_override(project_root) {
             if let Some(allow) = &ov.allow {
                 resolved.allow.clone_from(allow);
             }
@@ -139,6 +122,39 @@ impl PluginSpec {
             }
         }
         resolved
+    }
+
+    /// The table of `config.toml` whose `sites` count in `project_root`.
+    #[must_use]
+    pub fn sites_table(&self, project_root: Option<&Path>) -> String {
+        let name = &self.name;
+        match project_root.and_then(|root| self.project_override(root)) {
+            Some(ov) if ov.sites.is_some() => {
+                format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
+            }
+            _ => format!("[plugin.{name}]"),
+        }
+    }
+
+    /// The `projects` entry with the longest path prefix of `project_root`.
+    fn project_override(&self, project_root: &Path) -> Option<&PluginProjectOverride> {
+        if self.projects.is_empty() {
+            return None;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let root = normalize_path(project_root);
+        self.projects
+            .iter()
+            .filter_map(|ov| {
+                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
+                root.starts_with(&prefix).then_some((
+                    prefix.components().count(),
+                    prefix.as_os_str().len(),
+                    ov,
+                ))
+            })
+            .max_by_key(|&(comps, len, _)| (comps, len))
+            .map(|(_, _, ov)| ov)
     }
 }
 

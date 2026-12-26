@@ -180,6 +180,8 @@ A plugin reaches no site by default. It reaches one only when its manifest lists
 sites = ["api.example.com"]
 ```
 
+- A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
+- The list is read when Ruvi starts, so restart after you change it.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.

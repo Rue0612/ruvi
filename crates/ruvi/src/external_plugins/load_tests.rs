@@ -1,11 +1,13 @@
 //! Which plugins that ask for sites are started (decision 0057).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
 use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::site::Site;
 
+use super::blocked_sites;
 use crate::config::{RuviConfig, XdgPaths};
 use crate::external_plugins::Externals;
 
@@ -59,4 +61,30 @@ fn a_plugin_with_sites_needs_bubblewrap() {
 
     launcher.bubblewrap = Some(PathBuf::from("/usr/bin/bwrap"));
     assert_eq!(load(&launcher), (true, Vec::new()));
+}
+
+/// Why: a line written in the wrong table would change nothing.
+#[test]
+fn the_message_names_the_table_that_decides_the_sites() {
+    let site: Site = "api.example.com".parse().unwrap();
+    let requested = std::slice::from_ref(&site);
+    let project = |path: &str, sites| PluginProjectOverride {
+        path: path.to_owned(),
+        sites,
+        ..PluginProjectOverride::default()
+    };
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        projects: vec![project("/work", Some(Vec::new())), project("/play", None)],
+        ..PluginSpec::default()
+    };
+    let said = |root: Option<&str>| blocked_sites(&spec, requested, root.map(Path::new)).unwrap();
+
+    assert!(said(None).contains("under [plugin.demo] in"));
+    assert!(said(Some("/play/app")).contains("under [plugin.demo] in"));
+    assert!(
+        said(Some("/work/app")).contains("under [[plugin.demo.projects]] with path = \"/work\" in"),
+        "{}",
+        said(Some("/work/app"))
+    );
 }
