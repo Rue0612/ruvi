@@ -40,6 +40,8 @@ pub(crate) enum DialogOwner {
     /// Applying the review with this id, when a file it writes can run on
     /// its own (decision 0038).
     ReviewFinish(u64),
+    /// A recovery copy an earlier session left (decision 0043).
+    Recovery,
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -155,8 +157,8 @@ impl DialogState {
         matches!(self.owner, Some(DialogOwner::PackageConfirm))
     }
 
-    /// Opens a review's question, owned by `owner`, if no dialog is open.
-    pub(crate) fn open_review_question(
+    /// Opens one of Ruvi's own questions, owned by `owner`, if no dialog is open.
+    pub(crate) fn open_host_question(
         &mut self,
         editor: &mut EditorState,
         owner: DialogOwner,
@@ -202,8 +204,8 @@ impl DialogState {
         false
     }
 
-    /// Whether the open dialog is handled directly in `feed` (reviews or
-    /// first-run unsandboxed home consent).
+    /// Whether the open dialog is handled directly in `feed` (reviews,
+    /// recovery copies or first-run unsandboxed home consent).
     #[must_use]
     pub(crate) const fn is_host_question(&self) -> bool {
         matches!(
@@ -211,6 +213,7 @@ impl DialogState {
             Some(
                 DialogOwner::ReviewAcceptFile(_)
                     | DialogOwner::ReviewFinish(_)
+                    | DialogOwner::Recovery
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
@@ -345,6 +348,7 @@ pub(crate) fn feed_with_state<R>(
             DialogOwner::PackageConfirm
             | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
+            | DialogOwner::Recovery
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -413,6 +417,9 @@ pub(crate) fn feed(
                     }
                     DialogOwner::ReviewFinish(review) => {
                         super::review::answer_finish(review, resolution, editor, modal, services);
+                    }
+                    DialogOwner::Recovery => {
+                        super::recovery::answer(resolution, editor, modal, services);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

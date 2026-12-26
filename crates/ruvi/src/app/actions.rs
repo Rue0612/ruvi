@@ -67,11 +67,12 @@ pub(crate) fn execute_actions(
                         }
                     }
                 }
-                sync_buffer_services(editor, modal, services, config, false);
+                sync_buffer_services(editor, modal, services, config);
 
                 match outcome {
                     DispatchOutcome::Quit => {
                         persist_state_on_exit(editor, modal, services, config);
+                        services.recovery.finish();
                         if let Some(lsp) = services.lsp.take() {
                             lsp.shutdown();
                         }
@@ -80,7 +81,10 @@ pub(crate) fn execute_actions(
                         }
                         return Ok(Some(0));
                     }
-                    DispatchOutcome::CQuit => return Ok(Some(1)),
+                    DispatchOutcome::CQuit => {
+                        services.recovery.finish();
+                        return Ok(Some(1));
+                    }
                     DispatchOutcome::Suspend => {
                         #[cfg(unix)]
                         {
@@ -271,7 +275,7 @@ pub(crate) fn apply_host_requests(
             },
             HostRequest::OpenPending { tab, block } => {
                 super::pending::go_to(tab, block, editor, grid, services);
-                sync_buffer_services(editor, modal, services, config, false);
+                sync_buffer_services(editor, modal, services, config);
             }
             HostRequest::RevealInTree(path) => {
                 if config.file_tree {
@@ -304,7 +308,7 @@ pub(crate) fn apply_host_requests(
                     let _ = w.unwatch_buffer_file(&old_path);
                     let _ = w.watch_buffer_file(&new_path);
                 }
-                sync_buffer_services(editor, modal, services, config, false);
+                sync_buffer_services(editor, modal, services, config);
                 crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
                 services
                     .plugin_events

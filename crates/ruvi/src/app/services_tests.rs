@@ -7,6 +7,7 @@ impl RuntimeServices {
         Self {
             xdg_paths: None,
             persistence: None,
+            recovery: app::recovery::Recovery::new(None, mpsc::sync_channel(1).0),
             persistent_state: PersistentState::default(),
             watcher: None,
             plugins,

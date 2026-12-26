@@ -21,8 +21,8 @@ use crate::path_util::{lexical_normalize, resolve_against_cwd};
 pub use crate::path_util::strip_windows_verbatim_str;
 
 pub use recovery::{
-    RecoveryLiveness, RecoveryRecord, current_hostname, list_recovery_snapshots,
-    read_recovery_snapshot, recovery_file_path, remove_recovery_snapshot, write_recovery_snapshot,
+    RecoveryLiveness, RecoveryRecord, current_hostname, new_recovery_path, read_recovery_record,
+    recovery_copies_of, remove_recovery_copy, unix_now_secs, write_recovery_record,
 };
 pub use state::{
     MAX_CMD_HISTORY, MAX_CURSOR_POSITIONS, MAX_MRU_FILES, MAX_SEARCH_HISTORY, PersistedCursorPos,

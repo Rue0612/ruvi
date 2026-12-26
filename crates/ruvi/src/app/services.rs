@@ -212,7 +212,6 @@ pub(crate) fn init_post_frame1_services(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     wake_tx: mpsc::SyncSender<AppEvent>,
-    can_show_recovery_notice: bool,
     term_size: (u16, u16),
 ) -> RuntimeServices {
     let first_start = xdg_paths
@@ -395,7 +394,9 @@ pub(crate) fn init_post_frame1_services(
     }
     late_plugins.wait_for_home(home, externals.as_ref());
 
+    let recovery_dir = persistence.as_ref().map(|p| p.recovery_dir.clone());
     let mut services = RuntimeServices {
+        recovery: app::recovery::Recovery::new(recovery_dir, event_tx.clone()),
         tree_float: config.file_tree.then_some(tree_float_id),
         dialog: app::dialog::DialogState::new(),
         questions: app::questions::Questions::new(config.question_delay(), Instant::now()),
@@ -432,13 +433,7 @@ pub(crate) fn init_post_frame1_services(
         services.questions.opened(Instant::now());
     }
 
-    sync_buffer_services(
-        editor,
-        modal,
-        &mut services,
-        config,
-        can_show_recovery_notice,
-    );
+    sync_buffer_services(editor, modal, &mut services, config);
 
     if parsed_cli.primary_cursor() == (None, None) {
         let active_path = editor.active_buffer().path().cloned();
@@ -467,7 +462,7 @@ pub(crate) fn finish_open_file(
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) {
-    sync_buffer_services(editor, modal, services, config, false);
+    sync_buffer_services(editor, modal, services, config);
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
     }

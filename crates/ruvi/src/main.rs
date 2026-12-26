@@ -44,8 +44,7 @@ use ruvi_core::editor::{
 use ruvi_core::guess_indent::{apply_guessed_indent, guess_buffer_indent};
 use ruvi_core::layout::{Rect, SplitAxis};
 use ruvi_core::persistence::{
-    PersistedGlobalMark, PersistencePaths, PersistentState, RecoveryLiveness, load_undo_file,
-    read_recovery_snapshot, remove_recovery_snapshot, rope_sha256, save_undo_file,
+    PersistedGlobalMark, PersistencePaths, PersistentState, load_undo_file, save_undo_file,
 };
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::project::{
@@ -252,6 +251,8 @@ fn main() {
 struct RuntimeServices {
     xdg_paths: Option<XdgPaths>,
     persistence: Option<PersistencePaths>,
+    /// Copies of unsaved changes, to recover them after a crash.
+    recovery: app::recovery::Recovery,
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
@@ -329,8 +330,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (init_line, init_col) = parsed_cli.primary_cursor();
     apply_initial_cursor(&mut editor, init_line, init_col);
 
-    let startup_notice = startup_error.or_else(|| editor.active_buffer().guard_warning());
-    modal.set_status_message(startup_notice.clone());
+    modal.set_status_message(startup_error.or_else(|| editor.active_buffer().guard_warning()));
 
     let mut frontend = CrosstermFrontend::new()?;
     let (term_cols, term_rows) = frontend.size()?;
@@ -363,7 +363,6 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut editor,
         &mut modal,
         event_tx.clone(),
-        startup_notice.is_none(),
         (grid.width(), grid.height()),
     );
     if config.lsp
@@ -509,6 +508,7 @@ fn event_loop(
             yank_wait,
             progress_wait,
             services.questions.wait(now),
+            services.recovery.wait(now),
         ]
         .into_iter()
         .flatten()
@@ -572,6 +572,7 @@ fn event_loop(
             if flush_plugin_events(editor, modal, config, grid, services) {
                 needs_redraw = true;
             }
+            needs_redraw |= app::recovery::tick(editor, modal, config, services);
             if lsp_tick(editor, modal, config, services) {
                 needs_redraw = true;
             }
@@ -728,6 +729,7 @@ fn event_loop(
         if flush_plugin_events(editor, modal, config, grid, services) {
             needs_redraw = true;
         }
+        needs_redraw |= app::recovery::tick(editor, modal, config, services);
         if lsp_tick(editor, modal, config, services) {
             needs_redraw = true;
         }

@@ -272,7 +272,7 @@ fn new_buffers_start_with_the_config_indent() {
     let sync = |editor: &mut crate::EditorState,
                 modal: &mut crate::ModalEngine,
                 services: &mut crate::RuntimeServices| {
-        crate::sync_buffer_services(editor, modal, services, &config, false);
+        crate::sync_buffer_services(editor, modal, services, &config);
     };
 
     sync(&mut editor, &mut modal, &mut services);

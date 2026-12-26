@@ -1,6 +1,6 @@
-//! When a question that opens by itself (from a plugin, a package change or
-//! folder trust) may open and be answered: it never interrupts the user's
-//! writing (decision 0043).
+//! When a question that opens by itself (from a plugin, a package change,
+//! folder trust or a recovery copy) may open and be answered: it never
+//! interrupts the user's writing (decision 0044).
 //!
 //! It opens once the keyboard was still for `question_delay`, never over a
 //! text box that holds a text, and takes its first key or click only after the

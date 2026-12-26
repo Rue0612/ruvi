@@ -647,6 +647,8 @@ pub struct RuviConfig {
     pub shiftwidth: u8,
     /// Persist undo history across restarts (`true`).
     pub undofile: bool,
+    /// Keep recovery copies of unsaved changes (`true`).
+    pub swapfile: bool,
     /// Case-insensitive search by default (`true`).
     pub ignorecase: bool,
     /// Case-sensitive search when pattern contains uppercase (`true`).
@@ -778,6 +780,7 @@ impl Default for RuviConfig {
             breakindent: true,
             tabstop: 8,
             undofile: true,
+            swapfile: true,
             ignorecase: true,
             smartcase: true,
             hlsearch: true,

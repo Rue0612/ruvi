@@ -1,7 +1,7 @@
 //! The parts of the event loop that live outside `main.rs`: services
 //! started after the first frame, carrying out actions, per-buffer
 //! services, terminal input, the mouse, the choice dialog and the plugin
-//! dialogs, flows and reviews.
+//! dialogs, flows, reviews and recovery copies.
 
 pub(crate) mod actions;
 pub(crate) mod buffers;
@@ -15,6 +15,8 @@ pub(crate) mod pending;
 pub(crate) mod plugin_ui;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;
+pub(crate) mod recovery;
+mod recovery_writer;
 pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod review;
