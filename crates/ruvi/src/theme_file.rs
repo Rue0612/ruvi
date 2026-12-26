@@ -153,6 +153,12 @@ pub struct ThemeFile {
     pub diff_text_bg: Option<String>,
     /// Background of the empty rows that keep the two sides of a diff aligned.
     pub diff_filler_bg: Option<String>,
+    /// Added and untracked lines in the sign column.
+    pub git_add_fg: Option<String>,
+    /// Changed lines in the sign column.
+    pub git_change_fg: Option<String>,
+    /// Deleted lines in the sign column.
+    pub git_delete_fg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).

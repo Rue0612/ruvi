@@ -54,6 +54,7 @@ rust = "#fab387"
 - `more_msg_fg` — Prompts under a long message or question
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
+- `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message

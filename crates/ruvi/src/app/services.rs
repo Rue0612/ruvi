@@ -2,6 +2,7 @@
 //! package sync, ...) and the ticks the event loop gives them.
 
 use crate::*;
+use ruvi_core::git_signs::GitSignsWorker;
 
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
     Arc::new(
@@ -46,6 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
+    redraw |= services.git_signs.sync(editor, config.git_signs.enabled);
     redraw
 }
 
@@ -382,6 +384,7 @@ pub(crate) fn init_post_frame1_services(
     }
 
     let event_tx = wake_tx.clone();
+    let git_signs = git_signs_worker(wake_tx.clone());
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -412,6 +415,7 @@ pub(crate) fn init_post_frame1_services(
         persistence,
         persistent_state,
         watcher,
+        git_signs,
         plugins,
         externals,
         plugin_events: Vec::new(),
@@ -461,6 +465,12 @@ pub(crate) fn init_post_frame1_services(
     }
 
     services
+}
+
+fn git_signs_worker(wake: mpsc::SyncSender<AppEvent>) -> GitSignsWorker {
+    GitSignsWorker::new(Arc::new(move || {
+        let _ = wake.try_send(AppEvent::Redraw);
+    }))
 }
 
 pub(crate) fn finish_open_file(

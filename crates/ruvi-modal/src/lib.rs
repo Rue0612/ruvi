@@ -23,6 +23,7 @@ pub mod grammar;
 pub mod hints;
 mod indent;
 mod insert;
+mod jumps;
 mod key_conflicts;
 pub mod keymap_spec;
 mod keys;

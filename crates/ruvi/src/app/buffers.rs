@@ -155,6 +155,7 @@ pub(crate) fn on_buffer_saved(
         path: path.clone(),
     });
     invalidate_picker_paths(services, &[path]);
+    services.git_signs.refresh(bid);
     if let Some(lsp) = services.lsp.as_mut() {
         lsp.saved(editor, bid);
     }
@@ -318,6 +319,9 @@ pub(crate) fn process_watcher_events(
                 }
             }
             WatchEvent::GitStateChanged(path) => {
+                if path.file_name().is_some_and(|n| n == "index") {
+                    services.git_signs.refresh_all();
+                }
                 if path.file_name().is_some_and(|n| n == "HEAD") {
                     let head = path.parent().and_then(read_git_head);
                     if editor.statusline_settings().git_head != head {

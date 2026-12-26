@@ -7,19 +7,7 @@ use std::process::Command;
 use super::PackageError;
 use super::download::{BYTES_PER_MIB, STALL_BYTES_PER_SEC, STALL_SECS};
 use super::limits::{self, Limits, PACKAGE_LIMITS};
-
-/// Variables that point `git` at a repository. `git commit` sets some of them
-/// for its editor, which may be Ruvi.
-const REPOSITORY_ENV: [&str; 8] = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_DIR",
-    "GIT_INDEX_FILE",
-    "GIT_NAMESPACE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_SHALLOW_FILE",
-    "GIT_WORK_TREE",
-];
+use crate::git_internals::REPOSITORY_ENV;
 
 /// Settings that win over every config file: no hooks and no `ext::`
 /// transport, which runs commands.

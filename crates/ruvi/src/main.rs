@@ -257,6 +257,8 @@ struct RuntimeServices {
     recovery: app::recovery::Recovery,
     persistent_state: PersistentState,
     watcher: Option<FileWatcher>,
+    /// Keeps the sign column's Git marks (`[git_signs]`).
+    git_signs: ruvi_core::git_signs::GitSignsWorker,
     plugins: PluginHost,
     /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.
     externals: Option<external_plugins::Externals>,
@@ -718,7 +720,9 @@ fn event_loop(
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
-                    InputEvent::FocusGained | InputEvent::FocusLost => {}
+                    // Git may have run in another terminal meanwhile.
+                    InputEvent::FocusGained => services.git_signs.refresh_all(),
+                    InputEvent::FocusLost => {}
                 },
             }
         }

@@ -6,6 +6,7 @@ mod decorations;
 pub mod diagnostics;
 mod diff;
 mod folds;
+mod git_signs;
 mod marks;
 mod message_area;
 mod quickfix;
@@ -618,6 +619,8 @@ pub struct EditorState {
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
     diff_cache: Option<Arc<DiffPairCache>>,
+    /// Lines that differ from the Git index, per buffer.
+    git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
@@ -714,6 +717,7 @@ impl EditorState {
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
             diff_cache: None,
+            git_marks: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),

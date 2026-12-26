@@ -5,6 +5,7 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
+use super::gutter::{RightColumn, draw_right_column};
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
@@ -469,19 +470,21 @@ pub(super) fn render_pane(
                 grid.set_cell_with_char(abs_row, c, ch, fg, row_bg, None, CellModifiers::NONE);
             }
         }
-        if fold_cols > 0 {
-            let fold_col = col_start + sign_cols + num_cols;
-            let marker = pane
-                .fold_markers
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .map_or(' ', |&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
-            for c in fold_col..(fold_col + fold_cols) {
-                let ch = if c == fold_col { marker } else { ' ' };
+        if !entry.is_continuation {
+            let right = RightColumn {
+                row: entry.buffer_row,
+                screen_row: abs_row,
+                col_start,
+                bg: row_bg,
+            };
+            draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
+        } else if fold_cols > 0 {
+            let start = col_start + sign_cols + num_cols;
+            for c in start..(start + fold_cols) {
                 grid.set_cell_with_char(
                     abs_row,
                     c,
-                    ch,
+                    ' ',
                     theme.foldcolumn_fg,
                     row_bg,
                     None,
