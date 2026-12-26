@@ -2,7 +2,7 @@
 //! text on top, the cards and their links, and the keys at the bottom. Every
 //! color comes from the theme (AGENTS.md rule 4).
 
-use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapPlacement};
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
 use ruvi_core::flow::{FlowBorder, FlowSpan, FlowStyle};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
@@ -13,11 +13,9 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
 use super::layers::style_color;
-use super::map::{
-    Canvas, MAP_HEADER_ROWS, PIPE_DOWN, PIPE_LEFT, PIPE_RIGHT, PIPE_UP, Style, clear, put,
-    put_pipe, put_text,
-};
+use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put, put_text};
 
 /// Rows of the tab below the cards: the keys.
 const KEYS_ROWS: u16 = 1;
@@ -31,6 +29,9 @@ const BAR: &str = "▎";
 const TRAIL_SEPARATOR: &str = " › ";
 /// Empty columns between a title and the status at its right end.
 const STATUS_GAP: usize = 1;
+/// How far the background of a muted card is from the map's to a card's, in
+/// thousandths.
+const FAINT_CARD: u16 = 800;
 /// Column of the label in the top border.
 const LABEL_COL: usize = 2;
 
@@ -88,12 +89,9 @@ pub fn render_cards(
         rect: cards_canvas(area),
         placement,
     };
-    let link = (theme.map.link_fg, theme.bg, CellModifiers::NONE);
-    for l in &map.links {
-        if let (Some(from), Some(to)) = (map.boxes.get(l.from), map.boxes.get(l.to)) {
-            draw_link(from, to, canvas, grid, link);
-        }
-    }
+    draw_shapes(map, canvas, grid, theme);
+    draw_links(map, canvas, grid, theme);
+    draw_labels(map, canvas, grid, theme);
     for b in &map.boxes {
         draw_card(b, canvas, grid, theme);
     }
@@ -194,67 +192,6 @@ fn draw_keys(keys: &[(String, String)], area: Rect, grid: &mut CellGrid, theme: 
     }
 }
 
-/// A link from a hub: straight up or down in its own column, behind the
-/// cards between them; else out of its side and up or down the gap beside it.
-fn draw_link(from: &MapBox, to: &MapBox, canvas: Canvas, grid: &mut CellGrid, style: Style) {
-    let (row_from, row_to) = (from.middle_row(), to.middle_row());
-    let (top, bottom) = (row_from.min(row_to), row_from.max(row_to));
-    if from.x == to.x {
-        let x = from.x + from.width / 2;
-        for y in top..=bottom {
-            put_pipe(grid, canvas, (x, y), PIPE_UP | PIPE_DOWN, style);
-        }
-        return;
-    }
-    let right = to.x > from.x;
-    let (start, end) = if right {
-        (from.x + from.width, to.x)
-    } else {
-        (to.x + to.width, from.x)
-    };
-    // One turn for all the links of a side, so they share the line.
-    let turn = if right {
-        start + CARD_COLUMN_GAP / 2
-    } else {
-        end - CARD_COLUMN_GAP / 2
-    };
-    let sides = PIPE_LEFT | PIPE_RIGHT;
-    if row_from == row_to {
-        for x in start..end {
-            put_pipe(grid, canvas, (x, row_from), sides, style);
-        }
-        return;
-    }
-    let (hub_arm, card_arm) = if right {
-        (PIPE_LEFT, PIPE_RIGHT)
-    } else {
-        (PIPE_RIGHT, PIPE_LEFT)
-    };
-    for x in start..end {
-        let beside_hub = (x < turn) == right;
-        if x != turn {
-            let row = if beside_hub { row_from } else { row_to };
-            put_pipe(grid, canvas, (x, row), sides, style);
-        }
-    }
-    for y in top..=bottom {
-        let mut arms = 0;
-        if y > top {
-            arms |= PIPE_UP;
-        }
-        if y < bottom {
-            arms |= PIPE_DOWN;
-        }
-        if y == row_from {
-            arms |= hub_arm;
-        }
-        if y == row_to {
-            arms |= card_arm;
-        }
-        put_pipe(grid, canvas, (turn, y), arms, style);
-    }
-}
-
 /// Text inside a card, cut with `…` at its end.
 struct Pen<'a> {
     grid: &'a mut CellGrid,
@@ -293,8 +230,10 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         return;
     };
     let border = glyphs(card.border);
+    let muted_card = card.style == FlowStyle::Muted;
     let bg = match (b.selected, border) {
         (true, _) => theme.map.selected_bg,
+        (false, None) if muted_card => faint(theme, FAINT_CARD),
         (false, None) => theme.map.node_bg,
         (false, Some(_)) => theme.bg,
     };
@@ -344,7 +283,12 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
             pen.write(&format!("{} ", card.label), muted, CellModifiers::NONE);
         }
     }
-    pen.write(&b.title, theme.fg, CellModifiers::BOLD);
+    let title_fg = if muted_card {
+        theme.plugin_fg(PluginRole::Muted)
+    } else {
+        theme.fg
+    };
+    pen.write(&b.title, title_fg, CellModifiers::BOLD);
     pen.end = end;
     for (row, spans) in (b.y + inset + 1..).zip(&card.lines) {
         pen.at = (left, row);

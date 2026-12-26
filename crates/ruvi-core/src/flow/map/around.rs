@@ -6,8 +6,8 @@
 
 use super::super::card::{FlowBorder, FlowLayout};
 use super::super::session::FlowSession;
-use super::{MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView};
-use crate::flow::FlowStyle;
+use super::{MapBox, MapBoxKind, MapLayout, MapLink, MapShape, MapSizes, MapView};
+use crate::flow::{FlowEdgeState, FlowStyle};
 
 /// Columns of cards around one hub.
 const COLUMNS: usize = 3;
@@ -63,14 +63,15 @@ fn stacked(side: usize, ring: usize) -> isize {
     if side == 0 { -rows } else { rows }
 }
 
+/// The first edge that reaches `node`, which says where it belongs.
+fn parent_edge(session: &FlowSession, node: usize) -> Option<&FlowEdgeState> {
+    let id = &session.nodes[node].id;
+    session.edges.iter().find(|e| e.to == *id && e.from != *id)
+}
+
 /// Where the first edge that reaches `node` comes from.
 fn parent(session: &FlowSession, node: usize) -> Option<usize> {
-    let id = &session.nodes[node].id;
-    let edge = session
-        .edges
-        .iter()
-        .find(|e| e.to == *id && e.from != *id)?;
-    session.node_index(&edge.from)
+    session.node_index(&parent_edge(session, node)?.from)
 }
 
 /// The hub `node` belongs to: the node at the start of its edges. In a loop
@@ -140,6 +141,32 @@ fn card_rows(session: &FlowSession, node: usize) -> usize {
     1 + card.map_or(0, |c| c.lines.len()) + if bordered { 2 } else { 0 }
 }
 
+/// The cards of `hubs`, each with its slot, and the links from hub to node
+/// as indices into them.
+fn arrange(hubs: &[(usize, Vec<usize>)]) -> Arranged {
+    let slot: fn(usize) -> Slot = if hubs.len() == 1 {
+        around_slot
+    } else {
+        column_slot
+    };
+    let (mut cards, mut links) = (Vec::new(), Vec::new());
+    for (column, (hub, nodes)) in hubs.iter().enumerate() {
+        let at = cards.len();
+        cards.push((*hub, (column.cast_signed(), 0)));
+        for (index, node) in nodes.iter().enumerate() {
+            let (x, y) = slot(index);
+            links.push((at, cards.len()));
+            cards.push((*node, (column.cast_signed() + x, y)));
+        }
+    }
+    Arranged { cards, links }
+}
+
+struct Arranged {
+    cards: Vec<(usize, Slot)>,
+    links: Vec<(usize, usize)>,
+}
+
 /// Lays the map of `session` out as `view` shows it.
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
     let hubs = hubs(session);
@@ -147,36 +174,19 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     let entered = level
         .filter(|_| hubs.len() > 1)
         .and_then(|id| hubs.iter().find(|(hub, _)| session.nodes[*hub].id == id));
-    let mut placed: Vec<(usize, Slot)> = Vec::new();
-    let mut links: Vec<(usize, usize)> = Vec::new();
     let shown: &[(usize, Vec<usize>)] = entered.map_or(&hubs[..], std::slice::from_ref);
-    let slot: fn(usize) -> Slot = if shown.len() == 1 {
-        around_slot
-    } else {
-        column_slot
-    };
-    for (column, (hub, nodes)) in shown.iter().enumerate() {
-        let at = placed.len();
-        placed.push((*hub, (column.cast_signed(), 0)));
-        for (index, node) in nodes.iter().enumerate() {
-            let (x, y) = slot(index);
-            links.push((at, placed.len()));
-            placed.push((*node, (column.cast_signed() + x, y)));
-        }
+    let arranged = arrange(shown);
+    let mut map = place(session, &arranged.cards, shown.len() == 1, sizes);
+    map.links = links(session, &arranged);
+    if shown.len() > 1 {
+        // In one column they would run behind the cards between them.
+        map.links.retain(|link| link.tree);
     }
-    let mut map = place(session, &placed, shown.len() == 1, sizes);
-    map.links = links
-        .into_iter()
-        .map(|(from, to)| MapLink {
-            from,
-            to,
-            tree: true,
-            label: None,
-            style: FlowStyle::Default,
-            dimmed: false,
-        })
-        .collect();
-    map.level = entered.map(|(hub, _)| session.nodes[*hub].title.clone());
+    if let Some((hub, _)) = entered {
+        map.level = Some(session.nodes[*hub].title.clone());
+        let whole = place(session, &arrange(&hubs).cards, false, sizes);
+        map.behind = behind(&map, &whole);
+    }
     let selected = view.selected.as_deref();
     let at = [selected, Some(session.active_node.as_str())]
         .into_iter()
@@ -186,6 +196,57 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         b.selected = true;
     }
     map
+}
+
+/// The links of the shown cards: from each hub to its nodes, in the style of
+/// the edge that reaches the node, then the other edges between two cards.
+fn links(session: &FlowSession, shown: &Arranged) -> Vec<MapLink> {
+    let link = |(from, to), tree, edge: Option<&FlowEdgeState>| MapLink {
+        from,
+        to,
+        tree,
+        label: edge.and_then(|e| e.label.clone()),
+        style: edge.map_or(FlowStyle::Default, |e| e.style),
+        dimmed: false,
+    };
+    let to_hub = shown.links.iter().map(|&(from, to)| {
+        let edge = parent_edge(session, shown.cards[to].0);
+        link((from, to), true, edge)
+    });
+    let card = |id: &str| {
+        let node = session.node_index(id)?;
+        shown.cards.iter().position(|(n, _)| *n == node)
+    };
+    let others = session.edges.iter().filter_map(|edge| {
+        let (from, to) = (card(&edge.from)?, card(&edge.to)?);
+        let known = |&(a, b): &(usize, usize)| (a, b) == (from, to) || (a, b) == (to, from);
+        let new = from != to && !shown.links.iter().any(known);
+        new.then(|| link((from, to), false, Some(edge)))
+    });
+    to_hub.chain(others).collect()
+}
+
+/// The cards of `whole` as seen behind `map`, the own map of one of its
+/// hubs: the middle of the hub is in the same place in both.
+fn behind(map: &MapLayout, whole: &MapLayout) -> Vec<MapShape> {
+    let middle = |b: &MapBox| (b.x + b.width / 2, b.middle_row());
+    let Some(hub) = map.boxes.first() else {
+        return Vec::new();
+    };
+    let Some(same) = whole.find(&hub.id) else {
+        return Vec::new();
+    };
+    let (here, there) = (middle(hub), middle(same));
+    let moved = |at: usize, here: usize, there: usize| {
+        at.cast_signed() + here.cast_signed() - there.cast_signed()
+    };
+    let shapes = whole.boxes.iter().map(|b| MapShape {
+        x: moved(b.x, here.0, there.0),
+        y: moved(b.y, here.1, there.1),
+        width: b.width,
+        height: b.height,
+    });
+    shapes.collect()
 }
 
 /// Turns slots into cells. A hub shown `alone` stays in the middle whatever

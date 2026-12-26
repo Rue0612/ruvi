@@ -6,6 +6,7 @@ Accepted, 2026-12-24. Adds to [0018](./0018-interactive-flow-map-layers.md) and 
 - **`layout`:** `tree` is the map of a review, unchanged. `around` puts each hub (a node no edge reaches) in the middle and its nodes around it, as cards.
 - **`card` on a node:** the name of its kind, a border, a status and up to four lines. The border tells one kind from another: double, rounded, dashed, or a filled card with none.
 - **Several hubs:** each has a column on the whole map, and a map of its own. `<CR>` goes in; `-`, `gg` or moving past the edge goes out.
+- **Depth:** the whole map shows as faint shapes behind a hub's own map, with the hub in the same place. A `muted` card is fainter than the others. A link with a style is thick, and goes over the plain ones it shares a line with.
 - **`<CR>` runs a card's first action.** An action may have a letter or digit as its key, but never one the map uses.
 - **`a` opens a card's menu:** every action with its key, next to the card. It keeps the lines it opened with, so an update never puts another action under the user's key. When the keys don't fit in the last row, `a` stands for them there.
 - **`q` goes back** in both layouts: it closes a map of cards, and goes from a review's map to its code.
