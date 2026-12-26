@@ -38,8 +38,17 @@ The same window and keys, searching text as you type. The text is literal, not a
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.
 
 - **Undo history** (`undofile = true`): used only if the file on disk hasn't changed since.
-- **Recovery:** regular snapshots of unsaved changes.
+- **Recovery** (`swapfile = true`): a copy of your unsaved changes, at most 2 seconds old, in case Ruvi or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
 - **Session** (`state.bin`): recent files, command and search history, global marks and last cursor positions.
+
+When you open a file that has a copy, Ruvi asks what to do:
+
+- `r` **Recover** — Put the changes back, unsaved. `u` undoes it
+- `o` **Open read-only** — Keep the copy, and `:w` needs `!`
+- `e` **Edit anyway** — Keep the copy and ask again next time (also `<Esc>`)
+- **Delete the copy** — Choose it with `j` / `k` and `<CR>`
+
+If another Ruvi has the file open with unsaved changes, a message says so instead.
 
 ## File Watcher & `.editorconfig`
 

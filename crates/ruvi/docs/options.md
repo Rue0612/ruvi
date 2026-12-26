@@ -13,6 +13,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `showmode` — Bool, `false`. No effect; the statusline always shows the mode
 - `clipboard` — String, `"unnamedplus"`. Share yanks with the system clipboard; any other value doesn't
 - `undofile` — Bool, `true`. Keep undo history between sessions (`:help persistence`)
+- `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
 - `confirm` — Bool, `true`. No effect yet: `:q`, `:qa`, `:bd` and `:e` fail with unsaved changes. `:set confirm` makes them ask
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`

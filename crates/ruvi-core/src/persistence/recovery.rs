@@ -1,14 +1,15 @@
-//! Centralized crash-recovery snapshots (`<recovery_dir>/<path_hash>.swp`).
+//! Crash-recovery copies of unsaved changes, all in one private directory.
+//!
+//! A copy is `<recovery_dir>/<path_hash>.<session>.swp`. The name is unique, so
+//! a session never replaces a copy left by a crash or by another Ruvi that has
+//! the same file open.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-
-use crate::buffer::Buffer;
-use crate::coords::CharIdx;
 
 use super::{
     PersistenceError, decode_standard_framed, encode_framed, path_hash_hex, write_secure_atomic,
@@ -104,6 +105,10 @@ pub fn check_record_liveness(pid: u32, hostname: &str) -> RecoveryLiveness {
         };
 
         match rustix::process::test_kill_process(rustix_pid) {
+            // After a restart, another program may have the same number.
+            Ok(()) | Err(rustix::io::Errno::PERM) if is_other_program(pid) => {
+                RecoveryLiveness::Stale
+            }
             Ok(()) | Err(rustix::io::Errno::PERM) => RecoveryLiveness::LiveProcess(pid),
             Err(rustix::io::Errno::SRCH) => RecoveryLiveness::Stale,
             Err(_) => RecoveryLiveness::Unknown,
@@ -120,44 +125,46 @@ pub fn check_record_liveness(pid: u32, hostname: &str) -> RecoveryLiveness {
     }
 }
 
-/// Returns the centralized recovery path `<recovery_dir>/<path_hash_hex(target_path)>.swp`.
+/// Whether process `pid` is known to run a program other than this one. Only
+/// Linux tells, through `/proc`.
+#[cfg(unix)]
+fn is_other_program(pid: u32) -> bool {
+    let name = |process: &str| fs::read_to_string(format!("/proc/{process}/comm"));
+    match (name(&pid.to_string()), name("self")) {
+        (Ok(theirs), Ok(ours)) => theirs != ours,
+        _ => false,
+    }
+}
+
+/// Extension of a recovery copy.
+const RECOVERY_EXTENSION: &str = "swp";
+
+/// Returns a new, unique path in `recovery_dir` for a copy of `target_path`.
 #[must_use]
-pub fn recovery_file_path(recovery_dir: &Path, target_path: &Path) -> PathBuf {
-    recovery_dir.join(format!("{}.swp", path_hash_hex(target_path)))
+pub fn new_recovery_path(recovery_dir: &Path, target_path: &Path) -> PathBuf {
+    let hash = path_hash_hex(target_path);
+    let nanos = since_epoch().as_nanos();
+    let pid = std::process::id();
+    recovery_dir.join(format!("{hash}.{pid}-{nanos}.{RECOVERY_EXTENSION}"))
 }
 
-/// Atomically writes a compressed recovery snapshot into `recovery_dir` (`0o600` on Unix).
-pub fn write_recovery_snapshot(
-    recovery_dir: &Path,
-    target_path: &Path,
-    buffer: &Buffer,
-    base_sha256: [u8; 32],
-    cursor: CharIdx,
-) -> Result<PathBuf, PersistenceError> {
-    let timestamp_unix_secs = SystemTime::now()
+/// The current time as [`RecoveryRecord::timestamp_unix_secs`] stores it.
+#[must_use]
+pub fn unix_now_secs() -> u64 {
+    since_epoch().as_secs()
+}
+
+fn since_epoch() -> Duration {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-
-    let record = RecoveryRecord {
-        target_path: target_path.to_path_buf(),
-        pid: std::process::id(),
-        hostname: current_hostname(),
-        timestamp_unix_secs,
-        base_sha256,
-        modified: buffer.is_dirty(),
-        content: buffer.rope().to_string(),
-        cursor_char: cursor.0,
-    };
-
-    write_recovery_record(recovery_dir, target_path, &record)
+        .unwrap_or_default()
 }
 
-/// Atomically writes an explicit [`RecoveryRecord`] into `recovery_dir` (`0o600` on Unix).
+/// Atomically writes `record` to `copy_path` (`0o600` on Unix).
 pub fn write_recovery_record(
-    recovery_dir: &Path,
-    target_path: &Path,
+    copy_path: &Path,
     record: &RecoveryRecord,
-) -> Result<PathBuf, PersistenceError> {
+) -> Result<(), PersistenceError> {
     let encoded = encode_framed(
         &RECOVERY_MAGIC,
         RECOVERY_FORMAT_VERSION,
@@ -165,14 +172,15 @@ pub fn write_recovery_record(
         &[],
         record,
     )?;
-
-    let out_path = recovery_file_path(recovery_dir, target_path);
-    write_secure_atomic(&out_path, &encoded)?;
-    Ok(out_path)
+    write_secure_atomic(copy_path, &encoded)?;
+    Ok(())
 }
 
-fn read_recovery_file(path: &Path) -> Result<(RecoveryRecord, RecoveryLiveness), PersistenceError> {
-    let bytes = fs::read(path)?;
+/// Reads the recovery copy at `copy_path` and whether its writer still runs.
+pub fn read_recovery_record(
+    copy_path: &Path,
+) -> Result<(RecoveryRecord, RecoveryLiveness), PersistenceError> {
+    let bytes = fs::read(copy_path)?;
     let record: RecoveryRecord = decode_standard_framed(
         &bytes,
         &RECOVERY_MAGIC,
@@ -183,57 +191,39 @@ fn read_recovery_file(path: &Path) -> Result<(RecoveryRecord, RecoveryLiveness),
     Ok((record, liveness))
 }
 
-/// Reads and decodes the recovery snapshot for `target_path`, returning `Ok(None)` if absent.
-pub fn read_recovery_snapshot(
+/// Paths of every recovery copy of `target_path`, in no particular order.
+pub fn recovery_copies_of(
     recovery_dir: &Path,
     target_path: &Path,
-) -> Result<Option<(RecoveryRecord, RecoveryLiveness)>, PersistenceError> {
-    let path = recovery_file_path(recovery_dir, target_path);
-    match read_recovery_file(&path) {
-        Ok(res) => Ok(Some(res)),
-        Err(PersistenceError::Io(err)) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
-}
-
-/// Removes the recovery snapshot for `target_path` if present.
-pub fn remove_recovery_snapshot(
-    recovery_dir: &Path,
-    target_path: &Path,
-) -> Result<(), PersistenceError> {
-    let path = recovery_file_path(recovery_dir, target_path);
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(PersistenceError::Io(err)),
-    }
-}
-
-/// Lists all `.swp` recovery snapshots currently stored in `recovery_dir`.
-pub fn list_recovery_snapshots(
-    recovery_dir: &Path,
-) -> Result<Vec<(PathBuf, RecoveryRecord, RecoveryLiveness)>, PersistenceError> {
+) -> Result<Vec<PathBuf>, PersistenceError> {
     let entries = match fs::read_dir(recovery_dir) {
-        Ok(rd) => rd,
+        Ok(entries) => entries,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(PersistenceError::Io(err)),
     };
-
-    let mut out = Vec::new();
+    let prefix = format!("{}.", path_hash_hex(target_path));
+    let mut copies = Vec::new();
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("swp") {
-            continue;
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(&prefix))
+            && path
+                .extension()
+                .is_some_and(|ext| ext == RECOVERY_EXTENSION);
+        if ours && entry.file_type()?.is_file() {
+            copies.push(path);
         }
-        let file_type = entry.file_type()?;
-        if !file_type.is_file() {
-            continue;
-        }
-        let (record, liveness) = read_recovery_file(&path)?;
-        out.push((path, record, liveness));
     }
+    Ok(copies)
+}
 
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
+/// Removes the recovery copy at `copy_path` if present.
+pub fn remove_recovery_copy(copy_path: &Path) -> Result<(), PersistenceError> {
+    match fs::remove_file(copy_path) {
+        Err(err) if err.kind() != ErrorKind::NotFound => Err(PersistenceError::Io(err)),
+        _ => Ok(()),
+    }
 }

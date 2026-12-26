@@ -8,8 +8,8 @@ Every option is in `:help options`. This page explains the ones that need more t
 - Themes: `~/.config/ruvi/themes/<name>.toml`
 - Extra servers and grammars: `~/.config/ruvi/servers.toml`, `~/.config/ruvi/grammars.toml`
 - Package lockfile: `~/.config/ruvi/packages.lock`
-- Data (undo history, session, trusted folders, packages): `~/.local/share/ruvi/`
-- State and log (recovery, `ruvi.log`): `~/.local/state/ruvi/`
+- Data (undo history, recovery copies, session, trusted folders, packages): `~/.local/share/ruvi/`
+- Log (`ruvi.log`): `~/.local/state/ruvi/`
 
 ## The shipped `config.toml`
 

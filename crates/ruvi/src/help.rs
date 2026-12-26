@@ -88,6 +88,7 @@ const TOPICS: &[HelpTopic] = &[
             "persistence",
             "undofile",
             "recovery",
+            "swapfile",
             "editorconfig",
             "watcher",
         ],
