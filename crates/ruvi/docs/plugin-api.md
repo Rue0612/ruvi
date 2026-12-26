@@ -367,7 +367,7 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Reviews
 
-`review/propose` shows edits as a diff in its own tab. The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. `layout` is the view it opens in. The plugin then gets `review/resolved`.
+`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`.
 
 ### Editor access
 

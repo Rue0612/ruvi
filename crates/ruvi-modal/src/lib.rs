@@ -21,6 +21,7 @@ mod ex_exec;
 mod ex_guards;
 pub mod grammar;
 pub mod hints;
+mod indent;
 mod insert;
 mod key_conflicts;
 pub mod keymap_spec;
@@ -75,6 +76,7 @@ pub use ex::{
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
+use indent::IndentOptions;
 pub use key_conflicts::KeyTaken;
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use messages::MESSAGE_HISTORY_LEN;

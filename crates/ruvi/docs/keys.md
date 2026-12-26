@@ -43,8 +43,9 @@ More: `:help motions`, `:help editing`.
 ## Insert mode
 
 - `<Esc>` / `<C-[>` — Normal mode
-- `<BS>` / `<CR>` — Delete back / new line with indent
+- `<BS>` / `<CR>` — Delete back (one `shiftwidth` in the indent) / new line with indent
 - `<Tab>` / `<C-y>` — Accept the completion (menu open)
+- `<Tab>` — Indent to the next stop (menu closed): `shiftwidth` before the text, `tabstop` after it
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
@@ -98,7 +99,7 @@ After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<lea
 
 ## Plugin review
 
-A review opens in its own tab: the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
+A review opens in its own tab, behind the current one (a message says it waits): the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
 - `]c` / `[c` — Next / previous change, then the next file
 - `<leader>hah` — Accept the change

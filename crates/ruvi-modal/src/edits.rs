@@ -619,6 +619,7 @@ impl ModalEngine {
     }
 
     pub(crate) fn shift_lines(
+        &mut self,
         editor: &mut EditorState,
         start_row: usize,
         end_row: usize,
@@ -626,49 +627,21 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         let orig_cursor = editor.cursor();
+        // Neovim's `nostartofline`: the cursor keeps its column on the first line.
+        let want = self.column_to_keep(editor);
         let buf = editor.active_buffer();
         let rope = buf.rope();
-        let tabstop = usize::from(editor.active_window().options.tabstop.max(1));
-        let shift_width = tabstop * count.max(1);
+        let options = IndentOptions::of(editor);
         let mut edits = Vec::new();
         for r in start_row..=end_row.min(buf.len_lines().saturating_sub(1)) {
-            let line_start_byte = rope.line_to_byte(r);
-            let content_len = line_content_char_len(buf, r);
-            if content_len == 0 {
+            if line_content_char_len(buf, r) == 0 {
                 continue;
             }
-            if indent {
-                let pad = "\t".repeat(count.max(1));
-                edits.push(Edit::new(
-                    ByteIdx(line_start_byte),
-                    ByteIdx(line_start_byte),
-                    pad,
-                ));
-            } else {
-                let line_str: String = rope.line(r).chars().take(content_len).collect();
-                let mut remove_bytes = 0usize;
-                let mut removed_cols = 0usize;
-                for ch in line_str.chars() {
-                    if removed_cols >= shift_width {
-                        break;
-                    }
-                    if ch == ' ' {
-                        remove_bytes += 1;
-                        removed_cols += 1;
-                    } else if ch == '\t' {
-                        remove_bytes += 1;
-                        removed_cols += tabstop - (removed_cols % tabstop);
-                    } else {
-                        break;
-                    }
-                }
-                if remove_bytes > 0 {
-                    edits.push(Edit::new(
-                        ByteIdx(line_start_byte),
-                        ByteIdx(line_start_byte + remove_bytes),
-                        "",
-                    ));
-                }
+            let old = leading_indent_string(buf, r);
+            let new = options.shifted(&old, count.max(1), indent);
+            if new != old {
+                let start = rope.line_to_byte(r);
+                edits.push(Edit::new(ByteIdx(start), ByteIdx(start + old.len()), new));
             }
         }
         if edits.is_empty() {
@@ -684,9 +657,11 @@ impl ModalEngine {
         );
         editor.commit_active(tx)?;
         let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
-        let g = lg.first_non_blank_normal_grapheme();
-        let c = lg.grapheme_to_char_col(g, false);
+        let tabstop = editor.active_window().options.tabstop;
+        let g = lg.display_col_to_grapheme(want, tabstop);
+        let c = lg.grapheme_to_char_col(g.min(lg.max_normal_grapheme()), false);
         set_cursor_row_char_col(editor, start_row, c);
+        self.motion_state.curswant = Some(want);
         Ok(())
     }
 

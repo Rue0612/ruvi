@@ -55,8 +55,8 @@ pub(crate) enum LiteralArg {
 #[derive(Clone, Debug)]
 pub(crate) enum VisualRepeatOp {
     Delete,
-    Indent,
-    Dedent,
+    Indent(usize),
+    Dedent(usize),
     ToggleCase,
     Join {
         preserve_spaces: bool,
