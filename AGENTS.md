@@ -23,6 +23,7 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 - Record decisions in `docs/decisions/`.
 - Fix bugs by testing hypotheses, and add a regression test.
 - Show a screenshot of every UI change before opening its PR, and include those screenshots in the PR description. Screenshots in a PR, captions included, are always in English.
+- When a change on screen is hard to judge from still pictures, such as an animation, record a short GIF or video for the PR, whichever costs fewer tokens. Otherwise screenshots are enough.
 - Keymaps read as English sentences. Keep `:help` current.
 - Sign every commit. Hand over a PR only when CI is green.
 

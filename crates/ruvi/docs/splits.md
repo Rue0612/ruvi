@@ -38,6 +38,8 @@ Every open file has a tab, and no file stays open out of sight.
 
 A file you only look at shares one tab: the next file you open takes it over, and the one there closes. Its mark is dotted (`┋`) and its name italic.
 
+When a file enters it, the tab types the word `preview` next to the mark, and erases it after 2 seconds (`tab_preview_hold`, in milliseconds). Any key skips it, and the mouse over the tab shows it again. With `tab_preview_animation = false` in `config.toml` the word stays.
+
 A file keeps its tab once you edit it, split it, or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. The action is `tab.pin`.
 
 ## Tabpages
