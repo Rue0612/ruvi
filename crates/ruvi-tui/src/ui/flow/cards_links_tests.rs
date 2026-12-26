@@ -110,14 +110,12 @@ fn thin_line(style: FlowStyle, theme: &UiTheme) -> Color {
     };
     let placement = view.placement(&map, size);
     render_cards(&map, placement, frame, AREA, &mut grid, theme);
-    let rows = 0..grid.height();
-    let mut cells = rows.flat_map(|row| (0..AREA.width).map(move |col| (row, col)));
-    let thin = cells.find_map(|(row, col)| {
-        let line = grid.row_text(row);
-        (line.chars().nth(usize::from(col)) == Some('│') && line.trim() == "│")
-            .then(|| grid.get(row, col).map(|cell| cell.fg))?
+    // The first cell of the line, under the joint in the hub's border.
+    let under = (0..grid.height()).find_map(|row| {
+        let col = grid.row_text(row).chars().position(|c| c == '╤')?;
+        grid.get(row + 1, u16::try_from(col).ok()?)
     });
-    thin.unwrap_or_else(|| panic!("no thin line"))
+    under.unwrap_or_else(|| panic!("no line")).fg
 }
 
 #[test]
