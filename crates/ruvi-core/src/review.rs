@@ -53,6 +53,8 @@ pub struct ReviewFile {
     /// Why the user rejected hunks, by the hunk's base lines
     /// `(first, count)` (decision 0031).
     pub reasons: BTreeMap<(usize, usize), String>,
+    /// The proposal as the plugin sent it, without the user's edits.
+    proposed: String,
     trailing_nl: (bool, bool),
 }
 
@@ -66,7 +68,7 @@ impl ReviewFile {
         after: &str,
     ) -> Self {
         let decision = HunkDecision::Pending;
-        Self {
+        let mut file = Self {
             path,
             buffer,
             base_version,
@@ -78,8 +80,11 @@ impl ReviewFile {
                 .map(|diff| ReviewHunk { diff, decision })
                 .collect(),
             reasons: BTreeMap::new(),
+            proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
-        }
+        };
+        file.proposed = file.after_text();
+        file
     }
     #[must_use]
     pub fn hunk_counts(&self) -> (usize, usize, usize) {
@@ -161,6 +166,9 @@ pub struct ReviewSession {
     pub active_file: usize,
     pub active_hunk: usize,
     pub note: Option<String>,
+    /// Grows each time the plugin updates the review, so that a question
+    /// about what it was is not taken for an answer about what it is.
+    pub revision: u64,
 }
 
 impl ReviewSession {
@@ -390,7 +398,10 @@ impl ReviewStore {
 
 #[path = "review_edit.rs"]
 mod edit;
+#[path = "review_update.rs"]
+mod update;
 pub use edit::{DiffSide, MAX_REASON_CHARS, clean_reason};
+pub use update::BaseLines;
 
 #[cfg(test)]
 #[path = "review_tests.rs"]

@@ -13,11 +13,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use compact_str::CompactString;
+use ropey::Rope;
 
 use super::{
     BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId,
     WindowOptions, WindowState,
 };
+use crate::buffer::Buffer;
+use crate::coords::{ByteIdx, CharIdx};
+use crate::diff::{DiffHunk, compute_hunks};
+use crate::tx::{ChangeSet, Edit, TxOrigin};
 
 /// Search matches as byte ranges per buffer row.
 pub type SearchRows = BTreeMap<BufferRow, Vec<(usize, usize)>>;
@@ -46,6 +51,17 @@ pub(super) const DRAFT_WRITE_ERROR: &str =
     "E382: Cannot write, this is a draft under review (accept it to keep it)";
 
 impl EditorState {
+    /// Adds a buffer with `text` that no window shows yet. Its owner makes it
+    /// a scratch or a draft buffer.
+    pub fn add_unsaved(&mut self, text: &str) -> BufferId {
+        let id = BufferId(self.next_buffer_id);
+        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        let mut buf = Buffer::from_text(text);
+        buf.mark_saved();
+        self.buffers.insert(id, buf);
+        id
+    }
+
     /// Makes buffer `id` a scratch buffer: its path is dropped and the user
     /// can no longer change it. Returns `false` when there is no such buffer.
     pub fn set_scratch(&mut self, id: BufferId) -> bool {
@@ -181,6 +197,80 @@ impl EditorState {
         Ok(edits)
     }
 
+    /// Makes `text` the text of scratch or draft buffer `id`, as its owner:
+    /// only the lines that differ change, so cursors stay on their lines, and
+    /// undo starts from here, since what came before is out of date.
+    ///
+    /// # Errors
+    /// [`TxError::NotModifiable`] for any other buffer.
+    pub fn rewrite_unsaved(&mut self, id: BufferId, text: &str) -> Result<(), TxError> {
+        if !self.is_scratch(id) && !self.is_draft(id) {
+            return Err(TxError::NotModifiable);
+        }
+        let Some(rope) = self.buffers.get(&id).map(|buf| buf.rope().clone()) else {
+            return Err(TxError::NotModifiable);
+        };
+        let old = rope.to_string();
+        // Where each line starts, and the end.
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(old.split_inclusive('\n').scan(0, |at, line| {
+                *at += line.len();
+                Some(*at)
+            }))
+            .collect();
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let hunks = compute_hunks(&old, text);
+        let edits: Vec<Edit> = hunks
+            .iter()
+            .map(|hunk| {
+                Edit::new(
+                    ByteIdx(starts[hunk.old_start]),
+                    ByteIdx(starts[hunk.old_start + hunk.old_count]),
+                    lines[hunk.new_start..hunk.new_start + hunk.new_count].concat(),
+                )
+            })
+            .collect();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let changes = ChangeSet::from_edits(edits, &rope)?;
+        let tx = Transaction::new(changes, None, None, None, TxOrigin::External);
+        let rows: Vec<(WindowId, usize, usize)> = self
+            .windows
+            .values()
+            .filter(|win| win.buffer_id == id)
+            .map(|win| {
+                let row = rope.char_to_line(win.cursor.0.min(rope.len_chars()));
+                (win.id, row, win.cursor.0 - rope.line_to_char(row))
+            })
+            .collect();
+        self.commit_scratch(id, tx)?;
+        for (win, row, col) in rows {
+            self.put_window_cursor(win, row_after(&hunks, row), col);
+        }
+        if let Some(buf) = self.buffers.get_mut(&id) {
+            buf.forget_undo();
+        }
+        Ok(())
+    }
+
+    /// Puts the cursor of window `win` on `row`, at most `col` characters in.
+    fn put_window_cursor(&mut self, win: WindowId, row: usize, col: usize) {
+        let Some(win) = self.windows.get_mut(&win) else {
+            return;
+        };
+        let Some(rope) = self.buffers.get(&win.buffer_id).map(Buffer::rope) else {
+            return;
+        };
+        // A last new line ends its line; it does not start another.
+        let lines = rope.len_lines() - usize::from(rope.len_chars() > 0 && ends_line(rope));
+        let row = row.min(lines.saturating_sub(1));
+        let line = rope.line(row);
+        let ends = line.chars().filter(|c| matches!(c, '\n' | '\r')).count();
+        let last = (line.len_chars() - ends).saturating_sub(1);
+        win.cursor = CharIdx(rope.line_to_char(row) + col.min(last));
+    }
+
     /// Rows kept free at the bottom of tab `tab`, below its windows, for a
     /// docked box the frontend draws.
     #[must_use]
@@ -244,6 +334,23 @@ impl EditorState {
     pub fn active_key_layer(&self) -> Option<&str> {
         self.active_window().key_layer.as_deref()
     }
+}
+
+fn ends_line(rope: &Rope) -> bool {
+    rope.line(rope.len_lines() - 1).len_chars() == 0
+}
+
+/// Where row `row` of the old text is after `hunks`. A changed row goes to the
+/// line that took its place.
+fn row_after(hunks: &[DiffHunk], row: usize) -> usize {
+    let Some(hunk) = hunks.iter().rev().find(|h| h.old_start <= row) else {
+        return row;
+    };
+    let into = row - hunk.old_start;
+    if into < hunk.old_count {
+        return hunk.new_start + into.min(hunk.new_count.saturating_sub(1));
+    }
+    hunk.new_start + hunk.new_count + (into - hunk.old_count)
 }
 
 impl WindowState {
