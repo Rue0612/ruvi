@@ -149,7 +149,7 @@ impl Rig {
 fn the_home_plugin_draws_the_home_and_hears_when_it_goes_away() {
     let mut rig = rig();
     rig.externals
-        .start_startup_plugins(Some("home"), Some((80, 24)));
+        .start_startup_plugins(Some("home"), Some((80, 24)), rig.modal.registry());
     assert_eq!(rig.serve(1, PATIENCE), ["home: shown 80x22"]);
     assert_eq!(rig.externals.plugin_ui().home.owner(), Some("home"));
     assert!(!rig.views.has_open(), "the home is not a window");
@@ -173,11 +173,12 @@ fn the_home_plugin_draws_the_home_and_hears_when_it_goes_away() {
 #[test]
 fn without_home_the_plugin_is_not_started() {
     let mut rig = rig();
-    rig.externals.start_startup_plugins(None, Some((80, 24)));
+    rig.externals
+        .start_startup_plugins(None, Some((80, 24)), rig.modal.registry());
     assert_eq!(rig.serve(1, QUIET), [] as [&str; 0]);
     assert_eq!(rig.externals.plugin_ui().home.owner(), None);
     rig.externals
-        .start_startup_plugins(Some("missing"), Some((80, 24)));
+        .start_startup_plugins(Some("missing"), Some((80, 24)), rig.modal.registry());
     assert!(!rig.externals.plugin_ui().home.is_pending());
     rig.externals.shutdown();
 }

@@ -1,5 +1,5 @@
 use ruvi_core::packages::plugin_manifest::CommandDecl;
-use ruvi_protocols::plugin::{Span, Style, View, ViewKey, ViewKind};
+use ruvi_protocols::plugin::{HomeKeymap, Span, Style, View, ViewKey, ViewKind};
 use ruvi_tui::ui::PluginRole;
 use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
@@ -222,9 +222,14 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
     // (decision 0024), so `home/show` lists what the user can type.
     let harness: CommandDecl =
         serde_json::from_value(serde_json::json!({ "name": "Harness", "desc": "Agents" })).unwrap();
-    let params = show_params(std::iter::once(&harness), Some((80, 22)));
+    let keymaps = vec![HomeKeymap {
+        action: "picker.files".to_owned(),
+        keys: "<Space>sf".to_owned(),
+        desc: "[S]earch [F]iles".to_owned(),
+    }];
+    let params = show_params(std::iter::once(&harness), &keymaps, Some((80, 22)));
     let names: Vec<&str> = params.commands.iter().map(|c| c.name.as_str()).collect();
-    for name in ["help", "Packages", "quit", "q"] {
+    for name in ["edit", "help", "Packages", "quit", "q"] {
         assert!(names.contains(&name), "{name} missing");
     }
     let help = params.commands.iter().find(|c| c.name == "help").unwrap();
@@ -234,13 +239,15 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
         (last.name.as_str(), last.desc.as_str()),
         ("Harness", "Agents")
     );
+    assert_eq!(params.keymaps, keymaps);
     assert_eq!((params.cols, params.rows), (Some(80), Some(22)));
 }
 
 #[test]
 fn show_params_without_plugins_have_no_plugin_command() {
-    let params = show_params(std::iter::empty(), None);
+    let params = show_params(std::iter::empty(), &[], None);
     assert!(params.commands.iter().all(|c| c.name != "Harness"));
+    assert_eq!(params.keymaps, []);
     assert_eq!((params.cols, params.rows), (None, None));
 }
 

@@ -154,7 +154,7 @@ pub(crate) fn plugins_installed(
         warnings = skipped;
         if let Some(mut ext) = loaded {
             warnings.extend(ext.bind(modal));
-            ext.start_startup_plugins(None, services.late_plugins.term_size);
+            ext.start_startup_plugins(None, services.late_plugins.term_size, modal.registry());
             services
                 .plugins
                 .register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
@@ -165,7 +165,7 @@ pub(crate) fn plugins_installed(
     }
     if let Some(ext) = services.externals.as_mut()
         && let Some(home) = services.late_plugins.waiting_home.as_deref()
-        && ext.show_home_late(home, services.late_plugins.term_size)
+        && ext.show_home_late(home, services.late_plugins.term_size, modal.registry())
     {
         services.late_plugins.waiting_home = None;
     }

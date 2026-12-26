@@ -217,3 +217,40 @@ fn help_lists_the_effective_keys() {
     assert!(!text.contains("<Space>sg"), "disabled keys are not listed");
     assert!(text.contains("`<Space>w`"));
 }
+
+#[test]
+fn normal_home_keymaps_export_effective_bindings_and_omit_disabled() {
+    let mut r = registry();
+    let initial = normal_home_keymaps(&r);
+    let find_action = |list: &[ruvi_protocols::plugin::HomeKeymap], action: &str| {
+        list.iter().find(|k| k.action == action).cloned()
+    };
+    let files = find_action(&initial, "picker.files").expect("picker.files present");
+    assert_eq!(files.keys, "<Space>sf");
+    assert_eq!(files.desc, "[S]earch [F]iles");
+    let grep = find_action(&initial, "picker.grep").expect("picker.grep present");
+    assert_eq!(grep.keys, "<Space>sg");
+    let tree = find_action(&initial, "file_tree.toggle").expect("file_tree.toggle present");
+    assert_eq!(tree.keys, "\\");
+    assert_eq!(tree.desc, "Toggle file tree");
+
+    // Remapping picker.files and disabling picker.grep and file_tree.toggle
+    // updates or hides them from the exported list.
+    let cfg = user(
+        r#"
+        [keymaps.normal]
+        "<leader>sf" = false
+        "<leader>ff" = "picker.files"
+        "<leader>sg" = false
+        "<Bslash>" = "none"
+        "#,
+    );
+    let warnings = apply_user_keymaps(&mut r, &cfg, Some(TREE), &|_| false);
+    assert_eq!(warnings, [] as [String; 0]);
+
+    let updated = normal_home_keymaps(&r);
+    let remapped = find_action(&updated, "picker.files").expect("remapped picker.files present");
+    assert_eq!(remapped.keys, "<Space>ff");
+    assert_eq!(find_action(&updated, "picker.grep"), None);
+    assert_eq!(find_action(&updated, "file_tree.toggle"), None);
+}

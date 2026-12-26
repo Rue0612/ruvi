@@ -78,9 +78,9 @@ pub use self::review::{
     ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::ui::{
-    ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
-    UiConfirmResult, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId, ViewKey, ViewKind,
-    ViewRef,
+    ConfirmChoice, HomeCommand, HomeKeymap, HomeShowParams, Level, MessageParams, Span, Style,
+    UiConfirmParams, UiConfirmResult, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId,
+    ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code: invalid JSON was received.

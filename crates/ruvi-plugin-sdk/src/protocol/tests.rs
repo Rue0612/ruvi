@@ -143,11 +143,21 @@ fn tab_open_params_round_trip() {
 fn home_show_params_round_trip() {
     let empty: HomeShowParams = serde_json::from_value(json!({})).unwrap();
     assert_eq!(empty, HomeShowParams::default());
+    assert_eq!(empty.keymaps, []);
+    assert_eq!(
+        serde_json::to_value(&empty).unwrap(),
+        json!({ "commands": [] })
+    );
 
     let populated = HomeShowParams {
         commands: vec![HomeCommand {
             name: "help".to_owned(),
             desc: "Open the help".to_owned(),
+        }],
+        keymaps: vec![HomeKeymap {
+            action: "picker.files".to_owned(),
+            keys: "<Space>sf".to_owned(),
+            desc: "[S]earch [F]iles".to_owned(),
         }],
         cols: Some(100),
         rows: Some(30),
@@ -157,6 +167,7 @@ fn home_show_params_round_trip() {
         wire,
         json!({
             "commands": [{ "name": "help", "desc": "Open the help" }],
+            "keymaps": [{ "action": "picker.files", "keys": "<Space>sf", "desc": "[S]earch [F]iles" }],
             "cols": 100,
             "rows": 30,
         })

@@ -153,6 +153,7 @@ fn home_show_params_default_viewport_for_older_payloads_and_round_trip() {
 
     let with_viewport = HomeShowParams {
         commands: legacy.commands,
+        keymaps: Vec::new(),
         cols: Some(80),
         rows: Some(22),
     };
