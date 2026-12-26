@@ -61,6 +61,7 @@ fn layer1_defaults_match_rue_nvim_config() {
         cfg.external_terminal,
         ["alacritty", "--working-directory={dir}"]
     );
+    assert_eq!(cfg.browser, [super::BROWSER_OPENER, "{url}"]);
     assert_eq!(cfg.showtabline, 1);
     assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 

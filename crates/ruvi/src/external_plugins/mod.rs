@@ -16,6 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
+mod browser;
 mod chat_actions;
 mod chat_mirror;
 mod chat_tab;
@@ -188,6 +189,7 @@ impl Externals {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
         self.ui.maps.set_motion_options(config);
+        self.ui.browser.clone_from(&config.browser);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 
