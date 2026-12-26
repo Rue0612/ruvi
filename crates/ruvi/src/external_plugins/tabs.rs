@@ -128,10 +128,37 @@ pub(crate) fn effective_root<'a>(
 }
 
 /// Returns every distinct root recorded across open plugin tabs (for
-/// `editor/open` boundary checks).
+/// `editor/open` boundary checks). The user's own tabs open no folder.
 #[must_use]
 pub(crate) fn all_tab_roots(tabs: &TabContextMap) -> Vec<PathBuf> {
-    tabs.all_roots()
+    let mut owned = tabs.clone();
+    owned.retain(|_, context| context.owner_plugin.is_some());
+    owned.all_roots()
+}
+
+/// Gives a file opened from a plugin's tab that tab's root, when the file is
+/// inside it: the file tree and the picker stay where the user was. The tab
+/// is the user's, so the plugin gets no rights over it.
+pub(crate) fn follow_opened_files(tabs: &mut TabContextMap, editor: &EditorState) {
+    for (&tab, windows) in editor.tabs() {
+        if tabs.contains(tab) {
+            continue;
+        }
+        let from = editor.tab_opened_from(tab).and_then(|from| tabs.get(from));
+        let file = windows
+            .first()
+            .and_then(|&win| editor.buffer(editor.window(win)?.buffer_id)?.path());
+        if let (Some(from), Some(file)) = (from, file)
+            && file.starts_with(&from.root)
+        {
+            let context = TabContext {
+                root: from.root.clone(),
+                title: None,
+                owner_plugin: None,
+            };
+            tabs.insert(tab, context);
+        }
+    }
 }
 
 /// Removes entries from `tabs` for tabs that have been closed in `editor`.

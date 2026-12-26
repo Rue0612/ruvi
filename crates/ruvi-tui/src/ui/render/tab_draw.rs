@@ -1,0 +1,96 @@
+//! Drawing one tab of the tabline.
+
+use ruvi_core::editor::TabClose;
+
+use super::{CellGrid, CellModifiers, UiTheme, write_span};
+use crate::ui::tabline::TabSpan;
+
+/// The mark before a tab's label.
+const MARK: &str = "┃";
+/// The mark of the preview tab.
+const PREVIEW_MARK: &str = "┋";
+
+/// Draws one tab. Every tab starts with a `┃` mark, so neighbouring tabs
+/// read as separate tabs: the current tab's mark has its own color and its
+/// label is bold, as Neovim's `TabLineSel`; the other marks are gray. A tab
+/// under the mouse is lighter, and the close icon shows on the tabs
+/// [`TabClose::shows`] picks, in the room every tab keeps for it. The preview
+/// tab has a dotted mark, gray also when current, the gray word `preview`
+/// while it shows, and an italic label.
+pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose, theme: &UiTheme) {
+    let t = &theme.tabline;
+    let (fg, bg, label_mods, lead_fg) = if span.active {
+        (
+            t.active_fg,
+            t.active_bg,
+            CellModifiers::BOLD,
+            t.indicator_fg,
+        )
+    } else if span.hovered {
+        (
+            t.active_fg,
+            t.hover_bg,
+            CellModifiers::NONE,
+            t.inactive_indicator_fg,
+        )
+    } else {
+        (t.fg, t.bg, CellModifiers::NONE, t.inactive_indicator_fg)
+    };
+    let none = CellModifiers::NONE;
+    let (start, end) = (span.start, span.end);
+    let (mark, lead_fg, label_mods) = match (span.preview, span.active) {
+        (false, _) => (MARK, lead_fg, label_mods),
+        (true, true) => (
+            PREVIEW_MARK,
+            t.preview_gray(),
+            label_mods | CellModifiers::ITALIC,
+        ),
+        (true, false) => (PREVIEW_MARK, lead_fg, label_mods | CellModifiers::ITALIC),
+    };
+    let mut col = write_span(grid, 0, start, end, mark, lead_fg, bg, none);
+    if let Some(count) = &span.count {
+        col = write_span(
+            grid,
+            0,
+            col,
+            end,
+            count,
+            t.count_fg,
+            bg,
+            CellModifiers::BOLD,
+        );
+    }
+    if span.modified {
+        col = write_span(grid, 0, col, end, "+", fg, bg, none);
+    }
+    if span.count.is_some() || span.modified {
+        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+    }
+    if !span.word.is_empty() {
+        // Gray like the mark; on other tabs, the gray of their labels.
+        let gray = if span.active || span.hovered {
+            t.preview_gray()
+        } else {
+            t.fg
+        };
+        col = write_span(grid, 0, col, end, span.word, gray, bg, none);
+        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+    }
+    col = write_span(grid, 0, col, end, &span.label, fg, bg, label_mods);
+    let blank = " ".repeat(usize::from(end.saturating_sub(col)));
+    let _ = write_span(grid, 0, col, end, &blank, fg, bg, none);
+    if let Some(close_col) = span.close
+        && tab_close.shows(span.active, span.hovered)
+    {
+        let _ = write_span(
+            grid,
+            0,
+            close_col,
+            end,
+            &tab_close.icon,
+            t.close_fg,
+            bg,
+            none,
+        );
+    }
+}

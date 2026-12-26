@@ -1,0 +1,219 @@
+//! Closing windows, tabs and files, and asking about unsaved changes first.
+
+use std::path::Path;
+
+use ruvi_core::buffer::Buffer;
+use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::layout::{LayoutError, SplitAxis};
+use ruvi_core::placement::{WindowKind, WindowOpen};
+
+use crate::{
+    ConfirmChoice, ConfirmPrompt, DispatchOutcome, ExCommand, ModalEngine, ModalError,
+    map_layout_error,
+};
+
+/// What `:split` with no file says when the screen is not to be divided: the
+/// file already has its tab, and a second one would show nothing new.
+const ALREADY_OPEN: &str = "This file is already open in this tab";
+
+/// Whether closing the active window would leave none.
+pub(crate) fn is_last_window(editor: &EditorState) -> bool {
+    editor.active_tab_window_count() <= 1 && editor.tab_count() <= 1
+}
+
+impl ModalEngine {
+    /// The question about unsaved changes that waits for an answer. Answer
+    /// with [`ExCommand::AnswerConfirm`].
+    #[must_use]
+    pub const fn save_question(&self) -> Option<&ConfirmPrompt> {
+        self.pending_confirm.as_ref()
+    }
+
+    pub(crate) fn quit_or_close_window(
+        &mut self,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        if !is_last_window(editor) {
+            return self.close_or_ask(ExCommand::Quit, editor, EditorState::close_active_window);
+        }
+        if !editor.any_dirty() {
+            return Ok(DispatchOutcome::Quit);
+        }
+        if !self.confirm_on_ex {
+            return Err(ModalError::DirtyBuffer);
+        }
+        self.start_confirm_prompt(ExCommand::Quit, editor);
+        Ok(DispatchOutcome::Continue)
+    }
+
+    /// `:q!`: closes the window, and drops the unsaved changes of a file that
+    /// closes with it.
+    pub(crate) fn force_quit(
+        &mut self,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        if is_last_window(editor) {
+            return Ok(DispatchOutcome::Quit);
+        }
+        self.exit_visual_on_focus_change();
+        match editor.close_active_window() {
+            Ok(_) => {}
+            Err(LayoutError::UnsavedChanges(file)) => editor.close_file(file),
+            Err(err) => return Err(map_layout_error(err)),
+        }
+        Ok(DispatchOutcome::Continue)
+    }
+
+    /// Closes something with `close`. When a file with unsaved changes would
+    /// close, asks first and runs `cmd` again after the answer.
+    pub(crate) fn close_or_ask<T>(
+        &mut self,
+        cmd: ExCommand,
+        editor: &mut EditorState,
+        close: impl FnOnce(&mut EditorState) -> Result<T, LayoutError>,
+    ) -> Result<DispatchOutcome, ModalError> {
+        self.exit_visual_on_focus_change();
+        match close(editor) {
+            Ok(_) => {}
+            Err(LayoutError::UnsavedChanges(file)) => self.ask_before_closing(cmd, file, editor),
+            Err(err) => return Err(map_layout_error(err)),
+        }
+        Ok(DispatchOutcome::Continue)
+    }
+
+    /// Goes to `file` and asks what to do with its unsaved changes before
+    /// `cmd` closes it.
+    pub(crate) fn ask_before_closing(
+        &mut self,
+        cmd: ExCommand,
+        file: BufferId,
+        editor: &mut EditorState,
+    ) {
+        editor.go_to_buffer(file);
+        self.start_confirm_prompt(cmd, editor);
+        if let Some(prompt) = &mut self.pending_confirm {
+            prompt.closing = Some(file);
+        }
+    }
+
+    /// Closes tab `tab` for a click on it. A file with unsaved changes is
+    /// asked about first, on screen.
+    ///
+    /// # Errors
+    /// When it is the last tab.
+    pub fn close_tab(
+        &mut self,
+        tab: ruvi_core::editor::TabId,
+        editor: &mut EditorState,
+    ) -> Result<(), ModalError> {
+        match editor.close_tab_by_id(tab) {
+            Ok(_) => Ok(()),
+            Err(LayoutError::UnsavedChanges(file)) => {
+                self.exit_visual_on_focus_change();
+                editor.switch_tab(tab);
+                self.ask_before_closing(ExCommand::TabClose, file, editor);
+                Ok(())
+            }
+            Err(err) => Err(map_layout_error(err)),
+        }
+    }
+
+    pub(crate) fn start_confirm_prompt(&mut self, pending: ExCommand, editor: &mut EditorState) {
+        let buffer = match &pending {
+            ExCommand::Quit | ExCommand::QuitAll if !editor.active_buffer().is_dirty() => editor
+                .buffer_ids()
+                .filter_map(|id| editor.buffer(id))
+                .find(|b| b.is_dirty()),
+            _ => Some(editor.active_buffer()),
+        };
+        let name = buffer
+            .and_then(Buffer::path)
+            .map(|p| p.display().to_string());
+        let prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
+        editor.set_confirm_prompt(Some(prompt.message.clone()));
+        self.status_message.prompt(prompt.message.clone());
+        self.pending_confirm = Some(prompt);
+    }
+
+    /// Carries out the user's answer about unsaved changes.
+    pub(crate) fn answer_confirm(
+        &mut self,
+        choice: ConfirmChoice,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let Some(prompt) = self.pending_confirm.take() else {
+            return Ok(DispatchOutcome::Continue);
+        };
+        editor.set_confirm_prompt(None);
+        self.status_message.clear();
+        // The answer is about this file, wherever the user is by now.
+        if let Some(file) = prompt.closing
+            && !editor.go_to_buffer(file)
+        {
+            return Ok(DispatchOutcome::Continue);
+        }
+        match (choice, prompt.closing) {
+            (ConfirmChoice::Cancel, _) => Ok(DispatchOutcome::Continue),
+            (ConfirmChoice::Save, _) => self.save_then(prompt.pending, editor),
+            (ConfirmChoice::Discard, None) => {
+                let forced = ConfirmPrompt::discard_variant(&prompt.pending);
+                self.execute_ex_command(forced, editor)
+            }
+            (ConfirmChoice::Discard, Some(file)) => {
+                let tab = editor.active_tab_id();
+                editor.close_file(file);
+                // The tab's other files may have unsaved changes too.
+                if prompt.pending == ExCommand::TabClose && editor.tabs().contains_key(&tab) {
+                    editor.switch_tab(tab);
+                    return self.execute_ex_command(prompt.pending, editor);
+                }
+                Ok(DispatchOutcome::Continue)
+            }
+        }
+    }
+
+    /// `:split`, `:vsplit` and their keys, with the file to show there. The
+    /// screen is divided only when `[windows]` says so.
+    pub(crate) fn open_split(
+        &mut self,
+        axis: SplitAxis,
+        path: Option<&str>,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        self.exit_visual_on_focus_change();
+        let place_second = match axis {
+            SplitAxis::Horizontal => editor.splitbelow(),
+            SplitAxis::Vertical => editor.splitright(),
+        };
+        if let Some(path) = path {
+            let kind = WindowKind::Split;
+            editor.open_file_in_window(Path::new(path), kind, axis, place_second)?;
+            self.warn_if_guarded(editor);
+        } else if editor.window_placement().mode_for(WindowKind::Split) == WindowOpen::Tab {
+            self.show_message(ALREADY_OPEN.to_owned());
+        } else {
+            editor.split_active(axis, place_second);
+        }
+        Ok(DispatchOutcome::Continue)
+    }
+}
+
+pub(crate) fn needs_confirm_prompt(cmd: &ExCommand, editor: &EditorState) -> bool {
+    match cmd {
+        ExCommand::Quit => is_last_window(editor) && editor.any_dirty(),
+        ExCommand::WriteQuit
+        | ExCommand::ForceWriteQuit
+        | ExCommand::Exit
+        | ExCommand::ForceExit => {
+            let active = editor.active_buffer_id();
+            is_last_window(editor)
+                && editor
+                    .buffer_ids()
+                    .any(|id| id != active && editor.buffer(id).is_some_and(Buffer::is_dirty))
+        }
+        ExCommand::QuitAll => editor.any_dirty(),
+        ExCommand::Edit(None) => editor.active_buffer().is_dirty(),
+        ExCommand::Confirm(inner) => needs_confirm_prompt(inner, editor),
+        _ => false,
+    }
+}

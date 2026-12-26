@@ -66,6 +66,7 @@ fn going_back_to_an_open_file_moves_it_to_the_front() {
 fn the_file_in_use_stays_ahead_of_files_opened_with_it() {
     let mut rig = Rig::new();
     let first = rig.editor.open_file(&rig.root.join("a.txt")).unwrap();
+    rig.editor.pin(first);
     rig.editor.open_file(&rig.root.join("b.txt")).unwrap();
     rig.editor.switch_buffer(first);
     rig.sync();
