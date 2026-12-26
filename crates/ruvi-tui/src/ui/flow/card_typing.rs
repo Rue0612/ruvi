@@ -13,7 +13,7 @@ use super::{BORDER, PADDING};
 
 /// Width of the box, its border included, on a map that has the room.
 const BOX_WIDTH: u16 = 60;
-/// Between the card's title and what its action does.
+/// Between who gets the text and what the action does.
 const TITLE_SEPARATOR: &str = " · ";
 
 /// Draws the text box over the cards of the map drawn in `area`. Returns the

@@ -10,7 +10,7 @@ use crate::text_input::TextInput;
 pub struct CardTyping {
     /// Id of the card's node.
     pub node: String,
-    /// Title of the card.
+    /// Who gets the text: the heading the action is under, else the card.
     pub title: String,
     /// Id of the action that gets the text.
     pub action: String,
@@ -31,7 +31,7 @@ impl CardTyping {
         let action = actions.find(|a| a.id == action && a.input)?;
         Some(Self {
             node: node.id.clone(),
-            title: node.title.clone(),
+            title: action.section.as_ref().unwrap_or(&node.title).clone(),
             action: action.id.clone(),
             label: action.label.clone(),
             placeholder: action.placeholder.clone().unwrap_or_default(),

@@ -8,7 +8,7 @@ fn typing(action: &str) -> Option<CardTyping> {
         key: None,
         input,
         placeholder: None,
-        section: None,
+        section: (id == "say").then(|| "The goal".to_owned()),
     };
     let node = FlowNodeState {
         id: "a".to_owned(),
@@ -16,7 +16,11 @@ fn typing(action: &str) -> Option<CardTyping> {
         body: String::new(),
         kind: FlowNodeKind::Explain,
         target: FlowTarget::None,
-        actions: vec![action_of("limit", true), action_of("stop", false)],
+        actions: vec![
+            action_of("limit", true),
+            action_of("stop", false),
+            action_of("say", true),
+        ],
         group: None,
         tags: Vec::new(),
         card: None,
@@ -29,6 +33,12 @@ fn only_an_action_that_asks_for_text_has_a_box() {
     assert_eq!(typing("limit").unwrap().label, "do limit");
     assert_eq!(typing("stop"), None);
     assert_eq!(typing("gone"), None);
+}
+
+#[test]
+fn it_names_who_gets_the_text() {
+    assert_eq!(typing("limit").unwrap().title, "claude-6");
+    assert_eq!(typing("say").unwrap().title, "The goal");
 }
 
 #[test]
