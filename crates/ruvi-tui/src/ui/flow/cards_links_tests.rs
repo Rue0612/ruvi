@@ -73,3 +73,61 @@ fn cards_side_by_side_are_linked_by_a_straight_line_whatever_their_heights() {
     });
     assert!(!corners, "{}", drawn.text());
 }
+
+/// The colors of the thin line between a hub and a card under it, in a map
+/// that also has a line between two other cards, so that lines are kept.
+fn thin_line(style: FlowStyle, theme: &UiTheme) -> Color {
+    let nodes = vec![
+        at("hub", FlowBorder::Double, (0, 0)),
+        at("under", FlowBorder::Square, (0, 1)),
+        at("goal", FlowBorder::Square, (1, -1)),
+        at("team", FlowBorder::Folder, (1, 0)),
+    ];
+    let mut session = store(nodes, "hub").sessions()[0].clone();
+    let edge = |from: &str, to: &str, style| FlowEdgeState {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        label: None,
+        tags: Vec::new(),
+        style,
+    };
+    session.edges = vec![
+        edge("hub", "under", style),
+        edge("goal", "team", FlowStyle::Accent),
+    ];
+    let size = (usize::from(AREA.width), usize::from(AREA.height) - 2);
+    let sizes = MapSizes {
+        textwidth: 80,
+        view: size,
+    };
+    let view = MapView::default();
+    let map = view.layout(&session, sizes);
+    let mut grid = CellGrid::new(AREA.width, AREA.row + AREA.height);
+    let frame = CardsFrame {
+        title: "Map",
+        summary: &[],
+        keys: &[],
+    };
+    let placement = view.placement(&map, size);
+    render_cards(&map, placement, frame, AREA, &mut grid, theme);
+    let rows = 0..grid.height();
+    let mut cells = rows.flat_map(|row| (0..AREA.width).map(move |col| (row, col)));
+    let thin = cells.find_map(|(row, col)| {
+        let line = grid.row_text(row);
+        (line.chars().nth(usize::from(col)) == Some('│') && line.trim() == "│")
+            .then(|| grid.get(row, col).map(|cell| cell.fg))?
+    });
+    thin.unwrap_or_else(|| panic!("no thin line"))
+}
+
+#[test]
+fn kept_lines_follow_a_new_style_or_theme() {
+    let theme = UiTheme::default();
+    let mut other = theme.clone();
+    other.map.link_fg = Color::Rgb(1, 2, 3);
+    assert_eq!(thin_line(FlowStyle::Default, &theme), theme.map.link_fg);
+    assert_eq!(thin_line(FlowStyle::Default, &other), other.map.link_fg);
+    let warn = theme.plugin_fg(PluginRole::Warn);
+    assert_eq!(thin_line(FlowStyle::Warn, &theme), warn);
+    assert_eq!(thin_line(FlowStyle::Default, &theme), theme.map.link_fg);
+}

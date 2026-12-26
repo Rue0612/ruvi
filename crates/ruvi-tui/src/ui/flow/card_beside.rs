@@ -26,7 +26,7 @@ type Cells = BTreeMap<(usize, usize), Pipe>;
 struct Key {
     size: (usize, usize),
     cards: Vec<[usize; 4]>,
-    drawn: Vec<((usize, usize), u8)>,
+    drawn: Vec<((usize, usize), Pipe)>,
     groups: Vec<Vec<(usize, usize, Color)>>,
 }
 
@@ -115,7 +115,7 @@ pub(super) fn draw_beside(
             .iter()
             .map(|b| [b.x, b.y, b.width, b.height])
             .collect(),
-        drawn: pipes.cells.iter().map(|(at, p)| (*at, p.arms)).collect(),
+        drawn: pipes.cells.iter().map(|(at, p)| (*at, *p)).collect(),
         groups: beside
             .iter()
             .zip(&groups)

@@ -52,7 +52,7 @@ pub(super) enum Rank {
     BetweenCards,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Pipe {
     pub(super) rank: Rank,
     pub(super) arms: u8,
