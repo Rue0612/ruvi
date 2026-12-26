@@ -41,6 +41,15 @@ use crate::servers::load_catalog;
 const OFF_LIMITS_MESSAGE: &str =
     "No language server here: plugins and agents write this folder without your review";
 
+/// Outcome of running `:Trust [path]`.
+#[derive(Debug)]
+pub enum TrustOutcome {
+    /// Immediate status message (explicit `:Trust <path>`, already trusted, or error).
+    Message(String),
+    /// Bare `:Trust` opens a confirmation dialog showing the exact folder path.
+    Confirm(DialogSnapshot),
+}
+
 /// The tracker plus the thread that talks to the servers.
 #[derive(Debug)]
 pub struct LspSync {
@@ -223,28 +232,47 @@ impl LspSync {
         let answer = self.prompts.answer(choice)?;
         self.shown = false;
         Some(match answer {
-            TrustAnswer::No => {
-                "Language servers stay off for that folder this session (run :Trust to enable)"
-                    .to_owned()
+            TrustAnswer::No(root) => format!(
+                "Language servers stay off for {} this session (run :Trust {} to enable)",
+                root.display(),
+                root.display()
+            ),
+            TrustAnswer::Yes(root) => {
+                self.prompts.forget(&root);
+                self.trust(&root)
             }
-            TrustAnswer::Yes(root) => self.trust(&root),
         })
     }
 
-    /// Trusts the active buffer's workspace root or an explicit folder (`:Trust [path]`).
+    /// Cancels a pending trust prompt if the dialog could not be opened.
+    pub fn cancel_pending_prompt(&mut self) {
+        self.prompts.pop_front();
+        self.shown = false;
+    }
+
+    /// Trusts an explicit folder (`:Trust <path>`), or prepares a confirmation
+    /// dialog showing the exact resolved path for bare `:Trust`.
     ///
     /// Refuses paths inside the plugin data directory (`ServerGate::is_off_limits`)
-    /// and returns the existing off-limits notice.
-    pub fn trust_path(&mut self, editor: &EditorState, arg: Option<&str>) -> String {
+    /// and returns the existing off-limits notice without prompting.
+    pub fn trust_path(&mut self, editor: &EditorState, arg: Option<&str>) -> TrustOutcome {
         let (raw_path, root) = match self.resolve_trust_target(editor, arg) {
             Ok(pair) => pair,
-            Err(msg) => return msg,
+            Err(msg) => return TrustOutcome::Message(msg),
         };
         if self.gate.is_off_limits(&raw_path) || self.gate.is_off_limits(&root) {
-            return OFF_LIMITS_MESSAGE.to_owned();
+            return TrustOutcome::Message(OFF_LIMITS_MESSAGE.to_owned());
         }
-        self.prompts.forget(&root);
-        self.trust(&root)
+        if arg.is_some() {
+            self.prompts.forget(&root);
+            return TrustOutcome::Message(self.trust(&root));
+        }
+        if self.gate.is_trusted(&root) {
+            return TrustOutcome::Message(format!("Already trusted {}", root.display()));
+        }
+        let dialog = self.prompts.push_front_confirm(root);
+        self.shown = true;
+        TrustOutcome::Confirm(dialog)
     }
 
     fn resolve_trust_target(

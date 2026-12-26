@@ -29,15 +29,14 @@ pub(crate) fn open_view(
     }
 }
 
-/// Replaces the contents of any open read-only `filetype` view in place
+/// Replaces the contents of any open read-only `filetype` buffer in place
 /// without changing window focus or opening a new split.
 ///
 /// Returns `true` when at least one open buffer was refreshed.
-pub(crate) fn refresh_view(
+pub(crate) fn refresh_buffers(
     filetype: &'static str,
     text: &str,
     editor: &mut EditorState,
-    grid: &CellGrid,
 ) -> bool {
     let buffer_ids: Vec<BufferId> = editor
         .tabs()
@@ -56,10 +55,24 @@ pub(crate) fn refresh_view(
             editor.replace_buffer_text(bid, text);
         }
     }
-    if !refreshed.is_empty() && viewports_need_sync(editor, grid.width(), grid.height()) {
+    !refreshed.is_empty()
+}
+
+/// Replaces the contents of any open read-only `filetype` view in place
+/// without changing window focus or opening a new split, and syncs viewports.
+///
+/// Returns `true` when at least one open buffer was refreshed.
+pub(crate) fn refresh_view(
+    filetype: &'static str,
+    text: &str,
+    editor: &mut EditorState,
+    grid: &CellGrid,
+) -> bool {
+    let changed = refresh_buffers(filetype, text, editor);
+    if changed && viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
     }
-    !refreshed.is_empty()
+    changed
 }
 
 pub(crate) fn open_help_topic(

@@ -12,7 +12,10 @@ use ruvi_modal::{
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
-use super::read_only_view::{LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_view, refresh_view};
+use super::read_only_view::{
+    LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_view, refresh_buffers, refresh_view,
+};
+use crate::lsp::sync::TrustOutcome;
 use crate::*;
 
 const LSP_DISABLED_MESSAGE: &str = "Language servers are turned off (lsp = false)";
@@ -35,13 +38,24 @@ pub(crate) fn run_command(
     services: &mut RuntimeServices,
 ) {
     if let Some(CmdArg(arg)) = matches_cmd(cmd, LSP_TRUST_COMMAND) {
-        let message = match services.lsp.as_mut() {
+        let outcome = match services.lsp.as_mut() {
             Some(lsp) => lsp.trust_path(editor, arg),
-            None => LSP_DISABLED_MESSAGE.to_owned(),
+            None => TrustOutcome::Message(LSP_DISABLED_MESSAGE.to_owned()),
         };
-        modal.set_status_message(Some(message));
-        let text = lsp_info_text(services);
-        refresh_view(LSP_INFO_FILETYPE, &text, editor, grid);
+        match outcome {
+            TrustOutcome::Message(message) => {
+                modal.set_status_message(Some(message));
+                let text = lsp_info_text(services);
+                refresh_view(LSP_INFO_FILETYPE, &text, editor, grid);
+            }
+            TrustOutcome::Confirm(dialog) => {
+                if !services.dialog.open_lsp_trust(editor, dialog)
+                    && let Some(lsp) = services.lsp.as_mut()
+                {
+                    lsp.cancel_pending_prompt();
+                }
+            }
+        }
         return;
     }
     if cmd == LSP_INFO_COMMAND {
@@ -72,6 +86,21 @@ pub(crate) fn run_command(
         modal.set_status_message(Some(message));
         let text = plugins_info_text(services);
         refresh_view(PLUGINS_FILETYPE, &text, editor, grid);
+    }
+}
+
+/// Applies the user's answer to an LSP workspace trust dialog, records the
+/// status message, and refreshes any open `:LspInfo` buffer in place.
+pub(crate) fn answer_trust(
+    lsp: &mut lsp::sync::LspSync,
+    choice: usize,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+) {
+    if let Some(message) = lsp.answer_trust(choice) {
+        modal.set_status_message(Some(message));
+        let text = format_lsp_info(&lsp.status());
+        refresh_buffers(LSP_INFO_FILETYPE, &text, editor);
     }
 }
 

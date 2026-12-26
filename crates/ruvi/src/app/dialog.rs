@@ -337,8 +337,8 @@ pub(crate) fn feed_with_state<R>(
         Some(DialogAction::StillOpen { changed }) => (changed, None),
         Some(DialogAction::Resolved { owner, resolution }) => match owner {
             DialogOwner::LspTrust(_) => {
-                if let Some(message) = lsp.and_then(|s| s.answer_trust(resolution.lsp_choice())) {
-                    modal.set_status_message(Some(message));
+                if let Some(s) = lsp {
+                    super::lifecycle::answer_trust(s, resolution.lsp_choice(), editor, modal);
                 }
                 (true, None)
             }

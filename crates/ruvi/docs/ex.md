@@ -15,7 +15,7 @@
 - `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
 - `:LspInfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:LspRestart [server]` — Stop and start the language servers (or one), also one that failed to start
-- `:Trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
+- `:Trust [path]` — Ask to trust the active workspace folder (showing its path), or trust the existing folder `path` directly, so language servers can start
 - `:Plugins` — Show external plugin states, crash counts, and last errors
 - `:PluginRestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
 - `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)

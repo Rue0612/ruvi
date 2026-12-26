@@ -17,20 +17,23 @@ pub(super) const NOT_NOW_CHOICE: usize = 1;
 /// A question about trusting one workspace root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TrustPrompt {
-    pub(super) server: String,
+    pub(super) server: Option<String>,
     pub(super) root: PathBuf,
 }
 
 impl TrustPrompt {
     pub(super) fn dialog(&self) -> DialogSnapshot {
+        let heading = match &self.server {
+            Some(server) => format!(
+                "The language server {server} wants to start in {}.",
+                self.root.display()
+            ),
+            None => format!("Trust {} for language servers?", self.root.display()),
+        };
         DialogSnapshot::new(
             "Trust this folder?",
             vec![
-                format!(
-                    "The language server {} wants to start in {}.",
-                    self.server,
-                    self.root.display()
-                ),
+                heading,
                 "It can run code from this folder (build scripts, macros). \
                  Only trust projects you know."
                     .to_owned(),
@@ -48,7 +51,7 @@ impl TrustPrompt {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TrustAnswer {
     Yes(PathBuf),
-    No,
+    No(PathBuf),
 }
 
 /// Roots waiting for an answer. Each root is asked about once per session.
@@ -61,8 +64,37 @@ pub(super) struct TrustPrompts {
 impl TrustPrompts {
     pub(super) fn push(&mut self, server: String, root: PathBuf) {
         if self.asked.insert(root.clone()) {
-            self.queue.push_back(TrustPrompt { server, root });
+            self.queue.push_back(TrustPrompt {
+                server: Some(server),
+                root,
+            });
         }
+    }
+
+    /// Queues an interactive confirmation dialog at the front for `:Trust`
+    /// without a path argument so the user always sees the exact folder first.
+    pub(super) fn push_front_confirm(&mut self, root: PathBuf) -> DialogSnapshot {
+        let mut server = None;
+        self.queue.retain(|p| {
+            if p.root == root {
+                if server.is_none() {
+                    server.clone_from(&p.server);
+                }
+                false
+            } else {
+                true
+            }
+        });
+        self.asked.insert(root.clone());
+        self.queue.push_front(TrustPrompt { server, root });
+        self.queue
+            .front()
+            .expect("just pushed front prompt")
+            .dialog()
+    }
+
+    pub(super) fn pop_front(&mut self) {
+        self.queue.pop_front();
     }
 
     pub(super) fn current(&self) -> Option<&TrustPrompt> {
@@ -76,7 +108,7 @@ impl TrustPrompts {
         Some(if choice == TRUST_CHOICE {
             TrustAnswer::Yes(prompt.root)
         } else {
-            TrustAnswer::No
+            TrustAnswer::No(prompt.root)
         })
     }
 
@@ -282,7 +314,7 @@ mod tests {
         use ruvi_core::overlays::{DialogInput, DialogOutcome};
 
         let prompt = TrustPrompt {
-            server: "rust-analyzer".to_owned(),
+            server: Some("rust-analyzer".to_owned()),
             root: PathBuf::from("/tmp/untrusted"),
         };
         let mut dialog = prompt.dialog();

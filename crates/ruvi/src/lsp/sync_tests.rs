@@ -86,7 +86,10 @@ fn each_root_is_asked_once_and_only_trust_trusts() {
         prompts.answer(TRUST_CHOICE),
         Some(TrustAnswer::Yes(PathBuf::from("/work")))
     );
-    assert_eq!(prompts.answer(NOT_NOW_CHOICE), Some(TrustAnswer::No));
+    assert_eq!(
+        prompts.answer(NOT_NOW_CHOICE),
+        Some(TrustAnswer::No(PathBuf::from("/other")))
+    );
     prompts.push("taplo".into(), PathBuf::from("/work"));
     assert!(
         prompts.current().is_none(),
@@ -199,8 +202,36 @@ fn declined_trust_can_be_trusted_later_in_session_and_persists() {
     assert!(declined.contains(":Trust"), "{declined}");
     assert!(!sync.gate.is_trusted(&project));
 
-    // Running `:Trust` persists the root and forgets tracked docs under it so the next sync re-opens.
-    let msg = sync.trust_path(&ed, None);
+    // Running bare `:Trust` opens a confirmation dialog showing the exact path;
+    // it does not trust until the user explicitly chooses Trust.
+    let TrustOutcome::Confirm(dialog) = sync.trust_path(&ed, None) else {
+        panic!("bare :Trust must ask before trusting");
+    };
+    assert!(
+        dialog.body[0].contains(&project.display().to_string()),
+        "{:?}",
+        dialog.body
+    );
+    assert_eq!(dialog.selected, NOT_NOW_CHOICE);
+    assert!(
+        !sync.gate.is_trusted(&project),
+        "must not trust before confirmation"
+    );
+
+    // Declining leaves trust off and names the folder path.
+    let declined_again = sync.answer_trust(NOT_NOW_CHOICE).unwrap();
+    assert!(
+        declined_again.contains(&project.display().to_string()),
+        "{declined_again}"
+    );
+    assert!(!sync.gate.is_trusted(&project));
+
+    // Confirming persists the root and forgets tracked docs under it so the next sync re-opens.
+    assert!(matches!(
+        sync.trust_path(&ed, None),
+        TrustOutcome::Confirm(_)
+    ));
+    let msg = sync.answer_trust(TRUST_CHOICE).unwrap();
     assert!(msg.contains("Trusted"), "{msg}");
     assert!(sync.gate.is_trusted(&project));
     assert!(
@@ -244,12 +275,17 @@ fn trust_refuses_plugin_data_directories_as_off_limits() {
     sync.trusted_file = paths.trusted_roots_file();
     sync.paths = paths.clone();
 
-    let msg = sync.trust_path(&ed, None);
+    let TrustOutcome::Message(msg) = sync.trust_path(&ed, None) else {
+        panic!("off-limits folder must be refused without prompting");
+    };
     assert_eq!(msg, OFF_LIMITS_MESSAGE);
     assert!(!sync.gate.is_trusted(&worktree));
     assert!(!paths.trusted_roots_file().exists());
 
-    let explicit = sync.trust_path(&ed, Some(&worktree.to_string_lossy()));
+    let TrustOutcome::Message(explicit) = sync.trust_path(&ed, Some(&worktree.to_string_lossy()))
+    else {
+        panic!("explicit off-limits folder must be refused");
+    };
     assert_eq!(explicit, OFF_LIMITS_MESSAGE);
     assert!(!paths.trusted_roots_file().exists());
     sync.shutdown();
@@ -268,7 +304,11 @@ fn trust_refuses_a_folder_that_does_not_exist() {
         plugin_data: tmp.path().join("plugin-data"),
     });
 
-    let message = sync.trust_path(&editor(), Some(&missing.to_string_lossy()));
+    let TrustOutcome::Message(message) =
+        sync.trust_path(&editor(), Some(&missing.to_string_lossy()))
+    else {
+        panic!("missing folder must return an error message");
+    };
     assert_eq!(message, format!("No such folder: {}", missing.display()));
     assert!(!sync.trusted_file.exists());
     std::fs::create_dir(&missing).unwrap();
@@ -280,7 +320,7 @@ fn trust_refuses_a_folder_that_does_not_exist() {
 }
 
 #[test]
-fn bare_trust_from_scratch_buffer_trusts_single_untrusted_root_not_cwd() {
+fn bare_trust_from_scratch_buffer_asks_with_single_untrusted_root_not_cwd() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = XdgPaths::from_dirs(
         tmp.path().join("config"),
@@ -315,7 +355,21 @@ fn bare_trust_from_scratch_buffer_trusts_single_untrusted_root_not_cwd() {
     sync.prompts.push("rust_analyzer".into(), project.clone());
     sync.prompts.push("taplo".into(), project.clone());
 
-    let msg = sync.trust_path(&ed, None);
+    let TrustOutcome::Confirm(dialog) = sync.trust_path(&ed, None) else {
+        panic!("bare :Trust must show the path in a confirmation dialog");
+    };
+    assert!(
+        dialog.body[0].contains(&project.display().to_string()),
+        "{:?}",
+        dialog.body
+    );
+    assert_eq!(dialog.selected, NOT_NOW_CHOICE);
+    assert!(
+        !sync.gate.is_trusted(&project),
+        "must not trust before confirmation"
+    );
+
+    let msg = sync.answer_trust(TRUST_CHOICE).unwrap();
     assert!(msg.contains("Trusted"), "{msg}");
     assert!(msg.contains(&project.display().to_string()), "{msg}");
     assert!(sync.gate.is_trusted(&project));
@@ -362,10 +416,29 @@ fn bare_trust_from_scratch_buffer_refuses_multiple_untrusted_roots() {
     sync.prompts.push("rust_analyzer".into(), root_a.clone());
     sync.prompts.push("gopls".into(), root_b.clone());
 
-    let msg = sync.trust_path(&ed, None);
+    let TrustOutcome::Message(msg) = sync.trust_path(&ed, None) else {
+        panic!("multiple untrusted roots must return an error message");
+    };
     assert!(msg.contains(":Trust <path>"), "{msg}");
     assert!(!sync.gate.is_trusted(&root_a));
     assert!(!sync.gate.is_trusted(&root_b));
     assert!(!sync.gate.is_trusted(&cwd));
+
+    // Explicit `:Trust <path>` trusts the named folder directly without prompting.
+    let TrustOutcome::Message(explicit) = sync.trust_path(&ed, Some(&root_a.to_string_lossy()))
+    else {
+        panic!("explicit :Trust <path> should trust directly");
+    };
+    assert!(explicit.contains("Trusted"), "{explicit}");
+    assert!(sync.gate.is_trusted(&root_a));
+    assert!(!sync.gate.is_trusted(&root_b));
+
+    // Bare `:Trust` on an already-trusted folder reports it without opening a dialog.
+    let mut ed_a = editor();
+    ed_a.open_text("fn a() {}\n", Some(root_a.join("a.rs")));
+    let TrustOutcome::Message(already) = sync.trust_path(&ed_a, None) else {
+        panic!("already-trusted root must not open a confirmation dialog");
+    };
+    assert!(already.contains("Already trusted"), "{already}");
     sync.shutdown();
 }
