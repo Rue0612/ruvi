@@ -28,6 +28,7 @@ type Cells = BTreeMap<(usize, usize), Pipe>;
 #[derive(PartialEq, Eq)]
 struct Key {
     size: (usize, usize),
+    detour: usize,
     cards: Vec<[usize; 4]>,
     drawn: Vec<((usize, usize), Pipe)>,
     groups: Vec<Vec<(usize, usize, Color)>>,
@@ -154,6 +155,7 @@ pub(super) fn draw_beside(
         .collect();
     let key = Key {
         size: pipes.size,
+        detour: pipes.detour,
         cards: map
             .boxes
             .iter()

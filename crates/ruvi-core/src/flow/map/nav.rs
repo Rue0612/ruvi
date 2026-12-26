@@ -105,12 +105,18 @@ impl MapView {
             came: self.came.clone(),
             sizes,
         };
-        self.cache.get_or_insert_with(key, || match session.layout {
-            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
-            FlowLayout::Around if placed::is_placed(session) => {
-                placed::layout(session, self, sizes)
+        self.cache.get_or_insert_with(key, || {
+            let map = match session.layout {
+                FlowLayout::Tree => layout(session, self, sizes, Density::Full),
+                FlowLayout::Around if placed::is_placed(session) => {
+                    placed::layout(session, self, sizes)
+                }
+                FlowLayout::Around => around::layout(session, self, sizes),
+            };
+            MapLayout {
+                line_detour: sizes.line_detour,
+                ..map
             }
-            FlowLayout::Around => around::layout(session, self, sizes),
         })
     }
 

@@ -38,10 +38,6 @@ const CROSSING: usize = 12;
 const MOST_LOOKS: usize = 100_000;
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
-/// The longest way round of a line kept apart: half as much again as the
-/// way straight from card to card, and this much more.
-const DETOUR_SLACK: usize = 150;
-
 /// What `cells` cost to read: their length, and their corners.
 fn length(cells: impl Iterator<Item = u8>) -> usize {
     let across = PIPE_LEFT | PIPE_RIGHT;
@@ -246,7 +242,7 @@ impl Pipes<'_> {
         if !self.is_clean(&usual, (from, to), (own, apart)) {
             if let Some(path) = self.around(from, to, (own, apart)) {
                 let cost = length(path.cells.iter().map(|c| c.1));
-                if apart && cost > straight * 3 / 2 + DETOUR_SLACK {
+                if apart && cost > straight * 3 / 2 + self.detour * COSTS.0 {
                     return None;
                 }
                 self.follow(&path, (from, to), color, own);

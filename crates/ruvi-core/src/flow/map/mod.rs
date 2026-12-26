@@ -206,6 +206,9 @@ pub struct MapLayout {
     pub shape: FlowLayout,
     /// Precomputed hub-entry state for [`FlowLayout::Around`] maps.
     pub can_enter_hub: bool,
+    /// The columns a link between two cards may go round, beyond half as
+    /// long again as the straight way, before it is left out.
+    pub line_detour: usize,
 }
 
 impl MapLayout {
@@ -240,6 +243,8 @@ pub struct MapSizes {
     /// Columns and rows of the view: the cards of an
     /// [`FlowLayout::Around`] map take their size from it.
     pub view: (usize, usize),
+    /// `map_line_detour`: see [`MapLayout::line_detour`].
+    pub line_detour: usize,
 }
 
 /// A map the user went through to the one on screen.

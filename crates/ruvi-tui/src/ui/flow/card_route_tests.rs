@@ -49,6 +49,7 @@ fn scattered(seed: &mut u64, cards: u64, span: u64) -> MapLayout {
     let sizes = MapSizes {
         textwidth: 80,
         view: (100, 23),
+        line_detour: 30,
     };
     MapView::default().layout(&store.sessions()[0], sizes)
 }
@@ -122,6 +123,7 @@ fn a_long_way_round_is_found() {
     let sizes = MapSizes {
         textwidth: 80,
         view: (100, 23),
+        line_detour: 30,
     };
     let map = MapView::default().layout(&store.sessions()[0], sizes);
     let card = |id: &str| map.boxes.iter().find(|b| b.id == id).unwrap();
