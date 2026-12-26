@@ -42,6 +42,8 @@ pub enum WatchCategory {
     ThemeFile,
     /// The user's `config.toml`.
     ConfigFile,
+    /// A directory displayed in the file tree (`NonRecursive`).
+    TreeDir,
 }
 
 /// Debounced, normalized filesystem event emitted by [`FileWatcher`].
@@ -57,6 +59,8 @@ pub enum WatchEvent {
     ThemeChanged(PathBuf),
     /// The watched `config.toml` was created, modified or replaced.
     ConfigChanged(PathBuf),
+    /// Entries inside a watched file-tree directory were created, removed, or renamed.
+    TreeDirChanged(PathBuf),
 }
 
 mod debounce;
@@ -78,6 +82,7 @@ pub struct FileWatcher {
     watched_git_dirs: BTreeSet<PathBuf>,
     watched_themes_dirs: BTreeSet<PathBuf>,
     watched_config_files: BTreeSet<PathBuf>,
+    watched_tree_dirs: BTreeSet<PathBuf>,
     suppressed_saves: BTreeMap<PathBuf, Instant>,
 }
 
@@ -119,6 +124,7 @@ impl FileWatcher {
             watched_git_dirs: BTreeSet::new(),
             watched_themes_dirs: BTreeSet::new(),
             watched_config_files: BTreeSet::new(),
+            watched_tree_dirs: BTreeSet::new(),
             suppressed_saves: BTreeMap::new(),
         })
     }
@@ -239,6 +245,43 @@ impl FileWatcher {
         Ok(())
     }
 
+    /// Synchronizes the set of non-recursively watched file-tree directories.
+    ///
+    /// Acquires reference-counted watches for newly visible directories and releases
+    /// watches for collapsed or closed directories. Individual watch failures (e.g.
+    /// vanished directories or OS watch limits) are ignored gracefully.
+    pub fn sync_tree_dirs(&mut self, dirs: &[PathBuf]) {
+        let desired: BTreeSet<PathBuf> = dirs
+            .iter()
+            .map(|dir| normalize_watch_path(dir))
+            .filter(|norm| norm.is_dir())
+            .collect();
+
+        if desired == self.watched_tree_dirs {
+            return;
+        }
+
+        let to_remove: Vec<PathBuf> = self
+            .watched_tree_dirs
+            .difference(&desired)
+            .cloned()
+            .collect();
+        for dir in to_remove {
+            self.watched_tree_dirs.remove(&dir);
+            let _ = self.release_dir_watch(&dir);
+        }
+
+        let to_add: Vec<PathBuf> = desired
+            .difference(&self.watched_tree_dirs)
+            .cloned()
+            .collect();
+        for dir in to_add {
+            if self.acquire_dir_watch(&dir).is_ok() {
+                self.watched_tree_dirs.insert(dir);
+            }
+        }
+    }
+
     /// Suppresses external change events for `path` for `duration` (used after Ruvi's own saves).
     pub fn suppress_self_save(&mut self, path: &Path, duration: Duration) {
         self.suppress_self_save_at(path, Instant::now(), duration);
@@ -302,41 +345,68 @@ impl FileWatcher {
             return;
         }
 
+        let is_dir_entry_change = matches!(
+            event.kind,
+            EventKind::Create(_)
+                | EventKind::Remove(_)
+                | EventKind::Modify(ModifyKind::Name(_))
+                | EventKind::Any
+                | EventKind::Other
+        );
+
         match event.kind {
             EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if event.paths.len() >= 2 => {
                 let from_norm = normalize_watch_path(&event.paths[0]);
                 if !from_norm.exists() {
-                    self.classify_and_push(from_norm, true, now);
+                    self.classify_and_push(from_norm, true, is_dir_entry_change, now);
                 }
                 let to_norm = normalize_watch_path(&event.paths[1]);
-                self.classify_and_push(to_norm, false, now);
+                self.classify_and_push(to_norm, false, is_dir_entry_change, now);
             }
             EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
                 for path in &event.paths {
                     let norm = normalize_watch_path(path);
                     let removed = !norm.exists();
-                    self.classify_and_push(norm, removed, now);
+                    self.classify_and_push(norm, removed, is_dir_entry_change, now);
                 }
             }
             EventKind::Remove(_) => {
                 for path in &event.paths {
                     let norm = normalize_watch_path(path);
                     let removed = !norm.exists();
-                    self.classify_and_push(norm, removed, now);
+                    self.classify_and_push(norm, removed, is_dir_entry_change, now);
                 }
             }
             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Any | EventKind::Other => {
                 for path in &event.paths {
                     let norm = normalize_watch_path(path);
                     let removed = !norm.exists();
-                    self.classify_and_push(norm, removed, now);
+                    self.classify_and_push(norm, removed, is_dir_entry_change, now);
                 }
             }
             EventKind::Access(_) => {}
         }
     }
 
-    fn classify_and_push(&mut self, norm: PathBuf, removed: bool, now: Instant) {
+    fn classify_and_push(
+        &mut self,
+        norm: PathBuf,
+        removed: bool,
+        is_dir_entry_change: bool,
+        now: Instant,
+    ) {
+        if is_dir_entry_change {
+            if let Some(parent) = norm.parent()
+                && self.watched_tree_dirs.contains(parent)
+            {
+                self.debounce
+                    .push(WatchCategory::TreeDir, parent.to_path_buf(), false, now);
+            }
+            if self.watched_tree_dirs.contains(&norm) {
+                self.debounce
+                    .push(WatchCategory::TreeDir, norm.clone(), false, now);
+            }
+        }
         if self.watched_config_files.contains(&norm) {
             // Not a `return`: the file may also be an open buffer.
             self.debounce

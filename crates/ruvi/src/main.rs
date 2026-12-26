@@ -722,7 +722,10 @@ fn event_loop(
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
-                    InputEvent::FocusGained | InputEvent::FocusLost => services.focus_changed(),
+                    InputEvent::FocusGained => needs_redraw |= services.focus_changed(true),
+                    InputEvent::FocusLost => {
+                        let _ = services.focus_changed(false);
+                    }
                 },
             }
         }

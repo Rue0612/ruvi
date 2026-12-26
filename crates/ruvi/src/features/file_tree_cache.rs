@@ -70,6 +70,7 @@ impl FileTree {
     pub(super) fn refresh_from_disk(&mut self) {
         self.dir_cache.clear();
         self.root_canonical = fs::canonicalize(&self.root).ok();
+        self.watch_dirty = true;
         self.rebuild_visible_entries();
     }
 
@@ -103,7 +104,71 @@ impl FileTree {
     pub(super) fn evict_cached_subtree(&mut self, dir: &Path) -> bool {
         let before = self.dir_cache.len();
         self.dir_cache.retain(|cached, _| !cached.starts_with(dir));
-        self.dir_cache.len() != before
+        let evicted = self.dir_cache.len() != before;
+        if evicted {
+            self.watch_dirty = true;
+        }
+        evicted
+    }
+
+    /// Returns the currently visible cached directories to watch if the watched set
+    /// changed since the last sync, or `None` when unchanged (O(1) during filtering).
+    #[must_use]
+    pub fn take_watched_dirs_if_changed(&mut self) -> Option<Vec<PathBuf>> {
+        if !self.watch_dirty {
+            return None;
+        }
+        self.watch_dirty = false;
+        if !self.open {
+            return Some(Vec::new());
+        }
+        Some(self.dir_cache.keys().cloned().collect())
+    }
+
+    /// Invalidates a single cached directory whose entries changed on disk (e.g. from a
+    /// non-recursive directory watch event), preserving untouched sibling cached directories.
+    ///
+    /// If the tree is open and an affected cached directory was dropped, refreshes the
+    /// visible entries and returns `true` so the caller can redraw.
+    pub fn invalidate_dir(&mut self, dir: &Path) -> bool {
+        if (self.root.starts_with(dir) && self.root != dir)
+            || self
+                .root_canonical
+                .as_ref()
+                .is_some_and(|canon| canon.starts_with(dir) && canon != dir)
+        {
+            return self.invalidate_all();
+        }
+
+        let mut evicted = self.dir_cache.remove(dir).is_some();
+        if self.root_canonical.as_deref() == Some(dir) {
+            evicted |= self.dir_cache.remove(&self.root).is_some();
+        } else if let Some(canon_root) = self.root_canonical.clone()
+            && let Ok(rel) = dir.strip_prefix(&canon_root)
+        {
+            let mapped = self.root.join(rel);
+            evicted |= self.dir_cache.remove(&mapped).is_some();
+        }
+
+        let symlink_matches: Vec<PathBuf> = self
+            .dir_cache
+            .values()
+            .flat_map(|items| items.iter())
+            .filter(|item| item.is_dir && item.canonical_path.as_deref() == Some(dir))
+            .map(|item| item.path.clone())
+            .collect();
+        for sym_path in symlink_matches {
+            evicted |= self.dir_cache.remove(&sym_path).is_some();
+        }
+
+        if evicted {
+            self.watch_dirty = true;
+            if self.open {
+                self.rebuild_visible_entries();
+                return true;
+            }
+        }
+        false
     }
 
     /// Invalidates cached directory listings affected by a filesystem change at `path`.
@@ -140,6 +205,7 @@ impl FileTree {
     pub fn invalidate_all(&mut self) -> bool {
         self.dir_cache.clear();
         self.root_canonical = None;
+        self.watch_dirty = true;
         if self.open {
             self.refresh_from_disk();
             return true;
@@ -174,7 +240,9 @@ impl FileTree {
         {
             self.scan_dir_count += 1;
         }
-        self.dir_cache.insert(dir.to_path_buf(), entries);
+        if self.dir_cache.insert(dir.to_path_buf(), entries).is_none() {
+            self.watch_dirty = true;
+        }
     }
 
     fn ensure_tree_cached(&mut self) {
@@ -201,10 +269,23 @@ impl FileTree {
             visited.insert(canon.clone());
         }
         let root = self.root.clone();
-        self.ensure_dir_tree_cached(&root, &mut visited);
+        let mut reachable = BTreeSet::new();
+        reachable.insert(root.clone());
+        self.ensure_dir_tree_cached(&root, &mut visited, &mut reachable);
+        let before = self.dir_cache.len();
+        self.dir_cache
+            .retain(|cached, _| reachable.contains(cached));
+        if self.dir_cache.len() != before {
+            self.watch_dirty = true;
+        }
     }
 
-    fn ensure_dir_tree_cached(&mut self, dir: &Path, visited: &mut BTreeSet<PathBuf>) {
+    fn ensure_dir_tree_cached(
+        &mut self,
+        dir: &Path,
+        visited: &mut BTreeSet<PathBuf>,
+        reachable: &mut BTreeSet<PathBuf>,
+    ) {
         let expanded_children: Vec<(PathBuf, Option<PathBuf>)> = self
             .dir_cache
             .get(dir)
@@ -220,10 +301,11 @@ impl FileTree {
         for (child_path, canon_opt) in expanded_children {
             let can_descend = canon_opt.as_ref().is_none_or(|c| visited.insert(c.clone()));
             if can_descend {
+                reachable.insert(child_path.clone());
                 if !self.dir_cache.contains_key(&child_path) {
                     self.scan_dir_into_cache(&child_path);
                 }
-                self.ensure_dir_tree_cached(&child_path, visited);
+                self.ensure_dir_tree_cached(&child_path, visited, reachable);
                 if let Some(c) = canon_opt {
                     visited.remove(&c);
                 }

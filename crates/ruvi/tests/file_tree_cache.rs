@@ -337,3 +337,136 @@ fn benchmark_cached_filter_keystrokes_vs_uncached_disk_refresh() {
         "expected cached in-memory filtering ({cached_elapsed:?}) to be faster than uncached disk refresh ({uncached_elapsed:?})"
     );
 }
+
+#[test]
+fn watched_dirs_track_open_expand_collapse_close_and_stay_clean_during_filter() {
+    let dir = tempdir().unwrap();
+    let sub = dir.path().join("src");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("lib.rs"), "").unwrap();
+
+    let mut modal = ModalEngine::new();
+    FileTree::register_keymaps(modal.registry_mut(), FloatId(1));
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    assert!(tree.take_watched_dirs_if_changed().is_none());
+
+    tree.open(None);
+    let opened = tree.take_watched_dirs_if_changed().unwrap();
+    assert_eq!(opened, vec![dir.path().to_path_buf()]);
+    assert!(tree.take_watched_dirs_if_changed().is_none());
+
+    // Expand `src/` -> watched dirs now include both root and `src/`.
+    select_name(&mut tree, modal.registry(), "src");
+    let _ = tree.handle_popup_key(KeyPress::char('l'), modal.registry());
+    let mut expanded = tree.take_watched_dirs_if_changed().unwrap();
+    expanded.sort();
+    let mut expected = vec![dir.path().to_path_buf(), sub.clone()];
+    expected.sort();
+    assert_eq!(expanded, expected);
+
+    // Filtering via `/` must not mark watches dirty or trigger disk scans.
+    let _ = tree.handle_popup_key(KeyPress::char('/'), modal.registry());
+    let _ = tree.handle_prompt_key(KeyPress::char('l'));
+    let _ = tree.handle_prompt_key(KeyPress::char('i'));
+    let _ = tree.handle_prompt_key(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(tree.take_watched_dirs_if_changed().is_none());
+
+    // Collapsing `src/` drops it from watched dirs; closing drops all watched dirs.
+    let _ = tree.handle_command(&CommandId::new("file_tree.dismiss"));
+    select_name(&mut tree, modal.registry(), "src");
+    let _ = tree.handle_popup_key(KeyPress::char('h'), modal.registry());
+    assert_eq!(
+        tree.take_watched_dirs_if_changed().unwrap(),
+        vec![dir.path().to_path_buf()]
+    );
+
+    tree.close();
+    assert_eq!(
+        tree.take_watched_dirs_if_changed().unwrap(),
+        Vec::<std::path::PathBuf>::new()
+    );
+    assert!(tree.take_watched_dirs_if_changed().is_none());
+}
+
+#[test]
+fn external_changes_update_cached_tree_via_file_watcher_without_manual_refresh() {
+    use ruvi_core::watcher::{FileWatcher, WatchEvent};
+    use std::thread;
+    use std::time::Duration;
+
+    let dir = tempdir().unwrap();
+    let sub_a = dir.path().join("alpha");
+    let sub_b = dir.path().join("beta");
+    fs::create_dir(&sub_a).unwrap();
+    fs::create_dir(&sub_b).unwrap();
+    fs::write(sub_a.join("a.rs"), "").unwrap();
+    fs::write(sub_b.join("b.rs"), "").unwrap();
+
+    let mut modal = ModalEngine::new();
+    FileTree::register_keymaps(modal.registry_mut(), FloatId(1));
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+    tree.open(None);
+    // Expand both `alpha` and `beta`.
+    select_name(&mut tree, modal.registry(), "alpha");
+    let _ = tree.handle_popup_key(KeyPress::char('l'), modal.registry());
+    select_name(&mut tree, modal.registry(), "beta");
+    let _ = tree.handle_popup_key(KeyPress::char('l'), modal.registry());
+
+    let mut watcher = FileWatcher::new(Duration::from_millis(50), None).unwrap();
+    if let Some(dirs) = tree.take_watched_dirs_if_changed() {
+        watcher.sync_tree_dirs(&dirs);
+    }
+    assert_eq!(watcher.active_dir_watch_count(), 3);
+
+    // Create a file externally inside `alpha/` without pressing `R`.
+    let ext_file = sub_a.join("created_outside.rs");
+    fs::write(&ext_file, "// outside\n").unwrap();
+
+    tree.reset_dir_scan_count();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut updated = false;
+    while Instant::now() < deadline && !updated {
+        for ev in watcher.poll_events(Instant::now()) {
+            if let WatchEvent::TreeDirChanged(changed_dir) = ev {
+                updated |= tree.invalidate_dir(&changed_dir);
+            }
+        }
+        if !updated {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    assert!(
+        updated,
+        "external file creation should trigger TreeDirChanged"
+    );
+    assert!(
+        tree.visible_paths().contains(&ext_file),
+        "externally created file should appear without pressing R"
+    );
+    // Only `alpha/` should be rescanned (not `root` or `beta/`).
+    assert_eq!(tree.dir_scan_count(), 1);
+
+    // Deleting the file externally removes it from the tree without pressing `R`.
+    fs::remove_file(&ext_file).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut removed = false;
+    while Instant::now() < deadline && !removed {
+        for ev in watcher.poll_events(Instant::now()) {
+            if let WatchEvent::TreeDirChanged(changed_dir) = ev {
+                removed |= tree.invalidate_dir(&changed_dir);
+            }
+        }
+        if !removed {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(
+        removed,
+        "external file removal should trigger TreeDirChanged"
+    );
+    assert!(
+        !tree.visible_paths().contains(&ext_file),
+        "externally removed file should disappear without pressing R"
+    );
+}

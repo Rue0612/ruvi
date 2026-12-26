@@ -94,6 +94,7 @@ pub(crate) fn sync_buffer_services(
     );
 
     services.known_buffers = current_ids;
+    sync_file_tree_watches(services);
 }
 
 /// Applies `.editorconfig`, then guess-indent, to a buffer opened from `path`
@@ -243,6 +244,7 @@ pub(crate) fn process_watcher_events(
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
+    sync_file_tree_watches(services);
     let Some(ref mut watcher) = services.watcher else {
         return false;
     };
@@ -335,7 +337,12 @@ pub(crate) fn process_watcher_events(
             WatchEvent::GitStateChanged(path) => {
                 changed |= git_state_changed(&path, editor, services);
             }
+            WatchEvent::TreeDirChanged(_) => {}
         }
+    }
+
+    if changed {
+        sync_file_tree_watches(services);
     }
 
     changed
@@ -389,9 +396,27 @@ pub(crate) fn invalidate_file_tree_paths(
     changed
 }
 
+/// Syncs non-recursive file-tree directory watches without lazily loading the plugin.
+pub(crate) fn sync_file_tree_watches(services: &mut RuntimeServices) {
+    let Some(ref mut watcher) = services.watcher else {
+        return;
+    };
+    let Some(tree) = services
+        .plugins
+        .get_mut::<crate::features::file_tree::FileTree>()
+    else {
+        return;
+    };
+    if let Some(dirs) = tree.take_watched_dirs_if_changed() {
+        watcher.sync_tree_dirs(&dirs);
+    }
+}
+
 fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &WatchEvent) {
     match event {
-        WatchEvent::BufferFileChanged(path) | WatchEvent::BufferFileRemoved(path) => {
+        WatchEvent::BufferFileChanged(path)
+        | WatchEvent::BufferFileRemoved(path)
+        | WatchEvent::TreeDirChanged(path) => {
             invalidate_picker_paths(services, &[path]);
         }
         WatchEvent::GitStateChanged(_) => {
@@ -414,6 +439,10 @@ fn invalidate_file_tree_for_watch_event(
         WatchEvent::BufferFileChanged(path) | WatchEvent::BufferFileRemoved(path) => {
             invalidate_file_tree_paths(services, &[path])
         }
+        WatchEvent::TreeDirChanged(dir) => services
+            .plugins
+            .get_mut::<crate::features::file_tree::FileTree>()
+            .is_some_and(|tree| tree.invalidate_dir(dir)),
         WatchEvent::GitStateChanged(_) => services
             .plugins
             .get_mut::<crate::features::file_tree::FileTree>()
@@ -430,8 +459,17 @@ pub(crate) fn git_signs_worker(wake: std::sync::mpsc::SyncSender<AppEvent>) -> G
 }
 
 impl RuntimeServices {
-    /// The terminal gained or lost the focus: Git may run meanwhile, or has.
-    pub(crate) fn focus_changed(&mut self) {
+    /// The terminal gained or lost the focus: external tools may have changed files or Git.
+    pub(crate) fn focus_changed(&mut self, gained: bool) -> bool {
         self.git_signs.refresh_all();
+        if gained
+            && let Some(tree) = self
+                .plugins
+                .get_mut::<crate::features::file_tree::FileTree>()
+            && tree.is_open()
+        {
+            return tree.invalidate_all();
+        }
+        false
     }
 }

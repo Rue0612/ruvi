@@ -256,6 +256,7 @@ pub struct FileTree {
     expanded_dirs: BTreeSet<PathBuf>,
     dir_cache: HashMap<PathBuf, Vec<CachedDirEntry>>,
     root_canonical: Option<PathBuf>,
+    watch_dirty: bool,
     #[cfg(test)]
     scan_dir_count: usize,
     selected: usize,
@@ -292,6 +293,7 @@ impl FileTree {
             expanded_dirs: BTreeSet::new(),
             dir_cache: HashMap::new(),
             root_canonical: None,
+            watch_dirty: false,
             #[cfg(test)]
             scan_dir_count: 0,
             selected: 0,
@@ -333,6 +335,7 @@ impl FileTree {
             self.set_root_internal(new_root);
         }
         self.open = true;
+        self.watch_dirty = true;
         self.pending_keys.clear();
         self.prompt = None;
         self.clear_status();
@@ -354,6 +357,9 @@ impl FileTree {
 
     /// Closes the file tree overlay and clears transient prompt/pending state.
     pub fn close(&mut self) {
+        if self.open {
+            self.watch_dirty = true;
+        }
         self.open = false;
         self.pending_keys.clear();
         self.prompt = None;
@@ -958,6 +964,7 @@ impl FileTree {
             self.expanded_dirs.clear();
             self.dir_cache.clear();
             self.root_canonical = None;
+            self.watch_dirty = true;
             self.filter_query.clear();
             self.selected = 0;
             self.scroll_offset = 0;
