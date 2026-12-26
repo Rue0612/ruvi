@@ -7,11 +7,9 @@ use std::sync::Arc;
 use serde_json::json;
 use tempfile::TempDir;
 
-use super::manager::find_root;
+use super::manager::{StartOutcome, find_root};
 use super::tests::connect;
-use super::{
-    AttachOutcome, LspManager, ServerCommand, ServerDefinition, ServerKey, WorkspaceTrust,
-};
+use super::{LspManager, ServerCommand, ServerDefinition, ServerKey, WorkspaceTrust};
 
 const SERVER: &str = "ra";
 
@@ -107,18 +105,18 @@ async fn off_limits_files_get_no_server_even_when_trusted_or_already_running() {
     let (mut fresh, _events) = LspManager::new(vec![definition()], Arc::new(trust()));
     let mut running = running_in(&project, trust()).await;
     for manager in [&mut fresh, &mut running] {
-        let outcomes = manager.attach(&file, "rust").await;
+        let outcomes = manager.attach_for_test(&file, "rust").await;
         assert!(
-            matches!(&outcomes[..], [AttachOutcome::OffLimits(key)] if key.root == worktree),
+            matches!(&outcomes[..], [StartOutcome::OffLimits(key)] if key.root == worktree),
             "{outcomes:?}"
         );
     }
 
     // An agent can delete the worktree's `.git`, which changes the root.
     fs::remove_file(worktree.join(".git")).unwrap();
-    let outcomes = running.attach(&file, "rust").await;
+    let outcomes = running.attach_for_test(&file, "rust").await;
     assert!(
-        matches!(&outcomes[..], [AttachOutcome::OffLimits(_)]),
+        matches!(&outcomes[..], [StartOutcome::OffLimits(_)]),
         "{outcomes:?}"
     );
 }
@@ -138,14 +136,16 @@ async fn another_repository_inside_the_project_is_asked_about() {
     )
     .await;
 
-    let outcomes = manager.attach(&file, "rust").await;
+    let outcomes = manager.attach_for_test(&file, "rust").await;
     assert!(
-        matches!(&outcomes[..], [AttachOutcome::Untrusted(key)] if key.root == worktree),
+        matches!(&outcomes[..], [StartOutcome::Untrusted(key)] if key.root == worktree),
         "{outcomes:?}"
     );
-    let outcomes = manager.attach(&project.join("src/main.rs"), "rust").await;
+    let outcomes = manager
+        .attach_for_test(&project.join("src/main.rs"), "rust")
+        .await;
     assert!(
-        matches!(&outcomes[..], [AttachOutcome::Attached(..)]),
+        matches!(&outcomes[..], [StartOutcome::Attached(..)]),
         "the project keeps its server: {outcomes:?}"
     );
 }

@@ -445,11 +445,11 @@ impl FileTree {
 
         match &mut prompt {
             PromptState::DeleteConfirm { target, .. } => match key.code {
-                KeyCode::Char('y' | 'Y') | KeyCode::Enter if key.modifiers.is_empty() => {
+                KeyCode::Char('y' | 'Y') if key.modifiers.is_empty() => {
                     let target_path = target.clone();
                     self.execute_delete(target_path)
                 }
-                KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc => {
+                KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc | KeyCode::Enter => {
                     self.set_notice("Delete cancelled".to_owned());
                     FileTreeOutcome::None
                 }

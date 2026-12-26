@@ -358,3 +358,111 @@ fn sync_syntax_does_not_rebuild_display_map_after_folded_edit() {
         "sync_syntax must not trigger a second DisplayMap rebuild after redo"
     );
 }
+
+#[test]
+fn closed_fold_viewport_skips_hidden_rows_and_stays_fast() {
+    let (_tmp, registry) = registry();
+    let mut text = String::from("{\n  \"head\": [\n");
+    for i in 0..5_000 {
+        use std::fmt::Write as _;
+        let comma = if i + 1 < 5_000 { "," } else { "" };
+        let _ = writeln!(text, "    {{\"item_{i}\": {i}}}{comma}");
+    }
+    text.push_str("  ],\n  \"tail\": 99\n}\n");
+
+    let (mut editor, _id) = editor_with(&text, "/x/folded.json");
+    editor.set_grammar_registry(registry);
+    editor.sync_visible_viewports(80, 20, |_, _| 0);
+    while editor.sync_syntax(BUDGET) {}
+
+    // Close the 5,000-line array fold on rows 1..=5002.
+    editor.close_fold_range(1, 5_002);
+    let started = std::time::Instant::now();
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let elapsed = started.elapsed();
+
+    let highlights = &snap.windows[0].syntax_highlights;
+    // Header row of the closed fold and visible rows around it are highlighted.
+    assert!(highlights.contains_key(&BufferRow(1)), "fold header row 1");
+    assert!(
+        highlights.contains_key(&BufferRow(5_003)),
+        "visible row 5003 after fold"
+    );
+    // Hidden interior rows inside the closed fold are skipped.
+    assert!(
+        !(2..=5_002).any(|r| highlights.contains_key(&BufferRow(r))),
+        "hidden fold interior rows must not be queried"
+    );
+    assert!(
+        elapsed < Duration::from_millis(100),
+        "render_snapshot with 5,000-line closed fold took {elapsed:?}"
+    );
+}
+
+#[test]
+fn closed_fold_on_first_and_last_visible_row_highlights_headers() {
+    let (_tmp, registry) = registry();
+    let text = "{\n  \"first\": [\n    1,\n    2\n  ],\n  \"mid\": 3,\n  \"last\": [\n    4,\n    5\n  ]\n}\n";
+    let (mut editor, _id) = editor_with(text, "/x/edges.json");
+    editor.set_grammar_registry(registry);
+    editor.sync_visible_viewports(80, 3, |_, _| 0);
+    while editor.sync_syntax(BUDGET) {}
+
+    editor.close_fold_range(1, 4);
+    editor.close_fold_range(6, 9);
+    // Scroll so visual row 1 (fold header row 1) is the first visible row and
+    // visual row 3 (fold header row 6) is on the bottom edge of the 3-row view.
+    editor.set_active_top_visual_row(crate::coords::VisualRow(1));
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let highlights = &snap.windows[0].syntax_highlights;
+
+    assert!(highlights.contains_key(&BufferRow(1)), "first fold header");
+    assert!(highlights.contains_key(&BufferRow(5)), "middle visible row");
+    assert!(highlights.contains_key(&BufferRow(6)), "last fold header");
+    assert!(!highlights.contains_key(&BufferRow(2)));
+    assert!(!highlights.contains_key(&BufferRow(3)));
+    assert!(!highlights.contains_key(&BufferRow(4)));
+    assert!(!highlights.contains_key(&BufferRow(7)));
+    assert!(!highlights.contains_key(&BufferRow(8)));
+    assert!(!highlights.contains_key(&BufferRow(9)));
+}
+
+#[test]
+fn todo_comments_reuses_shared_highlight_pass_for_context_above_viewport() {
+    use crate::todo_comments::TodoKind;
+
+    let (_tmp, registry) = registry();
+    let mut text = String::from("{\n");
+    for i in 0..8 {
+        use std::fmt::Write as _;
+        let _ = writeln!(text, "  \"k{i}\": {i},");
+    }
+    text.push_str("  // TODO: starts above viewport\n");
+    text.push_str("  //       continues onto visible row\n");
+    text.push_str("  \"done\": true\n}\n");
+
+    let (mut editor, _id) = editor_with(&text, "/x/todos.json");
+    let mut opts = editor.active_window().options.clone();
+    opts.todo_comments = true;
+    editor.set_window_options(opts);
+    editor.set_grammar_registry(registry);
+    editor.sync_visible_viewports(80, 5, |_, _| 0);
+    while editor.sync_syntax(BUDGET) {}
+
+    // Row 9 is the `// TODO:` header; scroll top_visual_row to row 10 so row 9
+    // is in the 10-row context above the viewport and row 10 is visible.
+    editor.set_active_top_visual_row(crate::coords::VisualRow(10));
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let win = &snap.windows[0];
+
+    // Context rows above the viewport are split off from visible syntax_highlights.
+    assert!(!win.syntax_highlights.contains_key(&BufferRow(9)));
+    assert!(win.syntax_highlights.contains_key(&BufferRow(10)));
+    // Multiline TODO continuation on row 10 is still recognized via the shared context.
+    let todo = win
+        .todo_comments
+        .get(&BufferRow(10))
+        .expect("visible continuation row should carry TodoRow");
+    assert_eq!(todo.kind, TodoKind::Todo);
+    assert_eq!(todo.badge, None);
+}

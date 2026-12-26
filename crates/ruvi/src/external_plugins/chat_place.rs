@@ -84,6 +84,14 @@ impl ChatTabs {
         Ok(())
     }
 
+    /// Whether the chat of the active tab has a card to show on a map.
+    pub(crate) fn has_card(&self, editor: &EditorState) -> bool {
+        let tab = editor.active_tab_id();
+        self.tabs
+            .iter()
+            .any(|c| c.tab == tab && !c.trail.is_empty())
+    }
+
     /// Asks for the card of the chat of the active tab. Returns whether the
     /// chat has one.
     pub(crate) fn show_on_map(&mut self, editor: &EditorState) -> bool {
