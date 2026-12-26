@@ -210,6 +210,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
 - `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most)
+- `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it). Without `buffer` the file is closed
 
 All but the first two are notifications. A plugin that isn't running misses them.
 
@@ -231,7 +232,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/open` | `editor-write` * | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
-| `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. Only in the project, the data directory or a tab the plugin opened |
+| `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. `current` goes to the file's tab, or opens one; `tab` never takes over an empty tab; `split` does the same as `tab` unless the user turned splits on (`windows.split`). Only in the project, the data directory or a tab the plugin opened |
 | `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
 | `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
@@ -250,6 +251,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
 | `review/propose` | `review` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review" }` |
+| `review/update` | `review` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
 | `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
@@ -368,7 +370,7 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Reviews
 
-`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`.
+`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
 
 ### Editor access
 

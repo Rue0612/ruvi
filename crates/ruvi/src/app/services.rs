@@ -1,6 +1,7 @@
 //! Services that start after the first frame (LSP, external plugins,
 //! package sync, ...) and the ticks the event loop gives them.
 
+use crate::app::buffers::git_signs_worker;
 use crate::*;
 
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
@@ -46,6 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
+    redraw |= services.git_signs.sync(editor, config.git_signs.enabled);
     redraw
 }
 
@@ -150,6 +152,11 @@ pub(crate) fn externals_tick(
         .plugins
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
+    // Files changed in the background, by a rename or a plugin.
+    redraw |= editor.show_hidden_changes();
+    // The next letter of the preview tab's word, when it is due.
+    redraw |= editor.advance_preview_word(Instant::now());
+    modal.follow_active_buffer(editor);
     services.late_plugins.note_work(editor, modal);
     redraw |= services
         .dialog
@@ -384,6 +391,7 @@ pub(crate) fn init_post_frame1_services(
     }
 
     let event_tx = wake_tx.clone();
+    let git_signs = git_signs_worker(wake_tx.clone());
     let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake_tx.try_send(AppEvent::WatcherWake);
     });
@@ -415,6 +423,7 @@ pub(crate) fn init_post_frame1_services(
         persistent_state,
         history,
         watcher,
+        git_signs,
         plugins,
         externals,
         plugin_events: Vec::new(),

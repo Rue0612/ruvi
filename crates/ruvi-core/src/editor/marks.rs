@@ -53,9 +53,7 @@ impl EditorState {
             if let Some(bid) = gm.buffer_id
                 && self.buffers.contains_key(&bid)
             {
-                if bid != self.active_buffer_id() {
-                    self.focus_buffer_in_active_window(bid);
-                }
+                self.go_to_buffer(bid);
             } else if let Some(ref path) = gm.path {
                 let opened_id = self.open_file(path)?;
                 if let Some(stored) = self.global_marks.get_mut(&name) {
@@ -115,10 +113,14 @@ impl EditorState {
             row,
             byte_col,
         };
-        let target = self
-            .windows
-            .get_mut(&win_id)
-            .and_then(|w| w.jumplist.jump_back(current));
+        let buffers = &self.buffers;
+        let target = self.windows.get_mut(&win_id).and_then(|w| {
+            let mut target = w.jumplist.jump_back(current)?;
+            while !can_reach(buffers, &target) {
+                target = w.jumplist.jump_back(target)?;
+            }
+            Some(target)
+        });
         let Some(target) = target else {
             return Ok(false);
         };
@@ -128,10 +130,11 @@ impl EditorState {
 
     /// Steps forward in the active window's [`JumpList`] (`<C-i>`).
     pub fn jump_forward(&mut self) -> Result<bool, IoError> {
-        let target = self
-            .windows
-            .get_mut(&self.active_window)
-            .and_then(|w| w.jumplist.jump_forward());
+        let buffers = &self.buffers;
+        let target = self.windows.get_mut(&self.active_window).and_then(|w| {
+            std::iter::from_fn(|| w.jumplist.jump_forward())
+                .find(|target| can_reach(buffers, target))
+        });
         let Some(target) = target else {
             return Ok(false);
         };
@@ -141,9 +144,7 @@ impl EditorState {
 
     pub(super) fn apply_jump_target(&mut self, target: &JumpEntry) -> Result<(), IoError> {
         if self.buffers.contains_key(&target.buffer_id) {
-            if target.buffer_id != self.active_buffer_id() {
-                self.focus_buffer_in_active_window(target.buffer_id);
-            }
+            self.go_to_buffer(target.buffer_id);
         } else if let Some(ref path) = target.path {
             let _ = self.open_file(path)?;
         }
@@ -152,4 +153,10 @@ impl EditorState {
         self.set_cursor(char_pos);
         Ok(())
     }
+}
+
+/// Whether the place `jump` points at still exists: a buffer without a file
+/// (a help page) is gone once closed.
+fn can_reach(buffers: &BTreeMap<BufferId, Buffer>, jump: &JumpEntry) -> bool {
+    jump.path.is_some() || buffers.contains_key(&jump.buffer_id)
 }

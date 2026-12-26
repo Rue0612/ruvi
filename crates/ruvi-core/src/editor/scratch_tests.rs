@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::super::{EditorState, TabId, WindowId};
-use crate::coords::ByteIdx;
+use crate::coords::{ByteIdx, CharIdx};
 use crate::tx::{ChangeSet, Edit, Transaction, TxError, TxOrigin};
 
 fn insert(editor: &EditorState, text: &str) -> Transaction {
@@ -62,16 +62,15 @@ fn a_draft_is_edited_but_never_written() {
     assert!(!editor.is_draft(id));
 }
 
-/// `:bnext` skips scratch buffers; deleting one forgets it.
+/// Lists skip scratch buffers; deleting one forgets it.
 #[test]
-fn buffer_cycling_skips_scratch_and_delete_forgets_it() {
+fn listing_skips_scratch_and_delete_forgets_it() {
     let mut editor = EditorState::new();
     let a = editor.open_text("a", Some(PathBuf::from("/tmp/a")));
     let scratch = editor.open_text("s", None);
     let b = editor.open_text("b", Some(PathBuf::from("/tmp/b")));
     editor.set_scratch(scratch);
-    assert_eq!(editor.next_buffer(), a);
-    assert_eq!(editor.next_buffer(), b);
+    assert_eq!(editor.listed_buffer_ids().collect::<Vec<_>>(), [a, b]);
     editor.delete_buffer(scratch, true).unwrap();
     assert!(!editor.is_scratch(scratch));
 }
@@ -160,4 +159,31 @@ fn a_transcript_window_passes_no_bare_gutter_to_other_buffers() {
     assert_eq!(gutter(&editor), bare);
     editor.switch_buffer(other);
     assert_eq!(gutter(&editor), configured);
+}
+
+/// The owner's new text keeps the cursor on its line, or on the line that
+/// took its place, and starts a new undo history. Files are never rewritten.
+#[test]
+fn a_rewritten_draft_keeps_the_cursor_on_its_line() {
+    let mut editor = EditorState::new();
+    let file = editor.open_text("mine\n", None);
+    assert!(editor.rewrite_unsaved(file, "x\n").is_err());
+    let draft = editor.add_unsaved("a\nb\ncc\nd\n");
+    assert!(editor.set_draft(draft));
+    assert!(editor.switch_buffer(draft));
+    for (row, text, now) in [
+        (2, "0\na\nb\ncc\nd\n", (3, 1)),
+        (3, "0\na\nb\nc\nd\n", (3, 0)),
+        (4, "0\na\n", (1, 0)),
+    ] {
+        let at = editor.active_buffer().rope().line_to_char(row);
+        editor.set_cursor(CharIdx(at + usize::from(row < 4)));
+        editor.rewrite_unsaved(draft, text).unwrap();
+        assert_eq!(editor.active_buffer().rope().to_string(), text);
+        let (at_row, col) = editor.cursor_row_byte_col();
+        assert_eq!((at_row.0, col), now, "{text:?}");
+        assert!(!editor.active_buffer().can_undo());
+    }
+    editor.rewrite_unsaved(draft, "").unwrap();
+    assert_eq!(editor.cursor(), CharIdx(0));
 }
