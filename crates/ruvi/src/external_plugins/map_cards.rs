@@ -8,7 +8,8 @@ use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
 use ruvi_tui::ui::flow::{
-    CardsFrame, hit_test_cards, keys_fit, render_card_menu, render_card_typing, render_cards,
+    CardsFrame, GlidingCard, hit_test_cards, keys_fit, render_card_menu, render_card_typing,
+    render_cards,
 };
 use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
@@ -122,7 +123,7 @@ impl CardKeys {
 /// Draws the cards of `session` over the map tab.
 pub(super) fn render(
     (session, map, over): (&FlowSession, &MapLayout, Option<&OverCard>),
-    placement: MapPlacement,
+    (placement, gliding): (MapPlacement, &[GlidingCard]),
     keys: &CardKeys,
     editor: &EditorState,
     grid: &mut CellGrid,
@@ -133,6 +134,7 @@ pub(super) fn render(
     let frame = CardsFrame {
         title: &session.title,
         summary: &session.summary,
+        gliding,
         keys: &match over {
             Some(OverCard::Menu(_)) => menu_keys(),
             Some(OverCard::Typing(_)) => typing_keys(),

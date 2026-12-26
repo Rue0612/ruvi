@@ -28,7 +28,9 @@ use crate::ui::sanitize::sanitize_text;
 
 pub use self::card_menu::{CardMenuHit, hit_test_card_menu, render_card_menu};
 pub use self::card_typing::render_card_typing;
-pub use self::cards::{CardsFrame, cards_canvas, hit_test_cards, keys_fit, render_cards};
+pub use self::cards::{
+    CardsFrame, GlidingCard, cards_canvas, hit_test_cards, keys_fit, render_cards,
+};
 pub use self::layers::FlowMapHit;
 pub use self::map::{
     MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,

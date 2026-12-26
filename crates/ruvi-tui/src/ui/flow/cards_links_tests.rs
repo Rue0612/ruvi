@@ -105,6 +105,7 @@ fn thin_line(style: FlowStyle, theme: &UiTheme) -> Color {
     let map = view.layout(&session, sizes);
     let mut grid = CellGrid::new(AREA.width, AREA.row + AREA.height);
     let frame = CardsFrame {
+        gliding: &[],
         title: "Map",
         summary: &[],
         keys: &[],
