@@ -50,6 +50,10 @@ When you open a file that has a copy, Ruvi asks what to do:
 
 If another Ruvi has the file open with unsaved changes, a message says so instead.
 
+## Writing to Another File
+
+`:w {file}` doesn't replace a file that already exists: it stops with `E13: File exists (add ! to override)`. `:w! {file}` replaces it.
+
 ## Files That Changed on Disk
 
 If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`, `:x`, `:wa`, `:wqa` and `:confirm` ask before writing it:
