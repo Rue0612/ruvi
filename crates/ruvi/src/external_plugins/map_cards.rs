@@ -51,8 +51,20 @@ pub(crate) struct CardKeys {
     back: String,
 }
 
+#[cfg(test)]
+thread_local! {
+    static CARD_KEYS_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn card_keys_reads() -> usize {
+    CARD_KEYS_READS.with(std::cell::Cell::get)
+}
+
 impl CardKeys {
     fn read(registry: &KeymapRegistry) -> Self {
+        #[cfg(test)]
+        CARD_KEYS_READS.with(|c| c.set(c.get() + 1));
         let keys = |ids: &[&str]| keys_of(registry, MAP_FILETYPE, KEYS, ids).concat();
         Self {
             moves: keys(&[SELECT_LEFT, SELECT_DOWN, SELECT_UP, SELECT_RIGHT]),
@@ -260,8 +272,15 @@ impl PluginUi {
     /// Reads the keys shown under the cards from the user's `[keymaps]`.
     pub(crate) fn sync_card_keys(&mut self, editor: &EditorState, registry: &KeymapRegistry) {
         self.maps.drop_old_boxes(&self.flows);
-        if self.cards_here(editor).is_some() {
+        let tab = editor.active_tab_id();
+        if !self.maps.shows_cards(tab, &self.flows) {
+            self.maps.card_keys_sync = None;
+            return;
+        }
+        let key = (tab, registry.revision());
+        if self.maps.card_keys_sync != Some(key) {
             self.maps.card_keys = CardKeys::read(registry);
+            self.maps.card_keys_sync = Some(key);
         }
     }
 }
