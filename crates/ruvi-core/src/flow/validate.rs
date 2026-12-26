@@ -8,9 +8,9 @@ use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
     FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowUpdateSpec, MAX_ACTION_LABEL_CHARS,
-    MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS,
-    MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
-    MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits,
+    MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_FILTERS,
+    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
+    MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
 };
 
 /// Formats the anti-spoofing flow title (`Plugin <plugin>: <title>`).
@@ -61,7 +61,7 @@ pub(super) fn sanitize_checked_single(
     Ok(clean)
 }
 
-fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
+fn validate_node(node: FlowNodeState, layout: FlowLayout) -> Result<FlowNodeState, FlowError> {
     let id = sanitize_single_line(&node.id);
     if id.is_empty() || id.chars().count() > MAX_NODE_TITLE_CHARS {
         return Err(FlowError::InvalidId(id));
@@ -74,8 +74,9 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
             max: MAX_NODE_BODY_CHARS,
         });
     }
-    if node.actions.len() > MAX_FLOW_ACTIONS {
-        return Err(FlowError::TooManyActions(id));
+    let max = max_actions(layout);
+    if node.actions.len() > max {
+        return Err(FlowError::TooManyActions(id, max));
     }
     let mut seen_actions = BTreeSet::new();
     let mut actions = Vec::with_capacity(node.actions.len());
@@ -85,14 +86,12 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
             return Err(FlowError::InvalidId(action_id));
         }
         let label = sanitize_checked_single(&action.label, "action.label", MAX_ACTION_LABEL_CHARS)?;
-        let placeholder = match action.placeholder {
-            Some(p) => Some(sanitize_checked_single(
-                &p,
-                "action.placeholder",
-                MAX_ACTION_LABEL_CHARS,
-            )?),
-            None => None,
+        let short = |text: Option<String>, field| {
+            text.map(|text| sanitize_checked_single(&text, field, MAX_ACTION_LABEL_CHARS))
+                .transpose()
         };
+        let placeholder = short(action.placeholder, "action.placeholder")?;
+        let section = short(action.section, "action.section")?;
         let key = action.key.filter(|c| !c.is_control());
         actions.push(FlowActionState {
             id: action_id,
@@ -100,6 +99,7 @@ fn validate_node(node: FlowNodeState) -> Result<FlowNodeState, FlowError> {
             key,
             input: action.input,
             placeholder,
+            section: section.filter(|s| !s.is_empty()),
         });
     }
     let group = match node.group {
@@ -216,7 +216,7 @@ pub(super) fn validate_nodes(
     let mut seen = BTreeSet::new();
     let mut out = Vec::with_capacity(raw.len());
     for node in raw {
-        let clean = validate_node(node)?;
+        let clean = validate_node(node, layout)?;
         if !seen.insert(clean.id.clone()) {
             return Err(FlowError::InvalidId(clean.id));
         }
@@ -284,7 +284,7 @@ pub(super) fn apply_update(
         session.edges = validate_edges(edges, &session.nodes, session.layout)?;
     }
     for raw in spec.upsert_nodes {
-        let node = validate_node(raw)?;
+        let node = validate_node(raw, session.layout)?;
         if let Some(existing) = session.nodes.iter_mut().find(|n| n.id == node.id) {
             *existing = node;
         } else {

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ruvi_core::flow::{
     FlowActionState, FlowBorder, FlowCardState, FlowEdgeState, FlowError, FlowFilterState,
     FlowFilterUpdate, FlowGroupState, FlowLayout, FlowNodeKind, FlowNodeState, FlowPlace,
-    FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -53,6 +53,11 @@ fn from_proto_span(span: ProtoFlowSpan) -> FlowSpan {
     FlowSpan {
         text: span.text,
         style: from_proto_style(span.style),
+        right: span.right,
+        progress: span.progress.map(|p| FlowProgress {
+            done: p.done,
+            total: p.total,
+        }),
     }
 }
 
@@ -73,6 +78,7 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
             ProtoFlowBorder::Double => FlowBorder::Double,
             ProtoFlowBorder::Rounded => FlowBorder::Rounded,
             ProtoFlowBorder::Dashed => FlowBorder::Dashed,
+            ProtoFlowBorder::Square => FlowBorder::Square,
         },
         style: from_proto_style(card.style),
         status: card.status.map(from_proto_span),
@@ -214,6 +220,7 @@ fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
                 key: a.key,
                 input: a.input,
                 placeholder: a.placeholder,
+                section: a.section,
             })
             .collect(),
         group: node.group,

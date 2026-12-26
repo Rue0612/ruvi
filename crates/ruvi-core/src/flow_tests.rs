@@ -42,6 +42,7 @@ fn action(id: &str, label: &str, key: Option<char>, input: bool) -> FlowActionSt
         key,
         input,
         placeholder: input.then(|| "Ask a question...".to_owned()),
+        section: None,
     }
 }
 
@@ -479,10 +480,8 @@ fn anti_spoofing_sanitization_bounds_and_ownership_cleanup() {
         }],
         ..FlowOpenSpec::default()
     };
-    assert_eq!(
-        store.open("p", too_many_actions),
-        Err(FlowError::TooManyActions("n".into()))
-    );
+    let too_many = FlowError::TooManyActions("n".into(), MAX_FLOW_ACTIONS);
+    assert_eq!(store.open("p", too_many_actions), Err(too_many));
 
     // Plugin crash cleanup drops all flows of that plugin only.
     let other_id = store

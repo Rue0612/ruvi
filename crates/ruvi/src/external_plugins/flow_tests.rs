@@ -60,6 +60,7 @@ fn open_params() -> UiFlowOpenParams {
                         key: Some('r'),
                         input: true,
                         placeholder: Some("Ask AI...".into()),
+                        section: None,
                     },
                     FlowAction {
                         id: "fix".into(),
@@ -67,6 +68,7 @@ fn open_params() -> UiFlowOpenParams {
                         key: Some('f'),
                         input: false,
                         placeholder: None,
+                        section: None,
                     },
                 ],
                 group: None,

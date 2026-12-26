@@ -25,6 +25,8 @@ const EDGE: u16 = 1;
 const KEY_GAP: usize = 3;
 /// The bar on the left of a card with no border.
 const BAR: &str = "▎";
+/// One cell of a progress bar.
+const PROGRESS: &str = "━";
 /// Between the steps of the trail to a hub's own map.
 const TRAIL_SEPARATOR: &str = " › ";
 /// Empty columns between a title and the status at its right end.
@@ -43,6 +45,7 @@ const fn glyphs(border: FlowBorder) -> Option<[&'static str; 6]> {
         FlowBorder::Double => Some(["╔", "╗", "╝", "╚", "═", "║"]),
         FlowBorder::Rounded => Some(["╭", "╮", "╯", "╰", "─", "│"]),
         FlowBorder::Dashed => Some(["┌", "┐", "┘", "└", "╌", "┆"]),
+        FlowBorder::Square => Some(["┌", "┐", "┘", "└", "─", "│"]),
     }
 }
 
@@ -302,13 +305,30 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     }
     for (row, spans) in (b.y + inset + 1..).zip(&card.lines) {
         pen.at = (left, row);
-        for span in spans {
-            pen.write(
-                &span.text,
-                text_color(span.style, theme),
-                CellModifiers::NONE,
-            );
+        draw_line(&mut pen, spans, theme);
+    }
+}
+
+/// One line under a title. A bar takes the room the texts after it leave.
+fn draw_line(pen: &mut Pen<'_>, spans: &[FlowSpan], theme: &UiTheme) {
+    for (at, span) in spans.iter().enumerate() {
+        let texts = spans[at..].iter().map(|s| sanitize_text(&s.text));
+        let after: usize = texts.map(|text| text.as_ref().width()).sum();
+        let free = pen.end.saturating_sub(pen.at.0 + after);
+        if let Some(progress) = span.progress {
+            let filled = progress.filled(free);
+            let done = style_color(FlowStyle::Ok, theme);
+            pen.write(&PROGRESS.repeat(filled), done, CellModifiers::NONE);
+            let left = PROGRESS.repeat(free - filled);
+            pen.write(&left, theme.map.link_fg, CellModifiers::NONE);
+        } else if span.right {
+            pen.at.0 += free;
         }
+        pen.write(
+            &span.text,
+            text_color(span.style, theme),
+            CellModifiers::NONE,
+        );
     }
 }
 

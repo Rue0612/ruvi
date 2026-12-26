@@ -3,7 +3,7 @@
 
 use super::types::{FlowActionState, FlowNodeState};
 
-/// One line of a [`CardMenu`].
+/// One action of a [`CardMenu`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardMenuRow {
     /// Id of the action it runs.
@@ -12,6 +12,19 @@ pub struct CardMenuRow {
     pub label: String,
     /// The key that runs it.
     pub key: Option<char>,
+    /// The heading it is under.
+    pub section: Option<String>,
+}
+
+/// What one line of the drawn menu holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardMenuLine<'a> {
+    /// The action at this index of [`CardMenu::rows`].
+    Row(usize),
+    /// The heading of the actions after it.
+    Heading(&'a str),
+    /// Nothing, before a heading.
+    Empty,
 }
 
 /// The open menu of one card. It keeps the lines it opened with, so an
@@ -37,6 +50,7 @@ impl CardMenu {
             action: action.id.clone(),
             label: action.label.clone(),
             key: action.key.filter(|key| has_key(*key)),
+            section: action.section.clone(),
         };
         let rows: Vec<_> = node.actions.iter().map(row).collect();
         (!rows.is_empty()).then(|| Self {
@@ -53,6 +67,26 @@ impl CardMenu {
         let count = self.rows.len();
         let step = if forward { 1 } else { count - 1 };
         self.selected = (self.selected + step) % count;
+    }
+
+    /// The menu from top to bottom: each action, with its heading over the
+    /// first one that has it.
+    #[must_use]
+    pub fn lines(&self) -> Vec<CardMenuLine<'_>> {
+        let mut lines = Vec::with_capacity(self.rows.len());
+        let mut before = None;
+        for (index, row) in self.rows.iter().enumerate() {
+            let section = row.section.as_deref();
+            if let Some(heading) = section.filter(|_| section != before) {
+                if !lines.is_empty() {
+                    lines.push(CardMenuLine::Empty);
+                }
+                lines.push(CardMenuLine::Heading(heading));
+            }
+            before = section;
+            lines.push(CardMenuLine::Row(index));
+        }
+        lines
     }
 
     /// The line `key` runs.
