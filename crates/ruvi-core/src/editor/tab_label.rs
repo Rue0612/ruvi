@@ -2,7 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{EditorState, TabPage};
+use super::{EditorState, TabId, TabPage};
+
+/// One tab, as a list of the open tabs shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenTab {
+    pub id: TabId,
+    /// The name on the tabline.
+    pub label: String,
+    /// The file in the tab's current window; `None` for a plugin's view and
+    /// for a buffer without a file.
+    pub file: Option<PathBuf>,
+    pub unsaved: bool,
+}
 
 impl EditorState {
     /// The label of every tab, in display order: the label a plugin set, or
@@ -26,6 +38,36 @@ impl EditorState {
                     .and_then(|win| self.unsaved_name(win.buffer_id))
                     .unwrap_or("[No Name]")
                     .to_owned(),
+            })
+            .collect()
+    }
+
+    /// Every tab, the one used last first (the current one, then the one
+    /// before it). A tab not visited yet comes after, in tabline order.
+    #[must_use]
+    pub fn open_tabs_by_use(&self) -> Vec<OpenTab> {
+        let mut snapshots = self.tab_snapshots();
+        let mut order = Vec::new();
+        let used = self.recent_windows().iter();
+        for tab in used.filter_map(|&win| self.tab_of_window(win)) {
+            if let Some(at) = snapshots.iter().position(|snap| snap.id == tab) {
+                order.push(snapshots.remove(at));
+            }
+        }
+        order.append(&mut snapshots);
+        order
+            .into_iter()
+            .map(|snap| {
+                let tab = &self.tab_pages[&snap.id];
+                let window = self.windows.get(&tab.active_window);
+                let buffer = window.and_then(|win| self.buffers.get(&win.buffer_id));
+                let file = buffer.and_then(|buf| buf.path().cloned());
+                OpenTab {
+                    id: snap.id,
+                    label: snap.label,
+                    file: file.filter(|_| tab.label.is_none()),
+                    unsaved: snap.dirty,
+                }
             })
             .collect()
     }

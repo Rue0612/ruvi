@@ -472,12 +472,13 @@ fn tab_focus_reaches_only_open_tabs_of_the_plugin() {
         ..plain()
     };
     let tab = open(&mut editor, &mut tabs, scope, &params).unwrap().tab;
-    let mine = TabFocusParams { tab };
+    let mine = TabFocusParams { tab, block: None };
 
     let other = focus(&mut editor, &tabs, "other", mine).unwrap_err();
     assert_eq!(other.code, PERMISSION_DENIED);
     let user = TabFocusParams {
         tab: TabRef(first.0),
+        block: None,
     };
     assert!(focus(&mut editor, &tabs, "harness", user).is_err());
     assert_eq!(editor.active_tab_id(), first);

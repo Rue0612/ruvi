@@ -72,16 +72,34 @@ pub enum FlowBorder {
     Rounded,
     /// A dashed line.
     Dashed,
+    /// One plain line, square corners.
+    Square,
 }
 
 /// A run of text of a [`FlowCard`] with one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowSpan {
     /// Text; control characters are dropped.
+    #[serde(default)]
     pub text: String,
     /// Style of the text.
     #[serde(default)]
     pub style: FlowStyle,
+    /// In a card's lines: it and what follows go to the right end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub right: bool,
+    /// In a card's lines: a bar before the text, in the line's free room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<FlowProgress>,
+}
+
+/// How far something is, drawn as a bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowProgress {
+    /// Steps done.
+    pub done: u32,
+    /// All steps.
+    pub total: u32,
 }
 
 /// What a node of an `around` map shows beside its title.
@@ -103,6 +121,34 @@ pub struct FlowCard {
     /// The lines under the title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<Vec<FlowSpan>>,
+    /// Name of the map the card is on; without one, the outer map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
+    /// Its fixed place on that map. Without one it takes the free place
+    /// nearest to the middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<FlowPlace>,
+    /// Name of the map it opens. Several cards may open the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
+}
+
+/// A place on an `around` map, counted from the card in the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowPlace {
+    /// Columns to the right; negative to the left.
+    pub column: i16,
+    /// Rows down; negative up.
+    pub row: i16,
+}
+
+/// The two ends of an edge to remove.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowEdgeEnds {
+    /// Source node id.
+    pub from: String,
+    /// Destination node id.
+    pub to: String,
 }
 
 /// Tri-state update for [`UiFlowUpdateParams::active_filter`]: omitted keeps
@@ -228,6 +274,10 @@ pub struct FlowAction {
     /// Optional placeholder shown when `input` is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
+    /// In the menu of a card: the heading over it, and over the actions
+    /// after it that have the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 /// One node in a `ui/flow` graph.
@@ -324,6 +374,10 @@ pub struct UiFlowOpenParams {
     /// The line over an `around` map, such as its counts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub summary: Vec<FlowSpan>,
+    /// There is something behind an `around` map: going out of its outer
+    /// map closes it, as `q` does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
 }
 
 /// `ui/flow/open` result.
@@ -335,7 +389,8 @@ pub struct UiFlowOpenResult {
 
 /// `ui/flow/update` parameters (Plugin → Ruvi): supports either full
 /// replacement (`nodes`/`edges`) or incremental mutations
-/// (`upsertNodes`/`upsertEdges`/`removeNodes`), plus optional `active`/`mode`.
+/// (`upsertNodes`/`upsertEdges`/`removeNodes`/`removeEdges`), plus optional
+/// `active`/`mode`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFlowUpdateParams {
@@ -359,6 +414,9 @@ pub struct UiFlowUpdateParams {
     /// Remove nodes by id (and any incident edges).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_nodes: Vec<String>,
+    /// Remove edges by their two ends, before `upsertEdges`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_edges: Vec<FlowEdgeEnds>,
     /// Set active node id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<String>,

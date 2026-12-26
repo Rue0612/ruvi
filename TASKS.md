@@ -15,7 +15,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T3.3` Pickers. Done: files, text search and recent files. Missing: word, help, keymaps, commands, diagnostics, buffers, Git status and themes with live preview.
+- `T3.3` Pickers. Done: files, text search and recent files and open tabs. Missing: word, help, keymaps, commands, diagnostics, Git status and themes with live preview.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog. Missing: symbols, inlay hints, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 
@@ -35,7 +35,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 ## v1
 
 - `T7.4` User config written in Rust (`~/.config/ruvi/src/main.rs`), run as a local plugin.
-- `T7.5` More grammars, the full Mason registry, and a first `ruvi-gui`.
+- `T7.5` More grammars, the full Mason registry, and a first `ruvi-gui`, where splits come back as an option (decision 0051).
 - `T7.6` Official AI plugins, in their own repositories: `ruvi-mcp` and `ruvi-harness` (`docs/harness-architecture.md`).
 
 ## Later, not scheduled

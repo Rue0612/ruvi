@@ -26,6 +26,7 @@ use super::flow::PluginFlows;
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
+use super::map_typing::OverCard;
 use super::review::PluginReviews;
 
 /// What the label of a map tab starts with, before the review's title.
@@ -42,6 +43,8 @@ pub(super) struct MapTab {
     view: MapView,
     /// The code shown in place of the map, if any.
     code: Option<MapCode>,
+    /// What is open over the map, for one of its cards.
+    pub(super) over: Option<OverCard>,
     /// The mode the flow had when last synced.
     mode: FlowViewMode,
     /// The tab the user was in when it opened.
@@ -55,9 +58,9 @@ pub(super) struct MapTab {
 pub(crate) struct MapTabs {
     pub(super) tabs: Vec<MapTab>,
     /// The minimap settings of `config.toml`.
-    options: MinimapOptions,
+    pub(super) options: MinimapOptions,
     /// The minimap shown first now (`<leader>hto` switches it).
-    minimap: MinimapScope,
+    pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
 }
@@ -220,13 +223,6 @@ impl MapTabs {
         self.tabs.iter().find(|t| t.tab == tab).map(|t| t.flow)
     }
 
-    /// Whether tab `tab` shows a map of cards.
-    pub(crate) fn shows_cards(&self, tab: TabId, flows: &PluginFlows) -> bool {
-        let flow = self.flow_in(tab);
-        let mut sessions = flows.sessions().iter();
-        sessions.any(|s| Some(s.id) == flow && is_cards(s))
-    }
-
     /// Closes the map tab the user is in and goes back to the tab they came
     /// from. The next [`Self::sync`] closes its flow.
     pub(crate) fn close_here(&mut self, editor: &mut EditorState) {
@@ -283,13 +279,20 @@ impl MapTabs {
         let map = tab.view.layout(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area, session));
         let theme = theme.for_plugin(&session.plugin);
+        grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let keys = &self.card_keys;
-            map_cards::render((session, &map), placement, keys, editor, grid, &theme);
+            map_cards::render(
+                (session, &map, tab.over.as_ref()),
+                placement,
+                keys,
+                editor,
+                grid,
+                &theme,
+            );
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         }
-        grid.set_cursor(None, grid.cursor_shape());
     }
 
     /// A click at screen `(col, row)` in the map tab of the active tab:
@@ -447,8 +450,9 @@ pub(super) fn open_tab(
         tab,
         win,
         buffer,
-        view: MapView::default(),
+        view: MapView::opening(session),
         code: None,
+        over: None,
         mode,
         came_from,
         waiting: review.filter(|_| mode == FlowViewMode::Map),
