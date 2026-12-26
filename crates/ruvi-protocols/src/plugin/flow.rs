@@ -377,6 +377,10 @@ pub struct UiFlowOpenParams {
     /// The line over an `around` map, such as its counts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub summary: Vec<FlowSpan>,
+    /// There is something behind an `around` map: going out of its outer
+    /// map closes it, as `q` does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
 }
 
 /// `ui/flow/open` result.

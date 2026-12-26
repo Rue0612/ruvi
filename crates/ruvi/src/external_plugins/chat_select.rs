@@ -8,7 +8,7 @@ use ruvi_core::chat::ChatBlockKind;
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_protocols::plugin::{ChatOpenParams, TabRef, methods};
 
-use super::{ChatTab, ChatTabs, Notice, chat_area};
+use super::{ChatTab, ChatTabs, Notice};
 
 impl ChatTab {
     /// The indices of the marked blocks.
@@ -21,7 +21,7 @@ impl ChatTab {
 
     /// The index of the selected block, after taking in a search's move.
     pub(super) fn selected(&mut self, editor: &mut EditorState) -> Option<usize> {
-        let area = chat_area(editor);
+        let area = self.area(editor);
         self.settle(editor, area);
         let layout = self.layout_for(area.width);
         self.view.selected(&layout)
@@ -101,10 +101,13 @@ impl ChatTabs {
     /// A click on screen row `row` of the chat: selects the message there,
     /// and opens it when it is a review.
     pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) {
-        let area = chat_area(editor);
         let Some(chat) = self.active_mut(editor) else {
             return;
         };
+        let area = chat.area(editor);
+        if row < area.row {
+            return;
+        }
         chat.settle(editor, area);
         let at = chat.view.top + usize::from(row.saturating_sub(area.row));
         let mut view = chat.view;

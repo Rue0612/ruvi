@@ -93,6 +93,9 @@ pub(crate) fn mouse(
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) -> bool {
+    if super::context_menu::right_click(mouse, services) {
+        return true;
+    }
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
@@ -147,6 +150,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_home_hints(editor, modal.registry());
+    let chats = &mut externals.plugin_ui_mut().chats;
+    chats.sync_place_keys(editor, modal.registry());
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
@@ -239,6 +244,9 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     if ui.chats.here(editor) {
         let focused = ui.docked.has_focus(editor.active_tab_id());
         ui.chats.render(editor, grid, theme, focused);
+        if let Some(map) = ui.chats.map_here(editor) {
+            ui.maps.render_over_chat(map, editor, grid, theme);
+        }
     }
 }
 
