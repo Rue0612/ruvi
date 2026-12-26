@@ -22,6 +22,7 @@
 //! (`char`s), not bytes or UTF-16 units, so every language can index a line
 //! without extra work.
 
+mod browser;
 mod capability;
 mod chat;
 mod editor;
@@ -39,6 +40,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub use self::browser::{BrowserOpenParams, BrowserOpenResult};
 pub use self::capability::{
     Capability, EVENT_NAMES, PROTOCOL_VERSION, STATE_EVENT_NAMES, UnknownCapability,
 };
