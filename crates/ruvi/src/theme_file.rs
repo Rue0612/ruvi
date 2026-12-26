@@ -99,6 +99,7 @@ pub struct ThemeFile {
     pub tabline_count_fg: Option<String>,
     /// Color of the counts of tabs that don't fit.
     pub tabline_hidden_fg: Option<String>,
+    pub tabline_preview_fg: Option<String>,
     /// Mark before the current tab's label.
     pub tabline_indicator_fg: Option<String>,
     /// Mark before every other tab's label.

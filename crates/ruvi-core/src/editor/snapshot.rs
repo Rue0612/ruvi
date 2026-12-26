@@ -167,6 +167,11 @@ impl EditorState {
                     dirty,
                     window_count: tp.root.window_ids().len(),
                     hovered: self.hovered_tab == Some(*tid),
+                    preview: tp.root.window_ids().len() == 1
+                        && self
+                            .windows
+                            .get(&tp.active_window)
+                            .is_some_and(|w| self.is_preview(w.buffer_id)),
                 }
             })
             .collect()

@@ -377,7 +377,8 @@ fn a_file_opened_from_a_plugin_tab_follows_its_root() {
     };
     tabs.insert(plugin_tab, context);
 
-    editor.open_file(&inside).unwrap();
+    let kept = editor.open_file(&inside).unwrap();
+    editor.pin(kept);
     let inside_tab = editor.active_tab_id();
     editor.switch_tab(plugin_tab);
     editor.open_file(&other).unwrap();

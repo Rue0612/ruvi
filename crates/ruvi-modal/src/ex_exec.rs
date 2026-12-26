@@ -159,10 +159,16 @@ impl ModalEngine {
                 editor.only_active_window().map_err(map_layout_error)?;
                 Ok(DispatchOutcome::Continue)
             }
+            ExCommand::Pin => {
+                let _ = editor.pin(editor.active_buffer_id());
+                Ok(DispatchOutcome::Continue)
+            }
             ExCommand::TabNew(path) => {
                 self.exit_visual_on_focus_change();
                 if let Some(p) = path {
                     self.open_file_and_warn(editor, Path::new(&p))?;
+                    // A tab asked for by name is kept.
+                    let _ = editor.pin(editor.active_buffer_id());
                 } else {
                     editor.new_tab();
                 }

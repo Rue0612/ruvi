@@ -109,7 +109,7 @@ impl EditorState {
     /// Takes `windows` out of their tabs, with the tabs left empty, and closes
     /// the files no window shows any more. Scratch and draft buffers stay:
     /// their owners delete them. At least one other window must be open.
-    fn remove_windows(&mut self, windows: &[WindowId]) {
+    pub(super) fn remove_windows(&mut self, windows: &[WindowId]) {
         let mut shown = Vec::new();
         for &id in windows {
             let Some(tab_id) = self.tab_of_window(id) else {
