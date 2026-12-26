@@ -209,6 +209,7 @@ const fn kind(kind: wire::ChatBlockKind) -> ChatBlockKind {
         wire::ChatBlockKind::Question => ChatBlockKind::Question,
         wire::ChatBlockKind::Permission => ChatBlockKind::Permission,
         wire::ChatBlockKind::Notice => ChatBlockKind::Notice,
+        wire::ChatBlockKind::Warning => ChatBlockKind::Warning,
     }
 }
 
