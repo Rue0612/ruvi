@@ -134,6 +134,7 @@ impl PluginFlows {
             active_filter: params.active_filter,
             layout: from_proto_layout(params.layout),
             summary: map_spans(params.summary),
+            back: params.back,
         };
         let id = self
             .store
