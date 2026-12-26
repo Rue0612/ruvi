@@ -353,7 +353,7 @@ A flow is a graph of cards, for a tour or a review:
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
 - **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card.
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
-- **`active`:** the first card shown; the first node by default.
+- **`active`:** the first card shown; the first node by default. On an open map of cards, `active` in `ui/flow/update` and `node` in `ui/flow/focus` select that card and go to the map it is on, once no menu or text box is open. Leave them out to keep the card the user is on.
 - **`actions`:** `input: true` asks for a line of text first, with an optional `placeholder`. On a map of cards, the text box opens beside the card and never sends an empty text.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.

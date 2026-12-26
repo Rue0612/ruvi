@@ -187,3 +187,63 @@ fn asking_for_an_open_map_goes_to_it_and_back_returns() {
     let _ = ui.map_command(BACK, &mut editor);
     assert_eq!(editor.active_tab_id(), elsewhere);
 }
+
+/// Sends the map's flow `method` with `params`, as its plugin would.
+fn ask(ui: &mut PluginUi, editor: &mut EditorState, update: bool, params: Value) {
+    if update {
+        let params = serde_json::from_value(params).unwrap();
+        let _ = ui.flows.handle_update("harness", params).unwrap();
+    } else {
+        let params = serde_json::from_value(params).unwrap();
+        let _ = ui.flows.handle_focus("harness", &params).unwrap();
+    }
+    let _ = ui.sync_maps(editor);
+}
+
+#[test]
+fn an_open_map_goes_to_the_card_its_plugin_asks_for() {
+    let (mut ui, mut editor) = with_map(&[2, 1]);
+    let flow = ui.maps.flow_in(editor.active_tab_id()).unwrap();
+    let _ = ui.map_command(SELECT_RIGHT, &mut editor);
+    assert_eq!(selected(&mut ui, &editor), "p1");
+    ask(
+        &mut ui,
+        &mut editor,
+        false,
+        json!({ "flow": flow, "node": "p0/a1" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0/a1");
+    ask(
+        &mut ui,
+        &mut editor,
+        true,
+        json!({ "flow": flow, "active": "p0" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0");
+    let _ = ui.map_command(SELECT_RIGHT, &mut editor);
+    ask(
+        &mut ui,
+        &mut editor,
+        true,
+        json!({ "flow": flow, "title": "New" }),
+    );
+    ask(&mut ui, &mut editor, false, json!({ "flow": flow }));
+    assert_eq!(selected(&mut ui, &editor), "p1", "the user's card stays");
+}
+
+#[test]
+fn the_card_asked_for_waits_for_an_open_menu() {
+    let (mut ui, mut editor) = with_map(&[1]);
+    let flow = ui.maps.flow_in(editor.active_tab_id()).unwrap();
+    let _ = ui.map_command(ACTIONS, &mut editor);
+    ask(
+        &mut ui,
+        &mut editor,
+        false,
+        json!({ "flow": flow, "node": "p0/a0" }),
+    );
+    assert_eq!(selected(&mut ui, &editor), "p0");
+    ui.maps.tabs[0].over = None;
+    let _ = ui.sync_maps(&mut editor);
+    assert_eq!(selected(&mut ui, &editor), "p0/a0");
+}

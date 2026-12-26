@@ -19,7 +19,7 @@ use super::map_actions::{
     ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP, ZOOM_IN,
 };
 use super::map_menu::menu_keys;
-use super::map_tab::{MapTabs, layout_here, map_area};
+use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
 use super::map_typing::{OverCard, typing_keys};
 
 /// Word for the keys that move between cards.
@@ -182,6 +182,24 @@ impl MapTabs {
         };
         map.came_from = here;
         let _ = editor.switch_tab(map.tab);
+    }
+
+    /// Goes to the card each plugin asked for on its open map of cards. While
+    /// a menu or a text box is open over the map, the card waits for it to
+    /// close. Returns whether a map changed.
+    pub(super) fn follow_plugins(&mut self, flows: &mut PluginFlows, editor: &EditorState) -> bool {
+        self.drop_old_boxes(flows);
+        let free = self.tabs.iter().filter(|t| t.over.is_none());
+        let free: Vec<_> = free.map(|t| (t.flow, t.tab)).collect();
+        let mut changed = false;
+        for (flow, tab) in free {
+            let session = flows.session_mut(flow).filter(|s| is_cards(s));
+            if let (Some(session), Some((_, view))) = (session, self.view_mut(tab)) {
+                let area = canvas_size(map_area(editor), session);
+                changed |= view.follow(session, sizes(editor), area);
+            }
+        }
+        changed
     }
 }
 
