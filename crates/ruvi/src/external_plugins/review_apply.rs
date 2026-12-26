@@ -56,7 +56,9 @@ pub(super) fn plan_apply(
                     .buffer(bid)
                     .ok_or_else(|| stale(format!("buffer {} closed during review", bid.0)))?;
                 check_version(bid, buf, file.base_version)?;
-            } else if let Some(bid) = find_open_buffer_by_path(editor, &file.path) {
+            } else if let Some(bid) = find_open_buffer_by_path(editor, &file.path)
+                .filter(|&id| !editor.is_untouched(id) || saved(editor, id, &plan))
+            {
                 let buf = editor.buffer(bid).expect("open buffer");
                 // The final text is there when an earlier try saved it.
                 if *buf.rope() != file.before_text() && *buf.rope() != plan.final_text {
@@ -82,6 +84,13 @@ pub(super) fn plan_apply(
         return Ok(plans);
     }
     Err(refusal(session, &changed))
+}
+
+/// Whether an earlier try of this finish wrote `plan` through buffer `id`.
+fn saved(editor: &EditorState, id: BufferId, plan: &FileApplyPlan) -> bool {
+    editor.buffer(id).is_some_and(|buf| {
+        *buf.rope() == plan.final_text && DiskBase::of(buf).check(&plan.path).is_ok()
+    })
 }
 
 /// Saves the accepted hunks of every file no buffer holds; `plans` then
@@ -126,9 +135,18 @@ fn save_one(
     let text = |err: DiskBaseError| err.to_string();
     base.check(&plan.path).map_err(text)?;
     let open: Vec<BufferId> = editor.buffer_ids().collect();
-    let id = editor
-        .open_file_hidden(&plan.path)
-        .map_err(|err| text(err.into()))?;
+    let id = match find_open_buffer_by_path(editor, &plan.path) {
+        // Unseen, and maybe older than the file it is about to write.
+        Some(id) => {
+            editor
+                .reload_buffer_from_disk(id)
+                .map_err(|err| text(err.into()))?;
+            id
+        }
+        None => editor
+            .open_file_hidden(&plan.path)
+            .map_err(|err| text(err.into()))?,
+    };
     let changed = editor
         .buffer(id)
         .ok_or_else(|| stale("the buffer closed"))
