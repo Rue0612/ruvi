@@ -105,6 +105,11 @@ pub struct View {
     /// then carries the selected line.
     #[serde(default)]
     pub list: bool,
+    /// Line of a list to move the cursor to, counted from 0. Omitted: the
+    /// first line when it opens, and the same line on an update. An older
+    /// Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<usize>,
     /// Keys the view reacts to.
     #[serde(default)]
     pub keys: Vec<ViewKey>,
