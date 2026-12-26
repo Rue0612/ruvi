@@ -56,7 +56,7 @@ fn the_word_is_typed_holds_and_is_erased() {
     }
     assert!(editor.advance_preview_word(at(start, 2660)));
     assert_eq!(word(&editor), "");
-    assert_eq!(editor.next_animation_deadline(), None, "idle at rest");
+    assert_eq!(editor.animation_wait(start), None, "idle at rest");
 }
 
 #[test]
@@ -64,9 +64,12 @@ fn it_wakes_only_when_the_word_changes() {
     let (mut editor, _dir) = looking_at_a_file(true);
     let start = Instant::now();
     editor.advance_preview_word(start);
-    assert_eq!(editor.next_animation_deadline(), Some(at(start, 60)));
+    assert_eq!(
+        editor.animation_wait(start),
+        Some(Duration::from_millis(60))
+    );
     editor.advance_preview_word(at(start, 420));
-    assert_eq!(editor.next_animation_deadline(), Some(at(start, 2420)));
+    assert_eq!(editor.animation_wait(at(start, 420)), Some(HOLD));
 }
 
 #[test]
@@ -78,7 +81,7 @@ fn a_key_skips_it_and_the_next_file_plays_it_again() {
     editor.skip_preview_word();
     assert!(editor.advance_preview_word(at(start, 430)), "redraws");
     assert_eq!(word(&editor), "");
-    assert_eq!(editor.next_animation_deadline(), None);
+    assert_eq!(editor.animation_wait(Instant::now()), None);
 
     look_at(&mut editor, &dir, "fourth.rs");
     editor.advance_preview_word(at(start, 1000));
@@ -104,5 +107,5 @@ fn without_animation_the_word_stays_and_nothing_wakes() {
     let (mut editor, _dir) = looking_at_a_file(false);
     assert!(!editor.advance_preview_word(Instant::now()));
     assert_eq!(word(&editor), "preview");
-    assert_eq!(editor.next_animation_deadline(), None);
+    assert_eq!(editor.animation_wait(Instant::now()), None);
 }

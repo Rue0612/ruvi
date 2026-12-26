@@ -104,14 +104,16 @@ impl EditorState {
         }
     }
 
-    /// When the next timed change of the screen is due: a letter of the
-    /// preview tab's word, or the end of the yank flash. `None` at rest.
+    /// How long after `now` the next timed change of the screen is due: a
+    /// letter of the preview tab's word, or the end of the yank flash. `None`
+    /// at rest.
     #[must_use]
-    pub fn next_animation_deadline(&self) -> Option<Instant> {
+    pub fn animation_wait(&self, now: Instant) -> Option<Duration> {
         [self.preview_word.next, self.yank_flash_deadline()]
             .into_iter()
             .flatten()
             .min()
+            .map(|due| due.saturating_duration_since(now))
     }
 }
 

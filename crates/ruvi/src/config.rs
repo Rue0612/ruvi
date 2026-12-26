@@ -294,26 +294,6 @@ impl Default for StatuscolumnConfig {
     }
 }
 
-/// Language server progress window (`[lsp_progress]` in `config.toml`),
-/// like fidget.nvim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LspProgressConfig {
-    /// Show what language servers are busy with in the bottom-right corner (`true`).
-    pub enabled: bool,
-    /// How long finished work stays in the window, in milliseconds (`3000`).
-    pub linger_ms: u64,
-}
-
-impl Default for LspProgressConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            linger_ms: 3000,
-        }
-    }
-}
-
 /// Longest wait for a language server's formatting before saving as is,
 /// in milliseconds (like conform.nvim's `timeout_ms`).
 const DEFAULT_FORMAT_TIMEOUT_MS: u64 = 500;
@@ -1180,7 +1160,9 @@ pub mod history;
 pub mod report;
 pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
+mod lsp_progress;
 mod tab_close;
+pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
 #[cfg(test)]
 mod tests;
