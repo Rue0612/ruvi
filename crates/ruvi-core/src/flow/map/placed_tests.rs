@@ -348,3 +348,32 @@ fn a_new_far_column_moves_nothing_beside_another_team() {
         store.update("harness", id, gone).unwrap();
     }
 }
+
+#[test]
+fn a_view_the_user_moved_stays_when_a_column_comes_on_its_left() {
+    let mut store = teams();
+    let mut view = MapView::default();
+    let wide = node("far", "", Some((2, 0)), "");
+    let add = |store: &mut FlowStore, node: FlowNodeState| {
+        let id = store.sessions()[0].id;
+        let spec = FlowUpdateSpec {
+            upsert_nodes: vec![node],
+            ..FlowUpdateSpec::default()
+        };
+        store.update("harness", id, spec).unwrap();
+    };
+    add(&mut store, wide);
+    view.select(session(&mut store), "far");
+    let map = view.layout(session(&mut store), SIZES);
+    view.keep_visible(&map, SIZES.view);
+    let at = |view: &MapView, store: &mut FlowStore| {
+        let map = view.layout(session(store), SIZES);
+        let far = map.find("far").unwrap();
+        view.placement(&map, SIZES.view)
+            .to_view((far.x, far.y), SIZES.view)
+    };
+    let before = at(&view, &mut store);
+    assert!(before.is_some());
+    add(&mut store, node("left", "", Some((-2, 0)), ""));
+    assert_eq!(at(&view, &mut store), before);
+}

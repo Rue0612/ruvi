@@ -267,9 +267,10 @@ pub struct MapView {
     pub level: Option<String>,
     /// The named maps the user came through, the outer one first.
     pub came: Vec<MapStep>,
-    /// Whether [`Self::scroll`] says where the view is; else a map with a
-    /// middle keeps it centered.
-    pub scrolled: bool,
+    /// The middle of the map when [`Self::scroll`] was set, so that cards
+    /// that come later don't move what is on screen. `None` until the user
+    /// moved the view: a map with a middle is centered then.
+    pub scrolled: Option<(usize, usize)>,
 }
 
 #[cfg(test)]

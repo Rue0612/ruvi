@@ -401,7 +401,7 @@ impl MapView {
             card: card.to_owned(),
         });
         self.scroll = (0, 0);
-        self.scrolled = false;
+        self.scrolled = None;
         first.is_none_or(|first| self.select(session, &first)) || self.level.is_some()
     }
 
@@ -418,7 +418,7 @@ impl MapView {
             let card = card.or_else(|| first_to_see(session, step.map.as_deref()));
             self.level = step.map;
             self.scroll = (0, 0);
-            self.scrolled = false;
+            self.scrolled = None;
             if let Some(card) = card {
                 let _ = self.select(session, &card);
             }
@@ -432,7 +432,7 @@ impl MapView {
         self.came.clear();
         self.level = None;
         self.scroll = (0, 0);
-        self.scrolled = false;
+        self.scrolled = None;
         let cards = cards_of(session, None);
         let middle = cards.iter().find(|(_, at)| *at == MIDDLE);
         if let Some(id) = middle.map(|(n, _)| session.nodes[*n].id.clone()) {
@@ -442,7 +442,7 @@ impl MapView {
 
     /// Shows the map from afar. Returns whether it did not before.
     pub(super) fn go_afar(&mut self) -> bool {
-        self.scrolled = false;
+        self.scrolled = None;
         std::mem::replace(&mut self.zoom, MapZoom::Groups) != MapZoom::Groups
     }
 
