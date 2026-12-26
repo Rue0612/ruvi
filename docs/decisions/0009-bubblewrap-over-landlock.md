@@ -1,6 +1,6 @@
 # 0009. Plugins run inside bubblewrap, on top of Landlock
 
-Accepted, 2026-12-12
+Accepted, 2026-12-12. The `network` grant is superseded by 0057.
 
 **Decision:**
 - When `bwrap` is installed, Ruvi starts `ruvi --sandbox-exec` inside it. Landlock still applies inside.

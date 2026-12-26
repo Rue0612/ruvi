@@ -34,10 +34,11 @@ allow   = ["ui"]
 - `version` — As in `Cargo.toml`: `"1.2"` is any `1.x` from `1.2.0`, `"=1.2.3"` is exact, `">=1, <2"` works. It matches release tags (`v1.2.3` or `1.2.3`). Pre-releases need to be named
 - `rev` — A full 40-character commit, instead of `version`. Installs only the source, for the plugin's developer
 - `allow` — Permissions you grant; none by default (`:help capabilities`)
+- `sites` — Sites it may reach on the internet, such as `["api.example.com"]`; none by default (`:help plugin-sites`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `env` and `config`. The longest matching path wins
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins
 
 How they install:
 

@@ -303,12 +303,12 @@ fn a_page_that_is_not_https_is_refused_without_a_question() {
     assert_eq!(rig.externals.plugin_ui().confirms.pending_len(), 0);
 }
 
-// Why: opening links is a permission of its own; neither windows nor the
-// network give it (decision 0056).
+// Why: opening links is a permission of its own; neither windows nor
+// starting programs give it (decision 0056).
 #[test]
 fn a_page_needs_its_own_permission() {
     let request = r#"{"jsonrpc":"2.0","id":7,"method":"browser/open","params":{"url":"https://example.com"}}"#;
-    let allow = [Capability::Ui, Capability::Network, Capability::Exec];
+    let allow = [Capability::Ui, Capability::Exec];
     let (message, rig) = Rig::start_allowing(request, false, &allow).answer();
     assert!(
         message.contains(&format!("code:{PERMISSION_DENIED}")),

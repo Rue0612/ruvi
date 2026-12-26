@@ -8,7 +8,8 @@ use std::sync::Arc;
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
 use ruvi_core::plugin_api::Grants;
-use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
+use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed, refuse_sites};
+use ruvi_core::site::granted_sites;
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
@@ -93,6 +94,13 @@ impl Externals {
                     continue;
                 }
             };
+            // First, because `allow_unsandboxed` doesn't change it.
+            if !manifest.permissions.sites.is_empty()
+                && let Some(refused) = refuse_sites(sandbox, Unsandboxed::current())
+            {
+                warnings.push(format!("Plugin {} {refused}", spec.name));
+                continue;
+            }
             // No sandbox on this system: not started without the opt-in,
             // with a warning otherwise (decision 0006).
             let unsandboxed = sandbox.is_none().then(Unsandboxed::current).flatten();
@@ -120,6 +128,7 @@ impl Externals {
                     data_dir: paths.plugin_data_dir(&spec.name),
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
+                    sites: granted_sites(&manifest.permissions.sites, &resolved.sites),
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -179,3 +188,7 @@ impl Externals {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "load_tests.rs"]
+mod tests;

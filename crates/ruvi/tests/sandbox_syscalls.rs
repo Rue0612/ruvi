@@ -51,8 +51,7 @@ fn can_run() -> bool {
     ready
 }
 
-/// The lines `script` prints as a plugin that may run programs and use the
-/// network.
+/// The lines `script` prints as a plugin that may run programs.
 fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
     let world = World::new();
     let path_var = std::env::var_os("PATH");
@@ -63,7 +62,7 @@ fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
         source: &world.data,
         data_dir: &world.data,
         root: None,
-        granted: &[Capability::Exec, Capability::Network],
+        granted: &[Capability::Exec],
         program: &python,
         path_var: path_var.as_deref(),
         home: None,

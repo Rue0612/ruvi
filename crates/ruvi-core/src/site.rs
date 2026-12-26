@@ -1,7 +1,10 @@
-//! The name of an internet site a plugin may reach (decision 0056).
+//! The name of an internet site a plugin may reach (decision 0057).
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
 
 /// Why a text is not a site name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -26,13 +29,40 @@ const LOCAL_ENDINGS: [&str; 3] = ["localhost", "local", "internal"];
 
 /// A public domain name, lowercase. The only way to build one is to parse it,
 /// so the config, the manifest and the filter all read a name the same way.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Site(String);
 
 impl Site {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// The sites a plugin reaches: those its manifest `requested` that the user
+/// `allowed`. One it never asked for stays closed, as with capabilities.
+#[must_use]
+pub fn granted_sites(requested: &[Site], allowed: &[Site]) -> BTreeSet<Site> {
+    requested
+        .iter()
+        .filter(|site| allowed.contains(site))
+        .cloned()
+        .collect()
+}
+
+impl TryFrom<String> for Site {
+    type Error = String;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        raw.parse()
+            .map_err(|error: SiteError| format!("`{}`: {error}", raw.escape_debug()))
+    }
+}
+
+impl From<Site> for String {
+    fn from(site: Site) -> Self {
+        site.0
     }
 }
 
