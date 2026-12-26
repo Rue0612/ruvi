@@ -206,6 +206,8 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
 - `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
+- `chat/map` — `{ "tab" }`. The user wants the chat's card on your map
+- `ui/pending/open` — `{ "id", "map"?: true }`. The user chose an item of `ui/pending`: open it where they answer, or show its card with `map`
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
@@ -238,7 +240,9 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
 | `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
-| `tab/focus` | `ui` | `{ "tab" }` → `null`. Goes to a tab the plugin opened |
+| `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map`. `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
+| `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
+| `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }] }` → `{ "input" }`. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |

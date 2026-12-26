@@ -21,9 +21,9 @@ use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put, put_text};
 /// Rows of the tab below the cards: the keys.
 const KEYS_ROWS: u16 = 1;
 /// Empty columns at both ends of the first and last row.
-const EDGE: u16 = 1;
+pub(super) const EDGE: u16 = 1;
 /// Empty columns between two keys.
-const KEY_GAP: usize = 3;
+pub(super) const KEY_GAP: usize = 3;
 /// The bar on the left of a card with no border.
 const BAR: &str = "▎";
 /// One cell of a progress bar.
@@ -120,6 +120,19 @@ pub fn hit_test_cards(
     map.hit_test(x, y)
 }
 
+/// The steps of a trail, the last one bright.
+pub(super) fn trail_runs<'a>(trail: &'a [String], theme: &UiTheme) -> Vec<(&'a str, Color)> {
+    let muted = theme.plugin_fg(PluginRole::Muted);
+    let mut runs = Vec::new();
+    if let Some((here, before)) = trail.split_last() {
+        for title in before {
+            runs.extend([(title.as_str(), muted), (TRAIL_SEPARATOR, muted)]);
+        }
+        runs.push((here.as_str(), theme.fg));
+    }
+    runs
+}
+
 /// The summary, or the trail to the hub whose map this is.
 fn draw_header(
     map: &MapLayout,
@@ -131,11 +144,7 @@ fn draw_header(
     let muted = theme.plugin_fg(PluginRole::Muted);
     let mut runs: Vec<(&str, Color)> = Vec::new();
     if map.trail.len() > 1 {
-        let (here, before) = map.trail.split_last().unwrap_or((&map.trail[0], &[]));
-        for title in before {
-            runs.extend([(title.as_str(), muted), (TRAIL_SEPARATOR, muted)]);
-        }
-        runs.push((here, theme.fg));
+        runs = trail_runs(&map.trail, theme);
     } else if let Some(level) = &map.level {
         runs.extend([(frame.title, muted), (TRAIL_SEPARATOR, muted)]);
         runs.push((level, theme.fg));
@@ -158,7 +167,7 @@ fn keys_width(area: Rect) -> usize {
 }
 
 /// Columns `keys` take in the last row.
-fn keys_cells(keys: &[(String, String)]) -> usize {
+pub(super) fn keys_cells(keys: &[(String, String)]) -> usize {
     let cells = |(key, desc): &(String, String)| {
         key.as_str().width() + 1 + sanitize_text(desc).as_ref().width()
     };
@@ -177,7 +186,22 @@ fn draw_keys(keys: &[(String, String)], area: Rect, grid: &mut CellGrid, theme: 
     if area.height <= MAP_HEADER_ROWS {
         return;
     }
-    let row = area.row + area.height - KEYS_ROWS;
+    let row = Rect {
+        row: area.row + area.height - KEYS_ROWS,
+        height: KEYS_ROWS,
+        ..area
+    };
+    draw_keys_in(keys, row, grid, theme);
+}
+
+/// [`draw_keys`], in the only row of `area`.
+pub(super) fn draw_keys_in(
+    keys: &[(String, String)],
+    area: Rect,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let row = area.row;
     let width = keys_width(area);
     let mut shown = keys;
     while !keys_fit(shown, area) {

@@ -1,4 +1,4 @@
-//! The pending list: what waits for the user in the plugins' chats, in the
+//! The pending list: what waits for the user in the plugins, in the
 //! picker's float.
 
 use std::ops::Range;
@@ -8,9 +8,9 @@ use crate::external_plugins::PendingItem;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
 
-const PENDING_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
+const PENDING_FOOTER: &str = "Enter open · Ctrl-t map · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
 
-/// The blocks that wait for the user.
+/// What waits for the user.
 pub(crate) struct PendingSource {
     items: Vec<PendingItem>,
     ranker: Ranker,
@@ -24,6 +24,19 @@ impl PendingSource {
             items,
             ranker: Ranker::new(),
             hits: Vec::new(),
+        }
+    }
+
+    fn item(&self, index: usize) -> Option<&PendingItem> {
+        self.items.get(*self.hits.get(index)?)
+    }
+}
+
+impl PendingItem {
+    fn request(&self, map: bool) -> HostRequest {
+        HostRequest::OpenPending {
+            target: self.target.clone(),
+            map,
         }
     }
 }
@@ -61,7 +74,7 @@ impl PickerSource for PendingSource {
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
-                let line = format!("{} {} {}", p.kind, p.text, p.chat);
+                let line = format!("{} {} {}", p.kind, p.text, p.place);
                 ranker.score(&line, query).map(|score| (score, i))
             })
             .collect();
@@ -76,18 +89,20 @@ impl PickerSource for PendingSource {
             .take(range.len())
             .filter_map(|&i| self.items.get(i))
             .map(|item| Row {
-                label: Some(Span::new(item.kind, Role::Muted)),
+                label: Some(Span::new(item.kind.as_str(), Role::Muted)),
                 spans: vec![Span::new(item.text.as_str(), Role::Text)],
-                right: Some(Span::new(item.chat.as_str(), Role::Muted)),
+                right: Some(Span::new(item.place.as_str(), Role::Muted)),
             })
             .collect()
     }
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
-        let item = self.items.get(*self.hits.get(index)?)?;
-        Some(HostRequest::OpenPending {
-            tab: item.tab,
-            block: item.block,
-        })
+        Some(self.item(index)?.request(false))
+    }
+
+    /// Its card on the plugin's map.
+    fn reveal(&self, index: usize) -> Option<HostRequest> {
+        let item = self.item(index).filter(|item| item.on_map)?;
+        Some(item.request(true))
     }
 }
