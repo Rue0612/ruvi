@@ -28,7 +28,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `:` — Command line (`:help ex`)
 - `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Window on that side
 - `<S-Tab>` — Last window used, in any tab (`:help window-switch`)
-- `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
+- `<C-w>c` / `<C-w>q` / `<C-w>o` — Close, only (`:help splits`)
+- `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
@@ -113,6 +114,7 @@ A review opens in its own tab, behind the current one (a message says it waits):
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
 - `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
+- A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
 ## Chat tab (`harness-chat`)
@@ -170,11 +172,14 @@ Click a box or filter to select it. Closing the tab ends the walkthrough.
 
 Some plugins send a map with a project in the middle and its cards around it, such as the agents of `ruvi-harness`. It uses the same keys, with these differences:
 
-- `<CR>` — Open the card. With several projects, a project opens its own map
+- `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
+- `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
+- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
+- `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `q` — Close the map
 
-A card can have keys of its own. The last line shows every key that works on the selected card. Zoom and filters do nothing here.
+A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
 
 ### Code in the map tab (`map-code`)
 
