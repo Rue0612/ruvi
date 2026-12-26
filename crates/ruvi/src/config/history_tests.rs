@@ -20,7 +20,7 @@ fn every_history_is_off_and_has_an_expiry() {
 
 #[test]
 fn a_config_that_cannot_be_understood_erases_nothing() {
-    assert!(readable("config_version = 3\nnumber = true\n"));
+    assert!(readable("config_version = 4\nnumber = true\n"));
     assert!(readable("[history.marks]\nenabled = true\n"));
     assert!(!readable("number = [oops\n"));
     assert!(!readable("config_version = 99\n"));

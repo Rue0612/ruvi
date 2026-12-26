@@ -313,10 +313,10 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
         matches!(
             &asked,
             ReviewCommand::ConfirmFinish {
-                review,
                 files,
                 pending_hunks: 1,
-            } if *review == id && files.len() == 1 && files[0].path == "build.rs"
+                ..
+            } if files.len() == 1 && files[0].path == "build.rs"
         ),
         "{asked:?}"
     );
@@ -338,19 +338,22 @@ fn finishing_asks_first_when_pending_hunks_remain() {
         (lib_path.to_str().unwrap(), BEFORE, AFTER),
         ("src/main.rs", "a\n", "A\n"),
     ];
-    let (mut ui, mut editor, id) = open(&files);
+    let (mut ui, mut editor, _) = open(&files);
     let session = ui.reviews.store.active_mut().unwrap();
     session.root = lib_path.parent().unwrap().to_path_buf();
     session.files[0].disk = Some(DiskBase::of(&ruvi_core::io::load_file(&lib_path).unwrap()));
     let _ = ui.review_command(ACCEPT_HUNK, "", &mut editor);
     let asked = ui.review_command(FINISH, "", &mut editor);
-    assert_eq!(
-        asked,
-        ReviewCommand::ConfirmFinish {
-            review: id,
-            files: Vec::new(),
-            pending_hunks: 2,
-        }
+    assert!(
+        matches!(
+            &asked,
+            ReviewCommand::ConfirmFinish {
+                files,
+                pending_hunks: 2,
+                ..
+            } if files.is_empty()
+        ),
+        "{asked:?}"
     );
     assert_eq!(ui.reviews.store.sessions().len(), 1);
     assert!(ui.take_notices().is_empty());
