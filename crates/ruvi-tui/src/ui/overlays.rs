@@ -5,7 +5,7 @@ use ruvi_core::overlays::ProgressSnapshot;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::sanitize::sanitize_text;
 
@@ -153,6 +153,171 @@ pub fn render_progress(progress: &ProgressSnapshot, grid: &mut CellGrid, theme: 
     }
 }
 
+fn fill_row(grid: &mut CellGrid, row: u16, fg: Color, bg: Color) {
+    for col in 0..grid.width() {
+        grid.set_cell_with_char(row, col, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "compact banner cell writer")]
+fn write_clamped(
+    grid: &mut CellGrid,
+    row: u16,
+    start_col: u16,
+    max_cols: usize,
+    text: &str,
+    fg: Color,
+    bg: Color,
+    modifiers: CellModifiers,
+) -> usize {
+    if max_cols == 0 || row >= grid.height() {
+        return 0;
+    }
+    let clean = sanitize_text(text);
+    let total = width(clean.as_ref());
+    if total == 0 {
+        return 0;
+    }
+    if max_cols == 1 && total > 1 {
+        let glyph = clean.graphemes(true).find(|g| width(g) == 1).unwrap_or("!");
+        grid.set_cell(row, start_col, glyph, fg, bg, None, modifiers);
+        return 1;
+    }
+    let truncated = total > max_cols;
+    let limit = if truncated {
+        max_cols.saturating_sub(width(ELLIPSIS))
+    } else {
+        max_cols
+    };
+    let mut used = 0usize;
+    for g in clean.graphemes(true) {
+        let gw = width(g);
+        if gw == 0 {
+            continue;
+        }
+        if used + gw > limit {
+            break;
+        }
+        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        grid.set_cell(row, c, g, fg, bg, None, modifiers);
+        if gw == 2 {
+            grid.set_continuation(row, c + 1, fg, bg, None, modifiers);
+        }
+        used += gw;
+    }
+    if truncated && used < max_cols {
+        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        grid.set_cell(row, c, ELLIPSIS, fg, bg, None, modifiers);
+        used += width(ELLIPSIS);
+    }
+    used
+}
+
+/// Renders a borderless high-contrast fallback banner for a blocking overlay
+/// when the terminal is too small for its standard framed layout, and parks
+/// the hardware cursor on the banner so focus and exit cues remain visible.
+pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str, theme: &UiTheme) {
+    let (cols, rows) = (grid.width(), grid.height());
+    if cols == 0 || rows == 0 {
+        grid.set_cursor(None, CursorShape::Block);
+        return;
+    }
+    for r in 0..rows {
+        fill_row(grid, r, theme.float_fg, theme.float_bg);
+    }
+    let banner_bg = theme.dialog_selected_bg;
+    let banner_rows = rows.min(2);
+    for r in 0..banner_rows {
+        fill_row(grid, r, theme.float_fg, banner_bg);
+    }
+    let max_cols = usize::from(cols);
+    let clean_label = sanitize_text(label);
+    let clean_hint = sanitize_text(exit_hint);
+    if rows == 1 {
+        let label_w = width(clean_label.as_ref());
+        let hint_w = width(clean_hint.as_ref());
+        let sep = " · ";
+        let sep_w = width(sep);
+        if !clean_label.is_empty() && !clean_hint.is_empty() && label_w + sep_w + hint_w <= max_cols
+        {
+            let used = write_clamped(
+                grid,
+                0,
+                0,
+                max_cols,
+                clean_label.as_ref(),
+                theme.float_fg,
+                banner_bg,
+                CellModifiers::BOLD,
+            );
+            let used = used
+                + write_clamped(
+                    grid,
+                    0,
+                    u16::try_from(used).unwrap_or(u16::MAX),
+                    max_cols.saturating_sub(used),
+                    sep,
+                    theme.float_fg,
+                    banner_bg,
+                    CellModifiers::NONE,
+                );
+            let _ = write_clamped(
+                grid,
+                0,
+                u16::try_from(used).unwrap_or(u16::MAX),
+                max_cols.saturating_sub(used),
+                clean_hint.as_ref(),
+                theme.dialog_key_fg,
+                banner_bg,
+                CellModifiers::BOLD,
+            );
+        } else {
+            let primary = if clean_hint.is_empty() {
+                clean_label.as_ref()
+            } else {
+                clean_hint.as_ref()
+            };
+            let fg = if clean_hint.is_empty() {
+                theme.float_fg
+            } else {
+                theme.dialog_key_fg
+            };
+            let _ = write_clamped(
+                grid,
+                0,
+                0,
+                max_cols,
+                primary,
+                fg,
+                banner_bg,
+                CellModifiers::BOLD,
+            );
+        }
+    } else {
+        let _ = write_clamped(
+            grid,
+            0,
+            0,
+            max_cols,
+            clean_label.as_ref(),
+            theme.float_fg,
+            banner_bg,
+            CellModifiers::BOLD,
+        );
+        let _ = write_clamped(
+            grid,
+            1,
+            0,
+            max_cols,
+            clean_hint.as_ref(),
+            theme.dialog_key_fg,
+            banner_bg,
+            CellModifiers::BOLD,
+        );
+    }
+    grid.set_cursor(Some((0, 0)), CursorShape::Block);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +387,38 @@ mod tests {
             let mut grid = CellGrid::new(w, h);
             render_progress(&progress(false), &mut grid, &theme);
         }
+    }
+
+    #[test]
+    fn compact_fallback_renders_banner_and_parks_cursor_at_tiny_sizes() {
+        let theme = UiTheme::default();
+        let mut zero = CellGrid::new(0, 0);
+        render_compact_fallback(&mut zero, "Packages", "Esc/q", &theme);
+        assert_eq!(zero.cursor_pos(), None);
+
+        for (w, h, expected_hint) in [
+            (19, 7, "Esc/q"),
+            (12, 4, "Esc/q"),
+            (4, 2, "Esc"),
+            (3, 1, "Esc"),
+        ] {
+            let mut grid = CellGrid::new(w, h);
+            let hint = if w == 3 && h == 1 { "Esc" } else { "Esc/q" };
+            render_compact_fallback(&mut grid, "Packages", hint, &theme);
+            let full: String = (0..h).map(|r| row_text(&grid, r)).collect();
+            assert!(
+                full.contains(expected_hint),
+                "{w}x{h} missing {expected_hint:?} in {full:?}"
+            );
+            assert_eq!(grid.cursor_pos(), Some((0, 0)));
+            assert_eq!(grid.cursor_shape(), CursorShape::Block);
+            assert_eq!(grid.get(0, 0).unwrap().bg, theme.dialog_selected_bg);
+        }
+
+        let mut tiny = CellGrid::new(1, 1);
+        render_compact_fallback(&mut tiny, "Packages", "Esc", &theme);
+        assert_ne!(row_text(&tiny, 0).trim(), "");
+        assert_eq!(tiny.cursor_pos(), Some((0, 0)));
+        assert_eq!(tiny.cursor_shape(), CursorShape::Block);
     }
 }

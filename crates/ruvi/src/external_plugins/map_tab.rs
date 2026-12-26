@@ -11,6 +11,8 @@
 //! A code node's code shows in the same window, in place of the map
 //! ([`super::map_code`]), with a bar under it.
 
+use std::sync::Arc;
+
 use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
@@ -63,6 +65,8 @@ pub(crate) struct MapTabs {
     pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
+    /// Active card-map tab and keymap registry revision last synced into `card_keys`.
+    pub(super) card_keys_sync: Option<(TabId, u64)>,
 }
 
 impl MapTabs {
@@ -276,20 +280,13 @@ impl MapTabs {
             render_minimaps((&tab.view, session), shown, editor, grid, theme);
             return;
         }
-        let map = tab.view.layout(session, sizes(editor));
+        let map = tab.view.layout_cached(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area, session));
         let theme = theme.for_plugin(&session.plugin);
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
-            let keys = &self.card_keys;
-            map_cards::render(
-                (session, &map, tab.over.as_ref()),
-                placement,
-                keys,
-                editor,
-                grid,
-                &theme,
-            );
+            let cards = (session, &*map, tab.over.as_ref());
+            map_cards::render(cards, placement, &self.card_keys, editor, grid, &theme);
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
         }
@@ -315,7 +312,7 @@ impl MapTabs {
         let Some(session) = flows.session_mut(flow) else {
             return true;
         };
-        let map = view.layout(session, sizes(editor));
+        let map = view.layout_cached(session, sizes(editor));
         let placement = view.placement(&map, canvas_size(area, session));
         if is_cards(session) {
             if let Some(id) = map_cards::card_at(&map, placement, editor, at) {
@@ -379,10 +376,10 @@ pub(crate) fn layout_here<'a>(
     tabs: &'a mut MapTabs,
     flows: &'a mut PluginFlows,
     editor: &EditorState,
-) -> Option<(&'a mut MapView, &'a mut FlowSession, MapLayout)> {
+) -> Option<(&'a mut MapView, &'a mut FlowSession, Arc<MapLayout>)> {
     let (flow, view) = tabs.view_mut(editor.active_tab_id())?;
     let session = flows.session_mut(flow)?;
-    let map = view.layout(session, sizes(editor));
+    let map = view.layout_cached(session, sizes(editor));
     Some((view, session, map))
 }
 

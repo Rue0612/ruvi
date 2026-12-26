@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 
 /// JSON-RPC version string.
 pub const JSONRPC: &str = "2.0";
+/// Notification method used to cancel an in-flight request.
+pub const CANCEL_REQUEST: &str = "$/cancelRequest";
 /// Error code used when Ruvi's answer cannot be read; JSON-RPC "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
 /// Single-slot capacity for a one-shot request/response channel.

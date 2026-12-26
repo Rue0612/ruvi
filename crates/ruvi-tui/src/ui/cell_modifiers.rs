@@ -21,9 +21,12 @@ impl CellModifiers {
     pub const REVERSE: Self = Self(1 << 4);
     /// Dim / faint intensity (`SGR 2`).
     pub const DIM: Self = Self(1 << 5);
-    /// A state that only colors show, such as a selection or a search match.
+    /// A state that only colors show, such as a selection or active tab.
     /// Drawn as reverse video when colors are off, and ignored otherwise.
     pub const MARKED: Self = Self(1 << 6);
+    /// A secondary state that only colors show, such as a non-current search
+    /// match. Drawn as underline when colors are off, and ignored otherwise.
+    pub const MARKED_SUBTLE: Self = Self(1 << 7);
 
     /// Returns `true` if no modifiers are enabled.
     #[must_use]

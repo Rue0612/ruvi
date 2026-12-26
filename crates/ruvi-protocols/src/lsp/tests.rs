@@ -423,18 +423,17 @@ async fn spawn_reports_missing_programs() {
     };
     let mut opts = options();
     opts.root = std::env::temp_dir();
-    let err = LspClient::spawn(&command, opts).await.unwrap_err();
+    let timeout = client::INITIALIZE_TIMEOUT;
+    let err = LspClient::spawn_with_timeout(&command, opts, timeout)
+        .await
+        .unwrap_err();
     assert!(matches!(err, StartError::Spawn { .. }), "{err}");
 
-    let err = LspClient::spawn(
-        &command,
-        ClientOptions {
-            root: PathBuf::from("relative"),
-            ..options()
-        },
-    )
-    .await
-    .unwrap_err();
+    let mut bad = options();
+    bad.root = PathBuf::from("relative");
+    let err = LspClient::spawn_with_timeout(&command, bad, timeout)
+        .await
+        .unwrap_err();
     assert!(matches!(err, StartError::BadRoot(_)), "{err}");
 }
 
@@ -446,7 +445,7 @@ mod manager_tests {
 
     use super::*;
     use crate::jsonrpc::Request;
-    use crate::lsp::manager::{default_response, find_root};
+    use crate::lsp::manager::{StartOutcome, default_response, find_root};
 
     fn definition(name: &str, languages: &[&str], program: &str) -> ServerDefinition {
         ServerDefinition {
@@ -551,33 +550,33 @@ mod manager_tests {
 
         let (mut manager, _events) = LspManager::new(defs.clone(), Arc::new(|_: &Path| false));
         assert_eq!(manager.servers_for("rust").count(), 2);
-        let outcomes = manager.attach(&file, "rust").await;
+        let outcomes = manager.attach_for_test(&file, "rust").await;
         assert_eq!(outcomes.len(), 2);
         for outcome in &outcomes {
-            let AttachOutcome::Untrusted(key) = outcome else {
+            let StartOutcome::Untrusted(key) = outcome else {
                 panic!("expected Untrusted, got {outcome:?}");
             };
             assert_eq!(key.root, root);
         }
         assert_eq!(manager.clients().count(), 0);
-        assert!(manager.attach(&file, "markdown").await.is_empty());
+        assert!(manager.attach_for_test(&file, "markdown").await.is_empty());
 
         let trusted = root.clone();
         let (mut manager, _events) =
             LspManager::new(defs, Arc::new(move |r: &Path| r.starts_with(&trusted)));
-        let outcomes = manager.attach(&file, "rust").await;
+        let outcomes = manager.attach_for_test(&file, "rust").await;
         assert!(
             outcomes.iter().all(
-                |o| matches!(o, AttachOutcome::Failed(_, why) if why.contains("could not start"))
+                |o| matches!(o, StartOutcome::Failed(_, why) if why.contains("could not start"))
             ),
             "{outcomes:?}"
         );
-        // Remembered: no second spawn attempt until forgotten.
-        let again = manager.attach(&file, "rust").await;
-        assert!(matches!(&again[0], AttachOutcome::Failed(..)));
-        let AttachOutcome::Failed(key, _) = &again[0] else {
+        let StartOutcome::Failed(key, _) = &outcomes[0] else {
             unreachable!()
         };
+        // Remembered: no second spawn attempt until forgotten.
+        let again = manager.attach_for_test(&file, "rust").await;
+        assert!(matches!(&again[0], StartOutcome::CachedFailure));
         manager.forget_failure(key);
         assert_eq!(manager.clients().count(), 0);
     }
@@ -604,9 +603,9 @@ mod manager_tests {
 
         // A file anywhere under the running root reuses it, nearer markers or not.
         let outcomes = manager
-            .attach(&root.join("crates/x/src/lib.rs"), "rust")
+            .attach_for_test(&root.join("crates/x/src/lib.rs"), "rust")
             .await;
-        let [AttachOutcome::Attached(got_key, got)] = outcomes.as_slice() else {
+        let [StartOutcome::Attached(got_key, got)] = outcomes.as_slice() else {
             panic!("{outcomes:?}");
         };
         assert_eq!(got_key, &key);

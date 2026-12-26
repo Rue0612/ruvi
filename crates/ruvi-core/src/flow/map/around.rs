@@ -4,10 +4,23 @@
 //! With several hubs, the whole map gives each one a column, with its nodes
 //! above and below it. Entering a hub shows it alone, with its nodes around.
 
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+
 use super::super::card::{FlowBorder, FlowLayout};
 use super::super::session::FlowSession;
 use super::{MapBox, MapBoxKind, MapLayout, MapLink, MapShape, MapSizes, MapView};
 use crate::flow::{FlowEdgeState, FlowStyle};
+
+thread_local! {
+    static LAYOUT_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Number of [`FlowLayout::Around`] layouts computed on the current thread.
+#[must_use]
+pub fn around_layout_calls() -> usize {
+    LAYOUT_CALLS.with(Cell::get)
+}
 
 /// Columns of cards around one hub.
 const COLUMNS: usize = 3;
@@ -63,75 +76,118 @@ fn stacked(side: usize, ring: usize) -> isize {
     if side == 0 { -rows } else { rows }
 }
 
-/// The first edge that reaches `node`, which says where it belongs.
-fn parent_edge(session: &FlowSession, node: usize) -> Option<&FlowEdgeState> {
-    let id = &session.nodes[node].id;
-    session.edges.iter().find(|e| e.to == *id && e.from != *id)
+/// Indexed hub ownership for a [`FlowSession`], built in `O(N + E)` time.
+struct AroundIndex<'a> {
+    id_to_index: HashMap<&'a str, usize>,
+    parent_edges: Vec<Option<&'a FlowEdgeState>>,
+    owners: Vec<usize>,
 }
 
-/// Where the first edge that reaches `node` comes from.
-fn parent(session: &FlowSession, node: usize) -> Option<usize> {
-    session.node_index(&parent_edge(session, node)?.from)
+impl<'a> AroundIndex<'a> {
+    fn build(session: &'a FlowSession) -> Self {
+        let count = session.nodes.len();
+        let mut id_to_index = HashMap::with_capacity(count);
+        for (i, node) in session.nodes.iter().enumerate() {
+            id_to_index.entry(node.id.as_str()).or_insert(i);
+        }
+        let mut parent_edges = vec![None; count];
+        let mut parents = vec![None; count];
+        for edge in &session.edges {
+            if edge.from == edge.to {
+                continue;
+            }
+            if let Some(&to) = id_to_index.get(edge.to.as_str())
+                && parent_edges[to].is_none()
+            {
+                parent_edges[to] = Some(edge);
+                parents[to] = id_to_index.get(edge.from.as_str()).copied();
+            }
+        }
+        let owners = resolve_owners(&parents);
+        Self {
+            id_to_index,
+            parent_edges,
+            owners,
+        }
+    }
+
+    fn hubs(&self) -> Vec<(usize, Vec<usize>)> {
+        let mut hubs: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut hub_slot = vec![None; self.owners.len()];
+        for (node, &hub) in self.owners.iter().enumerate() {
+            if node == hub {
+                hub_slot[hub] = Some(hubs.len());
+                hubs.push((hub, Vec::new()));
+            }
+        }
+        for (node, &hub) in self.owners.iter().enumerate() {
+            if node != hub
+                && let Some(slot) = hub_slot[hub]
+            {
+                hubs[slot].1.push(node);
+            }
+        }
+        hubs
+    }
 }
 
-/// The hub `node` belongs to: the node at the start of its edges. In a loop
-/// it is the first one listed.
-fn hub_of(session: &FlowSession, node: usize) -> usize {
+/// Resolves every node's owning hub in `O(N)` time by memoizing ancestor walks
+/// and breaking cycles on the smallest node index in the cycle.
+fn resolve_owners(parents: &[Option<usize>]) -> Vec<usize> {
+    let count = parents.len();
+    let mut resolved: Vec<Option<usize>> = vec![None; count];
+    let mut visit_pos: Vec<Option<usize>> = vec![None; count];
     let mut walked = Vec::new();
-    let mut at = node;
-    while let Some(from) = parent(session, at) {
-        walked.push(at);
-        if let Some(start) = walked.iter().position(|&n| n == from) {
-            return walked[start..].iter().copied().min().unwrap_or(from);
+    for start in 0..count {
+        if resolved[start].is_some() {
+            continue;
         }
-        at = from;
-    }
-    at
-}
-
-/// The hubs of `session`, each with its nodes, in the order they are listed.
-fn hubs(session: &FlowSession) -> Vec<(usize, Vec<usize>)> {
-    let mut hubs: Vec<(usize, Vec<usize>)> = Vec::new();
-    let owners: Vec<usize> = (0..session.nodes.len())
-        .map(|node| hub_of(session, node))
-        .collect();
-    for (node, &hub) in owners.iter().enumerate() {
-        if node == hub {
-            hubs.push((hub, Vec::new()));
-        }
-    }
-    for (node, &hub) in owners.iter().enumerate() {
-        if node != hub
-            && let Some((_, nodes)) = hubs.iter_mut().find(|(h, _)| *h == hub)
-        {
-            nodes.push(node);
+        walked.clear();
+        let mut at = start;
+        let owner = loop {
+            if let Some(owner) = resolved[at] {
+                break owner;
+            }
+            if let Some(cycle_start) = visit_pos[at] {
+                break walked[cycle_start..].iter().copied().min().unwrap_or(at);
+            }
+            visit_pos[at] = Some(walked.len());
+            walked.push(at);
+            match parents[at] {
+                Some(parent) => at = parent,
+                None => break at,
+            }
+        };
+        for &node in &walked {
+            resolved[node] = Some(owner);
+            visit_pos[node] = None;
         }
     }
-    hubs
+    resolved
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect()
 }
 
 /// The id of the hub that node `id` belongs to.
 pub(super) fn hub_id(session: &FlowSession, id: &str) -> Option<String> {
-    let hub = hub_of(session, session.node_index(id)?);
+    let index = AroundIndex::build(session);
+    let node = *index.id_to_index.get(id)?;
+    let hub = index.owners[node];
     Some(session.nodes[hub].id.clone())
-}
-
-/// Whether the map has more than one hub, so a hub has a map of its own.
-pub(super) fn has_levels(session: &FlowSession) -> bool {
-    hubs(session).len() > 1
 }
 
 /// The node to start on in the map of hub `id`: the first that needs
 /// attention, else the hub.
 pub(super) fn first_to_see(session: &FlowSession, id: &str) -> String {
-    let waits = |n: &&crate::flow::FlowNodeState| {
+    let index = AroundIndex::build(session);
+    let found = session.nodes.iter().enumerate().find(|&(i, n)| {
         let card = n.card.as_ref();
         n.id != id
             && card.is_some_and(|c| c.style == FlowStyle::Warn)
-            && hub_id(session, &n.id).as_deref() == Some(id)
-    };
-    let found = session.nodes.iter().find(waits);
-    found.map_or_else(|| id.to_owned(), |n| n.id.clone())
+            && session.nodes[index.owners[i]].id == id
+    });
+    found.map_or_else(|| id.to_owned(), |(_, n)| n.id.clone())
 }
 
 /// Rows of a card: its title and lines, inside the border if it has one, or
@@ -174,7 +230,9 @@ struct Arranged {
 
 /// Lays the map of `session` out as `view` shows it.
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
-    let hubs = hubs(session);
+    LAYOUT_CALLS.with(|c| c.set(c.get() + 1));
+    let index = AroundIndex::build(session);
+    let hubs = index.hubs();
     let level = view.level.as_deref();
     let entered = level
         .filter(|_| hubs.len() > 1)
@@ -182,7 +240,7 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     let shown: &[(usize, Vec<usize>)] = entered.map_or(&hubs[..], std::slice::from_ref);
     let arranged = arrange(shown);
     let mut map = place(session, &arranged.cards, shown.len() == 1, sizes);
-    map.links = links(session, &arranged);
+    map.links = links(session, &arranged, &index);
     if shown.len() > 1 {
         // In one column they would run behind the cards between them.
         map.links.retain(|link| link.tree);
@@ -200,15 +258,22 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         .into_iter()
         .flatten()
         .find_map(|id| map.boxes.iter().position(|b| b.id == id));
-    if let Some(b) = map.boxes.get_mut(at.unwrap_or(0)) {
+    let selected_idx = at.unwrap_or(0);
+    if let Some(b) = map.boxes.get_mut(selected_idx) {
         b.selected = true;
     }
+    map.can_enter_hub = entered.is_none()
+        && hubs.len() > 1
+        && arranged
+            .cards
+            .get(selected_idx)
+            .is_some_and(|&(n, _)| session.nodes[index.owners[n]].id == session.nodes[n].id);
     map
 }
 
 /// The links of the shown cards: from each hub to its nodes, in the style of
 /// the edge that reaches the node, then the other edges between two cards.
-fn links(session: &FlowSession, shown: &Arranged) -> Vec<MapLink> {
+fn links(session: &FlowSession, shown: &Arranged, index: &AroundIndex<'_>) -> Vec<MapLink> {
     let link = |(from, to), tree, edge: Option<&FlowEdgeState>| MapLink {
         from,
         to,
@@ -218,17 +283,26 @@ fn links(session: &FlowSession, shown: &Arranged) -> Vec<MapLink> {
         dimmed: false,
     };
     let to_hub = shown.links.iter().map(|&(from, to)| {
-        let edge = parent_edge(session, shown.cards[to].0);
+        let edge = index.parent_edges[shown.cards[to].0];
         link((from, to), true, edge)
     });
+    let mut node_to_card = vec![None; session.nodes.len()];
+    for (card_idx, &(node, _)) in shown.cards.iter().enumerate() {
+        node_to_card[node] = Some(card_idx);
+    }
+    let known: HashSet<(usize, usize)> = shown
+        .links
+        .iter()
+        .map(|&(a, b)| (a.min(b), a.max(b)))
+        .collect();
     let card = |id: &str| {
-        let node = session.node_index(id)?;
-        shown.cards.iter().position(|(n, _)| *n == node)
+        let node = *index.id_to_index.get(id)?;
+        node_to_card[node]
     };
     let others = session.edges.iter().filter_map(|edge| {
         let (from, to) = (card(&edge.from)?, card(&edge.to)?);
-        let known = |&(a, b): &(usize, usize)| (a, b) == (from, to) || (a, b) == (to, from);
-        let new = from != to && !shown.links.iter().any(known);
+        let pair = (from.min(to), from.max(to));
+        let new = from != to && !known.contains(&pair);
         new.then(|| link((from, to), false, Some(edge)))
     });
     to_hub.chain(others).collect()
@@ -322,3 +396,7 @@ fn place(
 #[cfg(test)]
 #[path = "around_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "around_parity_tests.rs"]
+mod parity_tests;

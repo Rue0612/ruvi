@@ -2,7 +2,7 @@
 
 A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. The built-in themes are `catppuccin-mocha` (default) and `high-contrast` (dark high-contrast palette). Themes reload when saved.
 
-When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and search matches are then drawn in reverse video.
+When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and the current search match are then drawn in reverse video, and the other matches are underlined.
 
 Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color.
 
@@ -66,7 +66,7 @@ rust = "#fab387"
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
-- `tabline_indicator_fg` — `┃` mark of the current tab
+- `tabline_indicator_fg` — `▸` mark of the current tab
 - `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
 - `tabline_close_fg` — Close icon of a tab

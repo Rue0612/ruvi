@@ -47,3 +47,5 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check all targets
         run: cargo check --workspace --all-targets --locked
+      - name: Check ruvi-plugin-sdk (--all-features)
+        run: cargo check -p ruvi-plugin-sdk --all-targets --all-features --locked

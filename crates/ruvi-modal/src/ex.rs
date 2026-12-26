@@ -182,12 +182,6 @@ impl ConfirmSubstituteSession {
         self.current_idx
     }
 
-    /// Returns the number of accepted replacements so far.
-    #[must_use]
-    pub fn accepted_count(&self) -> usize {
-        self.accepted_indices.len()
-    }
-
     /// Returns `true` when confirmation has finished.
     #[must_use]
     pub const fn is_finished(&self) -> bool {

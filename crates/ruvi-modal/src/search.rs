@@ -40,15 +40,6 @@ impl SearchDirection {
             Self::Backward => Self::Forward,
         }
     }
-
-    /// Returns the cmdline prompt character for this direction (`'/'` or `'?'`).
-    #[must_use]
-    pub const fn prompt_char(self) -> char {
-        match self {
-            Self::Forward => '/',
-            Self::Backward => '?',
-        }
-    }
 }
 
 /// Search behavior options mirroring Vim's search settings.
