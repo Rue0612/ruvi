@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::virtual_lines::shown_virtual_lines;
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState, visible_buffer_rows};
 use crate::coords::CharIdx;
-use crate::git_signs::{GitMarks, GitSign};
+use crate::git_signs::{GitCell, GitMarks};
 
 impl EditorState {
     /// Replaces the marks of `buffer`. Returns `true` when they changed.
@@ -33,18 +33,23 @@ impl EditorState {
         &self,
         win: &WindowState,
         height: u16,
-    ) -> BTreeMap<BufferRow, GitSign> {
+    ) -> BTreeMap<BufferRow, GitCell> {
         let Some(marks) = self.git_marks.get(&win.buffer_id) else {
             return BTreeMap::new();
         };
-        if !win.options.signcolumn || win.diff_mode || shown_virtual_lines(win).is_some() {
+        if win.diff_mode || shown_virtual_lines(win).is_some() {
             return BTreeMap::new();
         }
         let rows = visible_buffer_rows(win, height);
         marks
             .signs
             .range(rows)
-            .map(|(&row, &sign)| (BufferRow(row), sign))
+            .map(|(&row, &sign)| {
+                let mut cell = win.options.git_style.cell(sign);
+                // `signcolumn = "no"` hides the character, not the colors.
+                cell.glyph = cell.glyph.filter(|_| win.options.signcolumn);
+                (BufferRow(row), cell)
+            })
             .collect()
     }
 

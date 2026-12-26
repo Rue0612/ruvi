@@ -212,7 +212,7 @@ impl Rig {
         let snapshot = self.editor.render_snapshot("NORMAL", None, None);
         let signs = snapshot.windows[0].git_signs.iter();
         GitMarks {
-            signs: signs.map(|(row, &sign)| (row.0, sign)).collect(),
+            signs: signs.map(|(row, cell)| (row.0, cell.sign)).collect(),
             changes: Vec::new(),
         }
     }
@@ -269,4 +269,25 @@ fn marks_follow_the_buffer_the_index_and_the_option() {
 
     assert!(rig.worker.sync(&mut rig.editor, false));
     assert_eq!(rig.marks().signs.len(), 0);
+}
+
+#[test]
+fn the_style_chooses_what_a_changed_line_shows() {
+    let style = GitSignStyle::default();
+    let cell = style.cell(Add);
+    assert_eq!(
+        (cell.glyph, cell.number, cell.line),
+        (Some('+'), true, false)
+    );
+    let style = GitSignStyle {
+        signs: false,
+        ..style
+    };
+    assert_eq!(style.cell(Add).glyph, None);
+    assert_eq!(GitSignChars::parse("", Some('+')), None);
+    assert_eq!(GitSignChars::parse("|", Some('+')), Some('|'));
+    // Two characters, a wide one and a control character don't fit a cell.
+    for text in ["++", "\u{4e2d}", "\u{7}"] {
+        assert_eq!(GitSignChars::parse(text, Some('+')), Some('+'), "{text:?}");
+    }
 }

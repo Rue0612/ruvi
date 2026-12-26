@@ -10,8 +10,10 @@ use std::collections::BTreeMap;
 use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
+mod style;
 mod worker;
 
+pub use style::{GitCell, GitSignChars, GitSignStyle};
 pub use worker::GitSignsWorker;
 
 #[cfg(test)]
@@ -33,21 +35,6 @@ pub enum GitSign {
     ChangeDelete,
     /// A line of a file Git doesn't track.
     Untracked,
-}
-
-impl GitSign {
-    /// The character of the sign column, as gitsigns.nvim has it in Rue's
-    /// configuration.
-    #[must_use]
-    pub const fn glyph(self) -> char {
-        match self {
-            Self::Add => '+',
-            Self::Change | Self::ChangeDelete => '~',
-            Self::Delete => '_',
-            Self::TopDelete => '\u{203e}',
-            Self::Untracked => '\u{2506}',
-        }
-    }
 }
 
 /// The signs of one buffer.

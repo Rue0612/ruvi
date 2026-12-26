@@ -1,8 +1,8 @@
-//! The right part of the gutter, like snacks.nvim's statuscolumn: the fold
-//! marker, else the Git sign.
+//! What the gutter and the line show of Git, and the right part of the
+//! gutter as in snacks.nvim's statuscolumn: the fold marker, else the sign.
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::git_signs::GitSign;
+use ruvi_core::git_signs::{GitCell, GitSign};
 
 use super::{CellGrid, CellModifiers, Color, PaneView, UiTheme};
 
@@ -22,6 +22,29 @@ const fn git_fg(sign: GitSign, theme: &UiTheme) -> Color {
     }
 }
 
+fn cell(pane: &PaneView<'_>, row: BufferRow) -> Option<GitCell> {
+    pane.git_signs.and_then(|m| m.get(&row)).copied()
+}
+
+/// The color of a line number: Git's when it colors the line's.
+pub(super) fn number_fg(pane: &PaneView<'_>, row: BufferRow, theme: &UiTheme) -> Color {
+    match cell(pane, row).filter(|c| c.number) {
+        Some(cell) => git_fg(cell.sign, theme),
+        None if row == pane.cursor.0 => theme.gutter_active_fg,
+        None => theme.gutter_fg,
+    }
+}
+
+/// The line's background when Git colors it: the colors of a diff. Deleted
+/// lines have none, as the line that carries their sign didn't change.
+pub(super) fn git_line_bg(pane: &PaneView<'_>, row: BufferRow, theme: &UiTheme) -> Option<Color> {
+    match cell(pane, row).filter(|c| c.line)?.sign {
+        GitSign::Add | GitSign::Untracked => Some(theme.diff.add_bg),
+        GitSign::Change | GitSign::ChangeDelete => Some(theme.diff.change_bg),
+        GitSign::Delete | GitSign::TopDelete => None,
+    }
+}
+
 /// Draws the first screen row of a line's right column. `widths` are those of
 /// the sign column, the line number and the fold column. Without a fold
 /// column the Git sign takes the second cell of the sign column.
@@ -33,8 +56,8 @@ pub(super) fn draw_right_column(
     widths: (u16, u16, u16),
 ) {
     let (sign_cols, num_cols, fold_cols) = widths;
-    let git = pane.git_signs.and_then(|m| m.get(&at.row)).copied();
-    let git = git.map(|sign| (sign.glyph(), git_fg(sign, theme)));
+    let git = cell(pane, at.row);
+    let git = git.and_then(|c| Some((c.glyph?, git_fg(c.sign, theme))));
     if fold_cols == 0 {
         if let Some((ch, fg)) = git.filter(|_| sign_cols > 1) {
             put(grid, at, at.col_start + 1, ch, fg);

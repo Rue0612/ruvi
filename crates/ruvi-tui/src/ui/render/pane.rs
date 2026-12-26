@@ -5,7 +5,7 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
-use super::gutter::{RightColumn, draw_right_column};
+use super::gutter::{RightColumn, draw_right_column, git_line_bg, number_fg};
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
@@ -426,6 +426,7 @@ pub(super) fn render_pane(
             DiffRowKind::Filler => Some(theme.diff.filler_bg),
             DiffRowKind::Modified => Some(theme.diff.change_bg),
         });
+        let diff_row_bg = diff_row_bg.or_else(|| git_line_bg(pane, entry.buffer_row, theme));
 
         if is_cursorline {
             for c in col_start..col_end {
@@ -496,18 +497,13 @@ pub(super) fn render_pane(
         if num_cols > 0 && !entry.is_continuation {
             let line_num =
                 compute_display_line_number(entry.buffer_row.0, pane.cursor.0.0, pane.options);
-            let num_fg = if entry.buffer_row == pane.cursor.0 {
-                theme.gutter_active_fg
-            } else {
-                theme.gutter_fg
-            };
             write_gutter_number(
                 grid,
                 abs_row,
                 col_start + sign_cols,
                 num_cols,
                 line_num,
-                num_fg,
+                number_fg(pane, entry.buffer_row, theme),
                 row_bg,
             );
         }

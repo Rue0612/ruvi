@@ -70,7 +70,7 @@ pub struct WindowRenderSnapshot {
     /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
     pub mark_signs: BTreeMap<BufferRow, char>,
     /// Visible rows that differ from the Git index (`git_signs`).
-    pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitSign>,
+    pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,

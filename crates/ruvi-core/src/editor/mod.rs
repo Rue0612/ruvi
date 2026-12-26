@@ -180,6 +180,8 @@ pub struct WindowOptions {
     pub indent_scope: bool,
     /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
     pub todo_comments: bool,
+    /// How lines that differ from the Git index look.
+    pub git_style: crate::git_signs::GitSignStyle,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`): caps the explanation
@@ -205,6 +207,7 @@ impl Default for WindowOptions {
             indent_guides: false,
             indent_scope: false,
             todo_comments: false,
+            git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
             textwidth: 80,
         }

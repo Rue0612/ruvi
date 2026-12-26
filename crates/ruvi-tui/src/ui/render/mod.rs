@@ -42,7 +42,7 @@ use ruvi_core::editor::{
     RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
-use ruvi_core::git_signs::GitSign;
+use ruvi_core::git_signs::GitCell;
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
 use ruvi_core::layout::Rect;
@@ -426,7 +426,7 @@ struct PaneView<'a> {
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
-    git_signs: Option<&'a BTreeMap<BufferRow, GitSign>>,
+    git_signs: Option<&'a BTreeMap<BufferRow, GitCell>>,
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,

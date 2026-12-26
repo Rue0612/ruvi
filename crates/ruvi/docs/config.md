@@ -78,7 +78,20 @@ The sign shares the column of the fold marker, which wins. With no fold column i
 
 Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
 
-`[git_signs] enabled = false` turns it off. Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`.
+Choose what a changed line shows, or turn it all off with `enabled = false`:
+
+```toml
+[git_signs]
+signs = true    # the character
+number = true   # the color of the line number
+line = false    # the background of the line
+
+[git_signs.chars]
+add = "+"       # one cell, "" for none; also change, delete,
+change = "~"    # topdelete, changedelete and untracked
+```
+
+Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`, and `diff_add_bg`, `diff_change_bg` for the line backgrounds.
 
 ## Indent Guides
 

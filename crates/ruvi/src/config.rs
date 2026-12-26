@@ -930,6 +930,7 @@ impl RuviConfig {
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
             todo_comments: self.todo_comments.enabled,
+            git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
         }
