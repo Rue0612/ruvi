@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -22,7 +21,6 @@ use ruvi_core::project::{holds_home, repository_root};
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tracing_subscriber::EnvFilter;
 
 /// Errors returned while resolving paths, reading/writing trusted roots, or initializing logs.
 #[derive(Debug, Error)]
@@ -1110,42 +1108,6 @@ pub fn init_tracing(paths: &XdgPaths) -> Result<(), ConfigError> {
     init_tracing_to_path(&paths.log_file())
 }
 
-/// Initializes `tracing` logging to a specific `log_path` (`0o700` dir, `0o600` file).
-///
-/// Controlled by `RUVI_LOG` (defaulting to `warn`). Safe to call repeatedly: if a global
-/// subscriber is already installed, returns `Ok(())`.
-pub fn init_tracing_to_path(log_path: &Path) -> Result<(), ConfigError> {
-    if let Some(parent) = log_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        ensure_secure_dir(parent)?;
-    }
-
-    let mut opts = OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let file = opts.open(log_path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-
-    let filter = EnvFilter::try_from_env("RUVI_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
-
-    let _ = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(file))
-        .with_ansi(false)
-        .with_env_filter(filter)
-        .try_init();
-
-    Ok(())
-}
-
 fn normalize_trust_path(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return canon;
@@ -1165,6 +1127,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod logging;
+pub use self::logging::init_tracing_to_path;
+#[cfg(test)]
+use self::logging::parse_log_targets;
 pub mod report;
 pub mod shipped;
 mod tab_close;
