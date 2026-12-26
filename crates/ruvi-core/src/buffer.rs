@@ -649,6 +649,12 @@ impl Buffer {
         self.change_history.reset(self.version);
     }
 
+    /// Drops the undo and redo history; the text stays.
+    pub fn forget_undo(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+    }
+
     /// Exports the buffer's complete undo/redo history for persistence (`undofile`).
     #[must_use]
     pub fn export_undo_history(&self) -> UndoHistorySnapshot {

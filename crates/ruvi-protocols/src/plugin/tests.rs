@@ -43,6 +43,10 @@ fn only_log_is_open() {
         Some(Access::Needs(&[Capability::Review]))
     );
     assert_eq!(
+        plugin_method_access(methods::REVIEW_UPDATE),
+        Some(Access::Needs(&[Capability::Review]))
+    );
+    assert_eq!(
         plugin_method_access(methods::REVIEW_FOCUS),
         Some(Access::Needs(&[Capability::Review]))
     );

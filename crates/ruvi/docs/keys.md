@@ -111,6 +111,7 @@ A review opens in its own tab, behind the current one (a message says it waits):
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
 - `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
+- A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
 ## Chat tab (`harness-chat`)

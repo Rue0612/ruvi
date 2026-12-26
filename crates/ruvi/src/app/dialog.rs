@@ -39,7 +39,7 @@ pub(crate) enum DialogOwner {
     ReviewAcceptFile(super::review::AcceptFileTarget),
     /// Applying the review with this id, when a file it writes can run on
     /// its own (decision 0038).
-    ReviewFinish(u64),
+    ReviewFinish(crate::external_plugins::ReviewAt),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -422,7 +422,7 @@ pub(crate) fn feed(
             Some(DialogAction::Resolved { owner, resolution }) => {
                 match owner {
                     DialogOwner::ReviewAcceptFile(target) => {
-                        super::review::answer_accept_file(target, resolution, services);
+                        super::review::answer_accept_file(target, resolution, modal, services);
                     }
                     DialogOwner::ReviewFinish(review) => {
                         super::review::answer_finish(review, resolution, editor, modal, services);

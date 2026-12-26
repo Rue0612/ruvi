@@ -408,9 +408,12 @@ const fn from_proto_layout(layout: ReviewLayout) -> CoreLayout {
 fn stale(msg: impl Into<String>) -> ResponseError {
     ResponseError::new(STALE_VERSION, msg)
 }
-fn req_failed(err: impl std::fmt::Display) -> ResponseError {
+pub(super) fn req_failed(err: impl std::fmt::Display) -> ResponseError {
     ResponseError::new(error_codes::REQUEST_FAILED, err.to_string())
 }
+
+#[path = "review_update.rs"]
+mod update;
 
 #[path = "review_apply.rs"]
 mod apply;

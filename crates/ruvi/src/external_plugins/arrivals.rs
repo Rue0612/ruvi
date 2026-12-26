@@ -7,13 +7,44 @@ use std::path::PathBuf;
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::{FlowSession, FlowTarget};
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{ReviewFocusParams, ReviewProposeParams, ReviewProposeResult};
+use ruvi_protocols::plugin::{
+    ReviewFocusParams, ReviewProposeParams, ReviewProposeResult, ReviewUpdateParams, methods,
+};
 
-use super::host_ui::PluginUi;
+use serde_json::Value;
+
+use super::host_ui::{PluginUi, take_params};
 use super::map_tab::{self, MapTab};
 use super::review::PluginReviews;
+use super::to_value;
+
+/// Told when the review on screen changed because the user's files did.
+const UPDATED: &str = "Your files changed, so this review was updated";
 
 impl PluginUi {
+    /// Answers `method`, one of the `review/` ones.
+    pub(super) fn serve_review(
+        &mut self,
+        plugin: &str,
+        method: &str,
+        params: Value,
+        editor: &mut EditorState,
+        roots: &[PathBuf],
+    ) -> Result<Value, ResponseError> {
+        match method {
+            methods::REVIEW_PROPOSE => {
+                let params = take_params(params)?;
+                let result = self.propose_review(plugin, &params, editor, roots)?;
+                return Ok(to_value(&result));
+            }
+            methods::REVIEW_UPDATE => {
+                self.update_review(plugin, &take_params(params)?, editor, roots)?;
+            }
+            _ => self.focus_review(plugin, &take_params(params)?, editor)?,
+        }
+        Ok(Value::Null)
+    }
+
     /// Serves `review/propose`: the review opens behind the current tab, and
     /// a message says so.
     pub(super) fn propose_review(
@@ -31,6 +62,23 @@ impl PluginUi {
             .map(|title| format!("Review ready in another tab: {title}"))
             .next();
         Ok(result)
+    }
+
+    /// Serves `review/update`: the review changes where it is, and a message
+    /// says so to a user who is looking at it.
+    pub(super) fn update_review(
+        &mut self,
+        plugin: &str,
+        params: &ReviewUpdateParams,
+        editor: &mut EditorState,
+        roots: &[PathBuf],
+    ) -> Result<(), ResponseError> {
+        let reviews = &mut self.reviews;
+        editor.in_background(|e| reviews.update(plugin, params, e, roots))?;
+        if self.is_viewing(params.review.0, editor) {
+            self.announce = Some(UPDATED.to_owned());
+        }
+        Ok(())
     }
 
     /// Serves `review/focus`, which a plugin calls when the user opens the

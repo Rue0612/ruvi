@@ -15,10 +15,10 @@ use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
-    HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
-    ReviewProposeParams, TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams,
-    UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
-    UiInputRestoreParams, UiInputStatusParams, ViewRef, methods,
+    HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId, TabFocusParams,
+    TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowUpdateParams,
+    UiInputOpenParams, UiInputRefParams, UiInputRestoreParams, UiInputStatusParams, ViewRef,
+    methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
@@ -44,6 +44,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::UI_FLOW_FOCUS
             | methods::UI_FLOW_CLOSE
             | methods::REVIEW_PROPOSE
+            | methods::REVIEW_UPDATE
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
             | methods::TAB_FOCUS
@@ -109,7 +110,7 @@ pub struct PluginUi {
     pub(super) announce: Option<String>,
 }
 
-fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+pub(super) fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
     serde_json::from_value(params).map_err(|err| {
         ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
     })
@@ -166,15 +167,10 @@ impl PluginUi {
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
-            methods::REVIEW_PROPOSE => take_params::<ReviewProposeParams>(params)
-                .and_then(|p| {
-                    let roots = self.allowed_roots(scope);
-                    self.propose_review(&plugin, &p, editor, &roots)
-                })
-                .map(|result| to_value(&result)),
-            methods::REVIEW_FOCUS => take_params::<ReviewFocusParams>(params)
-                .and_then(|p| self.focus_review(&plugin, &p, editor))
-                .map(|()| Value::Null),
+            methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
+                let roots = self.allowed_roots(scope);
+                self.serve_review(&plugin, &call.method, params, editor, &roots)
+            }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
                     let granted: Vec<_> = call.granted.iter().copied().collect();

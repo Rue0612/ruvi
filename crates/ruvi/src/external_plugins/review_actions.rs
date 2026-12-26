@@ -3,7 +3,7 @@
 //! the review in the active tab.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::review::HunkDecision;
+use ruvi_core::review::{HunkDecision, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
@@ -70,6 +70,17 @@ pub(crate) fn is_review_command(id: &str) -> bool {
     KEYS.iter().any(|k| k.action == id) || [REJECT_HUNK_BECAUSE, REJECT_FILE_BECAUSE].contains(&id)
 }
 
+/// A review as it was when a question about it opened. An update in between
+/// (decision 0050) changes what the answer would do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ReviewAt {
+    id: u64,
+    revision: u64,
+}
+
+/// Told when the answered question was about an older state of the review.
+const REVIEW_CHANGED: &str = "The review changed meanwhile: look at it again";
+
 /// What a review command needs from the host after it ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ReviewCommand {
@@ -81,7 +92,7 @@ pub(crate) enum ReviewCommand {
     /// Accepting the whole file waits for the user to confirm it, because
     /// `unopened` of its hunks were never under the cursor.
     ConfirmAcceptFile {
-        review: u64,
+        review: ReviewAt,
         file: usize,
         path: String,
         unopened: usize,
@@ -89,9 +100,16 @@ pub(crate) enum ReviewCommand {
     /// Applying the review waits for the user to confirm it, because
     /// `files` were accepted and can run on their own (decision 0038).
     ConfirmFinish {
-        review: u64,
+        review: ReviewAt,
         files: Vec<RunningFile>,
     },
+}
+
+const fn at(session: &ReviewSession) -> ReviewAt {
+    ReviewAt {
+        id: session.id,
+        revision: session.revision,
+    }
 }
 
 impl PluginUi {
@@ -136,7 +154,7 @@ impl PluginUi {
                 .map(|f| f.path.display().to_string())
                 .unwrap_or_default();
             return ReviewCommand::ConfirmAcceptFile {
-                review,
+                review: at(session),
                 file,
                 path,
                 unopened,
@@ -154,22 +172,45 @@ impl PluginUi {
         if let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
-        let files = self
+        let asked = self
             .reviews
             .store
             .get_mut(review)
-            .map(|session| running_files(session))
-            .unwrap_or_default();
-        if files.is_empty() {
-            return ReviewCommand::Done(self.finish_review(review, editor));
+            .map(|session| (at(session), running_files(session)));
+        match asked {
+            Some((review, files)) if !files.is_empty() => {
+                ReviewCommand::ConfirmFinish { review, files }
+            }
+            _ => ReviewCommand::Done(self.finish_review(review, editor)),
         }
-        ReviewCommand::ConfirmFinish { review, files }
+    }
+
+    /// Finishes the review of a question the user said yes to. Returns the
+    /// message to show when it can't.
+    pub(crate) fn confirm_finish(
+        &mut self,
+        review: ReviewAt,
+        editor: &mut EditorState,
+    ) -> Option<String> {
+        if !self.is_current(review) {
+            return Some(REVIEW_CHANGED.to_owned());
+        }
+        self.finish_review(review.id, editor)
+    }
+
+    fn is_current(&self, review: ReviewAt) -> bool {
+        let mut sessions = self.reviews.store().sessions().iter();
+        sessions.any(|s| at(s) == review)
     }
 
     /// Accepts every hunk of file `file` of review `review`, after the user
-    /// confirmed it.
-    pub(crate) fn accept_review_file(&mut self, review: u64, file: usize) {
-        self.decide_file(review, file, HunkDecision::Accepted);
+    /// confirmed it. Returns the message to show when it can't.
+    pub(crate) fn accept_review_file(&mut self, review: ReviewAt, file: usize) -> Option<String> {
+        if !self.is_current(review) {
+            return Some(REVIEW_CHANGED.to_owned());
+        }
+        self.decide_file(review.id, file, HunkDecision::Accepted);
+        None
     }
 
     /// `]c` / `[c` at the last / first change of a file in a review tab go
