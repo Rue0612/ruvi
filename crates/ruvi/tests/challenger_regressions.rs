@@ -1,12 +1,9 @@
 #![forbid(unsafe_code)]
 //! Gate 2 empirical challenger boundary and PTY regression tests for `ruvi`.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-
 use tempfile::tempdir;
-
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -558,6 +555,9 @@ mod file_tree;
 #[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/plugin.rs"]
 mod plugin;
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
+#[path = "../src/trash.rs"]
+mod trash;
 
 /// Reproducible bug (`T2.6`): `FileTree::render_into_grid` (`write_sanitized_chars`)
 /// writes each character with `off += 1` without checking grapheme display width or

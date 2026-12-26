@@ -92,13 +92,13 @@ pub trait TrashBackend: Send + Sync {
     fn trash(&self, path: &Path) -> Result<(), String>;
 }
 
-/// Default [`TrashBackend`] delegating to [`trash::delete`].
+/// Default [`TrashBackend`] delegating to [`crate::trash::delete`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsTrashBackend;
 
 impl TrashBackend for OsTrashBackend {
     fn trash(&self, path: &Path) -> Result<(), String> {
-        trash::delete(path).map_err(|err| err.to_string())
+        crate::trash::delete(path)
     }
 }
 

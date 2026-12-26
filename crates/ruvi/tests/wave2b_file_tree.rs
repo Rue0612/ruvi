@@ -1,16 +1,16 @@
 #![forbid(unsafe_code)]
-//! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/features/file_tree.rs`).
-
+//! Integration tests for `T2.6` floating rounded File Tree explorer.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-
 #[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/features/file_tree.rs"]
 mod file_tree;
 #[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/plugin.rs"]
 mod plugin;
+#[path = "../src/trash.rs"]
+mod trash;
 
 use compact_str::CompactString;
 use file_tree::{

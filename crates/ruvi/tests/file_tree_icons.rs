@@ -15,6 +15,9 @@ mod file_tree;
 )]
 #[path = "../src/plugin.rs"]
 mod plugin;
+#[expect(dead_code, reason = "test includes binary module via #[path]")]
+#[path = "../src/trash.rs"]
+mod trash;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
