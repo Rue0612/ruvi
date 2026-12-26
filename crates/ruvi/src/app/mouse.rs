@@ -79,7 +79,7 @@ pub(crate) fn handle_mouse_event(
                     win,
                     buf,
                     modal.mode(),
-                    diff_fillers.as_ref(),
+                    diff_fillers.as_deref(),
                 )
             });
 
@@ -119,7 +119,7 @@ pub(crate) fn handle_mouse_event(
                     win,
                     buf,
                     Mode::Insert,
-                    diff_fillers.as_ref(),
+                    diff_fillers.as_deref(),
                 )
             });
             let Some(ch) = target_char else {

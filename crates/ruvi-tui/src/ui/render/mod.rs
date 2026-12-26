@@ -24,6 +24,7 @@ pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
+pub(crate) use self::theme::mix;
 pub use self::theme::{
     ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
     SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
@@ -170,7 +171,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             file_name: snapshot.file_name.as_deref(),
             view: snapshot.view,
             active: true,
-            diff_highlights: win0.map(|w| &w.diff_highlights),
+            diff_highlights: win0.map(|w| w.diff_highlights.as_ref()),
             diff_inline: win0.map(|w| &w.diff_inline),
             between: win0.map_or(Between::NONE, Between::of),
             search_highlights: win0.map(|w| &w.search_highlights),
@@ -377,26 +378,27 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
         render_cursor_float(float, anchor, grid, theme);
     }
 
-    // The dialog asks a question that blocks other keys, so it stays on top.
+    // The dialog asks a question that blocks other keys, so it stays on top
+    // and owns the terminal hardware cursor while open.
     if let Some(dialog) = &snapshot.dialog {
         crate::ui::render_dialog(dialog, grid, theme);
-    }
-
-    // Terminal cursor position and mode-appropriate shape
-    let mode_upper = snapshot.mode.trim();
-    let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
-        || mode_upper.eq_ignore_ascii_case("COMMAND")
-        || snapshot.cmdline.is_some()
-    {
-        CursorShape::Bar
     } else {
-        CursorShape::Block
-    };
+        // Terminal cursor position and mode-appropriate shape
+        let mode_upper = snapshot.mode.trim();
+        let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
+            || mode_upper.eq_ignore_ascii_case("COMMAND")
+            || snapshot.cmdline.is_some()
+        {
+            CursorShape::Bar
+        } else {
+            CursorShape::Block
+        };
 
-    if let Some(pos) = cmd_cursor {
-        grid.set_cursor(Some(pos), CursorShape::Bar);
-    } else {
-        grid.set_cursor(active_cursor_pos, shape);
+        if let Some(pos) = cmd_cursor {
+            grid.set_cursor(Some(pos), CursorShape::Bar);
+        } else {
+            grid.set_cursor(active_cursor_pos, shape);
+        }
     }
 }
 

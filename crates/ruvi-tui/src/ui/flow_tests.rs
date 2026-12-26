@@ -24,6 +24,7 @@ fn sample_store() -> FlowStore {
             key: Some('r'),
             input: true,
             placeholder: Some("Ask AI...".into()),
+            section: None,
         }],
         group: None,
         tags: Vec::new(),
@@ -117,6 +118,7 @@ fn step_mode_renders_card_with_branches_actions_and_inline_input() {
 const SIZES: MapSizes = MapSizes {
     textwidth: 40,
     view: (100, 30),
+    line_detour: 30,
 };
 
 fn draw_map(store: &FlowStore, (w, h): (u16, u16)) -> (CellGrid, MapLayout, MapPlacement, Rect) {

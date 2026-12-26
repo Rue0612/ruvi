@@ -95,12 +95,18 @@ pub(super) fn layout(
     dim_by_filter(session, &tree, &mut boxes);
     let links = links(session, &tree, &boxes);
     MapLayout {
+        from_afar: false,
+        behind: Vec::new(),
+        trail: Vec::new(),
+        middle: None,
         width: boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0),
         height: boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0),
         boxes,
         links,
         level: level.map(str::to_owned),
         shape: FlowLayout::Tree,
+        line_detour: sizes.line_detour,
+        can_enter_hub: false,
     }
 }
 

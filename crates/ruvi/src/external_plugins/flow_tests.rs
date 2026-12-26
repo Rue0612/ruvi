@@ -60,6 +60,7 @@ fn open_params() -> UiFlowOpenParams {
                         key: Some('r'),
                         input: true,
                         placeholder: Some("Ask AI...".into()),
+                        section: None,
                     },
                     FlowAction {
                         id: "fix".into(),
@@ -67,6 +68,7 @@ fn open_params() -> UiFlowOpenParams {
                         key: Some('f'),
                         input: false,
                         placeholder: None,
+                        section: None,
                     },
                 ],
                 group: None,
@@ -128,6 +130,7 @@ fn open_params() -> UiFlowOpenParams {
         groups: Vec::new(),
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
+        back: false,
     }
 }
 
@@ -269,6 +272,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                     card: None,
                 }],
                 upsert_edges: Vec::new(),
+                remove_edges: Vec::new(),
                 remove_nodes: Vec::new(),
                 active: None,
                 mode: None,

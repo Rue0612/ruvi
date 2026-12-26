@@ -54,6 +54,8 @@ mod complete_tests;
 #[cfg(test)]
 mod fanout_tests;
 #[cfg(test)]
+mod frame_sharing_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod trust_tests;
@@ -63,6 +65,4 @@ pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
 pub use mailbox::IncomingReceiver;
-pub use manager::{
-    AttachOutcome, LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust,
-};
+pub use manager::{LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust};

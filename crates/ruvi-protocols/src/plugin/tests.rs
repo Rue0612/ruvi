@@ -43,6 +43,10 @@ fn only_log_is_open() {
         Some(Access::Needs(&[Capability::Review]))
     );
     assert_eq!(
+        plugin_method_access(methods::REVIEW_UPDATE),
+        Some(Access::Needs(&[Capability::Review]))
+    );
+    assert_eq!(
         plugin_method_access(methods::REVIEW_FOCUS),
         Some(Access::Needs(&[Capability::Review]))
     );
@@ -145,25 +149,17 @@ fn home_show_params_default_viewport_for_older_payloads_and_round_trip() {
     }))
     .unwrap();
     assert_eq!(legacy.commands.len(), 1);
-    assert_eq!(legacy.keymaps, []);
     assert_eq!((legacy.cols, legacy.rows), (None, None));
 
     let with_viewport = HomeShowParams {
         commands: legacy.commands,
-        keymaps: vec![HomeKeymap {
-            action: "picker.files".to_owned(),
-            keys: "<Space>sf".to_owned(),
-            desc: "[S]earch [F]iles".to_owned(),
-        }],
+        keymaps: Vec::new(),
         cols: Some(80),
         rows: Some(22),
     };
     let wire = serde_json::to_value(&with_viewport).unwrap();
     assert_eq!(wire["cols"], 80);
     assert_eq!(wire["rows"], 22);
-    assert_eq!(wire["keymaps"][0]["action"], "picker.files");
-    assert_eq!(wire["keymaps"][0]["keys"], "<Space>sf");
-    assert_eq!(wire["keymaps"][0]["desc"], "[S]earch [F]iles");
     let back: HomeShowParams = serde_json::from_value(wire).unwrap();
     assert_eq!(back, with_viewport);
 }
@@ -393,6 +389,22 @@ fn layered_flow_map_fields_round_trip_and_handle_nullable_filter() {
     assert_eq!(update_clear.active_filter, FlowFilterUpdate::Clear);
     let update_omit: UiFlowUpdateParams = serde_json::from_value(json!({ "flow": 1 })).unwrap();
     assert_eq!(update_omit.active_filter, FlowFilterUpdate::Keep);
+}
+
+/// Decision 0042: a card may say its map, its place there and the map it
+/// opens, and an edge can be removed by its ends.
+#[test]
+fn a_card_says_where_it_is_and_what_it_opens() {
+    let card = json!({
+        "label": "TEAM", "border": "rounded", "style": "ok",
+        "map": "project", "place": { "column": -1, "row": 2 }, "opens": "team-1"
+    });
+    let parsed: FlowCard = serde_json::from_value(card.clone()).unwrap();
+    assert_eq!(parsed.place, Some(FlowPlace { column: -1, row: 2 }));
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), card);
+    let ends = json!({ "flow": 1, "removeEdges": [{ "from": "a", "to": "b" }] });
+    let update: UiFlowUpdateParams = serde_json::from_value(ends).unwrap();
+    assert_eq!(update.remove_edges[0].to, "b");
 }
 
 /// Decision 0022: streams need `editor-write`, or only `ui` when the target

@@ -1,8 +1,8 @@
 use super::*;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
-    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowStore,
-    FlowTarget,
+    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace,
+    FlowProgress, FlowStore, FlowTarget,
 };
 
 const AREA: Rect = Rect {
@@ -16,6 +16,7 @@ fn span(text: &str, style: FlowStyle) -> FlowSpan {
     FlowSpan {
         text: text.to_owned(),
         style,
+        ..FlowSpan::default()
     }
 }
 
@@ -111,6 +112,17 @@ impl Drawn {
         let col = u16::try_from(before.width()).unwrap();
         self.grid.get(row, col).unwrap().fg
     }
+
+    /// The background of the first cell of `text`.
+    fn bg(&self, text: &str) -> Color {
+        let (row, line) = (0..self.grid.height())
+            .map(|r| (r, self.grid.row_text(r)))
+            .find(|(_, line)| line.contains(text))
+            .unwrap_or_else(|| panic!("no {text:?} in\n{}", self.text()));
+        let before = &line[..line.find(text).unwrap()];
+        let col = u16::try_from(before.width()).unwrap();
+        self.grid.get(row, col).unwrap().bg
+    }
 }
 
 fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]) -> Drawn {
@@ -120,6 +132,7 @@ fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]
     let sizes = MapSizes {
         textwidth: 80,
         view: size,
+        line_detour: 30,
     };
     let map = view.layout(session, sizes);
     let placement = view.placement(&map, size);
@@ -227,3 +240,219 @@ fn any_size_draws_without_a_panic() {
         }
     }
 }
+
+fn two_agents_and(edge: Option<FlowEdgeState>, style: FlowStyle) -> FlowStore {
+    let mut nodes = vec![project("hub")];
+    nodes.extend((1..=8).map(|n| agent(&format!("claude-{n}"))));
+    let mut store = store(nodes, "hub");
+    let id = store.sessions()[0].id;
+    let session = store.get_mut(id).unwrap();
+    session.edges[4].style = style;
+    session.edges.extend(edge);
+    store
+}
+
+#[test]
+fn a_link_with_a_style_is_heavy_and_whole_over_the_plain_ones() {
+    let store = two_agents_and(None, FlowStyle::Accent);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    for glyph in ["┏", "┃", "┛"] {
+        assert_eq!(drawn.color(glyph), theme.plugin_fg(PluginRole::Accent));
+    }
+    assert_eq!(drawn.color("─┐"), theme.map.link_fg);
+}
+
+#[test]
+fn a_link_between_two_cards_says_why() {
+    let conflict = FlowEdgeState {
+        from: "claude-1".to_owned(),
+        to: "claude-5".to_owned(),
+        label: Some("both change find()".to_owned()),
+        tags: Vec::new(),
+        style: FlowStyle::Risk,
+    };
+    let store = two_agents_and(Some(conflict), FlowStyle::Default);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let risk = UiTheme::default().plugin_fg(PluginRole::Error);
+    assert_eq!(drawn.color("━━━━"), risk);
+    assert_eq!(drawn.color("both change find()"), risk);
+}
+
+#[test]
+fn a_muted_card_is_fainter_than_the_others() {
+    let mut waiting = agent("claude-2");
+    waiting.card.as_mut().unwrap().style = FlowStyle::Muted;
+    let store = store(vec![project("hub"), agent("claude-1"), waiting], "hub");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    assert_eq!(drawn.color("claude-1"), theme.fg);
+    assert_eq!(drawn.color("claude-2"), theme.plugin_fg(PluginRole::Muted));
+}
+
+#[test]
+fn the_whole_map_shows_as_shapes_behind_a_hubs_own() {
+    let nodes = vec![project("ruvi"), agent("claude-1"), project("other")];
+    let store = store(nodes, "ruvi");
+    let faint = |view: &MapView| {
+        let drawn = draw(&store, view, AREA, &[]);
+        let theme = UiTheme::default();
+        let known = [theme.bg, theme.map.node_bg, theme.map.selected_bg];
+        let cells = (0..AREA.height).flat_map(|r| (0..AREA.width).map(move |c| (r, c)));
+        cells
+            .filter(|&(r, c)| !known.contains(&drawn.grid.get(r + AREA.row, c).unwrap().bg))
+            .count()
+    };
+    assert_eq!(faint(&MapView::default()), 0);
+    let inside = MapView {
+        level: Some("ruvi".to_owned()),
+        ..MapView::default()
+    };
+    assert!(faint(&inside) > 0);
+}
+
+/// `node` in `place` of the outer map.
+fn placed(mut node: FlowNodeState, (column, row): (i16, i16)) -> FlowNodeState {
+    node.card.as_mut().unwrap().place = Some(FlowPlace { column, row });
+    node
+}
+
+#[test]
+fn a_link_to_a_far_card_turns_beside_it_and_not_behind_the_others() {
+    let nodes = vec![
+        placed(project("hub"), (0, 0)),
+        placed(agent("near"), (1, 1)),
+        placed(agent("far"), (2, 1)),
+    ];
+    let store = store(nodes, "hub");
+    let area = Rect { width: 200, ..AREA };
+    let drawn = draw(&store, &MapView::default(), area, &[]);
+    let far = drawn.map.find("far").unwrap();
+    let near = drawn.map.find("near").unwrap();
+    let canvas = cards_canvas(area);
+    let at = |x| {
+        let row = far.middle_row();
+        let (col, row) = drawn.placement.to_view((x, row), (200, 23)).unwrap();
+        let line = drawn
+            .grid
+            .row_text(canvas.row + u16::try_from(row).unwrap());
+        line.chars().nth(col).unwrap()
+    };
+    let gap: String = (near.x + near.width..far.x).map(at).collect();
+    assert_eq!(gap, "  └─", "{}", drawn.text());
+}
+
+#[test]
+fn a_long_title_goes_on_in_the_empty_lines_under_it() {
+    let team = |lines: Vec<Vec<FlowSpan>>| {
+        let card = FlowCardState {
+            border: FlowBorder::Rounded,
+            lines,
+            ..FlowCardState::default()
+        };
+        let title = "The team that looks after the language server";
+        let store = store(vec![node("team", title, card)], "team");
+        draw(&store, &MapView::default(), AREA, &[]).text()
+    };
+    let agents = || vec![span("4 agents", FlowStyle::Muted)];
+    let free = team(vec![Vec::new(), agents()]);
+    assert!(free.contains("language server"), "{free}");
+    assert!(!free.contains('…'), "{free}");
+    let full = team(vec![agents(), Vec::new()]);
+    assert!(full.contains('…'), "{full}");
+}
+
+#[test]
+fn a_bar_fills_the_room_its_text_leaves() {
+    let progress = |done| FlowSpan {
+        progress: Some(FlowProgress { done, total: 5 }),
+        ..FlowSpan::default()
+    };
+    let tokens = FlowSpan {
+        right: true,
+        ..span("31k", FlowStyle::Muted)
+    };
+    let card = FlowCardState {
+        border: FlowBorder::Square,
+        lines: vec![
+            vec![progress(2), span(" 2 of 5", FlowStyle::Muted)],
+            vec![span("Now", FlowStyle::Muted), tokens],
+        ],
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Faster code", card)], "goal");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let text = drawn.text();
+    let line = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(line("2 of 5").starts_with("│ ━━━━━━"), "{text}");
+    assert!(line("2 of 5").contains("━ 2 of 5 │"), "{text}");
+    assert!(line("Now").ends_with(" 31k │"), "{text}");
+    let theme = UiTheme::default();
+    assert_eq!(drawn.color("━"), style_color(FlowStyle::Ok, &theme));
+    assert_eq!(drawn.color("━ 2 of 5"), theme.map.link_fg);
+}
+
+#[test]
+fn the_status_of_a_bordered_card_is_on_its_border() {
+    let card = FlowCardState {
+        label: "GOAL".to_owned(),
+        border: FlowBorder::Square,
+        status: Some(span("new", FlowStyle::Ok)),
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Show types", card)], "goal");
+    let text = draw(&store, &MapView::default(), AREA, &[]).text();
+    let row = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(row("GOAL").starts_with("┌─ GOAL ─"), "{text}");
+    assert!(row("GOAL").ends_with("─ new ─┐"), "{text}");
+    assert!(!row("Show types").contains("new"), "{text}");
+}
+
+fn team(id: &str) -> FlowNodeState {
+    let card = FlowCardState {
+        label: "TEAM".to_owned(),
+        border: FlowBorder::Folder,
+        status: Some(span("2 agents", FlowStyle::Muted)),
+        lines: vec![vec![span("1 goal", FlowStyle::Muted)], Vec::new()],
+        ..FlowCardState::default()
+    };
+    node(id, id, card)
+}
+
+#[test]
+fn a_folder_is_a_tab_over_a_tinted_body_in_theme_colors() {
+    let store = store(vec![project("hub"), team("Interface")], "hub");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    let b = drawn
+        .map
+        .boxes
+        .iter()
+        .find(|b| b.id == "Interface")
+        .unwrap();
+    assert_eq!(b.height, 4, "tab, name and two lines");
+
+    let text = drawn.text();
+    let top = text.lines().find(|l| l.contains("TEAM")).unwrap();
+    let folder = &top[top.find("TEAM").unwrap()..];
+    assert!(folder.starts_with("TEAM   ▙▁▁"), "{top:?}");
+    let body: Vec<_> = text.lines().filter(|l| l.contains("Interface")).collect();
+    assert!(body[0].contains("2 agents"), "{text}");
+    assert!(!body[0].contains("TEAM"), "{text}");
+    assert!(!text.contains(BAR), "{text}");
+    assert_eq!(drawn.color("▙"), theme.map.group_fg);
+
+    let tint = folder_tint(theme.map.group_fg, &theme);
+    assert_eq!(drawn.bg("Interface"), tint);
+    assert_eq!(drawn.bg("TEAM"), theme.map.group_fg);
+}
+
+#[test]
+fn a_folder_with_the_cursor_has_the_selected_background() {
+    let store = store(vec![team("Interface")], "Interface");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    assert_eq!(drawn.bg("Interface"), UiTheme::default().map.selected_bg);
+}
+
+#[path = "cards_links_tests.rs"]
+mod links;

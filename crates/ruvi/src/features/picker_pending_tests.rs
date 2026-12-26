@@ -3,16 +3,19 @@ use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::*;
-use crate::external_plugins::PendingItem;
+use crate::external_plugins::{PendingItem, PendingTarget};
 use crate::plugin::PluginHost;
 
 fn item(tab: u64, block: u64, kind: &'static str, text: &str) -> PendingItem {
     PendingItem {
-        tab: TabId(tab),
-        block,
-        kind,
+        target: PendingTarget::Block {
+            tab: TabId(tab),
+            block,
+        },
+        kind: kind.to_owned(),
         text: text.to_owned(),
-        chat: "demo-1".to_owned(),
+        place: "demo-1".to_owned(),
+        on_map: block == 9,
     }
 }
 
@@ -22,6 +25,12 @@ fn open_with(items: Vec<PendingItem>) -> PluginHost {
     assert!(host.load(PLUGIN_NAME));
     host.get_mut::<Picker>().unwrap().open_pending(items);
     host
+}
+
+fn asked(block: u64, map: bool) -> HostRequest {
+    let tab = TabId(2);
+    let target = PendingTarget::Block { tab, block };
+    HostRequest::OpenPending { target, map }
 }
 
 fn open() -> PluginHost {
@@ -41,11 +50,17 @@ fn enter_asks_to_open_the_selected_item_and_closes() {
     let mut host = open();
     key(&mut host, KeyPress::ctrl('n'));
     let reqs = key(&mut host, KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
-    let block = HostRequest::OpenPending {
-        tab: TabId(2),
-        block: 9,
-    };
-    assert_eq!(reqs, [block]);
+    assert_eq!(reqs, [asked(9, false)]);
+    assert!(!host.has_focus());
+}
+
+#[test]
+fn ctrl_t_shows_the_item_on_the_map_when_it_has_a_card() {
+    let mut host = open();
+    assert_eq!(key(&mut host, KeyPress::ctrl('t')), []);
+    assert!(host.has_focus(), "the first one has none");
+    key(&mut host, KeyPress::ctrl('n'));
+    assert_eq!(key(&mut host, KeyPress::ctrl('t')), [asked(9, true)]);
     assert!(!host.has_focus());
 }
 
@@ -56,10 +71,7 @@ fn typing_filters_by_kind_and_text() {
         key(&mut host, KeyPress::char(c));
     }
     let reqs = key(&mut host, KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(matches!(
-        reqs[..],
-        [HostRequest::OpenPending { block: 9, .. }]
-    ));
+    assert_eq!(reqs, [asked(9, false)]);
 }
 
 #[test]
@@ -75,7 +87,7 @@ fn rows_show_the_kind_the_text_and_the_chat() {
     );
     assert!(screen.contains("demo-1"), "{screen}");
     assert!(
-        screen.contains("Enter open · Ctrl-n/p move · Ctrl-u/w clear · Esc close"),
+        screen.contains("Enter open · Ctrl-t map · Ctrl-n/p move · Ctrl-u/w clear · Esc close"),
         "{screen}"
     );
 }

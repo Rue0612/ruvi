@@ -6,11 +6,14 @@ mod close;
 mod decorations;
 pub mod diagnostics;
 mod diff;
+#[cfg(test)]
+mod diff_tests;
 mod folds;
 mod git_signs;
 mod marks;
 mod message_area;
 mod open_files;
+mod peek;
 mod preview;
 mod preview_word;
 mod quickfix;
@@ -20,6 +23,7 @@ mod snapshot;
 mod substitute_preview;
 mod tab_close;
 mod tab_label;
+pub use tab_label::OpenTab;
 mod viewport;
 mod virtual_lines;
 mod windows;
@@ -42,6 +46,7 @@ use self::viewport::{
 };
 pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -193,6 +198,9 @@ pub struct WindowOptions {
     /// The widest a paragraph gets, in cells (`80`): caps the explanation
     /// boxes of the map tab (decision 0031).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
 }
 
 impl Default for WindowOptions {
@@ -216,6 +224,7 @@ impl Default for WindowOptions {
             git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
         }
     }
 }
@@ -555,12 +564,11 @@ struct DiffPairCache {
     right_ver: BufferVersion,
     hunks: Vec<DiffHunk>,
     aligned_rows: Vec<AlignedDiffRow>,
-    left_highlights: BTreeMap<BufferRow, DiffRowKind>,
-    right_highlights: BTreeMap<BufferRow, DiffRowKind>,
-    left_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    right_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
-    left_filler_before: BTreeMap<BufferRow, u16>,
-    right_filler_before: BTreeMap<BufferRow, u16>,
+    left_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
+    right_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
+    modified_pairs: Vec<(BufferRow, BufferRow)>,
+    left_filler_before: Arc<BTreeMap<BufferRow, u16>>,
+    right_filler_before: Arc<BTreeMap<BufferRow, u16>>,
     left_filler_eof: u16,
     right_filler_eof: u16,
 }
@@ -607,7 +615,10 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
-    diff_cache: Option<Arc<DiffPairCache>>,
+    diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
+    diff_dirty: Cell<bool>,
+    #[cfg(test)]
+    diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
     default_options: WindowOptions,
@@ -708,7 +719,10 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
-            diff_cache: None,
+            diff_cache: RefCell::new(None),
+            diff_dirty: Cell::new(false),
+            #[cfg(test)]
+            diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
@@ -1186,6 +1200,28 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
         .find_map(|v| dm.visual_row(VisualRow(v)))
         .map_or(first, |e| e.fold_end.unwrap_or(e.buffer_row).0);
     first..last + 2
+}
+
+/// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
+/// inside closed folds (while keeping each closed fold's visible header row).
+#[cfg(feature = "treesitter")]
+fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
+    let dm = &win.display_map;
+    let start_vrow = win.top_visual_row.0;
+    let end_vrow = start_vrow.saturating_add(usize::from(height));
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for v in start_vrow..=end_vrow {
+        let Some(entry) = dm.visual_row(VisualRow(v)) else {
+            break;
+        };
+        let row = entry.buffer_row.0;
+        match ranges.last_mut() {
+            Some(last) if row < last.end => {}
+            Some(last) if row == last.end => last.end = row + 1,
+            _ => ranges.push(row..row + 1),
+        }
+    }
+    ranges
 }
 
 /// The operator behind a [`YankEvent`] (Vim's `v:event.operator`).

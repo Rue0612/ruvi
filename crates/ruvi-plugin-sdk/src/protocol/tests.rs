@@ -1,0 +1,189 @@
+use serde_json::json;
+
+use super::*;
+
+#[test]
+fn capability_names_round_trip_and_unknown_formats_as_error() {
+    for c in Capability::ALL {
+        assert_eq!(c.name().parse::<Capability>(), Ok(c));
+        assert_eq!(c.to_string(), c.name());
+        assert_ne!(c.describe(), "");
+        assert_eq!(serde_json::to_value(c).unwrap(), json!(c.name()));
+    }
+    let err = "root".parse::<Capability>().unwrap_err();
+    assert_eq!(err, UnknownCapability("root".to_owned()));
+    assert_eq!(err.to_string(), "unknown capability `root`");
+    let as_std_error: &dyn std::error::Error = &err;
+    assert_eq!(as_std_error.to_string(), "unknown capability `root`");
+}
+
+#[test]
+fn confirm_choice_and_ui_confirm_params_round_trip() {
+    let choice_with_shortcut = ConfirmChoice {
+        id: "once".to_owned(),
+        label: "Allow once".to_owned(),
+        shortcut: Some('y'),
+    };
+    let choice_without_shortcut = ConfirmChoice {
+        id: "cancel".to_owned(),
+        label: "Cancel".to_owned(),
+        shortcut: None,
+    };
+    let wire_without = serde_json::to_value(&choice_without_shortcut).unwrap();
+    assert_eq!(wire_without, json!({ "id": "cancel", "label": "Cancel" }));
+
+    let params = UiConfirmParams {
+        title: "Allow client?".to_owned(),
+        message: "Agent wants to connect.".to_owned(),
+        choices: vec![choice_with_shortcut, choice_without_shortcut],
+        cancel_id: Some("cancel".to_owned()),
+        default_id: Some("once".to_owned()),
+        chat: Some(ChatBlockRef {
+            tab: TabRef(3),
+            block: 9,
+        }),
+    };
+    let wire = serde_json::to_value(&params).unwrap();
+    assert_eq!(wire["cancelId"], "cancel");
+    assert_eq!(wire["defaultId"], "once");
+    assert_eq!(wire["chat"], json!({ "tab": 3, "block": 9 }));
+    let back: UiConfirmParams = serde_json::from_value(wire).unwrap();
+    assert_eq!(back, params);
+}
+
+#[test]
+fn span_and_style_round_trip_all_variants() {
+    let all_styles = [
+        (Style::Normal, "normal"),
+        (Style::Title, "title"),
+        (Style::Muted, "muted"),
+        (Style::Accent, "accent"),
+        (Style::Key, "key"),
+        (Style::Ok, "ok"),
+        (Style::Warn, "warn"),
+        (Style::Error, "error"),
+        (Style::Info, "info"),
+        (Style::Brand, "brand"),
+        (Style::BrandDark, "brand-dark"),
+        (Style::Background, "background"),
+    ];
+    for (style, wire_name) in all_styles {
+        assert_eq!(serde_json::to_value(style).unwrap(), json!(wire_name));
+        assert_eq!(
+            serde_json::from_value::<Style>(json!(wire_name)).unwrap(),
+            style
+        );
+    }
+
+    let span = Span {
+        text: "▀".to_owned(),
+        style: Style::Brand,
+        bg: Some(Style::BrandDark),
+    };
+    let wire = serde_json::to_value(&span).unwrap();
+    assert_eq!(
+        wire,
+        json!({ "text": "▀", "style": "brand", "bg": "brand-dark" })
+    );
+    assert_eq!(serde_json::from_value::<Span>(wire).unwrap(), span);
+
+    let plain = Span {
+        text: "ruvi".to_owned(),
+        style: Style::Normal,
+        bg: None,
+    };
+    let plain_wire = serde_json::to_value(&plain).unwrap();
+    assert_eq!(plain_wire, json!({ "text": "ruvi", "style": "normal" }));
+    assert_eq!(serde_json::from_value::<Span>(plain_wire).unwrap(), plain);
+}
+
+#[test]
+fn level_round_trips_all_variants() {
+    for (level, wire_name) in [
+        (Level::Debug, "debug"),
+        (Level::Info, "info"),
+        (Level::Warn, "warn"),
+        (Level::Error, "error"),
+    ] {
+        assert_eq!(serde_json::to_value(level).unwrap(), json!(wire_name));
+        assert_eq!(
+            serde_json::from_value::<Level>(json!(wire_name)).unwrap(),
+            level
+        );
+    }
+}
+
+#[test]
+fn tab_open_params_round_trip() {
+    let full = TabOpenParams {
+        root: "/work/project".to_owned(),
+        title: Some("Home".to_owned()),
+        focus: true,
+        transcript: false,
+        chat: false,
+        home: true,
+        at_start: true,
+    };
+    let wire = serde_json::to_value(&full).unwrap();
+    assert_eq!(
+        wire,
+        json!({
+            "root": "/work/project",
+            "title": "Home",
+            "focus": true,
+            "home": true,
+            "atStart": true,
+        })
+    );
+    let back: TabOpenParams = serde_json::from_value(wire).unwrap();
+    assert_eq!(back, full);
+}
+
+#[test]
+fn home_show_params_round_trip() {
+    let empty: HomeShowParams = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(empty, HomeShowParams::default());
+    assert_eq!(empty.keymaps, []);
+    assert_eq!(
+        serde_json::to_value(&empty).unwrap(),
+        json!({ "commands": [] })
+    );
+
+    let populated = HomeShowParams {
+        commands: vec![HomeCommand {
+            name: "help".to_owned(),
+            desc: "Open the help".to_owned(),
+        }],
+        keymaps: vec![HomeKeymap {
+            action: "picker.files".to_owned(),
+            keys: "<Space>sf".to_owned(),
+            desc: "[S]earch [F]iles".to_owned(),
+        }],
+        cols: Some(100),
+        rows: Some(30),
+    };
+    let wire = serde_json::to_value(&populated).unwrap();
+    assert_eq!(
+        wire,
+        json!({
+            "commands": [{ "name": "help", "desc": "Open the help" }],
+            "keymaps": [{ "action": "picker.files", "keys": "<Space>sf", "desc": "[S]earch [F]iles" }],
+            "cols": 100,
+            "rows": 30,
+        })
+    );
+    let back: HomeShowParams = serde_json::from_value(wire).unwrap();
+    assert_eq!(back, populated);
+}
+
+#[test]
+fn json_rpc_error_codes_match_spec() {
+    assert_eq!(PARSE_ERROR, -32700);
+    assert_eq!(INVALID_REQUEST, -32600);
+    assert_eq!(METHOD_NOT_FOUND, -32601);
+    assert_eq!(INVALID_PARAMS, -32602);
+    assert_eq!(INTERNAL_ERROR, -32603);
+    assert_eq!(PERMISSION_DENIED, -32010);
+    assert_eq!(STALE_VERSION, -32011);
+    assert_eq!(PROTOCOL_VERSION, 1);
+}

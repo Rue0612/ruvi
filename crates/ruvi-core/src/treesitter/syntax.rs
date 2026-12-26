@@ -1,5 +1,7 @@
 //! Incremental parsing with a time budget and viewport-bounded highlighting.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -228,7 +230,7 @@ impl Syntax {
                 found.push((start, end, query_match.pattern_index, capture.index));
             }
         }
-        resolve_overlaps(range, found)
+        resolve_overlaps(found)
     }
 }
 
@@ -305,30 +307,60 @@ impl Syntax {
     }
 }
 
-/// Flattens overlapping captures into disjoint spans by painting a per-byte map.
-fn resolve_overlaps(
-    range: Range<usize>,
-    mut found: Vec<(usize, usize, usize, u32)>,
-) -> Vec<HighlightSpan> {
-    // Paint outer nodes first and later patterns first, so inner nodes and
-    // earlier patterns overwrite them.
-    found.sort_by(|a, b| (b.1 - b.0).cmp(&(a.1 - a.0)).then(b.2.cmp(&a.2)));
-    let mut paint: Vec<Option<u32>> = vec![None; range.len()];
-    for (start, end, _, capture) in found {
-        paint[start - range.start..end - range.start].fill(Some(capture));
+type CapturePriority = (Reverse<usize>, Reverse<usize>, usize);
+
+/// Flattens overlapping captures into disjoint spans with a sweep line.
+pub(super) fn resolve_overlaps(found: Vec<(usize, usize, usize, u32)>) -> Vec<HighlightSpan> {
+    if found.is_empty() {
+        return Vec::new();
     }
 
+    let mut starts: Vec<(usize, usize, CapturePriority, u32)> = Vec::with_capacity(found.len());
+    let mut boundaries: Vec<usize> = Vec::with_capacity(found.len() * 2);
+    for (order_idx, (start, end, pattern_index, capture)) in found.into_iter().enumerate() {
+        if start >= end {
+            continue;
+        }
+        // Shortest clamped span wins, then earliest pattern, then last capture in `found`.
+        let priority = (Reverse(end - start), Reverse(pattern_index), order_idx);
+        starts.push((start, end, priority, capture));
+        boundaries.push(start);
+        boundaries.push(end);
+    }
+    if starts.is_empty() {
+        return Vec::new();
+    }
+
+    starts.sort_unstable_by_key(|&(start, _, _, _)| start);
+    boundaries.sort_unstable();
+    boundaries.dedup();
+
+    let mut active: BinaryHeap<(CapturePriority, usize, u32)> = BinaryHeap::new();
     let mut spans: Vec<HighlightSpan> = Vec::new();
-    for (offset, capture) in paint.into_iter().enumerate() {
-        let Some(capture) = capture else { continue };
-        let byte = range.start + offset;
-        match spans.last_mut() {
-            Some(last) if last.end_byte == byte && last.capture == capture => last.end_byte += 1,
-            _ => spans.push(HighlightSpan {
-                start_byte: byte,
-                end_byte: byte + 1,
-                capture,
-            }),
+    let mut next_start = 0;
+
+    for pair in boundaries.windows(2) {
+        let seg_start = pair[0];
+        let seg_end = pair[1];
+        while next_start < starts.len() && starts[next_start].0 == seg_start {
+            let (_, end, priority, capture) = starts[next_start];
+            active.push((priority, end, capture));
+            next_start += 1;
+        }
+        while active.peek().is_some_and(|&(_, end, _)| end <= seg_start) {
+            active.pop();
+        }
+        if let Some(&(_, _, capture)) = active.peek() {
+            match spans.last_mut() {
+                Some(last) if last.end_byte == seg_start && last.capture == capture => {
+                    last.end_byte = seg_end;
+                }
+                _ => spans.push(HighlightSpan {
+                    start_byte: seg_start,
+                    end_byte: seg_end,
+                    capture,
+                }),
+            }
         }
     }
     spans

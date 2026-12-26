@@ -4,8 +4,13 @@
 
 use super::*;
 
+#[cfg(feature = "treesitter")]
+const TODO_CONTEXT_ROWS: usize = 10;
+
 impl EditorState {
-    /// Syntax highlights for the rows a window currently shows.
+    /// Syntax highlights for the rows a window currently shows, plus (when
+    /// `todo_comments` is enabled and the viewport starts below row 0) the
+    /// highlight context for the 10 rows above the viewport.
     #[cfg_attr(
         not(feature = "treesitter"),
         expect(
@@ -18,19 +23,37 @@ impl EditorState {
         win: &WindowState,
         buf: &Buffer,
         height: u16,
-    ) -> BTreeMap<BufferRow, crate::highlight::RowHighlights> {
+    ) -> (
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) {
         #[cfg(feature = "treesitter")]
         {
-            self.syntax_map.row_highlights(
-                win.buffer_id,
-                buf.rope(),
-                visible_buffer_rows(win, height),
-            )
+            let mut ranges = visible_highlight_row_ranges(win, height);
+            let Some(first_visible) = ranges.first().map(|r| r.start) else {
+                return (BTreeMap::new(), BTreeMap::new());
+            };
+            let include_context = win.options.todo_comments
+                && first_visible > 0
+                && self.syntax_map.language(win.buffer_id).is_some();
+            if include_context {
+                ranges[0].start = first_visible.saturating_sub(TODO_CONTEXT_ROWS);
+                let mut all =
+                    self.syntax_map
+                        .row_highlights_ranges(win.buffer_id, buf.rope(), &ranges);
+                let visible = all.split_off(&BufferRow(first_visible));
+                (visible, all)
+            } else {
+                let visible =
+                    self.syntax_map
+                        .row_highlights_ranges(win.buffer_id, buf.rope(), &ranges);
+                (visible, BTreeMap::new())
+            }
         }
         #[cfg(not(feature = "treesitter"))]
         {
             let _ = (win, buf, height);
-            BTreeMap::new()
+            (BTreeMap::new(), BTreeMap::new())
         }
     }
 
@@ -112,8 +135,8 @@ impl EditorState {
         if self.diagnostics.is_empty() {
             return BTreeMap::new();
         }
-        let all = self.diagnostics.for_buffer(win.buffer_id, buf);
-        crate::diagnostics::rows(&all, buf, visible_buffer_rows(win, height))
+        self.diagnostics
+            .rows_for_buffer(win.buffer_id, buf, visible_buffer_rows(win, height))
             .into_iter()
             .map(|(row, d)| (BufferRow(row), d))
             .collect()
@@ -214,44 +237,51 @@ impl EditorState {
         buf: &Buffer,
         height: u16,
         visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+        above: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
         use crate::highlight::{HighlightGroup, RowHighlights};
-        const CONTEXT: usize = 10;
         let mut out = BTreeMap::new();
         if !win.options.todo_comments || self.syntax_map.language(win.buffer_id).is_none() {
             return out;
         }
         let rope = buf.rope();
-        let rows = visible_buffer_rows(win, height);
-        let end = rows.end.min(rope.len_lines());
-        let start = rows.start.saturating_sub(CONTEXT);
-        if start >= end {
+        let lines = rope.len_lines();
+        let ranges = visible_highlight_row_ranges(win, height);
+        let Some(first_visible) = ranges.first().map(|r| r.start) else {
             return out;
-        }
-        let above = self
-            .syntax_map
-            .row_highlights(win.buffer_id, rope, start..rows.start);
-        let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
-        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        };
         let spans = |row: usize| -> Option<&RowHighlights> {
             let key = BufferRow(row);
-            if row < rows.start {
+            if row < first_visible {
                 above.get(&key)
             } else {
                 visible.get(&key)
             }
         };
-        let todos = crate::todo_comments::compute(&refs, |i, col| {
-            spans(start + i).is_some_and(|s| {
-                s.iter()
-                    .any(|&(a, b, g)| g == HighlightGroup::Comment && a <= col && col < b)
-            })
-        });
-        for (i, todo) in todos.into_iter().enumerate() {
-            if let Some(todo) = todo
-                && start + i >= rows.start
-            {
-                out.insert(BufferRow(start + i), todo);
+        for (idx, range) in ranges.into_iter().enumerate() {
+            let start = if idx == 0 {
+                range.start.saturating_sub(TODO_CONTEXT_ROWS)
+            } else {
+                range.start
+            };
+            let end = range.end.min(lines);
+            if start >= end {
+                continue;
+            }
+            let texts: Vec<String> = (start..end).map(|r| line_text(rope, r)).collect();
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let todos = crate::todo_comments::compute(&refs, |i, col| {
+                spans(start + i).is_some_and(|s| {
+                    s.iter()
+                        .any(|&(a, b, g)| g == HighlightGroup::Comment && a <= col && col < b)
+                })
+            });
+            for (i, todo) in todos.into_iter().enumerate() {
+                if let Some(todo) = todo
+                    && start + i >= range.start
+                {
+                    out.insert(BufferRow(start + i), todo);
+                }
             }
         }
         out
@@ -265,8 +295,9 @@ impl EditorState {
         buf: &Buffer,
         height: u16,
         visible: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+        above: &BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     ) -> BTreeMap<BufferRow, crate::todo_comments::TodoRow> {
-        let _ = (win, buf, height, visible);
+        let _ = (win, buf, height, visible, above);
         BTreeMap::new()
     }
 

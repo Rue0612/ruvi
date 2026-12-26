@@ -4,7 +4,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 ## General
 
-- `config_version` — Integer, `3`. Format of the file; Ruvi manages it (`:help config`)
+- `config_version` — Integer, `4`. Format of the file; Ruvi manages it (`:help config`)
 - `leader` — String, `" "`. The key `<leader>` stands for; anything that isn't one key means Space
 - `localleader` — String, `" "`. The same for `<localleader>`
 - `[keymaps]` — Tables. Change, add or disable any key (`:help config`, Keymaps)
@@ -37,8 +37,11 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `cursorline` — Bool, `true`. Highlight the cursor line
 - `scrolloff` — Integer, `10`. Lines kept visible around the cursor, also in the file picker and tree
 - `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`) and in the note over its code (`:help map-code`)
-- `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab: `"current_level"` or `"whole_map"` (`:help map-minimap`)
+- `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab, and over the chat of an agent on a map: `"current_level"` or `"whole_map"` (`:help map-minimap`)
+- `map_line_detour` — Integer, `30`. On a map of cards, a line between two cards whose way round is longer than half as long again as the straight one, and this many columns more, shows only while the cursor is on one of them. A larger number shows more lines, with longer ways
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
+- `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view moves, instead of jumping (`:help map-tab`)
+- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -47,19 +50,19 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `listchars.tab` — String, `"» "`. Shown for a tab
 - `listchars.trail` — Char, `"·"`. Shown for trailing spaces
 - `listchars.nbsp` — Char, `"␣"`. Shown for non-breaking spaces
-- `splitright` — Bool, `true`. Vertical splits open on the right
-- `splitbelow` — Bool, `true`. Horizontal splits open below
+- `splitright` — Bool, `true`. `:diffsplit` opens the other file on the right
+- `splitbelow` — Bool, `true`. No effect: the terminal never splits one window above another
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `2`. Blank columns before the close icon
 - `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
-- `windows.open` — String, `"tab"`. Where new windows open: `"tab"` or `"split"` (`:help window-placement`)
+- `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
 - `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
-- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins. With `"tab"` they go to the file's tab and never divide the screen
-- `windows.diff` — String, `"split"`. The same for `:diffsplit`
+- `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins, which go to the file's tab
+- `windows.diff` — String, `"split"`. `:diffsplit` shows both files side by side; `"tab"` puts the second one in a tab
 
 ## Search & Editing
 
