@@ -5,7 +5,6 @@
 //! help tags, `:set` options and the values of plugin command arguments. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use ruvi_modal::{
@@ -16,7 +15,11 @@ use ruvi_modal::{
 use crate::file_index::Ranker;
 use crate::help;
 
+mod files;
+mod lifecycle_args;
 mod plugin_args;
+
+pub use lifecycle_args::{LifecycleSources, LspStatusProvider, PluginStatusProvider};
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +29,8 @@ enum Args {
     HelpTag,
     Option,
     Command,
+    LspServer,
+    Plugin,
 }
 
 /// One Ex command: canonical name, shorter aliases, description, arguments.
@@ -181,14 +186,19 @@ const COMMANDS: &[Command] = &[
     cmd("help", &["h"], "Open the help", Args::HelpTag),
     cmd("LspRename", &[], "Rename symbol under cursor", Args::None),
     cmd("LspInfo", &[], "Show language server status", Args::None),
-    cmd("LspRestart", &[], "Restart language servers", Args::None),
+    cmd(
+        "LspRestart",
+        &[],
+        "Restart language servers",
+        Args::LspServer,
+    ),
     cmd("Trust", &[], "Trust workspace for LSP", Args::File),
     cmd("Plugins", &[], "Show external plugin status", Args::None),
     cmd(
         "PluginRestart",
         &[],
         "Restart an external plugin",
-        Args::None,
+        Args::Plugin,
     ),
     cmd("Packages", &[], "Manage packages", Args::None),
     cmd("set", &["se"], "Set an option", Args::Option),
@@ -229,15 +239,13 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     ("scrolloff", "so", "Lines kept around the cursor"),
 ];
 
-/// Most entries read from one directory while completing a path.
-const MAX_DIR_ENTRIES: usize = 5000;
-
 /// The completion source installed in the modal engine.
 #[derive(Default)]
 pub struct ExCompleter {
     ranker: Mutex<Ranker>,
     help_tags: Mutex<Option<Vec<(String, &'static str)>>>,
     plugin_args: Mutex<plugin_args::Asked>,
+    lifecycle: LifecycleSources,
 }
 
 impl ExCompleter {
@@ -365,58 +373,6 @@ impl ExCompleter {
         let items = self.rank(word, entries, max_items);
         (!items.is_empty()).then_some(CompletionResult { start, items })
     }
-
-    fn files(&self, arg: &str, start: usize, max_items: usize) -> Option<CompletionResult> {
-        let (dir_part, name_part) = match arg.rfind('/') {
-            Some(i) => (&arg[..=i], &arg[i + 1..]),
-            None => ("", arg),
-        };
-        let dir = expand_dir(dir_part);
-        let show_hidden = name_part.starts_with('.');
-        let mut entries: Vec<(String, String, String, Vec<String>)> = Vec::new();
-        for entry in std::fs::read_dir(&dir)
-            .ok()?
-            .flatten()
-            .take(MAX_DIR_ENTRIES)
-        {
-            let mut name = entry.file_name().to_string_lossy().into_owned();
-            if !show_hidden && name.starts_with('.') {
-                continue;
-            }
-            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir())
-                || (entry.file_type().is_ok_and(|t| t.is_symlink()) && entry.path().is_dir());
-            let detail = if is_dir { "directory" } else { "" };
-            if is_dir {
-                name.push('/');
-            }
-            entries.push((name, String::new(), detail.to_owned(), Vec::new()));
-        }
-        // Directories first when nothing narrows the list.
-        if name_part.is_empty() {
-            entries.sort_by(|a, b| {
-                (a.2.is_empty(), a.0.to_lowercase()).cmp(&(b.2.is_empty(), b.0.to_lowercase()))
-            });
-        }
-        let name_start = start + dir_part.len();
-        let items = self.rank(name_part, entries.into_iter(), max_items);
-        (!items.is_empty()).then_some(CompletionResult {
-            start: name_start,
-            items,
-        })
-    }
-}
-
-/// The directory a typed path prefix points at (`~/` is the home directory).
-fn expand_dir(dir_part: &str) -> PathBuf {
-    if dir_part.is_empty() {
-        return PathBuf::from(".");
-    }
-    if let Some(rest) = dir_part.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return Path::new(&home).join(rest);
-    }
-    PathBuf::from(dir_part)
 }
 
 /// Looks a typed command name up, by name or alias.
@@ -481,6 +437,8 @@ impl ExCompleter {
                 let word_start = arg.rfind(char::is_whitespace).map_or(0, |i| i + 1);
                 self.options(&arg[word_start..], arg_start + word_start, max_items)
             }
+            Args::LspServer => self.lsp_servers(arg, arg_start, max_items),
+            Args::Plugin => self.plugins(arg, arg_start, max_items),
         }
     }
 }

@@ -252,3 +252,121 @@ fn plugins_are_asked_once_per_argument_and_answers_merge() {
     assert!(c.complete_at("Harness open cl", 0, &user, 10).is_none());
     assert!(c.take_query().is_some(), "asked again after reset");
 }
+
+#[test]
+fn lsp_restart_completes_live_server_names_with_status_details() {
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use ruvi_protocols::lsp::ServerKey;
+    use ruvi_protocols::lsp::sync::LspStatus;
+
+    let state = Arc::new(Mutex::new(LspStatus {
+        configured: vec![
+            ("rust_analyzer".into(), vec!["rust".into()]),
+            ("taplo".into(), vec!["toml".into()]),
+        ],
+        running: vec![(
+            ServerKey {
+                name: "rust_analyzer".into(),
+                root: PathBuf::from("/proj"),
+            },
+            2,
+        )],
+        failed: vec![(
+            ServerKey {
+                name: "lua_ls".into(),
+                root: PathBuf::from("/lua"),
+            },
+            "binary not found".into(),
+        )],
+        ..LspStatus::default()
+    }));
+    let sources = LifecycleSources::default();
+    let reader = Arc::clone(&state);
+    sources.set_lsp(Some(Arc::new(move || reader.lock().unwrap().clone())));
+    let c = ExCompleter::with_lifecycle(sources);
+
+    let all = c.complete_at("LspRestart ", 0, &none(), 10).unwrap();
+    assert_eq!(all.start, 11);
+    assert_eq!(
+        texts(Some(all.clone())),
+        ["lua_ls", "rust_analyzer", "taplo"]
+    );
+    assert_eq!(all.items[0].detail, "failed: binary not found");
+    assert_eq!(all.items[1].detail, "running (2 open buffers)");
+    assert_eq!(all.items[2].detail, "configured (toml)");
+
+    let filtered = c.complete_at("LspRestart rust", 0, &none(), 10).unwrap();
+    assert_eq!(filtered.start, 11);
+    assert_eq!(filtered.items[0].text, "rust_analyzer");
+
+    // Second argument is not completed.
+    assert!(
+        c.complete_at("LspRestart rust_analyzer ", 0, &none(), 10)
+            .is_none()
+    );
+
+    // Live updates are reflected without rebuilding the completer.
+    state.lock().unwrap().starting.push(ServerKey {
+        name: "gopls".into(),
+        root: PathBuf::from("/go"),
+    });
+    let updated = c.complete_at("LspRestart go", 0, &none(), 10).unwrap();
+    assert_eq!(updated.items[0].text, "gopls");
+    assert_eq!(updated.items[0].detail, "starting");
+}
+
+#[test]
+fn plugin_restart_completes_declared_plugins_with_live_status() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::{Arc, Mutex};
+
+    use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
+
+    let mut initial = BTreeMap::new();
+    initial.insert(
+        "ruvi-harness".to_owned(),
+        PluginStatus {
+            state: PluginState::Quarantined,
+            crashes: 4,
+            last_error: Some("stopped".into()),
+            subscribed: BTreeSet::new(),
+        },
+    );
+    initial.insert(
+        "ruvi-home".to_owned(),
+        PluginStatus {
+            state: PluginState::Running,
+            crashes: 0,
+            last_error: None,
+            subscribed: BTreeSet::new(),
+        },
+    );
+
+    let state = Arc::new(Mutex::new(initial));
+    let sources = LifecycleSources::default();
+    let reader = Arc::clone(&state);
+    sources.set_plugins(Some(Arc::new(move || reader.lock().unwrap().clone())));
+    let c = ExCompleter::with_lifecycle(sources);
+
+    let all = c.complete_at("PluginRestart ", 0, &none(), 10).unwrap();
+    assert_eq!(all.start, 14);
+    assert_eq!(texts(Some(all.clone())), ["ruvi-harness", "ruvi-home"]);
+    assert_eq!(all.items[0].detail, "quarantined (crashes=4)");
+    assert_eq!(all.items[1].detail, "running");
+
+    let filtered = c.complete_at("PluginRestart har", 0, &none(), 10).unwrap();
+    assert_eq!(filtered.start, 14);
+    assert_eq!(filtered.items[0].text, "ruvi-harness");
+
+    assert!(
+        c.complete_at("PluginRestart ruvi-home ", 0, &none(), 10)
+            .is_none()
+    );
+
+    // Live transition from Quarantined to Running updates the popup detail.
+    state.lock().unwrap().get_mut("ruvi-harness").unwrap().state = PluginState::Running;
+    let updated = c.complete_at("PluginRestart har", 0, &none(), 10).unwrap();
+    assert_eq!(updated.items[0].detail, "running");
+}

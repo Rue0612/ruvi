@@ -42,7 +42,9 @@ pub use options::{
     RestartPolicy,
 };
 pub use session::{Launch, Session, StartError};
-pub use supervisor::{HostCall, HostEvent, PluginDef, PluginHost, PluginState, PluginStatus};
+pub use supervisor::{
+    HostCall, HostEvent, PluginDef, PluginHost, PluginState, PluginStatus, PluginStatusReader,
+};
 
 #[cfg(all(test, unix))]
 mod tests;

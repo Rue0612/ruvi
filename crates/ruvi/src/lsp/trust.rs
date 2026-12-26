@@ -87,6 +87,11 @@ impl TrustPrompts {
         self.queue.retain(|p| !p.root.starts_with(root));
     }
 
+    /// Roots previously asked about that have not been forgotten.
+    pub(super) fn asked_roots(&self) -> impl Iterator<Item = &PathBuf> {
+        self.asked.iter()
+    }
+
     /// Deepest previously asked workspace root that contains `file` (in the
     /// same git repository, if any), so `:Trust` trusts the exact root the
     /// server asked for.

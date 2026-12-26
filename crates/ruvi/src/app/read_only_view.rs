@@ -29,6 +29,39 @@ pub(crate) fn open_view(
     }
 }
 
+/// Replaces the contents of any open read-only `filetype` view in place
+/// without changing window focus or opening a new split.
+///
+/// Returns `true` when at least one open buffer was refreshed.
+pub(crate) fn refresh_view(
+    filetype: &'static str,
+    text: &str,
+    editor: &mut EditorState,
+    grid: &CellGrid,
+) -> bool {
+    let buffer_ids: Vec<BufferId> = editor
+        .tabs()
+        .values()
+        .flatten()
+        .filter_map(|wid| editor.window(*wid).map(|w| w.buffer_id))
+        .filter(|bid| {
+            editor
+                .buffer(*bid)
+                .is_some_and(|b| b.filetype() == Some(filetype))
+        })
+        .collect();
+    let mut refreshed = BTreeSet::new();
+    for bid in buffer_ids {
+        if refreshed.insert(bid) {
+            editor.replace_buffer_text(bid, text);
+        }
+    }
+    if !refreshed.is_empty() && viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+    !refreshed.is_empty()
+}
+
 pub(crate) fn open_help_topic(
     query: Option<&str>,
     editor: &mut EditorState,
@@ -172,5 +205,52 @@ mod tests {
         let before = editor.active_buffer_id();
         open_messages(&mut editor, &ModalEngine::new(), &CellGrid::new(40, 10));
         assert_eq!(editor.active_buffer_id(), before);
+    }
+
+    #[test]
+    fn refresh_view_updates_open_split_without_stealing_focus() {
+        let mut editor = EditorState::new();
+        let code_buf = editor.open_text("fn main() {}\n", None);
+        let code_win = editor.active_window_id();
+        let grid = CellGrid::new(80, 24);
+
+        // No split open yet: refresh does nothing and opens no window.
+        assert!(!refresh_view(
+            LSP_INFO_FILETYPE,
+            "fresh\n",
+            &mut editor,
+            &grid
+        ));
+        assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), 1);
+        assert_eq!(editor.active_window_id(), code_win);
+
+        // Open `:LspInfo`, then focus back on the code window.
+        open_view(
+            "Language servers",
+            "stale\n",
+            LSP_INFO_FILETYPE,
+            &mut editor,
+            &grid,
+        );
+        let lsp_buf = editor.active_buffer_id();
+        assert!(editor.focus_window(code_win));
+        assert_eq!(editor.active_buffer_id(), code_buf);
+        let windows_before = editor.tabs()[&editor.active_tab_id()].len();
+
+        // Refreshing updates the `:LspInfo` buffer in place while keeping focus on `code_win`.
+        assert!(refresh_view(
+            LSP_INFO_FILETYPE,
+            "updated\n",
+            &mut editor,
+            &grid
+        ));
+        assert_eq!(editor.active_window_id(), code_win);
+        assert_eq!(editor.active_buffer_id(), code_buf);
+        assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows_before);
+        let refreshed = editor.buffer(lsp_buf).unwrap();
+        assert_eq!(refreshed.rope().to_string(), "updated\n");
+        assert!(refreshed.readonly());
+        assert_eq!(refreshed.filetype(), Some(LSP_INFO_FILETYPE));
+        assert_eq!(editor.unsaved_name(lsp_buf), Some("Language servers"));
     }
 }

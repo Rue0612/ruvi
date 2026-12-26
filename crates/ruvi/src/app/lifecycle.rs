@@ -12,7 +12,7 @@ use ruvi_modal::{
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
-use super::read_only_view::{LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_view};
+use super::read_only_view::{LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_view, refresh_view};
 use crate::*;
 
 const LSP_DISABLED_MESSAGE: &str = "Language servers are turned off (lsp = false)";
@@ -40,13 +40,12 @@ pub(crate) fn run_command(
             None => LSP_DISABLED_MESSAGE.to_owned(),
         };
         modal.set_status_message(Some(message));
+        let text = lsp_info_text(services);
+        refresh_view(LSP_INFO_FILETYPE, &text, editor, grid);
         return;
     }
     if cmd == LSP_INFO_COMMAND {
-        let text = match services.lsp.as_ref() {
-            Some(lsp) => format_lsp_info(&lsp.status()),
-            None => format!("{LSP_DISABLED_MESSAGE}.\n"),
-        };
+        let text = lsp_info_text(services);
         open_view("Language servers", &text, LSP_INFO_FILETYPE, editor, grid);
         return;
     }
@@ -56,13 +55,12 @@ pub(crate) fn run_command(
             None => LSP_DISABLED_MESSAGE.to_owned(),
         };
         modal.set_status_message(Some(message));
+        let text = lsp_info_text(services);
+        refresh_view(LSP_INFO_FILETYPE, &text, editor, grid);
         return;
     }
     if cmd == PLUGINS_INFO_COMMAND {
-        let text = match services.externals.as_ref() {
-            Some(ext) if !ext.is_empty() => format_plugins_info(&ext.status(), Instant::now()),
-            _ => "No external plugins configured.\n".to_owned(),
-        };
+        let text = plugins_info_text(services);
         open_view("Plugins", &text, PLUGINS_FILETYPE, editor, grid);
         return;
     }
@@ -72,6 +70,22 @@ pub(crate) fn run_command(
             None => "No external plugins configured".to_owned(),
         };
         modal.set_status_message(Some(message));
+        let text = plugins_info_text(services);
+        refresh_view(PLUGINS_FILETYPE, &text, editor, grid);
+    }
+}
+
+fn lsp_info_text(services: &RuntimeServices) -> String {
+    match services.lsp.as_ref() {
+        Some(lsp) => format_lsp_info(&lsp.status()),
+        None => format!("{LSP_DISABLED_MESSAGE}.\n"),
+    }
+}
+
+fn plugins_info_text(services: &RuntimeServices) -> String {
+    match services.externals.as_ref() {
+        Some(ext) if !ext.is_empty() => format_plugins_info(&ext.status(), Instant::now()),
+        _ => "No external plugins configured.\n".to_owned(),
     }
 }
 
@@ -125,12 +139,8 @@ pub(crate) fn format_lsp_info(status: &LspStatus) -> String {
     if !status.untrusted.is_empty() {
         out.push_str("\nUntrusted:\n");
         for key in &status.untrusted {
-            let _ = writeln!(
-                out,
-                "  - {}  {}  (run :Trust to enable)",
-                key.name,
-                key.root.display()
-            );
+            let root = key.root.display();
+            let _ = writeln!(out, "  - {}  {root}  (run :Trust {root})", key.name);
         }
     }
     if !status.off_limits.is_empty() {
@@ -235,7 +245,7 @@ mod tests {
         assert!(text.contains("rust_analyzer  /proj  (2 open buffers)"));
         assert!(text.contains("Starting:\n  - gopls  /go\n"));
         assert!(text.contains("lua_ls  /lua  error: binary not found"));
-        assert!(text.contains("taplo  /other  (run :Trust to enable)"));
+        assert!(text.contains("taplo  /other  (run :Trust /other)"));
         assert!(text.contains("rust_analyzer  /plugin-data/worktree  (plugin data directory)"));
         assert!(text.contains("rust_analyzer  (rust)"));
     }
@@ -316,5 +326,127 @@ mod tests {
             &grid,
         );
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), after_plugins);
+    }
+
+    fn test_services() -> RuntimeServices {
+        let (event_tx, _event_rx) = mpsc::sync_channel(8);
+        let project_root = PathBuf::from(".");
+        let modal = ModalEngine::new();
+        RuntimeServices {
+            xdg_paths: None,
+            persistence: None,
+            recovery: app::recovery::Recovery::new(None, event_tx.clone()),
+            persistent_state: PersistentState::default(),
+            history: app::history::History::start(
+                &crate::config::history::HistoryConfig::default(),
+                None,
+                None,
+            ),
+            watcher: None,
+            git_signs: app::buffers::git_signs_worker(event_tx.clone()),
+            plugins: PluginHost::new(),
+            externals: None,
+            plugin_events: Vec::new(),
+            key_hints: None,
+            theme: builtin_theme_or_default("default", false),
+            known_buffers: BTreeMap::new(),
+            ec_applied: BTreeSet::new(),
+            last_used: app::recent::LastUsed::default(),
+            lsp: None,
+            progress: lsp::progress::ProgressOverlay::new(Duration::from_secs(1), Instant::now()),
+            tree_float: None,
+            dialog: app::dialog::DialogState::new(),
+            questions: app::questions::Questions::new(Duration::ZERO, Instant::now()),
+            late_plugins: app::late_plugins::PluginLoader::new(project_root, &event_tx),
+            config_reload: app::reload::ConfigReload::new(modal.registry().clone()),
+            event_tx,
+        }
+    }
+
+    #[test]
+    fn lifecycle_commands_refresh_open_status_splits_without_changing_focus() {
+        let mut editor = EditorState::new();
+        let code_buf = editor.open_text("fn main() {}\n", None);
+        let code_win = editor.active_window_id();
+        let mut modal = ModalEngine::new();
+        let grid = CellGrid::new(80, 24);
+        let mut services = test_services();
+
+        open_view(
+            "Language servers",
+            "stale lsp info\n",
+            LSP_INFO_FILETYPE,
+            &mut editor,
+            &grid,
+        );
+        let lsp_buf = editor.active_buffer_id();
+
+        open_view(
+            "Plugins",
+            "stale plugins info\n",
+            PLUGINS_FILETYPE,
+            &mut editor,
+            &grid,
+        );
+        let plugins_buf = editor.active_buffer_id();
+
+        assert!(editor.focus_window(code_win));
+        let windows_before = editor.tabs()[&editor.active_tab_id()].len();
+
+        run_command(
+            LSP_TRUST_COMMAND,
+            &mut editor,
+            &mut modal,
+            &grid,
+            &mut services,
+        );
+        assert_eq!(editor.active_window_id(), code_win);
+        assert_eq!(editor.active_buffer_id(), code_buf);
+        assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows_before);
+        assert!(
+            editor
+                .buffer(lsp_buf)
+                .unwrap()
+                .rope()
+                .to_string()
+                .contains(LSP_DISABLED_MESSAGE)
+        );
+
+        editor.replace_buffer_text(lsp_buf, "stale again\n");
+        run_command(
+            LSP_RESTART_COMMAND,
+            &mut editor,
+            &mut modal,
+            &grid,
+            &mut services,
+        );
+        assert_eq!(editor.active_window_id(), code_win);
+        assert!(
+            editor
+                .buffer(lsp_buf)
+                .unwrap()
+                .rope()
+                .to_string()
+                .contains(LSP_DISABLED_MESSAGE)
+        );
+
+        run_command(
+            PLUGIN_RESTART_COMMAND,
+            &mut editor,
+            &mut modal,
+            &grid,
+            &mut services,
+        );
+        assert_eq!(editor.active_window_id(), code_win);
+        assert_eq!(editor.active_buffer_id(), code_buf);
+        assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows_before);
+        assert!(
+            editor
+                .buffer(plugins_buf)
+                .unwrap()
+                .rope()
+                .to_string()
+                .contains("No external plugins configured.")
+        );
     }
 }

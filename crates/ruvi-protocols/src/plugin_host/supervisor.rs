@@ -146,6 +146,18 @@ pub enum HostEvent {
 
 type StatusMap = Arc<Mutex<BTreeMap<String, PluginStatus>>>;
 
+/// Cloneable, non-blocking reader for the latest plugin status map.
+#[derive(Clone, Debug)]
+pub struct PluginStatusReader(StatusMap);
+
+impl PluginStatusReader {
+    /// Returns the state of every registered plugin without blocking.
+    #[must_use]
+    pub fn status(&self) -> BTreeMap<String, PluginStatus> {
+        lock(&self.0).clone()
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -444,6 +456,12 @@ impl PluginHost {
     #[must_use]
     pub fn status(&self) -> BTreeMap<String, PluginStatus> {
         lock(&self.out.status).clone()
+    }
+
+    /// A cloneable, non-blocking reader for the latest plugin status map.
+    #[must_use]
+    pub fn status_reader(&self) -> PluginStatusReader {
+        PluginStatusReader(Arc::clone(&self.out.status))
     }
 
     /// Stops every plugin politely (`shutdown`, `exit`), killing the ones

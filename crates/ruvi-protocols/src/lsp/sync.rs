@@ -44,6 +44,21 @@ pub struct SyncHandle {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Cloneable, non-blocking reader for the latest [`LspStatus`] snapshot.
+#[derive(Clone, Debug)]
+pub struct StatusReader(Arc<Mutex<LspStatus>>);
+
+impl StatusReader {
+    /// Returns the latest [`LspStatus`] snapshot without waiting for a server.
+    #[must_use]
+    pub fn status(&self) -> LspStatus {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
 /// Queues [`SyncCommand`]s from any thread (see [`SyncHandle::sender`]).
 #[derive(Clone, Debug)]
 pub struct SyncSender(async_mpsc::UnboundedSender<Msg>);
@@ -124,6 +139,12 @@ impl SyncHandle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// A cloneable, non-blocking reader for the latest [`LspStatus`] snapshot.
+    #[must_use]
+    pub fn status_reader(&self) -> StatusReader {
+        StatusReader(Arc::clone(&self.status))
     }
 
     /// The next notice for the user, if one is waiting. Never blocks.

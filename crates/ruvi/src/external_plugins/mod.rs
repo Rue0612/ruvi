@@ -382,6 +382,15 @@ impl Externals {
         self.host.status()
     }
 
+    /// Cloneable, non-blocking status snapshot provider for Ex completion.
+    #[must_use]
+    pub fn status_provider(
+        &self,
+    ) -> std::sync::Arc<dyn Fn() -> BTreeMap<String, PluginStatus> + Send + Sync> {
+        let reader = self.host.status_reader();
+        std::sync::Arc::new(move || reader.status())
+    }
+
     /// Stops and starts one plugin, or every plugin that ran when `name` is
     /// `None`; crashes before it are forgotten. Never blocks the editor thread.
     pub fn restart_plugin(&mut self, name: Option<&str>) -> String {

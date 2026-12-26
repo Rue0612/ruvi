@@ -310,7 +310,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let mut editor =
         EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
     let mut modal = ModalEngine::with_leaders(config.leaders());
-    app::reload::apply_live(&config, &mut editor, &mut modal);
+    app::reload::apply_live(&config, &mut editor, &mut modal, None);
 
     let mut startup_error = config_error;
     if let Some(bytes) = stdin_bytes {
@@ -374,19 +374,14 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         event_tx.clone(),
         (grid.width(), grid.height()),
     );
-    if config.lsp
-        && let Some(paths) = services.xdg_paths.clone()
-    {
-        let wake_tx = event_tx.clone();
-        let wake: ruvi_protocols::lsp::sync::Waker = Arc::new(move || {
-            // A full queue already holds a wakeup.
-            let _ = wake_tx.try_send(AppEvent::Tick);
-        });
-        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, wake);
-        if let Some(lsp) = services.lsp.as_mut() {
-            lsp.sync(&mut editor, false);
-        }
-    }
+    app::reload::start_lsp_and_wire(
+        &config,
+        trusted_roots,
+        &event_tx,
+        &mut editor,
+        &mut modal,
+        &mut services,
+    );
 
     // `BufReadPost` for the files opened on the command line.
     flush_plugin_events(&mut editor, &mut modal, &config, &mut grid, &mut services);

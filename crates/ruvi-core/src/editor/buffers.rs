@@ -100,6 +100,24 @@ impl EditorState {
         Ok(true)
     }
 
+    /// Replaces the text of buffer `id` in place (preserving read-only,
+    /// filetype, and scratch metadata) without changing window focus.
+    ///
+    /// Clamps cursors and refreshes display maps in every window showing `id`.
+    /// Returns `false` if `id` does not exist.
+    pub fn replace_buffer_text(&mut self, id: BufferId, text: &str) -> bool {
+        let Some(buf) = self.buffers.get_mut(&id) else {
+            return false;
+        };
+        let was_readonly = buf.readonly();
+        let mut replacement = Buffer::from_text(text);
+        replacement.set_readonly(was_readonly);
+        buf.replace_from_disk(replacement);
+        self.sync_windows_for_buffer(id, BufferEdits::Reset);
+        self.refresh_diff_cache();
+        true
+    }
+
     /// Updates open buffer path and file identity when a file is renamed on disk.
     pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
         let new_identity = io::file_identity(new_path).ok();

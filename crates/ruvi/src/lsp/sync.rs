@@ -276,10 +276,44 @@ impl LspSync {
                 .unwrap_or_else(|| ruvi_core::project::detect_project_root(&abs));
             return Ok((abs, root));
         }
+        let untrusted = self.untrusted_roots();
+        match untrusted.len() {
+            1 => {
+                let root = untrusted.into_iter().next().expect("checked len == 1");
+                return Ok((root.clone(), root));
+            }
+            n if n > 1 => {
+                let paths: Vec<String> = untrusted
+                    .into_iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
+                return Err(format!(
+                    "Multiple untrusted roots; specify one with :Trust <path> ({})",
+                    paths.join(", ")
+                ));
+            }
+            _ => {}
+        }
         let cwd = std::env::current_dir()
             .map_err(|err| format!("Cannot determine workspace folder: {err}"))?;
         let root = ruvi_core::project::detect_project_root(&cwd);
         Ok((cwd, root))
+    }
+
+    /// Deduplicated workspace roots currently blocked on trust.
+    fn untrusted_roots(&self) -> BTreeSet<PathBuf> {
+        let mut roots: BTreeSet<PathBuf> = self
+            .status()
+            .untrusted
+            .into_iter()
+            .map(|key| key.root)
+            .collect();
+        for root in self.prompts.asked_roots() {
+            if !self.gate.is_trusted(root) {
+                roots.insert(root.clone());
+            }
+        }
+        roots
     }
 
     /// Current snapshot of language servers for `:LspInfo`. Never blocks.
@@ -290,6 +324,18 @@ impl LspSync {
             .untrusted
             .retain(|key| !self.gate.is_trusted(&key.root));
         snapshot
+    }
+
+    /// Cloneable, non-blocking status snapshot provider for Ex completion.
+    #[must_use]
+    pub fn status_provider(&self) -> Arc<dyn Fn() -> LspStatus + Send + Sync> {
+        let reader = self.handle.status_reader();
+        let gate = Arc::clone(&self.gate);
+        Arc::new(move || {
+            let mut snapshot = reader.status();
+            snapshot.untrusted.retain(|key| !gate.is_trusted(&key.root));
+            snapshot
+        })
     }
 
     /// Stops running language servers (all or matching `server`), clears their

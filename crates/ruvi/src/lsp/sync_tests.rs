@@ -278,3 +278,94 @@ fn trust_refuses_a_folder_that_does_not_exist() {
     );
     sync.shutdown();
 }
+
+#[test]
+fn bare_trust_from_scratch_buffer_trusts_single_untrusted_root_not_cwd() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let project = tmp.path().join("untrusted-proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+
+    // Active buffer has no file path (like the `:LspInfo` scratch split).
+    let mut ed = editor();
+    ed.open_text("# Language Servers\n", None);
+    assert!(ed.active_buffer().path().is_none());
+
+    let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
+    let gate = Arc::new(ServerGate {
+        roots: Arc::clone(&trusted),
+        plugin_data: paths.plugin_data_root(),
+    });
+    let shared_gate = Arc::clone(&gate);
+    let handle = SyncHandle::spawn(Box::new(move || {
+        (Vec::new(), shared_gate as Arc<dyn WorkspaceTrust>)
+    }))
+    .unwrap();
+    let mut sync = LspSync::for_tests(handle);
+    sync.trusted = trusted;
+    sync.gate = gate;
+    sync.trusted_file = paths.trusted_roots_file();
+    sync.paths = paths;
+
+    sync.prompts.push("rust_analyzer".into(), project.clone());
+    sync.prompts.push("taplo".into(), project.clone());
+
+    let msg = sync.trust_path(&ed, None);
+    assert!(msg.contains("Trusted"), "{msg}");
+    assert!(msg.contains(&project.display().to_string()), "{msg}");
+    assert!(sync.gate.is_trusted(&project));
+    assert!(
+        !sync.gate.is_trusted(&cwd),
+        "must not trust unrelated current working directory"
+    );
+    sync.shutdown();
+}
+
+#[test]
+fn bare_trust_from_scratch_buffer_refuses_multiple_untrusted_roots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let root_a = tmp.path().join("proj-a");
+    let root_b = tmp.path().join("proj-b");
+    std::fs::create_dir_all(&root_a).unwrap();
+    std::fs::create_dir_all(&root_b).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+
+    let mut ed = editor();
+    ed.open_text("# Language Servers\n", None);
+
+    let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
+    let gate = Arc::new(ServerGate {
+        roots: Arc::clone(&trusted),
+        plugin_data: paths.plugin_data_root(),
+    });
+    let shared_gate = Arc::clone(&gate);
+    let handle = SyncHandle::spawn(Box::new(move || {
+        (Vec::new(), shared_gate as Arc<dyn WorkspaceTrust>)
+    }))
+    .unwrap();
+    let mut sync = LspSync::for_tests(handle);
+    sync.trusted = trusted;
+    sync.gate = gate;
+    sync.trusted_file = paths.trusted_roots_file();
+    sync.paths = paths;
+
+    sync.prompts.push("rust_analyzer".into(), root_a.clone());
+    sync.prompts.push("gopls".into(), root_b.clone());
+
+    let msg = sync.trust_path(&ed, None);
+    assert!(msg.contains(":Trust <path>"), "{msg}");
+    assert!(!sync.gate.is_trusted(&root_a));
+    assert!(!sync.gate.is_trusted(&root_b));
+    assert!(!sync.gate.is_trusted(&cwd));
+    sync.shutdown();
+}

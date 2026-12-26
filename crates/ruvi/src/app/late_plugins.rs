@@ -160,6 +160,9 @@ pub(crate) fn plugins_installed(
                 .register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
                     &config.plugin_host,
                 )));
+            services
+                .config_reload
+                .set_plugins_source(ext.status_provider());
             services.externals = Some(ext);
         }
     }

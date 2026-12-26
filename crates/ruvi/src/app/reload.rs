@@ -30,27 +30,46 @@ pub(crate) struct ConfigReload {
     /// The keys before the user's `[keymaps]` were applied, so a reload can
     /// start from them again and drop a key the user removed.
     keymap_baseline: KeymapRegistry,
+    /// Shared non-blocking LSP/plugin status readers for Ex completion.
+    lifecycle_sources: cmdline_completion::LifecycleSources,
 }
 
 impl ConfigReload {
     /// Remembers `keymap_baseline`, the registry with only the built-in keys.
-    pub(crate) const fn new(keymap_baseline: KeymapRegistry) -> Self {
-        Self { keymap_baseline }
+    pub(crate) fn new(keymap_baseline: KeymapRegistry) -> Self {
+        Self {
+            keymap_baseline,
+            lifecycle_sources: cmdline_completion::LifecycleSources::default(),
+        }
+    }
+
+    pub(crate) const fn lifecycle_sources(&self) -> &cmdline_completion::LifecycleSources {
+        &self.lifecycle_sources
+    }
+
+    pub(crate) fn set_lsp_source(&self, provider: cmdline_completion::LspStatusProvider) {
+        self.lifecycle_sources.set_lsp(Some(provider));
+    }
+
+    pub(crate) fn set_plugins_source(&self, provider: cmdline_completion::PluginStatusProvider) {
+        self.lifecycle_sources.set_plugins(Some(provider));
     }
 }
 
-/// Gives the editor and the modal engine the settings of `config` that can change at any time.
-/// Used at startup and by every reload.
-pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &mut ModalEngine) {
-    editor.set_unnamedplus(config.clipboard == "unnamedplus");
-    editor.set_split_options(config.splitright, config.splitbelow);
-    modal.set_timeoutlen(config.timeoutlen_duration());
-    modal.set_key_hints_enabled(config.which_key);
+/// Attaches the `:` command-line completer and its settings to `modal`.
+pub(crate) fn install_cmdline_completion(
+    config: &RuviConfig,
+    modal: &mut ModalEngine,
+    sources: Option<&cmdline_completion::LifecycleSources>,
+) {
+    let completer = config.cmdline_completion.enabled.then(|| {
+        let ex = sources.map_or_else(cmdline_completion::ExCompleter::new, |s| {
+            cmdline_completion::ExCompleter::with_lifecycle(s.clone())
+        });
+        std::sync::Arc::new(ex) as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
+    });
     modal.set_cmdline_completion(
-        config.cmdline_completion.enabled.then(|| {
-            std::sync::Arc::new(cmdline_completion::ExCompleter::new())
-                as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
-        }),
+        completer,
         ruvi_modal::CmdlineCompletionSettings {
             enabled: config.cmdline_completion.enabled,
             max_items: config.cmdline_completion.max_items,
@@ -58,6 +77,57 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
             min_chars: config.cmdline_completion.min_chars,
         },
     );
+}
+
+/// Starts LSP sync (when enabled) and connects live LSP and plugin candidate
+/// providers to `modal`'s `ExCompleter`.
+pub(crate) fn start_lsp_and_wire(
+    config: &RuviConfig,
+    trusted_roots: TrustedRoots,
+    event_tx: &mpsc::SyncSender<AppEvent>,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) {
+    if let Some(ext) = services.externals.as_ref() {
+        services
+            .config_reload
+            .set_plugins_source(ext.status_provider());
+    }
+    if config.lsp
+        && let Some(paths) = services.xdg_paths.clone()
+    {
+        let wake_tx = event_tx.clone();
+        let wake: ruvi_protocols::lsp::sync::Waker = Arc::new(move || {
+            // A full queue already holds a wakeup.
+            let _ = wake_tx.try_send(AppEvent::Tick);
+        });
+        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, wake);
+        if let Some(lsp) = services.lsp.as_mut() {
+            services.config_reload.set_lsp_source(lsp.status_provider());
+            lsp.sync(editor, false);
+        }
+    }
+    install_cmdline_completion(
+        config,
+        modal,
+        Some(services.config_reload.lifecycle_sources()),
+    );
+}
+
+/// Gives the editor and the modal engine the settings of `config` that can change at any time.
+/// Used at startup and by every reload.
+pub(crate) fn apply_live(
+    config: &RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    sources: Option<&cmdline_completion::LifecycleSources>,
+) {
+    editor.set_unnamedplus(config.clipboard == "unnamedplus");
+    editor.set_split_options(config.splitright, config.splitbelow);
+    modal.set_timeoutlen(config.timeoutlen_duration());
+    modal.set_key_hints_enabled(config.which_key);
+    install_cmdline_completion(config, modal, sources);
     modal.set_autopairs(config.autopairs);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
     modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
@@ -252,7 +322,12 @@ fn apply_changes(
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
 ) -> Option<String> {
-    apply_live(new, editor, modal);
+    apply_live(
+        new,
+        editor,
+        modal,
+        Some(services.config_reload.lifecycle_sources()),
+    );
     services.questions.set_delay(new.question_delay());
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
