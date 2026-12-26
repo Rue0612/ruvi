@@ -1,11 +1,13 @@
 //! Moving around a map: node to node by position or in the lesson order,
 //! zooming, panning, the whole map and framing the selected node.
 
+use std::sync::Arc;
+
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
 use super::around;
 use super::place::{Density, layout};
-use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
+use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapSizes, MapView, MapZoom};
 
 /// Rows count this many times a column when weighing distances: a
 /// terminal cell is about twice as tall as it is wide.
@@ -75,23 +77,36 @@ impl MapLayout {
     /// Whether the selected card is a hub that opens its own map: on the
     /// whole map, when there is more than one.
     #[must_use]
-    pub fn goes_in(&self, session: &FlowSession) -> bool {
-        self.level.is_none()
-            && around::has_levels(session)
-            && self
-                .selected()
-                .is_some_and(|b| around::hub_id(session, &b.id).as_ref() == Some(&b.id))
+    pub const fn goes_in(&self, _session: &FlowSession) -> bool {
+        self.can_enter_hub
     }
 }
 
 impl MapView {
+    /// The map of `session` as this view shows it, reusing the cached layout
+    /// when flow id, session revision, view state, and sizes match.
+    #[must_use]
+    pub fn layout_cached(&self, session: &FlowSession, sizes: MapSizes) -> Arc<MapLayout> {
+        let key = LayoutKey {
+            flow_id: session.id,
+            revision: session.revision(),
+            nodes_len: session.nodes.len(),
+            edges_len: session.edges.len(),
+            zoom: self.zoom,
+            selected: self.selected.clone(),
+            level: self.level.clone(),
+            sizes,
+        };
+        self.cache.get_or_insert_with(key, || match session.layout {
+            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
+            FlowLayout::Around => around::layout(session, self, sizes),
+        })
+    }
+
     /// The map of `session` as this view shows it.
     #[must_use]
     pub fn layout(&self, session: &FlowSession, sizes: MapSizes) -> MapLayout {
-        match session.layout {
-            FlowLayout::Tree => layout(session, self, sizes, Density::Full),
-            FlowLayout::Around => around::layout(session, self, sizes),
-        }
+        (*self.layout_cached(session, sizes)).clone()
     }
 
     /// The minimap of this view: titles only, cut short, with the same
@@ -159,7 +174,7 @@ impl MapView {
         sizes: MapSizes,
         direction: MapDirection,
     ) -> bool {
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         let Some(from) = map.selected() else {
             return false;
         };
@@ -269,22 +284,22 @@ impl MapView {
         self.zoom = MapZoom::Titles;
         if session.layout == FlowLayout::Around {
             self.level = None;
-            let map = self.layout(session, sizes);
+            let map = self.layout_cached(session, sizes);
             let hub = map.selected().and_then(|b| around::hub_id(session, &b.id));
             if let Some(hub) = hub {
                 let _ = self.select(session, &hub);
             }
             self.scroll = (0, 0);
-            let map = self.layout(session, sizes);
+            let map = self.layout_cached(session, sizes);
             self.keep_visible(&map, view);
             return;
         }
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         if map.width > view.0 || map.height > view.1 {
             let _ = self.zoom_out(session);
         }
         self.scroll = (0, 0);
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         self.keep_visible(&map, view);
     }
 
@@ -301,7 +316,7 @@ impl MapView {
         } else {
             self.zoom = MapZoom::Part;
         }
-        let map = self.layout(session, sizes);
+        let map = self.layout_cached(session, sizes);
         let Some(selected) = map.selected() else {
             return;
         };

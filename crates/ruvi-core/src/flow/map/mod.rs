@@ -14,7 +14,10 @@ mod place;
 mod tidy;
 mod wrap;
 
-pub use self::around::CARD_COLUMN_GAP;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
 pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
@@ -166,6 +169,8 @@ pub struct MapLayout {
     pub level: Option<String>,
     /// How the boxes are placed, and so how the links run.
     pub shape: FlowLayout,
+    /// Precomputed hub-entry state for [`FlowLayout::Around`] maps.
+    pub(crate) can_enter_hub: bool,
 }
 
 impl MapLayout {
@@ -202,9 +207,51 @@ pub struct MapSizes {
     pub view: (usize, usize),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LayoutKey {
+    pub(super) flow_id: u64,
+    pub(super) revision: u64,
+    pub(super) nodes_len: usize,
+    pub(super) edges_len: usize,
+    pub(super) zoom: MapZoom,
+    pub(super) selected: Option<String>,
+    pub(super) level: Option<String>,
+    pub(super) sizes: MapSizes,
+}
+
+#[derive(Clone, Debug)]
+struct CachedLayout {
+    key: LayoutKey,
+    layout: Arc<MapLayout>,
+}
+
+/// Dirty-tracked cache of the last laid-out [`MapLayout`] for a [`MapView`].
+#[derive(Clone, Debug, Default)]
+pub struct MapLayoutCache(RefCell<Option<CachedLayout>>);
+
+impl MapLayoutCache {
+    pub(super) fn get_or_insert_with(
+        &self,
+        key: LayoutKey,
+        compute: impl FnOnce() -> MapLayout,
+    ) -> Arc<MapLayout> {
+        if let Some(entry) = self.0.borrow().as_ref()
+            && entry.key == key
+        {
+            return Arc::clone(&entry.layout);
+        }
+        let layout = Arc::new(compute());
+        *self.0.borrow_mut() = Some(CachedLayout {
+            key,
+            layout: Arc::clone(&layout),
+        });
+        layout
+    }
+}
+
 /// What the user sees of one map: how close, which box, and where the
 /// view is. The flow itself stays in its [`super::FlowSession`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct MapView {
     /// How much of the map shows.
     pub zoom: MapZoom,
@@ -216,7 +263,20 @@ pub struct MapView {
     /// The group (its label) or hub (its id) entered: the map shows its own
     /// map.
     pub level: Option<String>,
+    /// Cached layout reused while flow revision, view state, and sizes match.
+    pub cache: MapLayoutCache,
 }
+
+impl PartialEq for MapView {
+    fn eq(&self, other: &Self) -> bool {
+        self.zoom == other.zoom
+            && self.selected == other.selected
+            && self.scroll == other.scroll
+            && self.level == other.level
+    }
+}
+
+impl Eq for MapView {}
 
 #[cfg(test)]
 #[path = "map_tests.rs"]

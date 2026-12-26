@@ -107,6 +107,7 @@ impl FlowStore {
             groups,
             layout: spec.layout,
             summary,
+            revision: 1,
         });
         Ok(id)
     }
@@ -121,6 +122,7 @@ impl FlowStore {
         let idx = self.index_of(plugin, flow_id)?;
         let mut candidate = self.sessions[idx].clone();
         apply_update(&mut candidate, spec)?;
+        candidate.bump_revision();
         self.sessions[idx] = candidate;
         Ok(())
     }
@@ -147,6 +149,7 @@ impl FlowStore {
         if let Some(m) = mode {
             self.sessions[idx].mode = m;
         }
+        self.sessions[idx].bump_revision();
         let session = self.sessions.remove(idx);
         self.sessions.push(session);
         Ok(())
