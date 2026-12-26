@@ -3,7 +3,10 @@ use serde_json::{Value, json};
 
 use super::super::flow::FlowOutgoing;
 use super::super::map_actions::WHOLE;
+use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
+use crate::app::plugin_ui::draw_layers;
+use crate::plugin::PluginHost;
 
 /// A map as the harness sends it: `projects`, each with that many agents.
 fn open(ui: &mut PluginUi, editor: &mut EditorState, projects: &[usize]) -> u64 {
@@ -186,4 +189,31 @@ fn asking_for_an_open_map_goes_to_it_and_back_returns() {
     assert_eq!(editor.active_tab_id(), map);
     let _ = ui.map_command(BACK, &mut editor);
     assert_eq!(editor.active_tab_id(), elsewhere);
+}
+
+/// The window had the keys but was drawn under the map, so nobody saw it.
+#[test]
+fn a_plugin_window_draws_over_the_map() {
+    let (ui, editor) = with_map(&[2]);
+    let _ = editor.compute_tab_layout(80, 24);
+    let mut windows = PluginHost::new();
+    windows.register(views::plugin_spec(ViewSizes {
+        float_width: 60,
+        float_height: 70,
+        panel_width: 40,
+        panel_height: 40,
+    }));
+    assert!(windows.load(views::PLUGIN_NAME));
+    let view = json!({ "kind": "float", "lines": [[{ "text": "in the window" }]] });
+    let view = serde_json::from_value(view).unwrap();
+    let open = windows.get_mut::<PluginViews>().unwrap();
+    open.open("harness", view).unwrap();
+    let mut grid = CellGrid::new(80, 24);
+    draw_layers(Some(&ui), &windows, &editor, &mut grid, &UiTheme::default());
+    let screen: String = (0..24).map(|row| grid.row_text(row) + "\n").collect();
+    assert!(screen.contains("in the window"), "{screen}");
+    assert!(
+        screen.contains("3 agents"),
+        "the map is behind it: {screen}"
+    );
 }
