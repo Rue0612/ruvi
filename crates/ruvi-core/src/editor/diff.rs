@@ -1,6 +1,8 @@
 //! Diff mode between two windows: pairing them, the cached alignment, filler
 //! rows and hunk jumps.
 
+use std::borrow::Cow;
+
 use super::*;
 
 impl EditorState {
@@ -35,13 +37,13 @@ impl EditorState {
                 win.scrollbind = false;
             }
         }
-        self.diff_cache = None;
+        *self.diff_cache.borrow_mut() = None;
+        self.diff_dirty.set(false);
     }
 
     /// Jumps `count` diff hunks forward (`]c`) or backward (`[c`) in the active diff window.
     pub fn jump_diff_hunk(&mut self, forward: bool, count: usize) -> bool {
-        self.refresh_diff_cache();
-        let Some(ref cache) = self.diff_cache else {
+        let Some(cache) = self.active_diff_cache() else {
             return false;
         };
         let is_old = if self.active_window == cache.left_win {
@@ -89,34 +91,63 @@ impl EditorState {
     pub fn window_diff_filler_before(
         &self,
         window_id: WindowId,
-    ) -> Option<BTreeMap<BufferRow, u16>> {
+    ) -> Option<Arc<BTreeMap<BufferRow, u16>>> {
         let dc = self.active_diff_cache()?;
         if window_id == dc.left_win {
-            Some(dc.left_filler_before.clone())
+            Some(Arc::clone(&dc.left_filler_before))
         } else if window_id == dc.right_win {
-            Some(dc.right_filler_before.clone())
+            Some(Arc::clone(&dc.right_filler_before))
         } else {
             None
         }
     }
 
     pub(super) fn active_diff_cache(&self) -> Option<Arc<DiffPairCache>> {
-        let (lw, rw) = self.active_diff_pair_ids()?;
+        let Some((lw, rw)) = self.active_diff_pair_ids() else {
+            *self.diff_cache.borrow_mut() = None;
+            self.diff_dirty.set(false);
+            return None;
+        };
         let lb = self.windows.get(&lw)?.buffer_id;
         let rb = self.windows.get(&rw)?.buffer_id;
         let lv = self.buffers.get(&lb)?.version();
         let rv = self.buffers.get(&rb)?.version();
-        if let Some(ref c) = self.diff_cache
-            && c.left_win == lw
-            && c.left_buf == lb
-            && c.left_ver == lv
-            && c.right_win == rw
-            && c.right_buf == rb
-            && c.right_ver == rv
-        {
-            Some(Arc::clone(c))
-        } else {
-            self.compute_diff_pair(lw, rw)
+        if !self.diff_dirty.get() {
+            let cached = self.diff_cache.borrow();
+            if let Some(ref c) = *cached
+                && c.left_win == lw
+                && c.left_buf == lb
+                && c.left_ver == lv
+                && c.right_win == rw
+                && c.right_buf == rb
+                && c.right_ver == rv
+            {
+                return Some(Arc::clone(c));
+            }
+        }
+        let computed = self.compute_diff_pair(lw, rw);
+        self.diff_cache.borrow_mut().clone_from(&computed);
+        self.diff_dirty.set(false);
+        computed
+    }
+
+    pub(super) fn invalidate_diff_cache_for_buffer(&mut self, buffer_id: BufferId) {
+        let in_cached_pair = self
+            .diff_cache
+            .borrow()
+            .as_ref()
+            .is_some_and(|c| c.left_buf == buffer_id || c.right_buf == buffer_id);
+        let in_active_pair = self.active_diff_pair_ids().is_some_and(|(lw, rw)| {
+            self.windows
+                .get(&lw)
+                .is_some_and(|w| w.buffer_id == buffer_id)
+                || self
+                    .windows
+                    .get(&rw)
+                    .is_some_and(|w| w.buffer_id == buffer_id)
+        });
+        if in_cached_pair || in_active_pair {
+            self.diff_dirty.set(true);
         }
     }
 
@@ -147,26 +178,51 @@ impl EditorState {
     }
 
     pub(super) fn refresh_diff_cache(&mut self) {
-        let Some((lw, rw)) = self.active_diff_pair_ids() else {
-            self.diff_cache = None;
-            return;
-        };
-        let lb = self.windows[&lw].buffer_id;
-        let rb = self.windows[&rw].buffer_id;
-        let lv = self.buffers[&lb].version();
-        let rv = self.buffers[&rb].version();
+        let _ = self.active_diff_cache();
+    }
 
-        if let Some(ref c) = self.diff_cache
-            && c.left_win == lw
-            && c.left_buf == lb
-            && c.left_ver == lv
-            && c.right_win == rw
-            && c.right_buf == rb
-            && c.right_ver == rv
-        {
-            return;
+    pub(super) fn window_diff_inline(
+        &self,
+        dc: &DiffPairCache,
+        is_left: bool,
+        win: &WindowState,
+        height: u16,
+    ) -> BTreeMap<BufferRow, Vec<(usize, usize)>> {
+        let (Some(lb), Some(rb)) = (
+            self.buffers.get(&dc.left_buf),
+            self.buffers.get(&dc.right_buf),
+        ) else {
+            return BTreeMap::new();
+        };
+        let rows = visible_buffer_rows(win, height);
+        let start_idx = dc.modified_pairs.partition_point(|&(lr, rr)| {
+            let side_row = if is_left { lr.0 } else { rr.0 };
+            side_row < rows.start
+        });
+        let mut inline = BTreeMap::new();
+        for &(lr, rr) in &dc.modified_pairs[start_idx..] {
+            let side_row = if is_left { lr } else { rr };
+            if side_row.0 >= rows.end {
+                break;
+            }
+            let old_line: Cow<'_, str> = lb.line(lr).map_or(Cow::Borrowed(""), |s| {
+                s.as_str()
+                    .map_or_else(|| Cow::Owned(s.to_string()), Cow::Borrowed)
+            });
+            let new_line: Cow<'_, str> = rb.line(rr).map_or(Cow::Borrowed(""), |s| {
+                s.as_str()
+                    .map_or_else(|| Cow::Owned(s.to_string()), Cow::Borrowed)
+            });
+            let (old_ranges, new_ranges) = diff_inline_bytes(
+                old_line.trim_end_matches(['\n', '\r']),
+                new_line.trim_end_matches(['\n', '\r']),
+            );
+            let ranges = if is_left { old_ranges } else { new_ranges };
+            if !ranges.is_empty() {
+                inline.insert(side_row, ranges);
+            }
         }
-        self.diff_cache = self.compute_diff_pair(lw, rw);
+        inline
     }
 
     pub(super) fn compute_diff_pair(
@@ -178,6 +234,9 @@ impl EditorState {
         let rw = self.windows.get(&right_win)?;
         let lb = self.buffers.get(&lw.buffer_id)?;
         let rb = self.buffers.get(&rw.buffer_id)?;
+        #[cfg(test)]
+        self.diff_compute_count
+            .set(self.diff_compute_count.get() + 1);
 
         let old_text = lb.rope().to_string();
         let new_text = rb.rope().to_string();
@@ -188,8 +247,7 @@ impl EditorState {
 
         let mut left_highlights = BTreeMap::new();
         let mut right_highlights = BTreeMap::new();
-        let mut left_inline = BTreeMap::new();
-        let mut right_inline = BTreeMap::new();
+        let mut modified_pairs = Vec::new();
         let mut left_filler_before = BTreeMap::new();
         let mut right_filler_before = BTreeMap::new();
         let mut pending_left_filler: u16 = 0;
@@ -218,18 +276,7 @@ impl EditorState {
                     }
                     left_highlights.insert(lr, DiffRowKind::Modified);
                     right_highlights.insert(rr, DiffRowKind::Modified);
-                    let old_line = lb.line(lr).map(|s| s.to_string()).unwrap_or_default();
-                    let new_line = rb.line(rr).map(|s| s.to_string()).unwrap_or_default();
-                    let (old_ranges, new_ranges) = diff_inline_bytes(
-                        old_line.trim_end_matches(['\n', '\r']),
-                        new_line.trim_end_matches(['\n', '\r']),
-                    );
-                    if !old_ranges.is_empty() {
-                        left_inline.insert(lr, old_ranges);
-                    }
-                    if !new_ranges.is_empty() {
-                        right_inline.insert(rr, new_ranges);
-                    }
+                    modified_pairs.push((lr, rr));
                 }
                 (Some(lr), None, DiffRowKind::Deleted) => {
                     if pending_left_filler > 0 {
@@ -260,12 +307,11 @@ impl EditorState {
             right_ver: rb.version(),
             hunks,
             aligned_rows,
-            left_highlights,
-            right_highlights,
-            left_inline,
-            right_inline,
-            left_filler_before,
-            right_filler_before,
+            left_highlights: Arc::new(left_highlights),
+            right_highlights: Arc::new(right_highlights),
+            modified_pairs,
+            left_filler_before: Arc::new(left_filler_before),
+            right_filler_before: Arc::new(right_filler_before),
             left_filler_eof: pending_left_filler,
             right_filler_eof: pending_right_filler,
         }))

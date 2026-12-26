@@ -1,19 +1,29 @@
 //! What the editor sends to the sync thread and what comes back.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use lsp_types::{Range, TextDocumentContentChangeEvent, TextDocumentSyncKind};
+use lsp_types::notification::{
+    DidChangeTextDocument, DidOpenTextDocument, DidSaveTextDocument, Notification,
+};
+use lsp_types::{
+    DidChangeTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams, Range,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    VersionedTextDocumentIdentifier,
+};
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
 use ruvi_core::tx::BufferVersion;
 
 use super::PositionEncoding;
+use super::client::lsp_version;
 use super::complete::{CompletionReply, CompletionRequest};
 use super::manager::ServerDefinition;
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
 use super::refactor::{RefactorReply, RefactorRequest};
+use crate::jsonrpc::encode_notification;
 
 /// What changed in a document since the servers last saw it.
 #[derive(Clone, Debug)]
@@ -80,24 +90,56 @@ pub enum SyncCommand {
     Restart(Option<String>),
 }
 
-/// Builds `didChange` content change events for a server's sync kind.
-pub(super) fn build_change_events(
-    kind: TextDocumentSyncKind,
-    encoding: PositionEncoding,
-    update: &DocUpdate,
-) -> Option<Vec<TextDocumentContentChangeEvent>> {
-    match (kind, update) {
-        (TextDocumentSyncKind::NONE, _) => None,
-        (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
-            Some(content_changes(changes, encoding))
-        }
-        (_, DocUpdate::Full(text)) => Some(vec![full_text(text)]),
-        // A server that wants full text: send the text after the last change.
-        (_, DocUpdate::Incremental(changes)) => {
-            let text = latest_text_from_changes(changes).unwrap_or_default();
-            Some(vec![full_text(&text)])
-        }
-    }
+/// Encodes a shared `textDocument/didOpen` notification frame.
+pub(super) fn encode_did_open(
+    uri: &Uri,
+    language: &str,
+    version: BufferVersion,
+    text: &Rope,
+) -> Arc<[u8]> {
+    let params = DidOpenTextDocumentParams {
+        text_document: TextDocumentItem {
+            uri: uri.clone(),
+            language_id: language.to_owned(),
+            version: lsp_version(version),
+            text: text.to_string(),
+        },
+    };
+    Arc::from(encode_notification(
+        DidOpenTextDocument::METHOD,
+        Some(&params),
+    ))
+}
+
+/// Encodes a shared full-text `textDocument/didChange` notification frame.
+pub(super) fn encode_did_change_full(uri: &Uri, version: BufferVersion, text: &Rope) -> Arc<[u8]> {
+    let params = DidChangeTextDocumentParams {
+        text_document: VersionedTextDocumentIdentifier {
+            uri: uri.clone(),
+            version: lsp_version(version),
+        },
+        content_changes: vec![TextDocumentContentChangeEvent {
+            range: None,
+            range_length: None,
+            text: text.to_string(),
+        }],
+    };
+    Arc::from(encode_notification(
+        DidChangeTextDocument::METHOD,
+        Some(&params),
+    ))
+}
+
+/// Encodes a shared `textDocument/didSave` notification frame.
+pub(super) fn encode_did_save(uri: &Uri, text: Option<&Rope>) -> Arc<[u8]> {
+    let params = DidSaveTextDocumentParams {
+        text_document: TextDocumentIdentifier { uri: uri.clone() },
+        text: text.map(ToString::to_string),
+    };
+    Arc::from(encode_notification(
+        DidSaveTextDocument::METHOD,
+        Some(&params),
+    ))
 }
 
 /// The `didChange` events for `changes`, in the order the server applies them.
@@ -193,14 +235,6 @@ fn apply_edits(text: &mut Rope, change: &BufferChange) {
         let end = text.byte_to_char(edit.old_end.0);
         text.remove(start..end);
         text.insert(start, &edit.replacement);
-    }
-}
-
-fn full_text(text: &Rope) -> TextDocumentContentChangeEvent {
-    TextDocumentContentChangeEvent {
-        range: None,
-        range_length: None,
-        text: text.to_string(),
     }
 }
 

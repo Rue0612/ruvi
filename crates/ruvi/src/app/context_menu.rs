@@ -326,7 +326,15 @@ fn open_at(
         let fillers = editor.window_diff_filler_before(wr.window_id);
         let at = editor.window(wr.window_id).and_then(|win| {
             let buf = editor.buffer(win.buffer_id)?;
-            window_click_to_char_idx(col, row, wr.rect, win, buf, Mode::Normal, fillers.as_ref())
+            window_click_to_char_idx(
+                col,
+                row,
+                wr.rect,
+                win,
+                buf,
+                Mode::Normal,
+                fillers.as_deref(),
+            )
         });
         if let Some(at) = at {
             editor.set_cursor(at);
