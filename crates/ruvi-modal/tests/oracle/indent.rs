@@ -1,6 +1,6 @@
 //! `<Tab>`, `<BS>`, `>` and `<` against `expandtab`, `shiftwidth` and `tabstop`.
 
-use super::harness::assert_matches_oracle;
+use super::harness::{EditorOutcomeSnapshot, oracle_enabled, run_nvim, run_ruvi};
 
 /// Sets the options in both editors, so their different defaults do not matter.
 const SPACES: &str = ":set et<CR>:set sw=4<CR>:set ts=8<CR>";
@@ -9,7 +9,21 @@ const MIXED: &str = ":set noet<CR>:set sw=4<CR>:set ts=8<CR>";
 
 fn check(name: &str, options: &str, text: &str, keys: &str, want: &str, row: usize, col: usize) {
     let keys = format!("{options}{keys}");
-    assert_matches_oracle(name, text, &keys, want, row, col, "NORMAL");
+    let want = EditorOutcomeSnapshot {
+        text: want.to_owned(),
+        row,
+        byte_col: col,
+        mode: "NORMAL",
+    };
+    let (ruvi, outcome, _) = run_ruvi(text, &keys);
+    assert!(outcome.is_ok(), "[{name}] {outcome:?}");
+    assert_eq!(ruvi, want, "[{name}]");
+    if oracle_enabled() {
+        // Ruvi's notation spells `<` as `<lt>`; the harness hands Neovim its
+        // keys without translating that.
+        let nvim = run_nvim(text, &keys.replace("<lt>", "<"));
+        assert_eq!(ruvi, nvim, "[{name}] ruvi-modal vs Neovim");
+    }
 }
 
 #[test]
