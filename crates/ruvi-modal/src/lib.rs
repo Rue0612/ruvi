@@ -32,6 +32,7 @@ pub mod motions;
 mod nohlsearch;
 mod operators;
 mod overwrite;
+pub use overwrite::OverwriteAnswer;
 mod repeat;
 pub mod scopes;
 pub mod search;

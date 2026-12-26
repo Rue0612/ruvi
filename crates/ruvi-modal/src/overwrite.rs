@@ -12,6 +12,17 @@ use ruvi_core::io::{self, IoError};
 
 use crate::{DispatchOutcome, ExCommand, ModalEngine, ModalError};
 
+/// The user's answer about a file that changed on disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OverwriteAnswer {
+    /// Write it, then go on with the command.
+    Overwrite,
+    /// Leave this file and ask about the next one.
+    Skip,
+    /// Stop the command: nothing else is asked or written.
+    Cancel,
+}
+
 /// What to run again once the question is answered.
 #[derive(Clone, Debug)]
 enum Retry {
@@ -94,6 +105,18 @@ fn next_changed(
 }
 
 impl ModalEngine {
+    /// Whether the command has other changed files to ask about after this
+    /// one, so that skipping it differs from cancelling.
+    #[must_use]
+    pub fn overwrite_has_more(&self, editor: &EditorState) -> bool {
+        let Some(question) = &self.overwrite.question else {
+            return false;
+        };
+        let mut skipped = self.overwrite.declined.clone();
+        skipped.insert(question.buffer);
+        next_changed(editor, &skipped, &question.path).is_some()
+    }
+
     /// The changed file the user has to be asked about, if a write stopped
     /// at one. Answer with [`ExCommand::AnswerOverwrite`].
     #[must_use]
@@ -161,13 +184,18 @@ impl ModalEngine {
 
     pub(crate) fn answer_overwrite(
         &mut self,
-        yes: bool,
+        answer: OverwriteAnswer,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         let Some(question) = self.overwrite.question.take() else {
             return Ok(DispatchOutcome::Continue);
         };
-        if yes {
+        if answer == OverwriteAnswer::Cancel {
+            self.overwrite = Overwrite::default();
+            self.status_message.show("Not written".to_owned());
+            return Ok(DispatchOutcome::Continue);
+        }
+        if answer == OverwriteAnswer::Overwrite {
             if let Some(buf) = editor.buffer_mut(question.buffer) {
                 buf.set_disk_stamp(question.found);
             }

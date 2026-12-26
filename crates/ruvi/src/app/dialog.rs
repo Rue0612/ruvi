@@ -431,7 +431,8 @@ pub(crate) fn feed(
                         super::recovery::answer(resolution, editor, modal, services);
                     }
                     DialogOwner::Overwrite => {
-                        services.dialog.answered = Some(super::overwrite::answer(resolution));
+                        let more = modal.overwrite_has_more(editor);
+                        services.dialog.answered = Some(super::overwrite::answer(resolution, more));
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

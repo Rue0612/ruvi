@@ -421,7 +421,7 @@ impl ModalEngine {
                 crate::overwrite::save_all(editor, |_| true)?;
                 Ok(DispatchOutcome::Quit)
             }
-            ExCommand::AnswerOverwrite(yes) => self.answer_overwrite(yes, editor),
+            ExCommand::AnswerOverwrite(answer) => self.answer_overwrite(answer, editor),
             ExCommand::BufNext => {
                 self.exit_visual_on_focus_change();
                 editor.next_buffer();

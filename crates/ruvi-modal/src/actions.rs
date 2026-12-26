@@ -428,7 +428,7 @@ pub enum ExCommand {
     /// Abort and quit immediately with exit code `1` (`:cq` / `:cquit`).
     /// The user's answer to [`crate::ModalEngine::overwrite_question`]. Only
     /// the dialog sends it; it can't be typed.
-    AnswerOverwrite(bool),
+    AnswerOverwrite(crate::OverwriteAnswer),
     CQuit,
     /// Clear active search highlighting (`:noh` / `:nohlsearch`).
     NoHighlight,

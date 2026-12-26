@@ -2,7 +2,7 @@
 //! what the app does about the buffers a command saved.
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
-use ruvi_modal::ExCommand;
+use ruvi_modal::{ExCommand, OverwriteAnswer};
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::*;
@@ -10,23 +10,27 @@ use crate::*;
 const TITLE: &str = "File changed on disk";
 /// Index of the answer that replaces the file.
 const OVERWRITE: usize = 0;
-/// Index of the answer that leaves it, also the default and the cancel one.
-const KEEP: usize = 1;
+/// Index of the answer that leaves this file, offered when others follow.
+const SKIP: usize = 1;
 
-fn dialog(file: &str) -> DialogSnapshot {
+/// Cancelling is the last answer, the default one and what `<Esc>` picks.
+fn dialog(file: &str, more: bool) -> DialogSnapshot {
+    let mut choices = vec![DialogChoice::new("Overwrite", Some('y'))];
+    if more {
+        choices.push(DialogChoice::new("Skip this file", Some('s')));
+    }
+    choices.push(DialogChoice::new("Cancel", Some('c')));
+    let cancel = choices.len() - 1;
     DialogSnapshot::new(
         TITLE,
         vec![
             format!("{file} changed on disk since you read it."),
             "Writing it now loses that change.".to_owned(),
         ],
-        vec![
-            DialogChoice::new("Overwrite", Some('y')),
-            DialogChoice::new("Don't write", Some('n')),
-        ],
-        KEEP,
+        choices,
+        cancel,
     )
-    .select(KEEP)
+    .select(cancel)
 }
 
 /// Opens the question the last command stopped at, if there is one. It takes
@@ -43,7 +47,7 @@ pub(crate) fn ask(
     let cwd = std::env::current_dir().ok();
     let shown = cwd.and_then(|cwd| path.strip_prefix(cwd).ok());
     let file = shown.unwrap_or(path).display().to_string();
-    let question = dialog(&file);
+    let question = dialog(&file, modal.overwrite_has_more(editor));
     if services
         .dialog
         .open_host_question(editor, DialogOwner::Overwrite, question)
@@ -52,10 +56,15 @@ pub(crate) fn ask(
     }
 }
 
-/// The command that carries the user's answer to the modal engine.
-pub(crate) fn answer(resolution: DialogResolution) -> Action {
-    let yes = resolution == DialogResolution::Chosen(OVERWRITE);
-    Action::RunEx(ExCommand::AnswerOverwrite(yes))
+/// The command that carries the user's answer to the modal engine. `more`
+/// says the question offered to skip the file.
+pub(crate) fn answer(resolution: DialogResolution, more: bool) -> Action {
+    let answer = match resolution {
+        DialogResolution::Chosen(OVERWRITE) => OverwriteAnswer::Overwrite,
+        DialogResolution::Chosen(SKIP) if more => OverwriteAnswer::Skip,
+        _ => OverwriteAnswer::Cancel,
+    };
+    Action::RunEx(ExCommand::AnswerOverwrite(answer))
 }
 
 /// Runs the answer the user gave since the last frame, like any command.
@@ -111,26 +120,25 @@ mod tests {
     }
 
     #[test]
-    fn only_choosing_overwrite_answers_yes() {
+    fn only_choosing_overwrite_writes_and_esc_cancels() {
         let dir = tempfile::tempdir().unwrap();
         let answers = [
-            (ModalKeyCode::Char('y'), true),
-            (ModalKeyCode::Char('n'), false),
-            (ModalKeyCode::Enter, false),
-            (ModalKeyCode::Esc, false),
+            (ModalKeyCode::Char('y'), OverwriteAnswer::Overwrite),
+            (ModalKeyCode::Char('c'), OverwriteAnswer::Cancel),
+            (ModalKeyCode::Enter, OverwriteAnswer::Cancel),
+            (ModalKeyCode::Esc, OverwriteAnswer::Cancel),
         ];
-        for (code, yes) in answers {
+        for (code, expected) in answers {
             let (mut editor, mut modal, mut services) = asked(dir.path());
             let shown = editor.dialog().expect("the question is open");
             assert_eq!(shown.title, TITLE);
-            let input =
-                app::dialog::input_for_key(KeyPress::new(code, ModalKeyModifiers::default()))
-                    .unwrap();
+            let key = KeyPress::new(code, ModalKeyModifiers::default());
+            let input = app::dialog::input_for_key(key).unwrap();
             let mut config = RuviConfig::default();
             app::dialog::feed(input, &mut editor, &mut modal, &mut config, &mut services);
             assert_eq!(
                 services.dialog.answered.take(),
-                Some(Action::RunEx(ExCommand::AnswerOverwrite(yes))),
+                Some(Action::RunEx(ExCommand::AnswerOverwrite(expected))),
             );
         }
     }

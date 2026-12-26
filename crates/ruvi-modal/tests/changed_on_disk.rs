@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::editor::EditorState;
-use ruvi_modal::{DispatchOutcome, ExCommand, KeySequence, ModalEngine, ModalError, ScopeContext};
+use ruvi_modal::OverwriteAnswer::{Cancel, Overwrite, Skip};
+use ruvi_modal::{
+    DispatchOutcome, ExCommand, KeySequence, ModalEngine, ModalError, OverwriteAnswer, ScopeContext,
+};
 
 struct TempDir(PathBuf);
 
@@ -79,9 +82,9 @@ impl Session {
         last
     }
 
-    fn answer(&mut self, overwrite: bool) -> Result<DispatchOutcome, ModalError> {
+    fn answer(&mut self, answer: OverwriteAnswer) -> Result<DispatchOutcome, ModalError> {
         self.modal.execute_action(
-            ruvi_modal::Action::RunEx(ExCommand::AnswerOverwrite(overwrite)),
+            ruvi_modal::Action::RunEx(ExCommand::AnswerOverwrite(answer)),
             &mut self.editor,
         )
     }
@@ -114,18 +117,18 @@ fn yes_writes_and_finishes_the_command() {
         let mut s = Session::edited(&["a"]);
         s.change("a");
         let _ = s.keys(command);
-        assert_eq!(s.answer(true).unwrap(), outcome, "{command}");
+        assert_eq!(s.answer(Overwrite).unwrap(), outcome, "{command}");
         assert_eq!(s.read("a"), "mine a\n", "{command}");
         assert_eq!(s.asked(), None);
     }
 }
 
 #[test]
-fn no_keeps_the_file_and_the_edits() {
+fn cancel_keeps_the_file_and_the_edits() {
     let mut s = Session::edited(&["a"]);
     s.change("a");
     let _ = s.keys(":wq<CR>");
-    assert_eq!(s.answer(false).unwrap(), DispatchOutcome::Continue);
+    assert_eq!(s.answer(Cancel).unwrap(), DispatchOutcome::Continue);
     assert_eq!(s.read("a"), "theirs\n");
     assert!(s.editor.active_buffer().is_dirty());
     assert_eq!(s.asked(), None);
@@ -139,12 +142,27 @@ fn write_all_saves_the_others_and_asks_about_each_changed_one() {
     let _ = s.keys(":wqa<CR>");
     assert_eq!(s.read("c"), "mine c\n");
     assert_eq!(s.asked().as_deref(), Some("a"));
-    let _ = s.answer(false);
+    assert!(s.modal.overwrite_has_more(&s.editor));
+    let _ = s.answer(Skip);
+    assert!(!s.modal.overwrite_has_more(&s.editor));
     assert_eq!(s.asked().as_deref(), Some("b"));
-    assert_eq!(s.answer(true).unwrap(), DispatchOutcome::Continue);
+    assert_eq!(s.answer(Overwrite).unwrap(), DispatchOutcome::Continue);
     assert_eq!(s.asked(), None);
     assert_eq!(s.read("a"), "theirs\n");
     assert_eq!(s.read("b"), "mine b\n");
+}
+
+#[test]
+fn cancel_stops_asking_about_the_other_files() {
+    let mut s = Session::edited(&["a", "b"]);
+    s.change("a");
+    s.change("b");
+    let _ = s.keys(":wqa<CR>");
+    assert!(s.modal.overwrite_has_more(&s.editor));
+    assert_eq!(s.answer(Cancel).unwrap(), DispatchOutcome::Continue);
+    assert_eq!(s.asked(), None);
+    assert_eq!(s.read("a"), "theirs\n");
+    assert_eq!(s.read("b"), "theirs\n");
 }
 
 #[test]
@@ -153,7 +171,7 @@ fn a_second_change_while_asking_asks_again() {
     s.change("a");
     let _ = s.keys(":w<CR>");
     fs::write(s.path("a"), "newer\n").unwrap();
-    assert!(s.answer(true).is_err());
+    assert!(s.answer(Overwrite).is_err());
     assert_eq!(s.read("a"), "newer\n");
     assert_eq!(s.asked().as_deref(), Some("a"));
 }
@@ -165,7 +183,7 @@ fn confirm_save_asks_and_then_finishes() {
     let _ = s.keys(":confirm q<CR>");
     let _ = s.keys("y");
     assert_eq!(s.asked().as_deref(), Some("a"));
-    assert_eq!(s.answer(true).unwrap(), DispatchOutcome::Quit);
+    assert_eq!(s.answer(Overwrite).unwrap(), DispatchOutcome::Quit);
     assert_eq!(s.read("a"), "mine a\n");
 }
 
