@@ -49,7 +49,7 @@ impl MapView {
     }
 
     /// Goes to the card the plugin asked for, if any, on the map it is on.
-    /// The view moves only when it has to. Returns whether there was one.
+    /// The card comes to the middle of the view. Returns whether there was one.
     pub fn follow(
         &mut self,
         session: &mut FlowSession,
@@ -76,12 +76,11 @@ impl MapView {
                 .as_deref()
                 .map_or_else(Vec::new, |name| way_to(session, name));
             self.level = level;
-            self.scroll = (0, 0);
-            self.scrolled = None;
+            self.reframe();
         }
         let _ = self.select(session, &id);
         let map = self.layout_cached(session, sizes);
-        self.keep_visible(&map, view);
+        self.center_selected(&map, view);
         true
     }
 }

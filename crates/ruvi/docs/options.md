@@ -40,6 +40,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab, and over the chat of an agent on a map: `"current_level"` or `"whole_map"` (`:help map-minimap`)
 - `map_line_detour` — Integer, `30`. On a map of cards, a line between two cards whose way round is longer than half as long again as the straight one, and this many columns more, shows only while the cursor is on one of them. A larger number shows more lines, with longer ways
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
+- `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view moves, instead of jumping (`:help map-tab`)
+- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open

@@ -697,6 +697,10 @@ pub struct RuviConfig {
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// The map glides when it moves, instead of jumping (`true`).
+    pub map_smooth_scroll: bool,
+    /// How long that glide takes, in milliseconds (`150`).
+    pub map_smooth_scroll_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -810,6 +814,8 @@ impl Default for RuviConfig {
             map_line_detour: 30,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            map_smooth_scroll: true,
+            map_smooth_scroll_duration: 150,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
