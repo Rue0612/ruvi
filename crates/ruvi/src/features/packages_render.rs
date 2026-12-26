@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use ruvi_core::list_scroll::list_scroll;
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::{
@@ -373,7 +374,7 @@ impl Packages {
             .map(|e| display_width(&e.name))
             .max()
             .unwrap_or(0);
-        let scroll = list_scroll(self.scroll, selected, visible.len(), list_rows);
+        let scroll = list_scroll(self.scroll, selected, visible.len(), list_rows, 0);
         for (vis, &idx) in visible.iter().skip(scroll).take(list_rows).enumerate() {
             let Some(entry) = shared.entries.get(idx) else {
                 continue;
@@ -474,21 +475,4 @@ fn render_row(
             (ctx.theme.float_fg, bg, CellModifiers::NONE),
         );
     }
-}
-
-const fn list_scroll(stored: usize, selected: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + rows {
-        scroll = selected + 1 - rows;
-    }
-    scroll
 }

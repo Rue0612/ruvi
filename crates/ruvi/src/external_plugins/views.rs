@@ -18,6 +18,7 @@
 
 use std::collections::BTreeSet;
 
+use ruvi_core::list_scroll::list_scroll;
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
 use ruvi_protocols::plugin::{Span, Style, UiKeyParams, View, ViewId, ViewKind};
 use ruvi_tui::ui::{
@@ -347,7 +348,7 @@ impl PluginViews {
         let last = open.view.lines.len().saturating_sub(1);
         if open.view.list {
             open.cursor = open.cursor.saturating_add_signed(delta).min(last);
-            open.scroll = scroll_for(open.scroll, open.cursor, open.view.lines.len(), rows);
+            open.scroll = list_scroll(open.scroll, open.cursor, open.view.lines.len(), rows, 0);
         } else {
             let max_scroll = open.view.lines.len().saturating_sub(rows);
             open.scroll = open.scroll.saturating_add_signed(delta).min(max_scroll);
@@ -420,7 +421,7 @@ impl PluginViews {
         let base_col = rect.left + 1;
         let rows = rect.content_rows();
         let scroll = if view.list {
-            scroll_for(open.scroll, open.cursor, view.lines.len(), rows)
+            list_scroll(open.scroll, open.cursor, view.lines.len(), rows, 0)
         } else {
             open.scroll
         };
@@ -483,24 +484,6 @@ impl PluginViews {
             }
         }
     }
-}
-
-/// The scroll offset that keeps `cursor` in a window of `rows` lines.
-const fn scroll_for(stored: usize, cursor: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if cursor < scroll {
-        scroll = cursor;
-    } else if cursor >= scroll + rows {
-        scroll = cursor + 1 - rows;
-    }
-    scroll
 }
 
 fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color, theme: &UiTheme) {
