@@ -422,6 +422,7 @@ pub(crate) fn init_post_frame1_services(
         theme,
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
+        last_used: app::recent::LastUsed::default(),
         lsp: None,
         progress: lsp::progress::ProgressOverlay::new(
             Duration::from_millis(config.lsp_progress.linger_ms),

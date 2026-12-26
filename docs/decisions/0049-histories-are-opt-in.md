@@ -4,6 +4,7 @@ Accepted, 2026-12-26
 
 **Decision:** command lines, search patterns, file names, global marks, cursor positions and undo history stay on disk only when `[history.<name>]` turns them on. Each has `keep_days`, 30 by default, counted from the last use.
 - **Off** means nothing is written and what was saved is erased, also what an older Ruvi saved.
+- **The recent files list** (`<leader>s.`) needs `[history.files]`.
 - **Within a session** they all work as before.
 - **A `config.toml` Ruvi cannot understand** reads, writes and erases nothing: the defaults must not erase what the user turned on.
 - **Migration:** `config_version` 3 moves `undofile = true` to `[history.undo]`.

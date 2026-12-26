@@ -55,27 +55,31 @@ impl FilesSource {
         let file_index = self.index.as_deref()?;
         self.hits.get(index).and_then(|&i| file_index.path(i))
     }
+}
 
-    fn row<'a>(&self, file: &'a str, query: &str, ranker: &mut Ranker) -> Row<'a> {
-        let name_start = file.rfind('/').map_or(0, |i| i + 1);
-        let mut spans = Vec::new();
-        if self.have_nerd_font {
-            spans.push(Span::file_icon(&file[name_start..]));
-        }
-        let matched = ranker.match_positions(file, query);
-        for (char_idx, (byte, ch)) in file.char_indices().enumerate() {
-            let role = match (matched.binary_search(&char_idx).is_ok(), byte >= name_start) {
-                (true, _) => Role::Match,
-                (false, true) => Role::Text,
-                (false, false) => Role::Muted,
-            };
-            spans.push(Span::new(&file[byte..byte + ch.len_utf8()], role));
-        }
-        Row {
-            spans,
-            ..Row::default()
-        }
+/// A file's icon and its path: the directories muted, what `query` matched
+/// highlighted.
+pub(super) fn path_spans<'a>(
+    file: &'a str,
+    query: &str,
+    ranker: &mut Ranker,
+    have_nerd_font: bool,
+) -> Vec<Span<'a>> {
+    let name_start = file.rfind('/').map_or(0, |i| i + 1);
+    let mut spans = Vec::new();
+    if have_nerd_font {
+        spans.push(Span::file_icon(&file[name_start..]));
     }
+    let matched = ranker.match_positions(file, query);
+    for (char_idx, (byte, ch)) in file.char_indices().enumerate() {
+        let role = match (matched.binary_search(&char_idx).is_ok(), byte >= name_start) {
+            (true, _) => Role::Match,
+            (false, true) => Role::Text,
+            (false, false) => Role::Muted,
+        };
+        spans.push(Span::new(&file[byte..byte + ch.len_utf8()], role));
+    }
+    spans
 }
 
 impl PickerSource for FilesSource {
@@ -134,7 +138,10 @@ impl PickerSource for FilesSource {
             .skip(range.start)
             .take(range.len())
             .filter_map(|&i| index.file(i))
-            .map(|file| self.row(file, query, &mut ranker))
+            .map(|file| Row {
+                spans: path_spans(file, query, &mut ranker, self.have_nerd_font),
+                ..Row::default()
+            })
             .collect()
     }
 
