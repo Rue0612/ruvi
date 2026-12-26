@@ -389,7 +389,7 @@ fn diagnostic_underlines_and_float_are_distinguishable_under_no_color() {
     assert_no_color_sgr(float_output);
 }
 
-/// A plugin's message shows under its line (decision 0053), not after it.
+/// A plugin's message shows under its line (decision 0054), not after it.
 #[test]
 fn a_plugin_message_is_drawn_under_its_line() {
     let mut editor = EditorState::new();

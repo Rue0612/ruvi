@@ -1,5 +1,5 @@
 //! The messages of plugin diagnostics, drawn as virtual lines under the lines
-//! they are about (decision 0053). Each is wrapped to the window, so none of
+//! they are about (decision 0054). Each is wrapped to the window, so none of
 //! it is cut at the edge.
 
 use std::collections::BTreeMap;

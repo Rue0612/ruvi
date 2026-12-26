@@ -1,4 +1,4 @@
-# 0053. Plugins mark lines, and their messages go under them
+# 0054. Plugins mark lines, and their messages go under them
 
 Accepted, 2026-12-26. Extends [0031](./0031-review-code-and-map-views.md).
 

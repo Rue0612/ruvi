@@ -73,7 +73,7 @@ impl DiagnosticSeverity {
 }
 
 /// What the server name of a plugin's set starts with (`plugin:<name>`). Its
-/// messages are drawn under their lines, not after them (decision 0053).
+/// messages are drawn under their lines, not after them (decision 0054).
 pub const PLUGIN_SERVER_PREFIX: &str = "plugin:";
 
 /// One diagnostic with byte offsets into its buffer.

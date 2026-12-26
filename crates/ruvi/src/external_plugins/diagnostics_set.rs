@@ -1,5 +1,5 @@
 //! `editor/diagnostics/set`: what a plugin marks as wrong in a buffer
-//! (decision 0053). It is all of the plugin's marks there, in place of the
+//! (decision 0054). It is all of the plugin's marks there, in place of the
 //! ones before, and it goes when the plugin stops.
 
 use ruvi_core::buffer::Buffer;
