@@ -53,17 +53,21 @@ fn scattered(seed: &mut u64, cards: u64, span: u64) -> MapLayout {
     MapView::default().layout(&store.sessions()[0], sizes)
 }
 
-/// The cells one group added, when it could keep apart.
+/// The cells the links of one card added: those that could keep apart. One
+/// that could not adds nothing.
 fn draw_group(pipes: &mut Pipes<'_>, ends: &[(&MapBox, &MapBox)]) -> Option<BTreeSet<At>> {
     let before: BTreeSet<At> = pipes.cells.keys().copied().collect();
-    let links: Vec<_> = ends.iter().map(|&(a, b)| (a, b, Color::Reset)).collect();
-    let drawn = pipes.group(&links, true);
-    let after: BTreeSet<At> = pipes.cells.keys().copied().collect();
-    if !drawn {
-        assert_eq!(before, after, "a group left out adds nothing");
-        return None;
+    let mut own = BTreeSet::new();
+    let mut drawn = false;
+    for &(a, b) in ends {
+        let cells = pipes.cells.len();
+        match pipes.route((a, b, Color::Reset), (&mut own, true)) {
+            Some(_) => drawn = true,
+            None => assert_eq!(cells, pipes.cells.len(), "a line left out adds nothing"),
+        }
     }
-    Some(after.difference(&before).copied().collect())
+    let after: BTreeSet<At> = pipes.cells.keys().copied().collect();
+    drawn.then(|| after.difference(&before).copied().collect())
 }
 
 #[test]
