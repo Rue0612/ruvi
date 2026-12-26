@@ -1,37 +1,25 @@
 //! Rendering and width-aware column layout for the `:Packages` screen.
 
+#[path = "packages_columns.rs"]
+mod columns;
+
 use std::fmt::Write as _;
 
 use ruvi_core::list_scroll::list_scroll;
-use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, UiTheme, draw_rounded_box, draw_selection_marker,
+    CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box, draw_selection_marker,
+    render_compact_fallback, sanitize_text,
 };
+
+pub(super) use self::columns::kind_label;
+use self::columns::{ColumnLayout, compact_kind_label, row_text};
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::{Packages, Shared, lock};
 
-/// Minimum width reserved for version text on narrow terminals.
-const MIN_VERSION_W: usize = 12;
-const MIN_NAME_W: usize = 8;
-const MAX_NAME_W: usize = 28;
-const FULL_KIND_W: usize = 7;
-const FULL_STATE_W: usize = 26;
-const COMPACT_KIND_W: usize = 4;
-const COMPACT_STATE_W: usize = 11;
-/// Name width a narrow window keeps before it shows the kind or the version:
-/// names cut shorter look alike (`markdown`, `markdown_inline`).
-const COMPACT_NAME_W: usize = 12;
-
 pub(super) const HINTS: &str =
     "i install  u update  U update all  X remove  r rollback  / filter  q close";
-
-struct RowText {
-    label: &'static str,
-    version: String,
-    color: Color,
-}
 
 #[derive(Clone, Copy)]
 struct FrameCtx<'a> {
@@ -67,143 +55,6 @@ impl FrameCtx<'_> {
     }
 }
 
-/// Width-aware column positions and bounds inside the `:Packages` float.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ColumnLayout {
-    pub(super) compact: bool,
-    pub(super) name_col: usize,
-    pub(super) name_w: usize,
-    pub(super) kind_col: usize,
-    pub(super) kind_w: usize,
-    pub(super) state_col: usize,
-    pub(super) state_w: usize,
-    pub(super) version_col: usize,
-    pub(super) version_w: usize,
-}
-
-/// The kind and version widths and the gap of a window `avail` columns wide.
-/// The version goes first, then the kind (both 0), so the name stays readable.
-fn compact_columns(avail: usize, max_name_w: usize) -> (usize, usize, usize) {
-    let name = max_name_w.min(COMPACT_NAME_W);
-    let gap = if avail >= 40 { 2 } else { 1 };
-    let without_version = name + COMPACT_KIND_W + COMPACT_STATE_W + 2 * gap;
-    if avail >= without_version + gap + MIN_VERSION_W {
-        (COMPACT_KIND_W, MIN_VERSION_W, gap)
-    } else if avail >= without_version {
-        (COMPACT_KIND_W, 0, gap)
-    } else {
-        (0, 0, gap)
-    }
-}
-
-impl ColumnLayout {
-    pub(super) fn compute(inner_cols: usize, marker_w: usize, max_name_w: usize) -> Self {
-        let avail = inner_cols.saturating_sub(marker_w);
-        let full_name_w = max_name_w.clamp(MIN_NAME_W, MAX_NAME_W);
-        let full_gap = 2;
-        let full_needed = full_name_w
-            + full_gap
-            + FULL_KIND_W
-            + full_gap
-            + FULL_STATE_W
-            + full_gap
-            + MIN_VERSION_W;
-        let (compact, name_w, kind_w, state_w, gap) = if avail >= full_needed {
-            (false, full_name_w, FULL_KIND_W, FULL_STATE_W, full_gap)
-        } else {
-            let (kind_w, version_w, gap) = compact_columns(avail, max_name_w);
-            let others = [kind_w, COMPACT_STATE_W, version_w];
-            let used: usize = others.iter().filter(|w| **w > 0).map(|w| w + gap).sum();
-            let name_w = full_name_w.min(avail.saturating_sub(used));
-            (true, name_w, kind_w, COMPACT_STATE_W, gap)
-        };
-        let shows_version = !compact || compact_columns(avail, max_name_w).1 > 0;
-        let name_col = marker_w;
-        let kind_col = name_col + name_w + gap;
-        let state_col = kind_col + if kind_w > 0 { kind_w + gap } else { 0 };
-        let version_col = if shows_version {
-            state_col + state_w + gap
-        } else {
-            inner_cols
-        };
-        Self {
-            compact,
-            name_col,
-            name_w,
-            kind_col,
-            kind_w,
-            state_col,
-            state_w,
-            version_col,
-            version_w: inner_cols.saturating_sub(version_col),
-        }
-    }
-}
-
-pub(super) const fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Grammar => "grammar",
-        Kind::Server => "server",
-        Kind::Plugin => "plugin",
-    }
-}
-
-const fn compact_kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Grammar => "gram",
-        Kind::Server => "srv",
-        Kind::Plugin => "plug",
-    }
-}
-
-const fn compact_status_label(state: &State) -> &'static str {
-    match state {
-        State::Installed => "installed",
-        State::Outdated => "outdated",
-        State::Available => "available",
-        State::InPath(_) => "in PATH",
-        State::Unsupported => "unsupported",
-        State::Unlisted => "unlisted",
-    }
-}
-
-fn row_text(e: &Entry, failed: bool, compact: bool, theme: &UiTheme) -> RowText {
-    let version = |v: &Option<String>| v.clone().unwrap_or_default();
-    let label = if failed {
-        "failed"
-    } else if compact {
-        compact_status_label(&e.state)
-    } else {
-        e.status_label()
-    };
-    let (version, color) = match &e.state {
-        _ if failed => (version(&e.installed), theme.packages_failed_fg),
-        State::Installed => (version(&e.installed), theme.packages_ok_fg),
-        // A plugin's entry asks for a release range, not one version.
-        State::Outdated if e.kind == Kind::Plugin => (
-            format!(
-                "{} (wants {})",
-                version(&e.installed),
-                version(&e.available)
-            ),
-            theme.packages_outdated_fg,
-        ),
-        State::Outdated => (
-            format!("{} -> {}", version(&e.installed), version(&e.available)),
-            theme.packages_outdated_fg,
-        ),
-        State::Available => (version(&e.available), theme.gutter_fg),
-        State::InPath(path) => (path.display().to_string(), theme.packages_ok_fg),
-        State::Unsupported => (String::new(), theme.gutter_fg),
-        State::Unlisted => (version(&e.installed), theme.gutter_fg),
-    };
-    RowText {
-        label,
-        version,
-        color,
-    }
-}
-
 impl Packages {
     fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
         let width = (u32::from(cols) * 85 / 100)
@@ -227,6 +78,7 @@ impl Packages {
         }
         let (cols, rows) = (grid.width(), grid.height());
         if cols < 20 || rows < 8 {
+            render_compact_fallback(grid, "Packages", "Esc/q", theme);
             return;
         }
         let (top, left, width, height) = Self::geometry(cols, rows);
@@ -251,8 +103,17 @@ impl Packages {
         let selected = self.selected.min(visible.len().saturating_sub(1));
 
         self.render_header(grid, top + 1, ctx, &shared, visible.len());
-        self.render_footer(grid, top + height - 2, ctx, &shared, &visible, selected);
-        self.render_list(grid, (top + 2, list_rows), ctx, &shared, &visible, selected);
+        let selected_row =
+            self.render_list(grid, (top + 2, list_rows), ctx, &shared, &visible, selected);
+        self.render_footer(
+            grid,
+            top + height - 2,
+            ctx,
+            &shared,
+            &visible,
+            selected,
+            selected_row.unwrap_or(top + 1),
+        );
     }
 
     fn render_header(
@@ -300,6 +161,10 @@ impl Packages {
         );
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "footer renderer with cursor handoff"
+    )]
     fn render_footer(
         &self,
         grid: &mut CellGrid,
@@ -308,6 +173,7 @@ impl Packages {
         shared: &Shared,
         visible: &[usize],
         selected: usize,
+        fallback_row: u16,
     ) {
         let (footer, fg) = if let Some((kind, name)) = &self.confirm_remove {
             (
@@ -341,6 +207,21 @@ impl Packages {
             &footer,
             (fg, ctx.theme.float_bg, CellModifiers::NONE),
         );
+        if self.filtering {
+            let clean_filter = sanitize_text(&self.filter);
+            let cursor_off = 1usize
+                .saturating_add(display_width(clean_filter.as_ref()))
+                .min(ctx.inner_cols.saturating_sub(1));
+            let cursor_col = ctx
+                .base_col
+                .saturating_add(u16::try_from(cursor_off).unwrap_or(0))
+                .min(grid.width().saturating_sub(1));
+            grid.set_cursor(Some((row, cursor_col)), CursorShape::Bar);
+        } else if self.confirm_remove.is_some() {
+            grid.set_cursor(Some((row, ctx.base_col)), CursorShape::Block);
+        } else {
+            grid.set_cursor(Some((fallback_row, ctx.base_col)), CursorShape::Block);
+        }
     }
 
     fn render_list(
@@ -351,10 +232,10 @@ impl Packages {
         shared: &Shared,
         visible: &[usize],
         selected: usize,
-    ) {
+    ) -> Option<u16> {
         let (start_row, list_rows) = area;
         if list_rows == 0 {
-            return;
+            return None;
         }
         if visible.is_empty() {
             if shared.loaded && !shared.entries.is_empty() && !self.filter.is_empty() {
@@ -366,7 +247,7 @@ impl Packages {
                     (ctx.theme.gutter_fg, ctx.theme.float_bg, CellModifiers::NONE),
                 );
             }
-            return;
+            return Some(start_row);
         }
         let max_name_w = visible
             .iter()
@@ -375,6 +256,7 @@ impl Packages {
             .max()
             .unwrap_or(0);
         let scroll = list_scroll(self.scroll, selected, visible.len(), list_rows, 0);
+        let mut selected_row = None;
         for (vis, &idx) in visible.iter().skip(scroll).take(list_rows).enumerate() {
             let Some(entry) = shared.entries.get(idx) else {
                 continue;
@@ -383,16 +265,13 @@ impl Packages {
             let failed = shared
                 .failures
                 .contains_key(&(entry.kind, entry.name.clone()));
-            render_row(
-                grid,
-                row,
-                ctx,
-                max_name_w,
-                entry,
-                failed,
-                scroll + vis == selected,
-            );
+            let is_selected = scroll + vis == selected;
+            if is_selected {
+                selected_row = Some(row);
+            }
+            render_row(grid, row, ctx, max_name_w, entry, failed, is_selected);
         }
+        selected_row.or(Some(start_row))
     }
 }
 

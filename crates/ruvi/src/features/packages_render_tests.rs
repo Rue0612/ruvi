@@ -350,3 +350,113 @@ fn narrow_windows_drop_the_version_and_the_kind_before_cutting_names() {
     assert!(narrow.contains("rust_an available"), "{narrow:?}");
     assert!(!narrow.contains("srv"), "{narrow:?}");
 }
+
+#[test]
+fn filter_mode_sets_bar_cursor_and_restores_block_cursor_on_exit_and_confirm() {
+    let mut rig = Rig::new(Wanted::default());
+    install_server(&rig.dirs, "alpha", "1.0.0");
+    rig.open();
+    let theme = UiTheme::default();
+
+    // List browsing parks a Block cursor on the selected row and tracks movement.
+    let mut grid = CellGrid::new(80, 24);
+    rig.screen.render_into_grid(&mut grid, &theme);
+    let alpha_row = (0..24)
+        .find(|&r| grid.row_text(r).contains("❯ alpha"))
+        .unwrap();
+    let marker_col = u16::try_from(
+        grid.row_text(alpha_row)
+            .chars()
+            .position(|c| c == '❯')
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+
+    rig.press('j');
+    rig.screen.render_into_grid(&mut grid, &theme);
+    let omega_row = (0..24)
+        .find(|&r| grid.row_text(r).contains("❯ omega"))
+        .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((omega_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+
+    // `/` switches to a Bar cursor right after `/` in the footer and tracks wide chars.
+    rig.press('/');
+    rig.screen.render_into_grid(&mut grid, &theme);
+    let footer_row = (0..24)
+        .find(|&r| grid.row_text(r).contains("/  (Enter keep"))
+        .unwrap();
+    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 1)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
+
+    for ch in ['a', '日'] {
+        rig.press(ch);
+    }
+    rig.screen.render_into_grid(&mut grid, &theme);
+    // `/` (1) + `a` (1) + `日` (2) = 4 columns from base_col.
+    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 4)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
+
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Backspace, KeyModifiers::NONE));
+    rig.screen.render_into_grid(&mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 2)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
+
+    // `Enter` exits filter mode back to a Block cursor on the selected list row.
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
+    rig.screen.render_into_grid(&mut grid, &theme);
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
+
+    // `Esc` from filter mode also restores Block cursor.
+    rig.press('/');
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+    rig.screen.render_into_grid(&mut grid, &theme);
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
+
+    // `X` remove confirmation parks Block cursor on the footer prompt.
+    rig.press('X');
+    rig.screen.render_into_grid(&mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col)));
+    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+}
+
+#[test]
+fn tiny_viewports_render_compact_fallback_and_remain_dismissible() {
+    let theme = UiTheme::default();
+    for (w, h, expected) in [(19, 7, "Esc/q"), (12, 4, "Esc/q"), (4, 2, "Esc")] {
+        let mut rig = Rig::new(Wanted::default());
+        rig.open();
+        let mut grid = CellGrid::new(w, h);
+        rig.screen.render_into_grid(&mut grid, &theme);
+        let text: String = (0..h).map(|r| grid.row_text(r) + "\n").collect();
+        assert!(
+            text.contains(expected),
+            "{w}x{h} missing {expected:?}:\n{text}"
+        );
+        assert_eq!(grid.cursor_pos(), Some((0, 0)));
+        assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+        rig.screen
+            .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(
+            !rig.screen.is_open(),
+            "{w}x{h}: Esc did not close :Packages"
+        );
+    }
+
+    let mut rig = Rig::new(Wanted::default());
+    rig.open();
+    let mut tiny = CellGrid::new(1, 1);
+    rig.screen.render_into_grid(&mut tiny, &theme);
+    assert_ne!(tiny.row_text(0).trim(), "");
+    assert_eq!(tiny.cursor_pos(), Some((0, 0)));
+    assert_eq!(tiny.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+    rig.press('q');
+    assert!(!rig.screen.is_open());
+}
