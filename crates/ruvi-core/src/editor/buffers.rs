@@ -37,7 +37,16 @@ impl EditorState {
         let id = BufferId(self.next_buffer_id);
         self.next_buffer_id = self.next_buffer_id.saturating_add(1);
         self.buffers.insert(id, buf);
+        self.unsaved.unseen.insert(id);
         Ok(id)
+    }
+
+    /// Whether buffer `id` holds nothing of the user's: it was loaded by
+    /// [`Self::open_file_hidden`], no window has shown it since, and it has
+    /// no unsaved change.
+    #[must_use]
+    pub fn is_untouched(&self, id: BufferId) -> bool {
+        self.unsaved.unseen.contains(&id) && self.buffers.get(&id).is_some_and(|b| !b.is_dirty())
     }
 
     /// Loads raw bytes (e.g. from piped `stdin`) into a buffer and focuses it.
@@ -126,6 +135,7 @@ impl EditorState {
                     .filter(|&alt| alt != id && self.buffers.contains_key(&alt))
                     .unwrap_or(fallback_id);
                 win.buffer_id = replacement;
+                self.unsaved.unseen.remove(&replacement);
                 win.cursor = CharIdx(0);
                 win.top_visual_row = VisualRow(0);
                 win.left_col = DisplayCol(0);
@@ -141,6 +151,7 @@ impl EditorState {
         self.unsaved.drafts.remove(&id);
         self.unsaved.names.remove(&id);
         self.unsaved.views.remove(&id);
+        self.unsaved.unseen.remove(&id);
         self.refresh_diff_cache();
         Ok(())
     }
@@ -380,6 +391,7 @@ impl EditorState {
         let old_top = self.windows[&self.active_window].top_visual_row;
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let buf = &self.buffers[&buffer_id];
+        self.unsaved.unseen.remove(&buffer_id);
         if win.buffer_id == buffer_id {
             win.cursor = CharIdx(win.cursor.0.min(buf.len_chars()));
         } else {

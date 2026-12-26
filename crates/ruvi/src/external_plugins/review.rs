@@ -252,9 +252,20 @@ fn prepare_review_file(
     if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
         refuse_git(&path.display().to_string(), &resolve_path(path))?;
     }
+    if let Some(bid) = open_id {
+        check_version(bid, editor.buffer(bid).expect("validated"), change.version)?;
+    }
+    // A buffer nobody has seen is no reason to leave the file unsaved (such
+    // as the one a finished review saved through): review the file itself.
+    let unseen = open_id.filter(|&id| editor.is_untouched(id));
+    let own = unseen.and_then(|id| {
+        let path = editor.buffer(id)?.path()?.to_str()?;
+        resolve_checked_path(path, allowed_roots).ok()
+    });
+    let open_id = open_id.filter(|_| own.is_none());
+    let checked = own.clone().or(checked);
     let (path, buffer, before_buf) = if let Some(bid) = open_id {
         let buf = editor.buffer(bid).expect("validated buffer");
-        check_version(bid, buf, change.version)?;
         let path = checked
             .or_else(|| buf.path().cloned())
             .unwrap_or_else(|| PathBuf::from(format!("[buffer {}]", bid.0)));
@@ -263,6 +274,11 @@ fn prepare_review_file(
     } else {
         let resolved = checked.expect("validated path");
         let on_disk = io::load_file(&resolved).map_err(req_failed)?;
+        // The edits of a change by buffer count in that buffer's text.
+        let asked = unseen.filter(|_| change.buffer.is_some());
+        if asked.is_some_and(|id| editor.buffer(id).map(Buffer::rope) != Some(on_disk.rope())) {
+            return Err(stale(format!("change {idx}: the file changed on disk")));
+        }
         (resolved, None, on_disk)
     };
     let before = before_buf.rope().to_string();
