@@ -1089,6 +1089,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod approve;
+pub use approve::{
+    APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
+};
 mod git_signs;
 pub mod history;
 pub mod report;

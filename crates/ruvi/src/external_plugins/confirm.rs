@@ -105,6 +105,11 @@ impl ValidatedConfirm {
     }
 
     /// The answer highlighted first.
+    /// Shows the approve key on the yes of the question.
+    pub(super) fn bind_approve(&mut self, key: char) {
+        self.snapshot.bind_approve(key);
+    }
+
     pub(super) const fn first_choice(&self) -> usize {
         self.snapshot.selected
     }

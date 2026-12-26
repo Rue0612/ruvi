@@ -87,7 +87,7 @@ fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
             "Accept every change of this file anyway?".to_owned(),
         ],
         vec![
-            DialogChoice::new("Accept all", Some('a')),
+            DialogChoice::approve("Accept all"),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
         KEEP_REVIEWING,
@@ -110,7 +110,7 @@ fn finish_dialog(files: &[RunningFile]) -> DialogSnapshot {
         FINISH_TITLE,
         body,
         vec![
-            DialogChoice::new("Apply", Some('a')),
+            DialogChoice::approve("Apply"),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
         KEEP_REVIEWING,
