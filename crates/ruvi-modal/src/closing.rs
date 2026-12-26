@@ -5,12 +5,16 @@ use std::path::Path;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::{LayoutError, SplitAxis};
-use ruvi_core::placement::WindowKind;
+use ruvi_core::placement::{WindowKind, WindowOpen};
 
 use crate::{
     ConfirmChoice, ConfirmPrompt, DispatchOutcome, ExCommand, ModalEngine, ModalError,
     map_layout_error,
 };
+
+/// What `:split` with no file says when the screen is not to be divided: the
+/// file already has its tab, and a second one would show nothing new.
+const ALREADY_OPEN: &str = "This file is already open in this tab";
 
 /// Whether closing the active window would leave none.
 pub(crate) fn is_last_window(editor: &EditorState) -> bool {
@@ -168,7 +172,8 @@ impl ModalEngine {
         }
     }
 
-    /// `:split`, `:vsplit` and their keys, with the file to show there.
+    /// `:split`, `:vsplit` and their keys, with the file to show there. The
+    /// screen is divided only when `[windows]` says so.
     pub(crate) fn open_split(
         &mut self,
         axis: SplitAxis,
@@ -184,8 +189,10 @@ impl ModalEngine {
             let kind = WindowKind::Split;
             editor.open_file_in_window(Path::new(path), kind, axis, place_second)?;
             self.warn_if_guarded(editor);
+        } else if editor.window_placement().mode_for(WindowKind::Split) == WindowOpen::Tab {
+            self.show_message(ALREADY_OPEN.to_owned());
         } else {
-            editor.open_window(WindowKind::Split, axis, place_second);
+            editor.split_active(axis, place_second);
         }
         Ok(DispatchOutcome::Continue)
     }

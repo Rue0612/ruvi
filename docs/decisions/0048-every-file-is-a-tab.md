@@ -7,7 +7,7 @@ Accepted, 2026-12-26
 - Closing the tab closes the file, and asks first if there are unsaved changes.
 - `:bn` and `:bp` walk the tabs.
 - A file you only look at uses the one preview tab, which the next such file takes over. Editing or pinning it makes it a normal tab.
-- A tab can still be split.
+- The screen is not divided by default (0004). `:split file` goes to the file's tab, and `:split` alone only says that the file is already open. `:diffsplit` still splits, and so does everything when `[windows]` asks for it.
 - A tab shows only the file name. Files with the same name also show the folders that tell them apart.
 - Tabs that don't fit are split into pages. The bar shows the current tab's page and counts the hidden tabs at each end.
 
@@ -33,6 +33,5 @@ Files opened in the background:
 - A tab for every file, with no preview tab: tabs pile up while you only look around.
 
 **Open:**
-- What `:split` does, since 0004 opens it in a new tab and a file now has one tab.
 - How to pin a tab.
 - The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.
