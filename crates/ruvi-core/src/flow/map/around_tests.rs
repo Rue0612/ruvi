@@ -254,3 +254,70 @@ fn a_card_with_too_much_text_is_refused() {
         assert!(FlowStore::new().open("harness", spec).is_err());
     }
 }
+
+fn edge(from: &str, to: &str, style: FlowStyle) -> FlowEdgeState {
+    FlowEdgeState {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        label: Some("both change find()".to_owned()),
+        tags: Vec::new(),
+        style,
+    }
+}
+
+#[test]
+fn a_link_has_the_style_of_its_edge() {
+    let mut store = store(&[2]);
+    let session = session(&mut store);
+    session.edges[1].style = FlowStyle::Accent;
+    let map = MapView::default().layout(session, SIZES);
+    let styles: Vec<_> = map.links.iter().map(|l| (l.tree, l.style)).collect();
+    let wanted = [(true, FlowStyle::Default), (true, FlowStyle::Accent)];
+    assert_eq!(styles, wanted);
+}
+
+#[test]
+fn two_cards_around_one_hub_can_be_linked() {
+    let mut store = store(&[2, 1]);
+    let session = session(&mut store);
+    session.edges.push(edge("p0-0", "p0-1", FlowStyle::Risk));
+    // Its other end is on another hub's map, and back to the hub is a link
+    // it has already.
+    session.edges.push(edge("p0-0", "p1-0", FlowStyle::Risk));
+    session.edges.push(edge("p0-1", "p0", FlowStyle::Risk));
+    let view = MapView {
+        level: Some("p0".to_owned()),
+        ..MapView::default()
+    };
+    let map = view.layout(session, SIZES);
+    let extra: Vec<_> = map.links.iter().filter(|l| !l.tree).collect();
+    assert_eq!(extra.len(), 1, "{extra:?}");
+    let whole = MapView::default().layout(session, SIZES);
+    assert!(
+        whole.links.iter().all(|l| l.tree),
+        "only on the hub's own map"
+    );
+    let ends = [extra[0].from, extra[0].to].map(|i| map.boxes[i].id.as_str());
+    assert_eq!(ends, ["p0-0", "p0-1"]);
+    assert_eq!(extra[0].label.as_deref(), Some("both change find()"));
+}
+
+#[test]
+fn the_whole_map_is_behind_a_hubs_own_with_the_hub_behind_itself() {
+    let mut store = store(&[2, 3, 1]);
+    let session = session(&mut store);
+    let whole = MapView::default().layout(session, SIZES);
+    assert_eq!(whole.behind, []);
+    let view = MapView {
+        level: Some("p1".to_owned()),
+        ..MapView::default()
+    };
+    let map = view.layout(session, SIZES);
+    assert_eq!(map.behind.len(), whole.boxes.len());
+    let hub = map.find("p1").unwrap();
+    let same = whole.boxes.iter().position(|b| b.id == "p1").unwrap();
+    let shape = map.behind[same];
+    let at = (hub.x.cast_signed(), hub.y.cast_signed());
+    assert_eq!((shape.x, shape.y), at);
+    assert!(shape.holds(at.0, at.1) && !shape.holds(at.0 - 1, at.1));
+}

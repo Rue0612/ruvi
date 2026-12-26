@@ -95,6 +95,7 @@ pub(super) fn layout(
     dim_by_filter(session, &tree, &mut boxes);
     let links = links(session, &tree, &boxes);
     MapLayout {
+        behind: Vec::new(),
         width: boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0),
         height: boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0),
         boxes,

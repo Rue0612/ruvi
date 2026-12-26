@@ -150,6 +150,31 @@ pub struct MapLink {
     pub dimmed: bool,
 }
 
+/// The shape of a card of the map behind a hub's own map, in the cells of
+/// the hub's map: it can start left of it or above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapShape {
+    /// Left column.
+    pub x: isize,
+    /// Top row.
+    pub y: isize,
+    /// Width in cells.
+    pub width: usize,
+    /// Height in rows.
+    pub height: usize,
+}
+
+impl MapShape {
+    /// Whether map cell `(x, y)` is in the shape.
+    #[must_use]
+    pub const fn holds(&self, x: isize, y: isize) -> bool {
+        x >= self.x
+            && y >= self.y
+            && x < self.x + self.width.cast_signed()
+            && y < self.y + self.height.cast_signed()
+    }
+}
+
 /// The map laid out in cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapLayout {
@@ -161,6 +186,9 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
+    /// The cards of the whole map, seen behind a hub's own: moved so that
+    /// the hub is behind itself.
+    pub behind: Vec<MapShape>,
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,

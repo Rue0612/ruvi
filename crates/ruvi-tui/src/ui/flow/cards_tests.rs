@@ -227,3 +227,73 @@ fn any_size_draws_without_a_panic() {
         }
     }
 }
+
+fn two_agents_and(edge: Option<FlowEdgeState>, style: FlowStyle) -> FlowStore {
+    let mut nodes = vec![project("hub")];
+    nodes.extend((1..=8).map(|n| agent(&format!("claude-{n}"))));
+    let mut store = store(nodes, "hub");
+    let id = store.sessions()[0].id;
+    let session = store.get_mut(id).unwrap();
+    session.edges[4].style = style;
+    session.edges.extend(edge);
+    store
+}
+
+#[test]
+fn a_link_with_a_style_is_heavy_and_whole_over_the_plain_ones() {
+    let store = two_agents_and(None, FlowStyle::Accent);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    for glyph in ["┏", "┃", "┛"] {
+        assert_eq!(drawn.color(glyph), theme.plugin_fg(PluginRole::Accent));
+    }
+    assert_eq!(drawn.color("─┐"), theme.map.link_fg);
+}
+
+#[test]
+fn a_link_between_two_cards_says_why() {
+    let conflict = FlowEdgeState {
+        from: "claude-1".to_owned(),
+        to: "claude-5".to_owned(),
+        label: Some("both change find()".to_owned()),
+        tags: Vec::new(),
+        style: FlowStyle::Risk,
+    };
+    let store = two_agents_and(Some(conflict), FlowStyle::Default);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let risk = UiTheme::default().plugin_fg(PluginRole::Error);
+    assert_eq!(drawn.color("━━━━"), risk);
+    assert_eq!(drawn.color("both change find()"), risk);
+}
+
+#[test]
+fn a_muted_card_is_fainter_than_the_others() {
+    let mut waiting = agent("claude-2");
+    waiting.card.as_mut().unwrap().style = FlowStyle::Muted;
+    let store = store(vec![project("hub"), agent("claude-1"), waiting], "hub");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    assert_eq!(drawn.color("claude-1"), theme.fg);
+    assert_eq!(drawn.color("claude-2"), theme.plugin_fg(PluginRole::Muted));
+}
+
+#[test]
+fn the_whole_map_shows_as_shapes_behind_a_hubs_own() {
+    let nodes = vec![project("ruvi"), agent("claude-1"), project("other")];
+    let store = store(nodes, "ruvi");
+    let faint = |view: &MapView| {
+        let drawn = draw(&store, view, AREA, &[]);
+        let theme = UiTheme::default();
+        let known = [theme.bg, theme.map.node_bg, theme.map.selected_bg];
+        let cells = (0..AREA.height).flat_map(|r| (0..AREA.width).map(move |c| (r, c)));
+        cells
+            .filter(|&(r, c)| !known.contains(&drawn.grid.get(r + AREA.row, c).unwrap().bg))
+            .count()
+    };
+    assert_eq!(faint(&MapView::default()), 0);
+    let inside = MapView {
+        level: Some("ruvi".to_owned()),
+        ..MapView::default()
+    };
+    assert!(faint(&inside) > 0);
+}
