@@ -40,7 +40,7 @@ const MOST_LOOKS: usize = 100_000;
 const MARGIN: At = (40, 12);
 /// The longest way round of a line kept apart: half as much again as the
 /// way straight from card to card, and this much more.
-const DETOUR_SLACK: usize = 60;
+const DETOUR_SLACK: usize = 150;
 
 /// What `cells` cost to read: their length, and their corners.
 fn length(cells: impl Iterator<Item = u8>) -> usize {

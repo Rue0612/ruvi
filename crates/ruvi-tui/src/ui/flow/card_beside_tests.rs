@@ -77,7 +77,7 @@ fn a_goal_beside_its_team_links_straight_and_only_long_ways_round_are_left_out()
         .map(|&(g, at)| (goals[g].0, goals[g].1[at]))
         .collect();
     left_out.sort_unstable();
-    assert_eq!(left_out, [(9, 2), (12, 1)]);
+    assert_eq!(left_out, [(12, 1)]);
     // The goal at card 10 and the team beside it, at the columns between them.
     let row = map.boxes[1].middle_row();
     for x in 32..36 {
