@@ -5,8 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use ruvi_core::coords::ByteIdx;
 use ruvi_core::editor::EditorState;
 use ruvi_core::io::IoError;
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_modal::{Action, DispatchOutcome, KeySequence, ModalEngine, ModalError, ScopeContext};
 
 struct TempDir {
@@ -115,13 +117,22 @@ fn save_quit_commands_close_split_instead_of_exiting() {
     assert_eq!(editor.active_tab_window_count(), 2);
 }
 
+/// Leaves `path` changed in a buffer no window shows, as a rename does until
+/// its tab opens.
+fn change_hidden(editor: &mut EditorState, path: &Path) {
+    let id = editor.open_file_hidden(path).unwrap();
+    let rope = editor.buffer(id).unwrap().rope();
+    let end = ByteIdx(rope.len_bytes());
+    let changes = ChangeSet::single(Edit::new(end, end, "*"), rope).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    editor.commit_buffer(id, tx).unwrap();
+}
+
 #[test]
 fn save_quit_commands_guard_hidden_dirty_buffers() {
-    for (idx, cmd) in [":wq<CR>", ":wq!<CR>", ":x<CR>", ":x!<CR>"]
-        .into_iter()
-        .enumerate()
-    {
-        let dir = TempDir::new(&format!("dirty_{idx}"));
+    let commands = [":wq<CR>", ":wq!<CR>", ":x<CR>", ":x!<CR>"];
+    for cmd in commands.map(Some).into_iter().chain([None]) {
+        let dir = TempDir::new("dirty");
         let f1 = dir.path().join("hidden.txt");
         let f2 = dir.path().join("active.txt");
         fs::write(&f1, "hidden").unwrap();
@@ -129,35 +140,40 @@ fn save_quit_commands_guard_hidden_dirty_buffers() {
 
         let mut engine = ModalEngine::new();
         let mut editor = EditorState::new();
-        editor.open_file(&f1).unwrap();
-        feed_keys(&mut engine, &mut editor, "A*<Esc>").unwrap();
         editor.open_file(&f2).unwrap();
-
-        let res = feed_keys(&mut engine, &mut editor, &format!("A!<Esc>{cmd}"));
+        change_hidden(&mut editor, &f1);
+        feed_keys(&mut engine, &mut editor, "A!<Esc>").unwrap();
+        let res = match cmd {
+            Some(cmd) => feed_keys(&mut engine, &mut editor, cmd),
+            None => engine.execute_action(Action::WriteQuit, &mut editor),
+        };
         assert!(
             matches!(res, Err(ModalError::DirtyBuffer)),
-            "expected DirtyBuffer for cmd={cmd}, got {res:?}"
+            "expected DirtyBuffer for cmd={cmd:?}, got {res:?}"
         );
-        assert_eq!(fs::read_to_string(&f2).unwrap(), "active!", "cmd={cmd}");
-        assert_eq!(fs::read_to_string(&f1).unwrap(), "hidden", "cmd={cmd}");
+        assert_eq!(fs::read_to_string(&f2).unwrap(), "active!", "cmd={cmd:?}");
+        assert_eq!(fs::read_to_string(&f1).unwrap(), "hidden", "cmd={cmd:?}");
     }
+}
 
-    // `Action::WriteQuit` also guards hidden dirty buffers.
-    let dir = TempDir::new("dirty_action");
-    let f1 = dir.path().join("hidden.txt");
+/// `:wq` in one tab saves and closes only its file; the others keep theirs.
+#[test]
+fn save_quit_closes_only_its_own_tab() {
+    let dir = TempDir::new("own_tab");
+    let f1 = dir.path().join("other.txt");
     let f2 = dir.path().join("active.txt");
-    fs::write(&f1, "hidden").unwrap();
+    fs::write(&f1, "other").unwrap();
     fs::write(&f2, "active").unwrap();
     let mut engine = ModalEngine::new();
     let mut editor = EditorState::new();
-    editor.open_file(&f1).unwrap();
+    let other = editor.open_file(&f1).unwrap();
     feed_keys(&mut engine, &mut editor, "A*<Esc>").unwrap();
     editor.open_file(&f2).unwrap();
-    feed_keys(&mut engine, &mut editor, "A!<Esc>").unwrap();
-    let res = engine.execute_action(Action::WriteQuit, &mut editor);
-    assert!(matches!(res, Err(ModalError::DirtyBuffer)));
+    feed_keys(&mut engine, &mut editor, "A!<Esc>:wq<CR>").unwrap();
     assert_eq!(fs::read_to_string(&f2).unwrap(), "active!");
-    assert_eq!(fs::read_to_string(&f1).unwrap(), "hidden");
+    assert_eq!(fs::read_to_string(&f1).unwrap(), "other");
+    assert_eq!(editor.active_buffer_id(), other);
+    assert!(editor.active_buffer().is_dirty());
 }
 
 #[test]
@@ -200,9 +216,8 @@ fn save_quit_commands_prompt_with_confirm_on_ex_and_confirm_prefix() {
         let mut engine = ModalEngine::new();
         engine.set_confirm_on_ex(confirm_on_ex);
         let mut editor = EditorState::new();
-        editor.open_file(&f1).unwrap();
-        feed_keys(&mut engine, &mut editor, "A*<Esc>").unwrap();
         editor.open_file(&f2).unwrap();
+        change_hidden(&mut editor, &f1);
 
         let prompt_outcome = feed_keys(&mut engine, &mut editor, &format!("A!<Esc>{cmd}")).unwrap();
         assert_eq!(prompt_outcome, DispatchOutcome::Continue);
@@ -225,8 +240,7 @@ fn save_quit_commands_prompt_with_confirm_on_ex_and_confirm_prefix() {
     fs::write(&f1, "hidden").unwrap();
     let mut engine = ModalEngine::new();
     let mut editor = EditorState::new();
-    editor.open_file(&f1).unwrap();
-    feed_keys(&mut engine, &mut editor, "A*<Esc>").unwrap();
+    change_hidden(&mut editor, &f1);
     editor.open_text("unnamed", None);
     let err = feed_keys(&mut engine, &mut editor, "A!<Esc>:confirm wq<CR>");
     assert!(matches!(err, Err(ModalError::Io(IoError::NoFileName))));

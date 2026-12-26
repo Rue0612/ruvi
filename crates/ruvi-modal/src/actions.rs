@@ -426,10 +426,13 @@ pub enum ExCommand {
     /// Force write the active buffer only if modified, then quit (`:x!` / `:xit!`).
     ForceExit,
     /// Abort and quit immediately with exit code `1` (`:cq` / `:cquit`).
+    CQuit,
+    /// The user's answer to [`crate::ModalEngine::save_question`]. Only the
+    /// dialog sends it; it can't be typed.
+    AnswerConfirm(crate::ConfirmChoice),
     /// The user's answer to [`crate::ModalEngine::overwrite_question`]. Only
     /// the dialog sends it; it can't be typed.
     AnswerOverwrite(crate::OverwriteAnswer),
-    CQuit,
     /// Clear active search highlighting (`:noh` / `:nohlsearch`).
     NoHighlight,
     /// Open or edit a file in the active window (`:e [file]`).
@@ -446,6 +449,8 @@ pub enum ExCommand {
     TabNew(Option<String>),
     /// Close active tabpage (`:tabclose` / `:tabc`).
     TabClose,
+    /// `:pin`: keep the preview tab.
+    Pin,
     /// Switch to next tabpage (`:tabnext` / `:tabn`).
     TabNext,
     /// Switch to previous tabpage (`:tabprev` / `:tabp` / `:tabN`).
@@ -811,6 +816,8 @@ pub enum Action {
     /// Focus the previously used window in any tabpage, like Alt+Tab
     /// (`<S-Tab>`); quick repeated presses go further back.
     SwitchRecentWindow,
+    /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
+    PinTab,
     /// Switch to next tabpage (`gt`).
     NextTab(usize),
     /// Switch to previous tabpage (`gT`).

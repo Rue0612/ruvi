@@ -460,7 +460,7 @@ fn registers_append_special_and_marks_work_end_to_end() {
 
     let mut engine = ModalEngine::new();
     let mut editor = EditorState::new();
-    editor.open_file(&f1).unwrap();
+    let _ = editor.open_file(&f1).map(|id| editor.pin(id));
 
     // `"ayy` + `j"Ayy` appends linewise to `"a` and updates `""`
     press(&mut engine, &mut editor, "\"ayyj\"Ayy");

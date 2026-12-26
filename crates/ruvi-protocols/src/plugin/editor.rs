@@ -166,7 +166,8 @@ pub enum OpenTarget {
     Current,
     /// Open in a new tab.
     Tab,
-    /// Open in a split of the current tab.
+    /// Open in a split of the current tab, or like `Tab` when the user keeps
+    /// the screen undivided.
     Split,
 }
 
