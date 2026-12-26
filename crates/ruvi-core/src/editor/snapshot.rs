@@ -149,24 +149,14 @@ impl EditorState {
     pub fn tab_snapshots(&self) -> Vec<TabSnapshot> {
         self.tab_order
             .iter()
-            .map(|tid| {
+            .zip(self.tab_labels())
+            .map(|(tid, label)| {
                 let tp = &self.tab_pages[tid];
                 let dirty = tp.root.window_ids().into_iter().any(|wid| {
                     self.windows
                         .get(&wid)
                         .and_then(|w| self.buffers.get(&w.buffer_id))
                         .is_some_and(Buffer::is_dirty)
-                });
-                let label = tp.label.clone().unwrap_or_else(|| {
-                    let shown = self.windows.get(&tp.active_window).map(|w| w.buffer_id);
-                    let buffer = shown.and_then(|id| self.buffers.get(&id));
-                    match buffer.and_then(|b| b.path()) {
-                        Some(p) => self.tab_path_label(p),
-                        None => shown
-                            .and_then(|id| self.unsaved_name(id))
-                            .unwrap_or("[No Name]")
-                            .to_owned(),
-                    }
                 });
                 TabSnapshot {
                     id: *tid,
@@ -178,18 +168,6 @@ impl EditorState {
                 }
             })
             .collect()
-    }
-
-    /// Tab label for a file: relative to the working directory when inside it,
-    /// directories shortened to one letter (`c/r/s/main.rs`).
-    pub(super) fn tab_path_label(&self, path: &std::path::Path) -> String {
-        let shown = self
-            .statusline
-            .cwd
-            .as_deref()
-            .and_then(|cwd| path.strip_prefix(cwd).ok())
-            .unwrap_or(path);
-        shorten_dirs(&shown.to_string_lossy())
     }
 
     /// Produces an immutable [`RenderSnapshot`] of the active window, buffer, tabs, and splits.

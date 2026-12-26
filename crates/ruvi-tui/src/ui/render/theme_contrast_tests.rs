@@ -66,6 +66,7 @@ fn opaque_high_contrast() -> UiTheme {
 
 fn audited_ui_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     let mut pairs = audited_editor_text_pairs(theme);
+    pairs.extend(audited_tabline_text_pairs(theme));
     pairs.extend(audited_chrome_text_pairs(theme));
     pairs
 }
@@ -122,7 +123,7 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
     ]
 }
 
-fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
+fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     vec![
         (
             "tabline.fg on tabline.bg",
@@ -145,10 +146,20 @@ fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
             theme.tabline.active_bg,
         ),
         (
+            "tabline.hidden_fg on tabline.fill_bg",
+            theme.tabline.hidden_fg,
+            theme.tabline.fill_bg,
+        ),
+        (
             "tabline.close_fg on tabline.active_bg",
             theme.tabline.close_fg,
             theme.tabline.active_bg,
         ),
+    ]
+}
+
+fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
+    vec![
         (
             "map.selected_fg on map.selected_bg",
             theme.map.selected_fg,

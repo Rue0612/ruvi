@@ -64,8 +64,9 @@ rust = "#fab387"
 - `diagnostic_hint_bg` — Hint message background
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
-- `tabline_indicator_fg` — `▎` mark of the current tab
-- `tabline_inactive_indicator_fg` — `▎` mark of the other tabs
+- `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
+- `tabline_indicator_fg` — `┃` mark of the current tab
+- `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
 - `tabline_close_fg` — Close icon of a tab
 - `statusline_insert_bg` — Mode background in Insert mode

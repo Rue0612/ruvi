@@ -8,6 +8,10 @@ Accepted, 2026-12-26
 - `:bn` and `:bp` walk the tabs.
 - A file you only look at uses the one preview tab, which the next such file takes over. Editing or pinning it makes it a normal tab.
 - A tab can still be split.
+- A tab shows only the file name. Files with the same name also show the folders that tell them apart.
+- Tabs that don't fit are split into pages. The bar shows the current tab's page and counts the hidden tabs at each end.
+
+The tabline already shows from the second tab on (`showtabline = 1`), so it stays as it is.
 
 This extends 0004, which opens new windows in tabs, to files. It departs from Neovim's hidden buffers on purpose.
 
@@ -20,6 +24,5 @@ This extends 0004, which opens new windows in tabs, to files. It departs from Ne
 **Open:**
 - What a file opened in the background gets, by a plugin, an agent or an LSP rename.
 - What `:split` does, since 0004 opens it in a new tab and a file now has one tab.
-- Whether the tabline, off by default today, turns on.
 - How to pin a tab.
 - The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.

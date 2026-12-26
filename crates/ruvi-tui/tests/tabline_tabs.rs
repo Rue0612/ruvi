@@ -1,5 +1,5 @@
 //! The tabline draws tabs that read as tabs: each tab has its own
-//! background and starts with a `▎` mark: gray on the other tabs, in its
+//! background and starts with a `┃` mark: gray on the other tabs, in its
 //! own color on the current tab, whose label is also bold.
 
 use std::path::PathBuf;
@@ -26,14 +26,14 @@ fn three_tabs(theme: &UiTheme) -> CellGrid {
     grid
 }
 
-/// Tabs `▎a.rs `, `▎b.rs ` and `▎c.rs ` take columns 0..6, 6..12 and 12..18:
+/// Tabs `┃a.rs `, `┃b.rs ` and `┃c.rs ` take columns 0..6, 6..12 and 12..18:
 /// every tab starts with the mark on its own background, gray on the tabs
 /// that are not current, and only the current label is bold.
 #[test]
 fn tabs_are_separated_and_the_current_one_is_marked() {
     let theme = UiTheme::default();
     let grid = three_tabs(&theme);
-    assert!(grid.row_text(0).starts_with("▎a.rs ▎b.rs ▎c.rs "));
+    assert!(grid.row_text(0).starts_with("┃a.rs ┃b.rs ┃c.rs "));
     let cell = |col| grid.get(0, col).unwrap();
     for mark in [0, 12] {
         assert_eq!(cell(mark).fg, theme.tabline.inactive_indicator_fg);

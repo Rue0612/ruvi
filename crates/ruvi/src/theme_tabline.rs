@@ -37,6 +37,11 @@ pub(super) fn apply_tabline(theme: &mut UiTheme, file: &ThemeFile) -> Result<(),
         "tabline_count_fg",
     )?;
     apply_color(
+        &mut theme.tabline.hidden_fg,
+        file.tabline_hidden_fg.as_deref(),
+        "tabline_hidden_fg",
+    )?;
+    apply_color(
         &mut theme.tabline.indicator_fg,
         file.tabline_indicator_fg.as_deref(),
         "tabline_indicator_fg",

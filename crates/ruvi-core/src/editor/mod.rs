@@ -14,6 +14,7 @@ mod scratch;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
+mod tab_label;
 mod viewport;
 mod virtual_lines;
 mod windows;
@@ -320,36 +321,6 @@ pub const fn tabline_visible(showtabline: u8, tab_count: usize, term_rows: u16) 
             1 => tab_count >= 2,
             _ => true,
         }
-}
-
-/// Shortens every directory of `path` to its first character, like Vim's
-/// tabline labels: `crates/ruvi/src/main.rs` becomes `c/r/s/main.rs`.
-#[must_use]
-pub fn shorten_dirs(path: &str) -> String {
-    let parts: Vec<&str> = path.split('/').collect();
-    let last = parts.len().saturating_sub(1);
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            if i == last || part.is_empty() {
-                (*part).to_owned()
-            } else {
-                let mut chars = part.chars();
-                let first = chars.next().unwrap_or_default();
-                if first == '.' {
-                    chars
-                        .next()
-                        .map_or_else(|| ".".to_owned(), |c| format!(".{c}"))
-                } else if first == '~' {
-                    "~".to_owned()
-                } else {
-                    first.to_string()
-                }
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// Distinguishes global quickfix windows from per-window location list windows.
@@ -1262,14 +1233,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_labels_shorten_dirs_and_count_windows() {
-        assert_eq!(shorten_dirs("crates/ruvi/src/main.rs"), "c/r/s/main.rs");
-        assert_eq!(
-            shorten_dirs("/home/.config/nvim/init.lua"),
-            "/h/.c/n/init.lua"
-        );
-        assert_eq!(shorten_dirs("main.rs"), "main.rs");
-
+    fn tabline_shows_by_option_and_counts_windows() {
         assert!(!tabline_visible(1, 1, 24));
         assert!(tabline_visible(1, 2, 24));
         assert!(tabline_visible(2, 1, 24));
@@ -1283,7 +1247,7 @@ mod tests {
         ed.open_text("x", Some(PathBuf::from("/work/ruvi/crates/core/lib.rs")));
         ed.split_active(SplitAxis::Vertical, true);
         let tabs = ed.tab_snapshots();
-        assert_eq!(tabs[0].label, "c/c/lib.rs");
+        assert_eq!(tabs[0].label, "lib.rs");
         assert_eq!(tabs[0].window_count, 2);
 
         assert!(!ed.tabline_shown(24));
