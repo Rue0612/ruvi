@@ -231,8 +231,7 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     assert!(message.contains("choice:no"), "{message}");
 }
 
-// Why: a question that opened while the user wrote in the text box took the
-// keys meant for the text, and one of them could answer it.
+// Why: a question must not interrupt a half-written message (decision 0043).
 #[test]
 fn ui_confirm_waits_until_the_text_box_is_not_being_written_in() {
     let mut rig = Rig::start(

@@ -687,12 +687,9 @@ fn event_loop(
                             // `mouse` disabled: ignore all mouse input.
                         } else if let Some(dialog) = editor.dialog() {
                             // The dialog blocks the editor: it takes every click.
-                            if let Some(input) = app::dialog::input_for_mouse(
-                                dialog,
-                                mouse,
-                                grid.width(),
-                                grid.height(),
-                            ) {
+                            let (cols, rows) = (grid.width(), grid.height());
+                            let input = app::dialog::input_for_mouse(dialog, mouse, cols, rows);
+                            if let Some(input) = services.questions.click(input) {
                                 needs_redraw |=
                                     app::dialog::feed(input, editor, modal, config, services);
                             }

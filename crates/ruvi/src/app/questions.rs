@@ -1,10 +1,10 @@
-//! When a question that opens by itself may open and be answered: a tool
-//! question of a plugin, a package change or the trust question can come
-//! while the user is writing, and a key meant for the text must not answer it.
+//! When a question that opens by itself (from a plugin, a package change or
+//! folder trust) may open and be answered: it never interrupts the user's
+//! writing (decision 0043).
 //!
 //! It opens once the keyboard was still for `question_delay`, never over a
-//! text box that holds a text, and takes its first key only after the same
-//! time. A question the user asked for (finishing a review) takes keys at once.
+//! text box that holds a text, and takes its first key or click only after the
+//! same time. A question the user asked for (finishing a review) takes keys at once.
 
 use std::time::{Duration, Instant};
 
@@ -48,20 +48,28 @@ impl Questions {
         super::dialog::input_for_key(key).filter(|_| asked && !early)
     }
 
+    /// What the mouse `input` does to the question on the screen; `None` when
+    /// it came too early to be meant for it.
+    pub(crate) fn click(&self, input: Option<DialogInput>) -> Option<DialogInput> {
+        input.filter(|_| self.is_seen(Instant::now()))
+    }
+
+    /// Whether the question on the screen is there long enough to answer it.
+    fn is_seen(&self, now: Instant) -> bool {
+        self.opened
+            .is_none_or(|opened| now.duration_since(opened) >= self.delay)
+    }
+
     /// Notes a key at `now`. Returns whether the question on the screen
     /// (`asked`) must not get it: it was likely typed for something else.
     fn key(&mut self, now: Instant, asked: bool) -> bool {
         let still = now.duration_since(self.last_key) >= self.delay;
         self.last_key = now;
-        let Some(opened) = self.opened.filter(|_| asked) else {
-            self.opened = None;
-            return false;
-        };
-        let seen = now.duration_since(opened) >= self.delay;
-        if still && seen {
+        let early = asked && self.opened.is_some() && !(still && self.is_seen(now));
+        if !early {
             self.opened = None;
         }
-        !(still && seen)
+        early
     }
 
     /// How long until the keyboard counts as still; `None` when it does.

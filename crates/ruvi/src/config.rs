@@ -685,7 +685,7 @@ pub struct RuviConfig {
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
     pub timeoutlen: u64,
-    /// Milliseconds the keyboard must be still before a question that opens by itself takes a key (`500`).
+    /// Milliseconds without a key before a question that opens by itself takes one (`500`).
     pub question_delay: u64,
     /// Open vertical splits to the right (`true`).
     pub splitright: bool,

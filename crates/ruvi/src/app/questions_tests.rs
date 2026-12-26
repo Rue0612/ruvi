@@ -26,6 +26,17 @@ fn a_key_typed_while_the_question_opens_does_not_answer_it() {
 }
 
 #[test]
+fn a_click_made_while_the_question_opens_does_not_answer_it() {
+    let pick = Some(DialogInput::Pick(1));
+    let mut questions = questions(Instant::now());
+    assert_eq!(questions.click(pick), pick, "a question the user asked for");
+    questions.opened(Instant::now());
+    assert_eq!(questions.click(pick), None);
+    questions.set_delay(Duration::ZERO);
+    assert_eq!(questions.click(pick), pick, "it was there long enough");
+}
+
+#[test]
 fn a_question_the_user_asked_for_takes_keys_at_once() {
     let start = Instant::now();
     let mut questions = questions(start);
