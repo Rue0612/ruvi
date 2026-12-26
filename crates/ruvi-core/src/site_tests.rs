@@ -1,4 +1,4 @@
-use super::{Site, SiteError, granted_sites};
+use super::{Site, SiteError, blocked_sites_message, granted_sites};
 
 #[test]
 fn a_site_is_lowercased_and_loses_its_trailing_dot() {
@@ -48,4 +48,49 @@ fn only_sites_both_requested_and_allowed_are_granted() {
     let granted = granted_sites(&requested, &allowed);
     assert_eq!(granted, [site("b.example.com")].into());
     assert!(granted_sites(&requested, &[]).is_empty());
+}
+
+fn sites(names: &[&str]) -> Vec<Site> {
+    names.iter().map(|n| n.parse().unwrap()).collect()
+}
+
+#[test]
+fn a_blocked_site_is_named_with_the_line_that_allows_it() {
+    let message = blocked_sites_message(
+        "weather",
+        &sites(&["api.example.com"]),
+        &[],
+        "[plugin.weather]",
+    );
+    assert_eq!(
+        message.as_deref(),
+        Some(
+            "Plugin weather can't reach api.example.com.\nTo allow it, set this under \
+             [plugin.weather] in config.toml and restart Ruvi:\nsites = [\"api.example.com\"]"
+        )
+    );
+}
+
+// Why: the line replaces the one already there, so it must not close a site.
+#[test]
+fn the_line_keeps_what_was_already_allowed_and_lists_each_site_once() {
+    let message = blocked_sites_message(
+        "w",
+        &sites(&["a.com", "b.com", "c.com", "b.com"]),
+        &sites(&["mine.org", "a.com"]),
+        "[plugin.w]",
+    )
+    .unwrap();
+    assert!(message.starts_with("Plugin w can't reach b.com, c.com.\nTo allow them,"));
+    assert!(message.ends_with("\nsites = [\"mine.org\", \"a.com\", \"b.com\", \"c.com\"]"));
+}
+
+#[test]
+fn nothing_is_said_when_no_site_is_blocked() {
+    let allowed = sites(&["a.com"]);
+    assert_eq!(
+        blocked_sites_message("w", &allowed, &allowed, "[plugin.w]"),
+        None
+    );
+    assert_eq!(blocked_sites_message("w", &[], &[], "[plugin.w]"), None);
 }
