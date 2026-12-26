@@ -172,3 +172,163 @@ fn hot_reload_activates_newly_allowed_installed_plugin_without_restart() {
     assert!(externals.declares("home"));
     externals.shutdown();
 }
+
+fn reload_harness(
+    initial_toml: &str,
+) -> (
+    tempfile::TempDir,
+    RuviConfig,
+    EditorState,
+    ModalEngine,
+    RuntimeServices,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(paths.config_file(), initial_toml).unwrap();
+    let (cfg, _) = RuviConfig::load_reporting(&paths);
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    services.xdg_paths = Some(paths);
+    let mut editor = EditorState::new();
+    editor.open_text("", None);
+    let modal = ModalEngine::new();
+    (tmp, cfg, editor, modal, services)
+}
+
+/// Editing only a pinned option such as `lsp = false` returns `true` and
+/// displays the `restart to apply` notice instead of staying silent.
+#[test]
+fn pinned_only_hot_reload_displays_restart_notice() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 5\nlsp = true\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(&config_file, "config_version = 5\nlsp = false\n").unwrap();
+
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(changed, "pinned-only edit must redraw and show notice");
+    assert!(cfg.lsp, "running lsp value stays pinned");
+    assert_eq!(
+        modal.status_message(),
+        Some("config.toml reloaded (restart to apply: lsp)")
+    );
+}
+
+/// Switching to an uninstalled theme during hot-reload falls back to
+/// `catppuccin-mocha` and shows a single-line warning naming both.
+#[test]
+fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 5\ntheme = \"catppuccin-mocha\"\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(
+        &config_file,
+        "config_version = 5\ntheme = \"nonexistent\"\n",
+    )
+    .unwrap();
+
+    let mut invalidated = false;
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {
+        invalidated = true;
+    });
+    assert!(changed);
+    assert!(invalidated);
+    let msg = modal.status_message().expect("theme fallback warning");
+    assert!(msg.contains("nonexistent"), "{msg}");
+    assert!(msg.contains("catppuccin-mocha"), "{msg}");
+    assert!(!msg.contains('\n'), "{msg}");
+}
+
+/// Multiple config and theme warnings during hot-reload combine into one
+/// message-bar line with `(+N more, see the log)`.
+#[test]
+fn multiple_warnings_on_hot_reload_combine_with_count() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 5\nscrolloff = 10\n");
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(
+        &config_file,
+        "config_version = 5\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
+    )
+    .unwrap();
+
+    let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(changed);
+    assert_eq!(cfg.scrolloff, 5, "valid sibling key still applies");
+    let msg = modal.status_message().expect("combined warning");
+    assert!(msg.contains("scroll_off"), "{msg}");
+    assert!(msg.contains("(+1 more, see the log)"), "{msg}");
+    assert!(!msg.contains('\n'), "{msg}");
+}
+
+/// Why: `sites` must apply when the file is saved, with no restart notice, and
+/// a removed table must close everything.
+#[test]
+fn saving_the_sites_applies_them_without_a_restart() {
+    use std::sync::Arc;
+
+    use ruvi_core::sandbox::SandboxLauncher;
+
+    let rev = "0123456789012345678901234567890123456789";
+    let table = |sites: &str| {
+        format!(
+            "config_version = 5\n[plugin.demo]\nurl = \"https://example.com/demo\"\n\
+             rev = \"{rev}\"\n{sites}"
+        )
+    };
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) = reload_harness(&table(""));
+    let paths = services.xdg_paths.clone().unwrap();
+    let package = paths.plugins_dir().join("demo");
+    std::fs::create_dir_all(package.join("source")).unwrap();
+    std::fs::write(
+        package.join("installed.toml"),
+        format!(
+            "format = 1\nname = \"demo\"\nurl = \"https://example.com/demo\"\nrev = \"{rev}\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        package.join("source/ruvi-plugin.toml"),
+        "[plugin]\nname = \"demo\"\nversion = \"0.1.0\"\nprotocol = 1\n\
+         [run]\ncommand = [\"demo\"]\n[permissions]\nsites = [\"api.example.com\"]\n",
+    )
+    .unwrap();
+    let launcher = SandboxLauncher {
+        bubblewrap: Some("/usr/bin/bwrap".into()),
+        ..SandboxLauncher::default()
+    };
+    let (wake, changed) = (Arc::new(|| {}), Arc::new(|_| {}));
+    let loaded = crate::external_plugins::Externals::load(
+        &cfg,
+        &paths,
+        None,
+        Some(&launcher),
+        wake,
+        changed,
+    );
+    services.externals = loaded.0;
+
+    let mut save = |text: String, services: &mut RuntimeServices| {
+        std::fs::write(paths.config_file(), text).unwrap();
+        reload_config_with(&mut cfg, &mut editor, &mut modal, services, || {});
+        let reached = services.externals.as_ref().unwrap().reaches("demo");
+        (reached, modal.status_message().map(str::to_owned))
+    };
+    let said = Some("config.toml reloaded".to_owned());
+
+    let allowed = table("sites = [\"api.example.com\"]\n");
+    let (reached, message) = save(allowed.clone(), &mut services);
+    assert_eq!(
+        (reached, message),
+        (vec!["api.example.com".to_owned()], said.clone())
+    );
+    // Back to what Ruvi started with.
+    assert_eq!(save(table(""), &mut services), (Vec::new(), said));
+    save(allowed, &mut services);
+    let (reached, message) = save("config_version = 5\n".to_owned(), &mut services);
+    assert!(reached.is_empty(), "a removed table allows nothing");
+    assert!(message.unwrap().contains("restart to apply: plugin"));
+}

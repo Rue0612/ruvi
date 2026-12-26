@@ -32,7 +32,9 @@ const fn accent_role(kind: ChatBlockKind) -> PluginRole {
         ChatBlockKind::User => PluginRole::Info,
         ChatBlockKind::Review | ChatBlockKind::TurnMeta => PluginRole::Accent,
         ChatBlockKind::ReviewEnded | ChatBlockKind::Tool => PluginRole::Key,
-        ChatBlockKind::Question | ChatBlockKind::Permission => PluginRole::Warn,
+        ChatBlockKind::Question | ChatBlockKind::Permission | ChatBlockKind::Warning => {
+            PluginRole::Warn
+        }
         ChatBlockKind::Agent | ChatBlockKind::Notice => PluginRole::Muted,
     }
 }
@@ -48,6 +50,7 @@ fn text_style(kind: ChatBlockKind, first: bool, theme: &UiTheme) -> (Color, Cell
         {
             (theme.plugin_fg(accent_role(kind)), CellModifiers::BOLD)
         }
+        ChatBlockKind::Warning => (theme.plugin_fg(PluginRole::Warn), CellModifiers::NONE),
         ChatBlockKind::TurnMeta | ChatBlockKind::Notice => {
             (theme.plugin_fg(PluginRole::Muted), CellModifiers::NONE)
         }
@@ -193,15 +196,16 @@ fn put_text(
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
         let hit = found.iter().find(|m| m.start <= at && at < m.end);
-        let colors = match hit {
-            Some(m) if m.current => (theme.cursearch_fg, theme.cursearch_bg),
-            Some(_) => (theme.search_fg, theme.search_bg),
-            None => (fg, bg),
-        };
-        let mods = if hit.is_some() {
-            mods | CellModifiers::MARKED
-        } else {
-            mods
+        let (colors, mods) = match hit {
+            Some(m) if m.current => (
+                (theme.cursearch_fg, theme.cursearch_bg),
+                mods | CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
+            ),
+            Some(_) => (
+                (theme.search_fg, theme.search_bg),
+                mods | CellModifiers::MARKED_SUBTLE,
+            ),
+            None => ((fg, bg), mods),
         };
         let (shown, (fg, bg)) = shown_cells(g, colors, theme);
         let w = shown.width();

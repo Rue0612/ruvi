@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [features]
 default = []
-treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver"]
+treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver", "dep:serde_json"]
 
 [dependencies]
 compact_str = { workspace = true }
@@ -18,8 +18,10 @@ lz4_flex = { workspace = true }
 notify = { workspace = true }
 postcard = { workspace = true }
 ropey = { workspace = true }
+ruvi-plugin-sdk = { workspace = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
@@ -41,4 +43,17 @@ workspace = true
 
 [[bench]]
 name = "display_map_edit"
+harness = false
+
+[[bench]]
+name = "syntax_highlights"
+harness = false
+required-features = ["treesitter"]
+
+[[bench]]
+name = "diff_snapshot"
+harness = false
+
+[[bench]]
+name = "diagnostics_snapshot"
 harness = false

@@ -15,4 +15,6 @@ pub use language::{
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 
 #[cfg(test)]
+mod overlap_tests;
+#[cfg(test)]
 mod tests;

@@ -10,14 +10,15 @@
 //! Every test runs twice when bubblewrap (`bwrap`) is installed: through
 //! the trampoline alone (Landlock) and inside bubblewrap (Landlock plus
 //! namespaces, decision 0009). The tests of the holes only bubblewrap
-//! closes (Unix sockets, UDP, `.git`) run in the second mode only.
+//! closes (Unix sockets, `.git`) run in the second mode only; UDP is in
+//! `sandbox_sites.rs`.
 //!
 //! Without Landlock in the kernel the tests are skipped, and without
 //! bubblewrap the second mode is, except on GitHub Actions, where the
 //! runner has both and a skip would hide a bug.
 #![cfg(target_os = "linux")]
 
-use std::net::{TcpListener, UdpSocket};
+use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -40,10 +41,6 @@ const DENIED: i32 = 13;
 const UNREACHABLE: i32 = 2;
 /// Probe exit code: it failed for another reason (a broken test).
 const OTHER_ERROR: i32 = 1;
-/// How long the host waits for a datagram that should never come.
-const UDP_WAIT: Duration = Duration::from_secs(1);
-/// What the UDP probe sends.
-const UDP_PAYLOAD: &[u8] = b"ruvi-probe";
 /// The probe's own test name, to run only it.
 const PROBE_TEST: &str = "probe";
 
@@ -66,9 +63,6 @@ fn probe() {
             std::net::TcpStream::connect(("127.0.0.1", arg.parse::<u16>().unwrap())).map(drop)
         }
         "unix" => std::os::unix::net::UnixStream::connect(arg).map(drop),
-        "udp" => UdpSocket::bind("127.0.0.1:0")
-            .and_then(|s| s.send_to(UDP_PAYLOAD, ("127.0.0.1", arg.parse::<u16>().unwrap())))
-            .map(drop),
         _ => panic!("unknown probe {kind}"),
     };
     let code = match result {
@@ -308,10 +302,18 @@ fn exec_grant() {
     }
 }
 
-/// TCP connections need `network`: Landlock blocks them on kernels that
-/// can, bubblewrap's network namespace always does.
+/// The probe `action` with no sandbox, to show that it can work.
+fn verdict_outside(action: &str) -> Option<i32> {
+    let me = std::env::current_exe().expect("test binary");
+    let mut probe = Command::new(me);
+    probe.args([PROBE_TEST, "--exact"]).env(PROBE_ENV, action);
+    probe.output().expect("run the probe").status.code()
+}
+
+/// No grant opens TCP: Landlock blocks it on kernels that can,
+/// bubblewrap's network namespace always does.
 #[test]
-fn network_grant() {
+fn tcp_is_blocked() {
     let Some(abi) = landlock_abi() else { return };
     let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
     let port = listener.local_addr().expect("addr").port();
@@ -322,9 +324,9 @@ fn network_grant() {
             continue;
         }
         let w = World::new();
-        assert!(blocked(w.verdict(l, &[], &action)));
-        assert_eq!(w.verdict(l, &[Capability::Network], &action), ALLOWED);
+        assert!(blocked(w.verdict(l, &Capability::ALL, &action)));
     }
+    assert_eq!(verdict_outside(&action), Some(ALLOWED));
 }
 
 /// Unix sockets outside the policy do not exist inside bubblewrap, so a
@@ -345,7 +347,7 @@ fn unix_sockets_outside_are_unreachable() {
     let all = [
         Capability::ProjectWrite,
         Capability::Exec,
-        Capability::Network,
+        Capability::ListenLocal,
     ];
     assert!(blocked(w.verdict(
         &l,
@@ -353,29 +355,6 @@ fn unix_sockets_outside_are_unreachable() {
         &format!("unix:{}", path(&outside))
     )));
     assert_eq!(w.verdict(&l, &[], &format!("unix:{}", path(&own))), ALLOWED);
-}
-
-/// Without `network`, a datagram never reaches the host (bubblewrap's own
-/// network namespace); with it, it does (so the test can see a leak).
-#[test]
-fn udp_needs_network() {
-    if landlock_abi().is_none() {
-        return;
-    }
-    let Some(l) = layered() else { return };
-    let host = UdpSocket::bind("127.0.0.1:0").expect("bind");
-    host.set_read_timeout(Some(UDP_WAIT)).expect("timeout");
-    let action = format!("udp:{}", host.local_addr().expect("addr").port());
-    let w = World::new();
-    let mut buf = [0; UDP_PAYLOAD.len()];
-    assert_eq!(w.verdict(&l, &[], &action), ALLOWED, "sent inside");
-    assert!(
-        host.recv_from(&mut buf).is_err(),
-        "a datagram left the sandbox"
-    );
-    assert_eq!(w.verdict(&l, &[Capability::Network], &action), ALLOWED);
-    let (len, _) = host.recv_from(&mut buf).expect("granted datagram");
-    assert_eq!(&buf[..len], UDP_PAYLOAD);
 }
 
 /// With `project-write` the project is writable but its `.git` is not, so

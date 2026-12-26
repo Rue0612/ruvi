@@ -18,7 +18,7 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 ## Updating
 
-Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:Packages`.
+Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
 ## External plugins
 
@@ -34,10 +34,11 @@ allow   = ["ui"]
 - `version` — As in `Cargo.toml`: `"1.2"` is any `1.x` from `1.2.0`, `"=1.2.3"` is exact, `">=1, <2"` works. It matches release tags (`v1.2.3` or `1.2.3`). Pre-releases need to be named
 - `rev` — A full 40-character commit, instead of `version`. Installs only the source, for the plugin's developer
 - `allow` — Permissions you grant; none by default (`:help capabilities`)
+- `sites` — Sites it may reach on the internet, such as `["api.example.com"]`; none by default (`:help plugin-sites`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `env` and `config`. The longest matching path wins
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins
 
 How they install:
 
@@ -57,7 +58,7 @@ url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
 ```
 
-## The `:Packages` screen
+## The `:packages` screen
 
 It lists every grammar, server and plugin, with one of these states:
 
@@ -76,7 +77,7 @@ Keys:
 - `i` — Install
 - `u` — Update; a plugin goes to the newest release its `version` allows
 - `U` — Update everything
-- `X` — Remove, after a question: `y` or `<CR>` removes, `n` or `<Esc>` keeps it
+- `X` — Remove, after a question: `y` removes, `n`, `<CR>` or `<Esc>` keeps it
 - `r` — Roll back, or bring back a removed package
 - `/` — Filter by name, kind or state (`update`, `failed`); `<CR>` keeps the filter
 - `<Esc>` — Clear the filter, then the message, then close
@@ -86,7 +87,7 @@ New plugin releases are only checked when you press `u` or `U`. A package in `en
 
 ## Commands
 
-- `:Packages` — Open the screen
+- `:packages` — Open the screen
 - `ruvi --sync` — Install what `config.toml` and `packages.lock` ask for
 
 The others are in `:help cli`.
@@ -98,4 +99,5 @@ The others are in `:help cli`.
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars
+- `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/` — The programs that sidecars run
 - `.prev/<name>/` — The previous version, inside each of these folders

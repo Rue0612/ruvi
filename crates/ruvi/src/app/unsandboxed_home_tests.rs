@@ -141,7 +141,7 @@ fn approving_persists_opt_in_and_awaits_home_screen() {
     ));
     draw_for_test(&mut editor);
 
-    // Pick choice 0 ("Enable ruvi-home (unsandboxed)") via shortcut 'y'.
+    // Pick choice 0 ("Enable ruvi-home (unsandboxed)") with the approve key.
     assert!(app::dialog::feed(
         DialogInput::Shortcut('y'),
         &mut editor,

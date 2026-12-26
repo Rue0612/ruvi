@@ -27,7 +27,7 @@ pub const CODE_ACTION_COMMAND: &str = "lsp.code_action";
 /// Longest action title shown in the menu, in characters.
 const MENU_TITLE_CHARS: usize = 72;
 
-/// The new name from a `:LspRename {name}` command id.
+/// The new name from a `:lsprename {name}` command id.
 #[must_use]
 pub fn rename_target(command: &str) -> Option<&str> {
     command.strip_prefix(ruvi_modal::LSP_RENAME_TO_PREFIX)
@@ -38,7 +38,7 @@ pub fn rename_target(command: &str) -> Option<&str> {
 #[must_use]
 pub fn rename_prefill(editor: &EditorState) -> Option<String> {
     let word = ruvi_modal::word_under_cursor(editor.active_buffer(), editor.cursor())?;
-    Some(format!("LspRename {word}"))
+    Some(format!("lsprename {word}"))
 }
 
 /// The bytes a code action request covers: the Visual selection, or the
@@ -83,7 +83,7 @@ pub fn is_refactor_command(command: &str) -> bool {
 }
 
 /// Runs one of our commands. `grn` opens the command line with
-/// `:LspRename {word}` for the user to edit; `:LspRename` and `gra` ask the
+/// `:lsprename {word}` for the user to edit; `:lsprename` and `gra` ask the
 /// servers. Returns a message to show right away.
 pub fn run_command(
     command: &str,
@@ -503,7 +503,7 @@ mod tests {
         editor.set_cursor(CharIdx(6));
         assert_eq!(
             rename_prefill(&editor).as_deref(),
-            Some("LspRename counter")
+            Some("lsprename counter")
         );
         assert_eq!(rename_target("lsp.rename_to total"), Some("total"));
         assert_eq!(rename_target("lsp.rename"), None);

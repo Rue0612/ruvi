@@ -1,6 +1,24 @@
 //! Built-in Ex command name registry and lifecycle custom command ID helpers.
 
+use std::borrow::Cow;
+
 use crate::actions::{CommandId, ExCommand};
+
+/// Vim's `:tabN` (previous tab) is not `:tabn` (next tab): the one name
+/// where the capital means something.
+const PREVIOUS_TAB: &str = "tabN";
+
+/// The registry spelling of a typed command name. Commands work in any
+/// case (decision 0055), so this lower-cases it, except `tabN`
+/// typed exactly.
+#[must_use]
+pub fn canonical_ex_name(typed: &str) -> Cow<'_, str> {
+    if typed == PREVIOUS_TAB || !typed.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Borrowed(typed)
+    } else {
+        Cow::Owned(typed.to_ascii_lowercase())
+    }
+}
 
 /// Every Ex command name and alias recognized by [`super::parse_ex_command`].
 ///
@@ -25,12 +43,12 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "wq!",
     "wa",
     "wall",
-    "LspRename",
-    "Trust",
-    "LspInfo",
-    "LspRestart",
-    "Plugins",
-    "PluginRestart",
+    "lsprename",
+    "trust",
+    "lspinfo",
+    "lsprestart",
+    "plugins",
+    "pluginrestart",
     "wqa",
     "wqall",
     "x",
@@ -114,7 +132,7 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "windo",
     "h",
     "help",
-    "Packages",
+    "packages",
     "set",
     "se",
 ];

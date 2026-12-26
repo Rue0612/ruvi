@@ -356,7 +356,7 @@ fn pty_confirm_prompt_discard_cancel_and_cquit_exit_code() {
     let file = work.path().join("notes.txt");
     fs::write(&file, "original\n").unwrap();
 
-    // Test cancel ('c') followed by discarding (the second answer) -> exits 0, disk untouched.
+    // Test cancel ('c') followed by discarding (down from Save) -> exits 0, disk untouched.
     let (rc, raw_bytes) = run_ruvi_pty(
         &[file.to_str().unwrap()],
         xdg.path(),

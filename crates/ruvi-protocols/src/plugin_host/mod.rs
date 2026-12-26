@@ -33,6 +33,8 @@ mod health;
 mod options;
 mod pump;
 mod session;
+#[cfg_attr(not(unix), path = "site_gate_absent.rs")]
+mod site_gate;
 mod supervisor;
 
 pub use health::{Gate, Health, Verdict};

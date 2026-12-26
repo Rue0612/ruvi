@@ -12,9 +12,9 @@ use super::{
 };
 use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle};
 
-/// Cells a box takes beside its title: the left line, and one space of
-/// padding on each side of the text.
-const BOX_FRAME_CELLS: usize = 3;
+/// Cells a box takes beside its title: the left line, the cell of the
+/// selection marker, and one space of padding on each side of the text.
+const BOX_FRAME_CELLS: usize = 4;
 /// Between a group's label and what it counts.
 const COUNT_SEPARATOR: &str = " · ";
 /// Empty columns between two columns of boxes, where the links run.
@@ -95,12 +95,18 @@ pub(super) fn layout(
     dim_by_filter(session, &tree, &mut boxes);
     let links = links(session, &tree, &boxes);
     MapLayout {
+        from_afar: false,
+        behind: Vec::new(),
+        trail: Vec::new(),
+        middle: None,
         width: boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0),
         height: boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0),
         boxes,
         links,
         level: level.map(str::to_owned),
         shape: FlowLayout::Tree,
+        line_detour: sizes.line_detour,
+        can_enter_hub: false,
     }
 }
 

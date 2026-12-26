@@ -1,6 +1,8 @@
 //! Render tests for the theme-only `ui/flow` step card and map tab.
 
+use crate::tui::FrameSerializer;
 use crate::ui::PluginRole;
+use crate::ui::selection::SELECTION_GLYPH;
 use ruvi_core::flow::map::{MapLayout, MapPlacement, MapSizes, MapView};
 use ruvi_core::flow::{
     FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
@@ -24,6 +26,7 @@ fn sample_store() -> FlowStore {
             key: Some('r'),
             input: true,
             placeholder: Some("Ask AI...".into()),
+            section: None,
         }],
         group: None,
         tags: Vec::new(),
@@ -117,6 +120,7 @@ fn step_mode_renders_card_with_branches_actions_and_inline_input() {
 const SIZES: MapSizes = MapSizes {
     textwidth: 40,
     view: (100, 30),
+    line_detour: 30,
 };
 
 fn draw_map(store: &FlowStore, (w, h): (u16, u16)) -> (CellGrid, MapLayout, MapPlacement, Rect) {
@@ -173,7 +177,7 @@ fn the_map_tab_draws_boxes_and_links_in_theme_colors() {
     assert!(text.contains('┃') && text.contains('▸'), "{text}");
     assert!(text.contains('┌') && text.contains('┴'), "a fork: {text}");
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
-    let line = grid.get(row, col - 2).unwrap();
+    let line = grid.get(row, col - 3).unwrap();
     assert_eq!(grid.resolve_grapheme(&line.grapheme), "┃");
     assert_eq!(
         line.fg,
@@ -223,7 +227,7 @@ fn a_selected_box_keeps_its_kinds_color() {
         &theme,
     );
     let (col, row) = find(&grid, "Bypass Bug").unwrap();
-    let line = grid.get(row, col - 2).unwrap();
+    let line = grid.get(row, col - 3).unwrap();
     assert_eq!(line.fg, theme.plugin_fg(PluginRole::Error));
     assert_eq!(line.bg, theme.map.selected_bg);
     assert_eq!(grid.get(row, col).unwrap().fg, theme.map.selected_fg);
@@ -282,7 +286,188 @@ fn a_group_with_a_risk_draws_red() {
     let (grid, _, _, _) = draw_map(&store, (90, 20));
     let (col, row) = find(&grid, "Checks").unwrap();
     assert_eq!(
-        grid.get(row, col - 2).unwrap().fg,
+        grid.get(row, col - 3).unwrap().fg,
         theme.plugin_fg(PluginRole::Error)
     );
+}
+
+#[test]
+fn selected_box_emits_selection_glyph_and_marked_modifier() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    for n in &mut session.nodes[1..] {
+        n.group = Some("Checks".into());
+    }
+    let mut view = MapView::default();
+    assert!(view.select(store.active_mut().unwrap(), "risk"));
+    assert!(view.zoom_out(store.active().unwrap()));
+    let session = store.active().unwrap();
+    let map = view.layout(session, SIZES);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width: 90,
+        height: 20,
+    };
+    let canvas = map_canvas(area);
+    let placement = view.placement(
+        &map,
+        (usize::from(canvas.width), usize::from(canvas.height)),
+    );
+    let mut grid = CellGrid::new(area.width, area.height);
+    let theme = UiTheme::default();
+    render_map_tab(
+        &session.snapshot(),
+        &map,
+        placement,
+        area,
+        &mut grid,
+        &theme,
+    );
+
+    let (col, row) = find(&grid, "Checks").unwrap();
+    let marker = grid.get(row, col - 2).unwrap();
+    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
+    assert_eq!(marker.fg, theme.dialog_key_fg);
+    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+    assert!(marker.modifiers.contains(CellModifiers::MARKED));
+    let gap = grid.get(row, col - 1).unwrap();
+    assert_eq!(grid.resolve_grapheme(&gap.grapheme), " ", "room after it");
+
+    let border = grid.get(row, col - 3).unwrap();
+    assert!(border.modifiers.contains(CellModifiers::MARKED));
+
+    let title = grid.get(row, col).unwrap();
+    assert!(title.modifiers.contains(CellModifiers::BOLD));
+    assert!(title.modifiers.contains(CellModifiers::MARKED));
+
+    let count_text = ruvi_core::flow::map::hidden_label(2);
+    let (count_col, count_row) = find(&grid, &count_text).unwrap();
+    let count_cell = grid.get(count_row, count_col).unwrap();
+    assert!(count_cell.modifiers.contains(CellModifiers::BOLD));
+    assert!(count_cell.modifiers.contains(CellModifiers::MARKED));
+}
+
+#[test]
+fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    session.filters = vec![FlowFilterState {
+        id: "t0".into(),
+        label: "Tier 0".into(),
+        style: FlowStyle::Ok,
+    }];
+    session.nodes[1].tags = vec!["t0".into()];
+    session.active_filter = Some("t0".into());
+
+    let theme = UiTheme::default();
+    let (grid, map, _, _) = draw_map(&store, (90, 20));
+    assert!(map.find("ok").unwrap().dimmed);
+    assert!(map.find("entry").unwrap().selected);
+    assert!(map.find("entry").unwrap().dimmed);
+
+    // Unselected dimmed node: dashed border, DIM modifier, readable theme.fg.
+    let (col, row) = find(&grid, "Allow User").unwrap();
+    let border = grid.get(row, col - 3).unwrap();
+    assert_eq!(grid.resolve_grapheme(&border.grapheme), "┆");
+    assert!(border.modifiers.contains(CellModifiers::DIM));
+    let title = grid.get(row, col).unwrap();
+    assert_eq!(title.fg, theme.fg);
+    assert!(title.modifiers.contains(CellModifiers::DIM));
+
+    // Selected + dimmed node: keeps focus marker and MARKED | BOLD visible.
+    let (sel_col, sel_row) = find(&grid, "Verify Auth").unwrap();
+    let sel_border = grid.get(sel_row, sel_col - 3).unwrap();
+    assert_eq!(grid.resolve_grapheme(&sel_border.grapheme), "┆");
+    assert!(sel_border.modifiers.contains(CellModifiers::MARKED));
+    let sel_marker = grid.get(sel_row, sel_col - 2).unwrap();
+    assert_eq!(grid.resolve_grapheme(&sel_marker.grapheme), SELECTION_GLYPH);
+    assert!(sel_marker.modifiers.contains(CellModifiers::MARKED));
+    let sel_title = grid.get(sel_row, sel_col).unwrap();
+    assert!(sel_title.modifiers.contains(CellModifiers::BOLD));
+    assert!(sel_title.modifiers.contains(CellModifiers::MARKED));
+    assert!(!sel_title.modifiers.contains(CellModifiers::DIM));
+
+    // Dimmed tree link arrow entering "Allow User" has DIM modifier.
+    let arrow = grid.get(row, col - 4).unwrap();
+    assert_eq!(grid.resolve_grapheme(&arrow.grapheme), "▸");
+    assert!(arrow.modifiers.contains(CellModifiers::DIM));
+}
+
+#[test]
+fn active_filter_pill_renders_marker_and_aligns_hit_testing() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    session.filters = vec![FlowFilterState {
+        id: "t0".into(),
+        label: "Tier 0".into(),
+        style: FlowStyle::Risk,
+    }];
+    session.nodes[1].tags = vec!["t0".into()];
+    session.active_filter = Some("t0".into());
+
+    let theme = UiTheme::default();
+    let (grid, map, placement, area) = draw_map(&store, (90, 20));
+    let pill_text = "[❯ Tier 0]";
+    let (col, row) = find(&grid, pill_text).expect("active pill rendered with marker");
+    assert_eq!(row, 0);
+
+    let glyph = grid.get(row, col + 1).unwrap();
+    assert_eq!(grid.resolve_grapheme(&glyph.grapheme), SELECTION_GLYPH);
+    assert_eq!(glyph.fg, theme.dialog_key_fg);
+    assert_eq!(glyph.bg, theme.dialog_selected_bg);
+    assert!(glyph.modifiers.contains(CellModifiers::BOLD));
+    assert!(glyph.modifiers.contains(CellModifiers::MARKED));
+
+    let label = grid.get(row, col + 3).unwrap();
+    assert_eq!(label.fg, theme.fg);
+    assert_eq!(label.bg, theme.dialog_selected_bg);
+    assert!(label.modifiers.contains(CellModifiers::BOLD));
+    assert!(label.modifiers.contains(CellModifiers::MARKED));
+
+    let snap = store.active_snapshot().unwrap();
+    let pill_w = u16::try_from(pill_text.chars().count()).unwrap();
+    for offset in 0..pill_w {
+        assert_eq!(
+            hit_test_map_tab(&snap, &map, placement, area, (col + offset, row)),
+            Some(FlowMapHit::Filter(Some("t0")))
+        );
+    }
+    assert_eq!(
+        hit_test_map_tab(&snap, &map, placement, area, (col + pill_w, row)),
+        None
+    );
+
+    // Narrow header: active pill skipped cleanly when it does not fit.
+    let (narrow_grid, narrow_map, narrow_placement, narrow_area) = draw_map(&store, (36, 10));
+    assert!(find(&narrow_grid, "[All]").is_some());
+    assert!(find(&narrow_grid, pill_text).is_none());
+    assert_eq!(
+        hit_test_map_tab(&snap, &narrow_map, narrow_placement, narrow_area, (35, 0)),
+        None
+    );
+}
+
+#[test]
+fn no_color_serializer_distinguishes_selected_and_dimmed_map_states() {
+    let mut store = sample_store();
+    let session = store.active_mut().unwrap();
+    session.filters = vec![FlowFilterState {
+        id: "t0".into(),
+        label: "Tier 0".into(),
+        style: FlowStyle::Ok,
+    }];
+    session.nodes[1].tags = vec!["t0".into()];
+    session.active_filter = Some("t0".into());
+
+    let (grid, _, _, _) = draw_map(&store, (90, 20));
+    let mut serializer = FrameSerializer::with_no_color(true);
+    let raw = String::from_utf8(serializer.serialize(&grid).to_vec()).unwrap();
+
+    assert!(raw.contains("\x1b[7m"), "selected cells emit reverse video");
+    assert!(raw.contains("\x1b[2m"), "dimmed cells emit SGR dim");
+    assert!(raw.contains(SELECTION_GLYPH), "selection glyph preserved");
+    assert!(raw.contains('┆'), "dashed dimmed border preserved");
+    assert!(!raw.contains("\x1b[38;"), "no foreground color escapes");
+    assert!(!raw.contains("\x1b[48;"), "no background color escapes");
 }

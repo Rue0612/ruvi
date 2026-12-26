@@ -14,7 +14,7 @@ use ruvi_core::layout::Rect;
 use ruvi_tui::ui::flow::{MAP_HEADER_ROWS, render_minimap};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
-use super::map_tab::{map_area, sizes};
+use super::map_tab::{MapTabs, map_area, sizes};
 use crate::config::{DefaultMinimap, RuviConfig};
 
 /// How much of the window's width and height a minimap takes at most:
@@ -126,10 +126,55 @@ fn corner(area: Rect, map: &MapLayout, above: u16) -> Option<Rect> {
     })
 }
 
+impl MapTabs {
+    /// Draws the same minimaps over a chat, from the `map` its plugin sent.
+    /// One that would hide text goes: it could be of a call that waits for
+    /// the user's yes.
+    pub(crate) fn render_over_chat(
+        &self,
+        map: (&MapView, &FlowSession),
+        editor: &EditorState,
+        grid: &mut CellGrid,
+        theme: &UiTheme,
+    ) {
+        let shown = (self.minimap, self.options.max);
+        let theme = theme.for_plugin(&map.1.plugin);
+        let free = |grid: &CellGrid, rect: Rect| is_blank(grid, rect);
+        render_where(map, (shown, &free), editor, grid, &theme);
+    }
+}
+
+/// Whether `grid` has no text in `rect`.
+fn is_blank(grid: &CellGrid, rect: Rect) -> bool {
+    let cell = |row, col| {
+        let cell = grid.get(row, col);
+        cell.is_none_or(|cell| {
+            let text = grid.resolve_grapheme(&cell.grapheme);
+            text.trim().is_empty() && !cell.is_continuation
+        })
+    };
+    (rect.row..rect.row + rect.height)
+        .all(|row| (rect.col..rect.col + rect.width).all(|col| cell(row, col)))
+}
+
 /// Draws the minimaps over the code of the map tab.
 pub(crate) fn render_minimaps(
     (view, session): (&MapView, &FlowSession),
-    (shown, max): (MinimapScope, u8),
+    shown: (MinimapScope, u8),
+    editor: &EditorState,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    render_where((view, session), (shown, &|_, _| true), editor, grid, theme);
+}
+
+/// Which minimaps show, and whether one may be drawn in a place.
+type Shown<'a> = ((MinimapScope, u8), &'a dyn Fn(&CellGrid, Rect) -> bool);
+
+/// Draws the minimaps up to the first that may not be where it goes.
+fn render_where(
+    (view, session): (&MapView, &FlowSession),
+    ((shown, max), may_draw): Shown<'_>,
     editor: &EditorState,
     grid: &mut CellGrid,
     theme: &UiTheme,
@@ -141,6 +186,9 @@ pub(crate) fn render_minimaps(
         let Some(rect) = corner(area, &map, above) else {
             return;
         };
+        if !may_draw(grid, rect) {
+            return;
+        }
         render_minimap(&map, rect, &header(session, scope, view), grid, theme);
         above += rect.height;
     }

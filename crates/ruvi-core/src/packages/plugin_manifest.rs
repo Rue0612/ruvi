@@ -24,6 +24,7 @@
 //!
 //! [permissions]
 //! request = ["ui", "packages-read", "packages-write"]
+//! sites = ["api.example.com"]
 //! ```
 
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use super::PackageError;
 use super::plugins::valid_name;
 use crate::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
+use crate::site::Site;
 
 /// File name of the manifest, at the root of the plugin's source.
 pub const MANIFEST_NAME: &str = "ruvi-plugin.toml";
@@ -86,7 +88,7 @@ pub struct About {
     pub version: String,
     /// Protocol version the plugin speaks ([`PROTOCOL_VERSION`]).
     pub protocol: u32,
-    /// One line shown in `:Packages`.
+    /// One line shown in `:packages`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
@@ -126,7 +128,7 @@ pub const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Activation {
-    /// Ex commands the plugin adds (`:Store`).
+    /// Ex commands the plugin adds (`:store`).
     #[serde(default)]
     pub commands: Vec<CommandDecl>,
     /// Default keys for those commands. Users can rebind them in `config.toml`.
@@ -155,11 +157,11 @@ pub struct CommandDecl {
     #[serde(default)]
     pub desc: String,
     /// Values offered when completing the command's first argument
-    /// (`:Harness new`), without starting the plugin.
+    /// (`:harness new`), without starting the plugin.
     #[serde(default)]
     pub args: Vec<ArgDecl>,
     /// Ask the running plugin (`command/complete`) for argument completions
-    /// too, for values only it knows (`:Harness open claude-1`).
+    /// too, for values only it knows (`:harness open claude-1`).
     #[serde(default)]
     pub complete: bool,
 }
@@ -201,6 +203,10 @@ pub struct Permissions {
     /// `allow = [...]` in the plugin's `[plugin.<name>]` table.
     #[serde(default)]
     pub request: Vec<Capability>,
+    /// Sites the plugin needs. The user allows them with `sites = [...]` in
+    /// the plugin's table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<Site>,
 }
 
 impl PluginManifestFile {
@@ -286,7 +292,10 @@ impl PluginManifestFile {
             }
         }
         for (i, c) in a.commands.iter().enumerate() {
-            if a.commands[..i].iter().any(|o| o.name == c.name) {
+            if a.commands[..i]
+                .iter()
+                .any(|o| o.name.eq_ignore_ascii_case(&c.name))
+            {
                 return Err(bad(format!("command `{}` is declared twice", c.name)));
             }
             check_args(c).map_err(bad)?;

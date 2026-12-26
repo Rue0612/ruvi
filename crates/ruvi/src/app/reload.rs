@@ -16,7 +16,7 @@ use std::time::Duration;
 use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
-use crate::config::report::Reload;
+use crate::external_plugins::sites::{PluginTables, same_sites, without_sites};
 use crate::*;
 
 /// Shown after a reload that changed something and had no problem to report.
@@ -30,12 +30,38 @@ pub(crate) struct ConfigReload {
     /// The keys before the user's `[keymaps]` were applied, so a reload can
     /// start from them again and drop a key the user removed.
     keymap_baseline: KeymapRegistry,
+    /// The `[plugin.*]` tables of the last save that changed `sites`. The
+    /// running config keeps its own (see `pin_plugins`).
+    pub(crate) latest_sites: Option<PluginTables>,
 }
 
 impl ConfigReload {
     /// Remembers `keymap_baseline`, the registry with only the built-in keys.
     pub(crate) const fn new(keymap_baseline: KeymapRegistry) -> Self {
-        Self { keymap_baseline }
+        Self {
+            keymap_baseline,
+            latest_sites: None,
+        }
+    }
+
+    /// Remembers `loaded` when it allows other sites than the last save (at
+    /// first, `running`). Returns whether it does.
+    fn note_sites(&mut self, running: &PluginTables, loaded: &PluginTables) -> bool {
+        let known = self.latest_sites.as_ref().unwrap_or(running);
+        let changed = !same_sites(known, loaded);
+        if changed {
+            self.latest_sites = Some(loaded.clone());
+        }
+        changed
+    }
+}
+
+/// Gives the plugins the sites of the last save.
+fn apply_sites(services: &mut RuntimeServices) {
+    if let Some(tables) = &services.config_reload.latest_sites
+        && let Some(externals) = services.externals.as_mut()
+    {
+        externals.set_sites(tables);
     }
 }
 
@@ -120,7 +146,8 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
 /// Reconciles `[plugin.*]` tables across hot-reload. A declared plugin whose
 /// only change is `allow_unsandboxed: false -> true` is kept and returned so
 /// hot-reload can activate it immediately; all other plugin table edits are
-/// pinned to `old` until restart.
+/// pinned to `old` until restart. `sites` is not one of them: it applies at
+/// once ([`apply_sites`]).
 fn pin_plugins(
     new: &mut BTreeMap<String, PluginSpec>,
     old: &BTreeMap<String, PluginSpec>,
@@ -134,7 +161,7 @@ fn pin_plugins(
 
     for (name, old_spec) in old {
         match new.get(name) {
-            Some(new_spec) if new_spec == old_spec => {}
+            Some(new_spec) if without_sites(new_spec) == without_sites(old_spec) => {}
             Some(new_spec) if is_only_unsandboxed_opt_in(old_spec, new_spec) => {
                 reconciled.insert(name.clone(), new_spec.clone());
                 newly_allowed.push(name.clone());
@@ -157,11 +184,11 @@ fn pin_plugins(
 fn is_only_unsandboxed_opt_in(old: &PluginSpec, new: &PluginSpec) -> bool {
     !old.allow_unsandboxed
         && new.allow_unsandboxed
-        && *new
-            == PluginSpec {
+        && without_sites(new)
+            == without_sites(&PluginSpec {
                 allow_unsandboxed: true,
                 ..old.clone()
-            }
+            })
 }
 
 /// Activates plugins whose `allow_unsandboxed` flag was just enabled during
@@ -213,47 +240,70 @@ pub(crate) fn reload_config(
     frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
+    reload_config_with(config, editor, modal, services, || {
+        frontend.invalidate_all();
+    })
+}
+
+/// Inner implementation of [`reload_config`] with an injectable frontend invalidator
+/// so unit tests can exercise the full reload path without a terminal.
+fn reload_config_with(
+    config: &mut RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+    invalidate_frontend: impl FnOnce(),
+) -> bool {
     let Some(paths) = services.xdg_paths.clone() else {
         return false;
     };
-    let (mut new, problem) = match RuviConfig::load_for_reload(&paths) {
-        Reload::Kept(message) => {
+    let (mut new, mut warnings) = match RuviConfig::load_for_reload_warnings(&paths) {
+        Err(message) => {
             modal.set_status_message(Some(message));
             return true;
         }
-        Reload::Loaded(new, problem) => (*new, problem),
+        Ok(loaded) => loaded,
     };
+    let sites_changed = services
+        .config_reload
+        .note_sites(&config.plugin, &new.plugin);
+    apply_sites(services);
     let (pinned, newly_allowed) = pin_running(&mut new, config);
-    if new == *config && problem.is_none() {
+    if new == *config && warnings.is_empty() && pinned.is_empty() && !sites_changed {
         return false;
     }
     let old = std::mem::replace(config, new);
-    let theme_warning = apply_changes(&old, config, editor, modal, frontend, services);
+    if let Some(theme_warning) =
+        apply_changes(&old, config, editor, modal, services, invalidate_frontend)
+    {
+        warnings.push(theme_warning);
+    }
     activate_newly_allowed(&newly_allowed, &paths, editor, modal, config, services);
-    let keymap_problem = reapply_keymaps(
+    warnings.extend(reapply_keymaps_warnings(
         config,
         modal,
         &services.config_reload.keymap_baseline,
         services.tree_float,
         services.externals.as_ref(),
-    );
-    let problem = problem.or(theme_warning);
-    modal.set_status_message(Some(message(problem, keymap_problem, &pinned)));
+    ));
+    let problem = crate::config::report::summarize_warnings(&warnings);
+    modal.set_status_message(Some(message(problem, None, &pinned)));
     true
 }
 
 /// Applies what differs between `old` and `new` to the running editor;
-/// returns the line naming the new theme's incomplete plugin colors.
+/// returns the line naming a theme load fallback or incomplete plugin colors.
 fn apply_changes(
     old: &RuviConfig,
     new: &RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    frontend: &mut CrosstermFrontend,
     services: &mut RuntimeServices,
+    invalidate_frontend: impl FnOnce(),
 ) -> Option<String> {
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
+    services.dialog.approve_key = new.approve_key();
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
         &new.history,
@@ -273,7 +323,7 @@ fn apply_changes(
     }
     if old.theme != new.theme || old.transparent_background != new.transparent_background {
         services.plugin_events.push(PluginEvent::ColorScheme);
-        frontend.invalidate_all();
+        invalidate_frontend();
         if let Some(paths) = &services.xdg_paths {
             let warning;
             (services.theme, warning) =
@@ -287,7 +337,34 @@ fn apply_changes(
 }
 
 /// Starts the keys again from the built-in ones and applies the new `[keymaps]`
+/// and the plugins' keys. Logs every warning and returns the user-keymap
+/// warnings prefixed with `config.toml: `.
+fn reapply_keymaps_warnings(
+    config: &RuviConfig,
+    modal: &mut ModalEngine,
+    baseline: &KeymapRegistry,
+    tree: Option<FloatId>,
+    externals: Option<&external_plugins::Externals>,
+) -> Vec<String> {
+    *modal.registry_mut() = baseline.clone();
+    let user_warnings =
+        crate::keymaps::apply_user_keymaps(modal.registry_mut(), &config.keymaps, tree, &|id| {
+            externals.is_some_and(|ext| ext.knows_command(id))
+        });
+    // Plugin keys come after `[keymaps]`, so they never replace the user's keys.
+    let plugin_warnings = externals.map(|ext| ext.bind(modal)).unwrap_or_default();
+    for warning in user_warnings.iter().chain(&plugin_warnings) {
+        tracing::warn!("{warning}");
+    }
+    user_warnings
+        .into_iter()
+        .map(|w| format!("config.toml: {w}"))
+        .collect()
+}
+
+/// Starts the keys again from the built-in ones and applies the new `[keymaps]`
 /// and the plugins' keys. Returns the line for the first key that could not be bound.
+#[cfg(test)]
 fn reapply_keymaps(
     config: &RuviConfig,
     modal: &mut ModalEngine,
@@ -295,23 +372,8 @@ fn reapply_keymaps(
     tree: Option<FloatId>,
     externals: Option<&external_plugins::Externals>,
 ) -> Option<String> {
-    *modal.registry_mut() = baseline.clone();
-    let mut warnings =
-        crate::keymaps::apply_user_keymaps(modal.registry_mut(), &config.keymaps, tree, &|id| {
-            externals.is_some_and(|ext| ext.knows_command(id))
-        });
-    // Plugin keys come after `[keymaps]`, so they never replace the user's keys.
-    let plugin_warnings = externals.map(|ext| ext.bind(modal)).unwrap_or_default();
-    let first = warnings.first().cloned();
-    let more = warnings.len().saturating_sub(1);
-    warnings.extend(plugin_warnings);
-    for warning in &warnings {
-        tracing::warn!("{warning}");
-    }
-    first.map(|first| match more {
-        0 => format!("config.toml: {first}"),
-        more => format!("config.toml: {first} (+{more} more, see the log)"),
-    })
+    let warnings = reapply_keymaps_warnings(config, modal, baseline, tree, externals);
+    crate::config::report::summarize_warnings(&warnings)
 }
 
 /// The one line shown after a reload: the first problem, or that it worked,

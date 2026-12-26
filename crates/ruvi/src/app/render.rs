@@ -5,9 +5,30 @@ use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_tui::ui::dialog_window;
 
 use crate::features::packages::Packages;
+use crate::features::picker::Picker;
 use crate::*;
 
 pub(crate) fn render_frame_with_tree<F: Frontend>(
+    editor: &mut EditorState,
+    modal: &ModalEngine,
+    theme: &UiTheme,
+    grid: &mut CellGrid,
+    frontend: &mut F,
+    overlay: Option<&RuntimeServices>,
+) -> Result<(), UiError> {
+    // The list of open tabs shows the one selected in it behind itself.
+    let peeked = overlay
+        .and_then(|services| services.plugins.get::<Picker>())
+        .and_then(Picker::peeked_tab);
+    match peeked {
+        Some(tab) => editor.with_tab_shown(tab, |editor| {
+            draw_frame(editor, modal, theme, grid, frontend, overlay)
+        }),
+        None => draw_frame(editor, modal, theme, grid, frontend, overlay),
+    }
+}
+
+fn draw_frame<F: Frontend>(
     editor: &mut EditorState,
     modal: &ModalEngine,
     theme: &UiTheme,
@@ -23,6 +44,7 @@ pub(crate) fn render_frame_with_tree<F: Frontend>(
         sync_viewport(editor, term_cols, term_rows);
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
+    editor.sync_diagnostic_lines();
     editor.prune_cursor_float(match modal.mode().label() {
         "NORMAL" => Some(FloatMode::Normal),
         "INSERT" => Some(FloatMode::Insert),

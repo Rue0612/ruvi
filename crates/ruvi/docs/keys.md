@@ -6,6 +6,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
+- `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
@@ -27,7 +28,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `:` — Command line (`:help ex`)
 - `<C-Left>` / `<C-Down>` / `<C-Up>` / `<C-Right>` — Window on that side
 - `<S-Tab>` — Last window used, in any tab (`:help window-switch`)
-- `<C-w>s` / `<C-w>v` / `<C-w>c` / `<C-w>q` / `<C-w>o` — Split, close, only (`:help splits`)
+- `<C-w>c` / `<C-w>q` / `<C-w>o` — Close, only (`:help splits`)
+- `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab
@@ -112,6 +114,7 @@ A review opens in its own tab, behind the current one (a message says it waits):
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
 - `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
+- A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
 ## Chat tab (`harness-chat`)
@@ -132,15 +135,19 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `G` | Last message, following new ones |
 | `yy` | Copy the message, line-wise, as `yy` copies a line |
 | `p` | List what waits for you (also `<leader>hp`, in any tab) |
+| `<C-n>` | Go to the next thing that waits for you, in the order of the list |
+| `-` | Show the chat's card on the map, when it has one |
 | `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
 
-**What waits for you:** the plugin says which messages wait: a review, a question, a permission. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), and `<CR>` goes to the message and opens it.
+**What waits for you:** the plugin says which messages wait: a review, a question, a permission. A plugin can also list what waits outside the open chats, such as an agent of a team. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), `<CR>` goes to the message and opens it, and `<C-t>` shows its card on the map.
+
+**Where a chat is:** the chat of an agent on a map has one line on top with the way to it, and the keys to the map and to the next thing that waits.
 
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
-- An answer's number or letter picks it, unless `[keymaps.chat]` uses that key.
+- An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
 - A click on an answer picks it.
 
@@ -148,7 +155,7 @@ You can answer once the whole question was on the screen for `question_delay` (`
 
 ## Map tab (`map-tab`)
 
-A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. These keys are in `[keymaps.map]`:
+A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. How its view moves (the mouse drag, the selection kept in the middle, the glide) is the same on every plugin's map, the cards below included. These keys are in `[keymaps.map]`:
 
 - `h` `j` `k` `l`, arrows — Nearest node on that side
 - `]n` / `[n` — Next / previous node in the recommended order
@@ -163,17 +170,21 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
 
-Click a box or filter to select it. Closing the tab ends the walkthrough.
+Click a box or filter to select it. Drag an empty space to move the view with the mouse, also past the edges of the map; zooming or opening another map frames it again. On a map bigger than the screen, moving by the keys keeps the selected box in the middle, and the view stops at the map's edges. A move that isn't a drag glides there, and on a map of cards a card that moves to another place glides to it, with the lines drawn once it arrives (`map_smooth_scroll`, `:help options`). Closing the tab ends the walkthrough.
 
 ### A map of cards (`map-cards`)
 
 Some plugins send a map with a project in the middle and its cards around it, such as the agents of `ruvi-harness`. It uses the same keys, with these differences:
 
-- `<CR>` — Open the card. With several projects, a project opens its own map
+- `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
+- `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
+- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
+- `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
+- `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `q` — Close the map
 
-A card can have keys of its own. The last line shows every key that works on the selected card. Zoom and filters do nothing here.
+A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
 
 ### Code in the map tab (`map-code`)
 
@@ -189,3 +200,5 @@ Over that code, the bottom-right corner shows a small map with the current node 
 
 - `<leader>hto` switches between this level and the whole map. So does `o` while browsing; while editing, `o` opens a line.
 - `default_minimap` picks the first one. `max_minimaps = 2` shows both inside a group, and `0` shows none.
+
+The chat of an agent on a plugin's map shows the same minimap, with the same key and options. It goes while it would cover text, so nothing you read or allow is hidden.

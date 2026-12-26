@@ -1,4 +1,4 @@
-//! The `:Packages` screen: install, update, remove and roll back tree-sitter
+//! The `:packages` screen: install, update, remove and roll back tree-sitter
 //! grammars, language servers and `[plugin.<name>]` plugins without leaving the editor.
 //!
 //! A rounded float lists every package the catalogs know and every package
@@ -8,7 +8,7 @@
 //! [`Manager`] the command line uses, on a worker thread, so the editor never
 //! blocks and two Ruvi instances never change packages at once.
 //!
-//! Nothing runs until `:Packages` is used: the plugin is created on the first
+//! Nothing runs until `:packages` is used: the plugin is created on the first
 //! `packages.open` command and reads the disk only then.
 //!
 //! Keys: `j`/`k` or `<Down>`/`<Up>` move, `i` installs, `u` updates, `U`
@@ -37,11 +37,11 @@ use render::kind_label;
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "packages";
-/// Command that opens the screen (`:Packages`).
+/// Command that opens the screen (`:packages`).
 pub const OPEN_COMMAND: &str = "packages.open";
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: usize = 3;
-/// Progress token used by interactive `:Packages` jobs.
+/// Progress token used by interactive `:packages` jobs.
 const JOB_TOKEN: &str = "job";
 
 /// How the screen reaches the rest of the editor from its worker thread.
@@ -168,7 +168,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The built-in `:Packages` screen.
+/// The built-in `:packages` screen.
 pub struct Packages {
     env: Arc<Env>,
     shared: Arc<Mutex<Shared>>,
@@ -465,15 +465,10 @@ impl Packages {
                     self.start(Job::Remove(kind, name));
                 }
             }
-            KeyCode::Enter => {
-                if let Some((kind, name)) = self.confirm_remove.take() {
-                    self.start(Job::Remove(kind, name));
-                }
-            }
             KeyCode::Char('n' | 'N') if !ctrl && !key.modifiers.alt => {
                 self.confirm_remove = None;
             }
-            KeyCode::Esc => {
+            KeyCode::Enter | KeyCode::Esc => {
                 self.confirm_remove = None;
             }
             KeyCode::Char('c') if ctrl => {

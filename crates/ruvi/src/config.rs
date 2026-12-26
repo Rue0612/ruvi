@@ -5,9 +5,9 @@
 //! - **OS Boundary Hygiene:** XDG directories created with `0o700`; sensitive state
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,7 +18,6 @@ use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::placement::WindowPlacement;
-use ruvi_core::project::{holds_home, repository_root};
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -206,14 +205,14 @@ impl Default for TreesitterConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer"]`).
+    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
     pub ensure_installed: Vec<String>,
 }
 
 impl Default for ServersConfig {
     fn default() -> Self {
         Self {
-            ensure_installed: vec!["rust_analyzer".to_owned()],
+            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
         }
     }
 }
@@ -444,6 +443,12 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// The system's own opener of web pages.
+const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
 /// Default `plugin_host.view_float_width` (percent of the screen).
 const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
 /// Default `plugin_host.view_float_height` (percent of the screen).
@@ -665,6 +670,8 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
+    /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
+    pub browser: Vec<String>,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -691,10 +698,17 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
     /// The minimap full-screen code in the map tab starts with (`"current_level"`).
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// The map glides when it moves, instead of jumping (`true`).
+    pub map_smooth_scroll: bool,
+    /// How long that glide takes, in milliseconds (`150`).
+    pub map_smooth_scroll_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -747,6 +761,7 @@ pub struct RuviConfig {
     /// Key bindings (`[keymaps]`).
     pub keymaps: KeymapsConfig,
     /// Where new windows open (`[windows]`): in a new tab by default.
+    #[serde(deserialize_with = "windows::terminal_placement")]
     pub windows: WindowPlacement,
 }
 
@@ -785,6 +800,7 @@ impl Default for RuviConfig {
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
             ],
+            browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
@@ -804,8 +820,11 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            map_smooth_scroll: true,
+            map_smooth_scroll_duration: 150,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -867,30 +886,13 @@ impl RuviConfig {
     /// A missing file produces the shipped config (`(shipped_config(), None)`,
     /// decision 0019). Invalid TOML or an I/O error returns
     /// `(RuviConfig::default(), Some(reason))`; a section with a bad value is
-    /// dropped and the valid sections stay (see [`report::recover`]). A file
+    /// dropped and the valid sections stay (see [`report::recover_with_table`]). A file
     /// at an older `config_version` is migrated and rewritten first, and one
     /// newer than this Ruvi is not read (see [`version`]).
     #[must_use]
     pub fn load_from_path(path: &Path) -> (Self, Option<String>) {
-        let raw = match fs::read_to_string(path) {
-            Ok(s) => s,
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                return (shipped::shipped_config(), None);
-            }
-            Err(err) => {
-                return (
-                    Self::default(),
-                    Some(format!("failed to read config.toml: {err}")),
-                );
-            }
-        };
-
-        // The common case parses once: a file already at the current
-        // version. Anything else goes through the migrators (decision 0026).
-        match toml::from_str::<Self>(&raw) {
-            Ok(cfg) if cfg.config_version == version::CURRENT_CONFIG_VERSION => (cfg, None),
-            _ => version::load_other_version(path, &raw),
-        }
+        let (cfg, warnings) = Self::load_from_path_warnings(path);
+        (cfg, report::summarize_warnings(&warnings))
     }
 
     /// Converts editor display options into [`WindowOptions`].
@@ -919,6 +921,7 @@ impl RuviConfig {
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
+            map_line_detour: self.map_line_detour,
         }
     }
 
@@ -982,75 +985,6 @@ impl RuviConfig {
         } else {
             ruvi_modal::IncCommandMode::Split
         }
-    }
-}
-
-/// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TrustedRoots {
-    /// Canonicalized or normalized directory roots marked as trusted.
-    pub roots: BTreeSet<PathBuf>,
-}
-
-impl TrustedRoots {
-    /// Loads `trusted_roots.toml` from `path`, returning an empty set if missing.
-    pub fn load_from_path(path: &Path) -> Result<Self, ConfigError> {
-        match fs::read_to_string(path) {
-            Ok(raw) => Ok(toml::from_str(&raw)?),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(ConfigError::Io(err)),
-        }
-    }
-
-    /// Loads `trusted_roots.toml` using [`XdgPaths::trusted_roots_file`], logging and
-    /// falling back to empty on parse/read errors.
-    #[must_use]
-    pub fn load_or_default(paths: &XdgPaths) -> Self {
-        let path = paths.trusted_roots_file();
-        match Self::load_from_path(&path) {
-            Ok(roots) => roots,
-            Err(err) => {
-                tracing::warn!(path = %path.display(), "failed to load trusted_roots.toml: {err}");
-                Self::default()
-            }
-        }
-    }
-
-    /// Saves `self` atomically/securely to `path` with `0o700` parent dir and `0o600` file mode.
-    pub fn save_to_path(&self, path: &Path) -> Result<(), ConfigError> {
-        let serialized = toml::to_string_pretty(self)?;
-        write_secure_file(path, serialized.as_bytes())?;
-        Ok(())
-    }
-
-    /// Marks `root` as trusted (canonicalizing when the path exists).
-    pub fn trust(&mut self, root: &Path) {
-        self.roots.insert(normalize_trust_path(root));
-    }
-
-    /// Returns `true` if `candidate` is a trusted root, or lies beneath one
-    /// in the same git repository. Another repository inside it, or a folder
-    /// beneath a root outside git, came from somewhere else and needs its own
-    /// answer. The home directory (or one above it) covers only itself, even
-    /// with a `.git` of dotfiles.
-    #[must_use]
-    pub fn is_trusted(&self, candidate: &Path) -> bool {
-        self.is_trusted_with_home(candidate, etcetera::home_dir().ok().as_deref())
-    }
-
-    fn is_trusted_with_home(&self, candidate: &Path, home: Option<&Path>) -> bool {
-        let target = normalize_trust_path(candidate);
-        let repository = repository_root(&target);
-        let covers = |root: &Path| {
-            repository.is_some()
-                && target.starts_with(root)
-                && repository_root(root) == repository
-                && !home.is_some_and(|home| holds_home(root, home))
-        };
-        self.roots
-            .iter()
-            .any(|root| target == *root || covers(root))
     }
 }
 
@@ -1155,6 +1089,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod approve;
+pub use approve::{
+    APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
+};
 mod git_signs;
 pub mod history;
 pub mod report;
@@ -1162,8 +1100,12 @@ pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
 mod lsp_progress;
 mod tab_close;
+mod trusted_roots;
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
+pub use self::trusted_roots::TrustedRoots;
 #[cfg(test)]
 mod tests;
+mod validate;
 pub mod version;
+mod windows;

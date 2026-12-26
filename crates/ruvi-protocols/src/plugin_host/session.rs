@@ -17,11 +17,13 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
 
 use super::options::HostOptions;
+use super::site_gate::SiteGate;
 use crate::lsp::connection::{Connection, ConnectionOptions, RequestError};
 use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
     Capability, EVENT_NAMES, InitializeParams, InitializeResult, PROTOCOL_VERSION, methods,
 };
+use crate::site_filter::LiveSites;
 
 /// Everything needed to start a plugin process.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +42,10 @@ pub struct Launch {
     pub root: Option<PathBuf>,
     /// What the plugin may do, sent in `initialize`.
     pub granted: Vec<Capability>,
+    /// The sites it reaches, through a filter Ruvi runs; `None` when its
+    /// manifest lists none. With `Some`, even an empty one, it starts only in
+    /// bubblewrap (`:help plugin-sites`).
+    pub sites: Option<LiveSites>,
     /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
     /// -- <command>`, inside bubblewrap when installed (`:help
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
@@ -68,6 +74,7 @@ impl Default for Launch {
             data_dir: PathBuf::new(),
             root: None,
             granted: Vec::new(),
+            sites: None,
             sandbox: None,
             env: Vec::new(),
             allow_unsandboxed: false,
@@ -77,7 +84,7 @@ impl Default for Launch {
     }
 }
 
-/// Permissions applied to every plugin's private `data_dir` on Unix: owner
+/// Permissions of every plugin's private directories on Unix: owner
 /// only (`0o700`), so local Unix sockets (`listen-local`) and plugin state
 /// cannot be accessed by other users on the machine.
 #[cfg(unix)]
@@ -152,6 +159,8 @@ pub struct Session {
     /// What the user should know about the sandbox (none, or weaker than
     /// asked), when the kernel could not enforce all of it.
     pub sandbox_warning: Option<String>,
+    /// Open for as long as the plugin runs.
+    _sites: Option<SiteGate>,
 }
 
 /// How the process is started: the command to run and, when sandboxed, the
@@ -159,6 +168,7 @@ pub struct Session {
 struct Spawn {
     command: Command,
     sandbox: Option<Sandboxed>,
+    sites: Option<SiteGate>,
 }
 
 /// What a sandboxed start enforces.
@@ -179,6 +189,7 @@ fn set_env(command: &mut Command, launch: &Launch) {
 /// Builds the command for `launch`: the program itself, or the sandbox
 /// trampoline that runs it.
 fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
+    let sites = SiteGate::open(launch)?;
     let Some(launcher) = &launch.sandbox else {
         let mut command = Command::new(resolve_program(program, &launch.cwd));
         command.args(args);
@@ -186,6 +197,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         return Ok(Spawn {
             command,
             sandbox: None,
+            sites,
         });
     };
     let path_var = std::env::var_os("PATH");
@@ -215,6 +227,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
     .policy();
     policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
     policy.plugin = Some(launch.name.clone());
+    policy.site_filter = sites.as_ref().map(SiteGate::socket);
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
     std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),
@@ -231,6 +244,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
             policy,
             layered: launcher.bubblewrap.is_some(),
         }),
+        sites,
     })
 }
 
@@ -298,6 +312,7 @@ impl Session {
         let Spawn {
             mut command,
             sandbox,
+            sites,
         } = spawn_command(launch, program, args)?;
         let mut child = command
             .current_dir(&launch.cwd)
@@ -388,6 +403,7 @@ impl Session {
             child,
             subscribed,
             sandbox_warning,
+            _sites: sites,
         };
         Ok((session, incoming))
     }

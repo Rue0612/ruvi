@@ -108,19 +108,25 @@ pub enum HostRequest {
     OpenFile(PathBuf),
     /// Open this file and put the cursor at a 0-based row and byte column.
     OpenFileAt {
-        /// File to open.
         path: PathBuf,
         /// 0-based row.
         row: usize,
         /// 0-based byte column.
         col: usize,
     },
-    /// Go to this waiting block of a plugin's chat and open it.
-    OpenPending {
-        /// The chat's tab.
+    /// Go to this tab.
+    GoToTab(TabId),
+    /// Close this tab, asking first when unsaved changes would be lost.
+    CloseTab {
         tab: TabId,
-        /// The block's id.
-        block: u64,
+        /// Save its file first, without asking.
+        save: bool,
+    },
+    /// Go to this thing that waits for the user, or to its card on the map.
+    OpenPending {
+        target: PendingTarget,
+        /// Show it on its plugin's map.
+        map: bool,
     },
     /// Open the file tree with this file selected.
     RevealInTree(PathBuf),
@@ -484,6 +490,10 @@ impl PluginHost {
 #[path = "plugin_tab_root.rs"]
 mod tab_root;
 pub use tab_root::TabRootFollower;
+
+#[path = "plugin_pending.rs"]
+mod pending;
+pub use pending::PendingTarget;
 
 #[cfg(test)]
 #[path = "plugin_tests.rs"]

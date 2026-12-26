@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::KeyPress;
+use ruvi_protocols::plugin::methods;
 use ruvi_protocols::plugin_host::{HostCall, PluginState};
 
 use super::Externals;
@@ -103,7 +104,31 @@ impl Externals {
     /// taken.
     pub fn plugin_ui_click(&mut self, editor: &mut EditorState, (col, row): (u16, u16)) -> bool {
         let ui = &mut self.ui;
-        ui.maps.click(&mut ui.flows, editor, (col, row))
+        ui.typing_here(editor)
+            || ui.menu_click(editor, (col, row))
+            || ui.maps.click(&mut ui.flows, editor, (col, row))
+    }
+
+    /// The mouse moved to `(col, row)` with the left button held. Returns
+    /// whether the map moved with it.
+    pub fn plugin_ui_drag(&mut self, editor: &EditorState, at: (u16, u16)) -> bool {
+        self.ui.maps.drag(&mut self.ui.flows, editor, at)
+    }
+
+    /// The left button was let go. Returns whether it held the map.
+    pub fn plugin_ui_release(&mut self) -> bool {
+        self.ui.maps.release()
+    }
+
+    /// Moves the map's glide on to `now`. Returns whether to redraw.
+    pub fn glide_maps(&mut self, editor: &EditorState, now: std::time::Instant) -> bool {
+        self.ui.maps.animate(&self.ui.flows, editor, now)
+    }
+
+    /// The time until the next frame of the map's glide, while one runs.
+    #[must_use]
+    pub fn glide_wait(&self) -> Option<std::time::Duration> {
+        self.ui.maps.motion_wait()
     }
 
     /// Removes the home screen for good once the user started working:
@@ -114,7 +139,7 @@ impl Externals {
     }
 
     /// Sends the queued notifications (`ui/flow/action`, `ui/flow/closed`,
-    /// `review/resolved`), forgets what stopped plugins and closed tabs
+    /// `review/resolved`, `review/undone`), forgets what stopped plugins and closed tabs
     /// owned, and follows the cursor onto flow anchors. Call once per tick,
     /// after the dialog of a stopped plugin was closed (see
     /// [`Self::stopped_ui_owners`]).
@@ -126,6 +151,11 @@ impl Externals {
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);
+        }
+        // After the `review/resolved` that says what was accepted.
+        for (plugin, params) in self.ui.reviews.take_undone(editor) {
+            let params = super::to_value(&params);
+            self.host.notify(&plugin, methods::REVIEW_UNDONE, params);
         }
         redraw |= self.ui.docked.sync_rows(editor);
         redraw |= self.ui.follow_cursor(editor);

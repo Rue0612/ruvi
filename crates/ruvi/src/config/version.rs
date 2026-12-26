@@ -17,16 +17,19 @@ use toml_edit::{DocumentMut, Item, Value};
 
 use super::RuviConfig;
 use super::report::{self, FILE_LABEL};
+use super::validate;
 
 mod v1_to_v2;
 mod v2_to_v3;
+mod v3_to_v4;
+mod v4_to_v5;
 
 /// The version of a file without `config_version`: the format before
 /// decision 0026, when no release existed yet.
 pub const FIRST_CONFIG_VERSION: u32 = 1;
 
 /// The format this Ruvi writes and reads.
-pub const CURRENT_CONFIG_VERSION: u32 = 3;
+pub const CURRENT_CONFIG_VERSION: u32 = 5;
 
 /// The top-level key that holds the version.
 pub const CONFIG_VERSION_KEY: &str = "config_version";
@@ -37,7 +40,12 @@ type Migrator = fn(&mut DocumentMut) -> Result<(), String>;
 
 /// `MIGRATORS[i]` turns version `FIRST_CONFIG_VERSION + i` into the next.
 /// Append one for every new version; never edit or remove an old one.
-const MIGRATORS: &[Migrator] = &[v1_to_v2::migrate, v2_to_v3::migrate];
+const MIGRATORS: &[Migrator] = &[
+    v1_to_v2::migrate,
+    v2_to_v3::migrate,
+    v3_to_v4::migrate,
+    v4_to_v5::migrate,
+];
 
 /// Appended to the file name of `config.toml` for the copy of the old text.
 const BACKUP_SUFFIX: &str = ".bak";
@@ -73,17 +81,24 @@ pub(super) enum Upgrade {
 
 /// Loads a file that did not parse at the current version: migrates and
 /// rewrites an older one, refuses a newer one, and otherwise reads it as it
-/// is. Returns the config and the line to show the user, if any.
-pub(super) fn load_other_version(path: &Path, raw: &str) -> (RuviConfig, Option<String>) {
+/// is. Returns the config and every one-line warning to show or log.
+pub(super) fn load_other_version_warnings(path: &Path, raw: &str) -> (RuviConfig, Vec<String>) {
     match plan(raw) {
         Upgrade::AsIs => parse(raw, None),
         Upgrade::Stuck(message) => parse(raw, Some(message)),
-        Upgrade::Refused(message) => (RuviConfig::default(), Some(message)),
+        Upgrade::Refused(message) => (RuviConfig::default(), vec![message]),
         Upgrade::Migrated { from, text } => {
             let note = write_back(path, raw, &text, from);
             parse(&text, Some(note))
         }
     }
+}
+
+/// Like [`load_other_version_warnings`], returning a single summarized warning line.
+#[cfg(test)]
+pub(super) fn load_other_version(path: &Path, raw: &str) -> (RuviConfig, Option<String>) {
+    let (cfg, warnings) = load_other_version_warnings(path, raw);
+    (cfg, report::summarize_warnings(&warnings))
 }
 
 /// Decides what to do with `raw` without touching the disk.
@@ -188,21 +203,27 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Parses `text`, recovering the valid sections when it fails, and joins
-/// `note` with any problem found.
-fn parse(text: &str, note: Option<String>) -> (RuviConfig, Option<String>) {
-    let (cfg, problem) = match toml::from_str::<RuviConfig>(text) {
-        Ok(cfg) => (cfg, None),
-        Err(err) => {
-            let (cfg, message) = report::recover(text, &err);
-            (cfg, Some(message))
+/// Parses `text`, recovering the valid sections when it fails, validates
+/// unknown keys and semantic values, and collects every warning.
+fn parse(text: &str, note: Option<String>) -> (RuviConfig, Vec<String>) {
+    let mut warnings = Vec::new();
+    if let Some(note) = note {
+        warnings.push(note);
+    }
+    match toml::from_str::<RuviConfig>(text) {
+        Ok(cfg) => {
+            validate::validate_raw(text, &cfg, &mut warnings);
+            (cfg, warnings)
         }
-    };
-    let message = match (note, problem) {
-        (Some(note), Some(problem)) => Some(format!("{note}; {problem}")),
-        (note, problem) => note.or(problem),
-    };
-    (cfg, message)
+        Err(err) => {
+            let (cfg, message, valid_table) = report::recover_with_table(text, &err);
+            warnings.push(message);
+            if let Some(table) = valid_table {
+                validate::validate_table_and_config(&table, &cfg, &mut warnings);
+            }
+            (cfg, warnings)
+        }
+    }
 }
 
 #[cfg(test)]

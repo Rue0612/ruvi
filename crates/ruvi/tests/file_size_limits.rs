@@ -20,7 +20,6 @@ const MAX_FILE_LINES: usize = 500;
 /// Split them in follow-up PRs and delete their entries; never add one.
 const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-core/src/buffer.rs", 1395),
-    ("ruvi-core/src/diagnostics.rs", 589),
     ("ruvi-core/src/display_map.rs", 1012),
     ("ruvi-core/src/editor/mod.rs", 1542),
     ("ruvi-core/src/indent_guides.rs", 1361),
@@ -64,7 +63,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-tui/src/ui/render/pane.rs", 1370),
     ("ruvi-tui/tests/wave2a_rendering.rs", 892),
     ("ruvi/src/config.rs", 1181),
-    ("ruvi/src/external_plugins/views.rs", 571),
     ("ruvi/src/features/file_tree.rs", 2008),
     ("ruvi/src/features/packages.rs", 1292),
     ("ruvi/src/features/which_key.rs", 608),
@@ -73,7 +71,7 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi/src/tests.rs", 672),
     ("ruvi/src/theme.rs", 537),
     ("ruvi/tests/challenger_regressions.rs", 606),
-    ("ruvi/tests/sandbox_exec.rs", 532),
+    ("ruvi/tests/sandbox_exec.rs", 510),
     ("ruvi/tests/wave2a_e2e.rs", 511),
     ("ruvi/tests/wave2b_e2e.rs", 575),
     ("ruvi/tests/wave2b_file_tree.rs", 930),

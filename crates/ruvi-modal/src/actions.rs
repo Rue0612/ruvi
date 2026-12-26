@@ -507,18 +507,18 @@ pub enum ExCommand {
     /// Write every modified buffer that has a file (`:wa` / `:wall`).
     WriteAll,
     /// Rename the symbol under the cursor through the language server
-    /// (`:LspRename {name}`).
+    /// (`:lsprename {name}`).
     LspRename(String),
     /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:Trust [path]`).
+    /// (`:trust [path]`).
     Trust(Option<String>),
-    /// Show running, untrusted, off-limits, and failed language servers (`:LspInfo`).
+    /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
-    /// Restart language servers and clear failed-start records (`:LspRestart [server]`).
+    /// Restart language servers and clear failed-start records (`:lsprestart [server]`).
     LspRestart(Option<String>),
-    /// Show external plugin states, crash counts, and last errors (`:Plugins`).
+    /// Show external plugin states, crash counts, and last errors (`:plugins`).
     Plugins,
-    /// Reset and reactivate an external plugin (`:PluginRestart [name]`).
+    /// Reset and reactivate an external plugin (`:pluginrestart [name]`).
     PluginRestart(Option<String>),
     /// Switch active window to next open buffer (`:bn` / `:bnext`).
     BufNext,
@@ -539,7 +539,7 @@ pub enum ExCommand {
     Confirm(Box<ExCommand>),
     /// Open embedded documentation for optional topic (`:h` / `:help [topic]`).
     Help(Option<String>),
-    /// Open the package manager screen (`:Packages`).
+    /// Open the package manager screen (`:packages`).
     Packages,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),

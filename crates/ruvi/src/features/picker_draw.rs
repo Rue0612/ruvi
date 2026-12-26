@@ -6,6 +6,7 @@ use ruvi_tui::ui::{
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::Picker;
+use super::choose;
 use super::source::{DisplayState, PickerSource, Role, Row};
 
 /// Columns of a row's label, as wide as the longest one and a gap.
@@ -81,6 +82,27 @@ impl Line<'_> {
     }
 }
 
+/// Rows of a fitted float besides its list: borders, input and footer.
+const FITTED_CHROME: u16 = 4;
+/// Rows left under a fitted float, for the statusline and command line.
+const FITTED_BOTTOM: u16 = 2;
+/// Columns of a fitted float, enough for its footer.
+const FITTED_COLS: (u16, u16) = (64, 80);
+
+/// A float along the bottom, no taller than `entries` need and two fifths of
+/// the screen.
+fn fitted_geometry(cols: u16, rows: u16, entries: usize) -> (u16, u16, u16, u16) {
+    let width = (cols / 5 * 3).clamp(FITTED_COLS.0, FITTED_COLS.1).min(cols);
+    let most = (rows / 5 * 2).max(FITTED_CHROME + 2);
+    let height = u16::try_from(entries)
+        .unwrap_or(u16::MAX)
+        .saturating_add(FITTED_CHROME)
+        .min(most)
+        .min(rows);
+    let top = rows.saturating_sub(height + FITTED_BOTTOM);
+    (top, (cols - width) / 2, width, height)
+}
+
 fn geometry(cols: u16, rows: u16) -> (u16, u16, u16, u16) {
     let width = (u32::from(cols) * 80 / 100)
         .clamp(20, 120)
@@ -147,7 +169,10 @@ impl Picker {
         if cols < 8 || rows < 4 {
             return;
         }
-        let (top, left, width, height) = geometry(cols, rows);
+        let (top, left, width, height) = match source.fitted_rows() {
+            Some(entries) => fitted_geometry(cols, rows, entries),
+            None => geometry(cols, rows),
+        };
         draw_rounded_box(
             grid,
             top,
@@ -191,8 +216,9 @@ impl Picker {
                 base_col: left + 1,
                 bg: theme.float_bg,
             };
-            Self::draw_footer(footer, source, theme, inner_cols);
+            self.draw_footer(footer, source, theme, inner_cols);
         }
+        self.draw_menu(grid, theme);
     }
 
     /// `> query` with horizontal scrolling, the match count on the right, and the cursor.
@@ -203,7 +229,10 @@ impl Picker {
         theme: &UiTheme,
         cols: usize,
     ) {
-        let after_prompt = line.put(0, cols, "> ", theme.float_title_fg, true);
+        // A list ready to choose has no input line until `/`.
+        let typing = !self.chooses() || self.choosing.searching || !self.query.is_empty();
+        let prompt = if typing { "> " } else { "  " };
+        let after_prompt = line.put(0, cols, prompt, theme.float_title_fg, true);
         let count = source.count();
         let count_w = display_width(&count);
         let show_count = count_w > 0 && cols >= after_prompt + count_w + 4;
@@ -230,8 +259,9 @@ impl Picker {
             line.put(cols - count_w, cols, &count, theme.gutter_fg, false);
         }
         let cursor = u16::try_from(query_end.min(cols.saturating_sub(1))).unwrap_or(0);
-        line.grid
-            .set_cursor(Some((line.row, line.base_col + cursor)), CursorShape::Bar);
+        let shown = (!self.chooses() || self.choosing.searching)
+            .then_some((line.row, line.base_col + cursor));
+        line.grid.set_cursor(shown, CursorShape::Bar);
     }
 
     fn draw_list(
@@ -243,6 +273,7 @@ impl Picker {
         (cols, rows): (usize, usize),
     ) {
         let scroll = self.scroll_for(rows, source.len());
+        self.choosing.list.set((top, base_col, cols, rows));
         let visible = source.rows(scroll..scroll + rows, &self.query);
         if visible.is_empty() {
             if rows > 0 {
@@ -282,7 +313,18 @@ impl Picker {
         }
     }
 
-    fn draw_footer(mut line: Line<'_>, source: &dyn PickerSource, theme: &UiTheme, cols: usize) {
-        line.put(0, cols, source.footer(), theme.gutter_fg, false);
+    fn draw_footer(
+        &self,
+        mut line: Line<'_>,
+        source: &dyn PickerSource,
+        theme: &UiTheme,
+        cols: usize,
+    ) {
+        let text = if self.choosing.searching {
+            choose::SEARCH_FOOTER
+        } else {
+            source.footer()
+        };
+        line.put(0, cols, text, theme.gutter_fg, false);
     }
 }

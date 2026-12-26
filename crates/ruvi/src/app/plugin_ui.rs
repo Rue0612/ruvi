@@ -12,6 +12,20 @@ use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
 
+/// The time until the next frame of an animation: the preview tab's word or
+/// the map's glide.
+pub(crate) fn animation_wait(
+    editor: &EditorState,
+    services: &RuntimeServices,
+    now: Instant,
+) -> Option<std::time::Duration> {
+    let glide = services.externals.as_ref().and_then(Externals::glide_wait);
+    [editor.animation_wait(now), glide]
+        .into_iter()
+        .flatten()
+        .min()
+}
+
 /// Feeds a key to the review, home or flow on screen.
 /// Returns `Some(redraw)` when one of them took it.
 pub(crate) fn key(
@@ -58,15 +72,20 @@ pub(crate) fn tab_key(
     let normal = is_idle(modal);
     ui.input_key(kp, editor, normal)
         || (normal
+            // `"+y` or `3y` started a copy, so its `y` approves nothing.
+            && !modal.waits_for_key()
             && ui
                 .chats
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))
         || (normal && ui.home_key(kp, editor))
+        || ui.menu_key(kp, editor)
+        || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
 }
 
-/// Whether the editor takes a paste: not when the docked input of the
-/// active tab has the focus (it takes the text) or a plugin view does.
+/// Whether the editor takes a paste: not when the docked input or the map's
+/// text box of the active tab has the focus (it takes the text) or a plugin
+/// view does.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
@@ -75,11 +94,11 @@ pub(crate) fn editor_takes_paste(
     if services.plugins.has_focus() {
         return false;
     }
-    let docked = services
-        .externals
-        .as_mut()
-        .is_some_and(|ext| ext.plugin_ui_mut().docked.paste(text, editor));
-    !docked
+    let taken = services.externals.as_mut().is_some_and(|ext| {
+        let ui = ext.plugin_ui_mut();
+        ui.docked.paste(text, editor) || ui.typing_paste(text, editor)
+    });
+    !taken
 }
 
 /// Feeds a mouse event to the map tab or the chat on screen: the map takes
@@ -90,6 +109,13 @@ pub(crate) fn mouse(
     grid: &CellGrid,
     services: &mut RuntimeServices,
 ) -> bool {
+    if super::context_menu::right_click(mouse, services) {
+        return true;
+    }
+    // A window over the tab, such as a menu, takes the mouse.
+    if services.plugins.has_focus() {
+        return false;
+    }
     let Some(externals) = services.externals.as_mut() else {
         return false;
     };
@@ -116,6 +142,8 @@ pub(crate) fn mouse(
             externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }
+        MouseKind::Drag(MouseButton::Left) if externals.plugin_ui_drag(editor, at) => true,
+        MouseKind::Up(MouseButton::Left) if externals.plugin_ui_release() => true,
         MouseKind::Drag(_) | MouseKind::Up(_) => externals.plugin_ui().over_chat(editor, at),
         _ => false,
     }
@@ -144,6 +172,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_home_hints(editor, modal.registry());
+    let chats = &mut externals.plugin_ui_mut().chats;
+    chats.sync_place_keys(editor, modal.registry());
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
@@ -200,8 +230,9 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat is the tab's content,
-/// so ruvi's own floats (the pickers) go over it.
+/// The layers of [`render`], bottom to top. The chat and the map are the
+/// tab's content, so plugin windows and ruvi's own floats (the pickers) go
+/// over them.
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -214,14 +245,17 @@ pub(crate) fn draw_layers(
         ui.home.render(grid, theme);
         render_chat_tab(ui, editor, grid, theme);
         ui.render_home(editor, grid, theme);
+        if ui.in_map_tab(editor) {
+            ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+        }
     }
     if plugins.has_focus() {
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }
     plugins.render(grid, theme);
-    if let Some(ui) = ui {
-        render_on_top(ui, editor, grid, theme);
+    if let Some(ui) = ui.filter(|ui| ui.step_card_here(editor)) {
+        ui.flows.render(grid, theme);
     }
     if let Some(dialog) = editor.dialog() {
         render_dialog(dialog, grid, theme);
@@ -232,20 +266,9 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     if ui.chats.here(editor) {
         let focused = ui.docked.has_focus(editor.active_tab_id());
         ui.chats.render(editor, grid, theme, focused);
-    }
-}
-
-/// Draws the map tab or the flow over the editor and the plugin views.
-pub(crate) fn render_on_top(
-    ui: &PluginUi,
-    editor: &EditorState,
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) {
-    if ui.in_map_tab(editor) {
-        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-    } else if ui.step_card_here(editor) {
-        ui.flows.render(grid, theme);
+        if let Some(map) = ui.chats.map_here(editor) {
+            ui.maps.render_over_chat(map, editor, grid, theme);
+        }
     }
 }
 

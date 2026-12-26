@@ -2,7 +2,7 @@
 
 A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. The built-in themes are `catppuccin-mocha` (default) and `high-contrast` (dark high-contrast palette). Themes reload when saved.
 
-When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and search matches are then drawn in reverse video.
+When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and the current search match are then drawn in reverse video, and the other matches are underlined.
 
 Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color.
 
@@ -66,7 +66,7 @@ rust = "#fab387"
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
-- `tabline_indicator_fg` — `┃` mark of the current tab
+- `tabline_indicator_fg` — `▸` mark of the current tab
 - `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
 - `tabline_close_fg` — Close icon of a tab
@@ -98,7 +98,7 @@ rust = "#fab387"
 - `cursearch_bg` — Current match background
 - `yank_fg` — Yanked text
 - `yank_bg` — Yanked text background
-- `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:Packages`: installed, update available, failed, running
+- `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:packages`: installed, update available, failed, running
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — Map tab: box, selected box, its line and title, groups, links. Left out of a theme, each takes a general color the theme sets: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it

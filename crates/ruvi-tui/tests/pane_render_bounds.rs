@@ -142,8 +142,7 @@ fn thousands_of_unsorted_overlapping_and_mid_utf8_ranges_render_accurately() {
     // Current search match on the second "caf" (bytes 6..9).
     snap.windows[0].current_search_match = Some((BufferRow(0), 6, 9));
     // Inline diff on first "ca" (bytes 0..2).
-    snap.windows[0]
-        .diff_highlights
+    std::sync::Arc::make_mut(&mut snap.windows[0].diff_highlights)
         .insert(BufferRow(0), DiffRowKind::Modified);
     snap.windows[0]
         .diff_inline
@@ -165,6 +164,65 @@ fn thousands_of_unsorted_overlapping_and_mid_utf8_ranges_render_accurately() {
     assert_eq!(grid.get(0, 6).unwrap().bg, theme.cursearch_bg);
     assert_eq!(grid.get(0, 7).unwrap().bg, theme.cursearch_bg);
     assert_eq!(grid.get(0, 8).unwrap().bg, theme.search_bg);
+    assert_eq!(
+        grid.get(0, 5).unwrap().modifiers,
+        CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE
+    );
+    assert_eq!(
+        grid.get(0, 8).unwrap().modifiers,
+        CellModifiers::MARKED_SUBTLE
+    );
+}
+
+#[test]
+fn pane_search_matches_emit_distinct_sgr_under_no_color() {
+    use ruvi_tui::tui::FrameSerializer;
+
+    let mut editor = EditorState::new();
+    editor.set_window_options(plain_options(false, 4));
+    editor.open_text("foo bar foo", None);
+    editor.sync_visible_viewports(20, 4, gutter_width);
+
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.windows[0]
+        .search_highlights
+        .insert(BufferRow(0), vec![(0, 3), (8, 11)]);
+    snap.windows[0].current_search_match = Some((BufferRow(0), 0, 3));
+
+    let mut grid = CellGrid::new(20, 4);
+    let theme = UiTheme::default();
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+
+    let mut no_color = FrameSerializer::with_no_color(true);
+    let nc_out = String::from_utf8_lossy(no_color.serialize(&grid)).into_owned();
+    assert!(!nc_out.contains("\x1b[38;"), "{nc_out:?}");
+    assert!(!nc_out.contains("\x1b[48;"), "{nc_out:?}");
+    assert!(!nc_out.contains("\x1b[58;"), "{nc_out:?}");
+    let first_foo = nc_out.find("foo").expect("current match");
+    let bar = nc_out.find("bar").expect("plain text");
+    let second_foo = nc_out[bar..].find("foo").expect("other match") + bar;
+    assert!(nc_out[..first_foo].contains("\x1b[7m"), "{nc_out:?}");
+    assert!(nc_out[..first_foo].contains("\x1b[4m"), "{nc_out:?}");
+    let other_seg = &nc_out[bar..second_foo];
+    assert!(other_seg.contains("\x1b[4m"), "{other_seg:?}");
+    assert!(!other_seg.contains("\x1b[7m"), "{other_seg:?}");
+
+    let mut color = FrameSerializer::with_no_color(false);
+    let color_out = String::from_utf8_lossy(color.serialize(&grid)).into_owned();
+    let c_first_foo = color_out.find("foo").expect("current match");
+    let c_second_foo = color_out[c_first_foo + 3..]
+        .find("foo")
+        .expect("other match")
+        + c_first_foo
+        + 3;
+    assert!(
+        !color_out[..c_second_foo + 3].contains("\x1b[7m"),
+        "{color_out:?}"
+    );
+    assert!(
+        !color_out[..c_second_foo + 3].contains("\x1b[4m"),
+        "{color_out:?}"
+    );
 }
 
 #[test]

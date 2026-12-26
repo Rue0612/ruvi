@@ -46,12 +46,12 @@ fn every_parser_command_and_alias_is_in_cmdline_completion() {
 fn lifecycle_and_previously_missing_commands_complete_with_descriptions() {
     let c = ExCompleter::new();
     for (query, expected) in [
-        ("LspRename", "LspRename"),
-        ("LspInfo", "LspInfo"),
-        ("LspRestart", "LspRestart"),
-        ("Trust", "Trust"),
-        ("Plugins", "Plugins"),
-        ("PluginRestart", "PluginRestart"),
+        ("LspRename", "lsprename"),
+        ("LspInfo", "lspinfo"),
+        ("LspRestart", "lsprestart"),
+        ("Trust", "trust"),
+        ("Plugins", "plugins"),
+        ("PluginRestart", "pluginrestart"),
         ("wa", "wall"),
         ("wall", "wall"),
         ("windo", "windo"),
@@ -144,7 +144,7 @@ fn files_complete_the_last_path_segment() {
     assert_eq!(texts(c.complete_at(&line, 0, &none(), 5)), ["main.rs"]);
 }
 
-/// Plugin commands (`:Harness`) must be offered like built-ins, with their
+/// Plugin commands (`:harness`) must be offered like built-ins, with their
 /// description, or users cannot discover them from `:` (Rue, 2026-12-16).
 #[test]
 fn plugin_commands_complete_with_their_description() {
@@ -158,15 +158,15 @@ fn plugin_commands_complete_with_their_description() {
     );
     let c = ExCompleter::new();
     let r = c.complete_at("Har", 0, &user, 5).unwrap();
-    assert_eq!(r.items[0].text, "Harness");
+    assert_eq!(r.items[0].text, "harness");
     assert_eq!(r.items[0].detail, "Agents and their worktrees");
     // Built-ins keep their place: plugin commands come after them.
     let got = texts(c.complete_at("", 0, &user, 500));
-    assert_eq!(got.last().map(String::as_str), Some("Harness"));
+    assert_eq!(got.last().map(String::as_str), Some("harness"));
     assert_eq!(got[0], "quit");
     // `:confirm` nests into plugin commands too.
     let r = c.complete_at("confirm Harn", 0, &user, 5).unwrap();
-    assert_eq!(r.items[0].text, "Harness");
+    assert_eq!(r.items[0].text, "harness");
 }
 
 fn value(text: &str, detail: &str) -> CompletionItem {
@@ -177,7 +177,7 @@ fn value(text: &str, detail: &str) -> CompletionItem {
     }
 }
 
-/// `:Harness` as the ruvi-harness plugin declares it: subcommands known in
+/// `:harness` as the ruvi-harness plugin declares it: subcommands known in
 /// advance, agent ids only the running plugin knows.
 fn harness(complete: bool) -> UserCommands {
     let mut command = UserCommand::new(CommandId::new("plugin.ruvi-harness.Harness"), "Agents");

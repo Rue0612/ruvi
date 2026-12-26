@@ -55,9 +55,12 @@ fn detects_inheritance_cycles_without_recursing_infinitely() {
         ThemeError::CycleDetected(vec!["a".to_owned(), "b".to_owned(), "a".to_owned()])
     );
 
-    // Graceful fallback never panics
-    let fallback = load_theme_or_default("a", dir.path(), true);
-    assert_eq!(fallback, (builtin_catppuccin_mocha(true), None));
+    // Graceful fallback never panics and surfaces a one-line warning
+    let (theme, warning) = load_theme_or_default("a", dir.path(), true);
+    assert_eq!(theme, builtin_catppuccin_mocha(true));
+    let warning = warning.expect("cycle fallback should return a warning");
+    assert!(warning.contains("catppuccin-mocha"), "{warning}");
+    assert!(!warning.contains('\n'), "{warning}");
 }
 
 #[test]
@@ -221,9 +224,9 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
     let builtin = builtin_catppuccin_mocha(true);
     assert_eq!(builtin.map.node_bg, builtin.cursorline_bg);
     assert_eq!(builtin.map.selected_bg, builtin.visual_bg);
-    assert_eq!(builtin.map.selected_fg, builtin.float_border_fg);
+    assert_eq!(builtin.map.selected_fg, builtin.float_title_fg);
     assert_eq!(builtin.map.group_fg, builtin.diagnostic_hint_fg);
-    assert_eq!(builtin.map.link_fg, builtin.whitespace_fg);
+    assert_eq!(builtin.map.link_fg, builtin.gutter_fg);
 
     let dir = tempfile::tempdir().unwrap();
     fs::write(

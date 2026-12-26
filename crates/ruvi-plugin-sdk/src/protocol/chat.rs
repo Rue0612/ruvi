@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::editor::TabRef;
+use super::flow::UiFlowOpenParams;
 
 /// What a block is; ruvi picks its look from this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +29,8 @@ pub enum ChatBlockKind {
     Permission,
     /// A note from the plugin.
     Notice,
+    /// A note the user should not miss, in the theme's warning color.
+    Warning,
 }
 
 /// One block a plugin adds.
@@ -102,4 +105,30 @@ pub struct ChatPendingParams {
     pub tab: TabRef,
     /// Ids of the blocks that wait for the user.
     pub blocks: Vec<u64>,
+}
+
+/// `chat/place` parameters: where a tab's chat is on the plugin's map. Ruvi
+/// shows the way to it over the chat, with the key that goes to the map.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatPlaceParams {
+    /// The tab whose chat it is.
+    pub tab: TabRef,
+    /// The steps to it, the outermost first. An empty list takes the line
+    /// away.
+    pub trail: Vec<String>,
+    /// What the pending list calls the chat, in place of its title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The map for the minimap over the chat, with the chat's node active.
+    /// `None` shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<UiFlowOpenParams>,
+}
+
+/// `chat/map` parameters (Ruvi → plugin): the user wants to see the chat's
+/// card on the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMapParams {
+    /// The tab whose chat it is.
+    pub tab: TabRef,
 }

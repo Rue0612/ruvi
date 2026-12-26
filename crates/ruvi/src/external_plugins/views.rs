@@ -16,17 +16,17 @@
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
 //! the text.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
-use ruvi_protocols::plugin::{Span, Style, UiKeyParams, View, ViewId, ViewKind};
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
-};
+use ruvi_protocols::plugin::{UiKeyParams, View, ViewId, ViewKind};
+use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
 
-use super::view_style::{span_cell, style_color};
+use super::views_draw::{
+    RowIndex, content_rows, draw_too_small, draw_view, row_index, scroll_for_span, text_width,
+};
 use crate::config::PluginHostConfig;
-use crate::features::file_tree::write_sanitized_graphemes;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin in the [`crate::plugin::PluginHost`].
@@ -35,24 +35,24 @@ pub const PLUGIN_NAME: &str = "plugin_views";
 pub const MAX_VIEWS_PER_PLUGIN: usize = 8;
 /// Most lines a view may have (a longer one is refused, not cut).
 pub const MAX_VIEW_LINES: usize = 10_000;
-/// Smallest window drawn; on a smaller screen views are hidden.
+/// Smallest window drawn; on a smaller screen a compact close notice is shown.
 const MIN_COLS: u16 = 20;
 /// Smallest window height drawn, in rows, with its border.
 const MIN_ROWS: u16 = 5;
 /// Rows under the windows: the statusline and the command line.
-const RESERVED_BOTTOM_ROWS: u16 = 2;
+pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 /// Blank columns between the border and the text.
-const TEXT_PADDING: usize = 1;
+pub(super) const TEXT_PADDING: usize = 1;
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: isize = 3;
 /// Percent of the whole screen.
 const FULL: u8 = 100;
 /// Separator between legend entries.
-const LEGEND_GAP: &str = "  ";
+pub(super) const LEGEND_GAP: &str = "  ";
 /// Legend entry Ruvi adds itself.
-const CLOSE_KEY: &str = "q";
+pub(super) const CLOSE_KEY: &str = "q";
 /// Text of the legend entry Ruvi adds itself.
-const CLOSE_DESC: &str = "close";
+pub(super) const CLOSE_DESC: &str = "close";
 
 /// Default sizes of views that do not choose one (`[plugin_host] view_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,22 +117,17 @@ struct OpenView {
     keys: Vec<(KeyPress, usize)>,
     cursor: usize,
     scroll: usize,
+    /// How `view.lines` wrap, filled when first needed.
+    wrapped: RefCell<Option<RowIndex>>,
 }
 
 /// Where a view is drawn, in screen cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Rect {
-    top: u16,
-    left: u16,
-    width: u16,
-    height: u16,
-}
-
-impl Rect {
-    /// Rows of text between the border and the legend row.
-    fn content_rows(self) -> usize {
-        usize::from(self.height.saturating_sub(2)).saturating_sub(1)
-    }
+pub(super) struct Rect {
+    pub(super) top: u16,
+    pub(super) left: u16,
+    pub(super) width: u16,
+    pub(super) height: u16,
 }
 
 /// The open views of all plugins.
@@ -148,6 +143,12 @@ pub struct PluginViews {
 fn percent_of(total: u16, part: u8, min: u16) -> u16 {
     let value = u32::from(total) * u32::from(part.clamp(1, FULL)) / u32::from(FULL);
     u16::try_from(value).unwrap_or(total).max(min).min(total)
+}
+
+/// The cursor line that `view` asks for, or else `now`, among its lines.
+fn line_in(view: &View, now: usize) -> usize {
+    let last = view.lines.len().saturating_sub(1);
+    view.cursor.unwrap_or(now).min(last)
 }
 
 impl PluginViews {
@@ -206,10 +207,11 @@ impl PluginViews {
         self.views.push(OpenView {
             id,
             owner: owner.to_owned(),
+            cursor: line_in(&view, 0),
             view,
             keys,
-            cursor: 0,
             scroll: 0,
+            wrapped: RefCell::default(),
         });
         Ok(id)
     }
@@ -222,7 +224,7 @@ impl PluginViews {
     }
 
     /// Replaces the content of a view. The cursor line stays where it was
-    /// when it still exists.
+    /// when it still exists, unless the view names another.
     ///
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own)
@@ -231,9 +233,12 @@ impl PluginViews {
         let index = self.index_of(owner, id)?;
         let keys = Self::prepare(&view)?;
         let open = &mut self.views[index];
-        open.cursor = open.cursor.min(view.lines.len().saturating_sub(1));
-        open.scroll = open.scroll.min(view.lines.len().saturating_sub(1));
+        open.cursor = line_in(&view, open.cursor);
+        if view.lines.is_empty() {
+            open.scroll = 0;
+        }
         open.view = view;
+        open.wrapped = RefCell::default();
         open.keys = keys;
         Ok(())
     }
@@ -333,23 +338,33 @@ impl PluginViews {
         }
     }
 
-    /// Moves the cursor line (a `list` view) or the text, keeping the cursor
-    /// on screen.
+    /// Moves the cursor line (a `list` view) or scrolls wrapped display rows,
+    /// keeping the selected item's wrapped rows on screen.
     fn move_by(&mut self, delta: isize, term: (u16, u16)) {
         let rect = self
             .views
             .last()
             .and_then(|v| self.rect_of(&v.view, term.0, term.1));
-        let rows = rect.map_or(1, Rect::content_rows).max(1);
         let Some(open) = self.views.last_mut() else {
             return;
         };
+        let rows = rect.map_or(1, |r| content_rows(&open.view, r));
+        let inner_cols = rect.map_or(usize::from(MIN_COLS - 2), |r| {
+            usize::from(r.width.saturating_sub(2))
+        });
+        let width = text_width(inner_cols, open.view.list);
         let last = open.view.lines.len().saturating_sub(1);
         if open.view.list {
             open.cursor = open.cursor.saturating_add_signed(delta).min(last);
-            open.scroll = scroll_for(open.scroll, open.cursor, open.view.lines.len(), rows);
+            let cache = open.wrapped.get_mut();
+            let index = row_index(cache, &open.view.lines, width);
+            let (item_start, item_height) = index.span(open.cursor);
+            let total_rows = index.total();
+            open.scroll = scroll_for_span(open.scroll, item_start, item_height, total_rows, rows);
         } else {
-            let max_scroll = open.view.lines.len().saturating_sub(rows);
+            let cache = open.wrapped.get_mut();
+            let total_rows = row_index(cache, &open.view.lines, width).total();
+            let max_scroll = total_rows.saturating_sub(rows);
             open.scroll = open.scroll.saturating_add_signed(delta).min(max_scroll);
         }
     }
@@ -379,7 +394,7 @@ impl PluginViews {
         }
         let rows = self
             .rect_of(&top.view, term.0, term.1)
-            .map_or(1, Rect::content_rows);
+            .map_or(1, |r| content_rows(&top.view, r));
         let half = isize::try_from(rows / 2).unwrap_or(1).max(1);
         let page = isize::try_from(rows).unwrap_or(1).max(1);
         match (key.code, key.modifiers.ctrl, plain) {
@@ -402,132 +417,6 @@ impl PluginViews {
             _ => {}
         }
     }
-
-    /// Draws one view.
-    fn draw(open: &OpenView, rect: Rect, grid: &mut CellGrid, theme: &UiTheme) {
-        let view = &open.view;
-        draw_rounded_box(
-            grid,
-            rect.top,
-            rect.left,
-            rect.width,
-            rect.height,
-            view.title.as_deref(),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-        let inner_cols = usize::from(rect.width.saturating_sub(2));
-        let base_col = rect.left + 1;
-        let rows = rect.content_rows();
-        let scroll = if view.list {
-            scroll_for(open.scroll, open.cursor, view.lines.len(), rows)
-        } else {
-            open.scroll
-        };
-        for (visible, line) in view.lines.iter().skip(scroll).take(rows).enumerate() {
-            let row = rect.top + 1 + u16::try_from(visible).unwrap_or(0);
-            let bg = if view.list && scroll + visible == open.cursor {
-                theme.cursorline_bg
-            } else {
-                theme.float_bg
-            };
-            fill_row(grid, row, base_col, inner_cols, bg, theme);
-            let mut off = TEXT_PADDING;
-            for span in line {
-                off = put_span(grid, row, base_col, off, inner_cols, span, bg, theme);
-            }
-        }
-        // Legend on the last inner row: the plugin's keys, then `q close`.
-        let legend_row = rect.top + rect.height - 2;
-        fill_row(
-            grid,
-            legend_row,
-            base_col,
-            inner_cols,
-            theme.float_bg,
-            theme,
-        );
-        let mut off = TEXT_PADDING;
-        let entries = view
-            .keys
-            .iter()
-            .map(|k| (k.key.as_str(), k.desc.as_str()))
-            .chain(std::iter::once((CLOSE_KEY, CLOSE_DESC)));
-        for (key, desc) in entries {
-            let key_fg = style_color(Style::Key, theme);
-            off = write_sanitized_graphemes(
-                grid,
-                legend_row,
-                base_col,
-                off,
-                inner_cols,
-                key,
-                key_fg,
-                theme.float_bg,
-                CellModifiers::BOLD,
-            );
-            let text = format!(" {desc}{LEGEND_GAP}");
-            off = write_sanitized_graphemes(
-                grid,
-                legend_row,
-                base_col,
-                off,
-                inner_cols,
-                &text,
-                style_color(Style::Muted, theme),
-                theme.float_bg,
-                CellModifiers::NONE,
-            );
-            if off >= inner_cols {
-                break;
-            }
-        }
-    }
-}
-
-/// The scroll offset that keeps `cursor` in a window of `rows` lines.
-const fn scroll_for(stored: usize, cursor: usize, total: usize, rows: usize) -> usize {
-    if rows == 0 || total <= rows {
-        return 0;
-    }
-    let mut scroll = if stored > total - rows {
-        total - rows
-    } else {
-        stored
-    };
-    if cursor < scroll {
-        scroll = cursor;
-    } else if cursor >= scroll + rows {
-        scroll = cursor + 1 - rows;
-    }
-    scroll
-}
-
-fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color, theme: &UiTheme) {
-    for off in 0..cols {
-        let col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
-        grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "thin wrapper forwarding grid coordinates, span, and theme to write_sanitized_graphemes"
-)]
-fn put_span(
-    grid: &mut CellGrid,
-    row: u16,
-    base_col: u16,
-    off: usize,
-    max_cols: usize,
-    span: &Span,
-    bg: Color,
-    theme: &UiTheme,
-) -> usize {
-    let (fg, bg, modifiers) = span_cell(span, bg, theme, style_color);
-    write_sanitized_graphemes(
-        grid, row, base_col, off, max_cols, &span.text, fg, bg, modifiers,
-    )
 }
 
 impl Plugin for PluginViews {
@@ -555,8 +444,19 @@ impl Plugin for PluginViews {
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         let (cols, rows) = (grid.width(), grid.height());
         for open in &self.views {
+            let plugin_theme = theme.for_plugin(&open.owner);
             if let Some(rect) = self.rect_of(&open.view, cols, rows) {
-                Self::draw(open, rect, grid, &theme.for_plugin(&open.owner));
+                draw_view(
+                    &open.view,
+                    open.cursor,
+                    open.scroll,
+                    &mut open.wrapped.borrow_mut(),
+                    rect,
+                    grid,
+                    &plugin_theme,
+                );
+            } else {
+                draw_too_small(open.view.title.as_deref(), grid, &plugin_theme);
             }
         }
     }

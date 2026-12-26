@@ -14,17 +14,17 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    ChatAppendParams, ChatPendingParams, ChatUpdateParams, ChatWriteParams, EditorOpenParams,
-    HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
-    ReviewProposeParams, TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams,
-    UiFlowOpenParams, UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams,
-    UiInputRestoreParams, UiInputStatusParams, ViewRef, methods,
+    ChatAppendParams, ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
+    EditorOpenParams, HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
+    TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
+    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams,
+    UiInputStatusParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::chat_tab::{ChatTabs, is_in_chat};
+use super::chat_tab::ChatTabs;
 use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
@@ -44,9 +44,11 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::UI_FLOW_FOCUS
             | methods::UI_FLOW_CLOSE
             | methods::REVIEW_PROPOSE
+            | methods::REVIEW_UPDATE
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
             | methods::TAB_FOCUS
+            | methods::BROWSER_OPEN
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
@@ -58,6 +60,8 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::CHAT_WRITE
             | methods::CHAT_UPDATE
             | methods::CHAT_PENDING
+            | methods::CHAT_PLACE
+            | methods::UI_PENDING
     )
 }
 
@@ -83,6 +87,8 @@ pub(crate) struct Notice {
 pub struct PluginUi {
     /// Queued and active `ui/confirm` questions.
     pub(crate) confirms: ConfirmQueue<HostCall>,
+    /// The command that opens a web page (`browser` in `config.toml`).
+    pub(super) browser: Vec<String>,
     /// Open `ui/flow` overlays.
     pub(crate) flows: PluginFlows,
     /// Open `review/propose` sessions.
@@ -109,7 +115,7 @@ pub struct PluginUi {
     pub(super) announce: Option<String>,
 }
 
-fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+pub(super) fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
     serde_json::from_value(params).map_err(|err| {
         ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
     })
@@ -133,18 +139,12 @@ impl PluginUi {
     }
 
     /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
-    /// is answered later, when the user picks a choice.
+    /// and `browser/open` are answered later, when the user picks a choice.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
-        let mut call = call;
         self.dirty = true;
-        if call.method == methods::UI_CONFIRM {
-            if is_in_chat(&call.params) {
-                self.chats.ask(editor, call);
-                return;
-            }
-            self.confirms.enqueue_host_call(call);
+        let Some(mut call) = self.ask_user(editor, call) else {
             return;
-        }
+        };
         let params = std::mem::take(&mut call.params);
         let plugin = call.plugin.clone();
         let result = match call.method.as_str() {
@@ -166,15 +166,10 @@ impl PluginUi {
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
-            methods::REVIEW_PROPOSE => take_params::<ReviewProposeParams>(params)
-                .and_then(|p| {
-                    let roots = self.allowed_roots(scope);
-                    self.propose_review(&plugin, &p, editor, &roots)
-                })
-                .map(|result| to_value(&result)),
-            methods::REVIEW_FOCUS => take_params::<ReviewFocusParams>(params)
-                .and_then(|p| self.focus_review(&plugin, &p, editor))
-                .map(|()| Value::Null),
+            methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
+                let roots = self.allowed_roots(scope);
+                self.serve_review(&plugin, &call.method, params, editor, &roots)
+            }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
                     let granted: Vec<_> = call.granted.iter().copied().collect();
@@ -188,7 +183,7 @@ impl PluginUi {
                 })
                 .map(|result| to_value(&result)),
             methods::TAB_FOCUS => take_params::<TabFocusParams>(params)
-                .and_then(|p| tabs::focus(editor, &self.tabs, &plugin, p))
+                .and_then(|p| self.focus_tab(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::HOME_UPDATE => take_params::<HomeUpdateParams>(params)
                 .and_then(|p| self.homes.update(&plugin, p.tab, p.content))
@@ -216,6 +211,12 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
                 .and_then(|p| self.chats.set_pending(&plugin, &p))
+                .map(|()| Value::Null),
+            methods::CHAT_PLACE => take_params::<ChatPlaceParams>(params)
+                .and_then(|p| self.chats.set_place(&plugin, p))
+                .map(|()| Value::Null),
+            methods::UI_PENDING => take_params::<UiPendingParams>(params)
+                .and_then(|p| self.chats.set_items(&plugin, p))
                 .map(|()| Value::Null),
             methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
                 .and_then(|p| self.docked.close(editor, &plugin, p.input))
@@ -379,6 +380,7 @@ impl PluginUi {
                     .iter()
                     .filter_map(|(_, c)| c.owner_plugin.as_deref()),
             )
+            .chain(self.reviews.accepted_owners())
             .chain(self.home.owner())
             .chain(self.docked.owners())
             .map(str::to_owned)
@@ -398,6 +400,7 @@ impl PluginUi {
             .into_iter()
             .filter(|owner| !running.contains(owner))
             .collect();
+        let unmarked = editor.retain_plugin_diagnostics(running);
         for plugin in &gone {
             self.confirms.drop_plugin(plugin).cancel_all();
             self.flows.drop_plugin(plugin);
@@ -412,13 +415,14 @@ impl PluginUi {
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);
-        !gone.is_empty() || self.tabs.len() != tabs_before || docked
+        !gone.is_empty() || self.tabs.len() != tabs_before || docked || unmarked
     }
 
     /// Opens and closes the map tabs with their flows (decision 0031).
     /// Returns whether the screen changed.
     pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
-        self.maps.sync(&mut self.flows, &self.reviews, editor)
+        let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
+        self.maps.follow_plugins(&mut self.flows, editor) || synced
     }
 
     /// Whether the active tab is a flow's map tab.

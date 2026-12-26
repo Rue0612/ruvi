@@ -81,9 +81,7 @@ use crate::app::input::{
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
-use crate::app::services::{
-    background_event, externals_tick, grammar_registry, init_post_frame1_services, lsp_tick,
-};
+use crate::app::services::{background_event, grammar_registry, init_post_frame1_services};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
@@ -135,11 +133,13 @@ fn main() {
     // The sandbox trampoline runs before anything else: it must not parse
     // the program's arguments, read config or touch the terminal.
     let mut args = std::env::args_os().skip(1);
-    if args
-        .next()
-        .is_some_and(|first| first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG)
-    {
-        std::process::exit(sandbox_exec::run(args));
+    if let Some(first) = args.next() {
+        if first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
+            std::process::exit(sandbox_exec::run(args));
+        }
+        if first == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
+            std::process::exit(sandbox_exec::run_site_bridge(args));
+        }
     }
 
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
@@ -274,6 +274,7 @@ struct RuntimeServices {
     last_used: app::recent::LastUsed,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
+    pending_save: Option<app::pending_save::PendingSave>,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.
     progress: lsp::progress::ProgressOverlay,
     /// The file tree's popup id, when the tree is on (names its keymap context).
@@ -295,11 +296,9 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
             let _ = init_tracing(&paths);
-            let (cfg, problem) = RuviConfig::load_reporting(&paths);
-            let (theme, warning) =
-                load_theme_or_default(&cfg.theme, &paths.themes_dir(), cfg.transparent_background);
+            let (cfg, theme, error) = RuviConfig::load_with_theme(&paths);
             let trust = TrustedRoots::load_or_default(&paths);
-            (Some(paths), cfg, theme, trust, problem.or(warning))
+            (Some(paths), cfg, theme, trust, error)
         } else {
             let cfg = RuviConfig::default();
             let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
@@ -502,7 +501,7 @@ fn event_loop(
             .and_then(ruvi_core::watcher::FileWatcher::next_debounce_deadline)
             .map(|dl| dl.saturating_duration_since(now));
         let syntax_wait = editor.syntax_pending().then_some(SYNTAX_RETRY_DELAY);
-        let animation_wait = editor.animation_wait(now);
+        let animation_wait = app::plugin_ui::animation_wait(editor, services, now);
         let progress_wait = services
             .progress
             .deadline(now)
@@ -514,6 +513,7 @@ fn event_loop(
             hold_wait,
             animation_wait,
             progress_wait,
+            app::pending_save::wait(services, now),
             services.questions.wait(now),
             services.recovery.wait(now),
         ]
@@ -561,30 +561,27 @@ fn event_loop(
                 }
                 needs_redraw = true;
             }
-            if process_watcher_events(editor, modal, config, frontend, services) {
-                needs_redraw = true;
-            }
-            if editor.syntax_pending() {
-                needs_redraw = true;
-            }
-            if editor.expire_yank_flash(Instant::now()) {
-                needs_redraw = true;
-            }
+            needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
+            needs_redraw |= editor.syntax_pending();
+            needs_redraw |= editor.expire_yank_flash(Instant::now());
             if hold_armed && services.questions.is_idle(updatetime) {
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
             note_key_hints(last_mode, modal, services);
             note_mode_change(&mut last_mode, modal, services);
-            if flush_plugin_events(editor, modal, config, grid, services) {
-                needs_redraw = true;
-            }
+            needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
             needs_redraw |= app::recovery::tick(editor, modal, config, services);
-            if lsp_tick(editor, modal, config, services) {
-                needs_redraw = true;
-            }
-            if externals_tick(editor, modal, services) {
-                needs_redraw = true;
+            if let Some(code) = app::pending_save::tick_with_lsp(
+                editor,
+                modal,
+                config,
+                grid,
+                Some(&mut *frontend),
+                services,
+                &mut needs_redraw,
+            )? {
+                return Ok(code);
             }
             if needs_redraw {
                 render_frame_with_tree(
@@ -734,20 +731,21 @@ fn event_loop(
         {
             return Ok(code);
         }
-        if process_watcher_events(editor, modal, config, frontend, services) {
-            needs_redraw = true;
-        }
+        needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
-        if flush_plugin_events(editor, modal, config, grid, services) {
-            needs_redraw = true;
-        }
+        needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
         needs_redraw |= app::recovery::tick(editor, modal, config, services);
-        if lsp_tick(editor, modal, config, services) {
-            needs_redraw = true;
-        }
-        if externals_tick(editor, modal, services) {
-            needs_redraw = true;
+        if let Some(code) = app::pending_save::tick_with_lsp(
+            editor,
+            modal,
+            config,
+            grid,
+            Some(&mut *frontend),
+            services,
+            &mut needs_redraw,
+        )? {
+            return Ok(code);
         }
 
         if needs_redraw {
@@ -876,7 +874,7 @@ pub fn mouse_click_to_char_idx(
         win,
         buf,
         mode,
-        diff_fillers.as_ref(),
+        diff_fillers.as_deref(),
     )
 }
 

@@ -96,14 +96,12 @@ impl Card {
         whole.is_some_and(|at| now.duration_since(at) >= delay)
     }
 
-    /// The answer `input` picks by its number or letter.
+    /// The answer `input` picks by its letter or a click.
     fn picked(&self, input: DialogInput) -> Option<usize> {
         let choices = self.question.choices();
         match input {
             DialogInput::Pick(index) => (index < choices.len()).then_some(index),
-            DialogInput::Shortcut(letter) => choices
-                .iter()
-                .position(|c| c.shortcut.is_some_and(|s| s.eq_ignore_ascii_case(&letter))),
+            DialogInput::Shortcut(letter) => choices.iter().position(|c| c.takes(letter)),
             _ => None,
         }
     }
@@ -170,7 +168,7 @@ impl ChatTab {
 
     /// Notes at `now` which rows of its questions the last frame drew.
     fn note_shown(&self, editor: &EditorState, now: Instant) {
-        let area = chat_area(editor);
+        let area = self.area(editor);
         let layout = self.layout_for(area.width);
         let mut view = self.view;
         self.reconcile(&mut view, editor, &layout);
@@ -245,7 +243,8 @@ impl ChatTabs {
         plugin: &str,
         params: &UiConfirmParams,
     ) -> Result<(&mut ChatTab, u64, ValidatedConfirm), ResponseError> {
-        let (question, ChatBlockRef { tab, block }) = self.check(plugin, params)?;
+        let (mut question, ChatBlockRef { tab, block }) = self.check(plugin, params)?;
+        question.bind_approve(self.options.approve_key);
         let chat = self.own(plugin, tab)?;
         chat.take_search(editor);
         let before = chat.log.version();
@@ -279,8 +278,9 @@ impl ChatTabs {
     }
 
     /// Feeds `key` to the question on the selected block of the active tab.
-    /// `<CR>` starts choosing; an answer's number or letter picks it at
-    /// once, unless `[keymaps]` uses the key in a chat. While the user is
+    /// `<CR>` starts choosing; an answer's letter picks it at
+    /// once, unless `[keymaps]` uses the key in a chat. The approve key
+    /// picks the yes even then, so `y` copies everywhere else. While the user is
     /// choosing, the question has every key. Returns whether it took the key.
     pub(crate) fn answer_key(
         &mut self,
@@ -305,6 +305,7 @@ impl ChatTabs {
         let (block, input) = (card.block, input_for_key(key));
         let picked = input.and_then(|input| card.picked(input));
         let count = card.question.choices().len();
+        let approves = picked.is_some_and(|at| card.question.choices()[at].approve);
         let answered = match (card.choosing, input) {
             (None, Some(DialogInput::Confirm)) => {
                 if card.takes_answer(now, delay) {
@@ -315,7 +316,8 @@ impl ChatTabs {
                 return true;
             }
             (None, _)
-                if picked.is_none() || is_bound(registry, CHAT_FILETYPE, key.normalized()) =>
+                if picked.is_none()
+                    || (!approves && is_bound(registry, CHAT_FILETYPE, key.normalized())) =>
             {
                 return false;
             }
@@ -350,11 +352,14 @@ impl ChatTabs {
         (col, row): (u16, u16),
         now: Instant,
     ) -> bool {
-        let area = chat_area(editor);
         let delay = self.options.question_delay;
         let Some(chat) = self.active_mut(editor) else {
             return false;
         };
+        let area = chat.area(editor);
+        if row < area.row {
+            return false;
+        }
         for card in &mut chat.cards {
             card.choosing = None;
         }

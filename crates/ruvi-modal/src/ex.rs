@@ -3,8 +3,8 @@
 mod names;
 mod preview;
 
-pub use self::names::EX_COMMAND_NAMES;
 pub(crate) use self::names::lifecycle_command_id;
+pub use self::names::{EX_COMMAND_NAMES, canonical_ex_name};
 pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
@@ -180,12 +180,6 @@ impl ConfirmSubstituteSession {
     #[must_use]
     pub const fn current_index(&self) -> usize {
         self.current_idx
-    }
-
-    /// Returns the number of accepted replacements so far.
-    #[must_use]
-    pub fn accepted_count(&self) -> usize {
-        self.accepted_indices.len()
     }
 
     /// Returns `true` when confirmation has finished.
@@ -398,10 +392,11 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
         return sub_res.map(ExCommand::Substitute);
     }
 
-    let (cmd, rest) = match body.find(char::is_whitespace) {
+    let (typed, rest) = match body.find(char::is_whitespace) {
         Some(idx) => (&body[..idx], body[idx..].trim()),
         None => (body, ""),
     };
+    let cmd = &*canonical_ex_name(typed);
 
     let no_args = |cmd_name: &str, rest_str: &str| -> Result<(), ModalError> {
         if rest_str.is_empty() {
@@ -461,26 +456,26 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::WriteAll)
         }
-        "LspRename" => {
+        "lsprename" => {
             let name = rest.trim();
             if name.is_empty() {
                 return Err(ModalError::InvalidCommandArgs(
-                    ":LspRename requires a new name".to_owned(),
+                    ":lsprename requires a new name".to_owned(),
                 ));
             }
             Ok(ExCommand::LspRename(name.to_owned()))
         }
-        "Trust" => Ok(ExCommand::Trust(opt_arg(rest))),
-        "LspInfo" => {
+        "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
+        "lspinfo" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::LspInfo)
         }
-        "LspRestart" => Ok(ExCommand::LspRestart(opt_arg(rest))),
-        "Plugins" => {
+        "lsprestart" => Ok(ExCommand::LspRestart(opt_arg(rest))),
+        "plugins" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::Plugins)
         }
-        "PluginRestart" => Ok(ExCommand::PluginRestart(opt_arg(rest))),
+        "pluginrestart" => Ok(ExCommand::PluginRestart(opt_arg(rest))),
         "wqa" | "wqall" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::WriteQuitAll)
@@ -654,15 +649,15 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
                 Err(ModalError::InvalidCommandArgs(
                     ":windo requires a command".to_owned(),
                 ))
-            } else if rest == "diffthis" {
+            } else if canonical_ex_name(rest) == "diffthis" {
                 Ok(ExCommand::WindoDiffThis)
             } else {
                 Err(ModalError::UnknownCommand(body.to_owned()))
             }
         }
         "h" | "help" => Ok(ExCommand::Help(opt_arg(rest))),
-        "Packages" => {
-            no_args("Packages", rest)?;
+        "packages" => {
+            no_args("packages", rest)?;
             Ok(ExCommand::Packages)
         }
         "set" | "se" => {
@@ -674,7 +669,7 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             let op = parse_set_option(rest)?;
             Ok(ExCommand::SetOption(op))
         }
-        _ => Err(ModalError::UnknownCommand(cmd.to_owned())),
+        _ => Err(ModalError::UnknownCommand(typed.to_owned())),
     }
 }
 
@@ -829,6 +824,13 @@ fn is_valid_sub_delimiter(ch: char) -> bool {
     !ch.is_alphanumeric() && !ch.is_whitespace() && ch != '\\'
 }
 
+/// `text` after the command word `name`, typed in any case.
+fn strip_command<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.get(..name.len())
+        .filter(|head| head.eq_ignore_ascii_case(name))
+        .map(|_| &text[name.len()..])
+}
+
 fn try_parse_substitute_command(body: &str) -> Option<Result<SubstituteSpec, ModalError>> {
     let (range, after_range) = match parse_leading_range(body) {
         Ok(res) => res,
@@ -836,14 +838,14 @@ fn try_parse_substitute_command(body: &str) -> Option<Result<SubstituteSpec, Mod
     };
     let rest = after_range.trim_start();
 
-    let after_cmd = if let Some(tail) = rest.strip_prefix("substitute") {
+    let after_cmd = if let Some(tail) = strip_command(rest, "substitute") {
         // Must not be part of a longer identifier.
         if tail.chars().next().is_some_and(char::is_alphanumeric) {
             return None;
         }
         tail
     } else {
-        let tail = rest.strip_prefix('s')?;
+        let tail = strip_command(rest, "s")?;
         let next = tail.chars().next();
         match next {
             Some(ch) if is_valid_sub_delimiter(ch) => tail,
@@ -893,13 +895,13 @@ pub fn parse_live_substitute(cmdline: &str) -> Option<SubstituteSpec> {
     let (range, after_range) = parse_leading_range(body).ok()?;
     let rest = after_range.trim_start();
 
-    let after_cmd = if let Some(tail) = rest.strip_prefix("substitute") {
+    let after_cmd = if let Some(tail) = strip_command(rest, "substitute") {
         if tail.chars().next().is_some_and(char::is_alphanumeric) {
             return None;
         }
         tail
     } else {
-        let tail = rest.strip_prefix('s')?;
+        let tail = strip_command(rest, "s")?;
         let next = tail.chars().next()?;
         if is_valid_sub_delimiter(next) {
             tail

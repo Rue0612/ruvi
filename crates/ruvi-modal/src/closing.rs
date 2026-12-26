@@ -81,6 +81,17 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
+    /// Closes file `id`, as the list of open files does. One with unsaved
+    /// changes is asked about first, on screen.
+    pub fn close_listed_file(&mut self, id: BufferId, editor: &mut EditorState) {
+        self.exit_visual_on_focus_change();
+        if editor.buffer(id).is_some_and(Buffer::is_dirty) {
+            self.ask_before_closing(ExCommand::BufDelete { force: false }, id, editor);
+        } else {
+            editor.close_file(id);
+        }
+    }
+
     /// Goes to `file` and asks what to do with its unsaved changes before
     /// `cmd` closes it.
     pub(crate) fn ask_before_closing(
@@ -173,7 +184,8 @@ impl ModalEngine {
     }
 
     /// `:split`, `:vsplit` and their keys, with the file to show there. The
-    /// screen is divided only when `[windows]` says so.
+    /// screen is divided only when the frontend's placement says so, which
+    /// the terminal's never does (decision 0051).
     pub(crate) fn open_split(
         &mut self,
         axis: SplitAxis,
