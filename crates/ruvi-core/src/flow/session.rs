@@ -24,6 +24,8 @@ pub struct FlowSession {
     pub edges: Vec<FlowEdgeState>,
     /// Currently active node id.
     pub active_node: String,
+    /// The node the plugin asked to go to, until its map does.
+    pub asked: Option<String>,
     /// Current display mode (`Step` or `Map`).
     pub mode: FlowViewMode,
     /// Active inline reply prompt, if open.
@@ -38,6 +40,8 @@ pub struct FlowSession {
     pub layout: FlowLayout,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
+    /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
+    pub back: bool,
 }
 
 impl FlowSession {

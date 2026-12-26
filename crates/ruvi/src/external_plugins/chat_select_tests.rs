@@ -89,7 +89,7 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
 /// The screen row of the chat that shows block `index`.
 fn row_of(ui: &PluginUi, editor: &EditorState, index: usize) -> u16 {
     let chat = &ui.chats.tabs[0];
-    let area = chat_area(editor);
+    let area = super::super::chat_area(editor);
     let layout = ChatLayout::new(chat.log.blocks(), area.width);
     let row = layout.starts[index] - chat.view.top;
     area.row + u16::try_from(row).unwrap()

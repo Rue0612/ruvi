@@ -13,16 +13,13 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-#[path = "file_tree_cache.rs"]
-mod cache;
-
 use self::cache::CachedDirEntry;
-
-use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{LoadOn, PluginContext, PluginSpec};
 use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::{FloatId, FloatSnapshot};
 use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
+use ruvi_core::overlays::ContextMenu;
 use ruvi_modal::keymap_spec::{BindEnv, DefaultBinding, register_defaults};
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
@@ -32,14 +29,18 @@ use ruvi_tui::ui::{
     draw_rounded_box, draw_selection_marker, sanitize_text,
 };
 
+#[path = "file_tree_cache.rs"]
+mod cache;
+#[path = "file_tree_menu.rs"]
+mod menu;
+#[path = "file_tree_plugin.rs"]
+mod plugin;
+
 const MAX_RENDER_WIDTH: u16 = 64;
 const MIN_RENDER_WIDTH: u16 = 30;
 const MIN_RENDER_HEIGHT: u16 = 10;
 /// Entries moved per mouse wheel notch inside the tree.
 const MOUSE_WHEEL_ENTRIES: usize = 3;
-/// Status hint shown on right click (the tree has no context menu yet).
-const RIGHT_CLICK_HINT: &str =
-    "a:new r:rename d:trash c:copy x:cut p:paste y:yank-path H:hidden /:filter";
 
 /// Semantic kind for a [`FileBadge`] displayed next to a tree entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -259,6 +260,8 @@ pub struct FileTree {
     prompt: Option<PromptState>,
     clipboard: Option<TreeClipboard>,
     status_message: Option<String>,
+    /// The menu of a right click on an entry.
+    menu: Option<ContextMenu>,
     badge_providers: Vec<Arc<dyn FileBadgeProvider>>,
     rename_hooks: Vec<Arc<dyn FileRenameHook>>,
     trash_backend: Box<dyn TrashBackend>,
@@ -290,6 +293,7 @@ impl FileTree {
             prompt: None,
             clipboard: None,
             status_message: None,
+            menu: None,
             badge_providers: Vec::new(),
             rename_hooks: Vec::new(),
             trash_backend: Box::new(OsTrashBackend),
@@ -342,6 +346,7 @@ impl FileTree {
         self.open = false;
         self.pending_keys.clear();
         self.prompt = None;
+        self.menu = None;
     }
 
     /// Toggles the file tree open or closed.
@@ -522,6 +527,9 @@ impl FileTree {
         if self.is_prompt_active() {
             return self.handle_prompt_key(key);
         }
+        if self.menu.is_some() {
+            return self.menu_key(key, registry);
+        }
 
         let key = key.normalized();
         let scopes = [KeyScope::Popup(self.float_id)];
@@ -699,7 +707,7 @@ impl FileTree {
     /// [`Self::render_into_grid`] for a `term_cols` x `term_rows` screen.
     ///
     /// - Left click on an entry selects it and activates it (open file / toggle folder).
-    /// - Right click on an entry selects it and shows the entry actions as a status hint.
+    /// - Right click on an entry selects it and opens the menu of its actions.
     /// - Wheel inside the popup moves the selection.
     /// - Left click outside the popup closes the tree.
     ///
@@ -713,6 +721,10 @@ impl FileTree {
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
+        if self.menu.is_some() && mouse.kind != MouseKind::Down(MouseButton::Right) {
+            return self.menu_mouse(mouse, (term_cols, term_rows));
+        }
+        self.menu = None;
         let geom = compute_float_geometry(term_cols, term_rows);
         let inside = mouse.column >= geom.col
             && mouse.column < geom.col.saturating_add(geom.width)
@@ -735,8 +747,8 @@ impl FileTree {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
-                self.status_message = Some(RIGHT_CLICK_HINT.to_owned());
-                Some(FileTreeOutcome::Message(RIGHT_CLICK_HINT.to_owned()))
+                self.open_menu((mouse.row, mouse.column));
+                Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
                 if self.entries.is_empty() {
@@ -1652,77 +1664,6 @@ pub fn plugin_spec(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> Pl
 
 /// Name of the file tree plugin.
 pub const PLUGIN_NAME: &str = "file_tree";
-
-impl FileTree {
-    /// Turns an action outcome into requests for the host.
-    fn request_outcome(&mut self, outcome: FileTreeOutcome, cx: &mut PluginContext<'_>) {
-        match outcome {
-            FileTreeOutcome::None | FileTreeOutcome::Close => {}
-            FileTreeOutcome::OpenFile(path) => {
-                self.close();
-                cx.request(HostRequest::OpenFile(path));
-            }
-            FileTreeOutcome::YankPath(path) => {
-                cx.request(HostRequest::Message(format!("Yanked {path}")));
-                cx.request(HostRequest::Yank(path));
-            }
-            FileTreeOutcome::Renamed { old_path, new_path } => {
-                cx.request(HostRequest::PathRenamed { old_path, new_path });
-            }
-            FileTreeOutcome::Deleted(path) => {
-                cx.request(HostRequest::Message(format!("Trashed {}", path.display())));
-                cx.request(HostRequest::PathRemoved(path));
-            }
-            FileTreeOutcome::Message(msg) => cx.request(HostRequest::Message(msg)),
-        }
-    }
-}
-
-impl Plugin for FileTree {
-    fn name(&self) -> &'static str {
-        PLUGIN_NAME
-    }
-
-    fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
-        self.follow_tab_root(cx.tab_root);
-        let outcome = Self::handle_command(self, cmd);
-        self.sync_scroll(cx);
-        self.request_outcome(outcome, cx);
-        true
-    }
-
-    fn has_focus(&self) -> bool {
-        self.is_open()
-    }
-
-    fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
-        let outcome = if self.is_prompt_active() {
-            self.handle_prompt_key(key)
-        } else {
-            self.handle_popup_key(key, cx.registry)
-        };
-        self.sync_scroll(cx);
-        self.request_outcome(outcome, cx);
-    }
-
-    fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
-        let (cols, rows) = cx.term_size;
-        self.scrolloff = editor_scrolloff(cx.editor);
-        match Self::handle_mouse(self, mouse, cols, rows) {
-            Some(outcome) => {
-                self.request_outcome(outcome, cx);
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        if self.is_open() {
-            self.render_into_grid(grid, theme);
-        }
-    }
-}
 
 const fn badge_color(kind: FileBadgeKind, theme: &UiTheme) -> Color {
     match kind {
