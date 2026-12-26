@@ -72,6 +72,10 @@ impl DiagnosticSeverity {
     }
 }
 
+/// What the server name of a plugin's set starts with (`plugin:<name>`). Its
+/// messages are drawn under their lines, not after them (decision 0054).
+pub const PLUGIN_SERVER_PREFIX: &str = "plugin:";
+
 /// One diagnostic with byte offsets into its buffer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
@@ -87,6 +91,14 @@ pub struct Diagnostic {
     pub code: Option<String>,
     /// Name of the server that published it.
     pub server: String,
+}
+
+impl Diagnostic {
+    /// Whether a plugin reported it, with `editor/diagnostics/set`.
+    #[must_use]
+    pub fn from_plugin(&self) -> bool {
+        self.server.starts_with(PLUGIN_SERVER_PREFIX)
+    }
 }
 
 /// What the renderer needs to draw one buffer row.
@@ -226,6 +238,29 @@ impl DiagnosticStore {
     /// Forgets everything `server` reported (it stopped).
     pub fn clear_server(&mut self, server: &str) {
         self.sets.retain(|(_, name), _| name != server);
+    }
+
+    /// Forgets the sets of plugins that are not in `running`. Returns whether
+    /// any went.
+    pub fn retain_plugins(&mut self, running: &BTreeSet<String>) -> bool {
+        let before = self.sets.len();
+        self.sets.retain(|(_, server), _| {
+            server
+                .strip_prefix(PLUGIN_SERVER_PREFIX)
+                .is_none_or(|name| running.contains(name))
+        });
+        self.sets.len() != before
+    }
+
+    /// Whether a plugin reported anything about `id`.
+    #[must_use]
+    pub fn has_plugin_sets(&self, id: BufferId) -> bool {
+        self.sets
+            .range((id, PLUGIN_SERVER_PREFIX.to_owned())..)
+            .next()
+            .is_some_and(|((buffer, server), _)| {
+                *buffer == id && server.starts_with(PLUGIN_SERVER_PREFIX)
+            })
     }
 
     /// Whether anything is stored.

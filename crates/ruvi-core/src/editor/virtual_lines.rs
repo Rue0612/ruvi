@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState};
+use crate::diagnostics::DiagnosticSeverity;
 use crate::diff::DiffRowKind;
 
 /// What a virtual line shows.
@@ -14,6 +15,13 @@ use crate::diff::DiffRowKind;
 pub enum VirtualLineKind {
     /// A line the change deletes.
     Deleted,
+    /// A line of a plugin diagnostic's message, under the line it is about.
+    Diagnostic {
+        /// Display columns from the start of the text.
+        indent: u16,
+        /// Whose color it has.
+        severity: DiagnosticSeverity,
+    },
     /// A line of a note drawn like a box of the map: the explanation of a
     /// map node above its code.
     Note {

@@ -262,12 +262,18 @@ impl EditorState {
                         )
                     };
 
-                let virtual_lines = shown_virtual_lines(w).map_or_else(BTreeMap::new, |lines| {
-                    if diff_highlights.is_empty() && !lines.row_kinds.is_empty() {
-                        diff_highlights = Arc::new(lines.row_kinds.clone());
-                    }
-                    lines.before.clone()
-                });
+                let mut virtual_lines =
+                    shown_virtual_lines(w).map_or_else(BTreeMap::new, |lines| {
+                        if diff_highlights.is_empty() && !lines.row_kinds.is_empty() {
+                            diff_highlights = Arc::new(lines.row_kinds.clone());
+                        }
+                        lines.before.clone()
+                    });
+                // A message stays next to the line above it.
+                for (row, messages) in w.diagnostic_lines.iter() {
+                    let at: &mut Vec<_> = virtual_lines.entry(*row).or_default();
+                    at.splice(0..0, messages.iter().cloned());
+                }
 
                 let is_active_win = wr.window_id == self.active_window;
                 let searched = is_active_win && w.buffer_id == self.search_buffer;

@@ -93,7 +93,7 @@ fn enter_shows_the_code_with_its_note() {
         .iter()
         .filter_map(|l| match l.kind {
             VirtualLineKind::Note { indent, title, .. } => Some((l.text.as_str(), indent, title)),
-            VirtualLineKind::Deleted => None,
+            VirtualLineKind::Deleted | VirtualLineKind::Diagnostic { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -204,7 +204,7 @@ fn the_note_fits_a_narrow_window() {
         .iter()
         .filter_map(|l| match l.kind {
             VirtualLineKind::Note { indent, width, .. } => Some(indent + width),
-            VirtualLineKind::Deleted => None,
+            VirtualLineKind::Deleted | VirtualLineKind::Diagnostic { .. } => None,
         })
         .collect();
     assert!(notes.len() > 2, "the explanation wraps: {notes:?}");

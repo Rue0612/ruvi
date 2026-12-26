@@ -48,11 +48,11 @@ pub use self::chat::{
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
-    EditorEditParams, EditorEditResult, EditorEventParams, EditorOpenParams, EditorOpenResult,
-    EditorStateResult, EditorTextParams, EditorTextResult, OpenTarget, PluginDiagnostic,
-    PluginSelection, Position, StreamCloseParams, StreamOpenParams, StreamOpenResult, StreamRef,
-    StreamWriteParams, SubscribeParams, TabFocusParams, TabOpenParams, TabOpenResult, TabRef,
-    TextEdit,
+    EditorDiagnosticsSetParams, EditorEditParams, EditorEditResult, EditorEventParams,
+    EditorOpenParams, EditorOpenResult, EditorStateResult, EditorTextParams, EditorTextResult,
+    OpenTarget, PluginDiagnostic, PluginSelection, Position, SetDiagnostic, StreamCloseParams,
+    StreamOpenParams, StreamOpenResult, StreamRef, StreamWriteParams, SubscribeParams,
+    TabFocusParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
 };
 pub use self::flow::{
     FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,

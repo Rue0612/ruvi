@@ -1,5 +1,6 @@
 //! Keeping a window's cursor on screen when it moves.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::folds::{BufferEdits, fold_text, live_closed_folds};
@@ -111,18 +112,23 @@ pub(super) fn ensure_cursor_visible_in_window(win: &mut WindowState, buf: &Buffe
     }
 }
 
-/// Screen rows that visual rows `top..=last` take, with the virtual lines
-/// drawn above the first visual row of each buffer line among them.
+/// Screen rows that visual rows `top..=last` take, with the virtual lines and
+/// diagnostic messages drawn above the first visual row of each buffer line
+/// among them.
 fn screen_rows(win: &WindowState, top: usize, last: usize) -> usize {
     let rows = last - top + 1;
-    let Some(lines) = shown_virtual_lines(win) else {
+    let lines = shown_virtual_lines(win);
+    if lines.is_none() && win.diagnostic_lines.is_empty() {
         return rows;
-    };
+    }
     let extra: usize = (top..=last)
         .filter_map(|vrow| win.display_map.visual_row(VisualRow(vrow)))
         .filter(|entry| !entry.is_continuation)
-        .filter_map(|entry| lines.before.get(&entry.buffer_row))
-        .map(Vec::len)
+        .map(|entry| {
+            let count =
+                |lines: &BTreeMap<_, Vec<_>>| lines.get(&entry.buffer_row).map_or(0, Vec::len);
+            lines.map_or(0, |l| count(&l.before)) + count(&win.diagnostic_lines)
+        })
         .sum();
     rows + extra
 }

@@ -44,6 +44,7 @@ fn draw_frame<F: Frontend>(
         sync_viewport(editor, term_cols, term_rows);
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
+    editor.sync_diagnostic_lines();
     editor.prune_cursor_float(match modal.mode().label() {
         "NORMAL" => Some(FloatMode::Normal),
         "INSERT" => Some(FloatMode::Insert),
