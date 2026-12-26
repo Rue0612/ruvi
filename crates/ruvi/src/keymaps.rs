@@ -69,6 +69,12 @@ const LSP: &[DefaultBinding] = &[
     row("normal", "K", "lsp.hover", "LSP: Hover documentation"),
     row(
         "normal",
+        "<leader>uh",
+        "lsp.inlay_hints_toggle",
+        "LSP: Toggle Inlay [H]ints",
+    ),
+    row(
+        "normal",
         "grd",
         "lsp.definition",
         "LSP: [G]oto [D]efinition",

@@ -19,6 +19,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `K` — Documentation (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
 - `grn` — Rename the symbol (`:help lsp`)
+- `<leader>uh` — Toggle inlay hints (`:help lsp`)
 - `gra` — Code actions, also in Visual mode (`:help lsp`)
 - `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `<C-w>d` — Diagnostics of this line (`:help lsp`)

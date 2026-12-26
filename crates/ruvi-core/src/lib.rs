@@ -22,6 +22,9 @@ pub mod git_signs;
 pub mod guess_indent;
 pub mod highlight;
 pub mod indent_guides;
+pub mod inlay;
+#[cfg(test)]
+mod inlay_tests;
 pub mod io;
 pub mod layout;
 pub mod list_scroll;
