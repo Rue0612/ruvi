@@ -290,6 +290,7 @@ impl MapTabs {
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let cards = (session, &*map, tab.over.as_ref());
+            let placement = (placement, self.motion.gliding());
             map_cards::render(cards, placement, &self.card_keys, editor, grid, &theme);
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);

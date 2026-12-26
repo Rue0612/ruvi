@@ -71,7 +71,13 @@ pub struct CardsFrame<'a> {
     pub summary: &'a [FlowSpan],
     /// Keys and what they do.
     pub keys: &'a [(String, String)],
+    /// Cards on their way to their places, with how many columns and rows
+    /// from them they show. No line is drawn until they arrive.
+    pub gliding: &'a [GlidingCard],
 }
+
+/// A card's id, and how many columns and rows from its place it shows.
+pub type GlidingCard = (String, (isize, isize));
 
 fn text_color(style: FlowStyle, theme: &UiTheme) -> Color {
     match style {
@@ -96,14 +102,31 @@ pub fn render_cards(
         placement,
     };
     draw_shapes(map, canvas, grid, theme);
-    let joints = draw_links(map, canvas, grid, theme);
-    draw_labels(map, canvas, grid, theme);
+    let joints = frame.gliding.is_empty().then(|| {
+        let joints = draw_links(map, canvas, grid, theme);
+        draw_labels(map, canvas, grid, theme);
+        joints
+    });
     for b in &map.boxes {
-        draw_card(b, canvas, grid, theme);
+        draw_card(b, on_the_way(&b.id, frame.gliding, canvas), grid, theme);
     }
-    joints.draw(canvas, grid);
+    if let Some(joints) = joints {
+        joints.draw(canvas, grid);
+    }
     draw_more(map, canvas, grid, theme);
     draw_keys(frame.keys, area, grid, theme);
+}
+
+/// `canvas` as card `id` sees it while it glides.
+fn on_the_way(id: &str, gliding: &[GlidingCard], canvas: Canvas) -> Canvas {
+    let Some((_, way)) = gliding.iter().find(|(card, _)| card == id) else {
+        return canvas;
+    };
+    let (x, y) = canvas.placement.origin();
+    Canvas {
+        placement: MapPlacement::at((x - way.0, y - way.1)),
+        ..canvas
+    }
 }
 
 /// The id of the card at screen `(col, row)`.

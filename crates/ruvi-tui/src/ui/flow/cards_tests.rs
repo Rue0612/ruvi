@@ -144,6 +144,7 @@ fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
+        gliding: &[],
         title: &session.title,
         summary: &session.summary,
         keys,
