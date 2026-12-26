@@ -117,7 +117,7 @@ impl SyncHandle {
         })
     }
 
-    /// The servers' state for `:LspInfo`. Never waits for a server.
+    /// The servers' state for `:lspinfo`. Never waits for a server.
     #[must_use]
     pub fn status(&self) -> LspStatus {
         self.status

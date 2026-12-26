@@ -18,7 +18,7 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 ## Updating
 
-Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:Packages`.
+Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
 ## External plugins
 
@@ -57,7 +57,7 @@ url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
 ```
 
-## The `:Packages` screen
+## The `:packages` screen
 
 It lists every grammar, server and plugin, with one of these states:
 
@@ -86,7 +86,7 @@ New plugin releases are only checked when you press `u` or `U`. A package in `en
 
 ## Commands
 
-- `:Packages` — Open the screen
+- `:packages` — Open the screen
 - `ruvi --sync` — Install what `config.toml` and `packages.lock` ask for
 
 The others are in `:help cli`.

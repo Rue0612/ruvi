@@ -505,21 +505,21 @@ fn ex_command_parser_covers_wave2b_commands_set_confirm_and_cq() {
     assert_eq!(parse_ex_command(":wa").unwrap(), ExCommand::WriteAll);
     assert_eq!(parse_ex_command(":wall").unwrap(), ExCommand::WriteAll);
     assert_eq!(
-        parse_ex_command(":LspRename new_name").unwrap(),
+        parse_ex_command(":lsprename new_name").unwrap(),
         ExCommand::LspRename("new_name".to_owned())
     );
-    assert!(parse_ex_command(":LspRename").is_err());
+    assert!(parse_ex_command(":lsprename").is_err());
     assert_eq!(parse_ex_command(":e!").unwrap(), ExCommand::EditForce(None));
     assert_eq!(
         parse_ex_command(":e! main.rs").unwrap(),
         ExCommand::EditForce(Some("main.rs".to_owned()))
     );
     assert_eq!(parse_ex_command(":h").unwrap(), ExCommand::Help(None));
-    assert_eq!(parse_ex_command(":Packages").unwrap(), ExCommand::Packages);
-    assert!(parse_ex_command(":Packages now").is_err());
+    assert_eq!(parse_ex_command(":packages").unwrap(), ExCommand::Packages);
+    assert!(parse_ex_command(":packages now").is_err());
     assert!(
-        parse_ex_command(":Harness").is_err(),
-        "`:Harness` comes from the ruvi-harness plugin"
+        parse_ex_command(":harness").is_err(),
+        "`:harness` comes from the ruvi-harness plugin"
     );
     assert_eq!(
         parse_ex_command(":help search").unwrap(),

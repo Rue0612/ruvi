@@ -1,5 +1,5 @@
-//! Lifecycle Ex commands (`:Trust`, `:LspInfo`, `:LspRestart`, `:Plugins`,
-//! `:PluginRestart`) and their read-only status views.
+//! Lifecycle Ex commands (`:trust`, `:lspinfo`, `:lsprestart`, `:plugins`,
+//! `:pluginrestart`) and their read-only status views.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -88,7 +88,7 @@ fn matches_cmd<'a>(cmd: &'a str, base: &str) -> Option<CmdArg<'a>> {
         .map(|arg| CmdArg((!arg.is_empty()).then_some(arg)))
 }
 
-/// Formats `:LspInfo` output for the read-only split buffer.
+/// Formats `:lspinfo` output for the read-only split buffer.
 pub(crate) fn format_lsp_info(status: &LspStatus) -> String {
     let mut out = String::from("# Language Servers\n");
     out.push_str("\nRunning:\n");
@@ -127,7 +127,7 @@ pub(crate) fn format_lsp_info(status: &LspStatus) -> String {
         for key in &status.untrusted {
             let _ = writeln!(
                 out,
-                "  - {}  {}  (run :Trust to enable)",
+                "  - {}  {}  (run :trust to enable)",
                 key.name,
                 key.root.display()
             );
@@ -155,7 +155,7 @@ pub(crate) fn format_lsp_info(status: &LspStatus) -> String {
     out
 }
 
-/// Formats `:Plugins` output for the read-only split buffer.
+/// Formats `:plugins` output for the read-only split buffer.
 pub(crate) fn format_plugins_info(
     statuses: &BTreeMap<String, PluginStatus>,
     now: Instant,
@@ -175,7 +175,7 @@ pub(crate) fn format_plugins_info(
                 format!("backoff (retry in {secs}s)")
             }
             PluginState::Quarantined => {
-                format!("quarantined (run :PluginRestart {name})")
+                format!("quarantined (run :pluginrestart {name})")
             }
         };
         let _ = writeln!(out, "- {name}: {state}  crashes={}", st.crashes);
@@ -235,7 +235,7 @@ mod tests {
         assert!(text.contains("rust_analyzer  /proj  (2 open buffers)"));
         assert!(text.contains("Starting:\n  - gopls  /go\n"));
         assert!(text.contains("lua_ls  /lua  error: binary not found"));
-        assert!(text.contains("taplo  /other  (run :Trust to enable)"));
+        assert!(text.contains("taplo  /other  (run :trust to enable)"));
         assert!(text.contains("rust_analyzer  /plugin-data/worktree  (plugin data directory)"));
         assert!(text.contains("rust_analyzer  (rust)"));
     }
@@ -265,7 +265,7 @@ mod tests {
             },
         );
         let text = format_plugins_info(&map, now);
-        assert!(text.contains("demo: quarantined (run :PluginRestart demo)  crashes=4"));
+        assert!(text.contains("demo: quarantined (run :pluginrestart demo)  crashes=4"));
         assert!(text.contains("last error: stopped unexpectedly"));
         assert!(text.contains("backoff-plug: backoff (retry in 4s)  crashes=1"));
         assert!(text.contains("last error: exit 1"));

@@ -1,4 +1,4 @@
-//! Width-aware column layout and status labels for the `:Packages` screen.
+//! Width-aware column layout and status labels for the `:packages` screen.
 
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
@@ -24,7 +24,7 @@ pub(super) struct RowText {
     pub(super) color: Color,
 }
 
-/// Width-aware column positions and bounds inside the `:Packages` float.
+/// Width-aware column positions and bounds inside the `:packages` float.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ColumnLayout {
     pub(super) compact: bool,

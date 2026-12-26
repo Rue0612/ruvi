@@ -224,14 +224,14 @@ impl LspSync {
         self.shown = false;
         Some(match answer {
             TrustAnswer::No => {
-                "Language servers stay off for that folder this session (run :Trust to enable)"
+                "Language servers stay off for that folder this session (run :trust to enable)"
                     .to_owned()
             }
             TrustAnswer::Yes(root) => self.trust(&root),
         })
     }
 
-    /// Trusts the active buffer's workspace root or an explicit folder (`:Trust [path]`).
+    /// Trusts the active buffer's workspace root or an explicit folder (`:trust [path]`).
     ///
     /// Refuses paths inside the plugin data directory (`ServerGate::is_off_limits`)
     /// and returns the existing off-limits notice.
@@ -282,7 +282,7 @@ impl LspSync {
         Ok((cwd, root))
     }
 
-    /// Current snapshot of language servers for `:LspInfo`. Never blocks.
+    /// Current snapshot of language servers for `:lspinfo`. Never blocks.
     #[must_use]
     pub fn status(&self) -> LspStatus {
         let mut snapshot = self.handle.status();

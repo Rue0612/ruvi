@@ -2,6 +2,8 @@
 
 `:` opens the command line, `<CR>` runs it, `<Esc>` or `<C-c>` cancels.
 
+A command's name works in any case: `:packages` and `:Packages` are the same, and so are a plugin's. What follows the name keeps its case. The one exception is Vim's `:tabN` (previous tab), which is not `:tabn` (next tab).
+
 ## Files and quitting
 
 - `:w [file]` / `:w! [file]` — Save, or write a copy to `file` / force (`:help files`)
@@ -12,13 +14,13 @@
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
 - `:e!` — Reload from disk, dropping unsaved changes
-- `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
-- `:LspInfo` — Show the language servers: running, starting, failed, untrusted and off-limits
-- `:LspRestart [server]` — Stop and start the language servers (or one), also one that failed to start
-- `:Trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
-- `:Plugins` — Show external plugin states, crash counts, and last errors
-- `:PluginRestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
-- `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
+- `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
+- `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
+- `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
+- `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
+- `:plugins` — Show external plugin states, crash counts, and last errors
+- `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
+- `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 
 ## Open Files
 
@@ -85,5 +87,5 @@ Closing a file with unsaved changes while others stay open always asks.
 - `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
 - `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo diffthis`
 - `:h` (`:help`) — Open a topic, option, key or command
-- `:Packages` — Package screen (`:help packages`)
+- `:packages` — Package screen (`:help packages`)
 - `:se` (`:set`) — `:set wrap?` is not supported

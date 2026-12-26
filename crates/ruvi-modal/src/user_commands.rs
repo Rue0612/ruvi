@@ -1,4 +1,4 @@
-//! Ex commands added at run time (plugins): `:Store`, `:Harness`.
+//! Ex commands added at run time (plugins): `:store`, `:harness`.
 
 use std::collections::BTreeMap;
 
@@ -34,6 +34,23 @@ impl UserCommand {
 /// User commands by name, in name order so completion lists them stably.
 pub type UserCommands = BTreeMap<String, UserCommand>;
 
+/// The command the typed `name` runs, with the name it was added under:
+/// the exact one, else the one that differs only by case.
+#[must_use]
+pub fn find_user_command<'a>(
+    commands: &'a UserCommands,
+    name: &str,
+) -> Option<(&'a str, &'a UserCommand)> {
+    commands
+        .get_key_value(name)
+        .or_else(|| {
+            commands
+                .iter()
+                .find(|(added, _)| added.eq_ignore_ascii_case(name))
+        })
+        .map(|(added, command)| (added.as_str(), command))
+}
+
 impl ModalEngine {
     /// Adds the Ex command `:name`, which dispatches
     /// [`crate::DispatchOutcome::Custom`]`(id)`; what follows the name is
@@ -41,10 +58,11 @@ impl ModalEngine {
     /// argument values are shown in command-line completion.
     ///
     /// Returns `false` and changes nothing when `name` is a built-in
-    /// command or already taken, so a plugin can never shadow `:write`.
+    /// command or already taken, in any case, so a plugin can never shadow
+    /// `:write` or another plugin's command.
     pub fn register_user_command(&mut self, name: &str, command: UserCommand) -> bool {
         let builtin = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
-        if builtin || self.user_commands.contains_key(name) {
+        if builtin || find_user_command(&self.user_commands, name).is_some() {
             return false;
         }
         self.user_commands.insert(name.to_owned(), command);

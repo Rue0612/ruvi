@@ -218,13 +218,13 @@ fn a_home_too_large_to_draw_keeps_the_editor_cursor() {
 
 #[test]
 fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
-    // The home shows `:help`, `:q` or `:Harness` only when they exist
+    // The home shows `:help`, `:q` or `:harness` only when they exist
     // (decision 0024), so `home/show` lists what the user can type.
     let harness: CommandDecl =
         serde_json::from_value(serde_json::json!({ "name": "Harness", "desc": "Agents" })).unwrap();
     let params = show_params(std::iter::once(&harness), Some((80, 22)));
     let names: Vec<&str> = params.commands.iter().map(|c| c.name.as_str()).collect();
-    for name in ["help", "Packages", "quit", "q"] {
+    for name in ["help", "packages", "quit", "q"] {
         assert!(names.contains(&name), "{name} missing");
     }
     let help = params.commands.iter().find(|c| c.name == "help").unwrap();
@@ -232,7 +232,7 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
     let last = params.commands.last().unwrap();
     assert_eq!(
         (last.name.as_str(), last.desc.as_str()),
-        ("Harness", "Agents")
+        ("harness", "Agents")
     );
     assert_eq!((params.cols, params.rows), (Some(80), Some(22)));
 }
@@ -240,7 +240,7 @@ fn show_params_list_the_builtins_with_aliases_then_plugin_commands() {
 #[test]
 fn show_params_without_plugins_have_no_plugin_command() {
     let params = show_params(std::iter::empty(), None);
-    assert!(params.commands.iter().all(|c| c.name != "Harness"));
+    assert!(params.commands.iter().all(|c| c.name != "harness"));
     assert_eq!((params.cols, params.rows), (None, None));
 }
 
