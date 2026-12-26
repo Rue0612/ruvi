@@ -147,6 +147,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_home_hints(editor, modal.registry());
+    let chats = &mut externals.plugin_ui_mut().chats;
+    chats.sync_place_keys(editor, modal.registry());
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());

@@ -134,11 +134,15 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `G` | Last message, following new ones |
 | `yy` | Copy the message, line-wise, as `yy` copies a line |
 | `p` | List what waits for you (also `<leader>hp`, in any tab) |
+| `<C-n>` | Go to the next thing that waits for you, in the order of the list |
+| `-` | Show the chat's card on the map, when it has one |
 | `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
 
-**What waits for you:** the plugin says which messages wait: a review, a question, a permission. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), and `<CR>` goes to the message and opens it.
+**What waits for you:** the plugin says which messages wait: a review, a question, a permission. A plugin can also list what waits outside the open chats, such as an agent of a team. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), `<CR>` goes to the message and opens it, and `<C-t>` shows its card on the map.
+
+**Where a chat is:** the chat of an agent on a map has one line on top with the way to it, and the keys to the map and to the next thing that waits.
 
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 

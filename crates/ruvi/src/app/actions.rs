@@ -273,8 +273,8 @@ pub(crate) fn apply_host_requests(
                 }
                 Err(err) => modal.set_status_message(Some(err.to_string())),
             },
-            HostRequest::OpenPending { tab, block } => {
-                super::pending::go_to(tab, block, editor, grid, services);
+            HostRequest::OpenPending { target, map } => {
+                super::pending::go_to(&target, map, editor, grid, services);
                 sync_buffer_services(editor, modal, services, config);
             }
             HostRequest::RevealInTree(path) => {

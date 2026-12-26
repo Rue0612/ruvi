@@ -1,7 +1,6 @@
 //! The picker's live text search over the project.
 
 use std::ops::Range;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
@@ -251,8 +250,8 @@ impl PickerSource for GrepSource {
         })
     }
 
-    fn reveal(&self, index: usize) -> Option<PathBuf> {
+    fn reveal(&self, index: usize) -> Option<HostRequest> {
         let (files, hit) = self.openable(index)?;
-        files.path(hit.file)
+        files.path(hit.file).map(HostRequest::RevealInTree)
     }
 }

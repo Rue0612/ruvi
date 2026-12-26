@@ -418,8 +418,8 @@ impl Picker {
                 self.finish(request, cx);
             }
             KeyCode::Char('t') if ctrl => {
-                let path = self.source.as_ref().and_then(|s| s.reveal(self.selected));
-                self.finish(path.map(HostRequest::RevealInTree), cx);
+                let request = self.source.as_ref().and_then(|s| s.reveal(self.selected));
+                self.finish(request, cx);
             }
             KeyCode::Down => self.move_selection(1),
             KeyCode::Up => self.move_selection(-1),

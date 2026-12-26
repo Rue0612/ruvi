@@ -111,8 +111,8 @@ impl PickerSource for RecentSource {
         self.path(index).map(HostRequest::OpenFile)
     }
 
-    fn reveal(&self, index: usize) -> Option<PathBuf> {
-        self.path(index)
+    fn reveal(&self, index: usize) -> Option<HostRequest> {
+        self.path(index).map(HostRequest::RevealInTree)
     }
 }
 
