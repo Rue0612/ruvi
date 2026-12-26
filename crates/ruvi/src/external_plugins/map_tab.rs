@@ -450,7 +450,7 @@ pub(super) fn open_tab(
         tab,
         win,
         buffer,
-        view: MapView::default(),
+        view: MapView::opening(session),
         code: None,
         over: None,
         mode,

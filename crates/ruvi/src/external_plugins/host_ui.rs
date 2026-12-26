@@ -417,7 +417,8 @@ impl PluginUi {
     /// Opens and closes the map tabs with their flows (decision 0031).
     /// Returns whether the screen changed.
     pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
-        self.maps.sync(&mut self.flows, &self.reviews, editor)
+        let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
+        self.maps.follow_plugins(&mut self.flows, editor) || synced
     }
 
     /// Whether the active tab is a flow's map tab.
