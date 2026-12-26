@@ -1,8 +1,8 @@
 //! Services that start after the first frame (LSP, external plugins,
 //! package sync, ...) and the ticks the event loop gives them.
 
+use crate::app::buffers::git_signs_worker;
 use crate::*;
-use ruvi_core::git_signs::GitSignsWorker;
 
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
     Arc::new(
@@ -472,12 +472,6 @@ pub(crate) fn init_post_frame1_services(
     }
 
     services
-}
-
-fn git_signs_worker(wake: mpsc::SyncSender<AppEvent>) -> GitSignsWorker {
-    GitSignsWorker::new(Arc::new(move || {
-        let _ = wake.try_send(AppEvent::Redraw);
-    }))
 }
 
 pub(crate) fn finish_open_file(

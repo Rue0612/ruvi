@@ -2,6 +2,7 @@
 //! buffers, saving, file watcher events and saving state on exit.
 
 use crate::*;
+use ruvi_core::git_signs::GitSignsWorker;
 
 pub(crate) fn sync_buffer_services(
     editor: &mut EditorState,
@@ -384,4 +385,11 @@ fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &Wat
         }
         WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => {}
     }
+}
+
+/// The Git signs thread, which asks for a redraw when it has new marks.
+pub(crate) fn git_signs_worker(wake: std::sync::mpsc::SyncSender<AppEvent>) -> GitSignsWorker {
+    GitSignsWorker::new(std::sync::Arc::new(move || {
+        let _ = wake.try_send(AppEvent::Redraw);
+    }))
 }
