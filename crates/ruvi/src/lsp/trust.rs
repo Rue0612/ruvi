@@ -36,7 +36,7 @@ impl TrustPrompt {
                     .to_owned(),
             ],
             vec![
-                DialogChoice::new("Trust", Some('y')),
+                DialogChoice::approve("Trust"),
                 DialogChoice::new("Not now", Some('n')),
             ],
             NOT_NOW_CHOICE,

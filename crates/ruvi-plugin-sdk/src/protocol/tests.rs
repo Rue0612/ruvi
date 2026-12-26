@@ -38,6 +38,7 @@ fn confirm_choice_and_ui_confirm_params_round_trip() {
         choices: vec![choice_with_shortcut, choice_without_shortcut],
         cancel_id: Some("cancel".to_owned()),
         default_id: Some("once".to_owned()),
+        approve_id: None,
         chat: Some(ChatBlockRef {
             tab: TabRef(3),
             block: 9,

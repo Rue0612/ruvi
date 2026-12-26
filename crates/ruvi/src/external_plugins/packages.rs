@@ -286,7 +286,7 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
         vec![header, names],
         vec![
             DialogChoice::new("Deny", Some('n')),
-            DialogChoice::new("Allow", Some('y')),
+            DialogChoice::approve("Allow"),
         ],
         DENY_CHOICE,
     )

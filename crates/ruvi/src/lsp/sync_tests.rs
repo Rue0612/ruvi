@@ -78,7 +78,7 @@ fn each_root_is_asked_once_and_only_trust_trusts() {
     assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
     assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
     assert_eq!(dialog.choices[TRUST_CHOICE].label, "Trust");
-    assert_eq!(dialog.choices[TRUST_CHOICE].shortcut, Some('y'));
+    assert!(dialog.choices[TRUST_CHOICE].approve);
     assert_eq!(dialog.choices[NOT_NOW_CHOICE].shortcut, Some('n'));
     assert_eq!(dialog.cancel, NOT_NOW_CHOICE, "Esc means not now");
 

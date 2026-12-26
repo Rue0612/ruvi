@@ -96,14 +96,12 @@ impl Card {
         whole.is_some_and(|at| now.duration_since(at) >= delay)
     }
 
-    /// The answer `input` picks by its number or letter.
+    /// The answer `input` picks by its letter or a click.
     fn picked(&self, input: DialogInput) -> Option<usize> {
         let choices = self.question.choices();
         match input {
             DialogInput::Pick(index) => (index < choices.len()).then_some(index),
-            DialogInput::Shortcut(letter) => choices
-                .iter()
-                .position(|c| c.shortcut.is_some_and(|s| s.eq_ignore_ascii_case(&letter))),
+            DialogInput::Shortcut(letter) => choices.iter().position(|c| c.takes(letter)),
             _ => None,
         }
     }
@@ -245,7 +243,8 @@ impl ChatTabs {
         plugin: &str,
         params: &UiConfirmParams,
     ) -> Result<(&mut ChatTab, u64, ValidatedConfirm), ResponseError> {
-        let (question, ChatBlockRef { tab, block }) = self.check(plugin, params)?;
+        let (mut question, ChatBlockRef { tab, block }) = self.check(plugin, params)?;
+        question.bind_approve(self.options.approve_key);
         let chat = self.own(plugin, tab)?;
         chat.take_search(editor);
         let before = chat.log.version();
@@ -279,7 +278,7 @@ impl ChatTabs {
     }
 
     /// Feeds `key` to the question on the selected block of the active tab.
-    /// `<CR>` starts choosing; an answer's number or letter picks it at
+    /// `<CR>` starts choosing; an answer's letter picks it at
     /// once, unless `[keymaps]` uses the key in a chat. While the user is
     /// choosing, the question has every key. Returns whether it took the key.
     pub(crate) fn answer_key(

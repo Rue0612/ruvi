@@ -211,7 +211,7 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
         false,
     );
     rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
-    let mut dialog = DialogState::new();
+    let mut dialog = DialogState::default();
     let confirms = &mut rig.externals.plugin_ui_mut().confirms;
     assert!(dialog.try_present_confirm(&mut rig.editor, confirms));
     let title = rig.editor.dialog().unwrap().title.clone();

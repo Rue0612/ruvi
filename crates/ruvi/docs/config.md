@@ -145,13 +145,17 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 
 [keymaps.filetype.rust.normal]                      # only in Rust files
 "<leader>x" = "lsp.hover"
+
+[keymaps.dialog]                                    # in questions
+"A" = "dialog.approve"                              # say yes with `A`, not `Y`
 ```
 
-- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`) and `filetype.<filetype>.<mode>`.
+- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`), `dialog` (questions) and `filetype.<filetype>.<mode>`.
 - **Keys:** Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions:** a name below, `":command"`, or a plugin's command (`plugin.<name>.<Command>`).
 - **Priority:** popup, then filetype, then mode, then the built-in Vim keys. Yours win over the defaults.
 - `false` removes a key, and stops a built-in one such as `x` from doing anything (in a filetype table, only there). `"none"` binds a key to nothing.
+- `dialog` has one action, `dialog.approve` (default `Y`): one letter, not `j`, `k` or `q`. It is the yes of every question, in dialogs and in a chat: allow once, trust, apply. It never means "always". Its case counts, so `y` says nothing.
 - A mistake is skipped and shown once. The other keys still apply.
 - Not configurable yet: the Vim grammar itself (only disable or replace a key), and keys inside the picker, the package screen, prompts and key hints.
 
@@ -213,7 +217,8 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | --- | --- |
 | `j` `k`, `<Down>` `<Up>`, `<C-n>` `<C-p>`, `<Tab>` `<S-Tab>`, wheel | Move |
 | `<CR>`, click | Choose |
-| `1` to `9`, or the letter shown (`y`, `n`) | Choose that answer |
+| The letter shown (`s`, `n`) | Choose that answer |
+| `Y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
 A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.

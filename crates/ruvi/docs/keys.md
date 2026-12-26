@@ -147,7 +147,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
-- An answer's number or letter picks it, unless `[keymaps.chat]` uses that key.
+- An answer's letter picks it, unless `[keymaps.chat]` uses that key. `Y` says yes (`[keymaps.dialog]`, `:help config`). Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
 - A click on an answer picks it.
 
