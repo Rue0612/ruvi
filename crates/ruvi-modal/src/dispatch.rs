@@ -566,7 +566,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::JumpDiffHunk { forward, count } => {
-                editor.jump_diff_hunk(forward, count.max(1));
+                self.jump_change(editor, forward, count);
                 Ok(DispatchOutcome::Continue)
             }
             Action::JumpDiagnostic { forward, count } => {

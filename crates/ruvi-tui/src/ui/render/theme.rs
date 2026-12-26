@@ -6,6 +6,9 @@ use super::*;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
+#[path = "git_theme.rs"]
+mod git_theme;
+pub use self::git_theme::GitTheme;
 #[path = "file_icons.rs"]
 mod file_icons;
 pub use self::file_icons::{FileIconKind, FileIconPalette};
@@ -256,6 +259,8 @@ pub struct UiTheme {
     pub statusline_inactive_bg: Color,
     /// The colors of a diff, `diff_*` in theme files.
     pub diff: DiffTheme,
+    /// The colors of the Git signs, `git_*` in theme files.
+    pub git: GitTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -393,6 +398,7 @@ impl UiTheme {
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff: DiffTheme::catppuccin_mocha(),
+            git: GitTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B

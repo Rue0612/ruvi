@@ -7,6 +7,7 @@ mod decorations;
 pub mod diagnostics;
 mod diff;
 mod folds;
+mod git_signs;
 mod marks;
 mod message_area;
 mod open_files;
@@ -183,6 +184,8 @@ pub struct WindowOptions {
     pub indent_scope: bool,
     /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
     pub todo_comments: bool,
+    /// How lines that differ from the Git index look.
+    pub git_style: crate::git_signs::GitSignStyle,
     /// Minimum visual rows kept above/below the cursor when scrolling (`10`).
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`): caps the explanation
@@ -208,6 +211,7 @@ impl Default for WindowOptions {
             indent_guides: false,
             indent_scope: false,
             todo_comments: false,
+            git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
             textwidth: 80,
         }
@@ -600,6 +604,8 @@ pub struct EditorState {
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
     diff_cache: Option<Arc<DiffPairCache>>,
+    /// Lines that differ from the Git index, per buffer.
+    git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
@@ -698,6 +704,7 @@ impl EditorState {
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
             diff_cache: None,
+            git_marks: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),

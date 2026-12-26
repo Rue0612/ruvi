@@ -65,7 +65,34 @@ You can click the markers too. Theme keys: `folded_fg`, `folded_bg`, `foldcolumn
 
 ## Gutter (`statuscolumn`)
 
-From left to right: signs and marks, line number, fold marker, as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+From left to right: signs and marks, line number, fold marker or Git sign (`:help git-signs`), as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+
+## Git signs (`git-signs`)
+
+Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line, `┆` a file Git doesn't track. Ignored and unmerged files, diffs and reviews have none.
+
+The sign shares the column of the fold marker, which wins. With no fold column it goes in the sign column, and `signcolumn = "no"` hides it.
+
+- `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
+- `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
+
+Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
+
+Choose what a changed line shows, or turn it all off with `enabled = false`:
+
+```toml
+[git_signs]
+signs = true    # the character
+number = true   # the color of the line number
+line = false    # the background of the line
+backline = false # the background of its number and signs
+
+[git_signs.chars]
+add = "+"       # one cell, "" for none; also change, delete,
+change = "~"    # topdelete, changedelete and untracked
+```
+
+Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`, and `diff_add_bg`, `diff_change_bg`, `diff_delete_bg` for the backgrounds.
 
 ## Indent Guides
 

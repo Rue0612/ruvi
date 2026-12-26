@@ -2,6 +2,7 @@
 //! buffers, saving, file watcher events and saving state on exit.
 
 use crate::*;
+use ruvi_core::git_signs::GitSignsWorker;
 
 pub(crate) fn sync_buffer_services(
     editor: &mut EditorState,
@@ -163,6 +164,7 @@ pub(crate) fn on_buffer_saved(
         path: path.clone(),
     });
     invalidate_picker_paths(services, &[path]);
+    services.git_signs.refresh(bid);
     if let Some(lsp) = services.lsp.as_mut() {
         lsp.saved(editor, bid);
     }
@@ -329,18 +331,31 @@ pub(crate) fn process_watcher_events(
                 }
             }
             WatchEvent::GitStateChanged(path) => {
-                if path.file_name().is_some_and(|n| n == "HEAD") {
-                    let head = path.parent().and_then(read_git_head);
-                    if editor.statusline_settings().git_head != head {
-                        editor.set_git_head(head);
-                        changed = true;
-                    }
-                }
+                changed |= git_state_changed(&path, editor, services);
             }
         }
     }
 
     changed
+}
+
+/// The repository's `HEAD` or index changed. Returns `true` when the branch shown did.
+fn git_state_changed(
+    path: &std::path::Path,
+    editor: &mut EditorState,
+    services: &mut RuntimeServices,
+) -> bool {
+    if path.file_name().is_some_and(|n| n == "index") {
+        services.git_signs.refresh_all();
+    }
+    if path.file_name().is_some_and(|n| n == "HEAD") {
+        let head = path.parent().and_then(read_git_head);
+        if editor.statusline_settings().git_head != head {
+            editor.set_git_head(head);
+            return true;
+        }
+    }
+    false
 }
 
 /// Marks cached picker indices covering `paths` as stale without lazily loading the picker.
@@ -369,5 +384,19 @@ fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &Wat
             }
         }
         WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => {}
+    }
+}
+
+/// The Git signs thread, which asks for a redraw when it has new marks.
+pub(crate) fn git_signs_worker(wake: std::sync::mpsc::SyncSender<AppEvent>) -> GitSignsWorker {
+    GitSignsWorker::new(std::sync::Arc::new(move || {
+        let _ = wake.try_send(AppEvent::Redraw);
+    }))
+}
+
+impl RuntimeServices {
+    /// The terminal gained or lost the focus: Git may run meanwhile, or has.
+    pub(crate) fn focus_changed(&mut self) {
+        self.git_signs.refresh_all();
     }
 }

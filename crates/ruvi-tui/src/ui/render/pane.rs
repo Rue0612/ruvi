@@ -5,6 +5,7 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
+use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg};
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
@@ -425,6 +426,7 @@ pub(super) fn render_pane(
             DiffRowKind::Filler => Some(theme.diff.filler_bg),
             DiffRowKind::Modified => Some(theme.diff.change_bg),
         });
+        let diff_row_bg = diff_row_bg.or_else(|| git_line_bg(pane, entry.buffer_row, theme));
 
         if is_cursorline {
             for c in col_start..col_end {
@@ -446,6 +448,16 @@ pub(super) fn render_pane(
             }
         }
 
+        let cells = col_start..text_start_col;
+        let back = gutter_bg(
+            grid,
+            pane,
+            theme,
+            (entry.buffer_row, abs_row),
+            cells,
+            row_bg,
+        );
+
         // Render gutter like snacks.nvim's statuscolumn: signs/marks, line number, fold marker
         if sign_cols > 0 {
             let mark = pane
@@ -466,46 +478,29 @@ pub(super) fn render_pane(
                     (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
                     _ => (' ', theme.sign_fg),
                 };
-                grid.set_cell_with_char(abs_row, c, ch, fg, row_bg, None, CellModifiers::NONE);
+                grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
-        if fold_cols > 0 {
-            let fold_col = col_start + sign_cols + num_cols;
-            let marker = pane
-                .fold_markers
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .map_or(' ', |&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
-            for c in fold_col..(fold_col + fold_cols) {
-                let ch = if c == fold_col { marker } else { ' ' };
-                grid.set_cell_with_char(
-                    abs_row,
-                    c,
-                    ch,
-                    theme.foldcolumn_fg,
-                    row_bg,
-                    None,
-                    CellModifiers::NONE,
-                );
-            }
-        }
+        let right = RightColumn {
+            row: entry.buffer_row,
+            continuation: entry.is_continuation,
+            screen_row: abs_row,
+            col_start,
+            bg: back,
+        };
+        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
 
         if num_cols > 0 && !entry.is_continuation {
             let line_num =
                 compute_display_line_number(entry.buffer_row.0, pane.cursor.0.0, pane.options);
-            let num_fg = if entry.buffer_row == pane.cursor.0 {
-                theme.gutter_active_fg
-            } else {
-                theme.gutter_fg
-            };
             write_gutter_number(
                 grid,
                 abs_row,
                 col_start + sign_cols,
                 num_cols,
                 line_num,
-                num_fg,
-                row_bg,
+                number_fg(pane, entry.buffer_row, theme),
+                back,
             );
         }
 

@@ -11,6 +11,7 @@ impl RuntimeServices {
             persistent_state: PersistentState::default(),
             history: crate::app::history::History::default(),
             watcher: None,
+            git_signs: ruvi_core::git_signs::GitSignsWorker::new(std::sync::Arc::new(|| {})),
             plugins,
             externals: None,
             plugin_events: Vec::new(),
