@@ -9,7 +9,7 @@ use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink};
 use ruvi_core::flow::{FlowBorder, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 
 use super::card_joints::{Joints, Side};
@@ -19,6 +19,9 @@ use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP,
 /// How far the shapes behind a map are from its background to a card's, in
 /// thousandths.
 const SHADOW_STRENGTH: u16 = 560;
+
+/// How many rows a label may move down to be clear of lines.
+const LABEL_ROWS: usize = 3;
 
 /// The pipe glyphs of a link with a style, indexed like [`PIPE_GLYPHS`].
 const HEAVY_GLYPHS: [Option<&str>; 16] = [
@@ -325,7 +328,16 @@ pub(super) fn draw_links(
     }
     let selected = map.boxes.iter().position(|b| b.selected);
     let mut left_out = Vec::new();
-    for links in beside.values() {
+    // Short ones first: a long line drawn first can be in the way of several.
+    let length = |link: &&MapLink| {
+        ends(map, link).map_or(0, |(a, b)| {
+            (a.x + a.width / 2).abs_diff(b.x + b.width / 2)
+                + a.middle_row().abs_diff(b.middle_row())
+        })
+    };
+    let mut beside: Vec<_> = beside.into_values().collect();
+    beside.sort_by_key(|links| links.iter().map(length).sum::<usize>());
+    for links in &beside {
         let drawn: Vec<_> = links
             .iter()
             .filter_map(|link| {
@@ -383,6 +395,16 @@ pub(super) fn draw_labels(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, 
             .saturating_sub(wide / 2)
             .min(last);
         let style = (link_color(link.style, theme), theme.bg, CellModifiers::NONE);
+        // Under a line that runs where the label would go.
+        let free = |y: usize| {
+            (x..x + wide).all(|x| {
+                let cell = canvas.cell(x, y).and_then(|(row, col)| grid.get(row, col));
+                let along =
+                    |g: &CellGrapheme| matches!(g, CellGrapheme::Inline(g) if g == "━" || g == "─");
+                cell.is_none_or(|cell| !along(&cell.grapheme))
+            })
+        };
+        let y = (y..y + LABEL_ROWS).find(|&y| free(y)).unwrap_or(y);
         super::map::put_map_text(grid, canvas, (x, y), label, style);
     }
 }

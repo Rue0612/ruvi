@@ -72,26 +72,42 @@ impl Window<'_> {
     }
 }
 
-/// The cell outside the middle of each side of `card`, with the step out of
-/// it.
+/// The cells where a line may leave or meet `card`, with the step out of it:
+/// three over and under it, so that several lines need not cross, and one
+/// beside each end.
 fn doors(card: &MapBox) -> impl Iterator<Item = (At, usize, Side)> {
-    let (x, y) = (card.x + card.width / 2, card.middle_row());
-    [
-        card.y.checked_sub(1).map(|up| ((x, up), 0, Side::Above)),
-        Some(((x, card.y + card.height), 1, Side::Below)),
-        card.x.checked_sub(1).map(|left| ((left, y), 2, Side::Left)),
-        Some(((card.x + card.width, y), 3, Side::Right)),
-    ]
-    .into_iter()
-    .flatten()
+    let sixth = card.width / 6;
+    let across = [card.width / 2, sixth, card.width.saturating_sub(sixth + 1)];
+    let (x, y) = (card.x, card.middle_row());
+    let over = card.y.checked_sub(1);
+    let under = card.y + card.height;
+    let above = across.into_iter().filter_map(move |dx| {
+        let row = over?;
+        Some(((x + dx, row), 0, Side::Above))
+    });
+    let below = across
+        .into_iter()
+        .map(move |dx| ((x + dx, under), 1, Side::Below));
+    let left = x.checked_sub(1).map(|left| ((left, y), 2, Side::Left));
+    let right = Some(((x + card.width, y), 3, Side::Right));
+    above.chain(below).chain(left).chain(right)
+}
+
+/// Where along its side a line meets a card, from the cell outside it.
+const fn along((x, y): At, side: Side) -> usize {
+    match side {
+        Side::Above | Side::Below => x,
+        Side::Left | Side::Right => y,
+    }
 }
 
 /// A path from `from` to `to`: the arms of each of its cells, and the sides
 /// it leaves and meets the cards by.
 struct Path {
     cells: Vec<(At, u8)>,
-    leaves: Side,
-    enters: Side,
+    /// The side and the column or row there.
+    leaves: (Side, usize),
+    enters: (Side, usize),
 }
 
 /// The cheapest path between two cards in `window`.
@@ -101,10 +117,16 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
     let mut came: Vec<Option<(At, usize)>> = vec![None; states];
     let state = |at: At, step: usize| window.index(at).map(|i| i * STEPS.len() + step);
     let mut next = BinaryHeap::new();
-    for (at, step, _) in doors(from) {
+    // Of two ways that cost the same, the one under the cards and from the
+    // middle of a side.
+    for (at, step, side) in doors(from) {
         if let Some(s) = state(at, step).filter(|_| window.open(at)) {
-            cost[s] = 0;
-            next.push(Reverse((0, at, step)));
+            let middle = from.x + from.width / 2;
+            let up_or_down = matches!(side, Side::Above | Side::Below);
+            let off = usize::from(up_or_down && at.0 != middle);
+            let spent = usize::from(side == Side::Above) + off;
+            cost[s] = spent;
+            next.push(Reverse((spent, at, step)));
         }
     }
     let mut looks = 0;
@@ -128,6 +150,8 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
                 back = before;
             }
             let (_, _, leaves) = doors(from).find(|&(d, out, _)| (d, out) == back)?;
+            let leaves = (leaves, along(back.0, leaves));
+            let enters = (enters, along(at, enters));
             return Some(Path {
                 cells,
                 leaves,
@@ -227,11 +251,7 @@ impl Pipes<'_> {
             self.add(at, Pipe { rank, arms, color });
             own.insert(at);
         }
-        for (card, side) in [(from, path.leaves), (to, path.enters)] {
-            let at = match side {
-                Side::Above | Side::Below => card.x + card.width / 2,
-                Side::Left | Side::Right => card.middle_row(),
-            };
+        for (card, (side, at)) in [(from, path.leaves), (to, path.enters)] {
             self.joints.add(card, at, side, rank, color);
         }
     }
