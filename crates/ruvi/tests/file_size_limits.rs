@@ -20,7 +20,6 @@ const MAX_FILE_LINES: usize = 500;
 /// Split them in follow-up PRs and delete their entries; never add one.
 const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-core/src/buffer.rs", 1395),
-    ("ruvi-core/src/diagnostics.rs", 589),
     ("ruvi-core/src/display_map.rs", 1012),
     ("ruvi-core/src/editor/mod.rs", 1542),
     ("ruvi-core/src/indent_guides.rs", 1361),

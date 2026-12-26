@@ -851,14 +851,14 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
     let theme = UiTheme::default();
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    // [sign 2][number 4]text, then 4 spaces, then `■ message`.
+    // [sign 2][number 4]text, then 4 spaces, then `E:/W:/I:/H: message`.
     assert_eq!(
         grid.row_text(0).trim_end(),
-        "Eq  1 let x = 1;    \u{25a0} unused `x`"
+        "Eq  1 let x = 1;    E: unused `x`"
     );
     assert_eq!(
         grid.row_text(1).trim_end(),
-        "H   2 let y = 2;    \u{25a0} hint here"
+        "H   2 let y = 2;    H: hint here"
     );
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.diagnostic_hint_fg);

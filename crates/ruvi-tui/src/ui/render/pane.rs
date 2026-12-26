@@ -1262,9 +1262,14 @@ pub(super) fn render_diagnostics(
         let d1_abs = display_width_advance(line, from, d0_abs, to, layout.tabstop);
         let d0 = d0_abs - seg_dcol;
         let d1 = d1_abs - seg_dcol;
+        let color = diagnostic_fg(severity, theme);
         for d in d0..d1 {
             if let Some(sc) = screen_col(entry.breakindent_cols + d) {
-                curl_cell(grid, abs_row, sc, diagnostic_fg(severity, theme));
+                match severity {
+                    DiagnosticSeverity::Error => curl_cell(grid, abs_row, sc, color),
+                    DiagnosticSeverity::Warn => underline_cell(grid, abs_row, sc, color),
+                    DiagnosticSeverity::Info | DiagnosticSeverity::Hint => {}
+                }
             }
         }
     }
@@ -1282,7 +1287,9 @@ pub(super) fn render_diagnostics(
             diagnostic_fg(*severity, theme),
             diagnostic_bg(*severity, theme),
         );
-        for ch in std::iter::once('\u{25a0}')
+        for ch in severity
+            .prefix()
+            .chars()
             .chain(std::iter::once(' '))
             .chain(sanitize_text(message).chars())
         {
