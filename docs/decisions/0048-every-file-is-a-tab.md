@@ -21,6 +21,12 @@ How a file closes:
 - `:only` has no single file to ask about, so it stops.
 - The jump list goes along to the next tab, so `<C-o>` still goes back.
 
+The preview tab:
+- A file is the preview from the moment it gets a tab until it is edited. A file that was edited stays, also after an undo.
+- Splitting it keeps it, and so does pinning: `<leader>k` (`tab.pin`), `:pin` or a double click on the tab.
+- Files named on the command line or with `:tabnew` are not previews.
+- The preview closes like any tab, so its local marks go with it. It had no changes to lose.
+
 Files opened in the background:
 - One with unsaved changes gets a tab at the end of the bar, and the user stays where they are. A language server's rename does this.
 - One with none, such as a file a review already saved, has no tab and is not listed. Ruvi keeps its text only so that undo still works.
@@ -33,5 +39,4 @@ Files opened in the background:
 - A tab for every file, with no preview tab: tabs pile up while you only look around.
 
 **Open:**
-- How to pin a tab.
 - The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.
