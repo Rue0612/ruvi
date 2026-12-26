@@ -18,6 +18,7 @@
 - `packages` (`packages.lock`, `sync`, `rollback`) — Grammars, servers and plugins
 - `plugin-api` (`ruvi-plugin.toml`, `capabilities`) — Writing a plugin
 - `agents` (`worktrees`) — Agents, from the ruvi-harness plugin
+- `review` (`code-review`, `hunk`) — Code review bindings, navigation and finishing
 - `cli` (`flags`, `install-grammar`) — Command line
 - `install` (`uninstall`) — Install, update and remove Ruvi
 

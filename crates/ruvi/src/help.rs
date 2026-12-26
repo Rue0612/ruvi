@@ -179,6 +179,12 @@ const TOPICS: &[HelpTopic] = &[
         markdown: include_str!("../docs/agents.md"),
     },
     HelpTopic {
+        name: "review",
+        title: "Code Review",
+        aliases: &["review", "code-review", "hunk", "hunks"],
+        markdown: include_str!("../docs/review.md"),
+    },
+    HelpTopic {
         name: "cli",
         title: "Command Line",
         aliases: &["command-line", "flags", "install-grammar", "grammars"],

@@ -200,6 +200,7 @@ fn finishing_closes_the_tab_and_its_buffers() {
     let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
     let tabs = editor.tabs().len();
     let draft = editor.active_buffer_id();
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "skip", &mut editor);
     let _ = ui.review_command(FINISH, "", &mut editor);
     assert_eq!(editor.tabs().len(), tabs - 1);
     assert!(editor.buffer(draft).is_none());
@@ -309,8 +310,14 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     std::fs::write(&path, BEFORE).unwrap();
     let asked = ui.review_command(FINISH, "", &mut editor);
     assert!(
-        matches!(&asked, ReviewCommand::ConfirmFinish { review, files }
-            if *review == id && files.len() == 1 && files[0].path == "build.rs"),
+        matches!(
+            &asked,
+            ReviewCommand::ConfirmFinish {
+                review,
+                files,
+                pending_hunks: 1,
+            } if *review == id && files.len() == 1 && files[0].path == "build.rs"
+        ),
         "{asked:?}"
     );
     assert_eq!(ui.reviews.store.sessions().len(), 1);
@@ -320,10 +327,40 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     assert!(ui.finish_review(id, &mut editor).is_some());
 }
 
+/// Finishing while pending hunks remain across any file asks first and
+/// reports the total pending count before applying anything.
+#[test]
+fn finishing_asks_first_when_pending_hunks_remain() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib_path = dir.path().canonicalize().unwrap().join("lib.rs");
+    std::fs::write(&lib_path, BEFORE).unwrap();
+    let files = [
+        (lib_path.to_str().unwrap(), BEFORE, AFTER),
+        ("src/main.rs", "a\n", "A\n"),
+    ];
+    let (mut ui, mut editor, id) = open(&files);
+    let session = ui.reviews.store.active_mut().unwrap();
+    session.root = lib_path.parent().unwrap().to_path_buf();
+    session.files[0].disk = Some(DiskBase::of(&ruvi_core::io::load_file(&lib_path).unwrap()));
+    let _ = ui.review_command(ACCEPT_HUNK, "", &mut editor);
+    let asked = ui.review_command(FINISH, "", &mut editor);
+    assert_eq!(
+        asked,
+        ReviewCommand::ConfirmFinish {
+            review: id,
+            files: Vec::new(),
+            pending_hunks: 2,
+        }
+    );
+    assert_eq!(ui.reviews.store.sessions().len(), 1);
+    assert!(ui.take_notices().is_empty());
+}
+
 /// With the change rejected there is nothing to ask.
 #[test]
 fn finishing_does_not_ask_about_a_rejected_file() {
     let (mut ui, mut editor, _) = open(&[("build.rs", BEFORE, AFTER)]);
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "unneeded", &mut editor);
     let done = ui.review_command(FINISH, "", &mut editor);
     assert_eq!(done, ReviewCommand::Done(None));
     assert_eq!(ui.reviews.store.sessions().len(), 0);
@@ -335,6 +372,7 @@ fn finishing_does_not_ask_about_a_rejected_file() {
 fn finishing_keeps_a_file_opened_beside_the_review() {
     let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
     let tab = editor.active_tab_id();
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "skip", &mut editor);
     editor.split_active(SplitAxis::Vertical, true);
     let notes = editor.open_text("notes", Some(PathBuf::from("/work/notes")));
     type_at_start(&mut editor, "my ").unwrap();

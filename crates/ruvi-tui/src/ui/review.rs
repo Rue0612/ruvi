@@ -13,6 +13,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::statusline::truncate_start;
 
 const LEAD: &str = " Review: ";
 const SEPARATOR: &str = " │ ";
@@ -22,7 +23,13 @@ const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
 const RECOMMENDED_SUFFIX: &str = " (recommended)";
 const REASON_PREFIX: &str = ": ";
+const HELP_HINT: &str = ":h review";
 const ELLIPSIS: &str = "…";
+const MIN_PATH_WIDTH: usize = 14;
+const MAX_PATH_FLOOR: usize = 24;
+const MIN_TRIMMED_PATH: usize = 6;
+const MIN_TRIMMED_REASON: usize = 6;
+const MIN_TRIMMED_NOTE: usize = 12;
 
 /// Words for the view on screen.
 const fn layout_words(layout: ReviewLayout) -> &'static str {
@@ -49,6 +56,206 @@ const fn decision_fg(decision: HunkDecision, theme: &UiTheme) -> Color {
     }
 }
 
+/// Keeps the start of `text` within `max` columns, marking a cut with `…`.
+fn truncate_end(text: &str, max: usize) -> String {
+    if text.width() <= max {
+        return text.to_owned();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    if max == 1 {
+        return ELLIPSIS.to_owned();
+    }
+    let limit = max - 1;
+    let mut out = String::new();
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let w = grapheme.width();
+        if used + w > limit {
+            break;
+        }
+        out.push_str(grapheme);
+        used += w;
+    }
+    out.push_str(ELLIPSIS);
+    out
+}
+
+/// Segments selected for one row of the review bar within a column budget.
+struct BarPlan {
+    title: Option<String>,
+    file_path: Option<String>,
+    file_pos: Option<String>,
+    hunk: Option<(String, HunkDecision, Option<String>)>,
+    counts: (usize, usize, usize),
+    layout: Option<(&'static str, bool)>,
+    note: Option<String>,
+    show_help_hint: bool,
+}
+
+fn plan_file_segment(
+    snapshot: &ReviewSnapshot,
+    remaining: &mut usize,
+) -> (Option<(String, usize)>, Option<String>) {
+    let Some(file) = snapshot.files.get(snapshot.active_file) else {
+        return (None, None);
+    };
+    let raw_path = sanitize_text(&file.path.display().to_string()).into_owned();
+    let full_w = raw_path.width();
+    let name_w = file
+        .path
+        .file_name()
+        .map_or(0, |n| sanitize_text(&n.to_string_lossy()).width());
+    let floor = full_w.min(
+        name_w
+            .saturating_add(1)
+            .clamp(MIN_PATH_WIDTH, MAX_PATH_FLOOR),
+    );
+    let pos = format!(" ({}/{})", snapshot.active_file + 1, snapshot.files.len());
+    let pos_w = pos.width();
+    let sep_w = SEPARATOR.width();
+
+    if *remaining >= sep_w + floor + pos_w {
+        *remaining -= sep_w + floor + pos_w;
+        (Some((raw_path, floor)), Some(pos))
+    } else if *remaining >= sep_w + full_w.min(MIN_TRIMMED_PATH) + pos_w {
+        let alloc = (*remaining - sep_w - pos_w).min(full_w);
+        *remaining -= sep_w + alloc + pos_w;
+        (Some((raw_path, alloc)), Some(pos))
+    } else if *remaining >= sep_w + full_w.min(MIN_TRIMMED_PATH) {
+        let alloc = (*remaining - sep_w).min(full_w);
+        *remaining -= sep_w + alloc;
+        (Some((raw_path, alloc)), None)
+    } else {
+        (None, None)
+    }
+}
+
+fn plan_reason(raw_reason: Option<&str>, remaining: &mut usize) -> Option<String> {
+    let reason = sanitize_text(raw_reason?).into_owned();
+    let prefix_w = REASON_PREFIX.width();
+    let reason_w = reason.width();
+    if *remaining >= prefix_w + reason_w {
+        *remaining -= prefix_w + reason_w;
+        Some(reason)
+    } else if *remaining >= prefix_w + MIN_TRIMMED_REASON {
+        let avail = *remaining - prefix_w;
+        *remaining = 0;
+        Some(truncate_end(&reason, avail))
+    } else {
+        None
+    }
+}
+
+fn plan_review_bar(snapshot: &ReviewSnapshot, width: usize) -> BarPlan {
+    let sep_w = SEPARATOR.width();
+    let counts = snapshot.files.iter().fold((0, 0, 0), |acc, f| {
+        (acc.0 + f.counts.0, acc.1 + f.counts.1, acc.2 + f.counts.2)
+    });
+    let counts_w = format!(
+        "{ACCEPTED_GLYPH}{} {REJECTED_GLYPH}{} {PENDING_GLYPH}{}",
+        counts.0, counts.1, counts.2
+    )
+    .width();
+
+    // Tier 1 (critical): active hunk position + decision, and aggregate counts.
+    let hunk_core = snapshot.files.get(snapshot.active_file).and_then(|file| {
+        let decision = snapshot.active_decision?;
+        let total = file.counts.0 + file.counts.1 + file.counts.2;
+        Some((
+            format!("hunk {}/{total} ", snapshot.active_hunk + 1),
+            decision,
+        ))
+    });
+    let hunk_w = hunk_core.as_ref().map_or(0, |(prefix, d)| {
+        prefix.width() + decision_word(*d).width() + sep_w
+    });
+    let mut remaining = width.saturating_sub(1 + hunk_w + counts_w);
+
+    // Tier 2: start-truncated file path floor + file position.
+    let (mut file_alloc, file_pos) = plan_file_segment(snapshot, &mut remaining);
+
+    // Tier 3: rejection reason on the active hunk.
+    let hunk = hunk_core.map(|(prefix, decision)| {
+        let reason = plan_reason(snapshot.active_reason.as_deref(), &mut remaining);
+        (prefix, decision, reason)
+    });
+
+    // Tier 4: diff layout name.
+    let layout_text = layout_words(snapshot.layout);
+    let mut layout = (remaining >= sep_w + layout_text.width()).then(|| {
+        remaining -= sep_w + layout_text.width();
+        (layout_text, false)
+    });
+
+    // Tier 5: review title (replaces the 1-column leading space with `LEAD`).
+    let clean_title = sanitize_text(&snapshot.title).into_owned();
+    let title_cost = LEAD.width().saturating_sub(1) + clean_title.width() + sep_w;
+    let title = (!clean_title.is_empty() && remaining >= title_cost).then(|| {
+        remaining -= title_cost;
+        clean_title
+    });
+
+    // Tier 6: `(recommended)` suffix.
+    if snapshot.recommended
+        && let Some((_, ref mut rec)) = layout
+        && remaining >= RECOMMENDED_SUFFIX.width()
+    {
+        *rec = true;
+        remaining -= RECOMMENDED_SUFFIX.width();
+    }
+
+    // Tier 7: full agent note when it fits intact.
+    let clean_note = snapshot
+        .note
+        .as_deref()
+        .map(|n| sanitize_text(n).into_owned());
+    let note_prefix_w = sep_w + NOTE_PREFIX.width();
+    let mut note = clean_note.as_ref().and_then(|text| {
+        let cost = note_prefix_w + text.width();
+        (remaining >= cost).then(|| {
+            remaining -= cost;
+            text.clone()
+        })
+    });
+
+    // Tier 8: compact discoverability hint.
+    let hint_cost = sep_w + HELP_HINT.width();
+    let show_help_hint = remaining >= hint_cost;
+    if show_help_hint {
+        remaining -= hint_cost;
+    }
+
+    // Tier 8b: trimmed agent note when it did not fit in full.
+    if note.is_none()
+        && let Some(text) = clean_note
+        && remaining >= note_prefix_w + MIN_TRIMMED_NOTE
+    {
+        let avail = remaining - note_prefix_w;
+        remaining = 0;
+        note = Some(truncate_end(&text, avail));
+    }
+
+    // Tier 9: expand truncated file path with any leftover budget.
+    let file_path = file_alloc.take().map(|(raw, mut alloc)| {
+        let extra = remaining.min(raw.width().saturating_sub(alloc));
+        alloc += extra;
+        truncate_start(&raw, alloc)
+    });
+
+    BarPlan {
+        title,
+        file_path,
+        file_pos,
+        hunk,
+        counts,
+        layout,
+        note,
+        show_help_hint,
+    }
+}
+
 /// Draws the bar of `snapshot` in the first row of `area`.
 pub fn render_review_bar(
     snapshot: &ReviewSnapshot,
@@ -59,48 +266,63 @@ pub fn render_review_bar(
     if area.height == 0 || area.width == 0 {
         return;
     }
+    let plan = plan_review_bar(snapshot, usize::from(area.width));
     let mut pen = Pen::new(grid, area, theme.statusline_bg);
     let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
-    pen.put(
-        LEAD,
-        theme.plugin_fg(PluginRole::Accent),
-        CellModifiers::BOLD,
-    );
-    pen.put(&sanitize_text(&snapshot.title), fg, CellModifiers::BOLD);
-    if let Some(file) = snapshot.files.get(snapshot.active_file) {
-        pen.put(SEPARATOR, muted, CellModifiers::NONE);
-        let path = file.path.display().to_string();
-        pen.put(&sanitize_text(&path), fg, CellModifiers::NONE);
-        let position = format!(" ({}/{})", snapshot.active_file + 1, snapshot.files.len());
-        pen.put(&position, muted, CellModifiers::NONE);
-        let (accepted, rejected, pending) = file.counts;
-        if let Some(decision) = snapshot.active_decision {
-            pen.put(SEPARATOR, muted, CellModifiers::NONE);
-            let total = accepted + rejected + pending;
-            let hunk = format!("hunk {}/{total} ", snapshot.active_hunk + 1);
-            pen.put(&hunk, fg, CellModifiers::NONE);
-            let decision_color = decision_fg(decision, theme);
-            pen.put(decision_word(decision), decision_color, CellModifiers::BOLD);
-            if let Some(reason) = &snapshot.active_reason {
-                pen.put(REASON_PREFIX, muted, CellModifiers::NONE);
-                pen.put(&sanitize_text(reason), fg, CellModifiers::NONE);
-            }
-        }
+    let mut wrote = false;
+
+    if let Some(title) = &plan.title {
+        pen.put(
+            LEAD,
+            theme.plugin_fg(PluginRole::Accent),
+            CellModifiers::BOLD,
+        );
+        pen.put(title, fg, CellModifiers::BOLD);
+        wrote = true;
+    } else {
+        pen.put(" ", fg, CellModifiers::NONE);
     }
-    let (accepted, rejected, pending) = snapshot.files.iter().fold((0, 0, 0), |acc, f| {
-        (acc.0 + f.counts.0, acc.1 + f.counts.1, acc.2 + f.counts.2)
-    });
-    pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    let ok = theme.plugin_fg(PluginRole::Ok);
+
+    if let Some(path) = &plan.file_path {
+        if wrote {
+            pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        }
+        pen.put(path, fg, CellModifiers::NONE);
+        if let Some(pos) = &plan.file_pos {
+            pen.put(pos, muted, CellModifiers::NONE);
+        }
+        wrote = true;
+    }
+
+    if let Some((hunk, decision, reason)) = &plan.hunk {
+        if wrote {
+            pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        }
+        pen.put(hunk, fg, CellModifiers::NONE);
+        pen.put(
+            decision_word(*decision),
+            decision_fg(*decision, theme),
+            CellModifiers::BOLD,
+        );
+        if let Some(reason) = reason {
+            pen.put(REASON_PREFIX, muted, CellModifiers::NONE);
+            pen.put(reason, fg, CellModifiers::NONE);
+        }
+        wrote = true;
+    }
+
+    if wrote {
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    }
+    let (accepted, rejected, pending) = plan.counts;
     pen.put(
         &format!("{ACCEPTED_GLYPH}{accepted} "),
-        ok,
+        theme.plugin_fg(PluginRole::Ok),
         CellModifiers::NONE,
     );
-    let bad = theme.plugin_fg(PluginRole::Error);
     pen.put(
         &format!("{REJECTED_GLYPH}{rejected} "),
-        bad,
+        theme.plugin_fg(PluginRole::Error),
         CellModifiers::NONE,
     );
     pen.put(
@@ -108,19 +330,28 @@ pub fn render_review_bar(
         muted,
         CellModifiers::NONE,
     );
-    pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    pen.put(layout_words(snapshot.layout), fg, CellModifiers::NONE);
-    if snapshot.recommended {
-        pen.put(RECOMMENDED_SUFFIX, muted, CellModifiers::NONE);
+
+    if let Some((layout_text, recommended)) = plan.layout {
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        pen.put(layout_text, fg, CellModifiers::NONE);
+        if recommended {
+            pen.put(RECOMMENDED_SUFFIX, muted, CellModifiers::NONE);
+        }
     }
-    if let Some(note) = &snapshot.note {
+
+    if let Some(note) = &plan.note {
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
         pen.put(
             NOTE_PREFIX,
             theme.plugin_fg(PluginRole::Info),
             CellModifiers::BOLD,
         );
-        pen.put(&sanitize_text(note), fg, CellModifiers::NONE);
+        pen.put(note, fg, CellModifiers::NONE);
+    }
+
+    if plan.show_help_hint {
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        pen.put(HELP_HINT, muted, CellModifiers::NONE);
     }
 }
 
@@ -201,8 +432,8 @@ impl<'a> Pen<'a> {
             if width == 0 {
                 continue;
             }
-            if self.col.saturating_add(width) >= self.end {
-                let last = self.end.saturating_sub(1).max(self.col);
+            if self.col.saturating_add(width) > self.end {
+                let last = self.end.saturating_sub(1);
                 self.grid
                     .set_cell(self.row, last, ELLIPSIS, fg, self.bg, None, modifiers);
                 self.full = true;
@@ -216,144 +447,5 @@ impl<'a> Pen<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use ruvi_core::review::{ReviewFileSummary, ReviewLayout};
-
-    use super::*;
-
-    fn snapshot(title: &str) -> ReviewSnapshot {
-        ReviewSnapshot {
-            id: 1,
-            title: title.to_owned(),
-            layout: ReviewLayout::SideBySide,
-            files: vec![
-                ReviewFileSummary {
-                    path: PathBuf::from("src/lib.rs"),
-                    counts: (1, 0, 1),
-                    active: true,
-                },
-                ReviewFileSummary {
-                    path: PathBuf::from("src/main.rs"),
-                    counts: (0, 1, 0),
-                    active: false,
-                },
-            ],
-            active_file: 0,
-            active_hunk: 1,
-            active_decision: Some(HunkDecision::Pending),
-            recommended: true,
-            active_reason: None,
-            note: Some("check the error path".to_owned()),
-        }
-    }
-
-    fn bar(width: u16, rows: u16, title: &str) -> CellGrid {
-        let mut grid = CellGrid::new(width, rows);
-        let area = Rect {
-            row: rows - 1,
-            col: 0,
-            width,
-            height: 1,
-        };
-        render_review_bar(&snapshot(title), area, &mut grid, &UiTheme::default());
-        grid
-    }
-
-    #[test]
-    fn the_bar_names_the_file_the_hunk_and_the_decisions() {
-        let grid = bar(120, 3, "Turn 3");
-        let text = grid.row_text(2);
-        for part in [
-            "Review: Turn 3",
-            "src/lib.rs (1/2)",
-            "hunk 2/2 pending",
-            "✓1 ✗1 ·1 │ side by side (recommended)",
-            "ℹ check the error path",
-        ] {
-            assert!(text.contains(part), "{part:?} in {text:?}");
-        }
-        assert_eq!(grid.row_text(0).trim(), "");
-    }
-
-    #[test]
-    fn a_narrow_bar_is_cut_and_control_characters_are_not_drawn() {
-        let grid = bar(20, 1, "a\u{1b}[31mb");
-        let text = grid.row_text(0);
-        assert!(text.trim_end().ends_with(ELLIPSIS), "{text:?}");
-        assert!(!text.contains('\u{1b}'), "{text:?}");
-    }
-}
-
-#[cfg(test)]
-mod reason_tests {
-    use std::path::PathBuf;
-
-    use ruvi_core::review::{ReviewFileSummary, ReviewLayout};
-
-    use super::*;
-
-    #[test]
-    fn a_rejected_hunk_shows_its_reason_in_the_bar() {
-        let snapshot = ReviewSnapshot {
-            id: 1,
-            title: "Turn".to_owned(),
-            layout: ReviewLayout::Inline,
-            files: vec![ReviewFileSummary {
-                path: PathBuf::from("a.rs"),
-                counts: (0, 1, 0),
-                active: true,
-            }],
-            active_file: 0,
-            active_hunk: 0,
-            active_decision: Some(HunkDecision::Rejected),
-            recommended: false,
-            active_reason: Some("breaks the parser".to_owned()),
-            note: None,
-        };
-        let mut grid = CellGrid::new(100, 1);
-        let area = Rect {
-            row: 0,
-            col: 0,
-            width: 100,
-            height: 1,
-        };
-        render_review_bar(&snapshot, area, &mut grid, &UiTheme::default());
-        let text = grid.row_text(0);
-        assert!(
-            text.contains("hunk 1/1 rejected: breaks the parser"),
-            "{text:?}"
-        );
-        assert!(text.contains("inline"), "{text:?}");
-        assert!(!text.contains("(recommended)"), "{text:?}");
-    }
-
-    #[test]
-    fn the_map_code_bar_names_the_node_the_file_and_the_mode() {
-        let mut grid = CellGrid::new(80, 1);
-        let area = Rect {
-            row: 0,
-            col: 0,
-            width: 80,
-            height: 1,
-        };
-        let bar = MapCodeBar {
-            node: "Parse the header",
-            path: "src/parse.rs",
-            editing: false,
-        };
-        render_map_code_bar(bar, area, &mut grid, &UiTheme::default());
-        let text = grid.row_text(0);
-        assert!(
-            text.starts_with(" Map: Parse the header │ src/parse.rs │ browsing"),
-            "{text:?}"
-        );
-        let editing = MapCodeBar {
-            editing: true,
-            ..bar
-        };
-        render_map_code_bar(editing, area, &mut grid, &UiTheme::default());
-        assert!(grid.row_text(0).contains("│ editing"));
-    }
-}
+#[path = "review_tests.rs"]
+mod tests;

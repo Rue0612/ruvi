@@ -160,7 +160,7 @@ fn group(strings: &[String]) -> String {
 
 /// Keeps the end of `text` within `max` columns, marking the cut with `<`
 /// like Neovim's `%<`.
-fn truncate_start(text: &str, max: usize) -> String {
+pub(super) fn truncate_start(text: &str, max: usize) -> String {
     if text_width(text) <= max {
         return text.to_owned();
     }

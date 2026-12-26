@@ -66,9 +66,13 @@ pub(crate) fn run_command(
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }
-        ReviewCommand::ConfirmFinish { review, files } => {
+        ReviewCommand::ConfirmFinish {
+            review,
+            files,
+            pending_hunks,
+        } => {
             let owner = DialogOwner::ReviewFinish(review);
-            let dialog = finish_dialog(&files);
+            let dialog = finish_dialog(&files, pending_hunks);
             if !services.dialog.open_host_question(editor, owner, dialog) {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
@@ -95,16 +99,26 @@ fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
     .select(KEEP_REVIEWING)
 }
 
-/// The question before applying a review that writes `files`, which can run
+/// The question before applying a review that has undecided `pending_hunks`
+/// (which will be rejected and discarded) and/or writes `files` that can run
 /// on their own.
-fn finish_dialog(files: &[RunningFile]) -> DialogSnapshot {
-    let what = if files.len() == 1 {
-        "This file can run without you calling it:"
-    } else {
-        "These files can run without you calling them:"
-    };
-    let mut body = vec![what.to_owned()];
-    body.extend(files.iter().map(|f| format!("{} ({})", f.path, f.when)));
+fn finish_dialog(files: &[RunningFile], pending_hunks: usize) -> DialogSnapshot {
+    let mut body = Vec::new();
+    if pending_hunks > 0 {
+        let noun = if pending_hunks == 1 { "hunk" } else { "hunks" };
+        body.push(format!(
+            "{pending_hunks} pending {noun} will be rejected and discarded."
+        ));
+    }
+    if !files.is_empty() {
+        let what = if files.len() == 1 {
+            "This file can run without you calling it:"
+        } else {
+            "These files can run without you calling them:"
+        };
+        body.push(what.to_owned());
+        body.extend(files.iter().map(|f| format!("{} ({})", f.path, f.when)));
+    }
     body.push("Apply the review?".to_owned());
     DialogSnapshot::new(
         FINISH_TITLE,
@@ -178,11 +192,53 @@ mod tests {
             path: path.to_owned(),
             when: "runs at the next build",
         };
-        let dialog = finish_dialog(&[file("build.rs"), file("macros/src/lib.rs")]);
+        let dialog = finish_dialog(&[file("build.rs"), file("macros/src/lib.rs")], 0);
         assert_eq!(dialog.body[1], "build.rs (runs at the next build)");
         assert_eq!(dialog.body[2], "macros/src/lib.rs (runs at the next build)");
         assert_eq!(dialog.selected, KEEP_REVIEWING);
         assert_eq!(dialog.cancel, KEEP_REVIEWING);
         assert_eq!(dialog.choices[APPLY].label, "Apply");
+    }
+
+    #[test]
+    fn the_finish_question_warns_about_pending_hunks_and_defaults_to_keep_reviewing() {
+        let one = finish_dialog(&[], 1);
+        assert_eq!(
+            one.body,
+            vec![
+                "1 pending hunk will be rejected and discarded.",
+                "Apply the review?",
+            ]
+        );
+        assert_eq!(one.selected, KEEP_REVIEWING);
+        assert_eq!(one.cancel, KEEP_REVIEWING);
+
+        let many = finish_dialog(&[], 3);
+        assert_eq!(
+            many.body[0],
+            "3 pending hunks will be rejected and discarded."
+        );
+        assert_eq!(many.selected, KEEP_REVIEWING);
+        assert_eq!(many.cancel, KEEP_REVIEWING);
+    }
+
+    #[test]
+    fn the_finish_question_combines_pending_hunks_and_runnable_files() {
+        let file = RunningFile {
+            path: "build.rs".to_owned(),
+            when: "runs at the next build",
+        };
+        let dialog = finish_dialog(&[file], 2);
+        assert_eq!(
+            dialog.body,
+            vec![
+                "2 pending hunks will be rejected and discarded.",
+                "This file can run without you calling it:",
+                "build.rs (runs at the next build)",
+                "Apply the review?",
+            ]
+        );
+        assert_eq!(dialog.selected, KEEP_REVIEWING);
+        assert_eq!(dialog.cancel, KEEP_REVIEWING);
     }
 }

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn all_topics_are_embedded_and_non_empty() {
     let topics = all_topics();
-    assert_eq!(topics.len(), 16);
+    assert_eq!(topics.len(), 17);
     for topic in topics {
         assert_ne!(topic.name, "");
         assert_ne!(topic.title, "");
@@ -198,4 +198,31 @@ fn install_topic_documents_both_scripts() {
     }
     let markdown = lookup_help(Some("install")).unwrap().markdown;
     assert!(markdown.contains("install.sh") && markdown.contains("install.ps1"));
+}
+
+#[test]
+fn review_topic_documents_bindings_commands_and_pending_hunks() {
+    for query in ["review", "code-review", "hunk", "hunks"] {
+        assert_eq!(lookup_help(Some(query)).unwrap().name, "review", "{query}");
+    }
+    let markdown = lookup_help(Some("review")).unwrap().markdown;
+    for expected in [
+        "<leader>hah",
+        "<leader>hrh",
+        "<leader>haf",
+        "<leader>hrf",
+        "<leader>hf",
+        "<leader>hq",
+        "<leader>htv",
+        "]c",
+        "[c",
+        ":ReviewRejectHunk",
+        ":ReviewRejectFile",
+        "Keep reviewing",
+    ] {
+        assert!(
+            markdown.contains(expected),
+            "review help missing {expected:?}"
+        );
+    }
 }
