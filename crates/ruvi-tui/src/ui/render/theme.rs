@@ -18,6 +18,7 @@ pub use self::plugin_colors::{PluginColors, PluginRole};
 #[path = "chat_colors.rs"]
 mod chat_colors;
 pub use self::chat_colors::ChatColors;
+pub(crate) use self::chat_colors::mix;
 #[path = "high_contrast.rs"]
 mod high_contrast;
 

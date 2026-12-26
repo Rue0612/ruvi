@@ -22,6 +22,7 @@ pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
+pub(crate) use self::theme::mix;
 pub use self::theme::{
     ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
     SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
