@@ -7,6 +7,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
+use crate::ui::selection::{SELECTION_GLYPH, SELECTION_MARKER_WIDTH};
 
 use super::{put_spans, styled};
 
@@ -30,7 +31,6 @@ pub enum FlowMapHit<'a> {
 pub(super) struct FilterPill<'a> {
     pub id: Option<&'a str>,
     pub label: &'a str,
-    pub style: FlowStyle,
     pub selected: bool,
     pub start: usize,
     pub end: usize,
@@ -58,13 +58,19 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
     let mut pills = Vec::with_capacity(snapshot.filters.len() + 1);
     let mut col = 0usize;
 
-    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL) + PILL_FRAME_WIDTH;
+    let all_selected = snapshot.active_filter.is_none();
+    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL)
+        + PILL_FRAME_WIDTH
+        + if all_selected {
+            SELECTION_MARKER_WIDTH
+        } else {
+            0
+        };
     if all_w <= max_width {
         pills.push(FilterPill {
             id: None,
             label: ALL_FILTER_LABEL,
-            style: FlowStyle::Accent,
-            selected: snapshot.active_filter.is_none(),
+            selected: all_selected,
             start: col,
             end: col + all_w,
         });
@@ -72,15 +78,17 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
     }
 
     for filter in &snapshot.filters {
-        let w = UnicodeWidthStr::width(filter.label.as_str()) + PILL_FRAME_WIDTH;
+        let selected = snapshot.active_filter.as_deref() == Some(filter.id.as_str());
+        let w = UnicodeWidthStr::width(filter.label.as_str())
+            + PILL_FRAME_WIDTH
+            + if selected { SELECTION_MARKER_WIDTH } else { 0 };
         if col + w > max_width {
             break;
         }
         pills.push(FilterPill {
             id: Some(filter.id.as_str()),
             label: filter.label.as_str(),
-            style: filter.style,
-            selected: snapshot.active_filter.as_deref() == Some(filter.id.as_str()),
+            selected,
             start: col,
             end: col + w,
         });
@@ -99,23 +107,24 @@ pub(super) fn render_filter_bar(
     theme: &UiTheme,
 ) {
     for pill in build_filter_pills(snapshot, max_width) {
-        let text = format!("[{}]", pill.label);
-        let (fg, bg, mods) = if pill.selected {
-            (
-                style_color(pill.style, theme),
-                theme.dialog_selected_bg,
-                CellModifiers::BOLD,
-            )
-        } else {
-            (
-                theme.plugin_fg(PluginRole::Muted),
-                theme.float_bg,
-                CellModifiers::NONE,
-            )
-        };
         let x = col.saturating_add(u16::try_from(pill.start).unwrap_or(0));
-        let span = [styled(text, fg, mods)];
-        put_spans(grid, row, x, &span, pill.end - pill.start, bg);
+        let width = pill.end - pill.start;
+        if pill.selected {
+            let mods = CellModifiers::BOLD | CellModifiers::MARKED;
+            let spans = [
+                styled("[", theme.fg, mods),
+                styled(SELECTION_GLYPH, theme.dialog_key_fg, mods),
+                styled(format!(" {}]", pill.label), theme.fg, mods),
+            ];
+            put_spans(grid, row, x, &spans, width, theme.dialog_selected_bg);
+        } else {
+            let span = [styled(
+                format!("[{}]", pill.label),
+                theme.plugin_fg(PluginRole::Muted),
+                CellModifiers::NONE,
+            )];
+            put_spans(grid, row, x, &span, width, theme.float_bg);
+        }
     }
 }
 
