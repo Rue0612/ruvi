@@ -149,6 +149,48 @@ impl ModalEngine {
         self.sync_search_highlights(editor, self.last_current_match);
     }
 
+    fn record_ex_history(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            self.last_ex = Some(trimmed.to_owned());
+            if self.ex_history.last().is_none_or(|last| last != trimmed) {
+                self.ex_history.push(trimmed.to_owned());
+                if self.ex_history.len() > MAX_SEARCH_HISTORY {
+                    let excess = self.ex_history.len() - MAX_SEARCH_HISTORY;
+                    self.ex_history.drain(..excess);
+                }
+            }
+        }
+    }
+
+    /// Exits `:` Command mode, records the command in Ex history, and returns
+    /// the parsed [`ExCommand`] without executing it. Returns `None` without
+    /// changing state if Command mode is not an Ex command line, if the
+    /// command is a user command, or if parsing fails.
+    pub fn take_submitted_ex_command(&mut self, editor: &mut EditorState) -> Option<ExCommand> {
+        if self.mode != Mode::Command || self.cmdline_kind != CmdlineKind::Ex {
+            return None;
+        }
+        let body = self.cmdline.trim().trim_start_matches(':').trim_start();
+        let (name, _) = body
+            .split_once(char::is_whitespace)
+            .map_or((body, ""), |(n, a)| (n, a.trim()));
+        if self.user_commands.contains_key(name) {
+            return None;
+        }
+        let cmd = ExCommand::parse(&self.cmdline).ok()?;
+        let raw = std::mem::take(&mut self.cmdline);
+        self.cmdline_cursor = 0;
+        self.history_cursor = None;
+        self.history_draft.clear();
+        editor.set_substitute_preview(None);
+        self.cmdline_kind = CmdlineKind::Ex;
+        self.grammar.search_count = None;
+        self.mode = Mode::Normal;
+        self.record_ex_history(&raw);
+        Some(cmd)
+    }
+
     pub(crate) fn submit_command_mode(
         &mut self,
         editor: &mut EditorState,
@@ -165,17 +207,7 @@ impl ModalEngine {
 
         if kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() {
-                self.last_ex = Some(trimmed.to_owned());
-                if self.ex_history.last().is_none_or(|last| last != trimmed) {
-                    self.ex_history.push(trimmed.to_owned());
-                    if self.ex_history.len() > MAX_SEARCH_HISTORY {
-                        let excess = self.ex_history.len() - MAX_SEARCH_HISTORY;
-                        self.ex_history.drain(..excess);
-                    }
-                }
-            }
+            self.record_ex_history(&raw);
             let body = raw.trim().trim_start_matches(':').trim_start();
             let (name, args) = body
                 .split_once(char::is_whitespace)

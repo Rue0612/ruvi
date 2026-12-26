@@ -14,6 +14,7 @@ pub(crate) mod messages;
 pub(crate) mod mouse;
 pub(crate) mod overwrite;
 pub(crate) mod pending;
+pub(crate) mod pending_save;
 pub(crate) mod plugin_ui;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;

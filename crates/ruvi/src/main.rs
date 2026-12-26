@@ -81,9 +81,7 @@ use crate::app::input::{
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
-use crate::app::services::{
-    background_event, externals_tick, grammar_registry, init_post_frame1_services, lsp_tick,
-};
+use crate::app::services::{background_event, grammar_registry, init_post_frame1_services};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
 use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
@@ -274,6 +272,7 @@ struct RuntimeServices {
     last_used: app::recent::LastUsed,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
+    pending_save: Option<app::pending_save::PendingSave>,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.
     progress: lsp::progress::ProgressOverlay,
     /// The file tree's popup id, when the tree is on (names its keymap context).
@@ -514,6 +513,7 @@ fn event_loop(
             hold_wait,
             animation_wait,
             progress_wait,
+            app::pending_save::wait(services, now),
             services.questions.wait(now),
             services.recovery.wait(now),
         ]
@@ -561,30 +561,27 @@ fn event_loop(
                 }
                 needs_redraw = true;
             }
-            if process_watcher_events(editor, modal, config, frontend, services) {
-                needs_redraw = true;
-            }
-            if editor.syntax_pending() {
-                needs_redraw = true;
-            }
-            if editor.expire_yank_flash(Instant::now()) {
-                needs_redraw = true;
-            }
+            needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
+            needs_redraw |= editor.syntax_pending();
+            needs_redraw |= editor.expire_yank_flash(Instant::now());
             if hold_armed && services.questions.is_idle(updatetime) {
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
             note_key_hints(last_mode, modal, services);
             note_mode_change(&mut last_mode, modal, services);
-            if flush_plugin_events(editor, modal, config, grid, services) {
-                needs_redraw = true;
-            }
+            needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
             needs_redraw |= app::recovery::tick(editor, modal, config, services);
-            if lsp_tick(editor, modal, config, services) {
-                needs_redraw = true;
-            }
-            if externals_tick(editor, modal, services) {
-                needs_redraw = true;
+            if let Some(code) = app::pending_save::tick_with_lsp(
+                editor,
+                modal,
+                config,
+                grid,
+                Some(&mut *frontend),
+                services,
+                &mut needs_redraw,
+            )? {
+                return Ok(code);
             }
             if needs_redraw {
                 render_frame_with_tree(
@@ -734,20 +731,21 @@ fn event_loop(
         {
             return Ok(code);
         }
-        if process_watcher_events(editor, modal, config, frontend, services) {
-            needs_redraw = true;
-        }
+        needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
-        if flush_plugin_events(editor, modal, config, grid, services) {
-            needs_redraw = true;
-        }
+        needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
         needs_redraw |= app::recovery::tick(editor, modal, config, services);
-        if lsp_tick(editor, modal, config, services) {
-            needs_redraw = true;
-        }
-        if externals_tick(editor, modal, services) {
-            needs_redraw = true;
+        if let Some(code) = app::pending_save::tick_with_lsp(
+            editor,
+            modal,
+            config,
+            grid,
+            Some(&mut *frontend),
+            services,
+            &mut needs_redraw,
+        )? {
+            return Ok(code);
         }
 
         if needs_redraw {
