@@ -170,6 +170,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 - `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
 - `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
+- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `q` — Close the map
 

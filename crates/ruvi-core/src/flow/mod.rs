@@ -9,6 +9,7 @@ pub mod map;
 mod menu;
 mod session;
 mod types;
+mod typing;
 mod validate;
 
 use std::collections::BTreeSet;
@@ -37,6 +38,8 @@ use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
     validate_edges, validate_filters, validate_groups, validate_nodes,
 };
+
+pub use self::typing::CardTyping;
 
 /// Whether `session` shows step cards. An [`FlowLayout::Around`] map lives
 /// only in its own tab.

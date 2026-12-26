@@ -45,20 +45,16 @@ struct Place {
     first: usize,
 }
 
-/// Under the card, else above it, else as low as it fits; its right side at
-/// the card's. A menu taller than the map scrolls with its selection.
+/// Next to its card. A menu taller than the map scrolls with its selection.
 fn place(
     menu: &CardMenu,
-    (map, placement): (&MapLayout, MapPlacement),
+    map: (&MapLayout, MapPlacement),
     enter: &str,
     area: Rect,
 ) -> Option<Place> {
     let canvas = cards_canvas(area);
-    let (cols, rows) = (usize::from(canvas.width), usize::from(canvas.height));
+    let rows = usize::from(canvas.height);
     let (border, frame) = (usize::from(BORDER), usize::from(BORDER + 2 * PADDING));
-    if cols <= frame || rows <= border {
-        return None;
-    }
     let lines = menu.lines();
     let wide = |line: &CardMenuLine<'_>| match *line {
         CardMenuLine::Row(index) => {
@@ -77,9 +73,29 @@ fn place(
         .chain([width(&menu.title)])
         .max()
         .unwrap_or(0);
-    let wide = (text + frame).min(cols);
     let tall = (lines.len() + border).min(rows);
-    let (right, top, bottom) = map.find(&menu.node).map_or((cols, 0, 0), |b| {
+    Some(Place {
+        rect: beside_card(&menu.node, map, (text + frame, tall), area)?,
+        first: (selected.unwrap_or(0) + 1).saturating_sub(tall.saturating_sub(border)),
+    })
+}
+
+/// Where a box of `wide` by `tall` cells sits next to card `node`: under it,
+/// else above it, else as low as it fits; its right side at the card's.
+/// `None` when the map has no room for a box.
+pub(super) fn beside_card(
+    node: &str,
+    (map, placement): (&MapLayout, MapPlacement),
+    (wide, tall): (usize, usize),
+    area: Rect,
+) -> Option<Rect> {
+    let canvas = cards_canvas(area);
+    let (cols, rows) = (usize::from(canvas.width), usize::from(canvas.height));
+    if cols <= usize::from(BORDER + 2 * PADDING) || rows <= usize::from(BORDER) {
+        return None;
+    }
+    let (wide, tall) = (wide.min(cols), tall.min(rows));
+    let (right, top, bottom) = map.find(node).map_or((cols, 0, 0), |b| {
         let on_screen = |at: usize, pad: usize, scroll: usize| (at + pad).saturating_sub(scroll);
         let row = |y| on_screen(y, placement.pad_rows, placement.scroll_y);
         (
@@ -96,14 +112,11 @@ fn place(
     };
     let col = right.saturating_sub(wide).min(cols - wide);
     let cells = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    Some(Place {
-        rect: Rect {
-            row: canvas.row + cells(row),
-            col: canvas.col + cells(col),
-            width: cells(wide),
-            height: cells(tall),
-        },
-        first: (selected.unwrap_or(0) + 1).saturating_sub(tall - border),
+    Some(Rect {
+        row: canvas.row + cells(row),
+        col: canvas.col + cells(col),
+        width: cells(wide),
+        height: cells(tall),
     })
 }
 
