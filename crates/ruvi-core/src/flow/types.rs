@@ -12,8 +12,16 @@ pub const MAX_FLOWS_PER_PLUGIN: usize = 8;
 pub const MAX_FLOW_NODES: usize = 64;
 /// Most directed edges allowed in a single flow graph.
 pub const MAX_FLOW_EDGES: usize = 128;
+/// Most nodes allowed in an [`FlowLayout::Around`] map, its inner maps
+/// included.
+pub const MAX_CARD_NODES: usize = 512;
+/// Most edges allowed in an [`FlowLayout::Around`] map.
+pub const MAX_CARD_EDGES: usize = 1024;
 /// Most interactive actions allowed on a single node.
 pub const MAX_FLOW_ACTIONS: usize = 8;
+/// Most actions allowed per [`FlowNodeState`] of a [`FlowLayout::Around`]
+/// map, whose menu lists them.
+pub const MAX_CARD_ACTIONS: usize = 16;
 /// Maximum character length of a flow title.
 pub const MAX_FLOW_TITLE_CHARS: usize = 80;
 /// Maximum character length of a node title.
@@ -167,6 +175,8 @@ pub struct FlowActionState {
     pub input: bool,
     /// Optional placeholder shown when `input` is `true`.
     pub placeholder: Option<String>,
+    /// The heading it is under in a card's menu.
+    pub section: Option<String>,
 }
 
 /// One node inside a flow graph.
@@ -338,6 +348,8 @@ pub struct FlowUpdateSpec {
     pub upsert_nodes: Vec<FlowNodeState>,
     /// Insert or replace edges matching `(from, to)`.
     pub upsert_edges: Vec<FlowEdgeState>,
+    /// Remove the edges matching `(from, to)`.
+    pub remove_edges: Vec<(String, String)>,
     /// Remove nodes by id (and any incident edges).
     pub remove_nodes: Vec<String>,
     /// Set active node id when `Some`.
@@ -364,6 +376,22 @@ pub struct FlowGroupState {
     pub count_label: String,
 }
 
+/// Most nodes and edges of a flow with `layout`.
+pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
+    match layout {
+        FlowLayout::Tree => (MAX_FLOW_NODES, MAX_FLOW_EDGES),
+        FlowLayout::Around => (MAX_CARD_NODES, MAX_CARD_EDGES),
+    }
+}
+
+/// Most actions of a node of a flow with `layout`.
+pub(super) const fn max_actions(layout: FlowLayout) -> usize {
+    match layout {
+        FlowLayout::Tree => MAX_FLOW_ACTIONS,
+        FlowLayout::Around => MAX_CARD_ACTIONS,
+    }
+}
+
 /// Validation and ownership errors for flow store operations.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum FlowError {
@@ -379,15 +407,21 @@ pub enum FlowError {
     /// Flow must contain at least one node.
     #[error("flow must contain at least one node")]
     EmptyNodes,
-    /// Node count exceeded [`MAX_FLOW_NODES`].
-    #[error("flow may have at most {MAX_FLOW_NODES} nodes")]
-    TooManyNodes,
-    /// Edge count exceeded [`MAX_FLOW_EDGES`].
-    #[error("flow may have at most {MAX_FLOW_EDGES} edges")]
-    TooManyEdges,
-    /// Action count on a node exceeded [`MAX_FLOW_ACTIONS`].
-    #[error("node `{0}` may have at most {MAX_FLOW_ACTIONS} actions")]
-    TooManyActions(String),
+    /// Node count exceeded what the layout allows.
+    #[error("flow may have at most {0} nodes")]
+    TooManyNodes(usize),
+    /// Edge count exceeded what the layout allows.
+    #[error("flow may have at most {0} edges")]
+    TooManyEdges(usize),
+    /// A card is further than [`super::MAX_PLACE`] from the middle.
+    #[error(
+        "a card's place may be at most {} columns or rows from the middle",
+        super::MAX_PLACE
+    )]
+    PlaceTooFar,
+    /// Action count on a node exceeded what the layout allows.
+    #[error("node `{0}` may have at most {1} actions")]
+    TooManyActions(String, usize),
     /// Duplicate or empty identifier.
     #[error("invalid or duplicate id `{0}`")]
     InvalidId(String),

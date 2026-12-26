@@ -1,10 +1,9 @@
 use super::*;
 use crate::ui::grid::Cell;
-use crate::ui::selection::SELECTION_GLYPH;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
-    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowStore,
-    FlowTarget,
+    FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace,
+    FlowProgress, FlowStore, FlowTarget,
 };
 
 const AREA: Rect = Rect {
@@ -18,6 +17,7 @@ fn span(text: &str, style: FlowStyle) -> FlowSpan {
     FlowSpan {
         text: text.to_owned(),
         style,
+        ..FlowSpan::default()
     }
 }
 
@@ -235,124 +235,172 @@ fn any_size_draws_without_a_panic() {
     }
 }
 
-fn linearize(channel: u8) -> f64 {
-    let s = f64::from(channel) / 255.0;
-    if s <= 0.04045 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
+fn two_agents_and(edge: Option<FlowEdgeState>, style: FlowStyle) -> FlowStore {
+    let mut nodes = vec![project("hub")];
+    nodes.extend((1..=8).map(|n| agent(&format!("claude-{n}"))));
+    let mut store = store(nodes, "hub");
+    let id = store.sessions()[0].id;
+    let session = store.get_mut(id).unwrap();
+    session.edges[4].style = style;
+    session.edges.extend(edge);
+    store
+}
+
+#[test]
+fn a_link_with_a_style_is_heavy_and_whole_over_the_plain_ones() {
+    let store = two_agents_and(None, FlowStyle::Accent);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    for glyph in ["┏", "┃", "┛"] {
+        assert_eq!(drawn.color(glyph), theme.plugin_fg(PluginRole::Accent));
     }
+    assert_eq!(drawn.color("─┐"), theme.map.link_fg);
 }
 
-fn relative_luminance(color: Color) -> f64 {
-    let Color::Rgb(r, g, b) = color else {
-        panic!("expected RGB color, got {color:?}");
+#[test]
+fn a_link_between_two_cards_says_why() {
+    let conflict = FlowEdgeState {
+        from: "claude-1".to_owned(),
+        to: "claude-5".to_owned(),
+        label: Some("both change find()".to_owned()),
+        tags: Vec::new(),
+        style: FlowStyle::Risk,
     };
-    0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
-}
-
-fn contrast_ratio(a: Color, b: Color) -> f64 {
-    let l1 = relative_luminance(a);
-    let l2 = relative_luminance(b);
-    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
-    (hi + 0.05) / (lo + 0.05)
+    let store = two_agents_and(Some(conflict), FlowStyle::Default);
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let risk = UiTheme::default().plugin_fg(PluginRole::Error);
+    assert_eq!(drawn.color("━━━━"), risk);
+    assert_eq!(drawn.color("both change find()"), risk);
 }
 
 #[test]
-fn selected_bordered_and_borderless_cards_render_marker_and_bold_title() {
-    let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
+fn a_muted_card_is_fainter_than_the_others() {
+    let mut waiting = agent("claude-2");
+    waiting.card.as_mut().unwrap().style = FlowStyle::Muted;
+    let store = store(vec![project("hub"), agent("claude-1"), waiting], "hub");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
     let theme = UiTheme::default();
-
-    // Default selection is the bordered project card ("wordcount").
-    let drawn = draw(&store, &MapView::default(), AREA, &keys());
-    let text = drawn.text();
-    assert!(text.contains("❯ wordcount"), "{text}");
-    assert!(!text.contains("❯ AGENT claude-1"), "{text}");
-
-    let marker = drawn.cell(SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.map.selected_bg);
-    assert_eq!(marker.modifiers, CellModifiers::BOLD);
-
-    let selected_title = drawn.cell("wordcount");
-    assert_eq!(selected_title.fg, theme.fg);
-    assert_eq!(selected_title.modifiers, CellModifiers::BOLD);
-
-    let unselected_title = drawn.cell("claude-1");
-    assert_eq!(unselected_title.fg, theme.fg);
-    assert_eq!(unselected_title.modifiers, CellModifiers::NONE);
-
-    // Switch selection to the borderless agent card ("claude-1").
-    let flow_id = store.sessions()[0].id;
-    assert!(store.activate_node(flow_id, "claude-1"));
-    let drawn = draw(&store, &MapView::default(), AREA, &keys());
-    let text = drawn.text();
-    assert!(text.contains("❯ AGENT claude-1"), "{text}");
-    assert!(text.contains("waiting"), "{text}");
-    assert!(!text.contains("❯ wordcount"), "{text}");
-
-    let marker = drawn.cell(SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.map.selected_bg);
-    assert_eq!(marker.modifiers, CellModifiers::BOLD);
-
-    let selected_title = drawn.cell("claude-1");
-    assert_eq!(selected_title.fg, theme.fg);
-    assert_eq!(selected_title.modifiers, CellModifiers::BOLD);
-
-    let unselected_title = drawn.cell("wordcount");
-    assert_eq!(unselected_title.fg, theme.fg);
-    assert_eq!(unselected_title.modifiers, CellModifiers::NONE);
+    assert_eq!(drawn.color("claude-1"), theme.fg);
+    assert_eq!(drawn.color("claude-2"), theme.plugin_fg(PluginRole::Muted));
 }
 
 #[test]
-fn plain_text_output_distinguishes_selection_under_no_color() {
-    let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
-    let first_plain = draw(&store, &MapView::default(), AREA, &keys()).text();
+fn the_whole_map_shows_as_shapes_behind_a_hubs_own() {
+    let nodes = vec![project("ruvi"), agent("claude-1"), project("other")];
+    let store = store(nodes, "ruvi");
+    let faint = |view: &MapView| {
+        let drawn = draw(&store, view, AREA, &[]);
+        let theme = UiTheme::default();
+        let known = [theme.bg, theme.map.node_bg, theme.map.selected_bg];
+        let cells = (0..AREA.height).flat_map(|r| (0..AREA.width).map(move |c| (r, c)));
+        cells
+            .filter(|&(r, c)| !known.contains(&drawn.grid.get(r + AREA.row, c).unwrap().bg))
+            .count()
+    };
+    assert_eq!(faint(&MapView::default()), 0);
+    let inside = MapView {
+        level: Some("ruvi".to_owned()),
+        ..MapView::default()
+    };
+    assert!(faint(&inside) > 0);
+}
 
-    let flow_id = store.sessions()[0].id;
-    assert!(store.activate_node(flow_id, "claude-1"));
-    let second_plain = draw(&store, &MapView::default(), AREA, &keys()).text();
-
-    assert_ne!(first_plain, second_plain);
-    assert!(first_plain.contains("❯ wordcount"));
-    assert!(!first_plain.contains("❯ AGENT claude-1"));
-    assert!(second_plain.contains("❯ AGENT claude-1"));
-    assert!(!second_plain.contains("❯ wordcount"));
+/// `node` in `place` of the outer map.
+fn placed(mut node: FlowNodeState, (column, row): (i16, i16)) -> FlowNodeState {
+    node.card.as_mut().unwrap().place = Some(FlowPlace { column, row });
+    node
 }
 
 #[test]
-fn borderless_labels_and_selection_marker_meet_wcag_contrast() {
-    let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
+fn a_link_to_a_far_card_turns_beside_it_and_not_behind_the_others() {
+    let nodes = vec![
+        placed(project("hub"), (0, 0)),
+        placed(agent("near"), (1, 1)),
+        placed(agent("far"), (2, 1)),
+    ];
+    let store = store(nodes, "hub");
+    let area = Rect { width: 200, ..AREA };
+    let drawn = draw(&store, &MapView::default(), area, &[]);
+    let far = drawn.map.find("far").unwrap();
+    let near = drawn.map.find("near").unwrap();
+    let canvas = cards_canvas(area);
+    let at = |x| {
+        let row = far.middle_row();
+        let (col, row) = drawn.placement.to_view((x, row), (200, 23)).unwrap();
+        let line = drawn
+            .grid
+            .row_text(canvas.row + u16::try_from(row).unwrap());
+        line.chars().nth(col).unwrap()
+    };
+    let gap: String = (near.x + near.width..far.x).map(at).collect();
+    assert_eq!(gap, "  └─", "{}", drawn.text());
+}
+
+#[test]
+fn a_long_title_goes_on_in_the_empty_lines_under_it() {
+    let team = |lines: Vec<Vec<FlowSpan>>| {
+        let card = FlowCardState {
+            border: FlowBorder::Rounded,
+            lines,
+            ..FlowCardState::default()
+        };
+        let title = "The team that looks after the language server";
+        let store = store(vec![node("team", title, card)], "team");
+        draw(&store, &MapView::default(), AREA, &[]).text()
+    };
+    let agents = || vec![span("4 agents", FlowStyle::Muted)];
+    let free = team(vec![Vec::new(), agents()]);
+    assert!(free.contains("language server"), "{free}");
+    assert!(!free.contains('…'), "{free}");
+    let full = team(vec![agents(), Vec::new()]);
+    assert!(full.contains('…'), "{full}");
+}
+
+#[test]
+fn a_bar_fills_the_room_its_text_leaves() {
+    let progress = |done| FlowSpan {
+        progress: Some(FlowProgress { done, total: 5 }),
+        ..FlowSpan::default()
+    };
+    let tokens = FlowSpan {
+        right: true,
+        ..span("31k", FlowStyle::Muted)
+    };
+    let card = FlowCardState {
+        border: FlowBorder::Square,
+        lines: vec![
+            vec![progress(2), span(" 2 of 5", FlowStyle::Muted)],
+            vec![span("Now", FlowStyle::Muted), tokens],
+        ],
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Faster code", card)], "goal");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let text = drawn.text();
+    let line = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(line("2 of 5").starts_with("│ ━━━━━━"), "{text}");
+    assert!(line("2 of 5").contains("━ 2 of 5 │"), "{text}");
+    assert!(line("Now").ends_with(" 31k │"), "{text}");
     let theme = UiTheme::default();
-
-    // Unselected borderless card label.
-    let unselected = draw(&store, &MapView::default(), AREA, &keys());
-    let label_unsel = unselected.cell("AGENT");
-    assert_eq!(label_unsel.fg, theme.fg);
-    assert_eq!(label_unsel.bg, theme.map.node_bg);
-    let ratio_unsel = contrast_ratio(label_unsel.fg, label_unsel.bg);
-    assert!(
-        ratio_unsel >= 4.5,
-        "unselected borderless label contrast was {ratio_unsel:.2}:1, expected >= 4.5:1"
-    );
-
-    // Selected borderless card label and selection marker.
-    let flow_id = store.sessions()[0].id;
-    assert!(store.activate_node(flow_id, "claude-1"));
-    let selected = draw(&store, &MapView::default(), AREA, &keys());
-    let label_sel = selected.cell("AGENT");
-    assert_eq!(label_sel.fg, theme.fg);
-    assert_eq!(label_sel.bg, theme.map.selected_bg);
-    let ratio_sel = contrast_ratio(label_sel.fg, label_sel.bg);
-    assert!(
-        ratio_sel >= 4.5,
-        "selected borderless label contrast was {ratio_sel:.2}:1, expected >= 4.5:1"
-    );
-
-    let marker_ratio = contrast_ratio(theme.dialog_key_fg, theme.map.selected_bg);
-    assert!(
-        marker_ratio >= 3.0,
-        "selection marker contrast was {marker_ratio:.2}:1, expected >= 3.0:1"
-    );
+    assert_eq!(drawn.color("━"), style_color(FlowStyle::Ok, &theme));
+    assert_eq!(drawn.color("━ 2 of 5"), theme.map.link_fg);
 }
+
+#[test]
+fn the_status_of_a_bordered_card_is_on_its_border() {
+    let card = FlowCardState {
+        label: "GOAL".to_owned(),
+        border: FlowBorder::Square,
+        status: Some(span("new", FlowStyle::Ok)),
+        ..FlowCardState::default()
+    };
+    let store = store(vec![node("goal", "Show types", card)], "goal");
+    let text = draw(&store, &MapView::default(), AREA, &[]).text();
+    let row = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
+    assert!(row("GOAL").starts_with("┌─ GOAL ─"), "{text}");
+    assert!(row("GOAL").ends_with("─ new ─┐"), "{text}");
+    assert!(!row("Show types").contains("new"), "{text}");
+}
+
+#[path = "cards_a11y_tests.rs"]
+mod a11y;

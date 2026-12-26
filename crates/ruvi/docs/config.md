@@ -16,7 +16,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 3
+config_version = 4
 home = "ruvi-home"
 
 [plugin.ruvi-home]

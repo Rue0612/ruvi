@@ -44,6 +44,8 @@ pub(crate) struct PluginReviews {
     pub(super) store: ReviewStore,
     /// The tab of each open review, by review id.
     pub(super) views: BTreeMap<u64, ReviewView>,
+    /// The code of finished reviews that is in open files.
+    accepted: Vec<AcceptedFile>,
 }
 
 impl PluginReviews {
@@ -146,6 +148,7 @@ impl PluginReviews {
             .iter()
             .map(|p| execute_apply(p, editor))
             .collect::<Result<Vec<_>, _>>()?;
+        self.follow_accepted(&session.plugin, id, &applied, editor);
         Ok(ResolvedReview {
             plugin: session.plugin,
             params: ReviewResolvedParams {
@@ -182,6 +185,7 @@ impl PluginReviews {
     }
     /// Drops every review owned by `plugin` (on plugin stop or crash).
     pub(crate) fn drop_plugin(&mut self, plugin: &str, editor: &mut EditorState) -> usize {
+        self.accepted.retain(|file| file.plugin != plugin);
         let gone = self.store.remove_plugin(plugin);
         for session in &gone {
             self.close_view(editor, session.id);
@@ -408,9 +412,15 @@ const fn from_proto_layout(layout: ReviewLayout) -> CoreLayout {
 fn stale(msg: impl Into<String>) -> ResponseError {
     ResponseError::new(STALE_VERSION, msg)
 }
-fn req_failed(err: impl std::fmt::Display) -> ResponseError {
+pub(super) fn req_failed(err: impl std::fmt::Display) -> ResponseError {
     ResponseError::new(error_codes::REQUEST_FAILED, err.to_string())
 }
+
+#[path = "review_undone.rs"]
+mod undone;
+#[path = "review_update.rs"]
+mod update;
+use undone::AcceptedFile;
 
 #[path = "review_apply.rs"]
 mod apply;

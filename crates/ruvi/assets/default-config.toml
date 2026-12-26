@@ -5,7 +5,7 @@
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 3
+config_version = 4
 
 # The home screen Ruvi shows when it starts without a file. Set `home = ""`
 # to start on an empty buffer, or name another plugin that draws a home.
