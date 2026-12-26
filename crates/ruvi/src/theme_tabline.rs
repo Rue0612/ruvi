@@ -60,5 +60,11 @@ pub(super) fn apply_tabline(theme: &mut UiTheme, file: &ThemeFile) -> Result<(),
         &mut theme.tabline.close_fg,
         file.tabline_close_fg.as_deref(),
         "tabline_close_fg",
-    )
+    )?;
+    if let Some(value) = file.tabline_preview_fg.as_deref() {
+        let mut color = theme.tabline.active_fg;
+        apply_color(&mut color, Some(value), "tabline_preview_fg")?;
+        theme.tabline.preview_fg = Some(color);
+    }
+    Ok(())
 }

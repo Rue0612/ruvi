@@ -2,7 +2,7 @@
 //! background and starts with a `┃` mark: gray on the other tabs, in its
 //! own color on the current tab, whose label is also bold.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
 use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme, gutter_width, render_snapshot_to_grid};
@@ -46,6 +46,31 @@ fn tabs_are_separated_and_the_current_one_is_marked() {
     assert_eq!(cell(7).bg, theme.tabline.active_bg);
     assert_eq!(cell(7).modifiers, CellModifiers::BOLD);
     assert_eq!(cell(30).bg, theme.tabline.fill_bg);
+}
+
+/// The preview tab has a dotted mark, the word `preview` and an italic label.
+/// Current, its mark and word are gray and not the current tab's color.
+#[test]
+fn the_preview_tab_is_dotted_and_italic() {
+    let theme = UiTheme::default();
+    let mut editor = EditorState::new();
+    editor.open_text("a", Some(PathBuf::from("a.rs")));
+    // A file that is not on disk yet opens empty, and is a preview too.
+    editor.open_file(Path::new("/nowhere/p.rs")).unwrap();
+    editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+    assert!(grid.row_text(0).starts_with("┃a.rs ┋preview p.rs "));
+    let cell = |col| grid.get(0, col).unwrap();
+    for gray in [6, 7, 13] {
+        assert_eq!(cell(gray).fg, theme.tabline.preview_gray(), "column {gray}");
+    }
+    assert_eq!(cell(7).modifiers, CellModifiers::NONE);
+    assert_eq!(
+        cell(15).modifiers,
+        CellModifiers::BOLD | CellModifiers::ITALIC
+    );
 }
 
 /// The default theme keeps the current tab, the other tabs and the fill

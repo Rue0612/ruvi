@@ -533,7 +533,8 @@ mod tests {
         assert!(lines[11].starts_with("<leader> "), "{lines:#?}");
         assert!(lines[11].ends_with("<esc> close  <bs> back"), "{lines:#?}");
         // The long `<leader>q` description makes a single column.
-        assert_eq!(lines[4], "");
+        assert_eq!(lines[3], "");
+        assert_eq!(lines[4], "  k ➜ [K]eep this tab", "{lines:#?}");
         assert_eq!(lines[5], "  O ➜ Open all folds", "{lines:#?}");
         assert_eq!(
             lines[6], "  q ➜ Open diagnostic [Q]uickfix list",
@@ -543,7 +544,6 @@ mod tests {
         assert_eq!(lines[8], "  Z ➜ Close all folds", "{lines:#?}");
         assert_eq!(lines[9], "  u ➜ +[U]I toggle", "{lines:#?}");
         assert_eq!(lines[10], "");
-
         wk.show(None, &editor);
         assert!(!wk.is_visible());
     }
