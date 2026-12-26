@@ -13,6 +13,7 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_folder::{draw_tab, folder_tint};
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
 use super::card_more::draw_more;
 use super::layers::style_color;
@@ -42,7 +43,7 @@ const LABEL_COL: usize = 2;
 /// line of a border.
 const fn glyphs(border: FlowBorder) -> Option<[&'static str; 6]> {
     match border {
-        FlowBorder::None => None,
+        FlowBorder::None | FlowBorder::Folder => None,
         FlowBorder::Double => Some(["╔", "╗", "╝", "╚", "═", "║"]),
         FlowBorder::Rounded => Some(["╭", "╮", "╯", "╰", "─", "│"]),
         FlowBorder::Dashed => Some(["┌", "┐", "┘", "└", "╌", "┆"]),
@@ -94,11 +95,12 @@ pub fn render_cards(
         placement,
     };
     draw_shapes(map, canvas, grid, theme);
-    draw_links(map, canvas, grid, theme);
+    let joints = draw_links(map, canvas, grid, theme);
     draw_labels(map, canvas, grid, theme);
     for b in &map.boxes {
         draw_card(b, canvas, grid, theme);
     }
+    joints.draw(canvas, grid);
     draw_more(map, canvas, grid, theme);
     draw_keys(frame.keys, area, grid, theme);
 }
@@ -265,41 +267,54 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         return;
     };
     let border = glyphs(card.border);
+    let folder = card.border == FlowBorder::Folder;
     let muted_card = card.style == FlowStyle::Muted;
+    // A folder holds things, as a group box does: without a style it has
+    // that box's color.
+    let color = match card.style {
+        FlowStyle::Default if folder => theme.map.group_fg,
+        style => style_color(style, theme),
+    };
     let bg = match (b.selected, border) {
         (true, _) => theme.map.selected_bg,
+        (false, None) if folder => folder_tint(color, theme),
         (false, None) if muted_card => faint(theme, FAINT_CARD),
         (false, None) => theme.map.node_bg,
         (false, Some(_)) => theme.bg,
     };
-    let line = (style_color(card.style, theme), bg, CellModifiers::NONE);
+    let line = (color, bg, CellModifiers::NONE);
     for dy in 0..b.height {
         for dx in 0..b.width {
             put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
         }
     }
-    let inset = if let Some(glyphs) = border {
+    // Columns before the text and rows above it.
+    let (indent, top) = if let Some(glyphs) = border {
         draw_border(b, glyphs, canvas, grid, line);
-        1
+        (2, 1)
+    } else if folder {
+        draw_tab(b, card, color, canvas, grid, theme);
+        (2, 1)
     } else {
         for dy in 0..b.height {
             put(grid, canvas, (b.x, b.y + dy), BAR, line);
         }
-        0
+        (1, 0)
     };
-    let left = b.x + inset + 1;
+    let left = b.x + indent;
     let mut pen = Pen {
         grid,
         canvas,
-        at: (left, b.y + inset),
-        end: b.x + b.width - inset - 1,
+        at: (left, b.y + top),
+        end: b.x + b.width - if border.is_some() { 2 } else { 1 },
         bg,
     };
     let end = pen.end;
     if border.is_some() {
         draw_on_border(&mut pen, b, card, line.0, theme);
     } else {
-        draw_beside_title(&mut pen, card, theme);
+        let label = if folder { "" } else { &card.label };
+        draw_beside_title(&mut pen, card, label, theme);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
@@ -307,12 +322,12 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         theme.fg
     };
     let title = title_rows(&b.title, card, end - left, pen.end.saturating_sub(pen.at.0));
-    for (row, text) in (b.y + inset..).zip(&title) {
+    for (row, text) in (b.y + top..).zip(&title) {
         pen.write(text, title_fg, CellModifiers::BOLD);
         pen.at = (left, row + 1);
         pen.end = end;
     }
-    for (row, spans) in (b.y + inset + 1..).zip(&card.lines) {
+    for (row, spans) in (b.y + top + 1..).zip(&card.lines) {
         pen.at = (left, row);
         draw_line(&mut pen, spans, theme);
     }
@@ -363,7 +378,7 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 
 /// The status of a card with no border at the right end of its first row,
 /// and its kind before the title. Leaves the pen where the title goes.
-fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, theme: &UiTheme) {
+fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme: &UiTheme) {
     let (left, row) = pen.at;
     if let Some(status) = &card.status {
         let start = pen.end.saturating_sub(status.text.as_str().width());
@@ -373,9 +388,9 @@ fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, theme: &UiTheme) {
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
     }
-    if !card.label.is_empty() {
+    if !label.is_empty() {
         let muted = theme.plugin_fg(PluginRole::Muted);
-        pen.write(&format!("{} ", card.label), muted, CellModifiers::NONE);
+        pen.write(&format!("{label} "), muted, CellModifiers::NONE);
     }
 }
 

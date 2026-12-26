@@ -112,6 +112,17 @@ impl Drawn {
         let col = u16::try_from(before.width()).unwrap();
         self.grid.get(row, col).unwrap().fg
     }
+
+    /// The background of the first cell of `text`.
+    fn bg(&self, text: &str) -> Color {
+        let (row, line) = (0..self.grid.height())
+            .map(|r| (r, self.grid.row_text(r)))
+            .find(|(_, line)| line.contains(text))
+            .unwrap_or_else(|| panic!("no {text:?} in\n{}", self.text()));
+        let before = &line[..line.find(text).unwrap()];
+        let col = u16::try_from(before.width()).unwrap();
+        self.grid.get(row, col).unwrap().bg
+    }
 }
 
 fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]) -> Drawn {
@@ -395,3 +406,52 @@ fn the_status_of_a_bordered_card_is_on_its_border() {
     assert!(row("GOAL").ends_with("─ new ─┐"), "{text}");
     assert!(!row("Show types").contains("new"), "{text}");
 }
+
+fn team(id: &str) -> FlowNodeState {
+    let card = FlowCardState {
+        label: "TEAM".to_owned(),
+        border: FlowBorder::Folder,
+        status: Some(span("2 agents", FlowStyle::Muted)),
+        lines: vec![vec![span("1 goal", FlowStyle::Muted)], Vec::new()],
+        ..FlowCardState::default()
+    };
+    node(id, id, card)
+}
+
+#[test]
+fn a_folder_is_a_tab_over_a_tinted_body_in_theme_colors() {
+    let store = store(vec![project("hub"), team("Interface")], "hub");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    let theme = UiTheme::default();
+    let b = drawn
+        .map
+        .boxes
+        .iter()
+        .find(|b| b.id == "Interface")
+        .unwrap();
+    assert_eq!(b.height, 4, "tab, name and two lines");
+
+    let text = drawn.text();
+    let top = text.lines().find(|l| l.contains("TEAM")).unwrap();
+    let folder = &top[top.find("TEAM").unwrap()..];
+    assert!(folder.starts_with("TEAM   ▙▁▁"), "{top:?}");
+    let body: Vec<_> = text.lines().filter(|l| l.contains("Interface")).collect();
+    assert!(body[0].contains("2 agents"), "{text}");
+    assert!(!body[0].contains("TEAM"), "{text}");
+    assert!(!text.contains(BAR), "{text}");
+    assert_eq!(drawn.color("▙"), theme.map.group_fg);
+
+    let tint = folder_tint(theme.map.group_fg, &theme);
+    assert_eq!(drawn.bg("Interface"), tint);
+    assert_eq!(drawn.bg("TEAM"), theme.map.group_fg);
+}
+
+#[test]
+fn a_folder_with_the_cursor_has_the_selected_background() {
+    let store = store(vec![team("Interface")], "Interface");
+    let drawn = draw(&store, &MapView::default(), AREA, &[]);
+    assert_eq!(drawn.bg("Interface"), UiTheme::default().map.selected_bg);
+}
+
+#[path = "cards_links_tests.rs"]
+mod links;

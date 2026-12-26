@@ -4,6 +4,7 @@
 use super::super::card::{FlowBorder, FlowCardState, FlowSpan};
 use super::{MapBox, wrap_text};
 use crate::flow::FlowStyle;
+use unicode_width::UnicodeWidthStr;
 
 /// Columns of cards that share the view from afar.
 pub(super) const COLUMNS: usize = 5;
@@ -26,7 +27,15 @@ pub(super) fn shorten(b: &mut MapBox) {
         card.label.clear();
         return;
     }
-    let one_row = wrap_text(&b.title, b.width.saturating_sub(FRAME)).len() < 2;
+    let room = b.width.saturating_sub(FRAME);
+    if card.border == FlowBorder::Folder {
+        // Its status shares the row of its name, which matters more.
+        let taken = |s: &FlowSpan| s.text.as_str().width() + 1;
+        if b.title.as_str().width() + card.status.as_ref().map_or(0, taken) > room {
+            card.status = None;
+        }
+    }
+    let one_row = wrap_text(&b.title, room).len() < 2;
     let count = card.lines.len();
     if count < 2 && one_row {
         return;
