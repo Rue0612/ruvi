@@ -1,9 +1,10 @@
 //! The menu of a card (`map.actions`), over the map next to its card.
 
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_core::flow::{CardMenu, CardMenuRow};
+use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow};
 use ruvi_core::layout::Rect;
 
+use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::{put_spans, width};
 use crate::ui::render::{UiTheme, draw_rounded_box};
@@ -22,7 +23,7 @@ const CARD_GAP: usize = 1;
 pub enum CardMenuHit {
     /// The line at this index.
     Row(usize),
-    /// The border.
+    /// The border, or a line with no action.
     Border,
     /// Somewhere else.
     Outside,
@@ -58,13 +59,26 @@ fn place(
     if cols <= frame || rows <= border {
         return None;
     }
-    let lines = menu.rows.iter().enumerate().map(|(index, row)| {
-        let key = width(&key_of(row, index, enter));
-        SELECTION_MARKER_WIDTH + width(&row.label) + KEY_GAP + key
-    });
-    let text = lines.chain([width(&menu.title)]).max().unwrap_or(0);
+    let lines = menu.lines();
+    let wide = |line: &CardMenuLine<'_>| match *line {
+        CardMenuLine::Row(index) => {
+            let row = &menu.rows[index];
+            let key = width(&key_of(row, index, enter));
+            SELECTION_MARKER_WIDTH + width(&row.label) + KEY_GAP + key
+        }
+        CardMenuLine::Heading(text) => SELECTION_MARKER_WIDTH + width(text),
+        CardMenuLine::Empty => 0,
+    };
+    let selected = CardMenuLine::Row(menu.selected);
+    let selected = lines.iter().position(|line| *line == selected);
+    let text = lines
+        .iter()
+        .map(wide)
+        .chain([width(&menu.title)])
+        .max()
+        .unwrap_or(0);
     let wide = (text + frame).min(cols);
-    let tall = (menu.rows.len() + border).min(rows);
+    let tall = (lines.len() + border).min(rows);
     let (right, top, bottom) = map.find(&menu.node).map_or((cols, 0, 0), |b| {
         let on_screen = |at: usize, pad: usize, scroll: usize| (at + pad).saturating_sub(scroll);
         let row = |y| on_screen(y, placement.pad_rows, placement.scroll_y);
@@ -89,7 +103,7 @@ fn place(
             width: cells(wide),
             height: cells(tall),
         },
-        first: (menu.selected + 1).saturating_sub(tall - border),
+        first: (selected.unwrap_or(0) + 1).saturating_sub(tall - border),
     })
 }
 
@@ -117,8 +131,22 @@ pub fn render_card_menu(
     );
     let text = usize::from(rect.width - BORDER - 2 * PADDING);
     let col = rect.col + 1 + PADDING;
-    let lines = menu.rows.iter().enumerate().skip(first);
-    for (row, (index, line)) in (rect.row + 1..rect.row + rect.height - 1).zip(lines) {
+    let after = |cells: usize| col + u16::try_from(cells).unwrap_or(0);
+    let lines = menu.lines().into_iter().skip(first);
+    for (row, line) in (rect.row + 1..rect.row + rect.height - 1).zip(lines) {
+        let index = match line {
+            CardMenuLine::Row(index) => index,
+            CardMenuLine::Empty => continue,
+            CardMenuLine::Heading(heading) => {
+                let muted = theme.plugin_fg(PluginRole::Muted);
+                let heading = (heading.to_owned(), muted, CellModifiers::NONE);
+                let room = text.saturating_sub(SELECTION_MARKER_WIDTH);
+                let at = after(SELECTION_MARKER_WIDTH);
+                put_spans(grid, row, at, &[heading], room, theme.float_bg);
+                continue;
+            }
+        };
+        let line = &menu.rows[index];
         let selected = index == menu.selected;
         let (bg, weight) = if selected {
             (theme.dialog_selected_bg, CellModifiers::BOLD)
@@ -133,7 +161,6 @@ pub fn render_card_menu(
         let key_cells = width(&key);
         let room = text.saturating_sub(marker + key_cells + KEY_GAP);
         let label = (line.label.clone(), theme.float_fg, weight);
-        let after = |cells: usize| col + u16::try_from(cells).unwrap_or(0);
         put_spans(grid, row, after(marker), &[label], room, bg);
         let key = (key, theme.dialog_key_fg, CellModifiers::BOLD);
         let key_col = after(text.saturating_sub(key_cells));
@@ -159,10 +186,10 @@ pub fn hit_test_card_menu(
     }
     let on_line = inside(col, rect.col + 1, rect.width - BORDER)
         && inside(row, rect.row + 1, rect.height - BORDER);
-    if on_line {
-        CardMenuHit::Row(first + usize::from(row - rect.row - 1))
-    } else {
-        CardMenuHit::Border
+    let line = first + usize::from(row.saturating_sub(rect.row + 1));
+    match menu.lines().get(line) {
+        Some(CardMenuLine::Row(index)) if on_line => CardMenuHit::Row(*index),
+        _ => CardMenuHit::Border,
     }
 }
 
