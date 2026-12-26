@@ -1,5 +1,5 @@
 //! What a plugin sends when its work is done (a review and the map of it)
-//! opens in tabs of its own without taking the user there (decision 0046):
+//! opens in tabs of its own without taking the user there (decision 0047):
 //! they may be typing, and they go to it when they want.
 
 use std::path::PathBuf;

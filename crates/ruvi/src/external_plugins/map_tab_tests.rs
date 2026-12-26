@@ -83,7 +83,7 @@ fn a_map_flow_opens_its_tab_after_the_review() {
 }
 
 // Why: a walkthrough arrives by itself, so neither its first node, nor the
-// review ending, may move the user (decision 0046).
+// review ending, may move the user (decision 0047).
 #[test]
 fn a_walkthrough_never_moves_the_user() {
     let (mut ui, mut editor, review) = with_review();

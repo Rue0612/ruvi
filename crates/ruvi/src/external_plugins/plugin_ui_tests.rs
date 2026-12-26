@@ -301,7 +301,7 @@ fn an_accepted_review_is_applied_and_resolved() {
 }
 
 // Why: a review arrives when the agent finishes, not when the user asks, so
-// it must not take the keys of what they are typing (decision 0046).
+// it must not take the keys of what they are typing (decision 0047).
 #[test]
 fn a_proposed_review_does_not_take_the_keyboard() {
     let request = r#"{"jsonrpc":"2.0","id":7,"method":"review/propose","params":{"title":"Fix","changes":[{"path":"{root}/{file}","edits":[{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}]}]}}"#;

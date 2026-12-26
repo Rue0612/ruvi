@@ -1,4 +1,4 @@
-# 0046. A review opens without taking you to it
+# 0047. A review opens without taking you to it
 
 Accepted, 2026-12-26
 
