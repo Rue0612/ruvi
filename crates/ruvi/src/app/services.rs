@@ -228,10 +228,12 @@ pub(crate) fn init_post_frame1_services(
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
-    let persistent_state = persistence
-        .as_ref()
-        .and_then(|pp| PersistentState::load(&pp.state_file).ok())
-        .unwrap_or_default();
+    let history = app::history::History::start(
+        &config.history,
+        xdg_paths.as_ref().map(XdgPaths::config_file).as_deref(),
+        persistence.clone(),
+    );
+    let persistent_state = history.loaded();
 
     if !persistent_state.command_history.is_empty() {
         modal.set_command_history(persistent_state.command_history.clone());
@@ -411,6 +413,7 @@ pub(crate) fn init_post_frame1_services(
         xdg_paths,
         persistence,
         persistent_state,
+        history,
         watcher,
         plugins,
         externals,

@@ -32,7 +32,7 @@ fn layer1_defaults_match_rue_nvim_config() {
     assert!(cfg.wrap);
     assert!(cfg.breakindent);
     assert_eq!(cfg.tabstop, 8);
-    assert!(cfg.undofile);
+    assert!(!cfg.keeps_undo());
     assert!(cfg.ignorecase);
     assert!(cfg.smartcase);
     assert_eq!(cfg.signcolumn, "yes");
@@ -91,7 +91,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
-config_version = 2
+config_version = 3
 relativenumber = true
 timeoutlen = 450
 transparent_background = false

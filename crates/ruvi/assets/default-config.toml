@@ -5,7 +5,7 @@
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 2
+config_version = 3
 
 # The home screen Ruvi shows when it starts without a file. Set `home = ""`
 # to start on an empty buffer, or name another plugin that draws a home.
@@ -18,3 +18,9 @@ home = "ruvi-home"
 url     = "https://github.com/Rue0612/ruvi-home"
 version = "0.1"
 allow   = ["ui"]
+
+# What Ruvi remembers between sessions. Nothing, unless turned on here. The
+# others: commands, search, files, marks, cursors (`:help persistence`).
+# [history.undo]
+# enabled   = true
+# keep_days = 30

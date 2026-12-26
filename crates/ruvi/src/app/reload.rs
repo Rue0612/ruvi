@@ -252,6 +252,12 @@ fn apply_changes(
 ) -> Option<String> {
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
+    let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
+    services.history.configure(
+        &new.history,
+        config_file.as_deref(),
+        &mut services.persistent_state,
+    );
     if let Some(ext) = services.externals.as_mut() {
         ext.apply_config(new);
     }

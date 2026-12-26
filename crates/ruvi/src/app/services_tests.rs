@@ -9,6 +9,7 @@ impl RuntimeServices {
             persistence: None,
             recovery: app::recovery::Recovery::new(None, mpsc::sync_channel(1).0),
             persistent_state: PersistentState::default(),
+            history: crate::app::history::History::default(),
             watcher: None,
             plugins,
             externals: None,

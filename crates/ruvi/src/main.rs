@@ -256,6 +256,8 @@ struct RuntimeServices {
     /// Copies of unsaved changes, to recover them after a crash.
     recovery: app::recovery::Recovery,
     persistent_state: PersistentState,
+    /// Which of it stays on disk (`[history]`).
+    history: app::history::History,
     watcher: Option<FileWatcher>,
     plugins: PluginHost,
     /// Installed external plugins (`[plugin.<name>]`); `None` when there are none.

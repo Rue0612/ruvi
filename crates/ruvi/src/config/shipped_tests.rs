@@ -88,11 +88,11 @@ fn enable_unsandboxed_home_writes_opt_in_and_preserves_custom_configs() {
         );
 
         // Never overwrites a user-authored config.toml.
-        fs::write(&path, "config_version = 2\nnumber = false\n").unwrap();
+        fs::write(&path, "config_version = 3\nnumber = false\n").unwrap();
         assert!(!enable_unsandboxed_home(&path, os).unwrap());
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "config_version = 2\nnumber = false\n"
+            "config_version = 3\nnumber = false\n"
         );
     }
 }
