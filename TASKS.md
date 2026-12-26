@@ -23,6 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 | Task | What | Keys |
 | :--- | :--- | :--- |
+| `T3.7` | **Next.** Every open file is a tab, with a preview tab (decision 0048), and a picker for the open files. Options to save automatically and to close old files automatically, never one with unsaved changes. Screens approved before the code. | |
 | `T3.5` | Git signs: stage, undo, reset, preview and blame hunks, diff against the index or the last commit, Git badges in the file tree. Checked on a temporary repository. | under `<leader>g`, `]c` `[c` |
 | `T5.1` | Debug protocol client for `codelldb`: breakpoints, logpoints, stepping. Only in trusted folders; `eval` asks first. | |
 | `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
