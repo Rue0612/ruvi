@@ -132,6 +132,7 @@ fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]
     let sizes = MapSizes {
         textwidth: 80,
         view: size,
+        line_detour: 30,
     };
     let map = view.layout(session, sizes);
     let placement = view.placement(&map, size);

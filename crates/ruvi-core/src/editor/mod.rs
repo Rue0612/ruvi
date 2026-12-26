@@ -198,6 +198,9 @@ pub struct WindowOptions {
     /// The widest a paragraph gets, in cells (`80`): caps the explanation
     /// boxes of the map tab (decision 0031).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
 }
 
 impl Default for WindowOptions {
@@ -221,6 +224,7 @@ impl Default for WindowOptions {
             git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
         }
     }
 }

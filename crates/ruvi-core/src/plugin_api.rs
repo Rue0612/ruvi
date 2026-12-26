@@ -2,141 +2,19 @@
 //!
 //! External plugins are separate programs that talk to Ruvi over JSON-RPC on
 //! stdio (see `ruvi_protocols::plugin` and `:help plugin-api`). This module
-//! holds the parts that both the package manager (which reads `config.toml`
-//! and `ruvi-plugin.toml`) and the protocol layer need: the protocol version,
-//! the [`Capability`] permissions and the editor event names.
+//! re-exports the protocol version, [`Capability`] permissions, and editor
+//! event names from [`ruvi_plugin_sdk::protocol`], and defines the host-only
+//! [`Grants`] permission resolver.
 //!
 //! Plugins are **secure by default**: a plugin can only use what its manifest
 //! asks for *and* the user allowed in its `[plugin.<name>]` table. Everything else
 //! is refused.
 
 use std::collections::BTreeSet;
-use std::fmt;
-use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
-
-/// Version of the plugin protocol this Ruvi speaks.
-///
-/// A plugin states the version it was written for in `ruvi-plugin.toml`
-/// (`protocol = 1`) and again in its `initialize` answer. Ruvi refuses to start
-/// a plugin written for another version.
-pub const PROTOCOL_VERSION: u32 = 1;
-
-/// A permission a plugin can ask for.
-///
-/// Serialized in kebab-case (`"editor-read"`), which is also how it is written
-/// in `ruvi-plugin.toml` and in `allow = [...]` in `config.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Capability {
-    /// Open floating windows and panels, show messages, and add commands and
-    /// keys at run time.
-    Ui,
-    /// Read buffers, the cursor and the mode, and receive editor events.
-    EditorRead,
-    /// Change buffer text. Each call is one undoable change.
-    EditorWrite,
-    /// List grammars, language servers and plugins with their status.
-    PackagesRead,
-    /// Install, update, remove and roll back packages.
-    PackagesWrite,
-    /// Open network connections (enforced by the sandbox).
-    Network,
-    /// Read files in the project (enforced by the sandbox).
-    ProjectRead,
-    /// Create and change files in the project (enforced by the sandbox).
-    ProjectWrite,
-    /// Start other programs (enforced by the sandbox).
-    Exec,
-    /// Listen on a local Unix socket in the plugin's own data directory
-    /// (enforced by the sandbox).
-    ListenLocal,
-    /// Create worktrees and commits in the project's `.git` directory
-    /// (hooks and config stay protected under bubblewrap).
-    GitWrite,
-    /// Propose file edits for the user to review and accept or reject.
-    Review,
-}
-
-impl Capability {
-    /// Every capability, in documentation order.
-    pub const ALL: [Self; 12] = [
-        Self::Ui,
-        Self::EditorRead,
-        Self::EditorWrite,
-        Self::PackagesRead,
-        Self::PackagesWrite,
-        Self::Network,
-        Self::ProjectRead,
-        Self::ProjectWrite,
-        Self::Exec,
-        Self::ListenLocal,
-        Self::GitWrite,
-        Self::Review,
-    ];
-
-    /// The name used in TOML and JSON (`"editor-read"`).
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Ui => "ui",
-            Self::EditorRead => "editor-read",
-            Self::EditorWrite => "editor-write",
-            Self::PackagesRead => "packages-read",
-            Self::PackagesWrite => "packages-write",
-            Self::Network => "network",
-            Self::ProjectRead => "project-read",
-            Self::ProjectWrite => "project-write",
-            Self::Exec => "exec",
-            Self::ListenLocal => "listen-local",
-            Self::GitWrite => "git-write",
-            Self::Review => "review",
-        }
-    }
-
-    /// One line saying what the capability lets a plugin do, for prompts and
-    /// `:help plugin-api`.
-    #[must_use]
-    pub const fn describe(self) -> &'static str {
-        match self {
-            Self::Ui => "open windows and panels, show messages, add commands and keys",
-            Self::EditorRead => "read your buffers, cursor and mode, and see editor events",
-            Self::EditorWrite => "change the text of your buffers (each change can be undone)",
-            Self::PackagesRead => "list grammars, language servers and plugins",
-            Self::PackagesWrite => "install, update, remove and roll back packages",
-            Self::Network => "connect to the network",
-            Self::ProjectRead => "read files in the project",
-            Self::ProjectWrite => "create and change files in the project",
-            Self::Exec => "start other programs",
-            Self::ListenLocal => "listen on a local Unix socket in its data directory",
-            Self::GitWrite => "create worktrees and commits in the project's git repository",
-            Self::Review => "propose file edits for you to review and accept or reject",
-        }
-    }
-}
-
-impl fmt::Display for Capability {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
-    }
-}
-
-/// The name is not a known [`Capability`].
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown capability `{0}`")]
-pub struct UnknownCapability(pub String);
-
-impl FromStr for Capability {
-    type Err = UnknownCapability;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|c| c.name() == s)
-            .ok_or_else(|| UnknownCapability(s.to_owned()))
-    }
-}
+pub use ruvi_plugin_sdk::protocol::{
+    Capability, EVENT_NAMES, PROTOCOL_VERSION, STATE_EVENT_NAMES, UnknownCapability,
+};
 
 /// What a plugin may do: the capabilities it asked for that the user allowed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -166,33 +44,6 @@ impl Grants {
         self.granted.contains(&capability)
     }
 }
-
-/// Editor events a plugin can start on (`[activation] events`) and subscribe
-/// to. These are the plugin-facing names of the host's lifecycle events.
-pub const EVENT_NAMES: &[&str] = &[
-    "BufReadPost",
-    "BufWritePost",
-    "InsertEnter",
-    "InsertLeave",
-    "TextYankPost",
-    "CursorHold",
-    "ColorScheme",
-    "FileDidRename",
-    "TextChanged",
-    "CursorMoved",
-    "ModeChanged",
-    "SelectionChanged",
-];
-
-/// The events of [`EVENT_NAMES`] that report the editor's state rather than
-/// a lifecycle step. Ruvi compares that state once per screen update and
-/// sends at most one of each per update, so typing never floods a plugin.
-pub const STATE_EVENT_NAMES: &[&str] = &[
-    "TextChanged",
-    "CursorMoved",
-    "ModeChanged",
-    "SelectionChanged",
-];
 
 #[cfg(test)]
 mod tests {

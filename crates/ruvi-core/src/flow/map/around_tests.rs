@@ -8,11 +8,13 @@ use crate::flow::{
 const SIZES: MapSizes = MapSizes {
     textwidth: 80,
     view: (100, 23),
+    line_detour: 30,
 };
 /// The map's part of an 80x24 terminal.
 const SMALL: MapSizes = MapSizes {
     textwidth: 80,
     view: (80, 19),
+    line_detour: 30,
 };
 
 fn node(id: &str, border: FlowBorder) -> FlowNodeState {
