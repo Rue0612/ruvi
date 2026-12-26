@@ -5,7 +5,6 @@ use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
 
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
     editor: &mut EditorState,
@@ -16,140 +15,189 @@ pub(crate) fn execute_actions(
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        let could_save = matches!(
-            &action,
-            Action::Write(_)
-                | Action::WriteQuit
-                | Action::SubmitCommand
-                | Action::ConfirmKey(_)
-                | Action::RunEx(_)
-        );
-        let dirty_before: BTreeMap<BufferId, bool> = if could_save {
-            editor
-                .buffer_ids()
-                .filter_map(|id| editor.buffer(id).map(|b| (id, b.is_dirty())))
-                .collect()
-        } else {
-            BTreeMap::new()
+        if services.pending_save.is_some()
+            && super::pending_save::conflicts(&action)
+            && let Some(code) = super::pending_save::flush(
+                editor,
+                modal,
+                config,
+                grid,
+                Some(&mut *frontend),
+                services,
+            )?
+        {
+            return Ok(Some(code));
+        }
+
+        let Some(action) = super::pending_save::try_defer(action, editor, modal, config, services)
+        else {
+            continue;
         };
 
-        if writes_active_buffer(&action, modal) {
-            format_before_write(editor, modal, config, services);
+        if let Some(code) = execute_single_action(
+            action,
+            editor,
+            modal,
+            config,
+            grid,
+            Some(&mut *frontend),
+            services,
+        )? {
+            return Ok(Some(code));
         }
-        let diff_jump = match action {
-            Action::JumpDiffHunk { forward, .. } => {
-                Some((forward, (editor.active_window().id, editor.cursor())))
-            }
-            _ => None,
-        };
+    }
+    Ok(None)
+}
 
-        let executed = modal.execute_action(action, editor);
-        if let Some((forward, before)) = diff_jump {
-            super::review::after_diff_jump(before, forward, editor, services);
-        }
-        // Also after an error: `:wa` saves the others before it reports one.
-        if could_save && !matches!(executed, Ok(DispatchOutcome::CQuit)) {
-            let written = executed.is_ok()
-                && modal
-                    .status_message()
-                    .is_some_and(|m| m.ends_with("written"));
-            super::overwrite::note_saved(&dirty_before, written, editor, services, config);
-        }
-        super::overwrite::ask(editor, modal, services);
-        super::save_question::ask(editor, modal, services);
-        match executed {
-            Ok(outcome) => {
-                sync_buffer_services(editor, modal, services, config);
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+pub(crate) fn execute_single_action(
+    action: Action,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    frontend: Option<&mut CrosstermFrontend>,
+    services: &mut RuntimeServices,
+) -> Result<Option<i32>, UiError> {
+    let could_save = matches!(
+        &action,
+        Action::Write(_)
+            | Action::WriteQuit
+            | Action::SubmitCommand
+            | Action::ConfirmKey(_)
+            | Action::RunEx(_)
+    );
+    let dirty_before: BTreeMap<BufferId, bool> = if could_save {
+        editor
+            .buffer_ids()
+            .filter_map(|id| editor.buffer(id).map(|b| (id, b.is_dirty())))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
 
-                match outcome {
-                    DispatchOutcome::Quit => {
-                        persist_state_on_exit(editor, modal, services, config);
-                        services.recovery.finish();
-                        if let Some(lsp) = services.lsp.take() {
-                            lsp.shutdown();
-                        }
-                        if let Some(mut externals) = services.externals.take() {
-                            externals.shutdown();
-                        }
-                        return Ok(Some(0));
+    let diff_jump = match action {
+        Action::JumpDiffHunk { forward, .. } => {
+            Some((forward, (editor.active_window().id, editor.cursor())))
+        }
+        _ => None,
+    };
+
+    let executed = modal.execute_action(action, editor);
+    if let Some((forward, before)) = diff_jump {
+        super::review::after_diff_jump(before, forward, editor, services);
+    }
+    // Also after an error: `:wa` saves the others before it reports one.
+    if could_save && !matches!(executed, Ok(DispatchOutcome::CQuit)) {
+        let written = executed.is_ok()
+            && modal
+                .status_message()
+                .is_some_and(|m| m.ends_with("written"));
+        super::overwrite::note_saved(&dirty_before, written, editor, services, config);
+    }
+    super::overwrite::ask(editor, modal, services);
+    super::save_question::ask(editor, modal, services);
+    match executed {
+        Ok(outcome) => {
+            sync_buffer_services(editor, modal, services, config);
+
+            match outcome {
+                DispatchOutcome::Quit => {
+                    persist_state_on_exit(editor, modal, services, config);
+                    services.recovery.finish();
+                    if let Some(lsp) = services.lsp.take() {
+                        lsp.shutdown();
                     }
-                    DispatchOutcome::CQuit => {
-                        services.recovery.finish();
-                        return Ok(Some(1));
+                    if let Some(mut externals) = services.externals.take() {
+                        externals.shutdown();
                     }
-                    DispatchOutcome::Suspend => {
-                        #[cfg(unix)]
-                        {
-                            frontend.suspend_prepare()?;
-                            let _ = send_sigtstp();
-                            let rearm_res = frontend.resume_rearm();
-                            frontend.invalidate_all();
-                            rearm_res?;
-                            if let Ok((cols, rows)) = frontend.size() {
-                                grid.resize(cols, rows);
-                                sync_viewport(editor, cols, rows);
-                                app::services::notify_resize(services, cols, rows);
-                            }
-                            render_frame_with_tree(
-                                editor,
-                                modal,
-                                &services.theme,
-                                grid,
-                                frontend,
-                                Some(&*services),
-                            )?;
+                    return Ok(Some(0));
+                }
+                DispatchOutcome::CQuit => {
+                    services.recovery.finish();
+                    return Ok(Some(1));
+                }
+                DispatchOutcome::Suspend => {
+                    #[cfg(unix)]
+                    if let Some(frontend) = frontend {
+                        frontend.suspend_prepare()?;
+                        let _ = send_sigtstp();
+                        let rearm_res = frontend.resume_rearm();
+                        frontend.invalidate_all();
+                        rearm_res?;
+                        if let Ok((cols, rows)) = frontend.size() {
+                            grid.resize(cols, rows);
+                            sync_viewport(editor, cols, rows);
+                            app::services::notify_resize(services, cols, rows);
                         }
-                        #[cfg(not(unix))]
-                        {
-                            modal.set_status_message(Some(
-                                "suspend unsupported on this platform".to_owned(),
-                            ));
-                            render_frame_with_tree(
-                                editor,
-                                modal,
-                                &services.theme,
-                                grid,
-                                frontend,
-                                Some(&*services),
-                            )?;
-                        }
-                    }
-                    DispatchOutcome::OpenMessages => open_messages(editor, modal, grid),
-                    DispatchOutcome::OpenHelp(topic) => {
-                        open_help_topic(topic.as_deref(), editor, modal, services.tree_float);
-                        if viewports_need_sync(editor, grid.width(), grid.height()) {
-                            sync_viewport(editor, grid.width(), grid.height());
-                        }
-                    }
-                    DispatchOutcome::Custom(cmd_id)
-                        if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
-                    {
-                        super::lifecycle::run_command(
-                            cmd_id.as_str(),
+                        render_frame_with_tree(
                             editor,
                             modal,
+                            &services.theme,
                             grid,
-                            services,
-                        );
+                            frontend,
+                            Some(&*services),
+                        )?;
                     }
-                    DispatchOutcome::Custom(cmd_id)
-                        if lsp::refactor::is_refactor_command(cmd_id.as_str()) =>
-                    {
-                        let message = lsp::refactor::run_command(
-                            cmd_id.as_str(),
+                    #[cfg(not(unix))]
+                    if let Some(frontend) = frontend {
+                        modal.set_status_message(Some(
+                            "suspend unsupported on this platform".to_owned(),
+                        ));
+                        render_frame_with_tree(
                             editor,
                             modal,
-                            services.lsp.as_mut(),
-                        );
-                        if let Some(message) = message {
-                            modal.set_status_message(Some(message));
-                        }
+                            &services.theme,
+                            grid,
+                            frontend,
+                            Some(&*services),
+                        )?;
                     }
-                    DispatchOutcome::Custom(cmd_id)
-                        if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
+                }
+                DispatchOutcome::OpenMessages => open_messages(editor, modal, grid),
+                DispatchOutcome::OpenHelp(topic) => {
+                    open_help_topic(topic.as_deref(), editor, modal, services.tree_float);
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
+                {
+                    super::lifecycle::run_command(cmd_id.as_str(), editor, modal, grid, services);
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if lsp::refactor::is_refactor_command(cmd_id.as_str()) =>
+                {
+                    let message = lsp::refactor::run_command(
+                        cmd_id.as_str(),
+                        editor,
+                        modal,
+                        services.lsp.as_mut(),
+                    );
+                    if let Some(message) = message {
+                        modal.set_status_message(Some(message));
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
+                {
+                    let message = match services.lsp.as_mut() {
+                        Some(lsp) => lsp.format(editor),
+                        None => Some("Language servers are turned off (lsp = false)".to_owned()),
+                    };
+                    if let Some(message) = message {
+                        modal.set_status_message(Some(message));
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if lsp::nav::kind_of_command(cmd_id.as_str()).is_some() =>
+                {
+                    if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str())
+                        && !lsp::nav::close_signature(editor, kind)
                     {
                         let message = match services.lsp.as_mut() {
-                            Some(lsp) => lsp.format(editor),
+                            Some(lsp) => lsp.request(editor, kind),
                             None => {
                                 Some("Language servers are turned off (lsp = false)".to_owned())
                             }
@@ -158,97 +206,79 @@ pub(crate) fn execute_actions(
                             modal.set_status_message(Some(message));
                         }
                     }
-                    DispatchOutcome::Custom(cmd_id)
-                        if lsp::nav::kind_of_command(cmd_id.as_str()).is_some() =>
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if external_plugins::is_map_command(cmd_id.as_str())
+                        || external_plugins::is_chat_command(cmd_id.as_str())
+                        || external_plugins::is_home_command(cmd_id.as_str()) =>
+                {
+                    if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
+                        modal.clear_search_highlight(editor);
+                    }
+                    let message = super::pending::command(cmd_id.as_str(), editor, services);
+                    if message.is_some() {
+                        modal.set_status_message(message);
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if external_plugins::is_review_command(cmd_id.as_str()) =>
+                {
+                    super::review::run_command(cmd_id.as_str(), editor, modal, services);
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
+                {
+                    let args = modal.take_custom_args();
+                    let ran = services
+                        .externals
+                        .as_mut()
+                        .is_some_and(|ext| ext.run_command(&cmd_id, args));
+                    if !ran {
+                        modal.set_status_message(Some(format!(
+                            "Plugin command {} is not available",
+                            cmd_id.as_str()
+                        )));
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::recent::is_list_command(cmd_id.as_str()) =>
+                {
+                    let message = super::recent::open_list(editor, services, config);
+                    if let Some(message) = message {
+                        modal.set_status_message(Some(message.to_owned()));
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::open_list::is_command(cmd_id.as_str()) =>
+                {
+                    super::open_list::open(editor, services);
+                }
+                DispatchOutcome::Custom(cmd_id) => {
+                    let term = (grid.width(), grid.height());
+                    sync_tab_root(editor, services);
+                    if let Some(requests) =
+                        services
+                            .plugins
+                            .dispatch_command(&cmd_id, editor, modal.registry(), term)
                     {
-                        if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str())
-                            && !lsp::nav::close_signature(editor, kind)
-                        {
-                            let message = match services.lsp.as_mut() {
-                                Some(lsp) => lsp.request(editor, kind),
-                                None => {
-                                    Some("Language servers are turned off (lsp = false)".to_owned())
-                                }
-                            };
-                            if let Some(message) = message {
-                                modal.set_status_message(Some(message));
-                            }
-                        }
+                        apply_host_requests(requests, editor, modal, config, grid, services);
                     }
-                    DispatchOutcome::Custom(cmd_id)
-                        if external_plugins::is_map_command(cmd_id.as_str())
-                            || external_plugins::is_chat_command(cmd_id.as_str())
-                            || external_plugins::is_home_command(cmd_id.as_str()) =>
-                    {
-                        if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
-                            modal.clear_search_highlight(editor);
-                        }
-                        let message = super::pending::command(cmd_id.as_str(), editor, services);
-                        if message.is_some() {
-                            modal.set_status_message(message);
-                        }
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
                     }
-                    DispatchOutcome::Custom(cmd_id)
-                        if external_plugins::is_review_command(cmd_id.as_str()) =>
-                    {
-                        super::review::run_command(cmd_id.as_str(), editor, modal, services);
-                    }
-                    DispatchOutcome::Custom(cmd_id)
-                        if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
-                    {
-                        let args = modal.take_custom_args();
-                        let ran = services
-                            .externals
-                            .as_mut()
-                            .is_some_and(|ext| ext.run_command(&cmd_id, args));
-                        if !ran {
-                            modal.set_status_message(Some(format!(
-                                "Plugin command {} is not available",
-                                cmd_id.as_str()
-                            )));
-                        }
-                    }
-                    DispatchOutcome::Custom(cmd_id)
-                        if super::recent::is_list_command(cmd_id.as_str()) =>
-                    {
-                        let message = super::recent::open_list(editor, services, config);
-                        if let Some(message) = message {
-                            modal.set_status_message(Some(message.to_owned()));
-                        }
-                    }
-                    DispatchOutcome::Custom(cmd_id)
-                        if super::open_list::is_command(cmd_id.as_str()) =>
-                    {
-                        super::open_list::open(editor, services);
-                    }
-                    DispatchOutcome::Custom(cmd_id) => {
-                        let term = (grid.width(), grid.height());
-                        sync_tab_root(editor, services);
-                        if let Some(requests) = services.plugins.dispatch_command(
-                            &cmd_id,
-                            editor,
-                            modal.registry(),
-                            term,
-                        ) {
-                            apply_host_requests(requests, editor, modal, config, grid, services);
-                        }
-                        if viewports_need_sync(editor, grid.width(), grid.height()) {
-                            sync_viewport(editor, grid.width(), grid.height());
-                        }
-                    }
-                    DispatchOutcome::Continue
-                    | DispatchOutcome::ToggleWrap(_)
-                    | DispatchOutcome::FocusWindow(_) => {
-                        if viewports_need_sync(editor, grid.width(), grid.height()) {
-                            sync_viewport(editor, grid.width(), grid.height());
-                        }
+                }
+                DispatchOutcome::Continue
+                | DispatchOutcome::ToggleWrap(_)
+                | DispatchOutcome::FocusWindow(_) => {
+                    if viewports_need_sync(editor, grid.width(), grid.height()) {
+                        sync_viewport(editor, grid.width(), grid.height());
                     }
                 }
             }
-            Err(err) => {
-                // ModalEngine records the error message on its status_message field.
-                tracing::debug!(error = %err, "action returned modal error");
-            }
+        }
+        Err(err) => {
+            // ModalEngine records the error message on its status_message field.
+            tracing::debug!(error = %err, "action returned modal error");
         }
     }
     Ok(None)
@@ -417,58 +447,4 @@ fn sync_tab_root(editor: &EditorState, services: &mut RuntimeServices) {
         .as_ref()
         .and_then(|ext| ext.active_tab_root(editor));
     services.plugins.set_tab_root(root);
-}
-
-/// Whether `action` is going to write the active buffer (`:w`, `:wq`, `:x`, `ZZ`).
-fn writes_active_buffer(action: &Action, modal: &ModalEngine) -> bool {
-    use ruvi_modal::ExCommand;
-    let writes = |command: &ExCommand| {
-        matches!(
-            command,
-            ExCommand::Write(_)
-                | ExCommand::ForceWrite(_)
-                | ExCommand::WriteQuit
-                | ExCommand::ForceWriteQuit
-                | ExCommand::Exit
-                | ExCommand::ForceExit
-        )
-    };
-    match action {
-        Action::Write(_) | Action::WriteQuit => true,
-        Action::RunEx(command) => writes(command),
-        Action::SubmitCommand => modal
-            .cmdline_snapshot()
-            .filter(|line| line.prompt == ':')
-            .and_then(|line| ruvi_modal::parse_ex_command(&line.text).ok())
-            .is_some_and(|command| writes(&command)),
-        _ => false,
-    }
-}
-
-/// Format on save: lets the language server format the active buffer just
-/// before it is written (`[format]`, decision: a pre-write step in the app,
-/// so plugins can hook the same point later).
-fn format_before_write(
-    editor: &mut EditorState,
-    modal: &mut ModalEngine,
-    config: &RuviConfig,
-    services: &mut RuntimeServices,
-) {
-    let Some(lsp) = services.lsp.as_mut() else {
-        return;
-    };
-    let buf = editor.active_buffer();
-    let Some(path) = buf.path() else {
-        return;
-    };
-    let filetype = buf
-        .filetype()
-        .map(str::to_owned)
-        .or_else(|| ruvi_core::statusline::guess_filetype(path));
-    if !lsp::format::formats_on_save(&config.format, filetype.as_deref()) {
-        return;
-    }
-    if let Some(message) = lsp.format_before_write(editor, &config.format) {
-        modal.set_status_message(Some(message));
-    }
 }

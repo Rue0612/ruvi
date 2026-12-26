@@ -114,7 +114,7 @@ impl LspSync {
     /// A tracker over an already running sync thread (tests build the
     /// thread with fake servers).
     #[cfg(test)]
-    pub(super) fn for_tests(handle: SyncHandle) -> Self {
+    pub(crate) fn for_tests(handle: SyncHandle) -> Self {
         let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
         let gate = Arc::new(ServerGate {
             roots: Arc::clone(&trusted),
