@@ -52,7 +52,9 @@ If another Ruvi has the file open with unsaved changes, a message says so instea
 
 ## Writing to Another File
 
-`:w {file}` doesn't replace a file that already exists: it stops with `E13: File exists (add ! to override)`. `:w! {file}` replaces it.
+`:w {file}` writes a copy to `{file}`, as Neovim does: you stay on your file, and its unsaved changes are still unsaved (their recovery copy stays too). A buffer without a name takes `{file}` as its name instead. To edit the copy, open it with `:e {file}`.
+
+`:w {file}` doesn't replace a file that already exists: it stops with `E13: File exists (add ! to override)`. `:w! {file}` replaces it. A file that is open in another buffer is never written this way: `E139: File is loaded in another buffer`.
 
 ## Files That Changed on Disk
 

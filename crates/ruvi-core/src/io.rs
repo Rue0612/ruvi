@@ -35,7 +35,7 @@ pub enum IoError {
     /// Save refused because the buffer was truncated on load; overwriting the
     /// source file would destroy data beyond the loaded prefix.
     #[error(
-        "refusing to overwrite truncated file (save to a new path with :w <path>): {}",
+        "refusing to overwrite truncated file (write a copy with :w <path>): {}",
         .0.display()
     )]
     TruncatedBuffer(PathBuf),
@@ -57,6 +57,9 @@ pub enum IoError {
     /// Normal save refused because the other file it names already exists.
     #[error("E13: File exists (add ! to override)")]
     Exists(PathBuf),
+    /// Save refused because another buffer has the file it names open.
+    #[error("E139: File is loaded in another buffer")]
+    OpenElsewhere(PathBuf),
 }
 
 /// Extracts `(st_dev, st_ino)` from file metadata on Unix platforms.
@@ -296,15 +299,27 @@ fn targets_own_file(
     false
 }
 
-/// Atomically writes `buffer` to `path` (or `buffer.path()` if `None`).
+/// Whether writing to `path` writes the file `buffer` has open, under this or
+/// another name of it.
+pub(crate) fn is_own_file(buffer: &Buffer, path: &Path) -> bool {
+    resolve_symlink_target(path)
+        .is_ok_and(|resolved| targets_own_file(buffer, Some(path), path, &resolved))
+}
+
+/// Atomically writes `buffer` to `path` (or `buffer.path()` if `None`) and
+/// returns the path written.
 ///
 /// Resolves symlinks to target path, creates a temporary file in the target's
 /// parent directory, preserves existing file permissions, writes optional BOM
-/// and CRLF line endings, syncs to disk, persists atomically, and refreshes
-/// `buffer.file_identity` from post-persist metadata.
+/// and CRLF line endings, syncs to disk and persists atomically.
+///
+/// As in Neovim, writing to another file leaves a copy there: the buffer keeps
+/// its name and stays modified. A buffer without a name takes `path`. Writing
+/// the buffer's own file, under any of its names, writes `buffer.path()` and
+/// marks it saved.
 ///
 /// Refuses to overwrite a truncated buffer's own file even when `force` is
-/// `true`; saving to a new path clears `truncated` once persisted.
+/// `true`.
 ///
 /// Without `force`, refuses to overwrite the buffer's own file when its bytes
 /// are not the ones last read or written there ([`DiskStamp`]), and to replace
@@ -314,13 +329,15 @@ pub fn save_file(
     path: Option<&Path>,
     force: bool,
 ) -> Result<PathBuf, IoError> {
-    let target_arg = path
+    let own = buffer.path().cloned();
+    let other = path.filter(|&path| !is_own_file(buffer, path));
+    let is_own_file = other.is_none();
+    let target_arg = other
         .map(Path::to_path_buf)
-        .or_else(|| buffer.path().cloned())
+        .or_else(|| own.clone())
         .ok_or(IoError::NoFileName)?;
 
     let resolved_target = resolve_symlink_target(&target_arg)?;
-    let is_own_file = targets_own_file(buffer, path, &target_arg, &resolved_target);
 
     if buffer.truncated() && is_own_file {
         return Err(IoError::TruncatedBuffer(target_arg));
@@ -345,15 +362,18 @@ pub fn save_file(
 
     let (temp, stamp) = write_temp(buffer, &resolved_target)?;
     temp.persist(&resolved_target)?;
-    let rebound_to_new_path = path.is_some() && !is_own_file;
-    if path.is_some() {
-        buffer.set_path(Some(target_arg.clone()));
+    if own.is_some() && !is_own_file {
+        return Ok(target_arg);
     }
     mark_written(buffer, &resolved_target, stamp)?;
-    if rebound_to_new_path && buffer.truncated() {
-        buffer.set_truncated(false);
-        if !buffer.binary_guard() && !buffer.encoding_lossy() {
-            buffer.set_readonly(false);
+    if own.is_none() {
+        buffer.set_path(Some(target_arg.clone()));
+        // Text cut short on load (from a pipe) is whole in its new file.
+        if buffer.truncated() {
+            buffer.set_truncated(false);
+            if !buffer.binary_guard() && !buffer.encoding_lossy() {
+                buffer.set_readonly(false);
+            }
         }
     }
     Ok(target_arg)
