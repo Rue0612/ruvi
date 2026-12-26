@@ -66,7 +66,7 @@ fn a_blocked_site_is_named_with_the_line_that_allows_it() {
         message.as_deref(),
         Some(
             "Plugin weather can't reach api.example.com.\nTo allow it, set this under \
-             [plugin.weather] in config.toml and restart Ruvi:\nsites = [\"api.example.com\"]"
+             [plugin.weather] in config.toml and save it:\nsites = [\"api.example.com\"]"
         )
     );
 }

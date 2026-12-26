@@ -263,3 +263,72 @@ fn multiple_warnings_on_hot_reload_combine_with_count() {
     assert!(msg.contains("(+1 more, see the log)"), "{msg}");
     assert!(!msg.contains('\n'), "{msg}");
 }
+
+/// Why: `sites` must apply when the file is saved, with no restart notice, and
+/// a removed table must close everything.
+#[test]
+fn saving_the_sites_applies_them_without_a_restart() {
+    use std::sync::Arc;
+
+    use ruvi_core::sandbox::SandboxLauncher;
+
+    let rev = "0123456789012345678901234567890123456789";
+    let table = |sites: &str| {
+        format!(
+            "config_version = 5\n[plugin.demo]\nurl = \"https://example.com/demo\"\n\
+             rev = \"{rev}\"\n{sites}"
+        )
+    };
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) = reload_harness(&table(""));
+    let paths = services.xdg_paths.clone().unwrap();
+    let package = paths.plugins_dir().join("demo");
+    std::fs::create_dir_all(package.join("source")).unwrap();
+    std::fs::write(
+        package.join("installed.toml"),
+        format!(
+            "format = 1\nname = \"demo\"\nurl = \"https://example.com/demo\"\nrev = \"{rev}\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        package.join("source/ruvi-plugin.toml"),
+        "[plugin]\nname = \"demo\"\nversion = \"0.1.0\"\nprotocol = 1\n\
+         [run]\ncommand = [\"demo\"]\n[permissions]\nsites = [\"api.example.com\"]\n",
+    )
+    .unwrap();
+    let launcher = SandboxLauncher {
+        bubblewrap: Some("/usr/bin/bwrap".into()),
+        ..SandboxLauncher::default()
+    };
+    let (wake, changed) = (Arc::new(|| {}), Arc::new(|_| {}));
+    let loaded = crate::external_plugins::Externals::load(
+        &cfg,
+        &paths,
+        None,
+        Some(&launcher),
+        wake,
+        changed,
+    );
+    services.externals = loaded.0;
+
+    let mut save = |text: String, services: &mut RuntimeServices| {
+        std::fs::write(paths.config_file(), text).unwrap();
+        reload_config_with(&mut cfg, &mut editor, &mut modal, services, || {});
+        let reached = services.externals.as_ref().unwrap().reaches("demo");
+        (reached, modal.status_message().map(str::to_owned))
+    };
+    let said = Some("config.toml reloaded".to_owned());
+
+    let allowed = table("sites = [\"api.example.com\"]\n");
+    let (reached, message) = save(allowed.clone(), &mut services);
+    assert_eq!(
+        (reached, message),
+        (vec!["api.example.com".to_owned()], said.clone())
+    );
+    // Back to what Ruvi started with.
+    assert_eq!(save(table(""), &mut services), (Vec::new(), said));
+    save(allowed, &mut services);
+    let (reached, message) = save("config_version = 5\n".to_owned(), &mut services);
+    assert!(reached.is_empty(), "a removed table allows nothing");
+    assert!(message.unwrap().contains("restart to apply: plugin"));
+}

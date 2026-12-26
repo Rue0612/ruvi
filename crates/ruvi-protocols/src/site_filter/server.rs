@@ -1,6 +1,5 @@
 //! The listener of [`SiteFilter`].
 
-use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -14,6 +13,7 @@ use std::time::{Duration, Instant};
 use ruvi_core::site::Site;
 
 use super::address::is_public;
+use super::live::{LiveSites, OpenTunnel};
 use super::request::{Refusal, read_connect};
 
 const HTTPS_PORT: u16 = 443;
@@ -29,7 +29,7 @@ const CONNECTED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
 pub(super) type Dial = Arc<dyn Fn(&Site) -> io::Result<TcpStream> + Send + Sync>;
 
 struct Rules {
-    sites: BTreeSet<Site>,
+    sites: LiveSites,
     dial: Dial,
 }
 
@@ -43,16 +43,12 @@ pub struct SiteFilter {
 
 impl SiteFilter {
     /// Listens on `socket`, in a directory only the user can enter, for the
-    /// `sites` the user allowed.
-    pub fn start(socket: &Path, sites: BTreeSet<Site>) -> io::Result<Self> {
+    /// `sites` the user allowed, which may change while it runs.
+    pub fn start(socket: &Path, sites: LiveSites) -> io::Result<Self> {
         Self::with_dialer(socket, sites, Arc::new(dial_public))
     }
 
-    pub(super) fn with_dialer(
-        socket: &Path,
-        sites: BTreeSet<Site>,
-        dial: Dial,
-    ) -> io::Result<Self> {
+    pub(super) fn with_dialer(socket: &Path, sites: LiveSites, dial: Dial) -> io::Result<Self> {
         remove_socket(socket)?;
         let listener = UnixListener::bind(socket)?;
         std::fs::set_permissions(socket, std::fs::Permissions::from_mode(SOCKET_MODE))?;
@@ -118,13 +114,16 @@ fn serve(mut client: UnixStream, rules: &Rules) {
         stream: &client,
         end: Instant::now() + REQUEST_TIMEOUT,
     };
-    let request = match read_connect(&mut request, &rules.sites) {
+    let request = match read_connect(&mut request, &rules.sites.allowed()) {
         Ok(request) => request,
         Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),
     };
     let Ok(mut site) = (rules.dial)(&request.site) else {
         return refuse(client, "502 Bad Gateway");
+    };
+    let Some(_open) = track(&client, &site, &request.site, &rules.sites) else {
+        return refuse(client, "403 Forbidden");
     };
     // A tunnel may stay quiet for long, so it has no time limit.
     let ready = client.set_read_timeout(None).is_ok()
@@ -133,6 +132,21 @@ fn serve(mut client: UnixStream, rules: &Rules) {
     if ready {
         tunnel(&client, &site);
     }
+}
+
+/// Lets `sites` end this tunnel when `name` leaves the list.
+fn track(
+    client: &UnixStream,
+    site: &TcpStream,
+    name: &Site,
+    sites: &LiveSites,
+) -> Option<OpenTunnel> {
+    let (client, site) = (client.try_clone().ok()?, site.try_clone().ok()?);
+    let close = move || {
+        let _ = client.shutdown(Shutdown::Both);
+        let _ = site.shutdown(Shutdown::Both);
+    };
+    sites.open_tunnel(name, Box::new(close))
 }
 
 /// Copies both ways until both sides are done sending.

@@ -16,6 +16,7 @@ use std::time::Duration;
 use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
+use crate::external_plugins::sites::{PluginTables, same_sites, without_sites};
 use crate::*;
 
 /// Shown after a reload that changed something and had no problem to report.
@@ -29,12 +30,38 @@ pub(crate) struct ConfigReload {
     /// The keys before the user's `[keymaps]` were applied, so a reload can
     /// start from them again and drop a key the user removed.
     keymap_baseline: KeymapRegistry,
+    /// The `[plugin.*]` tables of the last save that changed `sites`. The
+    /// running config keeps its own (see `pin_plugins`).
+    pub(crate) latest_sites: Option<PluginTables>,
 }
 
 impl ConfigReload {
     /// Remembers `keymap_baseline`, the registry with only the built-in keys.
     pub(crate) const fn new(keymap_baseline: KeymapRegistry) -> Self {
-        Self { keymap_baseline }
+        Self {
+            keymap_baseline,
+            latest_sites: None,
+        }
+    }
+
+    /// Remembers `loaded` when it allows other sites than the last save (at
+    /// first, `running`). Returns whether it does.
+    fn note_sites(&mut self, running: &PluginTables, loaded: &PluginTables) -> bool {
+        let known = self.latest_sites.as_ref().unwrap_or(running);
+        let changed = !same_sites(known, loaded);
+        if changed {
+            self.latest_sites = Some(loaded.clone());
+        }
+        changed
+    }
+}
+
+/// Gives the plugins the sites of the last save.
+fn apply_sites(services: &mut RuntimeServices) {
+    if let Some(tables) = &services.config_reload.latest_sites
+        && let Some(externals) = services.externals.as_mut()
+    {
+        externals.set_sites(tables);
     }
 }
 
@@ -119,7 +146,8 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
 /// Reconciles `[plugin.*]` tables across hot-reload. A declared plugin whose
 /// only change is `allow_unsandboxed: false -> true` is kept and returned so
 /// hot-reload can activate it immediately; all other plugin table edits are
-/// pinned to `old` until restart.
+/// pinned to `old` until restart. `sites` is not one of them: it applies at
+/// once ([`apply_sites`]).
 fn pin_plugins(
     new: &mut BTreeMap<String, PluginSpec>,
     old: &BTreeMap<String, PluginSpec>,
@@ -133,7 +161,7 @@ fn pin_plugins(
 
     for (name, old_spec) in old {
         match new.get(name) {
-            Some(new_spec) if new_spec == old_spec => {}
+            Some(new_spec) if without_sites(new_spec) == without_sites(old_spec) => {}
             Some(new_spec) if is_only_unsandboxed_opt_in(old_spec, new_spec) => {
                 reconciled.insert(name.clone(), new_spec.clone());
                 newly_allowed.push(name.clone());
@@ -156,11 +184,11 @@ fn pin_plugins(
 fn is_only_unsandboxed_opt_in(old: &PluginSpec, new: &PluginSpec) -> bool {
     !old.allow_unsandboxed
         && new.allow_unsandboxed
-        && *new
-            == PluginSpec {
+        && without_sites(new)
+            == without_sites(&PluginSpec {
                 allow_unsandboxed: true,
                 ..old.clone()
-            }
+            })
 }
 
 /// Activates plugins whose `allow_unsandboxed` flag was just enabled during
@@ -236,8 +264,12 @@ fn reload_config_with(
         }
         Ok(loaded) => loaded,
     };
+    let sites_changed = services
+        .config_reload
+        .note_sites(&config.plugin, &new.plugin);
+    apply_sites(services);
     let (pinned, newly_allowed) = pin_running(&mut new, config);
-    if new == *config && warnings.is_empty() && pinned.is_empty() {
+    if new == *config && warnings.is_empty() && pinned.is_empty() && !sites_changed {
         return false;
     }
     let old = std::mem::replace(config, new);

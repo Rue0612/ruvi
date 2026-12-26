@@ -11,7 +11,6 @@ use ruvi_core::sandbox::{
     BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SandboxLauncher,
     SandboxPolicy, SandboxReport, find_program, prepare_git_write,
 };
-use ruvi_core::site::Site;
 use serde_json::{Map, Value};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -24,6 +23,7 @@ use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
     Capability, EVENT_NAMES, InitializeParams, InitializeResult, PROTOCOL_VERSION, methods,
 };
+use crate::site_filter::LiveSites;
 
 /// Everything needed to start a plugin process.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,12 +42,10 @@ pub struct Launch {
     pub root: Option<PathBuf>,
     /// What the plugin may do, sent in `initialize`.
     pub granted: Vec<Capability>,
-    /// The sites it reaches, through a filter Ruvi runs. With any, it starts
-    /// only in bubblewrap (`:help plugin-sites`).
-    pub sites: BTreeSet<Site>,
-    /// What to tell the user about the sites the manifest lists that stay
-    /// blocked, said once with [`PluginDef::missing`](super::PluginDef).
-    pub blocked_sites: Option<String>,
+    /// The sites it reaches, through a filter Ruvi runs; `None` when its
+    /// manifest lists none. With `Some`, even an empty one, it starts only in
+    /// bubblewrap (`:help plugin-sites`).
+    pub sites: Option<LiveSites>,
     /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
     /// -- <command>`, inside bubblewrap when installed (`:help
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
@@ -76,8 +74,7 @@ impl Default for Launch {
             data_dir: PathBuf::new(),
             root: None,
             granted: Vec::new(),
-            sites: BTreeSet::new(),
-            blocked_sites: None,
+            sites: None,
             sandbox: None,
             env: Vec::new(),
             allow_unsandboxed: false,

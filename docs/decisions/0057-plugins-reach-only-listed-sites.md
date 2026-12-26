@@ -20,4 +20,7 @@ Accepted, 2026-12-26
 - Keeping `network` beside the list.
 - A new proxy crate: the filter is small and needs no dependency.
 
-**Status:** plugins are blocked, and Ruvi says which site is missing. Applying the list without a restart and `sites` for agents come next.
+**Applying a change:** saving `config.toml` applies `sites` with no restart, to the running filter too, and closes the open tunnels to a removed site. Every other key of `[plugin.<name>]` still waits for a restart.
+Since a save now takes effect at once, a project that holds `config.toml` gives plugins `project-read` only, never `project-write`.
+
+**Status:** plugins are blocked, and Ruvi says which site is missing. `sites` for agents comes next.
