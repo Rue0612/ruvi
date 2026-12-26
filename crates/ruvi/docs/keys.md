@@ -199,3 +199,5 @@ Over that code, the bottom-right corner shows a small map with the current node 
 
 - `<leader>hto` switches between this level and the whole map. So does `o` while browsing; while editing, `o` opens a line.
 - `default_minimap` picks the first one. `max_minimaps = 2` shows both inside a group, and `0` shows none.
+
+The chat of an agent on a plugin's map shows the same minimap, with the same key and options. It goes while it would cover text, so nothing you read or allow is hidden.

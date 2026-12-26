@@ -244,6 +244,9 @@ fn render_chat_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, the
     if ui.chats.here(editor) {
         let focused = ui.docked.has_focus(editor.active_tab_id());
         ui.chats.render(editor, grid, theme, focused);
+        if let Some(map) = ui.chats.map_here(editor) {
+            ui.maps.render_over_chat(map, editor, grid, theme);
+        }
     }
 }
 

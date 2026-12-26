@@ -212,6 +212,7 @@ fn a_named_chat_is_called_so_in_the_list() {
         tab: TabRef(tab.0),
         trail: vec!["project".to_owned(), "team".to_owned()],
         name: "team › demo-1".to_owned(),
+        map: None,
     };
     ui.chats.set_place("harness", place).unwrap();
     let items = ui.chats.pending_items(&editor);

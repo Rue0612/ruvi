@@ -1,4 +1,5 @@
 use ruvi_core::editor::{EditorState, MemoryClipboard, TabId, WindowOptions};
+use ruvi_core::layout::Rect;
 use ruvi_modal::KeymapRegistry;
 use ruvi_protocols::plugin::{
     self as wire, ChatAppendParams, ChatBlock, ChatPlaceParams, TabFocusParams, TabRef, methods,
@@ -7,6 +8,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::super::super::chat_actions::MAP;
 use super::super::super::host_ui::PluginUi;
+use super::super::super::map_actions::TOGGLE_OVERVIEW;
+use super::super::super::map_minimap::MinimapOptions;
 
 const WIDTH: u16 = 80;
 const HEIGHT: u16 = 24;
@@ -49,6 +52,7 @@ impl Rig {
             tab: TabRef(self.tab.0),
             trail: trail.iter().map(|&step| step.to_owned()).collect(),
             name: String::new(),
+            map: None,
         };
         self.ui.chats.set_place(plugin, params).is_ok()
     }
@@ -85,6 +89,91 @@ fn the_line_says_where_the_chat_is_and_its_keys() {
 
     assert!(rig.place("harness", &[]));
     assert_eq!(rig.rows(), before);
+}
+
+/// The map a harness sends: a project, two teams, and the chat's agent.
+fn map(active: &str) -> serde_json::Value {
+    serde_json::json!({
+        "title": "ruvi",
+        "nodes": [
+            { "id": "p", "title": "ruvi" },
+            { "id": "g1", "title": "More languages", "group": "Servers" },
+            { "id": "a1", "title": "c-5", "group": "Servers" },
+            { "id": "g2", "title": "Themes", "group": "Screen" },
+        ],
+        "edges": [{ "from": "p", "to": "g1" }, { "from": "g1", "to": "a1" }],
+        "active": active,
+    })
+}
+
+/// The minimap of `:help map-minimap`, over a chat: the same corner, the
+/// same line on top, the same key and options.
+#[test]
+fn a_chat_has_the_minimap_of_the_map_tab() {
+    let mut rig = Rig::new();
+    rig.editor.set_last_layout_area(Rect {
+        row: 0,
+        col: 0,
+        width: WIDTH,
+        height: HEIGHT,
+    });
+    let send = |rig: &mut Rig, active: &str| {
+        let params = serde_json::json!({
+            "tab": rig.tab.0, "trail": ["ruvi", "c-5"], "map": map(active),
+        });
+        let params = serde_json::from_value(params).unwrap();
+        rig.ui.chats.set_place("harness", params).is_ok()
+    };
+    let rows = |rig: &Rig| {
+        let mut grid = CellGrid::new(WIDTH, HEIGHT);
+        let theme = UiTheme::default();
+        if let Some(map) = rig.ui.chats.map_here(&rig.editor) {
+            let maps = &rig.ui.maps;
+            maps.render_over_chat(map, &rig.editor, &mut grid, &theme);
+        }
+        (0..HEIGHT)
+            .map(|row| grid.row_text(row))
+            .collect::<Vec<_>>()
+    };
+    let shows = |rig: &Rig, text: &str| rows(rig).iter().position(|row| row.contains(text));
+    assert!(send(&mut rig, "a1"));
+    let header = shows(&rig, "3/4 Servers").expect("the team's own map");
+    assert!(header > usize::from(HEIGHT / 2));
+    assert!(shows(&rig, "c-5") > Some(header));
+    assert_eq!(shows(&rig, "Themes"), None);
+
+    let mut long = CellGrid::new(WIDTH, HEIGHT);
+    let theme = UiTheme::default();
+    let block = ChatBlock {
+        id: 3,
+        kind: wire::ChatBlockKind::Agent,
+        text: "word ".repeat(400),
+    };
+    let params = ChatAppendParams {
+        tab: TabRef(rig.tab.0),
+        blocks: vec![block],
+    };
+    let chats = &mut rig.ui.chats;
+    chats.append(&mut rig.editor, "harness", params).unwrap();
+    chats.render(&rig.editor, &mut long, &theme, false);
+    let before = long.snapshot_text();
+    let shown = chats.map_here(&rig.editor).unwrap();
+    let maps = &rig.ui.maps;
+    maps.render_over_chat(shown, &rig.editor, &mut long, &theme);
+    assert_eq!(long.snapshot_text(), before, "it hides no text");
+
+    let _ = rig.ui.map_command(TOGGLE_OVERVIEW, &mut rig.editor);
+    assert!(shows(&rig, "3/4 ruvi").is_some(), "the whole map");
+
+    rig.ui.maps.set_minimap_options(MinimapOptions {
+        max: 0,
+        ..MinimapOptions::default()
+    });
+    assert_eq!(shows(&rig, "3/4"), None);
+
+    assert!(!send(&mut rig, "nobody"));
+    assert!(rig.place("harness", &["ruvi"]));
+    assert!(rig.ui.chats.map_here(&rig.editor).is_none());
 }
 
 #[test]

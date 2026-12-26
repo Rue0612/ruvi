@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::editor::TabRef;
+use super::flow::UiFlowOpenParams;
 
 /// What a block is; ruvi picks its look from this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +117,10 @@ pub struct ChatPlaceParams {
     /// What the pending list calls the chat, in place of its title.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// The map for the minimap over the chat, with the chat's node active.
+    /// `None` shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<UiFlowOpenParams>,
 }
 
 /// `chat/map` parameters (Ruvi → plugin): the user wants to see the chat's

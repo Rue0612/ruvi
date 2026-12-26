@@ -7,6 +7,7 @@ Accepted, 2026-12-26. Extends [0032](./0032-harness-chat-blocks-modes-pending.md
 - **`<CR>` goes straight to the chat, with the request selected.** `<C-t>` shows its card on the map instead, as it shows a file in the tree.
 - **`<C-n>` in a chat goes to the next thing that waits,** in the order of the list, and starts again at its end. Nothing moves by itself after an answer.
 - **A chat on a map says where it is,** in one line on top: the way to it, and the keys. `-` shows its card, as `-` goes out of a map.
+- **That chat shows the minimap of [0031](./0031-review-code-and-map-views.md),** unchanged: same corner, size, key and options. The plugin sends the map with the chat's place, so the map tab doesn't have to be open. The minimap goes while it would cover text: a call that waits for a yes must be read whole.
 - **A request is answered only in its chat,** in the block of [0045](./0045-questions-in-the-chat.md).
 - An older Ruvi refuses `ui/pending` and `chat/place`, and the plugin goes on without them.
 

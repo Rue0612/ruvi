@@ -13,6 +13,8 @@ use ruvi_core::chat::{
     ChatBlockKind, ChatDelta, ChatError, ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatView,
 };
 use ruvi_core::editor::{BufferId, EditorState, TabId};
+use ruvi_core::flow::FlowSession;
+use ruvi_core::flow::map::MapView;
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -46,6 +48,8 @@ struct ChatTab {
     trail: Vec<String>,
     /// What the pending list calls the chat; its title when empty.
     name: String,
+    /// The map of its minimap.
+    map: Option<(MapView, FlowSession)>,
 }
 
 impl ChatTab {
@@ -245,6 +249,7 @@ impl ChatTabs {
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
             trail: Vec::new(),
             name: String::new(),
+            map: None,
         });
     }
 
