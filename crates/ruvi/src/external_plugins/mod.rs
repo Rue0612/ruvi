@@ -50,6 +50,7 @@ mod review_actions;
 mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
+mod right_click;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
@@ -84,6 +85,7 @@ pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
+pub(crate) use self::right_click::{MenuRun, Offer};
 use self::stream::Streams;
 pub use self::ui_loop::UiFlush;
 
