@@ -1,7 +1,7 @@
 //! End-to-end test of `:` completion of plugin command arguments with a real
 //! process (`:help plugin-completion`): a tiny `sh` plugin declares
 //! subcommands in its manifest and answers `command/complete` with ids only
-//! it knows, the way `ruvi-harness` completes `:Harness open claude-1`.
+//! it knows, the way `ruvi-harness` completes `:harness open claude-1`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -177,7 +177,7 @@ fn plugin_command_arguments_complete_from_the_manifest_and_the_plugin() {
     let mut rig = rig();
     // Before the plugin runs: the manifest's values, at once, and an empty
     // answer for the question (completion never starts a plugin).
-    rig.type_keys(":Harness ");
+    rig.type_keys(":harness ");
     assert_eq!(rig.popup(), ["new", "open"]);
     let (query, items) = rig.ask_and_answer();
     assert_eq!(items, []);
@@ -191,7 +191,7 @@ fn plugin_command_arguments_complete_from_the_manifest_and_the_plugin() {
     );
     rig.wait_running();
     rig.press(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
-    rig.type_keys(":Harness open c");
+    rig.type_keys(":harness open c");
     assert_eq!(rig.popup(), [] as [&str; 0]);
     let (query, items) = rig.ask_and_answer();
     assert_eq!(query.args, "open ", "asked once, as the argument began");

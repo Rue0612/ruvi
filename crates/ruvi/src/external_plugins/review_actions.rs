@@ -24,10 +24,10 @@ pub(crate) const QUIT: &str = "review.quit";
 /// Moves to the next view: side by side, inline, recommended.
 pub(crate) const TOGGLE_VIEW: &str = "review.toggle_view";
 /// Rejects the hunk under the cursor with the reason that follows
-/// (`:ReviewRejectHunk {reason}`).
+/// (`:reviewrejecthunk {reason}`).
 pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
 /// Rejects the file on screen with the reason that follows
-/// (`:ReviewRejectFile {reason}`).
+/// (`:reviewrejectfile {reason}`).
 pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
@@ -87,7 +87,7 @@ pub(crate) enum ReviewCommand {
     /// Done; show the message when there is one.
     Done(Option<String>),
     /// A rejection waits for its reason: open the command line with
-    /// `prefill` (`ReviewRejectHunk `) for the user to type it.
+    /// `prefill` (`reviewrejecthunk `) for the user to type it.
     AskReason { prefill: &'static str },
     /// Accepting the whole file waits for the user to confirm it, because
     /// `unopened` of its hunks were never under the cursor.

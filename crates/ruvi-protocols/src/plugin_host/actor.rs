@@ -62,7 +62,7 @@ impl Refusal {
             ),
             Self::Quarantined => {
                 format!(
-                    "Plugin {name} crashed too often and is turned off (run :PluginRestart {name} to retry)"
+                    "Plugin {name} crashed too often and is turned off (run :pluginrestart {name} to retry)"
                 )
             }
             Self::Failed(message) => message.clone(),
@@ -202,7 +202,7 @@ impl Actor {
             Verdict::Quarantine { crashes } => (
                 PluginState::Quarantined,
                 format!(
-                    "Plugin {name} {why}; it crashed {crashes} times in a row and is turned off (run :PluginRestart {name} to retry)"
+                    "Plugin {name} {why}; it crashed {crashes} times in a row and is turned off (run :pluginrestart {name} to retry)"
                 ),
             ),
         };
