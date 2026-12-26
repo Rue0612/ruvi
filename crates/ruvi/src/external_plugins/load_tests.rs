@@ -7,9 +7,11 @@ use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::site::{Site, blocked_sites_message};
 
+#[cfg(unix)]
 use super::keep_config_read_only;
 use crate::config::{RuviConfig, XdgPaths};
 use crate::external_plugins::Externals;
+#[cfg(unix)]
 use ruvi_core::plugin_api::{Capability, Grants};
 
 const REV: &str = "0123456789012345678901234567890123456789";
@@ -97,6 +99,8 @@ fn the_message_names_the_table_that_decides_the_sites() {
 
 /// Why: a plugin that writes `config.toml` would allow itself anything, now
 /// that saving the file applies its `sites`.
+#[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn a_project_that_holds_the_config_is_read_only_for_plugins() {
     let tmp = tempfile::tempdir().unwrap();

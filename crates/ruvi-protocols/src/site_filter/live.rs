@@ -14,6 +14,8 @@ struct State {
     sites: BTreeSet<Site>,
     blocked: Option<String>,
     tunnels: BTreeMap<u64, (Site, Close)>,
+    /// Only the filter, which is Unix, opens tunnels.
+    #[cfg(unix)]
     next: u64,
 }
 
@@ -59,6 +61,7 @@ impl LiveSites {
 
     /// Records a tunnel to `site` while the returned value lives; `None` when
     /// the site left the list since the request was read.
+    #[cfg(unix)]
     pub(super) fn open_tunnel(&self, site: &Site, close: Close) -> Option<OpenTunnel> {
         let mut state = self.lock();
         if !state.sites.contains(site) {
@@ -80,11 +83,13 @@ impl LiveSites {
 }
 
 /// Forgets its tunnel when dropped.
+#[cfg(unix)]
 pub(super) struct OpenTunnel {
     sites: LiveSites,
     id: u64,
 }
 
+#[cfg(unix)]
 impl Drop for OpenTunnel {
     fn drop(&mut self) {
         self.sites.lock().tunnels.remove(&self.id);
