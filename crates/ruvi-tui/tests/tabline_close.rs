@@ -123,6 +123,7 @@ fn narrow_tabline_hit_tests_match_the_layout() {
         window_count: 1,
         hovered: false,
         preview: false,
+        preview_word: "",
     };
     let narrow_tabs = vec![tab(1, "abcdef", true, false), tab(2, "xyz", false, true)];
     let tc = TabClose::hidden();

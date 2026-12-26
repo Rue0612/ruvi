@@ -15,7 +15,8 @@ const PREVIEW_MARK: &str = "┋";
 /// label is bold, as Neovim's `TabLineSel`; the other marks are gray. A tab
 /// under the mouse is lighter, and the close icon shows on the tabs
 /// [`TabClose::shows`] picks, in the room every tab keeps for it. The preview
-/// tab has a dotted mark, gray also when current, and an italic label.
+/// tab has a dotted mark, gray also when current, the gray word `preview`
+/// while it shows, and an italic label.
 pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose, theme: &UiTheme) {
     let t = &theme.tabline;
     let (fg, bg, label_mods, lead_fg) = if span.active {
@@ -63,6 +64,16 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         col = write_span(grid, 0, col, end, "+", fg, bg, none);
     }
     if span.count.is_some() || span.modified {
+        col = write_span(grid, 0, col, end, " ", fg, bg, none);
+    }
+    if !span.word.is_empty() {
+        // Gray like the mark; on other tabs, the gray of their labels.
+        let gray = if span.active || span.hovered {
+            t.preview_gray()
+        } else {
+            t.fg
+        };
+        col = write_span(grid, 0, col, end, span.word, gray, bg, none);
         col = write_span(grid, 0, col, end, " ", fg, bg, none);
     }
     col = write_span(grid, 0, col, end, &span.label, fg, bg, label_mods);

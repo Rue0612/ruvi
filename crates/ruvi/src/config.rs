@@ -293,26 +293,6 @@ impl Default for StatuscolumnConfig {
     }
 }
 
-/// Language server progress window (`[lsp_progress]` in `config.toml`),
-/// like fidget.nvim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LspProgressConfig {
-    /// Show what language servers are busy with in the bottom-right corner (`true`).
-    pub enabled: bool,
-    /// How long finished work stays in the window, in milliseconds (`3000`).
-    pub linger_ms: u64,
-}
-
-impl Default for LspProgressConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            linger_ms: 3000,
-        }
-    }
-}
-
 /// Longest wait for a language server's formatting before saving as is,
 /// in milliseconds (like conform.nvim's `timeout_ms`).
 const DEFAULT_FORMAT_TIMEOUT_MS: u64 = 500;
@@ -674,6 +654,10 @@ pub struct RuviConfig {
     pub tab_close_icon: String,
     /// Blank columns between a tab's label and its close button (`2`).
     pub tab_close_padding: u16,
+    /// Type the word `preview` on the preview tab, then erase it (`true`).
+    pub tab_preview_animation: bool,
+    /// Milliseconds the typed word stays before it is erased (`2000`).
+    pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
@@ -805,6 +789,8 @@ impl Default for RuviConfig {
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
+            tab_preview_animation: true,
+            tab_preview_hold: 2000,
             updatetime: 250,
             timeoutlen: 300,
             question_delay: 500,
@@ -1105,8 +1091,10 @@ pub mod history;
 pub mod report;
 pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
+mod lsp_progress;
 mod tab_close;
 mod trusted_roots;
+pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 #[cfg(test)]
