@@ -283,7 +283,13 @@ pub(super) fn draw_links(
         boxes: &map.boxes,
         joints: Joints::default(),
     };
+    let proto = std::env::var("PROTO").is_ok();
+    let mut thick: BTreeMap<usize, Vec<&MapLink>> = BTreeMap::new();
     for link in &map.links {
+        if proto && !link.tree && link.style != FlowStyle::Muted {
+            thick.entry(link.from).or_default().push(link);
+            continue;
+        }
         let Some((from, to)) = ends(map, link) else {
             continue;
         };
@@ -293,6 +299,14 @@ pub(super) fn draw_links(
             _ => Rank::Styled,
         };
         pipes.link(from, to, rank, link_color(link.style, theme));
+    }
+    let selected = map.boxes.iter().position(|b| b.selected);
+    let mut hidden = Vec::new();
+    for links in thick.values() {
+        if !proto::goal(&mut pipes, map, links, theme, std::env::var("PROTO").is_ok_and(|p| p == "2")) { hidden.push(links); }
+    }
+    for links in hidden {
+        if links.iter().any(|l| Some(l.from) == selected || Some(l.to) == selected) { proto::goal(&mut pipes, map, links, theme, false); }
     }
     for (at, pipe) in pipes.cells {
         let glyphs = if pipe.rank == Rank::Plain {
@@ -367,3 +381,10 @@ pub(super) fn draw_shapes(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, 
         }
     }
 }
+
+#[cfg(test)]
+#[path = "card_links_fuzz.rs"]
+mod fuzz;
+
+#[path = "card_links_proto.rs"]
+mod proto;

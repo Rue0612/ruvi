@@ -334,7 +334,9 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
         map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
         map.level = map.trail.last().cloned();
     }
-    only_what_it_shares(&mut map, middle);
+    if level.is_some() || std::env::var("PROTO").is_err() {
+        only_what_it_shares(&mut map, middle);
+    }
     map
 }
 
