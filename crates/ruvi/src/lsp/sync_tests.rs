@@ -196,10 +196,10 @@ fn declined_trust_can_be_trusted_later_in_session_and_persists() {
     sync.prompts.push("rust_analyzer".into(), project.clone());
     assert!(sync.take_prompt().is_some());
     let declined = sync.answer_trust(NOT_NOW_CHOICE).unwrap();
-    assert!(declined.contains(":Trust"), "{declined}");
+    assert!(declined.contains(":trust"), "{declined}");
     assert!(!sync.gate.is_trusted(&project));
 
-    // Running `:Trust` persists the root and forgets tracked docs under it so the next sync re-opens.
+    // Running `:trust` persists the root and forgets tracked docs under it so the next sync re-opens.
     let msg = sync.trust_path(&ed, None);
     assert!(msg.contains("Trusted"), "{msg}");
     assert!(sync.gate.is_trusted(&project));

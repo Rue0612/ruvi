@@ -1,11 +1,11 @@
-//! What `:LspInfo` shows.
+//! What `:lspinfo` shows.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use super::manager::{LspManager, ServerKey};
 
-/// Snapshot of language server state for `:LspInfo`.
+/// Snapshot of language server state for `:lspinfo`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspStatus {
     /// Configured servers and the languages each handles.

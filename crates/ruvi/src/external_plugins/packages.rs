@@ -4,7 +4,7 @@
 //! A plugin that was granted `packages-read` can list every grammar, server
 //! and plugin with where it stands. One that was granted `packages-write` can
 //! install, update, remove and roll back packages. Both go through the same
-//! [`Manager`] and [`status::snapshot`] as `:Packages` and the command line, so
+//! [`Manager`] and [`status::snapshot`] as `:packages` and the command line, so
 //! a plugin gets the same guarantees: the lockfile, checksums, atomic installs,
 //! the `.prev` copy for rollback, and the lock that lets one Ruvi change
 //! packages at a time. Plugins can only install what the catalogs and
@@ -324,7 +324,7 @@ fn catalogs(paths: &XdgPaths) -> (Catalog, ServerCatalog) {
     )
 }
 
-/// What `:Packages` shows, read from disk.
+/// What `:packages` shows, read from disk.
 fn snapshot(paths: &XdgPaths, dirs: &Dirs, wanted: &Wanted) -> Vec<Entry> {
     let (grammars, servers) = catalogs(paths);
     status::snapshot(

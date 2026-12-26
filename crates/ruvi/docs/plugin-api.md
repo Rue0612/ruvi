@@ -52,7 +52,7 @@ request = ["ui", "packages-read", "packages-write"]
 
 - `run.command` — Runs with no shell, in the source directory. With a `/` it is a path inside the plugin; without one it is looked up in `$PATH`. Absolute paths and `..` are refused
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
-- `activation.commands` — Ex commands: an uppercase letter, then letters and digits. `args` and `complete` are in `:help plugin-completion`
+- `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
 - `activation.filetypes` / `activation.events` — Also start the plugin
 - `activation.startup` — `true` starts it right after the first screen
@@ -95,7 +95,7 @@ Ruvi installs it after the plugin, with the same rules, in `~/.local/share/ruvi/
 
 ## Running plugins
 
-- `plugin-commands` — The commands show in the `:` popup. A built-in name is refused, and a range isn't sent yet
+- `plugin-commands` — The commands show in the `:` popup. A built-in name, or one another plugin has, in any case, is refused, and a range isn't sent yet
 - `plugin-keys` — A plugin's key never replaces another. It is bound only when free: not a default, one of yours, an earlier plugin's or a built-in Vim key, nor the start of one, nor starting with one. A `x` key needs all Visual modes free. Ruvi says which keys it refused
 - `plugin.<name>.<Command>` — Id of a manifest command, to bind it yourself in `[keymaps]`. For one added while running, use `":Name"`
 
@@ -409,7 +409,7 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Packages
 
-- `status` uses the words of `:Packages`.
+- `status` uses the words of `:packages`.
 - `packages/run` uses the same lock, checksums and rollback, and only installs what the catalogs and `config.toml` name.
 - Ruvi asks (`y`/`n`) before a removal and before any change to a plugin. A no fails with `-32010`.
 - It answers when the job ends, within 10 minutes. One runs at a time; another fails with `-32803`.

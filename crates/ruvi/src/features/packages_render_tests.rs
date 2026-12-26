@@ -195,7 +195,7 @@ fn remove_requires_inline_confirmation_and_cancels_on_enter() {
     assert_eq!(rig.state_of("alpha"), State::Installed);
     assert!(!rig.text().contains("Remove server alpha?"));
 
-    // `Esc` cancels confirmation without closing `:Packages`.
+    // `Esc` cancels confirmation without closing `:packages`.
     rig.press('X');
     assert!(rig.text().contains("Remove server alpha?"));
     rig.screen
@@ -203,7 +203,7 @@ fn remove_requires_inline_confirmation_and_cancels_on_enter() {
     assert!(rig.screen.is_open());
     assert_eq!(rig.state_of("alpha"), State::Installed);
 
-    // `Enter` cancels confirmation without closing `:Packages`.
+    // `Enter` cancels confirmation without closing `:packages`.
     rig.press('X');
     assert!(rig.text().contains("Remove server alpha?"));
     rig.screen
@@ -468,7 +468,7 @@ fn tiny_viewports_render_compact_fallback_and_remain_dismissible() {
             .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(
             !rig.screen.is_open(),
-            "{w}x{h}: Esc did not close :Packages"
+            "{w}x{h}: Esc did not close :packages"
         );
     }
 

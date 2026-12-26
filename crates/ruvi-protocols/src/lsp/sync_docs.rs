@@ -71,7 +71,7 @@ impl Documents {
         }
     }
 
-    /// The servers' state for `:LspInfo`.
+    /// The servers' state for `:lspinfo`.
     pub(super) fn status(&self) -> LspStatus {
         LspStatus::snapshot(
             &self.manager,

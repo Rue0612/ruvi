@@ -386,7 +386,7 @@ impl Externals {
         self.declared.is_empty()
     }
 
-    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    /// Status of every registered external plugin (for `:plugins`). Never blocks.
     #[must_use]
     pub fn status(&self) -> BTreeMap<String, PluginStatus> {
         self.host.status()

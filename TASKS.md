@@ -11,7 +11,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T4.1`: LSP client
 - `T7.1`: external plugin API v1
 - `T7.2`: plugin supervisor and Linux sandbox
-- `T7.3`: package manager with prebuilt plugin releases, and `:Packages`
+- `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 
 ## Partly done
 

@@ -14,14 +14,14 @@ pub enum PackageKind {
     Plugin,
 }
 
-/// One row of `packages/list`, like a row of `:Packages`.
+/// One row of `packages/list`, like a row of `:packages`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
     /// Kind.
     pub kind: PackageKind,
     /// Name.
     pub name: String,
-    /// Status as `:Packages` words it (`installed`, `update available`,
+    /// Status as `:packages` words it (`installed`, `update available`,
     /// `not installed`, `found in PATH`, `no build for this platform`,
     /// `not in config`, `not in catalog`).
     pub status: String,

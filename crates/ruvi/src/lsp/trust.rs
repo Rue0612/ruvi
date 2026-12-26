@@ -81,14 +81,14 @@ impl TrustPrompts {
     }
 
     /// Forgets deferred/queued trust prompts for `root` (and roots beneath it)
-    /// after the user runs `:Trust`.
+    /// after the user runs `:trust`.
     pub(super) fn forget(&mut self, root: &Path) {
         self.asked.retain(|r| !r.starts_with(root));
         self.queue.retain(|p| !p.root.starts_with(root));
     }
 
     /// Deepest previously asked workspace root that contains `file` (in the
-    /// same git repository, if any), so `:Trust` trusts the exact root the
+    /// same git repository, if any), so `:trust` trusts the exact root the
     /// server asked for.
     pub(super) fn matching_root(&self, file: &Path) -> Option<PathBuf> {
         let abs = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());

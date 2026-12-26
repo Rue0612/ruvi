@@ -365,7 +365,7 @@ fn repeated_crashes_quarantine_the_plugin_until_reset() {
     assert!(wait_for(&mut host, &mut last, |e| matches!(
         e,
         HostEvent::CommandFinished { result: Err(m), .. }
-            if m.contains("turned off") && m.contains(":PluginRestart a")
+            if m.contains("turned off") && m.contains(":pluginrestart a")
     )));
 
     host.reset("a");
