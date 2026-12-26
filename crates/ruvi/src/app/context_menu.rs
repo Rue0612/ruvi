@@ -1,5 +1,5 @@
-//! The menu of a right click on the editor or on a tab (the file tree and the
-//! list of open tabs hold their own).
+//! The menu of a right click on the editor, a tab, a chat or a map (the file
+//! tree and the list of open tabs hold their own).
 
 use std::cell::Cell;
 
@@ -8,6 +8,7 @@ use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutco
 use ruvi_modal::KeySequence;
 use ruvi_tui::ui::{context_menu_item_at, draw_context_menu};
 
+use crate::external_plugins::{MenuRun, Offer};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::*;
 
@@ -57,6 +58,8 @@ enum Target {
     #[default]
     Text,
     Tab(TabId),
+    /// The chat or map of a tab, whose items run [`EditorMenu::runs`].
+    View(TabId),
 }
 
 #[derive(Default)]
@@ -67,6 +70,10 @@ pub(crate) struct EditorMenu {
     asked: Option<(u16, u16)>,
     /// Keys of the chosen action, for the event loop to type.
     typed: Option<String>,
+    /// What each item of a chat's or map's menu does.
+    runs: Vec<MenuRun>,
+    /// The chosen one, for the event loop to run.
+    chosen: Option<(TabId, MenuRun)>,
     /// Keys so far of an item whose key is longer than one.
     pending: String,
     /// The screen's size at the last draw, which places the menu.
@@ -78,6 +85,20 @@ impl EditorMenu {
         self.target = target;
         self.pending.clear();
         self.menu = Some(ContextMenu::new(groups, at));
+    }
+
+    /// Opens the menu of a chat or a map.
+    fn offer(&mut self, offer: Offer, at: (u16, u16)) {
+        self.runs.clear();
+        let groups = offer.groups.into_iter().map(|(name, offered)| {
+            let items = offered.into_iter().map(|offered| {
+                self.runs.push(offered.run);
+                MenuItem::new(offered.label, offered.key)
+            });
+            MenuGroup::new(name.as_deref(), items.collect())
+        });
+        let groups = groups.collect();
+        self.open(Target::View(offer.tab), groups, at);
     }
 
     fn input(&mut self, input: &MenuInput, cx: &mut PluginContext<'_>) {
@@ -94,6 +115,9 @@ impl EditorMenu {
                     return;
                 };
                 match self.target {
+                    Target::View(tab) => {
+                        self.chosen = self.runs.get(index).map(|run| (tab, run.clone()));
+                    }
                     Target::Text => self.typed = Some(keys),
                     Target::Tab(tab) if keys == "<CR>" => cx.request(HostRequest::GoToTab(tab)),
                     Target::Tab(tab) => cx.request(HostRequest::CloseTab {
@@ -213,16 +237,33 @@ pub(crate) fn run(
     let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
         return Ok(None);
     };
-    if let Some(at) = plugin.asked.take() {
-        open_at(
-            plugin,
-            at,
-            editor,
-            modal,
-            (grid.width(), grid.height()),
-            code,
-        );
+    let asked = plugin.asked.take();
+    let chosen = plugin.chosen.take();
+    if let Some((tab, run)) = chosen
+        && let Some(externals) = services.externals.as_mut()
+    {
+        let ui = externals.plugin_ui_mut();
+        if let Some(message) = ui.run_right_click(&run, tab, editor) {
+            modal.set_status_message(Some(message));
+        }
+        super::pending::open_if_asked(editor, services);
     }
+    if let Some(at) = asked {
+        let screen = (grid.width(), grid.height());
+        let offer = services.externals.as_mut().and_then(|externals| {
+            let ui = externals.plugin_ui_mut();
+            ui.right_click_offer(editor, modal.registry(), at)
+        });
+        if let Some(plugin) = services.plugins.get_mut::<EditorMenu>() {
+            match offer {
+                Some(offer) => plugin.offer(offer, at),
+                None => open_at(plugin, at, editor, modal, screen, code),
+            }
+        }
+    }
+    let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
+        return Ok(None);
+    };
     let Some(typed) = plugin.typed.take() else {
         return Ok(None);
     };

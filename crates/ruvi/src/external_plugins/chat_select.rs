@@ -101,31 +101,46 @@ impl ChatTabs {
     /// A click on screen row `row` of the chat: selects the message there,
     /// and opens it when it is a review.
     pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) {
+        let Some(index) = self.select_row(editor, row) else {
+            return;
+        };
         let Some(chat) = self.active_mut(editor) else {
             return;
         };
+        let block = &chat.log.blocks()[index];
+        if block.kind == ChatBlockKind::Review {
+            let notice = chat.open_notice(block.id);
+            self.outgoing.push(notice);
+        }
+    }
+
+    /// Selects the message on screen row `row` of the chat. Returns whether
+    /// it is marked, or `None` when there is no message there.
+    pub(crate) fn select_at_row(&mut self, editor: &mut EditorState, row: u16) -> Option<bool> {
+        let index = self.select_row(editor, row)?;
+        let chat = self.active_mut(editor)?;
+        Some(chat.marked_blocks().contains(&index))
+    }
+
+    /// Selects the message on screen row `row` and returns its index.
+    fn select_row(&mut self, editor: &mut EditorState, row: u16) -> Option<usize> {
+        let chat = self.active_mut(editor)?;
         let area = chat.area(editor);
         if row < area.row {
-            return;
+            return None;
         }
         chat.settle(editor, area);
         let at = chat.view.top + usize::from(row.saturating_sub(area.row));
         let mut view = chat.view;
         let index = {
             let layout = chat.layout_for(area.width);
-            let Some(index) = layout.block_at(at) else {
-                return;
-            };
+            let index = layout.block_at(at)?;
             view.select_row(&layout, at);
             index
         };
         chat.view = view;
         chat.place_cursor(editor, area.width);
-        let block = &chat.log.blocks()[index];
-        if block.kind == ChatBlockKind::Review {
-            let notice = chat.open_notice(block.id);
-            self.outgoing.push(notice);
-        }
+        Some(index)
     }
 
     /// The notifications queued since the last call.
