@@ -17,8 +17,7 @@
 use std::any::Any;
 use std::path::{Path, PathBuf};
 
-use ruvi_core::editor::BufferId;
-use ruvi_core::editor::{EditorState, TabId, YankEvent};
+use ruvi_core::editor::{BufferId, EditorState, TabId, YankEvent};
 use ruvi_modal::{CommandId, KeyHints, KeyPress, KeymapRegistry};
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme};
 
@@ -109,7 +108,6 @@ pub enum HostRequest {
     OpenFile(PathBuf),
     /// Open this file and put the cursor at a 0-based row and byte column.
     OpenFileAt {
-        /// File to open.
         path: PathBuf,
         /// 0-based row.
         row: usize,
@@ -124,12 +122,11 @@ pub enum HostRequest {
         /// Save its file first, without asking.
         save: bool,
     },
-    /// Go to this waiting block of a plugin's chat and open it.
+    /// Go to this thing that waits for the user, or to its card on the map.
     OpenPending {
-        /// The chat's tab.
-        tab: TabId,
-        /// The block's id.
-        block: u64,
+        target: PendingTarget,
+        /// Show it on its plugin's map.
+        map: bool,
     },
     /// Open the file tree with this file selected.
     RevealInTree(PathBuf),
@@ -493,6 +490,10 @@ impl PluginHost {
 #[path = "plugin_tab_root.rs"]
 mod tab_root;
 pub use tab_root::TabRootFollower;
+
+#[path = "plugin_pending.rs"]
+mod pending;
+pub use pending::PendingTarget;
 
 #[cfg(test)]
 #[path = "plugin_tests.rs"]

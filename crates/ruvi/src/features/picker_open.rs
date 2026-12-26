@@ -1,7 +1,7 @@
 //! The open tabs (`<leader><leader>`), after snacks.nvim's `buffers`.
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ruvi_core::editor::{OpenTab, TabId};
 
@@ -169,8 +169,12 @@ impl PickerSource for OpenSource {
         Some(self.tabs.len())
     }
 
-    fn reveal(&self, index: usize) -> Option<PathBuf> {
-        self.entry(index)?.0.file.clone()
+    fn reveal(&self, index: usize) -> Option<HostRequest> {
+        self.entry(index)?
+            .0
+            .file
+            .clone()
+            .map(HostRequest::RevealInTree)
     }
 }
 

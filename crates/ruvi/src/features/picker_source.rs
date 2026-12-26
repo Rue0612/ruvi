@@ -6,7 +6,6 @@
 use std::any::Any;
 use std::borrow::Cow;
 use std::ops::Range;
-use std::path::PathBuf;
 
 use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, file_icon};
@@ -73,8 +72,9 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
-    /// The file `<C-t>` reveals in the file tree.
-    fn reveal(&self, _index: usize) -> Option<PathBuf> {
+    /// What `<C-t>` on the match at `index` asks the host to do: show where
+    /// it is, such as in the file tree.
+    fn reveal(&self, _index: usize) -> Option<HostRequest> {
         None
     }
 }
