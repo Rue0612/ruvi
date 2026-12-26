@@ -274,7 +274,7 @@ mod tests {
         let config = RuviConfig::default();
         let w = wanted(&config);
         assert_eq!(w.grammars, ["rust"]);
-        assert_eq!(w.servers, ["rust_analyzer"]);
+        assert_eq!(w.servers, ["rust_analyzer", "taplo"]);
     }
 
     fn paths_in(root: &std::path::Path) -> XdgPaths {
