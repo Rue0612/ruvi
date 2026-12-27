@@ -8,6 +8,7 @@ use std::path::Path;
 use super::places::Refused;
 #[cfg(target_os = "linux")]
 use super::places::open_without_links;
+#[cfg(target_os = "linux")]
 use super::way::follow;
 
 /// Makes `folders`, each in the one before it and the first in `base`, for

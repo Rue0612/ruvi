@@ -134,7 +134,7 @@ jobs:
       - name: Test workspace
         env:
           RUVI_VIM_ORACLE: "1"
-        run: cargo test --workspace --locked
+        run: ./scripts/only-standard-files.sh cargo test --workspace --locked
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 
