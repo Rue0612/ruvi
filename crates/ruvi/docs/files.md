@@ -136,5 +136,5 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
 - **`autoread = true`:** reloads a file changed on disk; with unsaved changes it only warns. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
 - **`:w` asks for `!`** when a link now leads the path to another file than the one you opened, and says which one.
-- **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 512 KiB together.
+- **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 256 KiB together, the nearest first.
 - **Guess indent** (`guess_indent = true`, the default): reads the first 1028 lines to pick tabs or spaces and their width. It sets `expandtab`, `shiftwidth` and `tabstop`. `.editorconfig` wins, and nothing changes without a clear majority.

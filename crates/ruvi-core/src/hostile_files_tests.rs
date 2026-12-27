@@ -81,16 +81,16 @@ fn a_git_that_never_answers_is_ended() {
 
 #[test]
 fn no_pattern_of_an_editorconfig_takes_long() {
-    let deep = 100_000;
+    let deep = 50_000;
     let nested = format!("[{}b{}]", "{a,".repeat(deep), "}".repeat(deep));
     for sections in [
         nested.clone(),
         // `ec4rs` takes this space for one, and Rust's ASCII functions don't.
         format!("\u{a0}{nested}"),
         format!("[b{}.rs]", "{a,aa}".repeat(40)),
-        format!("[b{}]", "**?".repeat(100_000)),
-        format!("[{}]", "[\u{1}-\u{10ffff}]".repeat(50_000)),
-        "[{1..9}*]\n".repeat(50_000),
+        format!("[b{}]", "**?".repeat(50_000)),
+        format!("[{}]", "[\u{1}-\u{10ffff}]".repeat(20_000)),
+        "[{1..9}*]\n".repeat(20_000),
     ] {
         let dir = tempdir().unwrap();
         let rules = format!("root = true\n[*]\nindent_size = 3\n{sections}\ntab_width = 7\n");
@@ -131,4 +131,29 @@ fn a_huge_file_is_not_read_to_compare_it() {
     file.set_len(1 << 40).unwrap();
     let (now, same) = in_time(move || (DiskStamp::read(&path), held.is_at(&path)));
     assert_eq!((now, same), (DiskStamp::Unknown, false));
+}
+
+#[test]
+fn many_long_editorconfigs_together_take_no_longer() {
+    let dir = tempdir().unwrap();
+    let mut folder = dir.path().to_path_buf();
+    let size = |n: u32| format!("[*]\nindent_size = {n}\n");
+    std::fs::write(folder.join(".editorconfig"), size(1)).unwrap();
+    // The second line is no setting, so the file is none, and still long.
+    let long = format!("x\n{}", "# long\n".repeat(20_000));
+    for _ in 0..200 {
+        folder.push("d");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join(".editorconfig"), &long).unwrap();
+    }
+    let near = folder.join("near");
+    std::fs::create_dir(&near).unwrap();
+    std::fs::write(near.join(".editorconfig"), size(2)).unwrap();
+    let options = |file: std::path::PathBuf| in_time(move || resolve_editorconfig(&file)).unwrap();
+    assert_eq!(
+        options(near.join("a.rs")).indent_size,
+        Some(2),
+        "the nearest"
+    );
+    assert_eq!(options(folder.join("a.rs")).indent_size, None, "too much");
 }

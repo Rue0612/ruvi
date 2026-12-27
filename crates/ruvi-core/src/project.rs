@@ -16,10 +16,10 @@ use crate::sandbox::read_small;
 
 const EDITORCONFIG_FILE: &str = ".editorconfig";
 /// The most that the ones around a file may have together.
-const MAX_EDITORCONFIG_BYTES: u64 = 512 * 1024;
-/// The most characters of one file times those of the path: a file of 400 KiB
-/// for a path of 300.
-const MAX_EDITORCONFIG_WORK: usize = 128 * 1024 * 1024;
+const MAX_EDITORCONFIG_BYTES: u64 = 256 * 1024;
+/// The most characters of these files times those of the path: the most of the
+/// files for a path of 256.
+const MAX_EDITORCONFIG_WORK: usize = 64 * 1024 * 1024;
 const BOM: char = '\u{feff}';
 /// The most a `.git` file may have. It holds one path.
 const MAX_GIT_FILE_BYTES: u64 = 8 * 1024;
@@ -207,7 +207,8 @@ fn apply_sections(
     props: &mut ec4rs::Properties,
 ) -> Result<(), (usize, ec4rs::ParseError)> {
     let mut applies = Vec::new();
-    let mut settings = String::with_capacity(text.len());
+    // `ec4rs` takes a second BOM away, but only in the first line.
+    let mut settings = String::from("\n");
     let text = text.strip_prefix(BOM).unwrap_or(text);
     for line in text.split_inclusive('\n') {
         if let Some(pattern) = section_pattern(line) {
@@ -220,7 +221,7 @@ fn apply_sections(
     let mut parser = ec4rs::ConfigParser::new(settings.as_bytes()).map_err(|err| (0, err))?;
     for applies in applies {
         let section = parser.read_section();
-        let section = section.map_err(|err| (parser.line_no(), err))?;
+        let section = section.map_err(|err| (parser.line_no() - 1, err))?;
         if applies {
             // It can't fail.
             let _ = section.apply_to(&mut *props, "any");
@@ -230,33 +231,40 @@ fn apply_sections(
 }
 
 /// What the `.editorconfig` files around `file`, a full path, say about it.
-/// One that can't be read whole, or isn't one, counts as none.
+/// One that can't be read or isn't one counts as none. When they are too long
+/// together, the nearest count.
 fn editorconfig_properties(file: &Path) -> Result<ec4rs::Properties, ec4rs::Error> {
     let mut found = Vec::new();
     let mut bytes = MAX_EDITORCONFIG_BYTES;
+    let mut work = MAX_EDITORCONFIG_WORK;
     for dir in file.ancestors().skip(1) {
         let path = dir.join(EDITORCONFIG_FILE);
-        let text = read_small(&path, bytes).map(String::from_utf8);
-        let Ok(Ok(text)) = text else {
+        let text = match read_small(&path, bytes) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::FileTooLarge => break,
+            Err(_) => continue,
+        };
+        bytes = bytes.saturating_sub(text.len() as u64);
+        let Ok(text) = String::from_utf8(text) else {
             continue;
         };
         let Ok(parser) = ec4rs::ConfigParser::new(io::Cursor::new(&text)) else {
             continue;
         };
-        bytes = bytes.saturating_sub(text.len() as u64);
         let is_root = parser.is_root;
-        found.push((dir, path, text));
+        let target = Target::new(file.strip_prefix(dir).unwrap_or(file));
+        let Some(left) = work.checked_sub(text.len().saturating_mul(target.len())) else {
+            break;
+        };
+        work = left;
+        found.push((target, path, text));
         if is_root {
             break;
         }
     }
     let mut props = ec4rs::Properties::new();
     // The nearest one counts last.
-    for (dir, path, text) in found.into_iter().rev() {
-        let target = Target::new(file.strip_prefix(dir).unwrap_or(file));
-        if text.len().saturating_mul(target.len()) > MAX_EDITORCONFIG_WORK {
-            continue;
-        }
+    for (target, path, text) in found.into_iter().rev() {
         apply_sections(&text, &target, &mut props)
             .map_err(|(line, err)| ec4rs::Error::InFile(path, line, err))?;
     }

@@ -4,7 +4,7 @@ Accepted, 2026-12-27.
 
 **Decision:**
 - What Ruvi reads in a project by itself goes through `ruvi_core::sandbox::read_small`: only a plain file, also through a link, and only up to a size that the caller names. Anything else counts as no file.
-- A program that Ruvi runs and waits for in a project, such as Git, goes through `ruvi_core::timed`. It has a time limit and, on Linux, 1 GiB of memory. It ends with everything it started, also when Ruvi closes.
+- A program that Ruvi runs and waits for in a project, such as Git, goes through `ruvi_core::timed`. It has a time limit and, on Linux, 1 GiB of memory. It ends with everything it started in its own process group, also when Ruvi closes.
 - Ruvi matches the patterns of an `.editorconfig` itself (`editorconfig_glob.rs`), in a time that grows only with the lengths of the pattern and the path. `ec4rs` still reads the settings.
 - The search for files leaves out a folder whose ignore rules can't be read to an end. When they are in the project's own folder or around it, no ignore rules count. A folder with such a name, or a link to `/dev/null`, is no rules.
 
