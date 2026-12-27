@@ -11,6 +11,7 @@ use ruvi_modal::ModalEngine;
 
 use super::super::plugin_ui_tests::FIXTURE;
 use super::super::*;
+use super::RIGHTS;
 use crate::RuntimeServices;
 use crate::app::dialog::{draw_for_test, feed};
 use crate::service::Services;
@@ -209,7 +210,7 @@ fn the_question_says_what_starts_and_the_safe_answer_comes_first() {
         "sandbox",
         "after Ruvi",
         "/project",
-        "read its files, and",
+        "read the project's files, and",
         "run the programs of this computer",
         "CARGO_MANIFEST_DIR",
         "no internet",
@@ -217,7 +218,7 @@ fn the_question_says_what_starts_and_the_safe_answer_comes_first() {
         assert!(text.contains(part), "no {part}: {text}");
     }
     // It says only what the service can do.
-    for part in ["change its files", "commits"] {
+    for part in ["change them", "commits"] {
         assert!(!text.contains(part), "{part}: {text}");
     }
     assert_eq!((dialog.selected, dialog.cancel), (0, 0));
@@ -274,6 +275,15 @@ fn a_yes_asks_the_process_for_this_plugin_and_project_and_is_kept() {
     rig.go();
     assert!(rig.answer().contains("state:started"));
     assert!(rig.ran(), "without another question");
+}
+
+/// Why: the user would say yes to something the question doesn't name.
+#[test]
+fn the_question_has_words_for_every_capability() {
+    let known = ruvi_core::packages::services::SERVICE_CAPABILITIES;
+    for capability in known {
+        assert!(RIGHTS.iter().any(|(named, _)| *named == capability));
+    }
 }
 
 /// Why: the process that manages services runs for the user who has one, and

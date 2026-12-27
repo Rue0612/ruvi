@@ -204,6 +204,19 @@ impl Externals {
     }
 }
 
+/// What each capability that a service can have lets it do, in the user's
+/// words.
+const RIGHTS: [(Capability, &str); 5] = [
+    (Capability::ProjectRead, "read the project's files"),
+    (Capability::ProjectWrite, "change them"),
+    (Capability::GitWrite, "change its commits and branches"),
+    (Capability::Exec, "run the programs of this computer"),
+    (
+        Capability::ListenLocal,
+        "let its own programs connect to it",
+    ),
+];
+
 /// The question about a service. The safe answer comes first, and no key says
 /// yes: it is a yes for good (decision 0058).
 fn question_params(question: &Question) -> UiConfirmParams {
@@ -212,11 +225,16 @@ fn question_params(question: &Question) -> UiConfirmParams {
         label: label.to_owned(),
         shortcut: None,
     };
-    let mut rights: Vec<_> = question.granted.iter().map(|cap| right(*cap)).collect();
+    // In the order that reads best.
+    let mut rights: Vec<_> = RIGHTS
+        .iter()
+        .filter(|(capability, _)| question.granted.contains(capability))
+        .map(|(_, right)| *right)
+        .collect();
     let last = rights.pop();
     let rights = match last {
-        Some(last) if rights.is_empty() => format!(" In the project it can {last}."),
-        Some(last) => format!(" In the project it can {}, and {last}.", rights.join(", ")),
+        Some(last) if rights.is_empty() => format!(" It can {last}."),
+        Some(last) => format!(" It can {}, and {last}.", rights.join(", ")),
         None => String::new(),
     };
     let env = if question.env.is_empty() {
@@ -242,19 +260,6 @@ fn question_params(question: &Question) -> UiConfirmParams {
         default_id: None,
         approve_id: None,
         chat: None,
-    }
-}
-
-/// What `capability` lets a service do, in the user's words.
-fn right(capability: Capability) -> &'static str {
-    match capability {
-        Capability::ProjectRead => "read its files",
-        Capability::ProjectWrite => "change its files",
-        Capability::GitWrite => "change its commits and branches",
-        Capability::Exec => "run the programs of this computer",
-        Capability::ListenLocal => "talk to the programs it runs",
-        // A manifest that asks for another is refused.
-        other => other.name(),
     }
 }
 
