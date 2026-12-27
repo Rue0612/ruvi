@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/features/file_tree.rs`).
 
+#[cfg(target_os = "linux")]
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
+#[cfg(target_os = "linux")]
 use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
