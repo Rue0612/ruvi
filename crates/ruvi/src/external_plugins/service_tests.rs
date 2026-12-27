@@ -99,7 +99,14 @@ impl Rig {
         );
         let (config, _) = RuviConfig::load_for_reload_warnings(&paths).unwrap();
         let (wake, changed) = (Arc::new(|| {}), Arc::new(|_| {}));
-        let (loaded, warnings) = Externals::load(&config, &paths, Some(&root), None, wake, changed);
+        let (loaded, warnings) = Externals::load(
+            &config,
+            &paths,
+            Some(ProjectRoot::new(&root)),
+            None,
+            wake,
+            changed,
+        );
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
         externals.services.services = Services::with_process(paths, process::window(&base));

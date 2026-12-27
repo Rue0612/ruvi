@@ -70,6 +70,7 @@ impl ServiceGrants {
         plain(&request.working_dir)?;
         let asked = request.mounts.iter().map(|mount| self.find_mount(mount));
         let asked = asked.collect::<Result<Vec<_>, _>>()?;
+        check_nested_covers(&asked)?;
         let mut plan = Plan {
             grants: self,
             asked: &asked,
@@ -108,6 +109,11 @@ impl ServiceGrants {
             place.starts_with(dest) || (place != Path::new("/") && dest.starts_with(place))
         };
         if is_system(dest) {
+            // What is protected in a writable folder is only mounted outside
+            // the system's folders.
+            if mount.write {
+                return Err(reserved());
+            }
             check_system_cover(dest, mount.source.is_none())?;
         } else if RESERVED.iter().any(of_the_sandbox) {
             return Err(reserved());
@@ -250,7 +256,12 @@ impl Plan<'_> {
             }
         }
         for (dest, found) in writable {
-            for (name, place) in self.grants.protected_in(&found.real, dest)? {
+            let protected = self.grants.protected_in(&found.real, dest)?;
+            // Moved in between, the read-only mount would miss it.
+            if !protected.is_empty() && self.can_move(dest) {
+                return Err(NotGranted::HoldsProtected(dest.to_path_buf()));
+            }
+            for (name, place) in protected {
                 let place = Show::Place {
                     place,
                     write: false,
@@ -267,6 +278,18 @@ impl Plan<'_> {
         }
         mounts.append(&mut hidden);
         Ok((mounts, covers))
+    }
+
+    /// Whether the service could move the mount point `dest`, because it is
+    /// inside another mount with a folder that the service may change.
+    fn can_move(&self, dest: &Path) -> bool {
+        let own = self.own.iter().map(|(path, (found, _))| (&**path, found));
+        let asked = self.asked.iter();
+        let asked = asked.filter_map(|mount| Some((mount.dest, mount.source.as_ref()?)));
+        own.chain(asked).any(|(outer, found)| {
+            let below = dest.strip_prefix(outer);
+            below.is_ok_and(|below| self.grants.can_move(&found.real, below))
+        })
     }
 }
 
@@ -292,6 +315,19 @@ fn is_kernels_to_read(path: &Path) -> bool {
     devices.into_iter().any(|dev| path == Path::new(dev))
 }
 
+/// Refuses a mount inside another one in the system's folders. They come after
+/// the trampoline, and a link in the outer one would lead the inner one to it.
+fn check_nested_covers(asked: &[Asked<'_>]) -> Result<(), NotGranted> {
+    let covers = || {
+        asked
+            .iter()
+            .map(|mount| mount.dest)
+            .filter(|d| is_system(d))
+    };
+    let nested = covers().find(|dest| covers().any(|o| o != *dest && dest.starts_with(o)));
+    nested.map_or(Ok(()), |dest| Err(NotGranted::Reserved(dest.to_path_buf())))
+}
+
 /// Checks a mount over `dest`, in one of the system's folders. Whatever the
 /// trampoline loads is out of reach, because it runs before the rules apply.
 /// Hiding is fine: at worst the sandbox doesn't start.
@@ -300,6 +336,15 @@ fn check_system_cover(dest: &Path, hides: bool) -> Result<(), NotGranted> {
     // The user can't write here, nor can the service, so it stays the same.
     let real = dest.canonicalize();
     let real = real.map_err(|_| NotGranted::Missing(dest.to_path_buf()))?;
+    // A link would lead the mount somewhere else.
+    let direct = |dir: &Path| {
+        let below = dest.strip_prefix(dir).ok()?;
+        Some(dir.canonicalize().ok()?.join(below))
+    };
+    let mut direct = system_dirs().filter_map(direct);
+    if !direct.any(|direct| direct.components().eq(real.components())) {
+        return Err(reserved());
+    }
     if hides {
         return Ok(());
     }

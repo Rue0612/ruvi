@@ -135,16 +135,12 @@ impl Externals {
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
             let limited = root.and_then(|r| spec.limit_message(r));
-            warnings.extend(limited.map(|why| format!("Plugin {} {why}", spec.name)));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let data_dir = paths.plugin_data_dir(&spec.name);
-            let lost = keep_in_project(&mut grants, project.as_ref(), &data_dir, &own_files);
-            warnings.extend(
-                lost.iter()
-                    .map(|lost| format!("Plugin {} {lost}", spec.name)),
-            );
-            let lost = keep_from_services(&mut grants, paths, root);
-            warnings.extend(lost.map(|why| format!("Plugin {} {why}", spec.name)));
+            let mut lost = keep_in_project(&mut grants, root, &data_dir, &own_files);
+            lost.extend(keep_from_services(&mut grants, paths, root).map(str::to_owned));
+            let limits = limited.iter().chain(&lost);
+            warnings.extend(limits.map(|why| format!("Plugin {} {why}", spec.name)));
             let is_on = manifest.service.is_some() && resolved.service.is_some();
             has_service |= is_on;
             let service_socket = is_on.then(|| self.services.socket(&spec.name)).flatten();
@@ -176,10 +172,8 @@ impl Externals {
                 missing: grants.missing.iter().copied().collect(),
             });
             for filetype in &manifest.activation.filetypes {
-                self.by_filetype
-                    .entry(filetype.clone())
-                    .or_default()
-                    .push(spec.name.clone());
+                let plugins = self.by_filetype.entry(filetype.clone()).or_default();
+                plugins.push(spec.name.clone());
             }
             self.declared.insert(
                 spec.name.clone(),

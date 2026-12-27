@@ -30,6 +30,7 @@
 
 mod actor;
 mod health;
+mod launch;
 mod options;
 mod pump;
 mod session;
@@ -38,12 +39,13 @@ mod site_gate;
 mod supervisor;
 
 pub use health::{Gate, Health, Verdict};
+pub use launch::Launch;
 pub use options::{
     DEFAULT_BACKOFF_INITIAL, DEFAULT_BACKOFF_MAX, DEFAULT_MAX_RESTARTS, DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_RESTART_WINDOW, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, HostOptions,
     RestartPolicy,
 };
-pub use session::{Launch, Session, StartError};
+pub use session::{Session, StartError};
 pub use supervisor::{HostCall, HostEvent, PluginDef, PluginHost, PluginState, PluginStatus};
 
 #[cfg(all(test, unix))]

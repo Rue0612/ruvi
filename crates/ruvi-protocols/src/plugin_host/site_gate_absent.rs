@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use ruvi_core::sandbox::{Unsandboxed, refuse_sites};
 
-use super::session::{Launch, StartError};
+use super::launch::Launch;
+use super::session::StartError;
 
 /// Never built here.
 #[derive(Debug)]
