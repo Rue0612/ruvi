@@ -82,7 +82,7 @@ All in `[keymaps]`. Each reads as an English sentence.
 - `?` or non-English mnemonics: keys are English sentences.
 - The map as a popup: replaced by a tab of its own, next to the chat and the review.
 - A radial layout, chosen first on 2026-12-20 to use the space better: replaced by the left-to-right tree on 2026-12-22.
-- Code always beside the map: rejected on 2026-12-22 and again on 2026-12-27. Only architecture nodes need several nodes on screen, and the minimap already keeps the overview.
+- Code always beside the map: rejected on 2026-12-22 and again on 2026-12-27. The node already shows with its code: its box sits in the code, right above the changed lines, and the minimap at the bottom marks its place. A map beside them would repeat it.
 - Plugins sending the code for map nodes: puts repository text in plugin messages.
 - A second key back to the map: `-` is a motion inside code.
 - The step card in every tab, or no step card until the margin comments exist.
