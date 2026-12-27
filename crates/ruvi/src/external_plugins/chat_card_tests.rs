@@ -279,7 +279,9 @@ fn a_click_on_an_answer_picks_it() {
     let chat = &rig.ui.chats.tabs[0];
     let layout = chat.layout_for(area.width);
     let kinds = layout.rows.iter().map(|r| r.kind);
-    let at = kinds.take_while(|k| *k != ChatRowKind::Answer(1)).count();
+    let at = kinds
+        .take_while(|k| !matches!(k, ChatRowKind::Answer { index: 1, .. }))
+        .count();
     let row = area.row + u16::try_from(at - chat.view.top).unwrap();
     drop(layout);
     let mut click = |col| {
@@ -306,7 +308,7 @@ fn a_question_that_leaves_the_chat_is_cancelled() {
         .update(&mut rig.editor, PLUGIN, &params)
         .unwrap();
     assert!(cancelled(&answered), "its text changed");
-    assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers, 0);
+    assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers.len(), 0);
 
     let answered = rig.ask(QUESTION, "wc");
     rig.ui.chats.retain(&rig.editor, &[]);
@@ -336,4 +338,106 @@ fn a_new_question_does_not_take_the_place_of_the_one_being_answered() {
     assert!(rig.press(ch('y')));
     assert_eq!(choice(&first), "allow");
     assert!(waits(&second));
+}
+
+fn ask_long_choices(rig: &mut Rig, block: u64) -> Answered {
+    let params = json!({
+        "title": "Allow shell?",
+        "message": "Run cargo test --workspace",
+        "choices": [
+            { "id": "deny", "label": "Deny running this command right now here", "shortcut": "d" },
+            { "id": "allow", "label": "Allow running this shell command once ok" },
+            { "id": "always", "label": "Always allow running this shell command!", "shortcut": "a" },
+        ],
+        "cancelId": "deny",
+        "approveId": "allow",
+        "chat": { "tab": rig.tab.0, "block": block },
+    });
+    let params = serde_json::from_value(params).unwrap();
+    let (send, answered) = channel();
+    let reply = Reply::new(move |result| {
+        let _ = send.send(result);
+    });
+    rig.ui.chats.ask_in(&mut rig.editor, PLUGIN, &params, reply);
+    answered
+}
+
+#[test]
+fn narrow_pane_wraps_choices_and_allows_keyboard_after_delay() {
+    use ruvi_core::layout::Rect;
+
+    for width in [20u16, 30] {
+        let mut rig = Rig::new(30);
+        rig.editor.set_last_layout_area(Rect {
+            row: 0,
+            col: 0,
+            width,
+            height: 30,
+        });
+        let answered = ask_long_choices(&mut rig, QUESTION);
+
+        // Premature input before drawing or delay is rejected.
+        assert!(rig.press(ch('y')));
+        assert!(waits(&answered), "width {width}: not shown yet");
+        rig.ui.chats.note_shown(&rig.editor, rig.now);
+        assert!(rig.press(ENTER));
+        assert!(!rig.press(ch('j')), "choosing did not start before delay");
+        assert!(waits(&answered), "width {width}: delay not elapsed");
+
+        // Once all wrapped rows were shown for question_delay, Enter + j + Enter works.
+        rig.now += DELAY;
+        assert!(rig.press(ENTER) && rig.press(ch('j')) && rig.press(ENTER));
+        assert_eq!(choice(&answered), "allow");
+    }
+}
+
+#[test]
+fn narrow_pane_click_on_wrapped_continuation_row_selects_choice() {
+    use ruvi_core::layout::Rect;
+
+    let mut rig = Rig::new(30);
+    rig.editor.set_last_layout_area(Rect {
+        row: 0,
+        col: 0,
+        width: 20,
+        height: 30,
+    });
+    let answered = ask_long_choices(&mut rig, QUESTION);
+
+    let area = chat_area(&rig.editor);
+    let continuation_row = {
+        let chat = &rig.ui.chats.tabs[0];
+        let layout = chat.layout_for(area.width);
+        let idx = layout
+            .rows
+            .iter()
+            .position(|r| {
+                matches!(
+                    r.kind,
+                    ChatRowKind::Answer {
+                        index: 1,
+                        first: false,
+                        ..
+                    }
+                )
+            })
+            .expect("choice 1 should wrap to a continuation row at width 20");
+        area.row + u16::try_from(idx - chat.view.top).unwrap()
+    };
+
+    // Premature click before read + delay is rejected.
+    assert!(
+        rig.ui
+            .chats
+            .click_answer(&mut rig.editor, (area.col + 4, continuation_row), rig.now)
+    );
+    assert!(waits(&answered), "premature click must not answer");
+
+    rig.read();
+    assert!(
+        rig.ui
+            .chats
+            .click_answer(&mut rig.editor, (area.col + 4, continuation_row), rig.now)
+    );
+    assert_eq!(choice(&answered), "allow");
 }

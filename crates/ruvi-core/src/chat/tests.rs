@@ -157,6 +157,96 @@ fn wrapping_counts_the_codes_of_invisible_characters() {
 }
 
 #[test]
+fn warning_is_a_panel_that_reserves_mark_cols() {
+    assert!(ChatBlockKind::Warning.is_panel());
+    assert_eq!(
+        layout_cols::text_col(ChatBlockKind::Warning),
+        layout_cols::LEAD_COLS + layout_cols::MARK_COLS
+    );
+    let chat = log(&[(ChatBlockKind::Warning, "watch out")]);
+    let layout = ChatLayout::new(chat.blocks(), 20);
+    // Panel pad above, text row, panel pad below.
+    assert_eq!(layout.rows.len(), 3);
+    assert_eq!(layout.rows[0].kind, ChatRowKind::Pad);
+    assert!(matches!(
+        layout.rows[1].kind,
+        ChatRowKind::Text { first: true, .. }
+    ));
+    assert_eq!(layout.rows[2].kind, ChatRowKind::Pad);
+}
+
+#[test]
+fn answer_choices_shrink_gap_before_wrapping_at_narrow_widths() {
+    let mut chat = log(&[(ChatBlockKind::Permission, "Run command?")]);
+    let short_choices = vec![
+        DialogChoice::new("Deny", Some('d')),
+        DialogChoice::new("Allow once", Some('y')),
+    ];
+    chat.set_answers(1, short_choices.clone()).unwrap();
+    // max_label = 10, max_key = 1: min single-line room = 2 + 10 + 1 + 1 + 1 = 15 => width 17.
+    let compact = ChatLayout::new(chat.blocks(), 17);
+    let compact_answers: Vec<_> = compact
+        .rows
+        .iter()
+        .filter(|r| matches!(r.kind, ChatRowKind::Answer { .. }))
+        .collect();
+    assert_eq!(compact_answers.len(), 2, "fits single-line with 1-cell gap");
+    assert_eq!(layout_cols::answer_row_width(&short_choices, 17), 15);
+
+    // At width 16 (room = 14), "Allow once" wraps across two rows.
+    let wrapped = ChatLayout::new(chat.blocks(), 16);
+    let allow_rows: Vec<_> = wrapped
+        .rows
+        .iter()
+        .filter_map(|r| match r.kind {
+            ChatRowKind::Answer {
+                index: 1,
+                first,
+                start,
+                end,
+            } => Some((first, &short_choices[1].label[start..end])),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(allow_rows, vec![(true, "Allow"), (false, "once")]);
+
+    // 40-char labels wrap cleanly at 20, 30, and 40 columns.
+    let long_label = "Allow running this shell command one tim";
+    assert_eq!(long_label.len(), 40);
+    let long_choices = vec![
+        DialogChoice::new("Deny this command and cancel the request", Some('d')),
+        DialogChoice::new(long_label, Some('y')),
+    ];
+    chat.set_answers(1, long_choices.clone()).unwrap();
+    for width in [20u16, 30, 40] {
+        let layout = ChatLayout::new(chat.blocks(), width);
+        for (idx, choice) in long_choices.iter().enumerate() {
+            let pieces: Vec<_> = layout
+                .rows
+                .iter()
+                .filter_map(|r| match r.kind {
+                    ChatRowKind::Answer {
+                        index,
+                        first,
+                        start,
+                        end,
+                    } if index == idx => Some((first, &choice.label[start..end])),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                pieces.len() >= 2,
+                "40-char label should wrap at width {width}"
+            );
+            assert!(pieces[0].0, "first row marked first");
+            assert!(pieces[1..].iter().all(|(f, _)| !f), "continuations !first");
+            let joined = pieces.iter().map(|(_, s)| *s).collect::<Vec<_>>().join(" ");
+            assert_eq!(joined, choice.label, "width {width} preserves all words");
+        }
+    }
+}
+
+#[test]
 fn append_batch_is_atomic_and_returns_exact_deltas() {
     let mut chat = log(&[(ChatBlockKind::User, "one"), (ChatBlockKind::Agent, "two")]);
     let v0 = chat.version();
@@ -300,6 +390,7 @@ mod prop_tests {
             Just(ChatBlockKind::Question),
             Just(ChatBlockKind::Permission),
             Just(ChatBlockKind::Notice),
+            Just(ChatBlockKind::Warning),
         ]
     }
 

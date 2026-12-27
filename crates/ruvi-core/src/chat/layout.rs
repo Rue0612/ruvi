@@ -3,6 +3,7 @@
 //! between blocks.
 
 use super::{ChatBlock, ChatBlockKind, ChatDelta};
+use crate::overlays::DialogChoice;
 use crate::visible_text::visible_width;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -10,10 +11,18 @@ use unicode_segmentation::UnicodeSegmentation;
 /// plain text.
 pub const LEAD_COLS: u16 = 2;
 /// Extra cells before the text of a block with a mark on its first row
-/// (a tool, the end of a turn): the mark and a space.
+/// (a tool, the end of a turn, a warning): the mark and a space.
 pub const MARK_COLS: u16 = 2;
 /// Rows between two blocks.
 pub const GAP_ROWS: usize = 1;
+/// Cells reserved for the selection marker (`❯ ` or `  `) on an answer row.
+const ANSWER_MARKER_COLS: usize = 2;
+/// Preferred cells between an answer label and its shortcut key when wide.
+const ANSWER_KEY_GAP_WIDE: usize = 4;
+/// Minimum cells between an answer label and its shortcut key before wrapping.
+const ANSWER_KEY_GAP_MIN: usize = 1;
+/// Trailing cell after the shortcut key on an answer row.
+const ANSWER_END_PAD: usize = 1;
 
 /// What one row of the chat holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,8 +40,17 @@ pub enum ChatRowKind {
         /// End byte in the block's text.
         end: usize,
     },
-    /// The answer at this index of a question.
-    Answer(usize),
+    /// One row of the answer at `index` of a question, as a byte range of its label.
+    Answer {
+        /// Index of the answer in the block's `answers`.
+        index: usize,
+        /// Whether this is the answer's first row (where the marker and shortcut go).
+        first: bool,
+        /// Start byte in the answer's label.
+        start: usize,
+        /// End byte in the answer's label.
+        end: usize,
+    },
     /// The keys that answer a question.
     Hint,
 }
@@ -61,9 +79,55 @@ pub struct ChatLayout {
 #[must_use]
 pub const fn text_col(kind: ChatBlockKind) -> u16 {
     match kind {
-        ChatBlockKind::Tool | ChatBlockKind::TurnMeta => LEAD_COLS + MARK_COLS,
+        ChatBlockKind::Tool | ChatBlockKind::TurnMeta | ChatBlockKind::Warning => {
+            LEAD_COLS + MARK_COLS
+        }
         _ => LEAD_COLS,
     }
+}
+
+/// Computes `(row_width, label_cols)` for `choices` inside a chat pane `width`
+/// cells wide. Reduces the gap between label and shortcut from 4 down to 1 cell
+/// before wrapping choice labels across continuation rows.
+fn answer_geometry(choices: &[DialogChoice], width: u16) -> (usize, usize) {
+    let room = usize::from(width.saturating_sub(LEAD_COLS));
+    if choices.is_empty() || room == 0 {
+        return (0, 1);
+    }
+    let max_label = choices
+        .iter()
+        .map(|c| visible_width(&c.label))
+        .max()
+        .unwrap_or(0);
+    let max_key = choices
+        .iter()
+        .map(|c| c.shortcut.map_or(0, |s| visible_width(&s.to_string())))
+        .max()
+        .unwrap_or(0);
+    let (wide_right, min_right) = if max_key > 0 {
+        (
+            ANSWER_KEY_GAP_WIDE + max_key + ANSWER_END_PAD,
+            ANSWER_KEY_GAP_MIN + max_key + ANSWER_END_PAD,
+        )
+    } else {
+        (ANSWER_END_PAD, ANSWER_END_PAD)
+    };
+    let wide = ANSWER_MARKER_COLS + max_label + wide_right;
+    if wide <= room {
+        return (wide, max_label.max(1));
+    }
+    let compact = ANSWER_MARKER_COLS + max_label + min_right;
+    if compact <= room {
+        return (room, max_label.max(1));
+    }
+    let label_cols = room.saturating_sub(ANSWER_MARKER_COLS + min_right).max(1);
+    (room, label_cols)
+}
+
+/// Rendered width in cells of an answer row for `choices` at pane width `cols`.
+#[must_use]
+pub fn answer_row_width(choices: &[DialogChoice], cols: u16) -> usize {
+    answer_geometry(choices, cols).0
 }
 
 impl ChatLayout {
@@ -237,10 +301,20 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
         });
         first = false;
     }
-    if block.answers > 0 {
+    if !block.answers.is_empty() {
         let row = |kind| ChatRow { block: index, kind };
+        let (_, label_cols) = answer_geometry(&block.answers, width);
         out.push(row(ChatRowKind::Pad));
-        out.extend((0..block.answers).map(|i| row(ChatRowKind::Answer(i))));
+        for (choice_index, choice) in block.answers.iter().enumerate() {
+            for (line_i, (start, end)) in wrap(&choice.label, label_cols).into_iter().enumerate() {
+                out.push(row(ChatRowKind::Answer {
+                    index: choice_index,
+                    first: line_i == 0,
+                    start,
+                    end,
+                }));
+            }
+        }
         out.extend([row(ChatRowKind::Pad), row(ChatRowKind::Hint)]);
     }
     if panel {

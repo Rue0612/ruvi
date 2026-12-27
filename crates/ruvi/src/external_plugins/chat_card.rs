@@ -10,13 +10,13 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::chat::{ChatLayout, ChatRowKind};
 use ruvi_core::editor::EditorState;
-use ruvi_core::overlays::DialogInput;
+use ruvi_core::overlays::{DialogChoice, DialogInput};
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_modal::{KeyPress, KeymapRegistry};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{ChatBlockRef, UiConfirmParams};
 use ruvi_protocols::plugin_host::HostCall;
-use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState, chat_card_fits, chat_card_hit};
+use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState, chat_card_hit};
 use serde_json::Value;
 
 use super::{ChatTab, ChatTabs, bad, chat_area};
@@ -111,11 +111,11 @@ impl ChatTab {
     /// Takes the question in `block` away, if there is one.
     pub(super) fn end_question(&mut self, block: u64, editor: &EditorState) -> Option<Card> {
         let index = self.cards.iter().position(|c| c.block == block)?;
-        self.set_answers(block, 0, editor);
+        self.set_answers(block, Vec::new(), editor);
         Some(self.cards.remove(index))
     }
 
-    fn set_answers(&mut self, block: u64, answers: usize, editor: &EditorState) {
+    fn set_answers(&mut self, block: u64, answers: Vec<DialogChoice>, editor: &EditorState) {
         let before = self.log.version();
         if let Ok(delta) = self.log.set_answers(block, answers) {
             self.update_layout_for_delta(chat_area(editor).width, before, delta);
@@ -190,8 +190,7 @@ impl ChatTab {
             if first <= read.rows {
                 read.rows = read.rows.max(end);
             }
-            let fits = chat_card_fits(card.question.choices(), area.width);
-            if fits && read.rows >= rows.len() {
+            if read.rows >= rows.len() {
                 read.whole = read.whole.or(Some(now));
             }
             card.read.set(read);
@@ -250,7 +249,7 @@ impl ChatTabs {
         let before = chat.log.version();
         let delta = chat.log.update(block, &question.chat_text());
         Self::changed(chat, editor, before, delta.map_err(|err| bad(&err))?)?;
-        chat.set_answers(block, question.choices().len(), editor);
+        chat.set_answers(block, question.choices().to_vec(), editor);
         Ok((chat, block, question))
     }
 
@@ -366,14 +365,20 @@ impl ChatTabs {
         chat.settle(editor, area);
         let at = chat.view.top + usize::from(row.saturating_sub(area.row));
         let line = chat.layout_for(area.width).rows.get(at).copied();
-        let Some((index, ChatRowKind::Answer(choice))) = line.map(|l| (l.block, l.kind)) else {
+        let Some((index, ChatRowKind::Answer { index: choice, .. })) =
+            line.map(|l| (l.block, l.kind))
+        else {
             return false;
         };
         let block = chat.log.blocks()[index].id;
         let Some(card) = chat.cards.iter().find(|c| c.block == block) else {
             return false;
         };
-        if !chat_card_hit(card.question.choices(), col.saturating_sub(area.col)) {
+        if !chat_card_hit(
+            card.question.choices(),
+            area.width,
+            col.saturating_sub(area.col),
+        ) {
             return false;
         }
         if card.takes_answer(now, delay) {

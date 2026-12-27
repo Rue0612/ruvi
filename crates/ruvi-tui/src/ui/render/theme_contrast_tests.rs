@@ -369,6 +369,7 @@ fn a_selected_state_differs_from_the_state_around_it() {
 fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
     let theme = UiTheme::catppuccin_mocha_transparent();
+    let muted = theme.plugin_fg(PluginRole::Muted);
     let text_pairs = [
         (
             "map.selected_fg on map.selected_bg",
@@ -387,6 +388,10 @@ fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
             theme.dialog_key_fg,
             theme.dialog_selected_bg,
         ),
+        ("Muted on chat_selected_bg", muted, theme.chat_selected_bg()),
+        ("Muted on chat_panel_bg", muted, theme.chat_panel_bg()),
+        ("Muted on Base", muted, CATPPUCCIN_BASE),
+        ("Muted on float_bg", muted, theme.float_bg),
     ];
     assert_min_contrast("catppuccin-mocha flow text", &text_pairs, WCAG_AA_TEXT);
 

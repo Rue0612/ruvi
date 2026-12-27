@@ -6,9 +6,11 @@
 mod layout;
 mod view;
 
+use crate::overlays::DialogChoice;
+
 /// Cells before a block's text, for frontends that draw the chat.
 pub mod layout_cols {
-    pub use super::layout::{GAP_ROWS, LEAD_COLS, MARK_COLS, text_col};
+    pub use super::layout::{GAP_ROWS, LEAD_COLS, MARK_COLS, answer_row_width, text_col};
 }
 
 pub use self::layout::{ChatLayout, ChatRow, ChatRowKind};
@@ -70,7 +72,7 @@ pub enum ChatBlockKind {
     Permission,
     /// A note from the plugin.
     Notice,
-    /// A note the user should not miss, in the theme's warning color.
+    /// A note the user should not miss, drawn as a warning panel with a `!` mark.
     Warning,
 }
 
@@ -80,7 +82,12 @@ impl ChatBlockKind {
     pub const fn is_panel(self) -> bool {
         matches!(
             self,
-            Self::User | Self::Review | Self::ReviewEnded | Self::Question | Self::Permission
+            Self::User
+                | Self::Review
+                | Self::ReviewEnded
+                | Self::Question
+                | Self::Permission
+                | Self::Warning
         )
     }
 }
@@ -107,9 +114,9 @@ pub struct ChatBlock {
     pub kind: ChatBlockKind,
     /// Plain text, control characters removed.
     pub text: String,
-    /// How many answers a question in the chat offers, one row each under
-    /// the text (decision 0045); 0 when it waits for none.
-    pub answers: usize,
+    /// Answers a question in the chat offers, wrapped under the text
+    /// (decision 0045); empty when it waits for none.
+    pub answers: Vec<DialogChoice>,
 }
 
 /// Why a chat change was refused.
@@ -198,7 +205,7 @@ impl ChatLog {
             id,
             kind,
             text,
-            answers: 0,
+            answers: Vec::new(),
         });
         self.version += 1;
         Ok(ChatDelta::Appended { evicted, added: 1 })
@@ -237,7 +244,7 @@ impl ChatLog {
                 id,
                 kind,
                 text,
-                answers: 0,
+                answers: Vec::new(),
             });
         }
 
@@ -284,8 +291,12 @@ impl ChatLog {
         Ok(ChatDelta::Updated { index, old_len })
     }
 
-    /// Gives block `id` rows for `answers` answers, or takes them away with 0.
-    pub fn set_answers(&mut self, id: u64, answers: usize) -> Result<ChatDelta, ChatError> {
+    /// Gives block `id` rows for `answers`, or takes them away when empty.
+    pub fn set_answers(
+        &mut self,
+        id: u64,
+        answers: Vec<DialogChoice>,
+    ) -> Result<ChatDelta, ChatError> {
         let index = self.block_index(id)?;
         let block = &mut self.blocks[index];
         block.answers = answers;

@@ -394,3 +394,81 @@ fn streaming_1000_chunks_into_1000_blocks_is_sublinear_and_fast() {
         base_per_chunk_ns / 1_000
     );
 }
+
+#[test]
+fn render_places_hardware_cursor_on_selected_block_and_active_choice() {
+    use std::time::Instant;
+
+    use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeymapRegistry};
+    use serde_json::json;
+
+    let mut chats = ChatTabs::default();
+    chats.options.question_delay = Duration::ZERO;
+    let (mut editor, tab) = editor_with_chat(&mut chats);
+    editor.set_last_layout_area(Rect {
+        row: 0,
+        col: 0,
+        width: 40,
+        height: 20,
+    });
+    let blocks = vec![
+        block(1, wire::ChatBlockKind::User, "run tests"),
+        block(2, wire::ChatBlockKind::Permission, "pending"),
+    ];
+    chats
+        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .unwrap();
+
+    let params = serde_json::from_value(json!({
+        "title": "Allow shell?",
+        "message": "cargo test",
+        "choices": [
+            { "id": "deny", "label": "Deny", "shortcut": "d" },
+            { "id": "allow", "label": "Allow once" },
+        ],
+        "cancelId": "deny",
+        "approveId": "allow",
+        "chat": { "tab": tab.0, "block": 2 },
+    }))
+    .unwrap();
+    chats.ask_in(&mut editor, "harness", &params, card::Reply::new(|_| {}));
+
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(40, 20);
+
+    // 1. Navigating to block 0 places block cursor on block 0's first text row.
+    assert!(chats.step(&mut editor, ChatStep::First));
+    chats.render(&editor, &mut grid, &theme, false);
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+    assert_eq!(grid.cursor_pos(), Some((1, 2)));
+
+    // 2. Navigating to block 1 (the question) and entering Choosing places cursor on active choice.
+    assert!(chats.step(&mut editor, ChatStep::Last));
+    let now = Instant::now();
+    chats.note_shown(&editor, now);
+    let registry = KeymapRegistry::new();
+    let enter = KeyPress {
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::NONE,
+    };
+    let down = KeyPress {
+        code: KeyCode::Char('j'),
+        modifiers: KeyModifiers::NONE,
+    };
+    assert!(chats.answer_key(enter, &mut editor, &registry, now));
+    chats.render(&editor, &mut grid, &theme, false);
+    let choice0_pos = grid.cursor_pos().expect("cursor on choice 0");
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+
+    assert!(chats.answer_key(down, &mut editor, &registry, now));
+    chats.render(&editor, &mut grid, &theme, false);
+    let choice1_pos = grid.cursor_pos().expect("cursor on choice 1");
+    assert_eq!(choice1_pos.0, choice0_pos.0 + 1);
+    assert_eq!(choice1_pos.1, choice0_pos.1);
+
+    // 3. When input_focused is true, ChatTabs::render leaves the input cursor intact.
+    grid.set_cursor(Some((18, 5)), CursorShape::Bar);
+    chats.render(&editor, &mut grid, &theme, true);
+    assert_eq!(grid.cursor_pos(), Some((18, 5)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Bar);
+}

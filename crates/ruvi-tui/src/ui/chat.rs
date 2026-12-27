@@ -11,7 +11,7 @@ use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::chat_card::{ChatCard, render_card_row};
+use crate::ui::chat_card::{ChatCard, ChatCardState, render_card_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::selection::SELECTION_GLYPH;
 use crate::ui::shown_text::{cells, shown_cells};
@@ -25,6 +25,8 @@ const MARK_BAR: &str = "█";
 const TOOL_MARK: &str = "∵";
 /// The mark before the end of a turn.
 const TURN_MARK: &str = "■";
+/// The mark before a warning block.
+const WARN_MARK: &str = "!";
 
 /// The role that colors a block's bar, mark or first line.
 const fn accent_role(kind: ChatBlockKind) -> PluginRole {
@@ -141,11 +143,12 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                 }
             }
             let mark = match block.kind {
-                ChatBlockKind::Tool => Some(TOOL_MARK),
-                ChatBlockKind::TurnMeta => Some(TURN_MARK),
+                ChatBlockKind::Tool => Some((TOOL_MARK, CellModifiers::NONE)),
+                ChatBlockKind::TurnMeta => Some((TURN_MARK, CellModifiers::NONE)),
+                ChatBlockKind::Warning => Some((WARN_MARK, CellModifiers::BOLD)),
                 _ => None,
             };
-            if let (Some(mark), true) = (mark, first)
+            if let (Some((mark, mark_mods)), true) = (mark, first)
                 && area.width > LEAD_COLS
             {
                 grid.set_cell(
@@ -155,7 +158,7 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                     accent,
                     bg,
                     None,
-                    CellModifiers::NONE,
+                    mark_mods,
                 );
             }
             let (fg, mut mods) = text_style(block.kind, first, theme);
@@ -174,6 +177,61 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
             );
         }
     }
+}
+
+/// Screen `(row, col)` for the terminal hardware cursor in `area`: the active
+/// choice row during [`ChatCardState::Choosing`], or the first visible row of
+/// the selected block otherwise.
+#[must_use]
+pub fn chat_cursor(area: Rect, frame: &ChatFrame<'_>) -> Option<(u16, u16)> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let selected = frame.view.selected(frame.layout)?;
+    let visible_end = frame
+        .view
+        .top
+        .saturating_add(usize::from(area.height))
+        .min(frame.layout.rows.len());
+    let mut visible = frame.view.top..visible_end;
+    let choice_row = match frame.cards.get(&selected).map(|c| c.state) {
+        Some(ChatCardState::Choosing(choice)) => visible
+            .clone()
+            .find(|&r| {
+                let row = frame.layout.rows[r];
+                row.block == selected
+                    && matches!(
+                        row.kind,
+                        ChatRowKind::Answer {
+                            index,
+                            first: true,
+                            ..
+                        } if index == choice
+                    )
+            })
+            .or_else(|| {
+                visible.clone().find(|&r| {
+                    let row = frame.layout.rows[r];
+                    row.block == selected
+                        && matches!(row.kind, ChatRowKind::Answer { index, .. } if index == choice)
+                })
+            }),
+        _ => None,
+    };
+    let row_idx = choice_row
+        .or_else(|| {
+            visible.clone().find(|&r| {
+                let row = frame.layout.rows[r];
+                row.block == selected && row.kind != ChatRowKind::Pad
+            })
+        })
+        .or_else(|| visible.find(|&r| frame.layout.rows[r].block == selected))?;
+    let screen_row = area
+        .row
+        .saturating_add(u16::try_from(row_idx.saturating_sub(frame.view.top)).unwrap_or(0));
+    let max_col = area.col.saturating_add(area.width.saturating_sub(1));
+    let cursor_col = area.col.saturating_add(LEAD_COLS).min(max_col);
+    Some((screen_row, cursor_col))
 }
 
 fn fill(grid: &mut CellGrid, row: u16, area: Rect, bg: Color) {
