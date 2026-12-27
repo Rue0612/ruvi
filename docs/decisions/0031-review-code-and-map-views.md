@@ -21,7 +21,7 @@ Accepted, 2026-12-20. Map changed 2026-12-22 and 2026-12-23. Answering on the ma
 - A flow's step card shows only in its review's tab, beside the code.
 - Layout: a left-to-right tidy tree (Reingold–Tilford), with no model call and always the same result. A growing node moves its neighbors as little as possible.
 - Zoom: `gg` shows everything, titles only, with links. Further out, groups collapse into one node with a count. `zz` frames the selected node. In between, nodes show up to 8 lines of code (configurable, `0` for none).
-- A node is a box with a solid left line. Explanation nodes grow to fit their text.
+- A node is a box with a solid left line, with a row between boxes. Its second line says what changed, in the color of that kind of change, and a group counts what it holds. Only the selected box grows, to fit its explanation. `gg` shows titles only. (Amended on 2026-12-27: the first build opened on titles, with no second line.) The line on the left is gray for a node that only explains, so a color there means something.
 - A code node shows its whole file with the lines highlighted. The explanation is a box in the same style above them, starting at their first column and up to `textwidth` wide. Arrows and `hjkl` keep moving on the map until `<leader>htm` or `m`.
 - Only architecture nodes show the map beside the text or code.
 - Entering a group opens its own map, with a breadcrumb trail. Full-screen code shows a minimap of the level or of the whole map, at the bottom right, up to a third of the window each way. `<leader>hto` switches, and `o` too while browsing.

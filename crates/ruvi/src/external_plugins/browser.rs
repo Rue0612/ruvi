@@ -13,7 +13,8 @@ use serde_json::Value;
 
 use super::chat_tab::is_in_chat;
 use super::confirm::ConfirmReply;
-use super::host_ui::{PluginUi, take_params};
+use super::host_ui::PluginUi;
+use super::take_params;
 use super::{invalid, to_value};
 use crate::features::external_term::spawn_detached;
 

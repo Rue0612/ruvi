@@ -166,8 +166,8 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `h` `j` `k` `l`, arrows — Nearest node on that side
 - `]n` / `[n` — Next / previous node in the recommended order
 - `zh` `zj` `zk` `zl`, `Shift` + arrows — Move the view
-- `zi` / `zo` — Zoom in (nodes grow to fit their text) / out (groups collapse into a count)
-- `gg` — The whole map
+- `zi` / `zo` — Zoom in / out: two lines per box, then titles only, then groups only
+- `gg` — The whole map, titles only when they fit
 - `zz` — Frame the node and its neighbors
 - `<CR>` — Open the node: a group's own map, or the node's code. On the first box of a review's map, start with the first change that waits for you
 - `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
@@ -176,6 +176,8 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
+
+Each box has its title and a line that says what changed, in the theme's color for that kind of change; a group counts what it holds. The selected box grows to show its explanation. When some boxes don't fit the screen, the map shows the part around the selected one, and each side says how many it hides (`▾ 4 more`).
 
 Click a box or filter to select it. Drag an empty space to move the view with the mouse, also past the edges of the map; zooming or opening another map frames it again. On a map bigger than the screen, moving by the keys keeps the selected box in the middle, and the view stops at the map's edges. A move that isn't a drag glides there, and on a map of cards a card that moves to another place glides to it, with the lines drawn once it arrives (`map_smooth_scroll`, `:help options`). Closing the tab ends the walkthrough.
 
