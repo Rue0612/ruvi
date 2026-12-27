@@ -3,8 +3,7 @@
 //! ([`super::review_view`]).
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
@@ -16,6 +15,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
+use ruvi_core::sandbox::Led;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -27,6 +27,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_view::ReviewView;
+use super::roots::{Root, lead};
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -62,7 +63,7 @@ impl PluginReviews {
         plugin: &str,
         params: &ReviewProposeParams,
         editor: &mut EditorState,
-        allowed_roots: &[PathBuf],
+        allowed_roots: &[Root],
     ) -> Result<ReviewProposeResult, ResponseError> {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
@@ -84,7 +85,7 @@ impl PluginReviews {
             description: params.description.clone(),
             root: allowed_roots
                 .first()
-                .map(|root| fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root)))
+                .map(|root| root.real().to_path_buf())
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
@@ -238,7 +239,7 @@ fn prepare_review_file(
     idx: usize,
     change: &ReviewFileChange,
     editor: &EditorState,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
     if change.delete {
         return delete::prepare(idx, change, editor, allowed_roots);
@@ -269,8 +270,11 @@ fn prepare_review_file(
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
     // The buffer is what changes, whatever path came with it.
-    if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
-        refuse_git(&path.display().to_string(), &resolve_path(path))?;
+    if let Some((path, led)) = open_id.and_then(|id| {
+        let buf = editor.buffer(id)?;
+        buf.path().zip(buf.led())
+    }) {
+        refuse_git(&path.display().to_string(), &led)?;
     }
     if let Some(bid) = open_id {
         check_version(bid, editor.buffer(bid).expect("validated"), change.version)?;
@@ -293,7 +297,7 @@ fn prepare_review_file(
         (path, open, before, DiskBase::of(buf))
     } else {
         let resolved = checked.expect("validated path");
-        let on_disk = io::load_file(&resolved).map_err(req_failed)?;
+        let on_disk = io::load_real_file(&resolved).map_err(|err| req_failed(err.for_plugin()))?;
         // The edits of a change by buffer count in that buffer's text.
         let asked = unseen.filter(|_| change.buffer.is_some());
         if asked.is_some_and(|id| editor.buffer(id).map(Buffer::rope) != Some(on_disk.rope())) {
@@ -312,7 +316,7 @@ fn prepare_review_file(
 
 /// The file `:w` writes for buffer `id`, without links, when it is in
 /// `roots` and none of Git's own.
-fn own_file(editor: &EditorState, id: BufferId, roots: &[PathBuf]) -> Option<PathBuf> {
+fn own_file(editor: &EditorState, id: BufferId, roots: &[Root]) -> Option<PathBuf> {
     if editor.is_scratch(id) || editor.is_draft(id) {
         return None;
     }
@@ -344,7 +348,7 @@ fn apply_edits_in_memory(
     Ok(rope.to_string())
 }
 
-fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf, ResponseError> {
+fn resolve_checked_path(raw: &str, allowed_roots: &[Root]) -> Result<PathBuf, ResponseError> {
     if raw.is_empty() || raw.contains('\0') {
         return Err(invalid("path must be non-empty and contain no NUL bytes"));
     }
@@ -352,30 +356,23 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf,
         .first()
         .ok_or_else(|| ResponseError::new(PERMISSION_DENIED, "no allowed workspace root"))?;
     let p = Path::new(raw);
-    let resolved = resolve_path(&if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        first.join(p)
-    });
-    let ok = allowed_roots
-        .iter()
-        .any(|r| resolved.starts_with(fs::canonicalize(r).unwrap_or_else(|_| resolve_path(r))));
-    if !ok {
-        let msg = format!("path `{raw}` is outside the allowed workspace roots");
-        return Err(ResponseError::new(PERMISSION_DENIED, msg));
-    }
-    refuse_git(raw, &resolved)?;
-    Ok(resolved)
+    let led = lead(&first.real().join(p), allowed_roots)
+        .filter(|led| allowed_roots.iter().any(|root| root.holds(&led.real)))
+        .ok_or_else(|| {
+            let msg = format!("path `{raw}` is outside the allowed workspace roots");
+            ResponseError::new(PERMISSION_DENIED, msg)
+        })?;
+    refuse_git(raw, &led)?;
+    Ok(led.real)
 }
 
 /// Refuses Git's own files, whose settings and hooks name programs that Git
-/// runs (decision 0040). `resolved` is `name` with its links followed: one
-/// still in it leads nowhere, so what it would create is unknown.
-fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
-    let why = if is_git_internal(resolved) {
-        "belongs to Git"
-    } else if resolved.ancestors().any(Path::is_symlink) {
+/// runs (decision 0040). A link that leads nowhere would create a file elsewhere.
+fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
+    let why = if led.nowhere {
         "is behind a link that leads nowhere"
+    } else if is_git_internal(&led.real) {
+        "belongs to Git"
     } else {
         return Ok(());
     };
@@ -383,35 +380,10 @@ fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
     Err(ResponseError::new(PERMISSION_DENIED, msg))
 }
 
-fn resolve_path(path: &Path) -> PathBuf {
-    let mut cur = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(_) | Component::RootDir => cur.push(comp.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                cur.pop();
-            }
-            Component::Normal(seg) => {
-                cur.push(seg);
-                if let Ok(canon) = fs::canonicalize(&cur) {
-                    cur = canon;
-                }
-            }
-        }
-    }
-    cur
-}
-
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {
-    let tid = io::file_identity(target).ok();
     editor.buffer_ids().find(|&id| {
         editor.buffer(id).is_some_and(|buf| {
-            let same_id = tid.is_some() && buf.file_identity() == tid;
-            same_id
-                || buf.path().is_some_and(|p| {
-                    p == target || fs::canonicalize(p).ok().as_deref() == Some(target)
-                })
+            buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
         })
     })
 }

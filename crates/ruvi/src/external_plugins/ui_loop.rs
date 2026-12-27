@@ -3,7 +3,6 @@
 //! calls were served (notifications, cleanup when a plugin stops).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::ProjectRoot;
@@ -13,20 +12,21 @@ use ruvi_protocols::plugin_host::{HostCall, PluginState};
 
 use super::Externals;
 use super::host_ui::{CallScope, PluginUi};
+use super::roots::Root;
 
 /// The roots a plugin may reach (see [`CallScope`]). Without a project that
 /// is only its data directory; an empty path is no root at all.
-fn scope_for<'a>(
-    project_root: Option<&'a Path>,
-    data_dirs: &'a BTreeMap<String, PathBuf>,
+fn scope_for(
+    project: Option<&ProjectRoot>,
+    data_dirs: &BTreeMap<String, Root>,
     project_readers: &BTreeSet<String>,
     plugin: &str,
-) -> CallScope<'a> {
-    let data_dir = data_dirs.get(plugin).map(PathBuf::as_path);
-    let either = |first: Option<&'a Path>, second| first.or(second).unwrap_or(Path::new(""));
+) -> CallScope {
+    let project = project.map(Root::from);
+    let data_dir = data_dirs.get(plugin).cloned();
     CallScope {
-        project_root: either(project_root, data_dir),
-        data_dir: either(data_dir, project_root),
+        project_root: project.clone().or(data_dir.clone()).unwrap_or_default(),
+        data_dir: data_dir.or(project).unwrap_or_default(),
         reads_project: project_readers.contains(plugin),
     }
 }
@@ -42,12 +42,12 @@ impl Externals {
     /// Serves one of the calls [`super::host_ui::handles`] accepts.
     pub(super) fn serve_plugin_ui(&mut self, call: HostCall, editor: &mut EditorState) {
         let scope = scope_for(
-            self.project.as_ref().map(ProjectRoot::path),
+            self.project.as_ref(),
             &self.data_dirs,
             &self.project_readers,
             &call.plugin,
         );
-        self.ui.serve(call, editor, scope);
+        self.ui.serve(call, editor, &scope);
     }
 
     /// The plugin dialogs, flows, reviews and tabs.
@@ -102,12 +102,12 @@ impl Externals {
         }
         if let (Some(jump), Some(owner)) = (flow.jump, owner) {
             let scope = scope_for(
-                self.project.as_ref().map(ProjectRoot::path),
+                self.project.as_ref(),
                 &self.data_dirs,
                 &self.project_readers,
                 &owner,
             );
-            self.ui.jump(editor, &owner, Some(jump), scope);
+            self.ui.jump(editor, &owner, Some(jump), &scope);
         }
         true
     }
@@ -185,14 +185,15 @@ mod tests {
     /// directory Ruvi was started in.
     #[test]
     fn a_plugin_without_a_project_reaches_only_its_data() {
-        let data_dirs = BTreeMap::from([("demo".to_owned(), PathBuf::from("/data/demo"))]);
+        let data_dirs = BTreeMap::from([("demo".to_owned(), Root::at_real("/data/demo".into()))]);
         let scope = scope_for(None, &data_dirs, &BTreeSet::new(), "demo");
-        assert_eq!(scope.project_root, Path::new("/data/demo"));
-        assert_eq!(scope.data_dir, Path::new("/data/demo"));
+        assert_eq!(scope.project_root, scope.data_dir);
+        assert_eq!(scope.data_dir, data_dirs["demo"]);
         assert!(!scope.reads_project);
+        let work = ProjectRoot::new("/work".as_ref());
         let readers = BTreeSet::from(["demo".to_owned()]);
-        let scope = scope_for(Some(Path::new("/work")), &data_dirs, &readers, "demo");
-        assert_eq!(scope.project_root, Path::new("/work"));
+        let scope = scope_for(Some(&work), &data_dirs, &readers, "demo");
+        assert_eq!(scope.project_root, Root::from(&work));
         assert!(scope.reads_project);
     }
 }

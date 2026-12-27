@@ -24,8 +24,8 @@ fn edit(sl: usize, sc: usize, el: usize, ec: usize, text: &str) -> TextEdit {
 #[test]
 fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
     let dir = tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    let file_path = root.join("lib.rs");
+    let root = Root::at_real(dir.path().to_path_buf());
+    let file_path = dir.path().join("lib.rs");
     fs::write(&file_path, "one\ntwo\nthree\n").unwrap();
 
     let mut editor = EditorState::new();
@@ -108,8 +108,8 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
 #[test]
 fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
     let dir = tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    let file_path = root.join("code.rs");
+    let root = Root::at_real(dir.path().to_path_buf());
+    let file_path = dir.path().join("code.rs");
     fs::write(&file_path, "alpha\nbeta\ngamma\ndelta\n").unwrap();
 
     let mut editor = EditorState::new();
@@ -157,8 +157,8 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
 #[test]
 fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
     let dir = tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    let file_path = root.join("drift.rs");
+    let root = Root::at_real(dir.path().to_path_buf());
+    let file_path = dir.path().join("drift.rs");
     fs::write(&file_path, "hello\nworld\n").unwrap();
 
     let mut editor = EditorState::new();
@@ -209,9 +209,9 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
 #[test]
 fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
     let dir = tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    fs::write(root.join("a.rs"), "a1\na2\na3\n").unwrap();
-    fs::write(root.join("b.rs"), "b1\nb2\n").unwrap();
+    let root = Root::at_real(dir.path().to_path_buf());
+    fs::write(dir.path().join("a.rs"), "a1\na2\na3\n").unwrap();
+    fs::write(dir.path().join("b.rs"), "b1\nb2\n").unwrap();
 
     let mut editor = EditorState::new();
     let mut reviews = PluginReviews::default();
@@ -310,9 +310,9 @@ fn disk_change(edit: TextEdit) -> ReviewFileChange {
 #[test]
 fn cancel_unopened_file_save_and_plugin_drop() {
     let dir = tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    let open_path = root.join("open.rs");
-    let disk_path = root.join("disk.rs");
+    let root = Root::at_real(dir.path().to_path_buf());
+    let open_path = dir.path().join("open.rs");
+    let disk_path = dir.path().join("disk.rs");
     fs::write(&open_path, "stay\n").unwrap();
     fs::write(&disk_path, "old\n").unwrap();
 

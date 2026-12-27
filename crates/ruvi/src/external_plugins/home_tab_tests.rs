@@ -1,3 +1,4 @@
+use crate::external_plugins::roots::Root;
 use std::path::Path;
 
 use ruvi_core::editor::{EditorState, TabId};
@@ -25,8 +26,8 @@ fn open(
 ) -> Result<TabOpenResult, ResponseError> {
     let scope = TabOpenScope {
         plugin: PLUGIN,
-        project_root: root,
-        plugin_data_dir: root,
+        project_root: &Root::resolve(root),
+        plugin_data_dir: &Root::resolve(root),
         can_access_worktrees: false,
     };
     let params = TabOpenParams {
