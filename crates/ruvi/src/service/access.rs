@@ -1,5 +1,5 @@
 //! What a service is and may do in one project, from the user's files alone:
-//! `config.toml`, the installed manifest and the saved yes.
+//! `config.toml` and the installed manifest.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -8,7 +8,6 @@ use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins::{PluginSpec, source_dir};
 use ruvi_core::packages::service_access::{ServiceAccess, ServiceRequest};
 use ruvi_core::packages::services::{Service, installed};
-use ruvi_core::plugin_api::Capability;
 #[cfg(target_os = "linux")]
 use ruvi_core::sandbox::SandboxPolicy;
 use ruvi_core::sandbox::{OwnFiles, ProjectRoot};
@@ -16,32 +15,16 @@ use ruvi_core::site::Site;
 
 use super::Services;
 use crate::config::RuviConfig;
+#[cfg(target_os = "linux")]
 use crate::external_plugins::confirm::sanitize_line;
 use crate::external_plugins::own_files;
 use crate::services_process::socket_folders;
-
-/// What the user is asked before a service starts for the first time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Question {
-    /// File name of the program.
-    pub program: String,
-    /// Repository it was installed from.
-    pub url: String,
-    /// The project of this window.
-    pub project: PathBuf,
-    /// What it may do there.
-    pub granted: Vec<Capability>,
-    /// The variables it gets that not every plugin gets.
-    pub env: Vec<String>,
-}
 
 /// An installed service and what it may do in one project.
 #[derive(Clone, Debug)]
 pub(crate) struct Found {
     pub service: Service,
     pub access: ServiceAccess,
-    /// Whether the user said yes to its repository.
-    pub is_allowed: bool,
     parts: Parts,
 }
 
@@ -92,16 +75,11 @@ impl Found {
         policy.map_err(|err| err.to_string())
     }
 
-    /// What to ask the user about it.
-    pub(crate) fn question(&self) -> Question {
+    /// File name of its program, for the user.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn name(&self) -> String {
         let program = self.service.command.program.file_name().unwrap_or_default();
-        Question {
-            program: sanitize_line(&program.to_string_lossy()),
-            url: self.service.url.clone(),
-            project: self.access.project.path().to_path_buf(),
-            granted: self.access.granted.clone(),
-            env: self.access.env.clone(),
-        }
+        sanitize_line(&program.to_string_lossy())
     }
 }
 
@@ -150,7 +128,6 @@ impl Services {
         let access = parts.request(&service, ServiceAccess::resolve);
         Ok(Found {
             access: access.map_err(|err| err.to_string())?,
-            is_allowed: self.is_allowed(plugin, &service.url),
             service,
             parts,
         })

@@ -4,7 +4,8 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 
 **Decision:**
 - **Always in a sandbox:** a service starts only through bubblewrap and Landlock, and no key turns that off. Ruvi uses a `bwrap` that nobody but root can replace, and tries it before each start. The trial finds versions with CVE-2026-87766.
-- **Who decides:** the window finds out what a service may do, to ask the user or to say what is missing, and writes down the yes. The process reads `config.toml`, the manifest and the yes again, and believes no message about them. A request says only which plugin, which folder as the window opened it, and the short environment.
+- **One yes:** the plugin's `[plugin.<name>.service]` section in `config.toml`. With it the service starts, with only what its `allow` gives. Without it nothing starts, and the user reads what to write. Nothing asks on the screen, and Ruvi saves no answer.
+- **Who decides:** the window finds out what a service may do, to say what is missing. The process reads `config.toml` and the manifest again, and believes no message about them. A request says only which plugin, which folder as the window opened it, and the short environment.
 - **One connection for each request** (`service/start`, `service/hold`), with one answer. Each has a thread, and a project's disk that hangs is given up after 10 seconds.
 - **One thread for each service.** It starts bubblewrap, which ends with that thread, and serves the service until everything of it is gone. Only then can the next one start, so two never work in one folder.
 - **Two sockets for each service,** each in a folder of its own where only Ruvi writes. The plugin sees the folder of `client.sock`, and the service the one of `ruvi.sock`. Ruvi takes the windows, checks that they are the same user's, and hands the connections over.
@@ -15,12 +16,13 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 - **Files left open:** the process and every sandbox of a service refuse to start with an open file that they don't know. A sandbox can't take it back.
 - **A window without bubblewrap** starts no service, because its plugins could reach the sockets of any.
 
-**Why:** a service works when nobody looks, so the part outside the sandboxes must be small, hear little, and leave nothing behind.
+**Why:** a service works when nobody looks, so the part outside the sandboxes must be small, hear little, and leave nothing behind. The question of 0066 was for a service with all of the user's rights. In a sandbox, the user already wrote what it can do, and asking again adds nothing.
 
 **Limits:**
 - When Ruvi is killed in the first moments of a sandbox, a `bwrap` process can stay that waits for ever. It has mounted nothing and runs nothing.
 - A permission taken away in `config.toml` counts from the service's next start. `updatePending` says so.
 - Services have no internet yet.
+- A `config.toml` copied from somebody else, or a plugin whose `url` changes under its section, starts that service with no question.
 - A home folder on a network file system without `flock` has no services.
 
 **Rejected:**

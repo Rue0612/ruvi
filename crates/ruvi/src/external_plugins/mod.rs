@@ -392,7 +392,7 @@ impl Externals {
             }
         }
         self.flush_streams(editor);
-        let news = self.services.poll(&mut self.ui.confirms);
+        let news = self.services.poll();
         update.messages.extend(news);
         update
     }

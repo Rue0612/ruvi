@@ -473,7 +473,7 @@ pub(crate) fn feed(
         confirms,
     );
     if let Some((ext, reply)) = services.externals.as_mut().zip(reply) {
-        ext.answer(reply);
+        ext.plugin_ui().answer(reply);
     }
     redraw
 }

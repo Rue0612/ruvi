@@ -4,7 +4,7 @@ Accepted, 2026-12-27. Adds to 0066. 0071 adds how it starts services and what it
 
 **Decision:**
 - **`ruvi --services`:** one process for each user starts the plugins' services, each in a sandbox, side by side. It is a mode of the same binary, with no new crate.
-- **When it runs:** a plugin's first `service/start` that the user allows starts it, on a worker thread, never before the first frame. A window with a plugin that may use a service joins it if it runs. A user without such a plugin never has it.
+- **When it runs:** a plugin's first `service/start` that `config.toml` allows starts it, on a worker thread, never before the first frame. A window with a plugin that may use a service joins it if it runs. A user without such a plugin never has it.
 - **When it ends:** a window that uses it is an open connection, so one that crashes counts as closed. The process ends when no window is connected and no service is at work, or when no window came in its first 10 seconds.
 - **One for each data directory** (so one for each user, unless they have several): a lock held until it ends, which the system frees after a crash. The next one replaces the socket left behind.
 - **After an update:** both sides first say their protocol and version. With no service at work, it gives way to a newer Ruvi that will start another. With one at work, it goes on serving windows of the same protocol, which ask again at each `service/start`, and a window of another protocol is told which version still runs. It never gives way to an older Ruvi, so two versions can't end each other's process in turns.

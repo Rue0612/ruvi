@@ -42,11 +42,6 @@ impl Services {
                 }
             };
             let removed = manager.remove(kind, std::slice::from_ref(name))?;
-            if !removed.failed()
-                && let Err(err) = self.forget(name)
-            {
-                tracing::warn!(target: "ruvi::plugin", "{name}: {err}");
-            }
             report.changes.extend(removed.changes);
         }
         Ok(report)

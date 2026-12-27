@@ -71,8 +71,10 @@ mod linux {
         let Some(line) = lines.next(Wait::Forever)? else {
             return Ok(());
         };
-        let ServiceRequest::Run(request) = serde_json::from_slice(&line.text)?;
-        broker.serve(&lines, request, line.descriptors)?;
+        match serde_json::from_slice(&line.text)? {
+            ServiceRequest::Run(request) => broker.serve(&lines, request, line.descriptors)?,
+            ServiceRequest::TakeConnections => return Err("it has no windows to give".into()),
+        }
         Ok(())
     }
 }

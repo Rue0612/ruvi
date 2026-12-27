@@ -104,9 +104,6 @@ impl Answers {
                 let opened = params.project()?;
                 services.find(&params.plugin, &opened, path_var.as_deref())
             })?;
-            if !found.is_allowed {
-                return Err("you have not said yes to it yet".to_owned());
-            }
             let key = (plugin.to_owned(), found.access.folders.key().to_owned());
             let claim = self
                 .table
@@ -197,7 +194,7 @@ impl Start {
         slot: Slot,
         ends: PipeReader,
     ) -> Result<Prepared, String> {
-        let name = found.question().program;
+        let name = found.name();
         let bubblewrap = bubblewrap(&env)?;
         let folders = &found.access.folders;
         let sockets = folders.sockets(&self.sockets, slot.plugin());

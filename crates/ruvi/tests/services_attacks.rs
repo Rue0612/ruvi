@@ -64,7 +64,6 @@ fn a_service_reaches_nothing_of_the_user_or_of_ruvi() {
     for file in [
         &user.home().join("key"),
         &config,
-        &user.allowed_file(),
         &process.with_extension("key"),
     ] {
         assert!(file.is_file(), "{}", file.display());

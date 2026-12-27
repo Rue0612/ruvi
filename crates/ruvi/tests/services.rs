@@ -161,7 +161,7 @@ fn an_update_waits_for_the_work_and_so_does_a_new_permission() {
     user.install("works", 1);
     let answer = user.ask();
     assert!(!answer.contains(pending), "{answer}");
-    user.grant(r#""project-read", "exec", "listen-local", "git-write""#);
+    user.grant(r#""project-read", "exec", "listen-local", "project-write""#);
     // The manifest doesn't ask for it, so it changes nothing but the table.
     let answer = user.ask();
     assert!(
@@ -238,9 +238,12 @@ fn what_the_user_did_not_allow_does_not_start() {
         "{answer}"
     );
 
-    user.grant(r#""project-read", "exec", "listen-local""#);
-    std::fs::remove_file(user.allowed_file()).unwrap();
+    // Without the section there is no yes, whatever the window says.
+    user.configure("");
     let answer = user.ask();
-    assert!(answer.contains("refused"), "{answer}");
+    assert!(
+        answer.contains("refused") && answer.contains("[plugin.demo.service]"),
+        "{answer}"
+    );
     assert_eq!(user.sockets("client.sock").len(), 0);
 }

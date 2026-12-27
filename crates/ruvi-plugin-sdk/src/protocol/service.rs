@@ -24,6 +24,4 @@ pub enum ServiceState {
     Started,
     /// It was already running.
     Running,
-    /// The user said no, so it isn't running.
-    Declined,
 }

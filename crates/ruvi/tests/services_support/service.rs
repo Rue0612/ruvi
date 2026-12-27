@@ -46,7 +46,7 @@ x86_64-macos = "demod-x86_64-macos"
 "#;
 
 impl User {
-    /// One who said yes to the service of [`PLUGIN`], which `does` something
+    /// One who allows the service of [`PLUGIN`], which `does` something
     /// ([`run_probe`]). `None` where no service can run. In CI it always can.
     pub fn with_service(does: &str) -> Option<Self> {
         if !available(&[Need::NestedSandbox]) {
@@ -69,9 +69,6 @@ impl User {
         std::fs::write(user.home().join("key"), "secret").unwrap();
         user.install(does, 1);
         user.grant(GRANTED);
-        let yes = format!("[plugins]\n{PLUGIN} = \"{URL}\"\n");
-        std::fs::create_dir_all(user.data().join("plugin-services")).unwrap();
-        std::fs::write(user.allowed_file(), yes).unwrap();
         Some(user)
     }
 
@@ -86,10 +83,6 @@ impl User {
     /// Ruvi's own data.
     pub fn data(&self) -> PathBuf {
         self.home().join(".local/share/ruvi")
-    }
-
-    pub fn allowed_file(&self) -> PathBuf {
-        self.data().join("plugin-services/allowed.toml")
     }
 
     /// Installs the plugin, whose service `does` something, at `revision`.
@@ -110,11 +103,13 @@ impl User {
 
     /// Writes a `config.toml` that gives the service `allow`.
     pub fn grant(&self, allow: &str) {
-        let config = format!(
-            "[plugin.{PLUGIN}]\nurl = \"{URL}\"\nrev = \"{:040}\"\n\n\
-             [plugin.{PLUGIN}.service]\nallow = [{allow}]\n",
-            1
-        );
+        self.configure(&format!("[plugin.{PLUGIN}.service]\nallow = [{allow}]\n"));
+    }
+
+    /// Writes a `config.toml` with the plugin and then `more`.
+    pub fn configure(&self, more: &str) {
+        let plugin = format!("[plugin.{PLUGIN}]\nurl = \"{URL}\"\nrev = \"{:040}\"\n", 1);
+        let config = format!("{plugin}\n{more}");
         std::fs::create_dir_all(self.config()).unwrap();
         std::fs::write(Path::new(&self.config()).join("config.toml"), config).unwrap();
     }

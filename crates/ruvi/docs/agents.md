@@ -13,10 +13,10 @@ version = "0.1"
 allow   = ["ui", "review", "editor-read", "project-read", "listen-local", "open-links"]
 
 [plugin.ruvi-harness.service]
-allow = ["project-read", "exec", "git-write", "listen-local"]
+allow = ["project-read", "exec", "listen-local"]
 ```
 
-The agents run in a service of the plugin, `ruvi-harnessd`, so they go on when you close Ruvi and end when their work does. You don't start it: `:harness` does. The first time on a computer Ruvi asks, and says what it can do. Each project has its own, in a sandbox (`:help plugin-service`). If it doesn't start, `:messages` says why and where its log is.
+The agents run in a service of the plugin, `ruvi-harnessd`, so they go on when you close Ruvi and end when their work does. You don't start it: `:harness` does. Each project has its own, in a sandbox (`:help plugin-service`). If it doesn't start, `:messages` says why and where its log is.
 
 On WSL, agents stop when you close the last terminal.
 

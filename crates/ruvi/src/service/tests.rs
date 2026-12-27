@@ -1,5 +1,4 @@
-//! What Ruvi finds out before a service starts, when it asks, and how a
-//! removal goes. A service that runs is in `tests/services.rs`.
+//! What Ruvi finds out before a service starts, and how a removal goes. A service that runs is in `tests/services.rs`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -8,8 +7,8 @@ use std::path::Path;
 use ruvi_core::packages::manager::{Kind, Manager, Outcome};
 use ruvi_core::packages::servers::ServerCatalog;
 use ruvi_core::packages::{Catalog, PackageError};
-use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::ProjectRoot;
+use ruvi_protocols::plugin::ServiceStartResult;
 use tempfile::TempDir;
 
 use super::*;
@@ -91,7 +90,7 @@ impl Rig {
         fs::write(self.services.paths.config_file(), config).unwrap();
     }
 
-    fn start(&self) -> Result<Start, String> {
+    fn start(&self) -> Result<ServiceStartResult, String> {
         let project = ProjectRoot::new(&self.tmp.path().join("project"));
         self.services.start(PLUGIN, &project)
     }
@@ -114,54 +113,10 @@ impl Rig {
     }
 }
 
-/// Why: a user who says no, or nothing, must not get a process either.
+/// Why: `config.toml` is the user's only yes, so without it not even the
+/// process that manages services may start.
 #[test]
-fn nothing_starts_before_the_user_said_yes() {
-    let rig = Rig::new();
-    let Ok(Start::Ask(question)) = rig.start() else {
-        panic!("it must ask");
-    };
-    assert_eq!((&*question.program, &*question.url), ("demod", URL));
-    assert!(question.project.ends_with("project"), "{question:?}");
-    let granted = [Capability::ProjectRead, Capability::Exec];
-    assert!(granted.iter().all(|cap| question.granted.contains(cap)));
-    assert_eq!(question.granted.len(), granted.len());
-    assert_eq!(question.env, ["MY_VAR"]);
-    assert!(!process::runs(rig.home()));
-}
-
-#[test]
-fn another_repository_or_plugin_asks_again() {
-    let rig = Rig::new();
-    rig.services.allow(PLUGIN, URL).unwrap();
-    rig.services.allow("other", "https://evil.example").unwrap();
-    rig.install("https://evil.example", SERVICE_TABLES);
-    assert!(matches!(rig.start(), Ok(Start::Ask(q)) if q.url == "https://evil.example"));
-}
-
-#[test]
-fn a_broken_list_of_yeses_is_no_yes() {
-    let rig = Rig::new();
-    rig.services.allow(PLUGIN, URL).unwrap();
-    fs::write(rig.services.allowed_file(), "not toml [").unwrap();
-    assert!(matches!(rig.start(), Ok(Start::Ask(_))));
-}
-
-#[test]
-fn the_yes_of_one_plugin_keeps_the_others() {
-    let rig = Rig::new();
-    rig.services.allow(PLUGIN, URL).unwrap();
-    rig.services.allow("other", URL).unwrap();
-    rig.services.forget("other").unwrap();
-    assert!(rig.services.is_allowed(PLUGIN, URL));
-    assert!(!rig.services.is_allowed("other", URL));
-    let mode = fs::metadata(rig.services.allowed_file()).unwrap();
-    assert_eq!(mode.permissions().mode() & 0o777, 0o600);
-}
-
-/// Why: a question about something that then doesn't run helps nobody.
-#[test]
-fn what_config_toml_does_not_give_is_said_before_the_question() {
+fn what_config_toml_does_not_give_starts_nothing() {
     let rig = Rig::new();
     rig.configure("allow = [\"project-read\"]");
     let said = rig.start().unwrap_err();
@@ -170,6 +125,11 @@ fn what_config_toml_does_not_give_is_said_before_the_question() {
         "{said}"
     );
 
+    let plugin = format!("[plugin.demo]\nurl = \"{URL}\"\nrev = \"{REV}\"\n");
+    fs::write(rig.services.paths.config_file(), plugin).unwrap();
+    let said = rig.start().unwrap_err();
+    assert!(said.contains("[plugin.demo.service]"), "{said}");
+
     fs::write(rig.services.paths.config_file(), "").unwrap();
     let said = rig.start().unwrap_err();
     assert!(said.contains("[plugin.demo]"), "{said}");
@@ -177,14 +137,12 @@ fn what_config_toml_does_not_give_is_said_before_the_question() {
 }
 
 #[test]
-fn a_removal_forgets_the_yes_and_keeps_the_data() {
+fn a_removal_keeps_the_data() {
     let rig = Rig::new();
     let data = rig.services.paths.plugin_data_dir(PLUGIN);
     fs::create_dir_all(&data).unwrap();
-    rig.services.allow(PLUGIN, URL).unwrap();
     assert_eq!(rig.remove(), Outcome::Removed);
     assert!(!rig.is_installed());
-    assert!(!rig.services.is_allowed(PLUGIN, URL));
     assert!(data.is_dir());
     assert!(!process::runs(rig.home()), "it starts none for this");
 }
@@ -205,7 +163,6 @@ fn a_removal_asks_the_process_that_runs() {
 #[test]
 fn a_process_out_of_reach_keeps_the_plugin() {
     let mut rig = Rig::new();
-    rig.services.allow(PLUGIN, URL).unwrap();
     let _lock = process::lock(rig.home());
     rig.services.process = process::impatient_window(rig.home());
     let Outcome::Failed(PackageError::Plugin { message, .. }) = rig.remove() else {
@@ -213,7 +170,6 @@ fn a_process_out_of_reach_keeps_the_plugin() {
     };
     assert!(message.contains("cannot end its service"), "{message}");
     assert!(rig.is_installed());
-    assert!(rig.services.is_allowed(PLUGIN, URL));
 
     // A plugin that has no service has nothing to wait for.
     rig.install(URL, "");

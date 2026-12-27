@@ -1,6 +1,6 @@
 # 0066. Ruvi installs and starts a plugin's service
 
-Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service. 0067 changes who starts it. Amended by 0069 and 0071: a service runs in a sandbox, one for each project, and has no stop command and no socket of its own.
+Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service. 0067 changes who starts it. Amended by 0069 and 0071: a service runs in a sandbox, one for each project, has no stop command and no socket of its own, and Ruvi doesn't ask on the screen before it starts.
 
 **Decision:**
 - **Declared:** a plugin's `ruvi-plugin.toml` may name one service in `[service]`: its files, the command that starts it, the one that stops it, and its socket.
@@ -19,4 +19,4 @@ Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service. 0067
 - A service that stays until the computer is turned off: it uses memory with no Ruvi open.
 - The daemon inside Ruvi: AI stays out of the core.
 - The plugin starting it: it needs `exec`, and the service would end with the plugin's sandbox.
-- Trusting the capability alone: `allow` is often copied from a README.
+- Trusting the capability alone: `allow` is often copied from a README. (0071 takes this back: the service is no longer outside a sandbox.)

@@ -261,7 +261,7 @@ pub struct PluginSandbox<'a> {
     pub granted: &'a [Capability],
     /// Ruvi's own files, which no plugin may change.
     pub own_files: &'a OwnFiles,
-    /// The program, already resolved (see [`find_program`]).
+    /// The program, already resolved (see [`super::find_program`]).
     pub program: &'a Path,
     /// `$PATH`, for `exec` and for `#!/usr/bin/env` scripts.
     pub path_var: Option<&'a OsStr>,

@@ -172,9 +172,9 @@ There is one service for each plugin and project, and each runs in its own sandb
 
 The plugin calls `service/start` each time it needs the service. The call has no parameters.
 
-- It needs two yeses: the plugin's `service` section in `config.toml`, and the user's answer on the screen the first time on each computer. The question says what the service can do in this project. The answer is for that repository: another one asks again, an update doesn't. A no isn't saved, so the next call asks again. While the question is open, a second call is refused.
+- The plugin's `service` section in `config.toml` is the yes: Ruvi asks nothing on the screen. Without it nothing starts, and Ruvi shows what to write. The section stays when you change the plugin's `url`, and then counts for the new one.
 - Ruvi must be open in a project.
-- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), runs all services. It reads what they may do from your files, not from the window that asks. Ruvi starts it at the first `service/start` that has both yeses, so without a plugin that has a service it never runs. It ends when no window uses it any more and no service is left. It needs Linux.
+- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), runs all services. It reads what they may do from your files, not from the window that asks. Ruvi starts it at the first `service/start` that `config.toml` allows, so without a plugin that has a service it never runs. It ends when no window uses it any more and no service is left. It needs Linux.
   - After an update, the next `service/start` replaces it when no service is at work. If the new Ruvi can't use the old one until then, it says so.
   - Windows that share a data directory must also share the config directory and `$XDG_RUNTIME_DIR`.
   - Its errors go to `~/.local/state/ruvi/services.log`, emptied at each start.
@@ -414,7 +414,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
-| `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
+| `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
