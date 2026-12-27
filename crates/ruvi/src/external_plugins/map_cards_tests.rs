@@ -2,7 +2,7 @@ use ruvi_protocols::plugin::UiFlowOpenParams;
 use serde_json::{Value, json};
 
 use super::super::flow::FlowOutgoing;
-use super::super::map_actions::{UP, WHOLE};
+use super::super::map_actions::{TOGGLE_MAP, UP, WHOLE};
 use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
 use crate::app::plugin_ui::draw_layers;
@@ -225,6 +225,30 @@ fn asking_for_an_open_map_goes_to_it_and_back_returns() {
     assert_eq!(editor.active_tab_id(), map);
     let _ = ui.map_command(BACK, &mut editor);
     assert_eq!(editor.active_tab_id(), elsewhere);
+}
+
+#[test]
+fn m_on_a_map_of_cards_goes_to_the_last_chat_of_its_plugin() {
+    let (mut ui, mut editor) = with_map(&[1]);
+    let map = editor.active_tab_id();
+    let told = ui.map_command(TOGGLE_MAP, &mut editor);
+    assert_eq!(told.as_deref(), Some("No chat open yet"));
+    assert_eq!(editor.active_tab_id(), map);
+    let plugin = ui.flows.sessions()[0].plugin.clone();
+    let mut chat = |editor: &mut EditorState, plugin: &str| {
+        let tab = editor.new_tab();
+        ui.chats.open(editor, tab, plugin, None);
+        tab
+    };
+    let older = chat(&mut editor, &plugin);
+    let newer = chat(&mut editor, &plugin);
+    let _ = chat(&mut editor, "another");
+    for wanted in [newer, older] {
+        let _ = editor.switch_tab(wanted);
+        let _ = editor.switch_tab(map);
+        assert_eq!(ui.map_command(TOGGLE_MAP, &mut editor), None);
+        assert_eq!(editor.active_tab_id(), wanted);
+    }
 }
 
 #[test]

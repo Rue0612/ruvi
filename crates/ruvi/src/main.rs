@@ -16,6 +16,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+pub mod images;
 pub mod keymaps;
 pub mod lsp;
 pub mod packages;
@@ -65,7 +66,7 @@ use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
     tabline_tab_close_hit,
 };
 
@@ -458,12 +459,13 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut services,
         &event_rx,
         &permit_tx,
-    )?;
+    );
+    app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
     tty_stop.store(true, Ordering::SeqCst);
     drop(permit_tx);
     drop(frontend);
-    Ok(exit_code)
+    exit_code
 }
 
 #[expect(clippy::too_many_arguments, reason = "borrows runtime subsystems")]

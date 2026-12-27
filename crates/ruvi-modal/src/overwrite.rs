@@ -48,16 +48,16 @@ pub(crate) struct Overwrite {
     declined: BTreeSet<BufferId>,
 }
 
-/// Saves every modified buffer `wanted` picks. One file that changed on disk
-/// does not keep the others from being saved.
-pub(crate) fn save_all(
-    editor: &mut EditorState,
-    wanted: impl Fn(&Buffer) -> bool,
-) -> Result<(), ModalError> {
+/// Saves every modified buffer. One that can't be written, such as a file
+/// without a name, does not keep the others from being saved; its error is
+/// returned afterwards. A file that changed on disk goes first, to be asked
+/// about.
+pub(crate) fn save_all(editor: &mut EditorState) -> Result<(), ModalError> {
     let ids: Vec<BufferId> = editor.buffer_ids().collect();
     let mut changed = None;
+    let mut failed = None;
     for id in ids {
-        if editor.buffer(id).is_some_and(|b| b.is_dirty() && wanted(b))
+        if editor.buffer(id).is_some_and(Buffer::is_dirty)
             && let Some(buf) = editor.buffer_mut(id)
         {
             match io::save_file(buf, None, false) {
@@ -65,11 +65,13 @@ pub(crate) fn save_all(
                 Err(err @ IoError::ChangedOnDisk(_)) => {
                     changed.get_or_insert(err);
                 }
-                Err(err) => return Err(err.into()),
+                Err(err) => {
+                    failed.get_or_insert(err);
+                }
             }
         }
     }
-    changed.map_or(Ok(()), |err| Err(err.into()))
+    changed.or(failed).map_or(Ok(()), |err| Err(err.into()))
 }
 
 /// The buffer of `path` that may be asked about, else another modified one
@@ -151,7 +153,7 @@ impl ModalEngine {
             _ => false,
         };
         let saved = if quits {
-            save_all(editor, |_| true)
+            save_all(editor)
         } else if editor.active_buffer().is_dirty() {
             self.save_buffer(editor, None, false)
         } else {

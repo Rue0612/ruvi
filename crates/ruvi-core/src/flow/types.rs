@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use crate::review::DiffSide;
 
 /// Most concurrent flows one plugin may keep open at once.
 pub const MAX_FLOWS_PER_PLUGIN: usize = 8;
@@ -46,6 +47,9 @@ pub const MAX_GROUP_CHARS: usize = 48;
 pub const MAX_FILTER_LABEL_CHARS: usize = 24;
 /// Maximum character length of what a group box counts (`Red→Green`).
 pub const MAX_COUNT_LABEL_CHARS: usize = 24;
+/// What the id of a node Ruvi itself added to a plugin's flow starts with.
+/// No plugin may use it.
+pub const HOST_NODE_PREFIX: &str = "ruvi:";
 /// Anti-spoofing prefix prepended to every plugin flow title.
 pub const FLOW_TITLE_PREFIX: &str = "Plugin ";
 
@@ -127,6 +131,17 @@ pub enum FlowReviewLayout {
     Inline,
 }
 
+/// Lines of a reviewed file, 0-based and inclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlowLines {
+    /// First line.
+    pub first: usize,
+    /// Last line.
+    pub last: usize,
+    /// The text they count in.
+    pub side: DiffSide,
+}
+
 /// Where a flow node anchors in the editor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum FlowTarget {
@@ -147,6 +162,8 @@ pub enum FlowTarget {
         file: Option<PathBuf>,
         /// Optional 0-based hunk index.
         hunk: Option<usize>,
+        /// The lines of `file` the node is about (decision 0028).
+        lines: Option<FlowLines>,
         /// Optional review layout switch.
         layout: Option<FlowReviewLayout>,
     },
@@ -427,6 +444,11 @@ pub enum FlowError {
     /// Duplicate or empty identifier.
     #[error("invalid or duplicate id `{0}`")]
     InvalidId(String),
+    /// A review target whose lines can't be looked up.
+    #[error(
+        "the review target of `{0}` needs `file` with `line`, no `hunk`, and `endLine` not before `line`"
+    )]
+    InvalidLines(String),
     /// Field exceeded its character limit.
     #[error("{field} exceeds maximum length of {max} characters")]
     TextTooLong {

@@ -5,6 +5,7 @@
 //! any terminal or protocol crate.
 
 mod card;
+mod host_nodes;
 pub mod map;
 mod menu;
 mod session;
@@ -23,12 +24,12 @@ pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
-    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowNodeKind,
-    FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
-    FlowUpdateSpec, FlowViewMode, MAX_ACTION_LABEL_CHARS, MAX_CARD_ACTIONS, MAX_CARD_EDGES,
-    MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
-    MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES, MAX_FLOW_TAGS,
-    MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
+    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines,
+    FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle,
+    FlowTarget, FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, MAX_ACTION_LABEL_CHARS,
+    MAX_CARD_ACTIONS, MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
+    MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES,
+    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
     MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
@@ -312,6 +313,9 @@ impl FlowStore {
 #[cfg(test)]
 #[path = "../flow_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod anchor_tests;
 
 #[cfg(test)]
 mod step_tests;

@@ -14,6 +14,10 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::path::Path;
 use std::process::Command;
 
@@ -70,6 +74,9 @@ fn repo_world() -> World {
 /// locks and unlocks it, with Landlock alone and inside bubblewrap.
 #[test]
 fn git_write_runs_a_harness_worktree_flow() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -94,6 +101,9 @@ fn git_write_runs_a_harness_worktree_flow() {
 /// the plugin's own hooks and config.
 #[test]
 fn git_write_keeps_code_git_runs_read_only() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -122,6 +132,9 @@ fn git_write_keeps_code_git_runs_read_only() {
 /// whole project writable for Landlock.
 #[test]
 fn git_write_with_project_write_keeps_code_read_only_under_bubblewrap() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -146,6 +159,9 @@ fn git_write_with_project_write_keeps_code_read_only_under_bubblewrap() {
 /// the plugin can still add worktrees of its own next to it.
 #[test]
 fn git_write_keeps_the_users_other_worktrees_read_only() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -171,6 +187,9 @@ fn git_write_keeps_the_users_other_worktrees_read_only() {
 /// `.git` file stays read-only inside bubblewrap.
 #[test]
 fn git_write_handles_a_bogus_git_file_and_missing_git() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }

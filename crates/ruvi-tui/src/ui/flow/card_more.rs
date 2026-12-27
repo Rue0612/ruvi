@@ -2,6 +2,7 @@
 
 use ruvi_core::flow::FlowStyle;
 use ruvi_core::flow::map::{MapBox, MapLayout};
+use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers};
@@ -70,6 +71,15 @@ fn is_free(map: &MapLayout, canvas: Canvas, (col, row): (u16, u16), wide: u16) -
     })
 }
 
+/// Whether nothing is drawn yet on the `wide` cells at `(col, row)` of `rect`.
+fn is_blank(grid: &CellGrid, rect: Rect, (col, row): (u16, u16), wide: u16) -> bool {
+    let from = (rect.col + col).saturating_sub(GAP);
+    (from..rect.col + col + wide + GAP).all(|col| {
+        let cell = grid.get(rect.row + row, col);
+        cell.is_none_or(|cell| grid.resolve_grapheme(&cell.grapheme).trim().is_empty())
+    })
+}
+
 /// `size` positions, the ones nearest to the middle first.
 fn from_middle(size: u16) -> impl Iterator<Item = u16> {
     let middle = size / 2;
@@ -130,8 +140,13 @@ pub(super) fn draw_more(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, th
         if count == 0 || wide + 2 * GAP > rect.width {
             continue;
         }
-        let mut spots = spots.into_iter();
-        if let Some((col, row)) = spots.find(|at| is_free(map, canvas, *at, wide)) {
+        let mut free = spots
+            .into_iter()
+            .filter(|at| is_free(map, canvas, *at, wide));
+        // Beside the lines between cards, or else over one.
+        let first = free.next();
+        let blank = |at: &(u16, u16)| is_blank(grid, rect, *at, wide);
+        if let Some((col, row)) = first.into_iter().chain(free).find(blank).or(first) {
             let at = (rect.row + row, rect.col + col);
             put_text(grid, at, &text, wide, style);
         }
