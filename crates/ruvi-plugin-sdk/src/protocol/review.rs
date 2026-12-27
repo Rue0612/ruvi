@@ -46,7 +46,11 @@ pub struct ReviewFileChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u64>,
     /// Non-overlapping replacements against the base text.
+    #[serde(default)]
     pub edits: Vec<TextEdit>,
+    /// Deletes the file at `path`; `edits` is empty and `buffer` absent then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete: bool,
 }
 
 /// `review/propose` parameters (Plugin → Ruvi).
@@ -135,6 +139,10 @@ pub struct ReviewAppliedFile {
     /// Buffer version after applying accepted hunks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u64>,
+    /// Whether the file went to the trash, because the user accepted its
+    /// deletion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
     /// Number of hunks accepted in this file.
     pub accepted_hunks: usize,
     /// Number of hunks rejected in this file.

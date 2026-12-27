@@ -108,6 +108,8 @@ After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<lea
 
 A review opens in its own tab, behind the current one (a message says it waits): the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
+A file the change deletes says `(deleted)` in the bar. You read its old text, which can't be edited, and answer it as any other change. If you accept, the file goes to the trash when you finish, where you can get it back. A renamed file shows as a new one and a deleted one, each with its own answer.
+
 When the review comes with a map, opening it shows the map, and you can answer from there with `y` and `n` (`:help map-review`). The keys below are for the review's own tab.
 
 - `]c` / `[c` — Next / previous change, then the next file
@@ -117,8 +119,9 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs
+- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
+  - A deleted file also stays when it has unsaved changes, when Git ignores it (so has no copy of it), or when it can't be shown whole (binary or too large)
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
@@ -214,7 +217,7 @@ Changes that the plugin's map doesn't explain are in the group `Not on the map`,
 `<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above its own lines. The bar below says whether you are browsing or editing.
 
 - **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
-- **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text.
+- **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text. A deleted file shows its old text, with nothing to edit.
 - **Vim's `m` (set mark)** doesn't work in the map tab. To get it back, set `m = false` in `[keymaps.map]` and `[keymaps.map_edit]`.
 
 ### Minimap (`map-minimap`)

@@ -43,8 +43,11 @@ impl PluginReviews {
             .collect::<Result<Vec<ReviewFile>, _>>()?;
         let (mut files, mut same) = (Vec::new(), Vec::new());
         for old in &session.files {
-            let mut file = match fresh.iter().position(|f| f.path == old.path) {
-                Some(at) => fresh.remove(at),
+            let again = fresh.iter().position(|f| f.path == old.path);
+            let mut file = match again.map(|at| fresh.remove(at)) {
+                // An earlier try to finish deleted it.
+                _ if old.deletion.is_some_and(|deletion| deletion.done) => old.clone(),
+                Some(file) => file,
                 None => prepare_review_file(files.len(), &nothing(old), editor, allowed_roots)?,
             };
             same.push(file.take_over(old));
@@ -71,6 +74,7 @@ fn nothing(old: &ReviewFile) -> ReviewFileChange {
         buffer: None,
         version: None,
         edits: Vec::new(),
+        delete: false,
     }
 }
 

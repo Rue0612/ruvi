@@ -107,6 +107,9 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
 ];
 
+/// Told when the code on the screen is of a file the review deletes.
+pub(super) const NOTHING_TO_EDIT: &str = "This file goes to the trash: there is nothing to edit";
+
 /// What `m` does in the map tab.
 const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat";
 
@@ -340,6 +343,10 @@ impl PluginUi {
     /// flow's review (or back where the map came from); from a review tab,
     /// to the map of the flow that points into that review.
     fn toggle_map(&mut self, editor: &mut EditorState) -> Option<String> {
+        let code = self.maps.code_in(editor.active_tab_id());
+        if code.is_some_and(|code| self.reviews.deletes(code.review, code.file)) {
+            return Some(NOTHING_TO_EDIT.to_owned());
+        }
         if self.maps.toggle_editing(&self.flows, &self.reviews, editor) {
             return None;
         }

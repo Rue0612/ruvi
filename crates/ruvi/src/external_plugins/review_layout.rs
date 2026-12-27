@@ -14,8 +14,12 @@ use ruvi_core::review::{ReviewFile, ReviewLayout, ReviewSession};
 use super::ReviewView;
 
 impl ReviewView {
-    /// The view on screen.
+    /// The view on screen. A file that goes has no lines of its own, so its
+    /// old text always has its window.
     pub(crate) fn layout(&self, session: &ReviewSession) -> ReviewLayout {
+        if self.shows_deletion(session) {
+            return ReviewLayout::SideBySide;
+        }
         self.chosen.unwrap_or(session.layout)
     }
 
@@ -35,8 +39,20 @@ impl ReviewView {
         self.apply_layout(editor, session);
     }
 
+    fn shows_deletion(&self, session: &ReviewSession) -> bool {
+        let shown = session.files.get(self.shown);
+        shown.is_some_and(ruvi_core::review::ReviewFile::deletes)
+    }
+
+    /// Puts the cursor in the proposal, or in the old text of a file that
+    /// goes, when that has a window.
+    pub(super) fn focus_text(&self, editor: &mut EditorState, session: &ReviewSession) {
+        let base = self.base_win.filter(|_| self.shows_deletion(session));
+        let _ = editor.focus_window(base.unwrap_or(self.draft_win));
+    }
+
     /// Opens or closes the base window so the tab shows the view it should,
-    /// and leaves the cursor in the proposal.
+    /// and leaves the cursor in the text to read.
     pub(super) fn apply_layout(&mut self, editor: &mut EditorState, session: &ReviewSession) {
         let Some(buffers) = self.files.get(self.shown).cloned() else {
             return;
@@ -65,7 +81,7 @@ impl ReviewView {
             }
             _ => {}
         }
-        let _ = editor.focus_window(self.draft_win);
+        self.focus_text(editor, session);
         self.draw_virtual_lines(editor, session);
     }
 
