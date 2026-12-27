@@ -340,3 +340,17 @@ fn a_path_written_as_a_folder_is_not_saved_to() {
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_file_written_as_a_folder_is_not_opened() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "text\n").unwrap();
+    assert!(load_file(&dir.path().join("a.txt/")).is_err());
+}
+
+#[test]
+fn a_plugin_is_not_told_where_a_link_leads() {
+    let moved = IoError::Moved("project/a".into(), "/home/secret".into());
+    assert!(moved.to_string().contains("secret"));
+    assert!(!moved.for_plugin().contains("secret"));
+}

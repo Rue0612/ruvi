@@ -15,7 +15,7 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::plugin_api::Capability;
-use ruvi_core::sandbox::real_path;
+use ruvi_core::sandbox::{real_path, through_process};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
@@ -69,6 +69,9 @@ fn resolve_and_authorize(
     let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
     let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
     let real = real_path(&candidate);
+    if through_process(&real) {
+        return Err(outside());
+    }
     // By the real path: the one given can go through folders outside. Whether
     // something is there is not for the plugin to know.
     let canonical = std::fs::canonicalize(&real).map_err(|err| match err.kind() {
@@ -199,7 +202,9 @@ pub fn handle_editor_open(
     // By the resolved path, whatever it leads to by now.
     let opened = |editor: &mut EditorState| match existing {
         Some(id) => Ok(id),
-        None => editor.open_real_file_hidden(&canonical).map_err(io_failed),
+        None => editor
+            .open_real_file_hidden(&canonical)
+            .map_err(|err| io_failed(err.for_plugin())),
     };
     let buf_id = match target {
         OpenTarget::Current => {

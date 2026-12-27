@@ -57,3 +57,17 @@ fn missing_folders_are_made_but_never_behind_a_link() {
     assert!(Folder::make(&base.join("real/a.txt")).unwrap().is_none());
     assert!(!base.join("other/b").exists());
 }
+
+#[test]
+fn what_was_found_is_opened_whatever_is_there_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("a");
+    std::fs::write(&path, "found").unwrap();
+    let (found, _) = find(&path).unwrap().unwrap();
+    std::fs::rename(&path, path.with_extension("old")).unwrap();
+    std::fs::write(&path, "later").unwrap();
+
+    let text = io::read_to_string(reopen(found, &path).unwrap()).unwrap();
+
+    assert_eq!(text, "found");
+}

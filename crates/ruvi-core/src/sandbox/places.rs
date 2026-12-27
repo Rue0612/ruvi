@@ -135,6 +135,8 @@ struct Way {
     links: Vec<PathBuf>,
     /// The path from its first [`is_process_link`] on, not followed.
     process: Option<PathBuf>,
+    /// Whether the last name of the path was itself a link.
+    last: bool,
 }
 
 /// Whether `path`, below `/proc`, is a link that the system doesn't follow by
@@ -152,7 +154,8 @@ fn is_process_link(path: &Path) -> bool {
 
 /// Whether a path from [`real_path`] goes through what a process has open, so
 /// that only the system can follow it.
-pub(crate) fn through_process(real: &Path) -> bool {
+#[must_use]
+pub fn through_process(real: &Path) -> bool {
     real.ancestors().any(is_process_link)
 }
 
@@ -167,6 +170,7 @@ fn follow(path: &Path) -> Way {
         real: PathBuf::new(),
         links: Vec::new(),
         process: None,
+        last: false,
     };
     let names = |path: &Path| -> Vec<PathBuf> {
         let names = path.components().rev();
@@ -186,6 +190,7 @@ fn follow(path: &Path) -> Way {
                             let rest = left.iter().rev();
                             way.process = Some(rest.fold(next.clone(), |at, name| at.join(name)));
                         }
+                        way.last |= left.is_empty();
                         way.links.push(next);
                         left.extend(names(&target));
                     }
@@ -226,6 +231,7 @@ fn follow(path: &Path) -> Way {
         real,
         links: Vec::new(),
         process: None,
+        last: path.is_symlink(),
     }
 }
 
@@ -234,9 +240,16 @@ fn follow(path: &Path) -> Way {
 /// link to what a process has open ([`through_process`]).
 #[must_use]
 pub fn real_path(path: &Path) -> PathBuf {
+    real_path_and_link(path).0
+}
+
+/// [`real_path`], and whether the last name of `path` was a link when it was
+/// followed.
+pub(crate) fn real_path_and_link(path: &Path) -> (PathBuf, bool) {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let way = follow(&path);
-    way.process.unwrap_or_else(|| on_disk(way.real))
+    let real = way.process.unwrap_or_else(|| on_disk(way.real));
+    (real, way.last)
 }
 
 /// `real` with its names as the disk has them: macOS finds a file by its name

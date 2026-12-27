@@ -66,7 +66,7 @@ pub(super) fn prepare(
         }
         check_version(id, buf, change.version)?;
     }
-    let on_disk = io::load_real_file(&path).map_err(req_failed)?;
+    let on_disk = io::load_real_file(&path).map_err(|err| req_failed(err.for_plugin()))?;
     Ok(ReviewFile::deletion_of(path, &on_disk))
 }
 

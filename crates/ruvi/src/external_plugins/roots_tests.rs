@@ -205,3 +205,21 @@ fn a_way_through_a_folder_outside_says_nothing_about_it() {
     let missing = rig.path("nowhere/../project/here.rs");
     assert_eq!(rig.open(&there), rig.open(&missing));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_way_through_a_process_is_refused_whether_it_exists_or_not() {
+    let mut rig = Rig::new();
+    let (there, missing) = (rig.path("other"), rig.path("nowhere"));
+    let file = rig.path("project/a.rs");
+    let up = "../".repeat(there.components().count() - 1);
+    for folder in [there, missing] {
+        let way = format!(
+            "/proc/thread-self/root{}/{up}{}",
+            folder.display(),
+            file.display()
+        );
+        let answer = rig.open(Path::new(&way)).unwrap_err();
+        assert_eq!(answer.code, PERMISSION_DENIED);
+    }
+}

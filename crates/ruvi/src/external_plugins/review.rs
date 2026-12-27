@@ -294,7 +294,7 @@ fn prepare_review_file(
         (path, open, before, DiskBase::of(buf))
     } else {
         let resolved = checked.expect("validated path");
-        let on_disk = io::load_real_file(&resolved).map_err(req_failed)?;
+        let on_disk = io::load_real_file(&resolved).map_err(|err| req_failed(err.for_plugin()))?;
         // The edits of a change by buffer count in that buffer's text.
         let asked = unseen.filter(|_| change.buffer.is_some());
         if asked.is_some_and(|id| editor.buffer(id).map(Buffer::rope) != Some(on_disk.rope())) {
