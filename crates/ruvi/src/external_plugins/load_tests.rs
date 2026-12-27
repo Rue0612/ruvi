@@ -321,4 +321,9 @@ fn a_site_lost_to_a_link_is_explained() {
         said.contains("a link in a plugin's folder led here"),
         "{said}"
     );
+
+    // A site that no table lists still has to be written in one.
+    let other: Vec<Site> = vec!["other.example.com".parse().unwrap()];
+    let (_, said) = crate::external_plugins::sites::resolve(&spec, &other, Some(&away));
+    assert!(said.unwrap().contains("under [plugin.demo] in"));
 }

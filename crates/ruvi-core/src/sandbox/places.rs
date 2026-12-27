@@ -186,6 +186,8 @@ fn follow(path: &Path) -> Way {
     /// As many as Linux follows. The next one stays in the path, and opening
     /// that is refused.
     const MAX_LINKS: usize = 40;
+    /// More names than a usual path has. Links can make endless ones.
+    const MAX_NAMES: usize = 256;
     let mut way = Way {
         real: PathBuf::new(),
         links: Vec::new(),
@@ -202,10 +204,13 @@ fn follow(path: &Path) -> Way {
             }
             Some(Component::Normal(_)) => {
                 let next = way.real.join(name);
-                match std::fs::read_link(&next) {
-                    Ok(target) if way.links.len() < MAX_LINKS => {
+                let target = std::fs::read_link(&next).map(|target| names(&target));
+                match target {
+                    Ok(target)
+                        if way.links.len() < MAX_LINKS && left.len() + target.len() < MAX_NAMES =>
+                    {
                         way.links.push(next);
-                        left.extend(names(&target));
+                        left.extend(target);
                     }
                     _ => way.real = next,
                 }
@@ -278,11 +283,16 @@ impl ProjectRoot {
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
-    /// For a project named from there, also with `..`.
+    /// They count when the project was `named` from there, also with `..`, and
+    /// when one of the two folders holds the other: programs that the user
+    /// runs there can pass on the real path.
     #[must_use]
-    pub fn opened_from(mut self, shell_dir: &Path) -> Self {
+    pub fn opened_from(mut self, shell_dir: &Path, named: bool) -> Self {
         if shell_dir.is_absolute() {
-            self.links.extend(follow(shell_dir).links);
+            let way = follow(shell_dir);
+            if named || self.real.starts_with(&way.real) || way.real.starts_with(&self.real) {
+                self.links.extend(way.links);
+            }
         }
         self
     }
@@ -467,11 +477,14 @@ impl OwnFiles {
     /// # Errors
     /// [`Refused::Own`] when it reaches one of these files.
     pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
-        let allowed = self.changeable.iter().any(|dir| real.starts_with(dir));
         let reached = self.files.iter().find(|own| {
             let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
-            let inside = |folder: &PathBuf| real.starts_with(folder);
-            own.found.iter().any(held) || (!allowed && own.folder.as_ref().is_some_and(inside))
+            let inside = |folder: &PathBuf| {
+                // One that holds the folder itself is no exception in it.
+                let within = |dir: &PathBuf| real.starts_with(dir) && !folder.starts_with(dir);
+                real.starts_with(folder) && !self.changeable.iter().any(within)
+            };
+            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
         });
         reached.map_or(Ok(()), |own| {
             Err(Refused::Own {

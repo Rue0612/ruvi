@@ -31,12 +31,13 @@ pub(super) fn resolve(
     let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
     let table = spec.sites_table(root);
     let blocked = blocked_sites_message(&spec.name, requested, &resolved.sites, &table);
-    // Then writing the site in a table is not what helps.
+    // The site is listed already, so writing it again is not what helps.
     let limited = || {
+        let root = root.filter(|root| spec.sites_limited(root, requested))?;
         Some(format!(
             "Plugin {} {}",
             spec.name,
-            spec.limit_message(root?)?
+            spec.limit_message(root)?
         ))
     };
     let blocked = blocked.map(|message| limited().unwrap_or(message));
