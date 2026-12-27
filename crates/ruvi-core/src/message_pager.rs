@@ -13,6 +13,104 @@ use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// Severity of a status message shown on the command line or in `:messages`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MessageSeverity {
+    /// Informational status update.
+    #[default]
+    Info,
+    /// Non-fatal warning.
+    Warn,
+    /// Error or failure.
+    Error,
+}
+
+impl MessageSeverity {
+    /// Bracketed severity tag for `:messages` entries and accessible status cues.
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Info => "[INFO]",
+            Self::Warn => "[WARN]",
+            Self::Error => "[ERROR]",
+        }
+    }
+
+    /// Concise non-color cue prepended on the command line for non-info messages.
+    #[must_use]
+    pub const fn status_prefix(self) -> &'static str {
+        match self {
+            Self::Info => "",
+            Self::Warn => "[WARN] ",
+            Self::Error => "[ERROR] ",
+        }
+    }
+}
+
+/// One status message with its severity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusMessage {
+    /// Message text.
+    pub text: String,
+    /// Message severity.
+    pub severity: MessageSeverity,
+}
+
+impl StatusMessage {
+    /// Creates a status message with an explicit severity.
+    #[must_use]
+    pub const fn new(text: String, severity: MessageSeverity) -> Self {
+        Self { text, severity }
+    }
+
+    /// Creates an informational status message.
+    #[must_use]
+    pub const fn info(text: String) -> Self {
+        Self::new(text, MessageSeverity::Info)
+    }
+
+    /// Creates a warning status message.
+    #[must_use]
+    pub const fn warn(text: String) -> Self {
+        Self::new(text, MessageSeverity::Warn)
+    }
+
+    /// Creates an error status message.
+    #[must_use]
+    pub const fn error(text: String) -> Self {
+        Self::new(text, MessageSeverity::Error)
+    }
+}
+
+/// Formats a status message for the command line with its accessible severity
+/// cue (for `Warn` and `Error`) and an optional compact unread badge.
+#[must_use]
+pub fn format_status_message(
+    text: &str,
+    severity: MessageSeverity,
+    unread_more: usize,
+) -> Cow<'_, str> {
+    if text.is_empty() && unread_more == 0 {
+        return Cow::Borrowed("");
+    }
+    let prefix = if text.is_empty() {
+        ""
+    } else {
+        severity.status_prefix()
+    };
+    if prefix.is_empty() && unread_more == 0 {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(prefix.len() + text.len() + 24);
+    out.push_str(prefix);
+    out.push_str(text);
+    if unread_more > 0 {
+        use std::fmt::Write as _;
+        let _ = write!(out, " (+{unread_more} more, :messages)");
+    }
+    Cow::Owned(out)
+}
+
 /// Prompt under a message that takes more than the command row.
 pub const HIT_ENTER_PROMPT: &str = "Press ENTER or type command to continue";
 /// Prompt under each page of a message taller than the screen.

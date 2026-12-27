@@ -101,8 +101,13 @@ mod with_a_real_plugin {
         let deadline = Instant::now() + PATIENCE;
         while Instant::now() < deadline {
             let update = externals.poll(editor, &modal);
-            let mut messages = update.messages;
-            messages.extend(externals.serve_ui(update.ui_calls, &mut views, &mut modal));
+            let mut messages: Vec<String> = update.messages.into_iter().map(|m| m.text).collect();
+            messages.extend(
+                externals
+                    .serve_ui(update.ui_calls, &mut views, &mut modal)
+                    .into_iter()
+                    .map(|m| m.text),
+            );
             if messages.iter().any(|m| m == want) {
                 return true;
             }

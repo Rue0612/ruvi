@@ -376,6 +376,8 @@ impl EditorState {
             view: self.is_view_buffer(win.buffer_id),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
+            status_msg_severity: crate::message_pager::MessageSeverity::Info,
+            status_msg_unread: 0,
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
             floats: self.floats.clone(),
             cursor_float: self

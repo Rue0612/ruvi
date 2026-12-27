@@ -4,12 +4,13 @@
 use std::path::PathBuf;
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::message_pager::{MessageSeverity, StatusMessage};
 use ruvi_core::packages::plugin_manifest::valid_command_name;
 use ruvi_core::plugin_api::EVENT_NAMES;
 use ruvi_modal::ModalEngine;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferRef, CommandRegisterParams, EditorEventParams, MessageParams, StreamCloseParams,
+    BufferRef, CommandRegisterParams, EditorEventParams, Level, MessageParams, StreamCloseParams,
     StreamOpenParams, StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View,
     ViewKind, ViewRef, methods,
 };
@@ -93,7 +94,7 @@ impl Externals {
         calls: Vec<HostCall>,
         views: &mut PluginViews,
         modal: &mut ModalEngine,
-    ) -> Vec<String> {
+    ) -> Vec<StatusMessage> {
         let mut messages = Vec::new();
         for call in calls {
             let plugin = call.plugin.clone();
@@ -126,7 +127,14 @@ impl Externals {
                     Ok(Value::Null)
                 }),
                 methods::UI_NOTIFY => parse::<MessageParams>(&call.params).map(|p| {
-                    messages.push(format!("{plugin}: {}", p.message));
+                    let declared_cmds: Vec<&str> = self
+                        .declared
+                        .get(&plugin)
+                        .map(|d| d.commands.iter().map(|c| c.name.as_str()).collect())
+                        .unwrap_or_default();
+                    if let Some(msg) = notify_message(&plugin, &declared_cmds, &p) {
+                        messages.push(msg);
+                    }
                     Value::Null
                 }),
                 methods::COMMAND_REGISTER => parse::<CommandRegisterParams>(&call.params)
@@ -271,5 +279,127 @@ impl Externals {
         self.host
             .set_subscription(plugin, params.events.into_iter().collect());
         Ok(())
+    }
+}
+
+/// Converts a plugin `ui/notify` payload into a typed status message, or
+/// `None` when `Level::Debug` is routed to logs only.
+fn notify_message(
+    plugin: &str,
+    declared_commands: &[&str],
+    params: &MessageParams,
+) -> Option<StatusMessage> {
+    let severity = match params.level {
+        Level::Debug => {
+            tracing::debug!(plugin = %plugin, "{}", params.message);
+            return None;
+        }
+        Level::Info => MessageSeverity::Info,
+        Level::Warn => MessageSeverity::Warn,
+        Level::Error => MessageSeverity::Error,
+    };
+    Some(StatusMessage::new(
+        format_plugin_message(plugin, declared_commands, &params.message),
+        severity,
+    ))
+}
+
+/// Prefixes `message` with `{plugin}: ` while stripping redundant leading
+/// `{plugin}:` or `:{command}:` prefixes emitted by older plugin binaries.
+fn format_plugin_message(plugin: &str, declared_commands: &[&str], message: &str) -> String {
+    let body = strip_redundant_prefix(plugin, declared_commands, message);
+    format!("{plugin}: {body}")
+}
+
+fn strip_redundant_prefix<'a>(
+    plugin: &str,
+    declared_commands: &[&str],
+    message: &'a str,
+) -> &'a str {
+    let trimmed = message.trim_start();
+    if let Some((head, rest)) = trimmed.split_once(':') {
+        if head.eq_ignore_ascii_case(plugin) {
+            return rest.trim_start();
+        }
+        if head.is_empty()
+            && let Some((cmd, after)) = rest.split_once(':')
+            && !cmd.is_empty()
+            && matches_plugin_prefix(plugin, declared_commands, cmd)
+        {
+            return after.trim_start();
+        }
+    }
+    message
+}
+
+fn matches_plugin_prefix(plugin: &str, declared_commands: &[&str], candidate: &str) -> bool {
+    if candidate.eq_ignore_ascii_case(plugin) {
+        return true;
+    }
+    if let Some(short) = plugin.strip_prefix("ruvi-")
+        && candidate.eq_ignore_ascii_case(short)
+    {
+        return true;
+    }
+    declared_commands
+        .iter()
+        .any(|cmd| candidate.eq_ignore_ascii_case(cmd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notify_preserves_severity_and_routes_debug_to_logs_only() {
+        let debug = MessageParams {
+            message: "trace detail".to_owned(),
+            level: Level::Debug,
+        };
+        assert_eq!(notify_message("ruvi-mcp", &["Mcp"], &debug), None);
+
+        for (level, expected) in [
+            (Level::Info, MessageSeverity::Info),
+            (Level::Warn, MessageSeverity::Warn),
+            (Level::Error, MessageSeverity::Error),
+        ] {
+            let params = MessageParams {
+                message: "status".to_owned(),
+                level,
+            };
+            assert_eq!(
+                notify_message("ruvi-mcp", &["Mcp"], &params),
+                Some(StatusMessage::new("ruvi-mcp: status".to_owned(), expected))
+            );
+        }
+    }
+
+    #[test]
+    fn format_plugin_message_deduplicates_matching_prefixes() {
+        assert_eq!(
+            format_plugin_message("ruvi-mcp", &["Mcp"], ":Mcp: listener stopped"),
+            "ruvi-mcp: listener stopped"
+        );
+        assert_eq!(
+            format_plugin_message("ruvi-harness", &["Harness"], ":Harness: still busy"),
+            "ruvi-harness: still busy"
+        );
+        assert_eq!(
+            format_plugin_message("ruvi-mcp", &[], "ruvi-mcp: already listening"),
+            "ruvi-mcp: already listening"
+        );
+        assert_eq!(
+            format_plugin_message("ruvi-harness", &["Harness"], ":Harness: unknown subcommand"),
+            "ruvi-harness: unknown subcommand"
+        );
+        assert_eq!(
+            format_plugin_message("ruvi-mcp", &["Mcp"], "listener stopped"),
+            "ruvi-mcp: listener stopped"
+        );
+        // Non-matching prefixes are left intact.
+        assert_eq!(
+            format_plugin_message("ruvi-mcp", &["Mcp"], ":Other: note"),
+            "ruvi-mcp: :Other: note"
+        );
     }
 }

@@ -4,6 +4,27 @@
 use crate::*;
 use ruvi_core::git_signs::GitSignsWorker;
 
+/// Opens the files named on the command line, shows the first one and returns
+/// why any of the others could not be opened.
+pub(crate) fn open_named_files(editor: &mut EditorState, files: &[cli::FileTarget]) -> Vec<String> {
+    let mut first = None;
+    let mut errors = Vec::new();
+    for target in files {
+        match editor.open_file(&target.path) {
+            Ok(id) => {
+                // Named on the command line, so not just looked at.
+                let _ = editor.pin(id);
+                first.get_or_insert(id);
+            }
+            Err(err) => errors.push(err.to_string()),
+        }
+    }
+    if let Some(id) = first {
+        editor.go_to_buffer(id);
+    }
+    errors
+}
+
 pub(crate) fn sync_buffer_services(
     editor: &mut EditorState,
     modal: &mut ModalEngine,

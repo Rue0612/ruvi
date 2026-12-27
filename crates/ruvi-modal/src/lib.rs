@@ -85,6 +85,7 @@ pub use key_conflicts::KeyTaken;
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use messages::MESSAGE_HISTORY_LEN;
 use messages::MessageLine;
+pub use ruvi_core::message_pager::{MessageSeverity, StatusMessage};
 pub use scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeySequence,
     KeymapEntry, KeymapRegistry, Leaders, ScopeContext,

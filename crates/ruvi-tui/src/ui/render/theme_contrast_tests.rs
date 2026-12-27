@@ -496,3 +496,5 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
     ];
     assert_min_contrast("high-contrast boundaries", &hc_boundaries, WCAG_HC_BOUNDARY);
 }
+#[path = "theme_contrast_status_tests.rs"]
+mod status;

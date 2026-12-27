@@ -34,7 +34,7 @@ Every open file has a tab (`:help open-files`).
 
 ## Message History (`:messages`)
 
-Ruvi keeps the last 500 messages, except questions.
+Ruvi keeps the last 500 messages, except questions. A warning shows as `[WARN]` and an error as `[ERROR]`, each in its theme color. When several arrive before you press a key, the most severe stays on the command line and `(+N more, :messages)` counts the rest; after any key, the next message replaces it.
 
 - `:messages` / `:mes` — Show them, newest last
 - `:messages clear` — Empty the history

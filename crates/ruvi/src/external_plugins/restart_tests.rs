@@ -96,7 +96,13 @@ impl Rig {
         assert!(self.externals.run_command(&command, args.to_owned()));
         let mut messages = Vec::new();
         self.wait_until(|rig| {
-            messages.extend(rig.externals.poll(&mut rig.editor, &rig.modal).messages);
+            messages.extend(
+                rig.externals
+                    .poll(&mut rig.editor, &rig.modal)
+                    .messages
+                    .into_iter()
+                    .map(|m| m.text),
+            );
             !messages.is_empty()
         });
         messages.join("\n")

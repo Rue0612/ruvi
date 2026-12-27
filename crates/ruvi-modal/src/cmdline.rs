@@ -490,7 +490,7 @@ impl ModalEngine {
 
     pub(crate) fn warn_if_guarded(&mut self, editor: &EditorState) {
         if let Some(warning) = editor.active_buffer().guard_warning() {
-            self.status_message.show(warning);
+            self.status_message.show_warn(warning);
         }
     }
 }

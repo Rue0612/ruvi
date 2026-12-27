@@ -198,9 +198,9 @@ pub(crate) fn externals_tick(
         modal.set_status_message(Some(message));
         redraw = true;
     }
-    // Every message enters `:messages`; the newest stays on the command line.
+    // Every message enters `:messages`; higher-severity unseen messages stay visible.
     for message in std::mem::take(&mut update.messages) {
-        modal.set_status_message(Some(message));
+        modal.push_status_message(message.text, message.severity);
         redraw = true;
     }
     // A plugin asks before it removes anything or changes a plugin.
@@ -317,20 +317,16 @@ pub(crate) fn init_post_frame1_services(
     }
     for warning in &keymap_warnings {
         tracing::warn!("{warning}");
+        modal.push_status_message(
+            format!("config.toml: {warning}"),
+            ruvi_modal::MessageSeverity::Warn,
+        );
     }
-    if let Some(first) = keymap_warnings.first() {
-        modal.set_status_message(Some(format!(
-            "config.toml: {first}{}",
-            if keymap_warnings.len() > 1 {
-                format!(" (+{} more, see the log)", keymap_warnings.len() - 1)
-            } else {
-                String::new()
-            }
-        )));
-    }
-    if let Some(first) = external_warnings.first() {
+    if !external_warnings.is_empty() {
         tracing::warn!("{}", external_warnings.join("; "));
-        modal.set_status_message(Some(first.clone()));
+        for warning in external_warnings {
+            modal.push_status_message(warning, ruvi_modal::MessageSeverity::Warn);
+        }
     }
     if externals.is_some() {
         plugins.register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(

@@ -125,7 +125,7 @@ keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
     assert!(
         messages
             .iter()
-            .any(|m| m.contains("boom") && m.contains("here")),
+            .any(|m| m.text.contains("boom") && m.text.contains("here")),
         "{messages:?}"
     );
     externals.shutdown();
@@ -279,7 +279,13 @@ request = ["editor-write"]
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut messages: Vec<String> = Vec::new();
     while !messages.iter().any(|m| m.contains("answer")) && std::time::Instant::now() < deadline {
-        messages.extend(externals.poll(&mut editor, &modal).messages);
+        messages.extend(
+            externals
+                .poll(&mut editor, &modal)
+                .messages
+                .into_iter()
+                .map(|m| m.text),
+        );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     externals.shutdown();

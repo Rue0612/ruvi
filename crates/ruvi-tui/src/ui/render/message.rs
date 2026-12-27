@@ -4,7 +4,9 @@
 //! reaches the grid.
 
 use ruvi_core::editor::RenderSnapshot;
-use ruvi_core::message_pager::{MessageLayout, MessagePrompt};
+use ruvi_core::message_pager::{
+    MessageLayout, MessagePrompt, MessageSeverity, format_status_message,
+};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -22,6 +24,15 @@ const PENDING_CMD_MAX_COLS: usize = 12;
 #[must_use]
 pub fn message_layout(message: &str, cols: u16) -> MessageLayout {
     MessageLayout::new(message, usize::from(cols), sanitize_text)
+}
+
+/// Foreground color for a status message severity.
+const fn severity_fg(severity: MessageSeverity, theme: &UiTheme) -> Color {
+    match severity {
+        MessageSeverity::Info => theme.cmdline_fg,
+        MessageSeverity::Warn => theme.diagnostic_warn_fg,
+        MessageSeverity::Error => theme.diagnostic_error_fg,
+    }
 }
 
 /// Draws the `:confirm` prompt on `row`, or else the status message and/or
@@ -44,16 +55,19 @@ pub(super) fn render_messages(
         .and_then(|pending| pending_cmd_slot(pending, grid.width()));
 
     if let Some(message) = snapshot.status_msg.as_deref() {
-        let layout = message_layout(message, grid.width());
+        let severity = snapshot.status_msg_severity;
+        let display = format_status_message(message, severity, snapshot.status_msg_unread);
+        let msg_fg = severity_fg(severity, theme);
+        let layout = message_layout(&display, grid.width());
         let view = layout.view(snapshot.status_msg_top, usize::from(grid.height()));
         if view.prompt != MessagePrompt::None {
-            return render_message_area_view(&view, grid, theme);
+            return render_message_area_view(&view, msg_fg, grid, theme);
         }
         let msg_limit = pending_slot
             .as_ref()
             .map_or(grid.width(), |&(_, start, _)| start.saturating_sub(1));
         if let Some(text) = view.rows.first() {
-            render_message_row(text, theme.cmdline_fg, grid, row, msg_limit, theme);
+            render_message_row(text, msg_fg, grid, row, msg_limit, theme);
         } else {
             clear_message_row(grid, row, theme);
         }
@@ -126,16 +140,17 @@ fn pending_cmd_slot(pending: &str, width: u16) -> Option<(String, u16, u16)> {
     Some((text, start_col, end_col))
 }
 
-/// Draws a multi-row `view` on the bottom rows and returns where the cursor
-/// waits when a prompt is shown.
+/// Draws a multi-row `view` on the bottom rows, its text in `msg_fg`, and
+/// returns where the cursor waits when a prompt is shown.
 fn render_message_area_view(
     view: &ruvi_core::message_pager::MessageView<'_>,
+    msg_fg: Color,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> Option<(u16, u16)> {
     let height = u16::try_from(view.height()).ok()?;
     let first_row = grid.height().checked_sub(height)?;
-    let rows = view.rows.iter().map(|text| (text, theme.cmdline_fg));
+    let rows = view.rows.iter().map(|text| (text, msg_fg));
     let prompts = view
         .prompt_rows
         .iter()
