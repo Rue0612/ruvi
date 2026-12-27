@@ -43,9 +43,8 @@ pub enum Capability {
     /// Listen on a local Unix socket in the plugin's own data directory
     /// (enforced by the sandbox).
     ListenLocal,
-    /// Create commits and branches in the project's `.git` directory. Hooks,
-    /// config and the records of worktrees stay read-only (enforced by the
-    /// sandbox).
+    /// Create worktrees and commits in the project's `.git` directory
+    /// (hooks and config stay protected under bubblewrap).
     GitWrite,
     /// Propose file edits for the user to review and accept or reject.
     Review,
@@ -105,7 +104,7 @@ impl Capability {
             Self::ProjectWrite => "create and change files in the project",
             Self::Exec => "start other programs",
             Self::ListenLocal => "listen on a local Unix socket in its data directory",
-            Self::GitWrite => "create commits and branches in the project's git repository",
+            Self::GitWrite => "create worktrees and commits in the project's git repository",
             Self::Review => "propose file edits for you to review and accept or reject",
         }
     }

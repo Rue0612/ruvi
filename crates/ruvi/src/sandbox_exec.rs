@@ -106,8 +106,6 @@ mod backend {
         // Strip MakeSock from all default write paths so Unix sockets can only
         // be created under paths explicitly granted via `--listen-local`.
         let write = all & !execute & !make_sock;
-        // `Refer` too: a folder that is moved in can have links in it.
-        let links = AccessFs::MakeSym | AccessFs::Refer | AccessFs::MakeFifo;
         let ruleset = Ruleset::default()
             .handle_access(all)
             .map_err(|e| e.to_string())?
@@ -128,8 +126,6 @@ mod backend {
             (&policy.listen_local, make_sock),
         ] {
             for path in paths {
-                let no_links = policy.no_links.contains(path);
-                let access = if no_links { access & !links } else { access };
                 created = allow(created, policy, path, access)?;
             }
         }

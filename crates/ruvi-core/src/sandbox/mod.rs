@@ -58,7 +58,7 @@ pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLaunch
 use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
-pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs};
+pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{
@@ -77,9 +77,6 @@ pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
 pub const READ_FLAG: &str = "--read";
 /// Trampoline option: a path the program may read and change.
 pub const WRITE_FLAG: &str = "--write";
-/// Trampoline option: a path to change where no symbolic link or pipe can be
-/// made, and nothing moved in or out.
-pub const NO_LINKS_FLAG: &str = "--no-links";
 /// Trampoline option: a path and which file it must be ([`Place`]).
 pub const PLACE_FLAG: &str = "--place";
 /// Trampoline option: a path whose programs may be run.

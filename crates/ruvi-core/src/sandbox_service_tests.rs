@@ -148,6 +148,25 @@ fn the_project_and_its_git_data_need_their_grants() {
     assert!(write.protected.contains(&git));
 }
 
+/// Only the worktrees this service made are its own: those of the same
+/// plugin's service for another project stay read-only.
+#[test]
+fn the_worktrees_of_another_service_stay_read_only() {
+    let world = World::new();
+    let admins = world.at("project/.git/worktrees");
+    let own = world.folders().own().join("worktrees/mine");
+    let other = world.at("plugin-data/demo/projects/other/theirs");
+    for (name, checkout) in [("mine", &own), ("theirs", &other)] {
+        std::fs::create_dir_all(checkout).unwrap();
+        std::fs::create_dir_all(admins.join(name)).unwrap();
+        let back = format!("{}/.git\n", checkout.display());
+        std::fs::write(admins.join(name).join("gitdir"), back).unwrap();
+    }
+    let policy = world.policy(&[Capability::GitWrite]);
+    assert!(policy.protected.contains(&admins.join("theirs")));
+    assert!(!policy.protected.contains(&admins.join("mine")));
+}
+
 /// The plugin can write in its data directory, so what it puts there must
 /// not lead Ruvi, or the service, somewhere else.
 #[test]

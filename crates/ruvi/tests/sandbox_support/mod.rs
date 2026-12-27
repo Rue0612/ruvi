@@ -38,10 +38,10 @@ pub const ECHO_PREFIX: &[u8] = b"echo:";
 pub const CLIENT_PING: &[u8] = b"ping";
 /// Maximum probe echo buffer size in bytes.
 pub const ECHO_BUF_LEN: usize = 64;
-/// Separates the two paths of a `git_worktree` or `rename` probe.
+/// Separates the git directory from the checkout in a `git_worktree` probe.
 pub const GIT_PROBE_SEPARATOR: char = '|';
 /// Branch the `git_worktree` probe creates.
-pub const GIT_PROBE_BRANCH: &str = "agent/e2e";
+const GIT_PROBE_BRANCH: &str = "agent/e2e";
 /// File the `git_worktree` probe commits.
 const GIT_PROBE_FILE: &str = "agent.txt";
 
@@ -63,15 +63,6 @@ pub fn run_probe() {
         "read" => std::fs::read(arg).map(drop),
         "write" => std::fs::write(arg, b"x"),
         "mkdir" => std::fs::create_dir(arg),
-        "symlink" => std::os::unix::fs::symlink("target", arg),
-        "rename" => {
-            let (from, to) = arg.split_once(GIT_PROBE_SEPARATOR).expect("from|to");
-            std::fs::rename(from, to)
-        }
-        "mkfifo" => match Command::new("mkfifo").arg(arg).status() {
-            Ok(status) if !status.success() => Err(ErrorKind::PermissionDenied.into()),
-            other => other.map(drop),
-        },
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
         "connect_tcp" => std::net::TcpStream::connect(arg).map(drop),
@@ -101,8 +92,6 @@ pub fn run_probe() {
             UNREACHABLE
         }
         Err(err) if err.kind() == ErrorKind::AlreadyExists => ALREADY_EXISTS,
-        // From one mount to another.
-        Err(err) if err.kind() == ErrorKind::CrossesDevices => DENIED,
         Err(err) => {
             eprintln!("probe {action}: {err}");
             OTHER_ERROR
@@ -112,10 +101,10 @@ pub fn run_probe() {
 }
 
 /// Does what a harness plugin does with `git-write` (decision 0008), with
-/// the host's git config ignored: makes a git directory of its own that
-/// shares the data of the one before [`GIT_PROBE_SEPARATOR`], adds a worktree
-/// of it at the checkout after the separator, commits a file there, locks and
-/// unlocks the worktree, and exits [`ALLOWED`]. Any failing git command exits [`OTHER_ERROR`] with its
+/// the host's git config ignored: adds a worktree of the repository whose
+/// git directory is before [`GIT_PROBE_SEPARATOR`] at the checkout after
+/// it, commits a file there, locks and unlocks the worktree, and exits
+/// [`ALLOWED`]. Any failing git command exits [`OTHER_ERROR`] with its
 /// output.
 fn git_worktree(arg: &str) -> ! {
     let (git_dir, checkout) = arg
@@ -142,23 +131,19 @@ fn git_worktree(arg: &str) -> ! {
             }
         }
     };
+    let git_dir_arg = format!("--git-dir={git_dir}");
     let parent = Path::new(checkout).parent().expect("checkout parent");
-    let own = parent.join("git");
-    share_git_data(Path::new(git_dir), &own).expect("a git directory of its own");
-    let git_dir_arg = format!("--git-dir={}", path(&own));
     let parent = parent.to_str().expect("utf-8 path");
-    let head = std::fs::read_to_string(Path::new(git_dir).join("HEAD")).expect("HEAD");
-    let start = head.trim_end().trim_start_matches("ref: ");
     git(
         parent,
         &[
             &git_dir_arg,
             "worktree",
             "add",
-            "-qb",
+            "-q",
+            "-b",
             GIT_PROBE_BRANCH,
             checkout,
-            start,
         ],
     );
     std::fs::write(Path::new(checkout).join(GIT_PROBE_FILE), b"agent").expect("write");
@@ -177,24 +162,6 @@ fn git_worktree(arg: &str) -> ! {
     );
     git(parent, &[&git_dir_arg, "worktree", "unlock", checkout]);
     std::process::exit(ALLOWED);
-}
-
-/// Makes the git directory `own`, which uses the branches and objects of
-/// `shared` and keeps the records of its own worktrees, like Git's
-/// `git-new-workdir` (`:help plugin-sandbox`).
-fn share_git_data(shared: &Path, own: &Path) -> std::io::Result<()> {
-    std::fs::create_dir(own)?;
-    for name in [
-        "objects",
-        "refs",
-        "packed-refs",
-        "config",
-        "info",
-        "shallow",
-    ] {
-        std::os::unix::fs::symlink(shared.join(name), own.join(name))?;
-    }
-    std::fs::write(own.join("HEAD"), "ref: refs/heads/none\n")
 }
 
 /// Binds a Unix socket, announces readiness, serves one echo client, and exits.

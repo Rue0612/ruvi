@@ -383,7 +383,7 @@ fn resolving_makes_nothing_and_preparing_makes_all() {
         assert!(policy.read.contains(&access.config_file));
         assert!(!policy.write.contains(&access.config_file));
         let git = world.at("work/repo/.git");
-        assert!(!git.join("worktrees").exists());
+        assert!(git.join("worktrees").is_dir());
         assert!(policy.write.contains(&git.join("objects")));
         let config_dir = world.at("data/plugin-services/demo");
         assert!(!policy.read.contains(&config_dir));

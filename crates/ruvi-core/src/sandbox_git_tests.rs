@@ -99,7 +99,6 @@ fn git_write_opens_only_the_data_directories() {
     assert!(!alone.write.contains(&root));
     for dir in GIT_WRITABLE_DIRS {
         assert!(alone.write.contains(&git.join(dir)), "{dir}");
-        assert!(alone.no_links.contains(&git.join(dir)), "{dir}");
     }
     assert!(alone.protected.contains(&git));
     assert_eq!(alone.protected_only_with_bubblewrap(), Vec::<&Path>::new());
@@ -122,29 +121,40 @@ fn git_write_opens_only_the_data_directories() {
     assert!(bind_of(&args, &git.join(GIT_HOOKS_DIR)).is_none());
 }
 
-/// Git's records of the linked worktrees are only read, whoever made them and
-/// whatever they say, and bubblewrap isn't needed for that.
+/// The admin directories of the user's own linked worktrees stay read-only
+/// inside the writable `worktrees/`; those of worktrees checked out in the
+/// plugin's data directory, present or already deleted, stay writable.
 #[test]
-fn git_write_never_opens_the_records_of_worktrees() {
+fn git_write_keeps_the_users_worktrees_read_only() {
     let fx = Fixture::new();
     let root = fx.path("project");
     let git = root.join(GIT_DIR);
     fake_git_dir(&git);
-    link_worktree(&git, "users", &fx.path("elsewhere/users"));
-    link_worktree(&git, "in-data", &fx.data().join("in-data"));
+    link_worktree(&git, "mine", &fx.path("elsewhere/mine"));
+    link_worktree(&git, "agent", &fx.data().join("agent"));
+    link_worktree(&git, "gone", &fx.data().join("gone"));
+    std::fs::remove_dir_all(fx.data().join("gone")).expect("delete checkout");
 
     let policy = fx.policy(&root, &[Capability::GitWrite]);
-    let records = git.join(GIT_WORKTREES_DIR);
-    let opens = |path: &PathBuf| path.starts_with(&records) || records.starts_with(path);
-    assert!(!policy.write.iter().any(opens), "{:?}", policy.write);
-    assert_eq!(policy.protected_only_with_bubblewrap(), Vec::<&Path>::new());
+    let worktrees = git.join(GIT_WORKTREES_DIR);
+    assert!(policy.protected.contains(&worktrees.join("mine")));
+    assert!(!policy.protected.contains(&worktrees.join("agent")));
+    assert!(!policy.protected.contains(&worktrees.join("gone")));
+    assert_eq!(
+        policy.protected_only_with_bubblewrap(),
+        [worktrees.join("mine").as_path()]
+    );
     let args = policy.bubblewrap_args(Path::new("/opt/ruvi"));
-    assert!(bind_of(&args, &records).is_none());
+    let (flag, rw_at) = bind_of(&args, &worktrees).expect("worktrees bind");
+    assert_eq!(flag, BWRAP_BIND_TRY);
+    let (flag, ro_at) = bind_of(&args, &worktrees.join("mine")).expect("mine bind");
+    assert_eq!(flag, BWRAP_RO_BIND_TRY);
+    assert!(rw_at < ro_at);
 }
 
 /// In a project that is itself a linked worktree, `git-write` follows its
 /// `.git` file to the main repository, keeps that file and the worktree's
-/// record read-only, and opens the repository's data dirs.
+/// own admin directory read-only, and opens the repository's data dirs.
 #[test]
 fn git_write_follows_a_linked_worktree_to_its_repository() {
     let fx = Fixture::new();
@@ -164,8 +174,8 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
     assert!(policy.read.contains(&main_git));
     assert!(policy.write.contains(&main_git.join(GIT_OBJECTS_DIR)));
     assert!(policy.protected.contains(&main_git));
-    let records = main_git.join(GIT_WORKTREES_DIR);
-    assert!(!policy.write.iter().any(|path| path.starts_with(&records)));
+    let own_admin = main_git.join(GIT_WORKTREES_DIR).join("feature");
+    assert!(policy.protected.contains(&own_admin));
 
     // A relative `gitdir:` line (`worktree.useRelativePaths`) works too.
     std::fs::write(
@@ -174,28 +184,6 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
     )
     .expect("relative .git");
     assert!(GitDirs::find(&ProjectRoot::new(&root)).is_some());
-}
-
-/// A worktree that a plugin made can be opened. Its git directory shares the
-/// data of another through links, so `git-write` gives nothing there.
-#[cfg(unix)]
-#[test]
-fn a_worktree_of_a_plugins_own_git_directory_gets_no_git_data() {
-    let fx = Fixture::new();
-    let project = fx.path("project").join(GIT_DIR);
-    fake_git_dir(&project);
-    let own = fx.data().join("git");
-    std::fs::create_dir_all(&own).expect("mkdir");
-    std::fs::write(own.join(GIT_HEAD_FILE), "ref: refs/heads/none\n").expect("HEAD");
-    for dir in [GIT_OBJECTS_DIR, "refs"] {
-        std::os::unix::fs::symlink(project.join(dir), own.join(dir)).expect("symlink");
-    }
-    let root = fx.data().join("agent");
-    link_worktree(&own, "agent", &root);
-
-    assert_eq!(GitDirs::find(&ProjectRoot::new(&root)), None);
-    let policy = fx.policy(&root, &[Capability::ProjectRead, Capability::GitWrite]);
-    assert!(!policy.write.iter().any(|path| path.starts_with(&project)));
 }
 
 /// `.git` layouts that do not check out get nothing from `git-write`: a
@@ -285,4 +273,21 @@ fn git_write_refuses_a_git_dir_that_does_not_check_out() {
         let with_project = fx.policy(root, &both);
         assert!(with_project.protected.contains(&root.join(GIT_DIR)));
     }
+}
+
+/// Ruvi creates `.git/worktrees` before a `git-write` plugin starts, since
+/// the plugin cannot create it in the read-only `.git`; outside a
+/// repository it creates nothing.
+#[test]
+fn prepare_git_write_creates_the_worktrees_dir() {
+    let fx = Fixture::new();
+    let root = fx.path("project");
+    fake_git_dir(&root.join(GIT_DIR));
+    prepare_git_write(&ProjectRoot::new(&root)).expect("prepare");
+    assert!(root.join(GIT_DIR).join(GIT_WORKTREES_DIR).is_dir());
+
+    let plain = fx.path("plain");
+    std::fs::create_dir_all(&plain).expect("mkdir");
+    prepare_git_write(&ProjectRoot::new(&plain)).expect("prepare outside a repository");
+    assert!(!plain.join(GIT_DIR).exists());
 }
