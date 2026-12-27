@@ -5,11 +5,13 @@ Accepted, 2026-12-27. Extends 0057 to services. Completes 0068, 0069 and 0071.
 **Decision:**
 - **Which sites:** the plugin's `sites` that its manifest names too, and the `sites` in the table of each of its sidecars. The second ones are for the service alone, as the user wrote them. Without any, the service has no network.
 - **The same filter as a plugin's,** one for each running service, in `ruvi --services`. Only that service's sandbox sees its socket, and the smaller sandboxes that it asks for never do.
-- **The list only gets shorter while it runs.** `ruvi --services` looks at `config.toml` every second while a service has sites, reads it again when it changed, and closes what is gone, with its open tunnels. No window has to be open. A new site counts from the next start, like everything else that a service gets.
+- **It never gets a site it didn't start with.** `ruvi --services` looks at `config.toml` every second while a service has sites, reads it again when it changed, and closes what is gone, with its open tunnels. No window has to be open. A new site counts from the next start, like everything else that a service gets. One that was taken away and is back counts at once.
+- **When it can't tell, it closes or asks again.** While a disk doesn't answer which sites are left, there are none. A `config.toml` that is wrong or can't be read changes nothing, as in a window, and is read again every second.
+- **All closes with the service,** also for a connection that it handed to another program.
 - **The port of a sign-in** (`sign-in/listen`): some sign-ins end with the browser going to a port of this computer, which a sandbox can't have. Ruvi opens it for the service, on the loopback address only, one at a time and for 10 minutes at most.
 - **Ruvi reads the browser's request itself.** Only a `GET` of the one path that the service named, addressed to this computer by name, counts. The service gets its path and query as text, and nothing else.
 - **Ruvi answers with a page of its own.** It doesn't say that the sign-in worked, because nobody knows yet.
-- **Who may:** a service with at least one site, of a plugin with `open-links`. That word already lets the plugin send the user to a page.
+- **Who may:** a service with at least one site, of a plugin with `open-links`. That word already lets the plugin send the user to a page. It must hold in every folder that the service reaches. The port closes when the last site is taken away.
 
 **Why:**
 - A service holds the work of agents and goes on alone, so the way out must be a list that the user reads, held from outside.
@@ -18,6 +20,8 @@ Accepted, 2026-12-27. Extends 0057 to services. Completes 0068, 0069 and 0071.
 **Limits:**
 - The filter knows the service's list, not which agent asks. Keeping one agent off another's sites is the service's work.
 - Any program or page on this computer can send something to the port, so the program that signs in must check the `state` of the answer.
+- The service names the port, so it can take one that another program's sign-in uses, and read that answer. That program's `state` and PKCE keep the code useless.
+- An answer that the service has no room for is dropped, and the browser gets no page.
 - The provider's own last page isn't shown.
 - Taking `open-links` away counts from the next start.
 

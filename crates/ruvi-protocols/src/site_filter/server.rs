@@ -114,7 +114,7 @@ fn serve(mut client: UnixStream, rules: &Rules) {
         stream: &client,
         end: Instant::now() + REQUEST_TIMEOUT,
     };
-    let request = match read_connect(&mut request, &rules.sites.allowed()) {
+    let request = match read_connect(&mut request, || rules.sites.allowed()) {
         Ok(request) => request,
         Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),

@@ -18,6 +18,7 @@ mod needs;
 
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
 
 use services_support::service::{Talk, run_probe};
 use services_support::{User, until};
@@ -159,6 +160,44 @@ fn a_site_taken_away_closes_without_a_restart_and_a_new_one_waits() {
     until("all sites close", || {
         talk.say("site mine.invalid:443") == BLOCKED
     });
+}
+
+/// Why: a service can hand its connections to whoever lives longer.
+#[test]
+fn a_connection_to_the_filter_is_worth_nothing_without_its_service() {
+    let Some(user) = running(SITES) else {
+        return;
+    };
+    let filter = user.sockets("sites.sock").remove(0);
+    let mut kept = UnixStream::connect(&filter).unwrap();
+    user.talk().say("crash");
+    until("the service ends", || !filter.exists());
+    let _ = write!(kept, "CONNECT mine.invalid:443 HTTP/1.1\r\n\r\n");
+    let mut answer = String::new();
+    // Refused, or cut off when the filter never took it.
+    let _ = kept.read_to_string(&mut answer);
+    assert!(!answer.contains(REACHED), "{answer}");
+}
+
+/// Why: a disk that fails once must not leave a removed site open for ever.
+#[test]
+fn a_config_that_cant_be_read_is_read_again() {
+    let Some(user) = running(SITES) else {
+        return;
+    };
+    let mut talk = user.talk();
+    let file = std::path::Path::new(&user.config()).join("config.toml");
+    // A folder in its place can't be read, by root neither.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(talk.say("site mine.invalid:443"), REACHED);
+    std::fs::remove_dir(&file).unwrap();
+    user.configure(SERVICE);
+    until("the site closes", || {
+        talk.say("site mine.invalid:443") == BLOCKED
+    });
+    assert!(sign_in(&mut talk, free_port()).contains("open-links"));
 }
 
 #[test]

@@ -105,6 +105,30 @@ fn a_file_in_the_way_is_left_alone() {
     assert_eq!(std::fs::read_to_string(&socket).unwrap(), "keep");
 }
 
+/// Why: a program can keep a connection, begun or not, and use it after the
+/// list changed or what it was for ended.
+#[test]
+fn a_request_counts_when_it_is_whole() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let sites = listed();
+    let _filter = start_with(&socket, sites.clone());
+    let mut kept = UnixStream::connect(&socket).unwrap();
+    let (begin, rest) = ASK.split_at(10);
+    kept.write_all(begin.as_bytes()).unwrap();
+    // The filter answers this one after it took the first.
+    assert!(exchange(&socket, ASK).starts_with(CONNECTED));
+    sites.close();
+    sites.set(listed().allowed(), None);
+    kept.write_all(rest.as_bytes()).unwrap();
+    let mut reply = String::new();
+    kept.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 403 "), "{reply}");
+}
+
 /// Why: saving `config.toml` must apply without a restart.
 #[test]
 fn a_change_of_the_list_applies_to_new_connections() {

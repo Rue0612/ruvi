@@ -28,12 +28,14 @@ pub(super) struct Connect {
     pub early: Vec<u8>,
 }
 
-/// Reads one request and checks it against the `allowed` sites.
+/// Reads one request and checks it against the sites `allowed` once it is
+/// whole: a client may take long to send it.
 pub(super) fn read_connect(
     from: &mut impl Read,
-    allowed: &BTreeSet<Site>,
+    allowed: impl FnOnce() -> BTreeSet<Site>,
 ) -> Result<Connect, Refusal> {
     let (head, early) = read_head(from)?;
+    let allowed = &allowed();
     let head = std::str::from_utf8(&head).map_err(|_| Refusal::Malformed)?;
     let mut lines = head.split("\r\n");
     let target = parse_request_line(lines.next().unwrap_or_default())?;

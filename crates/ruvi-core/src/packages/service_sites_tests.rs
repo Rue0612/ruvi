@@ -89,6 +89,13 @@ fn a_sign_in_takes_a_site_and_open_links() {
     with.spec.sites.clear();
     with.spec.config.clear();
     assert!(!with.resolve("work/repo").unwrap().sign_in);
+
+    // Not where a folder it reaches doesn't let the plugin send the user away.
+    let less = "[[projects]]\npath = \"{base}/work/repo/sub\"\nallow = [\"ui\"]\n\
+        [projects.service]\nallow = [\"project-read\", \"exec\", \"listen-local\"]\n";
+    let mut with = world(less);
+    with.spec.allow.push(Capability::OpenLinks);
+    assert!(!with.resolve("work/repo").unwrap().sign_in);
 }
 
 /// While it runs, a change of the user's only takes sites away.

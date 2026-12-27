@@ -212,10 +212,10 @@ Some sign-ins end with the browser going to `http://localhost:<port>/<path>`. A 
 {"method":"sign-in/answer","params":{"target":"/callback?code=...&state=..."}}
 ```
 
-- It needs at least one site, and `open-links` in the plugin's own `allow`. Otherwise the answer is `sign-in/refused`, with the `reason`, as when the port is in use.
+- It needs at least one site, and `open-links` in the plugin's own `allow`, in every folder that the service reaches. Otherwise the answer is `sign-in/refused`, with the `reason`, as when the port is in use.
 - Ruvi reads the browser's request itself. The service gets only the path and query, never the browser's cookies or its connection.
 - The browser shows a page of Ruvi's that says to go back. It can't say if the sign-in worked.
-- One port at a time, 1024 or higher, only on this computer, for 10 minutes at most.
+- One port at a time, 1024 or higher, only on this computer, for 10 minutes at most, and while the service has a site.
 - Any page or program can send something to the port. So there can be more than one answer, and the program that signs in must check the `state`. Never log a `target`: it holds the code.
 
 ## Running plugins
@@ -297,7 +297,7 @@ sites = ["api.example.com"]
 
 - A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
 - Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
-- The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
+- The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. An entry in `projects` with `sites = []` closes only the plugin's own: to close those of the sidecars in a folder, give the entry its own `config.<key>` too. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.

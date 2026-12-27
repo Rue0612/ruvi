@@ -1,6 +1,6 @@
 //! The strict reading of an HTTP/1 head that everything Ruvi answers shares.
 
-/// Largest request head read before giving up.
+/// Largest head of a program's request read before giving up.
 pub(crate) const MAX_HEAD_LEN: usize = 8 * 1024;
 /// What ends a head.
 pub(crate) const HEAD_END: &[u8] = b"\r\n\r\n";

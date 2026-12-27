@@ -8,6 +8,7 @@ use crate::http_head::parse_header;
 /// Lower ports belong to the system.
 const FIRST_USER_PORT: u16 = 1024;
 const MAX_PATH_LEN: usize = 256;
+const MAX_TARGET_LEN: usize = 8 * 1024;
 /// The names of this computer that a sign-in page sends the browser to.
 const LOCAL_NAMES: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -27,7 +28,9 @@ pub(super) fn check(asked: &SignInListen) -> Result<(), String> {
 /// The path and query of the request with this `head`, when it is the answer
 /// that `asked` waits for.
 pub(super) fn answer(head: &[u8], asked: &SignInListen) -> Option<String> {
-    let head = std::str::from_utf8(head).ok()?;
+    // The cookies of other programs may hold any byte. A name or an address
+    // with a replaced one is refused below.
+    let head = String::from_utf8_lossy(head);
     let mut lines = head.split("\r\n");
     let target = lines
         .next()?
@@ -35,7 +38,7 @@ pub(super) fn answer(head: &[u8], asked: &SignInListen) -> Option<String> {
         .strip_suffix(" HTTP/1.1")?;
     let path = target.split_once('?').map_or(target, |(path, _)| path);
     let plain = target.bytes().all(|b| b.is_ascii_graphic() && b != b'#');
-    if !plain || path != asked.path {
+    if !plain || target.len() > MAX_TARGET_LEN || path != asked.path {
         return None;
     }
     let mut named = false;
@@ -148,13 +151,21 @@ mod tests {
         ] {
             assert_eq!(answer(head.as_bytes(), &asked()), None, "{head}");
         }
-        assert_eq!(
-            answer(
-                b"GET /callback?\xff HTTP/1.1\r\nHost: localhost:45123",
-                &asked()
-            ),
-            None
-        );
+        for head in [
+            &b"GET /callback?\xff HTTP/1.1\r\nHost: localhost:45123"[..],
+            b"GET /callback HTTP/1.1\r\nHost: localhost\xff:45123",
+        ] {
+            assert_eq!(answer(head, &asked()), None);
+        }
+        let long = format!("/callback?{}", "a".repeat(MAX_TARGET_LEN));
+        assert_eq!(get(&long, "localhost:45123"), None);
+    }
+
+    /// Why: a browser sends the cookies of every program on `localhost`.
+    #[test]
+    fn a_strange_cookie_doesnt_hide_the_answer() {
+        let head = b"GET /callback HTTP/1.1\r\nHost: localhost:45123\r\nCookie: a=\xff";
+        assert_eq!(answer(head, &asked()).as_deref(), Some("/callback"));
     }
 
     #[test]

@@ -73,8 +73,12 @@ fn ask_for(ports: &Arc<SignInPorts>, port: u16) -> Asked {
     }
 }
 
+fn sites() -> LiveSites {
+    LiveSites::new(["a.example.com".parse().unwrap()].into(), None)
+}
+
 fn open(limits: Limits) -> Asked {
-    let ports = Arc::new(SignInPorts::with_limits(None, limits).unwrap());
+    let ports = Arc::new(SignInPorts::with_limits(true, sites(), limits).unwrap());
     let mut asked = ask_for(&ports, free_port());
     assert_eq!(asked.next(), Some(SignInAnswer::Listening {}));
     asked
@@ -110,7 +114,8 @@ fn anything_else_gets_nothing_and_isnt_passed_on() {
     assert!(asked.get("/favicon.ico").starts_with("HTTP/1.1 404 "));
     let evil = "GET /callback?code=0 HTTP/1.1\r\nHost: evil.example.com\r\n\r\n";
     assert!(asked.send(evil).starts_with("HTTP/1.1 404 "));
-    let long = format!("GET /callback?{} HTTP/1.1\r\n\r\n", "a".repeat(9 * 1024));
+    let long = "a".repeat(MAX_HEAD_LEN);
+    let long = format!("GET /callback HTTP/1.1\r\nCookie: {long}\r\n\r\n");
     assert_eq!(asked.send(&long), "");
     // The real one still counts, and is the first that the service hears of.
     asked.get("/callback?code=1");
@@ -171,11 +176,56 @@ fn a_service_that_may_not_sign_in_reads_why() {
     if !can_run() {
         return;
     }
-    let ports = Arc::new(SignInPorts::new(Some("not you")).unwrap());
-    let mut asked = ask_for(&ports, free_port());
-    let reason = "not you".to_owned();
-    assert_eq!(asked.next(), Some(SignInAnswer::Refused { reason }));
+    for (may_open, sites) in [(false, sites()), (true, LiveSites::default())] {
+        let ports = Arc::new(SignInPorts::new(may_open, sites).unwrap());
+        let mut asked = ask_for(&ports, free_port());
+        let reason = MAY_NOT.to_owned();
+        assert_eq!(asked.next(), Some(SignInAnswer::Refused { reason }));
+        assert!(asked.is_closed());
+    }
+}
+
+#[test]
+fn the_port_closes_with_the_last_site() {
+    if !can_run() {
+        return;
+    }
+    let mut asked = open(Limits::default());
+    asked
+        .ports
+        .sites
+        .set(std::collections::BTreeSet::new(), None);
+    assert_eq!(asked.next(), None);
     assert!(asked.is_closed());
+}
+
+/// Why: any page of the browser can send answers, and a service that doesn't
+/// read must not hold up its own end.
+#[test]
+fn a_flood_of_answers_holds_up_nothing() {
+    if !can_run() {
+        return;
+    }
+    let mut asked = open(Limits::default());
+    let target = format!("/callback?{}", "a".repeat(8000));
+    until_full(&asked, &target);
+    let start = Instant::now();
+    asked.ports.close();
+    assert!(start.elapsed() < Duration::from_secs(5));
+    // What was taken arrives whole.
+    while let Some(answer) = asked.next() {
+        assert!(matches!(answer, SignInAnswer::Answer { target: t } if t == target));
+    }
+}
+
+/// Sends `target` until the service has no room, which the browser is told.
+fn until_full(asked: &Asked, target: &str) {
+    for _ in 0..1000 {
+        if asked.get(target).starts_with("HTTP/1.1 404 ") {
+            return;
+        }
+    }
+    panic!("every answer was taken");
 }
 
 #[test]
@@ -190,7 +240,7 @@ fn a_second_port_and_a_busy_one_are_refused() {
     };
     assert!(reason.contains("already"), "{reason}");
 
-    let other = Arc::new(SignInPorts::new(None).unwrap());
+    let other = Arc::new(SignInPorts::new(true, sites()).unwrap());
     let mut busy = ask_for(&other, first.port);
     let Some(SignInAnswer::Refused { reason }) = busy.next() else {
         panic!("it took the port of another program");

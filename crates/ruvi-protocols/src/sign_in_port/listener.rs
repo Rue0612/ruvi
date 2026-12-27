@@ -11,11 +11,20 @@ use rustix::io::Errno;
 use ruvi_plugin_sdk::services::{Lines, SignInAnswer, SignInListen, send_line};
 
 use super::request::{answer, check};
-use crate::http_head::{MAX_HEAD_LEN, find_end};
+use crate::http_head::{HEAD_END, find_end};
+use crate::site_filter::LiveSites;
 
 /// Browser connections at once. One more closes the oldest.
 const MAX_GUESTS: usize = 16;
 const READ_LEN: usize = 4 * 1024;
+/// Largest request head. A browser sends the cookies of every program on
+/// `localhost` along.
+const MAX_HEAD_LEN: usize = 64 * 1024;
+/// How often an open port looks whether the service still has a site.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// What a service reads when it may not sign in anywhere.
+const MAY_NOT: &str = "a sign-in needs `open-links` in the plugin's `allow` and a site in \
+    `sites`, in config.toml";
 const PAGE: &str = include_str!("page.html");
 /// The page runs and loads nothing, and the address, which has the code, goes
 /// nowhere else.
@@ -30,8 +39,6 @@ struct Limits {
     open: Duration,
     /// A browser, to send its request.
     request: Duration,
-    /// The service, to read a line.
-    service: Duration,
 }
 
 impl Default for Limits {
@@ -39,7 +46,6 @@ impl Default for Limits {
         Self {
             open: Duration::from_secs(10 * 60),
             request: Duration::from_secs(10),
-            service: Duration::from_secs(10),
         }
     }
 }
@@ -57,20 +63,22 @@ pub struct SignInPorts {
     state: Mutex<State>,
     freed: Condvar,
     closing: PipeReader,
-    refused: Option<&'static str>,
+    may_open: bool,
+    sites: LiveSites,
     limits: Limits,
 }
 
 impl SignInPorts {
-    /// For one service. With a reason to refuse, it opens no port and says so.
+    /// For one service. It opens a port only when it `may_open` one and while
+    /// `sites` has any.
     ///
     /// # Errors
     /// When the system has no more open files to give.
-    pub fn new(refused: Option<&'static str>) -> io::Result<Self> {
-        Self::with_limits(refused, Limits::default())
+    pub fn new(may_open: bool, sites: LiveSites) -> io::Result<Self> {
+        Self::with_limits(may_open, sites, Limits::default())
     }
 
-    fn with_limits(refused: Option<&'static str>, limits: Limits) -> io::Result<Self> {
+    fn with_limits(may_open: bool, sites: LiveSites, limits: Limits) -> io::Result<Self> {
         let (closing, open) = io::pipe()?;
         Ok(Self {
             state: Mutex::new(State {
@@ -79,7 +87,8 @@ impl SignInPorts {
             }),
             freed: Condvar::new(),
             closing,
-            refused,
+            may_open,
+            sites,
             limits,
         })
     }
@@ -92,7 +101,8 @@ impl SignInPorts {
     /// closed then too.
     pub fn serve(&self, lines: &Lines, asked: &SignInListen) -> io::Result<()> {
         let service = lines.stream();
-        service.set_write_timeout(Some(self.limits.service))?;
+        // A service that doesn't read holds up nobody.
+        service.set_nonblocking(true)?;
         let say = |answer: &SignInAnswer| send_line(service, answer, &[]);
         let opened = check(asked).and_then(|()| {
             let place = self.enter()?;
@@ -109,14 +119,14 @@ impl SignInPorts {
         let mut guests = Vec::new();
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || !self.may_open() {
                 return Ok(());
             }
             let ready = wait(
                 [service.as_fd(), self.closing.as_fd()],
                 &listeners,
                 &guests,
-                left,
+                left.min(LOOK_EVERY),
             )?;
             // The service has nothing more to say, so any word ends it too.
             if ready.is_over {
@@ -142,8 +152,8 @@ impl SignInPorts {
     }
 
     fn enter(&self) -> Result<Place<'_>, String> {
-        if let Some(reason) = self.refused {
-            return Err(reason.to_owned());
+        if !self.may_open() {
+            return Err(MAY_NOT.to_owned());
         }
         let mut state = self.lock();
         if state.open.is_none() {
@@ -154,6 +164,10 @@ impl SignInPorts {
         }
         state.taken = true;
         Ok(Place(self))
+    }
+
+    fn may_open(&self) -> bool {
+        self.may_open && !self.sites.allowed().is_empty()
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -192,14 +206,20 @@ fn listen(port: u16) -> io::Result<Vec<TcpListener>> {
     let mut listeners = vec![v4];
     match TcpListener::bind((Ipv6Addr::LOCALHOST, port)) {
         Ok(v6) => listeners.push(v6),
-        Err(error) if error.kind() == ErrorKind::AddrInUse => return Err(error),
-        // This computer has no IPv6.
-        Err(_) => {}
+        Err(error) if has_no_ipv6(&error) => {}
+        Err(error) => return Err(error),
     }
     for listener in &listeners {
         listener.set_nonblocking(true)?;
     }
     Ok(listeners)
+}
+
+/// Whether `error` says that this computer has no IPv6. After any other, a
+/// program could have the port that Ruvi doesn't.
+fn has_no_ipv6(error: &io::Error) -> bool {
+    error.kind() == ErrorKind::AddrNotAvailable
+        || error.raw_os_error() == Some(Errno::AFNOSUPPORT.raw_os_error())
 }
 
 struct Ready {
@@ -238,9 +258,9 @@ fn wait(
     })
 }
 
-/// Takes the browsers that wait.
+/// Takes the browsers that wait, some at a time.
 fn welcome(listener: &TcpListener, guests: &mut Vec<Guest>, limit: Duration) -> io::Result<()> {
-    loop {
+    for _ in 0..MAX_GUESTS {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(()),
@@ -258,6 +278,7 @@ fn welcome(listener: &TcpListener, guests: &mut Vec<Guest>, limit: Duration) -> 
             read: Vec::new(),
         });
     }
+    Ok(())
 }
 
 /// Reads what the `ready` guests sent, passes the answer on with `say`, and
@@ -276,12 +297,11 @@ fn hear(
                 Heard::Gone => continue,
                 Heard::Part => {}
                 Heard::Head(end) => {
-                    let target = answer(&guest.read[..end], asked);
-                    let found = target.is_some();
-                    if let Some(target) = target {
-                        say(&SignInAnswer::Answer { target })?;
-                    }
-                    guest.reply(found);
+                    let taken = match answer(&guest.read[..end], asked) {
+                        Some(target) => pass_on(target, say)?,
+                        None => false,
+                    };
+                    guest.reply(taken);
                     continue;
                 }
             }
@@ -291,6 +311,17 @@ fn hear(
         }
     }
     Ok(kept)
+}
+
+/// Passes `target` on, and returns whether the service has room for it: a page
+/// can send one after the other. The socket takes a line of this size whole or
+/// not at all.
+fn pass_on(target: String, say: &impl Fn(&SignInAnswer) -> io::Result<()>) -> io::Result<bool> {
+    match say(&SignInAnswer::Answer { target }) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 enum Heard {
@@ -306,6 +337,7 @@ impl Guest {
     fn read(&mut self) -> Heard {
         let mut chunk = [0; READ_LEN];
         loop {
+            let searched = self.read.len().saturating_sub(HEAD_END.len() - 1);
             match self.stream.read(&mut chunk) {
                 Ok(0) => return Heard::Gone,
                 Ok(count) => self.read.extend_from_slice(&chunk[..count]),
@@ -313,7 +345,7 @@ impl Guest {
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return Heard::Part,
                 Err(_) => return Heard::Gone,
             }
-            match find_end(&self.read) {
+            match find_end(&self.read[searched..]).map(|end| searched + end) {
                 Some(end) if end <= MAX_HEAD_LEN => return Heard::Head(end),
                 None if self.read.len() <= MAX_HEAD_LEN => {}
                 _ => return Heard::Gone,
@@ -323,8 +355,8 @@ impl Guest {
 
     /// The page, or that there is nothing here. A new connection takes this
     /// much without waiting, and a browser that doesn't loses only the page.
-    fn reply(mut self, found: bool) {
-        let (status, headers, body) = if found {
+    fn reply(mut self, taken: bool) {
+        let (status, headers, body) = if taken {
             ("200 OK", PAGE_HEADERS, PAGE)
         } else {
             ("404 Not Found", "", "")

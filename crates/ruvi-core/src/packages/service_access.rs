@@ -207,8 +207,11 @@ impl ServiceAccess {
             git,
         };
         access.check_folders(request, opened)?;
+        let given = access.folders_given(spec, opened);
+        let links = |given: &ResolvedPluginSpec| given.allow.contains(&Capability::OpenLinks);
         let file = format!("{}.toml", access.folders.key());
         Ok(Self {
+            sign_in: access.sign_in && given.iter().all(|(_, given)| links(given)),
             config_file: service_dir(request.plugins_dir, &spec.name).join(file),
             ..access
         })
@@ -275,8 +278,7 @@ impl ServiceAccess {
         left
     }
 
-    /// The first section, capability, site or variable it has and `given`,
-    /// with its `sites`, doesn't.
+    /// The first of what it has that `given`, with its `sites`, doesn't give.
     fn not_in(&self, given: &ResolvedPluginSpec, sites: &BTreeSet<Site>) -> Option<String> {
         let Some(service) = &given.service else {
             return Some(SERVICE_KEY.to_owned());
