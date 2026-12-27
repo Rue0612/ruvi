@@ -12,7 +12,7 @@ Accepted, 2026-12-26
 
 **Why:** permission to use the internet belongs to the user, per site, and a list that isn't enforced would only look safe.
 
-**Limits:** only clients that honor `HTTPS_PROXY` work: no plain HTTP, UDP, SSH or raw TCP. A listed site can receive anything the plugin can read. The harness daemon runs outside the plugin sandbox, so it follows the list without Ruvi being able to force it.
+**Limits:** only clients that honor `HTTPS_PROXY` work: no plain HTTP, UDP, SSH or raw TCP. A listed site can receive anything the plugin can read. A plugin's service follows [0073](./0073-a-service-reaches-only-listed-sites.md).
 
 **Rejected:**
 - A screen that grants the site and a record kept by Ruvi: the list should be where the user can read and edit it.

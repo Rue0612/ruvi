@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use self::sites::service_sites;
 use super::PackageError;
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
@@ -26,7 +27,10 @@ use crate::sandbox::{
     GitDirs, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
     is_git_data, service_project,
 };
-use crate::site::{Site, granted_sites};
+use crate::site::Site;
+
+#[path = "service_sites.rs"]
+mod sites;
 
 /// Variable with the folder of this project's service.
 const DATA_VAR: &str = "RUVI_SERVICE_DATA";
@@ -144,6 +148,10 @@ pub struct ServiceRequest<'a> {
     pub requested: &'a [Capability],
     /// The sites the manifest lists.
     pub sites: &'a [Site],
+    /// The key of the plugin's config with its sidecars, whose own `sites`
+    /// count for the service
+    /// ([`SidecarsDecl::config`](super::plugin_manifest::SidecarsDecl::config)).
+    pub sidecars: Option<&'a str>,
     /// Where plugins are installed.
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
@@ -173,8 +181,12 @@ pub struct ServiceAccess {
     pub folders: ServiceFolders,
     /// All that it asks for, which the user allowed.
     pub granted: Vec<Capability>,
-    /// The sites it may reach. The policy opens none: a site filter does.
+    /// The sites it may reach: the plugin's, and those listed for its
+    /// sidecars. The policy opens none: a site filter does.
     pub sites: BTreeSet<Site>,
+    /// Whether it may have a port for the browser's answer of a sign-in. It
+    /// takes a site to sign in at, and a plugin that may send the user there.
+    pub sign_in: bool,
     /// Names of the variables it gets besides the ones every plugin gets.
     pub env: Vec<String>,
     /// The file with its table, where no plugin and no service can write.
@@ -210,10 +222,12 @@ impl ServiceAccess {
 
         let resolved = spec.resolved_for_project(&project);
         let granted = grant(request, &project, &resolved)?;
+        let sites = service_sites(request, &project, &resolved)?;
         let access = Self {
             folders: ServiceFolders::new(request.data_dir, &project),
             granted,
-            sites: granted_sites(request.sites, &resolved.sites),
+            sign_in: !sites.is_empty() && resolved.allow.contains(&Capability::OpenLinks),
+            sites,
             env: resolved.env.clone(),
             config_file: PathBuf::new(),
             ignore_file: None,
@@ -221,36 +235,31 @@ impl ServiceAccess {
             project,
             git,
         };
-        access.check_folders(spec, opened)?;
-        let config_file = service_dir(request.plugins_dir, &spec.name)
-            .join(format!("{}.toml", access.folders.key()));
+        access.check_folders(request, opened)?;
+        let given = access.folders_given(spec, opened);
+        let links = |given: &ResolvedPluginSpec| given.allow.contains(&Capability::OpenLinks);
+        let file = format!("{}.toml", access.folders.key());
+        let config_file = service_dir(request.plugins_dir, &spec.name).join(file);
         let reading = [Capability::ProjectRead, Capability::ProjectWrite];
         let reads = access.granted.iter().any(|c| reading.contains(c));
         Ok(Self {
+            sign_in: access.sign_in && given.iter().all(|(_, given)| links(given)),
             ignore_file: reads.then(|| config_file.with_extension(IGNORE_EXTENSION)),
             config_file,
             ..access
         })
     }
 
-    /// Checks that every folder it reaches is given all that it has: the one
-    /// in the window, those inside the project with an entry of their own, and
-    /// the repository of a linked worktree. Otherwise it would open what the
-    /// user closed.
-    fn check_folders(&self, spec: &PluginSpec, opened: &ProjectRoot) -> Result<(), ServiceRefused> {
-        let git = self.git.as_ref();
-        let common = git.map(|git| ProjectRoot::new(&git.common));
-        let folders = std::iter::once(opened.clone()).chain(common);
-        let given = folders.map(|folder| {
-            let given = spec.resolved_for_project(&folder);
-            (folder, given)
-        });
-        let mut roots = vec![self.project.real()];
-        // Its Git data has what is in every folder of the repository.
-        roots.extend(git.map(GitDirs::repository));
-        let inside = roots.iter().flat_map(|root| spec.resolved_inside(root));
-        for (folder, given) in given.chain(inside) {
-            if let Some(word) = self.not_in(&given) {
+    /// Checks that every folder it reaches is given all that it has. Otherwise
+    /// it would open what the user closed.
+    fn check_folders(
+        &self,
+        request: &ServiceRequest,
+        opened: &ProjectRoot,
+    ) -> Result<(), ServiceRefused> {
+        for (folder, given) in self.folders_given(request.spec, opened) {
+            let sites = service_sites(request, &folder, &given)?;
+            if let Some(word) = self.not_in(&given, &sites) {
                 return Err(ServiceRefused::FolderGivesLess {
                     project: self.project.path().to_path_buf(),
                     folder: folder.path().to_path_buf(),
@@ -261,14 +270,13 @@ impl ServiceAccess {
         Ok(())
     }
 
-    /// The first section, capability, site or variable it has and `given`
-    /// doesn't.
-    fn not_in(&self, given: &ResolvedPluginSpec) -> Option<String> {
+    /// The first of what it has that `given`, with its `sites`, doesn't give.
+    fn not_in(&self, given: &ResolvedPluginSpec, sites: &BTreeSet<Site>) -> Option<String> {
         let Some(service) = &given.service else {
             return Some(SERVICE_KEY.to_owned());
         };
         let capability = self.granted.iter().find(|c| !service.allow.contains(c));
-        let site = || self.sites.iter().find(|site| !given.sites.contains(site));
+        let site = || self.sites.difference(sites).next();
         let var = || self.env.iter().find(|name| !given.env.contains(name));
         capability
             .map(ToString::to_string)

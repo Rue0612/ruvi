@@ -8,6 +8,8 @@ use super::*;
 mod ignore;
 #[path = "service_links_tests.rs"]
 mod links;
+#[path = "service_sites_tests.rs"]
+mod reached_sites;
 
 const CONFIG: &str = r#"
 url = "https://example.com/demo"
@@ -71,6 +73,7 @@ impl World {
             program: &self.at("data/plugin-services/demo/1.0.0/daemon"),
             requested: &self.requested,
             sites: &["api.example.com", "blocked.example.com"].map(|s| s.parse().unwrap()),
+            sidecars: Some("agents"),
             plugins_dir: &self.at("data/plugins"),
             data_dir: &self.at("data/plugin-data/demo"),
             private: &[&self.at("config/ruvi/config.toml"), &self.at("state")],

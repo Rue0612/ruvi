@@ -1,8 +1,9 @@
 //! A user with a real `ruvi --services`, spoken to over its socket.
 
 pub mod service;
+pub mod talk;
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, ErrorKind, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -60,8 +61,16 @@ impl User {
     }
 
     pub fn start(&mut self) -> usize {
-        let child = self.command().spawn().unwrap();
-        self.started.push(child);
+        // While another test starts a program, that one has the files open that
+        // this test wrote for a moment, such as a copy of Ruvi.
+        until("nothing writes the program", || {
+            match self.command().spawn() {
+                Ok(child) => self.started.push(child),
+                Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => return false,
+                Err(err) => panic!("{}: {err}", self.program.display()),
+            }
+            true
+        });
         self.started.len() - 1
     }
 

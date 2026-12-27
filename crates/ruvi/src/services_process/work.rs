@@ -5,12 +5,10 @@
 //! as long as it lives, and nothing it says is waited for.
 
 use std::ffi::OsString;
-use std::fs::{File, Permissions};
+use std::fs::File;
 use std::io::{self, ErrorKind, PipeReader};
-use std::os::fd::AsFd as _;
-use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -18,26 +16,26 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use rustix::net::{Shutdown, shutdown};
 use ruvi_core::sandbox::ServiceSockets;
-use ruvi_plugin_sdk::services::{Line, Lines, ServiceEvent, ServiceRequest, Wait, send_line};
+use ruvi_plugin_sdk::services::{Line, Lines, ServiceRequest, Wait};
 use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
+use ruvi_protocols::sign_in_port::SignInPorts;
 
+use super::arrivals::{arrivals, hand_over, last_arrivals, listen};
+use super::internet::Internet;
 use super::peer::Guests;
 use super::server::note;
 use super::table::Slot;
 
-const SOCKET_MODE: u32 = 0o600;
 /// Connections of the service that haven't said what they are for. The oldest
 /// goes first.
 const MAX_SILENT: usize = 16;
-/// Connections taken at once, before anything else is looked at.
-const MAX_ARRIVALS: usize = 16;
 /// Threads for the service's requests. More than the sandboxes it may have, so
 /// that it reads why one more is refused.
 const MAX_REQUESTS: usize = MAX_SANDBOXES + 16;
-/// How long it takes no connection after the system refused one.
-const PAUSE: Duration = Duration::from_millis(100);
+/// Threads for its sign-in ports. It may have one port, and reads why a second
+/// is refused.
+const MAX_SIGN_INS: usize = 8;
 
 /// How long a service may take.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +67,9 @@ pub(super) struct Job {
     /// Their folders are there.
     pub sockets: ServiceSockets,
     pub broker: Arc<SandboxBroker>,
+    pub sign_ins: Arc<SignInPorts>,
+    /// Its way to its sites, if it has any.
+    pub internet: Option<Internet>,
     pub slot: Slot,
     /// Closes when it has to end.
     pub ends: PipeReader,
@@ -107,6 +108,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
         log,
         sockets,
         broker,
+        sign_ins,
+        internet,
         slot,
         ends,
         limits,
@@ -120,6 +123,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
                 own: running.namespace().map(Guests::Of),
                 client: sockets.client.clone(),
                 broker: Arc::clone(&broker),
+                sign_ins: Arc::clone(&sign_ins),
+                internet,
                 slot: &slot,
                 tell,
                 limits,
@@ -130,13 +135,17 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
             };
             work.run(running, &ends)
         }
-        Err(err) => Err(Failed::System(err)),
+        Err(err) => {
+            drop(internet);
+            Err(Failed::System(err))
+        }
     };
     for socket in [&sockets.client, &sockets.inside] {
         let _ = std::fs::remove_file(socket);
     }
     // The next start must find nothing of this one.
     broker.close();
+    sign_ins.close();
     let plugin = slot.plugin().to_owned();
     drop(slot);
     match &result {
@@ -147,19 +156,6 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     if let Err(failed) = result {
         let _ = tell.send(Err(failed));
     }
-}
-
-/// Listens at `path`, for this user alone, in place of what an earlier process
-/// left there.
-fn listen(path: &Path) -> io::Result<UnixListener> {
-    match std::fs::remove_file(path) {
-        Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),
-        _ => {}
-    }
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE))?;
-    listener.set_nonblocking(true)?;
-    Ok(listener)
 }
 
 /// The connections of the plugin's windows.
@@ -182,6 +178,9 @@ struct Work<'a> {
     /// Where the windows connect.
     client: PathBuf,
     broker: Arc<SandboxBroker>,
+    sign_ins: Arc<SignInPorts>,
+    /// Goes with the service, before anything that can take long.
+    internet: Option<Internet>,
     slot: &'a Slot,
     tell: &'a Sender<Result<(), Failed>>,
     limits: WorkLimits,
@@ -210,6 +209,7 @@ impl Work<'_> {
             let woken = match self.wait(&running, ends) {
                 Ok(woken) => woken,
                 Err(err) => {
+                    self.internet = None;
                     self.slot.ending();
                     let _ = running.finish(true);
                     return Err(Failed::System(err));
@@ -217,6 +217,7 @@ impl Work<'_> {
             };
             let was_ready = !matches!(self.windows, Windows::Untaken);
             if woken.ended {
+                self.internet = None;
                 // Before the wait for all that it leaves.
                 self.slot.ending();
                 // Its connections close only now: nothing connects to a
@@ -230,6 +231,7 @@ impl Work<'_> {
                 };
             }
             if self.is_late() {
+                self.internet = None;
                 self.slot.ending();
                 let status = running.finish(true).map_err(Failed::System)?;
                 return if was_ready {
@@ -360,6 +362,14 @@ impl Work<'_> {
                 // Without a thread the connection closes, which says no too.
                 let _ = thread.spawn(move || broker.serve(&lines, request, line.descriptors));
             }
+            Ok(ServiceRequest::SignIn(asked)) if line.descriptors.is_empty() => {
+                if Arc::strong_count(&self.sign_ins) > MAX_SIGN_INS {
+                    return;
+                }
+                let ports = Arc::clone(&self.sign_ins);
+                let thread = std::thread::Builder::new().name("service-sign-in".to_owned());
+                let _ = thread.spawn(move || ports.serve(&lines, &asked));
+            }
             Ok(ServiceRequest::TakeConnections) if line.descriptors.is_empty() => self.take(lines),
             _ => {}
         }
@@ -418,59 +428,6 @@ impl Work<'_> {
             }
         }
     }
-}
-
-/// Gives `window` to the service. One that a slow service has no room for is
-/// closed.
-///
-/// # Errors
-/// When the service doesn't listen any more.
-fn hand_over(by: &Lines, window: &UnixStream) -> io::Result<()> {
-    match send_line(by.stream(), &ServiceEvent::Connection, &[window.as_fd()]) {
-        Err(err) if err.kind() == ErrorKind::WouldBlock => Ok(()),
-        done => done,
-    }
-}
-
-/// The connections of `guests` that wait at `listener`, and nobody else can
-/// connect from here on: whoever has a deleted socket open could go on for ever.
-fn last_arrivals(listener: &UnixListener, guests: Guests) -> Vec<UnixStream> {
-    if let Err(err) = shutdown(listener, Shutdown::Read) {
-        note(&format!("cannot close a socket: {err}"));
-        return Vec::new();
-    }
-    let accepted = std::iter::from_fn(|| listener.accept().ok());
-    accepted
-        .map(|(stream, _)| stream)
-        .filter(|stream| guests.has(stream))
-        .collect()
-}
-
-/// The connections of `guests` among the next that wait at `listener`. All
-/// others are closed, and count too: a crowd must not keep this thread here.
-fn arrivals(listener: &UnixListener, guests: Option<Guests>) -> Vec<UnixStream> {
-    let mut arrived = Vec::new();
-    for _ in 0..MAX_ARRIVALS {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                if guests.is_some_and(|guests| guests.has(&stream)) {
-                    arrived.push(stream);
-                }
-            }
-            Err(err) => {
-                // Without this pause it would be asked again at once.
-                if !matches!(
-                    err.kind(),
-                    ErrorKind::WouldBlock | ErrorKind::ConnectionAborted
-                ) {
-                    note(&format!("cannot take a connection: {err}"));
-                    std::thread::sleep(PAUSE);
-                }
-                break;
-            }
-        }
-    }
-    arrived
 }
 
 #[cfg(test)]

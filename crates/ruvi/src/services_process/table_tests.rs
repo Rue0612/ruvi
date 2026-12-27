@@ -15,6 +15,7 @@ const SHORT: Duration = Duration::from_millis(50);
 pub(in super::super) fn access() -> ServiceAccess {
     let project = ProjectRoot::new(Path::new("/project"));
     ServiceAccess {
+        sign_in: false,
         folders: ServiceFolders::new(Path::new("/data"), &project),
         project,
         git: None,

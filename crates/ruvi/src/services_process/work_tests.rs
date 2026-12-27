@@ -1,5 +1,6 @@
 //! Who crowds the sockets of a service. The rest is in `tests/services.rs`.
 
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ruvi_protocols::service_sandbox::namespace_of;
