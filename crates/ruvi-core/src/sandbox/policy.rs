@@ -9,6 +9,7 @@ use thiserror::Error;
 
 use super::child::{CHILD_FLAG, ChildRules};
 use super::places::{Place, Places, ProjectRoot, Refused};
+use super::untrusted::{LastLink, open_plain};
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
     LISTEN_LOCAL_FLAG, LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF,
@@ -440,8 +441,7 @@ pub fn script_interpreters(program: &Path, path_var: Option<&OsStr>) -> Vec<Path
 /// The text after `#!` on the first line of `program`, if it has one.
 fn shebang(program: &Path) -> Option<String> {
     let mut head = Vec::with_capacity(MAX_SHEBANG_LEN);
-    std::fs::File::open(program)
-        .ok()?
+    open_plain(program, LastLink::Follow)?
         .take(MAX_SHEBANG_LEN as u64)
         .read_to_end(&mut head)
         .ok()?;

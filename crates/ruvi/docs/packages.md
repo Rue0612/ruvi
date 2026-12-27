@@ -38,7 +38,7 @@ allow   = ["ui"]
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins. Write the real path: through a link, except on the way to your home folder, it only takes permissions away
 
 How they install:
 

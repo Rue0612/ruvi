@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 
 use super::*;
 use crate::plugin_api::Capability;
-use crate::sandbox::{PluginSandbox, SandboxPolicy};
+use crate::sandbox::{PluginSandbox, SandboxPolicy, script_interpreters};
 
 struct World {
     _dir: tempfile::TempDir,
@@ -205,6 +205,13 @@ fn the_shells_directory_tells_how_the_user_came() {
             .opened_from(&world.at("data/away"))
             .leaves(&data)
     );
+    // The project is found from a folder in it, too.
+    symlink(world.at("project/sub"), world.at("data/part")).unwrap();
+    assert!(
+        root.clone()
+            .opened_from(&world.at("data/part"))
+            .leaves(&data)
+    );
     // The directory of a shell that isn't in this project says nothing.
     symlink(world.at("other"), world.at("data/else")).unwrap();
     assert!(!root.opened_from(&world.at("data/else")).leaves(&data));
@@ -252,7 +259,7 @@ fn program_folders_are_not_chosen_by_links_in_the_project() {
 #[test]
 fn only_a_short_plain_file_is_read() {
     let world = World::new();
-    let read = |name: &str| read_untrusted(&world.at(name));
+    let read = |name: &str| crate::sandbox::untrusted::read_untrusted(&world.at(name));
     std::fs::write(world.at("plain"), "gitdir: x").unwrap();
     std::fs::write(world.at("long"), "x".repeat(1 << 20)).unwrap();
     symlink("plain", world.at("link")).unwrap();
@@ -265,4 +272,8 @@ fn only_a_short_plain_file_is_read() {
     for name in ["long", "link", "endless", "pipe", "project", "missing"] {
         assert_eq!(read(name), None, "{name}");
     }
+    // Every plugin waits while the first line of a program is read.
+    symlink("pipe", world.at("program")).unwrap();
+    let found = script_interpreters(&world.at("program"), None);
+    assert_eq!(found, [] as [PathBuf; 0]);
 }
