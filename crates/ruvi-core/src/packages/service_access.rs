@@ -18,6 +18,7 @@ use self::sites::service_sites;
 use super::PackageError;
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
+use super::service_ignore::{IgnoreRefused, users_rules};
 use super::services::service_dir;
 use super::sidecars::sidecars_root;
 use crate::plugin_api::{Capability, Grants};
@@ -37,6 +38,8 @@ const DATA_VAR: &str = "RUVI_SERVICE_DATA";
 const SHARED_VAR: &str = "RUVI_SERVICE_SHARED";
 /// Variable with the file that has the plugin's table of `config.toml`.
 const CONFIG_VAR: &str = "RUVI_SERVICE_CONFIG";
+/// Variable with the file that has the user's own Git ignore rules.
+const IGNORE_VAR: &str = "RUVI_SERVICE_IGNORE";
 /// Variable with the project's folder.
 const PROJECT_VAR: &str = "RUVI_SERVICE_PROJECT";
 /// Variable with the folder for temporary files.
@@ -47,6 +50,9 @@ const PLUGIN_KEY: &str = "plugin";
 const SERVICE_KEY: &str = "service";
 /// Field of [`PluginSpec`] that is the name of its table.
 const NAME_KEY: &str = "name";
+
+/// End of the name of the file with the user's Git ignore rules.
+const IGNORE_EXTENSION: &str = "ignore";
 
 /// Folders where programs put their sockets. The sandbox can't keep a service
 /// from connecting to a socket in its project.
@@ -113,7 +119,10 @@ pub enum ServiceRefused {
     /// The plugin's table is not valid.
     #[error(transparent)]
     Table(#[from] PackageError),
-    /// The plugin's table could not be written for the service.
+    /// The user's Git ignore rules can't be read.
+    #[error("cannot tell which files your Git ignores: {0}")]
+    Ignore(#[from] IgnoreRefused),
+    /// A file for the service could not be written.
     #[error("cannot write {}: {reason}", .path.display())]
     Config {
         /// The file.
@@ -157,6 +166,8 @@ pub struct ServiceRequest<'a> {
     pub path_var: Option<&'a OsStr>,
     /// `$HOME`.
     pub home: Option<&'a Path>,
+    /// `$XDG_CONFIG_HOME`, where Git looks for the user's ignore rules.
+    pub config_home: Option<&'a Path>,
 }
 
 /// What one service may do in one project.
@@ -180,6 +191,9 @@ pub struct ServiceAccess {
     pub env: Vec<String>,
     /// The file with its table, where no plugin and no service can write.
     pub config_file: PathBuf,
+    /// The file with the user's own Git ignore rules, beside that one. Only a
+    /// service that reads the project has it.
+    pub ignore_file: Option<PathBuf>,
     /// The text of that file: a `config.toml` with the plugin's table alone,
     /// as it counts in this project.
     pub config: String,
@@ -216,6 +230,7 @@ impl ServiceAccess {
             sites,
             env: resolved.env.clone(),
             config_file: PathBuf::new(),
+            ignore_file: None,
             config: table_text(spec, resolved)?,
             project,
             git,
@@ -224,9 +239,13 @@ impl ServiceAccess {
         let given = access.folders_given(spec, opened);
         let links = |given: &ResolvedPluginSpec| given.allow.contains(&Capability::OpenLinks);
         let file = format!("{}.toml", access.folders.key());
+        let config_file = service_dir(request.plugins_dir, &spec.name).join(file);
+        let reading = [Capability::ProjectRead, Capability::ProjectWrite];
+        let reads = access.granted.iter().any(|c| reading.contains(c));
         Ok(Self {
             sign_in: access.sign_in && given.iter().all(|(_, given)| links(given)),
-            config_file: service_dir(request.plugins_dir, &spec.name).join(file),
+            ignore_file: reads.then(|| config_file.with_extension(IGNORE_EXTENSION)),
+            config_file,
             ..access
         })
     }
@@ -273,20 +292,26 @@ impl ServiceAccess {
     /// [`ServiceRefused`] when one can't be made or is not what it seems.
     pub fn prepare(&self, request: &ServiceRequest) -> Result<SandboxPolicy, ServiceRefused> {
         self.folders.create()?;
-        write_config(&self.config_file, &self.config).map_err(|err| ServiceRefused::Config {
-            path: self.config_file.clone(),
-            reason: err.to_string(),
-        })?;
+        write_for_service(&self.config_file, self.config.as_bytes())?;
+        if let Some(file) = &self.ignore_file {
+            let home = request.home.ok_or(ServiceRefused::NoHome)?;
+            let rules = users_rules(request, &self.project, self.git.as_ref(), home)?;
+            write_for_service(file, &rules)?;
+        }
         self.project.check()?;
         let installed = [
             sidecars_root(request.plugins_dir),
             programs_root(request.plugins_dir),
         ]
         .map(|root| root.join(&request.spec.name));
+        let files: Vec<&Path> = std::iter::once(&self.config_file)
+            .chain(&self.ignore_file)
+            .map(PathBuf::as_path)
+            .collect();
         let mut policy = ServiceSandbox {
             program: request.program,
             installed: &installed,
-            config_file: &self.config_file,
+            files: &files,
             folders: &self.folders,
             root: &self.project,
             git: self.git.as_ref(),
@@ -302,7 +327,8 @@ impl ServiceAccess {
 
     /// The variables that tell the service where its folders are.
     #[must_use]
-    pub fn vars(&self) -> [(&'static str, PathBuf); 5] {
+    pub fn vars(&self) -> Vec<(&'static str, PathBuf)> {
+        let ignore = self.ignore_file.clone().map(|file| (IGNORE_VAR, file));
         [
             (DATA_VAR, self.folders.own().to_path_buf()),
             (SHARED_VAR, self.folders.shared().to_path_buf()),
@@ -310,6 +336,9 @@ impl ServiceAccess {
             (PROJECT_VAR, self.project.path().to_path_buf()),
             (TMP_VAR, self.folders.tmp()),
         ]
+        .into_iter()
+        .chain(ignore)
+        .collect()
     }
 }
 
@@ -443,13 +472,19 @@ fn table_text(spec: &PluginSpec, resolved: ResolvedPluginSpec) -> Result<String,
 
 /// Replaces the file at once, readable by the user alone. A service that runs
 /// keeps the file it started with.
-fn write_config(path: &Path, text: &str) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(path);
-    create_private_dir(dir)?;
-    let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(text.as_bytes())?;
-    file.persist(path)?;
-    Ok(())
+fn write_for_service(path: &Path, text: &[u8]) -> Result<(), ServiceRefused> {
+    let write = || {
+        let dir = path.parent().unwrap_or(path);
+        create_private_dir(dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(text)?;
+        file.persist(path)?;
+        Ok(())
+    };
+    write().map_err(|err: std::io::Error| ServiceRefused::Config {
+        path: path.to_path_buf(),
+        reason: err.to_string(),
+    })
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -332,6 +332,8 @@ fn a_service_and_its_sandboxes_end_with_the_process() {
     let service = user.data().join("plugins").display().to_string();
     assert!(processes_with(&service) > 0);
     user.started[process].kill().unwrap();
+    // Until then its socket takes connections that nobody answers.
+    user.wait(process);
     until("the service is gone", || processes_with(&service) == 0);
     until("its sandboxes are gone", || !shell_runs(&mark));
 

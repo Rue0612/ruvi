@@ -12,6 +12,7 @@ fn link(world: &World, folder: &str, common: &str) {
     let admin = common.join("worktrees/linked");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::create_dir_all(world.at(folder)).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/linked\n").unwrap();
     std::fs::write(admin.join("commondir"), "../..\n").unwrap();
     let file = world.at(folder).join(".git");
     std::fs::write(admin.join("gitdir"), format!("{}\n", file.display())).unwrap();
@@ -107,8 +108,13 @@ fn the_repository_that_was_checked_is_the_one_it_gets() {
             link(&world, own, common);
         }
         world.with(own, |request| {
-            let access = ServiceAccess::resolve(request).unwrap();
+            let mut access = ServiceAccess::resolve(request).unwrap();
             link(&world, own, "work/closed/.git");
+            // Git already sees the new one, and the user's rules for it could
+            // be others.
+            assert_eq!(access.prepare(request).is_err(), first.is_some());
+            // The policy doesn't rely on that.
+            access.ignore_file = None;
             let policy = access.prepare(request).unwrap();
             let closed = world.at("work/closed");
             let mut paths = policy.write.iter().chain(&policy.read);

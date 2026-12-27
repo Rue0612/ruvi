@@ -129,6 +129,7 @@ impl Service {
             own_files: &OwnFiles::default(),
             path_var: path_var.as_deref(),
             home: Some(&home),
+            config_home: None,
         };
         let access = ServiceAccess::resolve(&request).unwrap();
         let policy = access.prepare(&request).unwrap();

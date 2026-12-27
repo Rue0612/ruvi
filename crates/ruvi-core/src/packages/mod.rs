@@ -24,6 +24,7 @@ pub mod plugins;
 pub mod programs;
 pub mod servers;
 pub mod service_access;
+pub mod service_ignore;
 pub mod services;
 pub mod sidecars;
 pub mod status;

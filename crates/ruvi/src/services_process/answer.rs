@@ -233,7 +233,10 @@ impl Start {
 
         let mut env = plugin_env(env, &found.access.env);
         let own = found.access.vars();
-        env.extend(own.map(|(name, value)| (name.into(), value.into())));
+        env.extend(
+            own.into_iter()
+                .map(|(name, value)| (name.into(), value.into())),
+        );
         env.push((SERVICES_ENV.into(), sockets.inside.clone().into()));
 
         let trampoline = Trampoline::open(&self.program).map_err(|err| err.to_string())?;
