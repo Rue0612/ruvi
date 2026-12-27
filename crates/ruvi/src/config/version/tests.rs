@@ -155,3 +155,48 @@ fn current_file_with_a_bad_value_is_reported_as_usual() {
 fn broken_syntax_is_not_migrated() {
     assert_eq!(plan("number = [oops\n"), Upgrade::AsIs);
 }
+
+/// Why: another Ruvi that reads the file while it is half written takes it for
+/// an old empty one, and then writes that over the user's settings.
+#[test]
+fn a_migration_never_shows_a_file_without_the_settings() {
+    const ROUNDS: usize = 100;
+    const READERS: usize = 4;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let (whole, _) = load_other_version(&dir.path().join("other.toml"), OLD);
+    let whole = whole.plugin_specs().len();
+    assert_ne!(whole, 0);
+    for _ in 0..ROUNDS {
+        fs::write(&path, OLD).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..READERS {
+                scope.spawn(|| {
+                    let (cfg, _) = RuviConfig::load_from_path_warnings(&path);
+                    assert_eq!(cfg.plugin_specs().len(), whole);
+                });
+            }
+        });
+        let (cfg, _) = RuviConfig::load_from_path_warnings(&path);
+        assert_eq!(cfg.plugin_specs().len(), whole, "the file lost them");
+    }
+}
+
+/// Why: a `config.toml` kept with the dotfiles is a link.
+#[cfg(unix)]
+#[test]
+fn a_migration_keeps_the_link_and_the_permissions() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let dir = tempdir().unwrap();
+    let (path, real) = (dir.path().join("config.toml"), dir.path().join("dotfile"));
+    fs::write(&real, OLD).unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+    symlink("dotfile", &path).unwrap();
+    let _ = load_other_version(&path, OLD);
+    assert!(path.is_symlink());
+    let meta = fs::symlink_metadata(&real).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(meta.permissions().mode() & 0o777, 0o640);
+    assert_eq!(plan(&fs::read_to_string(&real).unwrap()), Upgrade::AsIs);
+}
