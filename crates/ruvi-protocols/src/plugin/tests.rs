@@ -38,20 +38,10 @@ fn only_log_is_open() {
         plugin_method_access(methods::EDITOR_DIAGNOSTICS),
         Some(Access::Needs(&[Capability::EditorRead]))
     );
-    assert_eq!(
-        plugin_method_access(methods::REVIEW_PROPOSE),
-        Some(Access::Needs(&[
-            Capability::Review,
-            Capability::ProjectRead
-        ]))
-    );
-    assert_eq!(
-        plugin_method_access(methods::REVIEW_UPDATE),
-        Some(Access::Needs(&[
-            Capability::Review,
-            Capability::ProjectRead
-        ]))
-    );
+    for review in [methods::REVIEW_PROPOSE, methods::REVIEW_UPDATE] {
+        let both = Access::Needs(&[Capability::Review, Capability::ProjectRead]);
+        assert_eq!(plugin_method_access(review), Some(both));
+    }
     assert_eq!(
         plugin_method_access(methods::REVIEW_FOCUS),
         Some(Access::Needs(&[Capability::Review]))
