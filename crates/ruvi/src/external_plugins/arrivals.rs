@@ -82,8 +82,8 @@ impl PluginUi {
     }
 
     /// Serves `review/focus`, which a plugin calls when the user opens the
-    /// review. Finishing it comes back to where they were. The first time,
-    /// a walkthrough that opens as a map shows its map.
+    /// review. Finishing it comes back to where they were. A walkthrough
+    /// that opens as a map shows its map.
     pub(super) fn focus_review(
         &mut self,
         plugin: &str,
@@ -99,7 +99,7 @@ impl PluginUi {
         }
         if params.file.is_none()
             && params.hunk.is_none()
-            && let Some(map) = self.maps.take_waiting(id)
+            && let Some(map) = self.maps.opened_by(id)
         {
             let _ = editor.switch_tab(map);
         }
@@ -144,12 +144,9 @@ pub(super) fn open_map(
 }
 
 impl map_tab::MapTabs {
-    /// The map tab of review `review` that the user was not taken to yet,
-    /// once.
-    fn take_waiting(&mut self, review: u64) -> Option<TabId> {
-        let mut tabs = self.tabs.iter_mut();
-        let tab = tabs.find(|t| t.waiting == Some(review))?;
-        tab.waiting = None;
-        Some(tab.tab)
+    /// The map tab that opening review `review` shows.
+    fn opened_by(&self, review: u64) -> Option<TabId> {
+        let mut tabs = self.tabs.iter();
+        tabs.find(|t| t.opens == Some(review)).map(|t| t.tab)
     }
 }

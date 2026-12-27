@@ -19,6 +19,10 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
+//! `<leader>sr` lists the files of Ruvi's config folder, `<leader>sw` searches the word under the cursor, and `<leader>sh`,
+//! `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
+//! all given by the host.
+//!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
 //!
@@ -40,6 +44,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::choose::Choosing;
 use self::files::FilesSource;
 use self::grep::GrepSource;
+use self::list::ListSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
@@ -49,6 +54,7 @@ use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
+pub(crate) use self::list::ListItem;
 pub use self::worker::Hooks;
 
 /// Name of the plugin.
@@ -80,6 +86,8 @@ pub struct Picker {
     /// What is being searched; `None` while the picker is closed.
     source: Option<Box<dyn PickerSource>>,
     root: PathBuf,
+    /// The project's root, while another folder is being listed.
+    project_root: Option<PathBuf>,
     /// Switches `root` to the active tab's root.
     tab_root: TabRootFollower,
     have_nerd_font: bool,
@@ -110,6 +118,7 @@ impl Picker {
             source: None,
             tab_root: TabRootFollower::new(root.clone()),
             root,
+            project_root: None,
             have_nerd_font,
             query: String::new(),
             selected: 0,
@@ -127,6 +136,11 @@ impl Picker {
     #[must_use]
     pub fn is_open(&self) -> bool {
         self.source.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// The text typed so far.
@@ -148,7 +162,7 @@ impl Picker {
     }
 
     /// Number of rows in the list.
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.source.as_ref().map_or(0, |s| s.len())
     }
 
@@ -174,11 +188,33 @@ impl Picker {
         self.show(FilesSource::new(index, scanning, self.have_nerd_font));
     }
 
+    /// Shows the file picker over `dir` instead of the project, until closed.
+    pub(crate) fn open_in(&mut self, dir: PathBuf) {
+        self.project_root = Some(std::mem::replace(&mut self.root, dir));
+        self.open();
+    }
+
     /// Shows live text search immediately, scanning the project in the background if needed.
     pub fn open_grep(&mut self) {
         self.poll();
         let (index, scanning) = self.prepare_index();
         self.show(GrepSource::new(index, scanning, self.have_nerd_font));
+    }
+
+    /// Shows the text search over the whole word `word`.
+    pub(crate) fn open_word(&mut self, word: String) {
+        self.poll();
+        let (index, scanning) = self.prepare_index();
+        self.show(GrepSource::new(index, scanning, self.have_nerd_font).of_word(word.clone()));
+        self.query = word;
+        self.refilter();
+    }
+
+    /// Shows the picker over a fixed list: help, keys or commands.
+    pub(crate) fn open_list(&mut self, title: &'static str, items: Vec<ListItem>) {
+        self.worker.cancel_grep();
+        self.show(ListSource::new(title, items));
+        self.refilter();
     }
 
     /// Shows the picker over what waits for the user.
@@ -205,6 +241,9 @@ impl Picker {
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
         self.source = None;
+        if let Some(root) = self.project_root.take() {
+            self.root = root;
+        }
         self.worker.cancel_grep();
         if self.scanning_root.take().is_some() {
             self.worker.cancel_scan();
@@ -317,6 +356,9 @@ mod files;
 
 #[path = "picker_grep.rs"]
 mod grep;
+
+#[path = "picker_list.rs"]
+mod list;
 
 #[path = "picker_pending.rs"]
 mod pending;

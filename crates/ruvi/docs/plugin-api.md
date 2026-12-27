@@ -237,9 +237,9 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
-- `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order
+- `ui/input/submit` — `{ "input", "text", "marked"?: [id], "images"?: [path] }`. The user sent the text box. `images` are PNG, JPEG, GIF or WebP files, checked by content; a pasted one is `[image N]` in the text, in the order of the list. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
-- `chat/map` — `{ "tab" }`. The user wants the chat's card on your map
+- `chat/map` — `{ "tab" }`. The user wants your map (`m`, or `-` when the chat has a place): show it, on the chat's card when it has one
 - `ui/pending/open` — `{ "id", "map"?: true }`. The user chose an item of `ui/pending`: open it where they answer, or show its card with `map`
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
@@ -274,13 +274,13 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
 | `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
-| `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map`. `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
+| `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map` (`m` sends it from any chat). `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
-| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }] }` → `{ "input" }`. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
+| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
 | `ui/input/restore` | `ui` | `{ "input", "text" }` → `null`. Gives back a text that could not be used, unless the user already wrote another |
 | `ui/input/status` | `ui` | `{ "input", "status": [{ "text", "style" }] }` → `null`. One line of styled text for the statusline, after the tab's name, such as a mode. Replaces the last one; empty shows nothing |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
@@ -357,7 +357,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
 3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |
@@ -393,7 +393,8 @@ A flow is a graph of cards, for a tour or a review:
 ```
 
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
-- **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card.
+- **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk` or `line` and `endLine`, `side`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card. Lines are 0-based and inclusive, of the proposal, or of the old text with `side: "old"`; Ruvi finds the changes they touch.
+- **`id`:** can't start with `ruvi:`. Those are the nodes Ruvi adds to a review's map for the changes that no node of the plugin is about (`:help map-review`).
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
 - **Moving around a map** is Ruvi's, the same for every plugin, with no code of its own: dragging an empty space with the mouse, keeping the box selected by the keys in the middle up to the map's edges, and gliding there (`:help map-tab`).
 - **`active`:** the first card shown; the first node by default. On an open map of cards, `active` in `ui/flow/update` and `node` in `ui/flow/focus` select that card and go to the map it is on, once no menu or text box is open. Leave them out to keep the card the user is on.

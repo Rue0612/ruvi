@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::review::DiffSide;
 use HunkDecision::{Accepted, Pending, Rejected};
 
 const BEFORE: &str = "a\nb\nc\nd\ne\nf\ng\n";
@@ -119,4 +120,30 @@ fn edits_at_the_ends_of_the_file() {
     );
     assert_eq!(with_edits("a\nb\n", "", "a\nb\nc\n"), "c\n");
     assert_eq!(with_edits("", "mine\n", ""), "mine\n");
+}
+
+/// Lines of either side find the hunks they touch; a hunk with no line on
+/// that side counts as the row it sits before.
+#[test]
+fn lines_find_their_hunks_on_either_side() {
+    let file = file(BEFORE, "A\nb\nc\ne\nf\nG\n");
+    let new = |first, last| file.hunks_on(DiffSide::Proposed, first, last);
+    assert_eq!(new(0, 0), [0]);
+    assert_eq!(new(1, 2), Vec::<usize>::new());
+    assert_eq!(new(3, 5), [1, 2]);
+    assert_eq!(file.hunks_on(DiffSide::Base, 3, 3), [1]);
+    assert_eq!(file.hunks_on(DiffSide::Base, 0, 6), [0, 1, 2]);
+}
+
+/// A decision takes its reason with it.
+#[test]
+fn a_new_decision_drops_the_old_reason() {
+    let mut file = file(BEFORE, AFTER);
+    file.decide(1, Rejected, Some("no".to_owned()));
+    assert_eq!(decisions(&file), [Pending, Rejected, Pending]);
+    assert_eq!(file.reasons.len(), 1);
+    file.decide(1, Accepted, None);
+    assert_eq!(decisions(&file), [Pending, Accepted, Pending]);
+    assert!(file.reasons.is_empty());
+    file.decide(9, Accepted, None);
 }

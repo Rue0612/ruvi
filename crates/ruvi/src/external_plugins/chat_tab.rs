@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -22,10 +23,12 @@ use ruvi_protocols::plugin::{self as wire, PERMISSION_DENIED};
 use ruvi_tui::ui::chat::{ChatFrame, render_chat};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
+use super::chat_images;
 use super::chat_mirror::ChatMirror;
 use super::host_ui::Notice;
 use super::map_tab::map_area;
 use crate::config::{ChatMoveName, RuviConfig};
+use crate::images::config::ImagesConfig;
 
 /// One plugin's chat in one tab.
 #[derive(Debug)]
@@ -42,6 +45,8 @@ struct ChatTab {
     pending: Vec<u64>,
     /// The questions asked in the chat.
     cards: Vec<Card>,
+    /// The file of each image card.
+    pub(super) images: Vec<(u64, PathBuf)>,
     /// The chat's name, as its tab shows it.
     title: String,
     /// The way to the chat on its plugin's map, when it has one.
@@ -169,6 +174,7 @@ impl ChatOptions {
 pub(crate) struct ChatTabs {
     tabs: Vec<ChatTab>,
     pub(crate) options: ChatOptions,
+    pub(super) images: ImagesConfig,
     outgoing: Vec<Notice>,
     /// What waits for the user outside the open chats, by plugin.
     items: BTreeMap<String, Vec<wire::UiPendingItem>>,
@@ -213,6 +219,7 @@ const fn kind(kind: wire::ChatBlockKind) -> ChatBlockKind {
         wire::ChatBlockKind::Permission => ChatBlockKind::Permission,
         wire::ChatBlockKind::Notice => ChatBlockKind::Notice,
         wire::ChatBlockKind::Warning => ChatBlockKind::Warning,
+        wire::ChatBlockKind::Image => ChatBlockKind::Image,
     }
 }
 
@@ -250,6 +257,7 @@ impl ChatTabs {
             marked: Vec::new(),
             pending: Vec::new(),
             cards: Vec::new(),
+            images: Vec::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
             trail: Vec::new(),
             name: String::new(),
@@ -271,13 +279,21 @@ impl ChatTabs {
         plugin: &str,
         p: wire::ChatAppendParams,
     ) -> Result<(), ResponseError> {
+        let options = self.images.clone();
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         let prev_version = chat.log.version();
-        let delta = chat
-            .log
-            .append_batch(p.blocks.into_iter().map(|b| (b.id, kind(b.kind), b.text)))
-            .map_err(|err| bad(&err))?;
+        let mut images = Vec::new();
+        let blocks = p.blocks.into_iter().map(|mut b| {
+            if b.kind == wire::ChatBlockKind::Image {
+                let (text, path) = chat_images::card(&b.text, &options);
+                images.extend(path.map(|path| (b.id, path)));
+                b.text = text;
+            }
+            (b.id, kind(b.kind), b.text)
+        });
+        let delta = chat.log.append_batch(blocks).map_err(|err| bad(&err))?;
+        chat.images.extend(images);
         Self::changed(chat, editor, prev_version, delta)
     }
 
@@ -296,6 +312,7 @@ impl ChatTabs {
             chat.marked.retain(|id| log.has(*id));
             chat.pending.retain(|id| log.has(*id));
             chat.cards.retain(|card| log.has(card.block));
+            chat.images.retain(|(id, _)| log.has(*id));
         }
         let width = chat_area(editor).width;
         chat.update_layout_for_delta(width, prev_version, delta);
@@ -317,6 +334,8 @@ impl ChatTabs {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         chat.end_question(p.block, editor);
+        // Other text: no longer the card of that file.
+        chat.images.retain(|(id, _)| *id != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
@@ -332,6 +351,8 @@ impl ChatTabs {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         chat.end_question(p.block, editor);
+        // Other text: no longer the card of that file.
+        chat.images.retain(|(id, _)| *id != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)

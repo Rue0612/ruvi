@@ -8,10 +8,12 @@
 //! hunks.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
+use ruvi_core::flow::FlowLines;
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::review::{
     BaseLines, DiffSide, ReviewFile, ReviewLayout, ReviewSession, ReviewSnapshot,
@@ -345,6 +347,19 @@ impl PluginReviews {
         if let Some(view) = self.views.get_mut(&id).filter(|v| v.tab != tab) {
             view.came_from = tab;
         }
+    }
+
+    /// The tab review `id` was opened from.
+    pub(super) fn came_from(&self, id: u64) -> Option<TabId> {
+        self.views.get(&id).map(|view| view.came_from)
+    }
+
+    /// The first hunk of file `path` of review `id` that `lines` touch.
+    pub(super) fn hunk_on(&self, id: u64, path: &Path, lines: FlowLines) -> Option<usize> {
+        let session = self.store.sessions().iter().find(|s| s.id == id)?;
+        let file = session.files.iter().find(|f| f.path.ends_with(path))?;
+        let hunks = file.hunks_on(lines.side, lines.first, lines.last);
+        hunks.first().copied()
     }
 
     /// Closes the tab of review `id`, if it has one.

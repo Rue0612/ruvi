@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use ruvi_core::editor::{EditorState, TabClose, TabCloseButton, TabId, TabSnapshot};
 use ruvi_core::layout::SplitAxis;
 use ruvi_tui::ui::{
-    CellGrid, Color, UiTheme, gutter_width, render_snapshot_to_grid, tabline_close_hit,
-    tabline_hit_test, tabline_tab_close_hit,
+    CellGrid, Color, UiTheme, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    tabline_tab_close_hit,
 };
 
 const COLS: u16 = 40;
@@ -55,11 +55,11 @@ fn hover_shows_the_icon_without_moving_tabs() {
     let (still_row, _) = row(&still, &theme);
     let (hover_row, grid) = row(&hover, &theme);
     assert!(
-        still_row.starts_with("┃a.rs    ▸b.rs    ┃c.rs    "),
+        still_row.starts_with("┃a.rs    ┃b.rs    ┃c.rs"),
         "{still_row:?}"
     );
     assert!(
-        hover_row.starts_with("┃a.rs  x ▸b.rs    ┃c.rs    "),
+        hover_row.starts_with("┃a.rs  x ┃b.rs    ┃c.rs"),
         "{hover_row:?}"
     );
     let icon = grid.get(0, 7).unwrap();
@@ -77,12 +77,12 @@ fn current_and_all_modes_pick_their_tabs() {
     assert!(
         row(&current, &theme)
             .0
-            .starts_with("┃a.rs    ▸b.rs  x ┃c.rs    ")
+            .starts_with("┃a.rs    ┃b.rs  x ┃c.rs")
     );
     assert!(
         row(&all, &theme)
             .0
-            .starts_with("┃a.rs  x ▸b.rs  x ┃c.rs  x ")
+            .starts_with("┃a.rs  x ┃b.rs  x ┃c.rs  x")
     );
 }
 
@@ -92,12 +92,12 @@ fn never_keeps_no_room() {
     assert!(
         row(&editor, &UiTheme::default())
             .0
-            .starts_with("┃a.rs ▸b.rs ┃c.rs ")
+            .starts_with("┃a.rs ┃b.rs ┃c.rs")
     );
 }
 
 /// A click on a tab's icon names that tab, not a switch; the label still
-/// switches, and the last-column `X` still closes the current tab.
+/// switches, and nothing sits in the last column.
 #[test]
 fn icon_clicks_name_their_tab() {
     let (editor, ids) = editor_with_tabs(TabCloseButton::Hover, true);
@@ -108,7 +108,7 @@ fn icon_clicks_name_their_tab() {
     assert_eq!(tabline_tab_close_hit(&tabs, tc, COLS, 6, 0), None);
     assert_eq!(tabline_tab_close_hit(&tabs, tc, COLS, 7, 1), None);
     assert_eq!(tabline_hit_test(&tabs, tc, COLS, 2, 0), Some(ids[0]));
-    assert!(tabline_close_hit(&tabs, tc, COLS, COLS - 1, 0));
+    assert_eq!(tabline_hit_test(&tabs, tc, COLS, COLS - 1, 0), None);
     let never = close(TabCloseButton::Never);
     assert_eq!(tabline_tab_close_hit(&tabs, &never, COLS, 7, 0), None);
 }
@@ -137,7 +137,6 @@ fn narrow_tabline_hit_tests_match_the_layout() {
         Some(TabId(1))
     );
     assert_eq!(tabline_hit_test(&narrow_tabs, &tc, 10, 8, 0), None);
-    assert!(tabline_close_hit(&narrow_tabs, &tc, 10, 9, 0));
 }
 
 /// Under `high-contrast`, active tabs keep black on white (21:1) while dark
@@ -174,7 +173,7 @@ fn high_contrast_resolves_tabline_foregrounds_per_state() {
 
     // Hover the preview tab: inactive multi-window `a.rs`, active multi-window `b.rs`, hovered preview `p.rs`.
     let (row_text, grid) = render(&mut editor, Some(preview));
-    let expected = "┃2 a.rs  x ▸2 b.rs  x ┋preview p.rs  x ";
+    let expected = "┃2 a.rs  x ┃2 b.rs  x ┋preview p.rs  x";
     assert!(row_text.starts_with(expected), "{row_text:?}");
 
     // Inactive tab (`┃2 a.rs  x ` at cols 0..11): count and close icon fall back to white on black.
@@ -183,7 +182,7 @@ fn high_contrast_resolves_tabline_foregrounds_per_state() {
     assert_eq!(grid.get(0, 9).unwrap().fg, t.fg);
     assert_eq!(grid.get(0, 9).unwrap().bg, t.bg);
 
-    // Active tab (`▸2 b.rs  x ` at cols 11..22): count, label, and close icon stay black on white.
+    // Active tab (`┃2 b.rs  x ` at cols 11..22): count, label, and close icon stay black on white.
     assert_eq!(grid.get(0, 12).unwrap().fg, t.count_fg);
     assert_eq!(grid.get(0, 12).unwrap().bg, t.active_bg);
     assert_eq!(grid.get(0, 20).unwrap().fg, t.close_fg);

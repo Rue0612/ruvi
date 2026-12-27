@@ -5,17 +5,15 @@ use ruvi_core::editor::TabClose;
 use super::{CellGrid, CellModifiers, TablineTheme, UiTheme, write_span};
 use crate::ui::tabline::TabSpan;
 
-/// The mark before an inactive tab's label.
+/// The mark before a tab's label: the line in the middle of its column.
 const MARK: &str = "┃";
-/// The mark before the active tab's label.
-const ACTIVE_MARK: &str = "▸";
 /// The mark of the preview tab.
 const PREVIEW_MARK: &str = "┋";
 
-/// Draws one tab. Inactive tabs start with `┃` and the active tab starts with
-/// `▸` (display width 1) and carries [`CellModifiers::MARKED`] across its span
-/// so it remains distinct under `NO_COLOR`. The current tab's label is also
-/// bold, as Neovim's `TabLineSel`. A tab under the mouse is lighter, and the
+/// Draws one tab. Every tab starts with `┃`, in the theme's
+/// `indicator_fg` on the current tab. That tab also carries
+/// [`CellModifiers::MARKED`] across its span, so it remains distinct under
+/// `NO_COLOR`, and its label is bold, as Neovim's `TabLineSel`. A tab under the mouse is lighter, and the
 /// close icon shows on the tabs [`TabClose::shows`] picks, in the room every
 /// tab keeps for it. The preview tab has a dotted mark (`┋`), gray also when
 /// current, the gray word `preview` while it shows, and an italic label.
@@ -45,8 +43,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
     };
     let (start, end) = (span.start, span.end);
     let (mark, lead_fg, label_mods) = match (span.preview, span.active) {
-        (false, true) => (ACTIVE_MARK, lead_fg, label_mods),
-        (false, false) => (MARK, lead_fg, label_mods),
+        (false, _) => (MARK, lead_fg, label_mods),
         (true, true) => (
             PREVIEW_MARK,
             t.preview_gray(),
