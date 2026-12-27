@@ -142,7 +142,7 @@ fn pty_piped_stdin_with_non_utf8_opens_readonly_and_force_quits() {
 }
 
 #[test]
-fn pty_dirty_quit_shows_e37_and_cquit_exits_with_code_1() {
+fn pty_dirty_quit_asks_and_cquit_exits_with_code_1() {
     if !needs::available(&[Need::Terminal]) {
         return;
     }
@@ -155,17 +155,11 @@ fn pty_dirty_quit_shows_e37_and_cquit_exits_with_code_1() {
             (b"\x1b[?2026l", b"ix"),
             (b"[+]", b"\x1b"),
             (b"NORMAL", b":q\r"),
-            (b"E37:", b":cq\r"),
+            (b"Save changes?", b"\x1b"),
+            (b"\x1b[?2026l", b":cq\r"),
         ],
     );
     assert_eq!(res.exit_code, 1);
-
-    let text = String::from_utf8_lossy(&res.pty_bytes);
-    // Note: FrameSerializer skips unchanged space cells between words on the cmdline row,
-    // inserting CUP sequences between words.
-    assert!(text.contains("E37:"));
-    assert!(text.contains("write"));
-    assert!(text.contains("change"));
 }
 
 #[test]
