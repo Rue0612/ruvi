@@ -2,7 +2,8 @@
 //! enforcement, target window placement, and safe cursor positioning.
 //!
 //! Capabilities (`[Ui, ProjectRead]`) are enforced by the plugin host before
-//! the call reaches this module. Here we additionally enforce the filesystem
+//! the call reaches this module, and by `PluginUi::jump` for a flow card, whose
+//! own call needs only `Ui`. Here we additionally enforce the filesystem
 //! path boundary so a plugin cannot open arbitrary files outside its allowed
 //! roots unless the user already has that file open in a buffer.
 
@@ -13,6 +14,7 @@ use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::placement::{WindowKind, WindowOpen};
+use ruvi_core::plugin_api::Capability;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
@@ -22,6 +24,12 @@ use super::invalid;
 
 fn permission_denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
+}
+
+/// What the user reads when a flow card of `plugin` may not open its file.
+pub(super) fn card_refused(plugin: &str) -> String {
+    let needed = Capability::ProjectRead;
+    format!("Plugin {plugin} can't open the file of this card: it needs the `{needed}` permission")
 }
 
 fn io_failed(err: impl std::fmt::Display) -> ResponseError {

@@ -157,7 +157,8 @@ fn is_blank(grid: &CellGrid, rect: Rect) -> bool {
         .all(|row| (rect.col..rect.col + rect.width).all(|col| cell(row, col)))
 }
 
-/// Draws the minimaps over the code of the map tab.
+/// Draws the minimaps over the code of the map tab. One that would hide
+/// code goes: it could be of a change that waits for the user's yes.
 pub(crate) fn render_minimaps(
     (view, session): (&MapView, &FlowSession),
     shown: (MinimapScope, u8),
@@ -165,7 +166,7 @@ pub(crate) fn render_minimaps(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    render_where((view, session), (shown, &|_, _| true), editor, grid, theme);
+    render_where((view, session), (shown, &is_blank), editor, grid, theme);
 }
 
 /// Which minimaps show, and whether one may be drawn in a place.

@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use ruvi_core::flow::{
     FlowActionState, FlowBorder, FlowCardState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowNodeKind, FlowNodeState, FlowPlace,
-    FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines, FlowNodeKind, FlowNodeState,
+    FlowPlace, FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
+use ruvi_core::review::DiffSide;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowAction as ProtoFlowAction, FlowBorder as ProtoFlowBorder, FlowCard as ProtoFlowCard,
@@ -14,7 +15,7 @@ use ruvi_protocols::plugin::{
     FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
     FlowLayout as ProtoFlowLayout, FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind,
     FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
-    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ViewId,
+    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ReviewSide, ViewId,
 };
 
 use super::FlowJumpTarget;
@@ -154,11 +155,13 @@ pub(super) fn jump_target_from(target: &FlowTarget) -> Option<FlowJumpTarget> {
             review,
             file,
             hunk,
+            lines,
             layout,
         } => Some(FlowJumpTarget::Review {
             review: ReviewId(*review),
             file: file.clone(),
             hunk: *hunk,
+            lines: *lines,
             layout: layout.map(|l| match l {
                 FlowReviewLayout::SideBySide => ReviewLayout::SideBySide,
                 FlowReviewLayout::Inline => ReviewLayout::Inline,
@@ -193,11 +196,23 @@ fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
             review,
             file,
             hunk,
+            line,
+            end_line,
+            side,
             layout,
         } => FlowTarget::Review {
             review: review.0,
             file: file.map(PathBuf::from),
             hunk,
+            lines: line.or(end_line).map(|_| FlowLines {
+                // An end with no start is refused as lines out of order.
+                first: line.unwrap_or(usize::MAX),
+                last: end_line.or(line).unwrap_or_default(),
+                side: match side.unwrap_or_default() {
+                    ReviewSide::New => DiffSide::Proposed,
+                    ReviewSide::Old => DiffSide::Base,
+                },
+            }),
             layout: layout.map(|l| match l {
                 ReviewLayout::SideBySide => FlowReviewLayout::SideBySide,
                 ReviewLayout::Inline => FlowReviewLayout::Inline,
