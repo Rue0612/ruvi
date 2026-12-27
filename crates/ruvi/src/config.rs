@@ -672,6 +672,8 @@ pub struct RuviConfig {
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
     pub browser: Vec<String>,
+    /// Images passed to a chat (`:help images`).
+    pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -801,6 +803,7 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
+            images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
