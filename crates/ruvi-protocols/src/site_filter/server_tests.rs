@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ruvi_core::site::Site;
 
-use super::{LiveSites, MAX_CONNECTIONS, SiteFilter};
+use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, SiteFilter};
 
 const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
 const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
@@ -198,4 +198,36 @@ fn a_connection_too_many_is_told_so_and_works_once_one_ends() {
         exchange(&socket, ASK)
     });
     assert!(again.take(100).any(|reply| reply == CONNECTED));
+}
+
+/// Why: agents share the places of one filter, and one that left must not
+/// keep its place because a site doesn't hang up.
+#[test]
+fn a_tunnel_ends_when_the_client_left_and_the_site_stays() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
+    let _filter = SiteFilter::with_dialer(&socket, listed(), dial).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.write_all(ASK.as_bytes()).unwrap();
+    let (mut site, _) = server.accept().unwrap();
+    let mut reply = [0; CONNECTED.len()];
+    client.read_exact(&mut reply).unwrap();
+
+    // While the client is there, silence ends nothing.
+    thread::sleep(LAST_WORDS * 3);
+    site.write_all(b"late").unwrap();
+    let mut late = [0; 4];
+    client.read_exact(&mut late).unwrap();
+
+    client.shutdown(Shutdown::Write).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(client.read(&mut late).unwrap(), 0);
 }
