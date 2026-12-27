@@ -398,6 +398,34 @@ fn a_proposed_review_does_not_take_the_keyboard() {
     assert_eq!(rig.editor.active_buffer_id(), buffer);
 }
 
+// Why: a review shows a project file, so proposing or updating one needs
+// `project-read` too, and the refusal is the same whatever the request says
+// (decision 0013).
+#[test]
+fn a_review_needs_project_read() {
+    let edit = r#"{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}"#;
+    let mut answers = BTreeSet::new();
+    for method in ["review/propose", "review/update"] {
+        for (file, edits) in [("{file}", edit), ("{file}", ""), ("missing.rs", "")] {
+            let request = format!(
+                r#"{{"jsonrpc":"2.0","id":7,"method":"{method}","params":{{"review":1,"changes":[{{"path":"{{root}}/{file}","edits":[{edits}]}}]}}}}"#
+            );
+            let allow = [Capability::Ui, Capability::Review];
+            let rig = Rig::start_allowing(&request, false, &allow);
+            let buffers = rig.editor.buffer_ids().count();
+            let (message, rig) = rig.answer();
+            assert!(
+                message.contains(&PERMISSION_DENIED.to_string()),
+                "{message}"
+            );
+            assert!(message.contains("`project-read`"), "{message}");
+            assert_eq!(rig.editor.buffer_ids().count(), buffers);
+            answers.insert(message.replace(method, "method"));
+        }
+    }
+    assert_eq!(answers.len(), 1, "{answers:?}");
+}
+
 // Why: `editor/open` must not open a file outside the project and the
 // plugin's data directory.
 #[test]
