@@ -316,7 +316,8 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     assert_eq!(ui.reviews.store.sessions().len(), 1);
     assert!(ui.take_notices().is_empty());
     // An answer that comes after the review is gone applies nothing.
-    ui.cancel_review(&mut editor);
+    let here = ui.reviews.in_tab(editor.active_tab_id()).unwrap();
+    ui.cancel_review(here, &mut editor);
     assert!(ui.finish_review(id, &mut editor).is_some());
 }
 
