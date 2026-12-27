@@ -388,6 +388,23 @@ fn a_rev_pin_uses_the_files_built_in_the_source() {
     }
 }
 
+/// A linked checkout can be a project that plugins may change.
+#[cfg(unix)]
+#[test]
+fn a_linked_plugin_or_source_has_no_service() {
+    for linked in [PLUGIN.to_owned(), format!("{PLUGIN}/{SOURCE_DIR}")] {
+        let world = World::new();
+        world.install(&world.publish("1.0.0", "one"), None).unwrap();
+        assert!(world.service().unwrap().is_some());
+        let folder = world.plugins().join(&linked);
+        let checkout = world.tmp.path().join("checkout");
+        std::fs::rename(&folder, &checkout).unwrap();
+        std::os::unix::fs::symlink(&checkout, &folder).unwrap();
+        let err = world.service().unwrap_err().to_string();
+        assert!(err.contains("is a link"), "{linked}: {err}");
+    }
+}
+
 #[test]
 fn a_plugin_without_a_service_has_none() {
     let world = World::new();

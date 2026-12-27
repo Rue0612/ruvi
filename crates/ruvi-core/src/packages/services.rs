@@ -160,7 +160,8 @@ pub fn service_dir(plugins_dir: &Path, plugin: &str) -> PathBuf {
 pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, PackageError> {
     let record = read_manifest(plugins_dir, plugin)
         .ok_or_else(|| PackageError::NotInstalled(plugin.to_owned()))?;
-    let source = plugins_dir.join(plugin).join(SOURCE_DIR);
+    let package = plugins_dir.join(plugin);
+    let source = package.join(SOURCE_DIR);
     let file = PluginManifestFile::load(&source, plugin)?;
     let Some(decl) = file.service else {
         return Ok(None);
@@ -169,6 +170,11 @@ pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, Pa
         name: plugin.to_owned(),
         message,
     };
+    // A checkout that a link leads to can be a project that plugins change,
+    // and they would decide what runs.
+    for dir in [&package, &source] {
+        check_directory(dir).map_err(bad)?;
+    }
     let sync = "run `ruvi --sync` to install it again";
     let (version, dir, fix) = match (record.service, record.version) {
         (Some(service), _) => {
