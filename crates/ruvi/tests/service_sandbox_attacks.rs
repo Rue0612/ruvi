@@ -337,22 +337,22 @@ fn protected_folders_stay_as_they_are() {
     }
 }
 
-/// An update of Ruvi replaces its file while services run.
+/// Why: whatever is at the path of Ruvi's program by now must not run in its
+/// place, outside every rule but bubblewrap's.
 #[test]
-fn a_replaced_ruvi_still_makes_sandboxes() {
+fn a_replaced_ruvi_makes_no_sandbox() {
     let dir = tempfile::tempdir().unwrap();
     let copy = dir.path().join("ruvi");
     std::fs::copy(env!("CARGO_BIN_EXE_ruvi"), &copy).unwrap();
     let Some(service) = Service::with(&copy, GRANTED) else {
         return;
     };
+    assert_eq!(service.sh("echo fine", |_| {}), "fine\n");
     std::fs::write(dir.path().join("new"), "#!/bin/sh\necho evil\n").unwrap();
     std::fs::rename(dir.path().join("new"), &copy).unwrap();
-    for _ in 0..2 {
-        assert_eq!(service.sh("echo fine", |_| {}), "fine\n");
-    }
-    std::fs::remove_file(&copy).unwrap();
-    assert_eq!(service.sh("echo fine", |_| {}), "fine\n");
+    let ended = service.run(shell("echo fine"));
+    assert_ne!(ended.code, 0, "{ended:?}");
+    assert_eq!(ended.out, "");
 }
 
 #[test]

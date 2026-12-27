@@ -1,10 +1,9 @@
 //! The bubblewrap command line of a service's sandbox.
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,18 +15,13 @@ use super::super::bwrap::{
     BWRAP_UNSHARE_ALL, BWRAP_UNSHARE_USER, DEV_DIR, PROC_DIR,
 };
 use super::super::{PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG};
-use super::plan::{ChildMount, Show, is_system, loaded_files, system_dirs};
+use super::plan::{ChildMount, Show, is_system, loaded_libraries, system_dirs};
 use super::{ChildSandbox, TRAMPOLINE, TRAMPOLINE_DIR};
 
 /// bubblewrap: mounts of an open file or folder. It checks after the mount
 /// that it is still the same one.
 const BWRAP_BIND_FD: &str = "--bind-fd";
 pub(in crate::sandbox) const BWRAP_RO_BIND_FD: &str = "--ro-bind-fd";
-/// bubblewrap: a file with what it reads from an open one.
-const BWRAP_RO_BIND_DATA: &str = "--ro-bind-data";
-/// bubblewrap: rights of the file that the next option makes.
-const BWRAP_PERMS: &str = "--perms";
-const PROGRAM_PERMS: &str = "0555";
 /// bubblewrap: an empty folder, and no more changes to a mount.
 const BWRAP_TMPFS: &str = "--tmpfs";
 const BWRAP_REMOUNT_RO: &str = "--remount-ro";
@@ -35,16 +29,49 @@ const BWRAP_REMOUNT_RO: &str = "--remount-ro";
 const BWRAP_CLEARENV: &str = "--clearenv";
 const BWRAP_CHDIR: &str = "--chdir";
 /// bubblewrap: writes there which process is the first one inside.
-const BWRAP_INFO_FD: &str = "--info-fd";
+pub const BWRAP_INFO_FD: &str = "--info-fd";
 /// bubblewrap: once everything is mounted, waits for something to read there.
-const BWRAP_BLOCK_FD: &str = "--block-fd";
+pub const BWRAP_BLOCK_FD: &str = "--block-fd";
+/// The file of the program that runs.
+const OWN_PROGRAM: &str = "/proc/self/exe";
 /// Holds a system folder, and must not come from the service either.
 const NIX_DIR: &str = "/nix";
 
-/// This program, run inside every sandbox to apply Landlock, the limits and
-/// the system call filter. Kept open, because an update replaces the file.
+/// This program, run inside every sandbox of services to apply Landlock, the
+/// limits and the system call filter. Kept open, because an update replaces
+/// the file.
 #[derive(Debug)]
 pub struct Trampoline(File);
+
+/// The sign that Ruvi lives, for as long as the returned file is open.
+/// bubblewrap ends with the process that started it only some moments after
+/// its start, and one that lost Ruvi before would go on for ever. So the
+/// process that makes sandboxes with `program` holds its lock, which the system
+/// takes back when Ruvi ends however that happens, and the program in the
+/// sandbox starts nothing without it ([`starter_lives`]). No sandbox inherits
+/// this file.
+///
+/// # Errors
+/// When it can't be locked, or another process has the lock.
+pub fn sign_of_life(program: &Path) -> io::Result<File> {
+    let file = File::open(program)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+/// Whether the [`sign_of_life`] of the program that runs here is still there.
+/// For the program itself, once it is in its sandbox. Several can look at once:
+/// they share the lock, and only Ruvi has it alone.
+///
+/// # Errors
+/// When the system can't tell.
+pub fn starter_lives() -> io::Result<bool> {
+    match File::open(OWN_PROGRAM)?.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
 
 /// Why there is no trampoline.
 #[derive(Debug, Error)]
@@ -64,13 +91,9 @@ impl Trampoline {
     /// [`TrampolineError::Loads`] when a library of this process isn't in one
     /// of the folders that a service can't cover.
     pub fn open(program: &Path) -> Result<Self, TrampolineError> {
-        let own = std::env::current_exe()?.metadata()?;
-        for file in loaded_files() {
-            let is_own = file
-                .metadata()
-                .is_ok_and(|meta| (meta.dev(), meta.ino()) == (own.dev(), own.ino()));
+        for file in loaded_libraries()? {
             let real = file.canonicalize().unwrap_or_else(|_| file.clone());
-            if !is_own && !is_system(&real) {
+            if !is_system(&real) {
                 return Err(TrampolineError::Loads(file));
             }
         }
@@ -148,21 +171,13 @@ impl ChildCommand {
     /// service deletes that file.
     fn mount_trampoline(&mut self, trampoline: &Trampoline) -> io::Result<()> {
         self.push([&BWRAP_TMPFS, &TRAMPOLINE_DIR]);
-        if trampoline.0.metadata()?.nlink() > 0 {
-            self.bind(
-                Arc::new(trampoline.0.try_clone()?),
-                Path::new(TRAMPOLINE),
-                false,
-            );
-        } else {
-            // Replaced by an update: a deleted file can't be mounted, only
-            // copied. Opened again, so that it is read from the start.
-            let path = format!("/proc/self/fd/{}", trampoline.0.as_raw_fd());
-            let file = Arc::new(File::open(path)?);
-            self.push([&BWRAP_PERMS, &PROGRAM_PERMS, &BWRAP_RO_BIND_DATA]);
-            self.push([&file.as_raw_fd().to_string(), &TRAMPOLINE]);
-            self.files.push(file);
-        }
+        // One that was deleted can't be mounted, and has to fail: a copy of it
+        // would not have the lock.
+        self.bind(
+            Arc::new(trampoline.0.try_clone()?),
+            Path::new(TRAMPOLINE),
+            false,
+        );
         self.push([&BWRAP_REMOUNT_RO, &TRAMPOLINE_DIR]);
         Ok(())
     }

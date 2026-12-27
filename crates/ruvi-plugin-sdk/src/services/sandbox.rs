@@ -14,6 +14,25 @@ pub enum ServiceRequest {
     /// in the sandbox ends.
     #[serde(rename = "sandbox/run")]
     Run(Box<SandboxRequest>),
+    /// Hand over every connection of the plugin's windows, each beside a
+    /// [`ServiceEvent::Connection`]. It also says that the service is ready.
+    ///
+    /// It counts once for each start of the service. The service closes its
+    /// writing half when it ends: then nobody can connect any more, and Ruvi
+    /// closes too once it handed over the last one. Ruvi closes first when the
+    /// service has to end.
+    #[serde(rename = "connections/take")]
+    TakeConnections,
+}
+
+/// What Ruvi says after [`ServiceRequest::TakeConnections`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params")]
+pub enum ServiceEvent {
+    /// A window connected. The open file beside this line is the connection,
+    /// and Ruvi doesn't read it.
+    #[serde(rename = "connection")]
+    Connection,
 }
 
 /// What Ruvi answers to [`ServiceRequest::Run`].

@@ -193,6 +193,29 @@ impl ProjectRoot {
         self
     }
 
+    /// The project that another Ruvi of the user opened, with its answers to
+    /// [`path`](Self::path), [`real`](Self::real), [`links`](Self::links),
+    /// [`chosen_by_plugin`](Self::chosen_by_plugin) and
+    /// [`way_is_known`](Self::way_is_known). Nothing is resolved again: a
+    /// plugin can have changed since then the link that led to it, which must
+    /// not hide that it did.
+    #[must_use]
+    pub const fn opened_elsewhere(
+        path: PathBuf,
+        real: PathBuf,
+        links: Vec<PathBuf>,
+        by_plugin: bool,
+        known: bool,
+    ) -> Self {
+        Self {
+            path,
+            real,
+            links,
+            by_plugin,
+            known,
+        }
+    }
+
     /// Notes whether a link in one of `folders`, each the data of a plugin,
     /// leads to this project outside it.
     #[must_use]
@@ -251,7 +274,8 @@ impl ProjectRoot {
     }
 
     /// The links on the way to it, each by its own real path.
-    pub(crate) fn links(&self) -> &[PathBuf] {
+    #[must_use]
+    pub fn links(&self) -> &[PathBuf] {
         &self.links
     }
 

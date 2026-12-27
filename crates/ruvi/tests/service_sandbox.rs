@@ -334,7 +334,10 @@ fn nothing_runs_when_a_protected_folder_can_be_written() {
     let run = |args: &[&str]| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ruvi"));
         command.args(["--sandbox-exec", "--place", path, &id, "--child"]);
-        let out = command.args(args).output().unwrap();
+        command.args(args).stderr(std::process::Stdio::piped());
+        // Or it could get what another test gives its sandbox.
+        let child = ruvi_protocols::service_sandbox::spawn_with_files(&mut command, &[]);
+        let out = child.unwrap().wait_with_output().unwrap();
         String::from_utf8(out.stderr).unwrap()
     };
     let said = run(&["--read-only", path, "--", "/bin/true"]);

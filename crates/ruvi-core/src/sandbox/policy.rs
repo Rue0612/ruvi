@@ -2,23 +2,17 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::child::ChildRules;
 use super::places::{Place, Places, ProjectRoot, Refused};
-use super::untrusted::{LastLink, open_plain};
+use super::programs::script_interpreters;
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, HOME_TOOLCHAIN_DIRS, LOADER_DIRS, OwnFiles, PROC_SELF,
     SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
     git::{self, GitDirs},
 };
 use crate::plugin_api::Capability;
-
-/// Longest `#!` line read to find a script's interpreter.
-const MAX_SHEBANG_LEN: usize = 256;
-/// Name of the program that `#!/usr/bin/env <program>` scripts go through.
-const ENV_PROGRAM: &str = "env";
 
 /// The allow list of one sandboxed process.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,6 +52,18 @@ pub struct SandboxPolicy {
 }
 
 impl SandboxPolicy {
+    /// Lets the program see `folder`, one of Ruvi's own that already exists,
+    /// and connect to the sockets in it. It can change nothing there.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is a link or can't be opened.
+    pub fn show(&mut self, folder: &Path) -> Result<(), Refused> {
+        let place = Places::new(None, &[folder]).read_only(folder)?;
+        self.places.insert(folder.to_path_buf(), place);
+        self.read.push(folder.to_path_buf());
+        Ok(())
+    }
+
     /// Whether something was at `path` that the program can't do without: all
     /// but what it only reads, which bubblewrap can leave out.
     #[must_use]
@@ -104,7 +110,7 @@ pub struct PluginSandbox<'a> {
     pub granted: &'a [Capability],
     /// Ruvi's own files, which no plugin may change.
     pub own_files: &'a OwnFiles,
-    /// The program, already resolved (see [`find_program`]).
+    /// The program, already resolved (see [`super::find_program`]).
     pub program: &'a Path,
     /// `$PATH`, for `exec` and for `#!/usr/bin/env` scripts.
     pub path_var: Option<&'a OsStr>,
@@ -288,71 +294,4 @@ fn owned<'a>(list: &'a [&'a Path]) -> impl Iterator<Item = PathBuf> + 'a {
 fn dedup(list: &mut Vec<PathBuf>) {
     let mut seen = std::collections::BTreeSet::new();
     list.retain(|p| seen.insert(p.clone()));
-}
-
-/// Finds `program` like the OS does: a name without `/` is looked up in
-/// `path_var`; a relative path with a `/` is relative to `cwd`.
-#[must_use]
-pub fn find_program(program: &str, cwd: &Path, path_var: Option<&OsStr>) -> Option<PathBuf> {
-    let path = Path::new(program);
-    if path.is_absolute() {
-        return Some(path.to_path_buf());
-    }
-    if program.contains('/') {
-        return Some(cwd.join(path));
-    }
-    std::env::split_paths(path_var?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(program))
-        .find(|candidate| is_executable(candidate))
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    const ANY_EXECUTE_BITS: u32 = 0o111;
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & ANY_EXECUTE_BITS != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(path: &Path) -> bool {
-    path.is_file()
-}
-
-/// The programs the kernel runs for a `#!` script: its interpreter and, for
-/// `#!/usr/bin/env name`, the program `name` found in `path_var`. Empty for
-/// anything that is not a script.
-#[must_use]
-pub fn script_interpreters(program: &Path, path_var: Option<&OsStr>) -> Vec<PathBuf> {
-    let Some(line) = shebang(program) else {
-        return Vec::new();
-    };
-    let mut words = line.split_whitespace();
-    let Some(interpreter) = words.next() else {
-        return Vec::new();
-    };
-    let interpreter = PathBuf::from(interpreter);
-    let mut found = vec![interpreter.clone()];
-    if interpreter.file_name() == Some(OsStr::new(ENV_PROGRAM)) {
-        let target = words.find(|w| !w.starts_with('-'));
-        let resolved = target.and_then(|name| find_program(name, Path::new("/"), path_var));
-        found.extend(resolved);
-    }
-    // The plugin writes this line: only a program may come out of it, never
-    // a directory whose programs would all become runnable.
-    found.retain(|path| is_executable(path));
-    found
-}
-
-/// The text after `#!` on the first line of `program`, if it has one.
-fn shebang(program: &Path) -> Option<String> {
-    let mut head = Vec::with_capacity(MAX_SHEBANG_LEN);
-    open_plain(program, LastLink::Follow)?
-        .take(MAX_SHEBANG_LEN as u64)
-        .read_to_end(&mut head)
-        .ok()?;
-    let rest = head.strip_prefix(b"#!")?;
-    let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
-    Some(String::from_utf8_lossy(&rest[..end]).trim().to_owned())
 }

@@ -198,7 +198,6 @@ fn service_start_answers_match_the_documented_shape() {
     for (state, wire_name) in [
         (ServiceState::Started, "started"),
         (ServiceState::Running, "running"),
-        (ServiceState::Declined, "declined"),
     ] {
         let result = ServiceStartResult {
             state,

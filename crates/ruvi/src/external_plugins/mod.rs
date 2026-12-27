@@ -40,6 +40,7 @@ mod host_ui;
 mod key_hints;
 mod keybind;
 mod load;
+pub(crate) use load::own_files;
 mod map_actions;
 mod map_cards;
 mod map_code;
@@ -61,6 +62,7 @@ pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
 mod roots;
+mod service;
 pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
@@ -166,6 +168,8 @@ pub struct Externals {
     registered: BTreeSet<(String, String)>,
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
+    /// `service/start`.
+    services: service::ServiceBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
     project: Option<ProjectRoot>,
     /// The site list of each plugin that asks for sites.
@@ -389,6 +393,8 @@ impl Externals {
             }
         }
         self.flush_streams(editor);
+        let news = self.services.poll();
+        update.messages.extend(news);
         update
     }
 

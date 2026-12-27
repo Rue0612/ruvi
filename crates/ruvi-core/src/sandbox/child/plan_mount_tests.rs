@@ -33,8 +33,10 @@ fn nothing_the_service_controls_covers_what_the_trampoline_loads() {
     ] {
         assert!(!covers(dest), "{dest}");
     }
-    // This test program itself isn't in a folder of the system.
-    let libraries = loaded_files().into_iter().filter(|file| is_system(file));
+    // Other tests of this process load grammars from temporary folders.
+    let mut libraries = loaded_libraries().unwrap();
+    libraries.retain(|file| is_system(file));
+    assert_ne!(libraries, [] as [PathBuf; 0]);
     for loaded in libraries {
         assert!(!covers(&loaded.display().to_string()), "{loaded:?}");
         let parent = loaded.parent().unwrap().display().to_string();

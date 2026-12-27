@@ -44,8 +44,10 @@ mod git;
 mod own_files;
 mod places;
 mod policy;
+mod programs;
 mod report;
 mod service;
+mod trusted;
 mod untrusted;
 mod way;
 
@@ -64,24 +66,29 @@ use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
 #[cfg(target_os = "linux")]
-pub use self::bwrap_trial::{BubblewrapProblem, ServiceBubblewrap, follows_links};
+pub use self::bwrap_trial::{
+    BubblewrapProblem, ServiceBubblewrap, follows_links, one_start_at_a_time,
+};
 pub use self::child::ChildRules;
 #[cfg(target_os = "linux")]
 pub use self::child::{
-    ChildCommand, ChildSandbox, MAX_PATHS, NotGranted, ServiceGrants, Trampoline, TrampolineError,
+    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, ChildSandbox, MAX_PATHS, NotGranted,
+    ServiceGrants, Trampoline, TrampolineError, sign_of_life, starter_lives,
 };
 pub use self::git::GitDirs;
 pub(crate) use self::git::is_git_data;
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
-pub use self::policy::{
-    PluginSandbox, SandboxPolicy, check_grant, find_program, script_interpreters,
-};
+pub use self::policy::{PluginSandbox, SandboxPolicy, check_grant};
+pub use self::programs::{find_program, script_interpreters};
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
-pub use self::service::{ServiceFolders, ServiceSandbox, SocketTooLong, service_project};
+pub use self::service::{
+    ServiceFolders, ServiceSandbox, ServiceSockets, SocketTooLong, service_project,
+};
+pub use self::trusted::find_system_program;
 pub(crate) use self::untrusted::{LastLink, open_plain};
 pub(crate) use self::way::real_path_and_link;
 pub(crate) use self::way::through_process;

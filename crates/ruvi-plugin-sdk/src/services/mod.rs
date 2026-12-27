@@ -16,7 +16,7 @@ mod lines;
 pub use client::{Files, Sandbox, StartError};
 #[cfg(all(feature = "services", target_os = "linux"))]
 pub use lines::{Line, Lines, MAX_DESCRIPTORS, MAX_LINE_LEN, Wait, send_line};
-pub use sandbox::{Limits, Mount, SandboxAnswer, SandboxRequest, ServiceRequest};
+pub use sandbox::{Limits, Mount, SandboxAnswer, SandboxRequest, ServiceEvent, ServiceRequest};
 
 /// Environment variable of a service that names its socket.
 pub const SERVICES_ENV: &str = "RUVI_SERVICES";

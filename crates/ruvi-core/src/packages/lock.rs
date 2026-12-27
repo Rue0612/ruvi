@@ -6,6 +6,7 @@
 //! `config.toml`, it travels with the user's dotfiles: `ruvi --sync` on
 //! another machine installs exactly the same commits and releases.
 
+use crate::persistence::create_private_dir;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -210,7 +211,7 @@ impl Lockfile {
         }
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         let io = |e: std::io::Error| lock_err(path, &e.to_string());
-        std::fs::create_dir_all(dir).map_err(io)?;
+        create_private_dir(dir).map_err(io)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
         std::io::Write::write_all(&mut tmp, text.as_bytes()).map_err(io)?;
         tmp.as_file().sync_all().map_err(io)?;

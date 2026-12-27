@@ -26,12 +26,15 @@ fn the_manifest_declares_one_service() {
 
 #[test]
 fn unknown_and_missing_service_fields_are_refused() {
-    let unknown = manifest().replace("[service]\n", "[service]\nshell = true\n");
-    assert!(parse_err(&unknown).contains("unknown field `shell`"));
-    let no_stop = manifest().replace("stop = [\"demo-daemon\", \"stop\"]\n", "");
-    assert!(parse_err(&no_stop).contains("missing field `stop`"));
-    let no_socket = manifest().replace("socket = \"daemon.sock\"\n", "");
-    assert!(parse_err(&no_socket).contains("missing field `socket`"));
+    // Ruvi ends a service and makes its sockets, so it names neither.
+    for (field, value) in [("shell", "true"), ("stop", "[]"), ("socket", "\"x\"")] {
+        let line = format!("[service]\n{field} = {value}\n");
+        let unknown = parse_err(&manifest().replace("[service]\n", &line));
+        let expected = format!("unknown field `{field}`");
+        assert!(unknown.contains(&expected), "{unknown}");
+    }
+    let no_command = manifest().replace("command = [\"demo-daemon\", \"run\"]\n", "");
+    assert!(parse_err(&no_command).contains("missing field `command`"));
 }
 
 #[test]
@@ -61,12 +64,8 @@ fn service_names_never_leave_their_directory() {
     ] {
         let command = manifest().replace("[\"demo-daemon\", \"run\"]", &format!("[\"{bad}\"]"));
         assert!(parse_err(&command).contains("service.command"), "{bad}");
-        let stop = manifest().replace("[\"demo-daemon\", \"stop\"]", &format!("[\"{bad}\"]"));
-        assert!(parse_err(&stop).contains("service.stop"), "{bad}");
     }
     for bad in ["../x", "/tmp/x", "a/b", ".x", "..", ""] {
-        let socket = manifest().replace("daemon.sock", bad);
-        assert!(parse_err(&socket).contains("service.socket"), "{bad}");
         let file = manifest().replace("files.demo-helper", &format!("files.\"{bad}\""));
         assert!(parse_err(&file).contains("service.files"), "{bad}");
         let asset = manifest().replace("demo-helper-asset", bad);

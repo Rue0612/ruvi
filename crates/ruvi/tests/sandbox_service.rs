@@ -17,16 +17,18 @@ mod sandbox_support;
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
+use std::fs::File;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 use needs::Need;
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::packages::service_access::{ServiceAccess, ServiceRequest};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport,
+    OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport, sign_of_life,
 };
 use sandbox_support::{
     ALLOWED, OTHER_ERROR, PROBE_ENV, PROBE_TEST, blocked, landlock_abi, launchers, layered, path,
@@ -68,6 +70,10 @@ struct Service {
 
 impl Service {
     fn new() -> Self {
+        // Without it no service starts.
+        static RUVI_LIVES: LazyLock<File> =
+            LazyLock::new(|| sign_of_life(Path::new(env!("CARGO_BIN_EXE_ruvi"))).unwrap());
+        LazyLock::force(&RUVI_LIVES);
         // Ruvi is open in a folder inside the repository.
         Self::open("code/mine/sub", &REQUESTED)
     }
@@ -352,5 +358,68 @@ fn it_runs_what_it_builds_in_its_own_folder_only() {
     for launcher in &launchers() {
         service.assert_allowed(launcher, "run", std::slice::from_ref(&own));
         service.assert_blocked(launcher, "run", &[&shared, &project]);
+    }
+}
+
+/// Why: a sandbox doesn't take away what is open already, and the terminal
+/// can leave a file open in all that it starts.
+#[test]
+fn it_does_not_run_with_a_file_that_somebody_left_open() {
+    if !can_run() {
+        return;
+    }
+    let service = Service::new();
+    let me = std::env::current_exe().unwrap();
+    for launcher in &launchers() {
+        let line = launcher
+            .service_command_line(&service.policy, &me)
+            .unwrap_or_else(|| launcher.command_line(&service.policy, &me));
+        let out = Command::new("/bin/sh")
+            .args(["-c", "exec 7<\"$0\"; exec \"$@\""])
+            .arg(service.home.join(".ssh/id_ed25519"))
+            .args(line)
+            .args([PROBE_TEST, "--exact", "--nocapture"])
+            .env(PROBE_ENV, "read:/proc/self/fd/7")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("file 7"), "{said}");
+    }
+}
+
+/// Why: bubblewrap ends with Ruvi only some moments after its start. When Ruvi
+/// is killed before, the service would run with nobody to end it.
+#[test]
+fn it_does_not_run_once_ruvi_is_gone() {
+    if !can_run() {
+        return;
+    }
+    // This process holds the lock of the file that they share.
+    let own = tempfile::tempdir().unwrap();
+    let ruvi = own.path().join("ruvi");
+    std::fs::copy(env!("CARGO_BIN_EXE_ruvi"), &ruvi).unwrap();
+    let service = Service::new();
+    let lives = sign_of_life(&ruvi).unwrap();
+    for launcher in launchers() {
+        let launcher = SandboxLauncher {
+            trampoline: ruvi.clone(),
+            ..launcher
+        };
+        assert_eq!(service.verdict(&launcher, "noop:"), ALLOWED);
+    }
+    drop(lives);
+    // Another sandbox that looks at the same moment is no sign of Ruvi.
+    let looks = File::open(&ruvi).unwrap();
+    looks.lock_shared().unwrap();
+    let me = std::env::current_exe().unwrap();
+    for launcher in launchers() {
+        let launcher = SandboxLauncher {
+            trampoline: ruvi.clone(),
+            ..launcher
+        };
+        let line = launcher.command_line(&service.policy, &me);
+        let out = Command::new(&line[0]).args(&line[1..]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("is gone"), "{said}");
     }
 }

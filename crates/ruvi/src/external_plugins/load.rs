@@ -15,9 +15,24 @@ use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
 use super::roots::Root;
+use super::service::ServiceBridge;
 use super::stream::Streams;
 use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
+use crate::service::Services;
+use crate::services_process::is_reached_from;
+
+impl Declared {
+    fn by(manifest: PluginManifestFile) -> Self {
+        let activation = manifest.activation;
+        Self {
+            commands: activation.commands,
+            keys: activation.keys,
+            filetypes: activation.filetypes.into_iter().collect(),
+            startup: activation.startup,
+        }
+    }
+}
 
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
@@ -39,6 +54,13 @@ impl Externals {
             Arc::clone(&wake),
             on_packages_changed,
         );
+        let project = root.map(|root| root.checked_against(&data_folders(paths)));
+        let services = ServiceBridge::new(
+            Services::new(paths.clone()),
+            project.clone(),
+            sandbox.is_some_and(|sandbox| sandbox.bubblewrap.is_some()),
+            Arc::clone(&wake),
+        );
         let host = PluginHost::new(config.plugin_host.host_options(), wake);
         let mut externals = Self {
             host,
@@ -49,7 +71,8 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
-            project: root.map(|root| root.checked_against(&data_folders(paths))),
+            services,
+            project,
             data_dirs: BTreeMap::new(),
             project_readers: BTreeSet::new(),
             sites: BTreeMap::new(),
@@ -79,6 +102,7 @@ impl Externals {
     ) -> (Vec<String>, Vec<String>) {
         let mut added = Vec::new();
         let mut warnings = Vec::new();
+        let mut has_service = false;
         let plugins_dir = paths.plugins_dir();
         let specs = config.plugin_specs();
         let own_files = own_files(paths, specs.iter().map(|spec| spec.name.clone()));
@@ -124,14 +148,15 @@ impl Externals {
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
             let limited = root.and_then(|r| spec.limit_message(r));
-            warnings.extend(limited.map(|why| format!("Plugin {} {why}", spec.name)));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let data_dir = paths.plugin_data_dir(&spec.name);
-            let lost = keep_in_project(&mut grants, project.as_ref(), &data_dir, &own_files);
-            warnings.extend(
-                lost.iter()
-                    .map(|lost| format!("Plugin {} {lost}", spec.name)),
-            );
+            let mut lost = keep_in_project(&mut grants, root, &data_dir, &own_files);
+            lost.extend(keep_from_services(&mut grants, paths, root).map(str::to_owned));
+            let limits = limited.iter().chain(&lost);
+            warnings.extend(limits.map(|why| format!("Plugin {} {why}", spec.name)));
+            let is_on = manifest.service.is_some() && resolved.service.is_some();
+            has_service |= is_on;
+            let service_socket = is_on.then(|| self.services.socket(&spec.name)).flatten();
             let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
@@ -150,6 +175,7 @@ impl Externals {
                     own_files: own_files.clone(),
                     granted: grants.granted.iter().copied().collect(),
                     sites,
+                    service_socket,
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -160,21 +186,15 @@ impl Externals {
                 missing: grants.missing.iter().copied().collect(),
             });
             for filetype in &manifest.activation.filetypes {
-                self.by_filetype
-                    .entry(filetype.clone())
-                    .or_default()
-                    .push(spec.name.clone());
+                let plugins = self.by_filetype.entry(filetype.clone()).or_default();
+                plugins.push(spec.name.clone());
             }
-            self.declared.insert(
-                spec.name.clone(),
-                Declared {
-                    commands: manifest.activation.commands.clone(),
-                    keys: manifest.activation.keys.clone(),
-                    filetypes: manifest.activation.filetypes.iter().cloned().collect(),
-                    startup: manifest.activation.startup,
-                },
-            );
+            self.declared
+                .insert(spec.name.clone(), Declared::by(manifest));
             added.push(spec.name.clone());
+        }
+        if has_service {
+            self.services.join();
         }
         (added, warnings)
     }
@@ -208,6 +228,23 @@ impl Externals {
         self.show_home(plugin);
         true
     }
+}
+
+/// Takes the project from a plugin when it could reach the process that manages
+/// services through it (decision 0067). Returns what to tell the user, after the
+/// plugin's name.
+fn keep_from_services(
+    grants: &mut Grants,
+    paths: &XdgPaths,
+    root: Option<&ProjectRoot>,
+) -> Option<&'static str> {
+    const ON_PROJECT: [Capability; 2] = [Capability::ProjectRead, Capability::ProjectWrite];
+    let has_project = ON_PROJECT.iter().any(|cap| grants.granted.contains(cap));
+    if !has_project || !root.is_some_and(|root| is_reached_from(root.real(), paths)) {
+        return None;
+    }
+    grants.granted.retain(|cap| !ON_PROJECT.contains(cap));
+    Some("can't use this project: it holds the socket of `ruvi --services`")
 }
 
 /// The data directories of all plugins, also of those no longer listed. The
@@ -263,7 +300,7 @@ fn keep_in_project(
 /// permissions, are programs that run outside the sandbox or say which ones
 /// do, or are written by Ruvi itself. `plugins` are the names in
 /// `config.toml`: replacing a plugin's folder would move what it may change.
-fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFiles {
+pub(crate) fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFiles {
     const KEPT: &str = "what Ruvi installed or saved";
     const PLUGIN_DATA: &str = "the folders of your plugins";
     const LOGS: &str = "Ruvi's logs";

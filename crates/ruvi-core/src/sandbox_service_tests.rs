@@ -314,13 +314,16 @@ fn the_project_of_a_service_is_the_repository_around_the_open_folder() {
 fn a_socket_is_in_ruvis_folder_and_fits_the_system() {
     let folders = World::new().folders();
     let dir = Path::new("/run/user/1000/ruvi");
-    let socket = folders.socket(dir, "demo").unwrap();
-    assert_eq!(socket, dir.join(folders.key()).join("demo.sock"));
+    let sockets = folders.sockets(dir, "demo").unwrap();
+    let of_project = dir.join(folders.key());
+    assert_eq!(sockets.client, of_project.join("demo/client.sock"));
+    // Neither folder holds the other's socket.
+    assert_eq!(sockets.inside, of_project.join("demo.inside/ruvi.sock"));
 
-    let rest = socket.as_os_str().len() - dir.as_os_str().len();
+    let rest = sockets.inside.as_os_str().len() - dir.as_os_str().len();
     let long = |len: usize| PathBuf::from(format!("/{}", "r".repeat(len - rest - 1)));
-    assert!(folders.socket(&long(107), "demo").is_ok());
-    let refused = folders.socket(&long(108), "demo").unwrap_err();
+    assert!(folders.sockets(&long(107), "demo").is_ok());
+    let refused = folders.sockets(&long(108), "demo").unwrap_err();
     assert!(refused.to_string().contains("XDG_RUNTIME_DIR"), "{refused}");
 }
 

@@ -8,6 +8,8 @@
 //! `pre_exec` hooks. The rules come from `ruvi_core::sandbox`.
 
 #[cfg(target_os = "linux")]
+pub(crate) mod open_files;
+#[cfg(target_os = "linux")]
 mod seccomp;
 #[cfg(target_os = "linux")]
 mod site_bridge;
@@ -78,7 +80,9 @@ mod backend {
         Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-    use ruvi_core::sandbox::{ChildRules, SandboxPolicy, SandboxReport, SandboxedCommand};
+    use ruvi_core::sandbox::{
+        ChildRules, SandboxPolicy, SandboxReport, SandboxedCommand, starter_lives,
+    };
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -100,6 +104,15 @@ mod backend {
     /// Applies `policy` and the system call filter to this process for good.
     /// The only connection left is to `proxy_port`.
     pub fn apply(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<SandboxReport, String> {
+        // A service lives longer than the window whose files these are.
+        if policy.service || policy.child.is_some() {
+            super::open_files::refuse_open_files()?;
+            match starter_lives() {
+                Ok(true) => {}
+                Ok(false) => return Err("the Ruvi that started this is gone".to_owned()),
+                Err(err) => return Err(format!("cannot tell whether Ruvi still runs: {err}")),
+            }
+        }
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();

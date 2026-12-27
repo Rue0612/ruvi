@@ -32,7 +32,10 @@ pub use self::args::ChildRules;
 #[cfg(target_os = "linux")]
 pub(super) use self::command::BWRAP_RO_BIND_FD;
 #[cfg(target_os = "linux")]
-pub use self::command::{ChildCommand, Trampoline, TrampolineError};
+pub use self::command::{
+    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, Trampoline, TrampolineError, sign_of_life,
+    starter_lives,
+};
 #[cfg(target_os = "linux")]
 pub use self::grants::{NotGranted, ServiceGrants};
 #[cfg(target_os = "linux")]

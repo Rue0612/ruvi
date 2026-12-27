@@ -405,7 +405,8 @@ fn check_system_cover(dest: &Path, hides: bool) -> Result<(), NotGranted> {
         return Err(reserved());
     }
     let loader = LOADER_DIRS.iter().chain([&LOADER_CONFIG_DIR]);
-    let loader = loader.map(PathBuf::from).chain(loaded_files());
+    let loaded = loaded_libraries().map_err(|_| reserved())?;
+    let loader = loader.map(PathBuf::from).chain(loaded);
     let near = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
     for needed in loader {
         let needed_real = needed.canonicalize().unwrap_or_else(|_| needed.clone());
@@ -418,12 +419,15 @@ fn check_system_cover(dest: &Path, hides: bool) -> Result<(), NotGranted> {
     Ok(())
 }
 
-/// The program files and libraries of this process, which is the same program
-/// as the trampoline.
-pub(super) fn loaded_files() -> Vec<PathBuf> {
+/// The libraries of this process, which is the same program as the
+/// trampoline. Without the program itself: a sandbox has it in a folder of its
+/// own, so the service can cover where it is out here.
+pub(super) fn loaded_libraries() -> std::io::Result<Vec<PathBuf>> {
     /// What the kernel adds to the name of a file that was replaced since.
     const REPLACED: &str = " (deleted)";
-    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let maps = std::fs::read_to_string("/proc/self/maps")?;
+    // Not `current_exe`, whose metadata is gone once the file is replaced.
+    let own = std::fs::read_link("/proc/self/exe")?;
     let runs = |line: &&str| {
         let rights = line.split(' ').nth(1);
         rights.is_some_and(|rights| rights.contains('x'))
@@ -432,10 +436,11 @@ pub(super) fn loaded_files() -> Vec<PathBuf> {
         .lines()
         .filter(runs)
         .filter_map(|line| line.find('/').map(|at| &line[at..]))
+        .filter(|path| Path::new(path) != own)
         .map(|path| PathBuf::from(path.strip_suffix(REPLACED).unwrap_or(path)))
         .collect();
     files.dedup();
-    files
+    Ok(files)
 }
 
 /// Checks what isn't a path: that a program can get it at all.

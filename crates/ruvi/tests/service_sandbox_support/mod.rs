@@ -6,13 +6,13 @@ use std::io::{PipeReader, Read, pipe};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::thread;
 
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, OwnFiles, PluginSandbox, ProjectRoot, ServiceBubblewrap, ServiceGrants,
-    Trampoline, find_program,
+    Trampoline, find_program, sign_of_life,
 };
 use ruvi_plugin_sdk::services::{
     Files, Lines, Mount, Sandbox, SandboxRequest, ServiceRequest, StartError, Wait,
@@ -27,6 +27,12 @@ pub const GRANTED: &[Capability] = &[
     Capability::ListenLocal,
 ];
 
+const RUVI: &str = env!("CARGO_BIN_EXE_ruvi");
+
+/// Without it no sandbox starts anything.
+static RUVI_LIVES: LazyLock<File> =
+    LazyLock::new(|| sign_of_life(Path::new(RUVI)).expect("sign of life"));
+
 /// How a sandbox ended.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
@@ -40,12 +46,14 @@ pub struct Service {
     _dir: tempfile::TempDir,
     base: PathBuf,
     pub broker: Arc<SandboxBroker>,
+    /// Without it no sandbox starts anything. For a program of its own.
+    _lives: Option<File>,
 }
 
 impl Service {
     /// `None` where this machine can't run these tests. CI always can.
     pub fn new() -> Option<Self> {
-        Self::with(&PathBuf::from(env!("CARGO_BIN_EXE_ruvi")), GRANTED)
+        Self::with(Path::new(RUVI), GRANTED)
     }
 
     /// With another `program` as the trampoline, and other permissions.
@@ -85,6 +93,12 @@ impl Service {
         .policy()
         .expect("policy");
         let grants = ServiceGrants::new(&policy, &[base.join("sockets")]).expect("grants");
+        let lives = if program == Path::new(RUVI) {
+            LazyLock::force(&RUVI_LIVES);
+            None
+        } else {
+            Some(sign_of_life(program).expect("sign of life"))
+        };
         let trampoline = Trampoline::open(program).expect("trampoline");
         let broker = SandboxBroker::new(bubblewrap, trampoline, grants).expect("broker");
         let listener = UnixListener::bind(base.join("sockets/ask")).expect("socket");
@@ -107,6 +121,7 @@ impl Service {
             _dir: dir,
             base,
             broker,
+            _lives: lives,
         })
     }
 

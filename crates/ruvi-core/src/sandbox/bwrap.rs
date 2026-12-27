@@ -3,10 +3,12 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use super::{PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG, SandboxPolicy, find_program};
+use super::{
+    PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG, SandboxPolicy, find_program, find_system_program,
+};
 
-/// Program name of bubblewrap, looked up on `$PATH`. Ruvi never installs
-/// it (`:help plugin-sandbox`).
+/// Program name of bubblewrap. Ruvi never installs it (`:help
+/// plugin-sandbox`).
 pub const BUBBLEWRAP_PROGRAM: &str = "bwrap";
 /// Prefix of the error lines bubblewrap writes on stderr when it cannot set
 /// up the namespaces.
@@ -51,11 +53,13 @@ pub struct SandboxLauncher {
 }
 
 impl SandboxLauncher {
-    /// A launcher for `trampoline` that uses bubblewrap when `path_var`
-    /// has it.
+    /// A launcher for `trampoline` that uses bubblewrap when the system has
+    /// it, the same one as services do ([`find_system_program`]), or else when
+    /// `path_var` has it.
     #[must_use]
     pub fn new(trampoline: PathBuf, path_var: Option<&OsStr>) -> Self {
-        let bubblewrap = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var);
+        let bubblewrap = find_system_program(BUBBLEWRAP_PROGRAM, path_var)
+            .or_else(|| find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var));
         let blocks_userns = bubblewrap.as_deref().is_some_and(can_block_userns);
         Self {
             trampoline,

@@ -93,26 +93,33 @@ impl PersistencePaths {
     }
 }
 
+/// Creates `dir` and any missing parents for the user alone (`0o700`), whatever
+/// the umask: with `002`, the default of some systems, others could write in
+/// them. One that is there stays as it is.
+///
+/// # Errors
+/// When one can't be created.
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let mut make = fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(dir)
+}
+
 /// Ensures `dir` (and any missing parents) exists with private `0o700` permissions on Unix.
 pub fn ensure_secure_dir(dir: &Path) -> io::Result<()> {
     if dir.as_os_str().is_empty() {
         return Ok(());
     }
 
+    create_private_dir(dir)?;
     #[cfg(unix)]
     {
-        use std::fs::DirBuilder;
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-
-        DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-        Ok(())
     }
-
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
-    }
+    Ok(())
 }
 
 /// Atomically writes `bytes` to `path` via a same-directory temp file with `0o600` mode on Unix.

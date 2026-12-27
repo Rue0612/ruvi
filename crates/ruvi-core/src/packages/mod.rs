@@ -8,6 +8,7 @@
 //! shell, not in the open folder), checks out the exact pinned commit, and
 //! verifies it.
 
+use crate::persistence::create_private_dir;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -502,7 +503,7 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
         name: spec.name.clone(),
         message,
     };
-    std::fs::create_dir_all(packages_dir).map_err(|e| install_err(e.to_string()))?;
+    create_private_dir(packages_dir).map_err(|e| install_err(e.to_string()))?;
     // Fetch next to the destination so the final copy never crosses filesystems.
     let checkout = tempfile::Builder::new()
         .prefix(".fetch-")

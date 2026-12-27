@@ -123,15 +123,13 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
             }
             dispatch_call(conn, ctx, id, method, params);
         }
-        Some(Access::Service) => refuse(
-            PERMISSION_DENIED,
-            "this Ruvi doesn't start services yet".to_owned(),
-        ),
         Some(Access::Open) if method == methods::LOG => {
             // `log` is a notification; as a request it is just acknowledged.
             let _ = conn.respond(id, Ok(Value::Null));
         }
-        Some(Access::Open) => dispatch_call(conn, ctx, id, method, params),
+        // The host finds out itself whether the plugin has a service, and
+        // tells the user what is missing.
+        Some(Access::Service | Access::Open) => dispatch_call(conn, ctx, id, method, params),
     }
 }
 
