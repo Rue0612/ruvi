@@ -278,8 +278,7 @@ pub(super) struct Rules<'a> {
     pub read: Option<&'a Path>,
     /// Folders it may change. They are `data_dir` or in it.
     pub writable: &'a [&'a Path],
-    /// The writable folder where it may listen, and whose worktrees are its
-    /// own.
+    /// The writable folder where it may listen.
     pub own: &'a Path,
     /// The plugin's data directory.
     pub data_dir: &'a Path,
@@ -306,7 +305,7 @@ impl Rules<'_> {
             policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            apply_project_rules(&mut policy, root, self.own, self.granted);
+            apply_project_rules(&mut policy, root, self.granted);
         }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.extend(owned(self.installed));
@@ -352,12 +351,7 @@ impl Rules<'_> {
 }
 
 /// Applies `project-read`, `project-write` and `git-write` rules for `root`.
-fn apply_project_rules(
-    policy: &mut SandboxPolicy,
-    project: &ProjectRoot,
-    data_dir: &Path,
-    granted: &[Capability],
-) {
+fn apply_project_rules(policy: &mut SandboxPolicy, project: &ProjectRoot, granted: &[Capability]) {
     let root = project.path();
     let project_write = granted.contains(&Capability::ProjectWrite);
     if project_write {
@@ -366,7 +360,7 @@ fn apply_project_rules(
         policy.read.push(root.to_path_buf());
     }
     if granted.contains(&Capability::GitWrite) {
-        git::apply_git_write_rules(policy, project, data_dir, project_write);
+        git::apply_git_write_rules(policy, project, project_write);
     } else if project_write {
         policy.protected.push(root.join(GIT_DIR));
     }
@@ -409,7 +403,7 @@ pub fn check_grant(
     own_files: &OwnFiles,
 ) -> Result<(), Refused> {
     let mut policy = SandboxPolicy::default();
-    apply_project_rules(&mut policy, root, data_dir, &[capability]);
+    apply_project_rules(&mut policy, root, &[capability]);
     let places = Places::new(Some(root), &[data_dir]);
     find_places(&mut policy, &places, data_dir, own_files)
 }

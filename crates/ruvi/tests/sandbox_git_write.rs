@@ -22,11 +22,10 @@ use std::path::Path;
 use std::process::Command;
 
 use ruvi_core::plugin_api::Capability;
-use ruvi_core::sandbox::{
-    GIT_CONFIG_FILE, GIT_DIR, GIT_HOOKS_DIR, GIT_WORKTREES_DIR, ProjectRoot, prepare_git_write,
-};
+use ruvi_core::sandbox::{GIT_CONFIG_FILE, GIT_DIR, GIT_HOOKS_DIR, GIT_WORKTREES_DIR};
 use sandbox_support::{
-    ALLOWED, GIT_PROBE_SEPARATOR, World, blocked, landlock_abi, launchers, layered, path,
+    ALLOWED, GIT_PROBE_BRANCH, GIT_PROBE_SEPARATOR, World, blocked, landlock_abi, launchers,
+    layered, path,
 };
 
 /// Files and directories of a git directory that make git run code or that
@@ -59,19 +58,18 @@ fn host_git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// A world whose project is a git repository with one commit, prepared for
-/// `git-write` the way Ruvi does before it starts a plugin.
+/// A world whose project is a git repository with one commit.
 fn repo_world() -> World {
     let w = World::new();
     host_git(&w.project, &["init", "-q"]);
     host_git(&w.project, &["commit", "-q", "--allow-empty", "-m", "init"]);
-    prepare_git_write(&ProjectRoot::new(&w.project)).expect("prepare git-write");
     w
 }
 
 /// With `exec` and `git-write` only (the harness grants of decision 0008),
-/// a plugin adds a worktree in its data directory, commits there, and
-/// locks and unlocks it, with Landlock alone and inside bubblewrap.
+/// a plugin adds a worktree in its data directory, with its record there too,
+/// commits, and locks and unlocks it, with Landlock alone and inside
+/// bubblewrap. The branch is in the project.
 #[test]
 fn git_write_runs_a_harness_worktree_flow() {
     if !needs::available(&[Need::NestedSandbox]) {
@@ -92,6 +90,11 @@ fn git_write_runs_a_harness_worktree_flow() {
         let granted = [Capability::Exec, Capability::GitWrite];
         assert_eq!(w.verdict(&l, &granted, &action), ALLOWED, "{l:?}");
         assert!(checkout.join("agent.txt").is_file());
+        assert!(!git_dir.join(GIT_WORKTREES_DIR).exists());
+        host_git(
+            &w.project,
+            &["cat-file", "-e", &format!("{GIT_PROBE_BRANCH}:agent.txt")],
+        );
     }
 }
 
@@ -154,32 +157,60 @@ fn git_write_with_project_write_keeps_code_read_only_under_bubblewrap() {
     }
 }
 
-/// Inside bubblewrap, the admin directory of the user's own linked worktree
-/// stays read-only (its `commondir` would redirect that worktree), while
-/// the plugin can still add worktrees of its own next to it.
+/// No record of a worktree can be changed, made or removed, with Landlock
+/// alone and inside bubblewrap: neither one from before the plugin started nor
+/// one that says it is the plugin's.
 #[test]
-fn git_write_keeps_the_users_other_worktrees_read_only() {
+fn git_write_only_reads_the_records_of_worktrees() {
     if !needs::available(&[Need::NestedSandbox]) {
         return;
     }
     if landlock_abi().is_none() {
         return;
     }
-    let Some(l) = layered() else { return };
     let w = repo_world();
-    let users = w.outside.join("users-feature");
-    host_git(
-        &w.project,
-        &["worktree", "add", "-q", "-b", "feature", &path(&users)],
-    );
-    let worktrees = w.project.join(GIT_DIR).join(GIT_WORKTREES_DIR);
-    let admin = worktrees.join("users-feature");
-    assert!(admin.is_dir());
-    let granted = [Capability::GitWrite];
-    let verdict = w.probe_path(&l, &granted, "write", &admin.join("commondir"));
-    assert!(blocked(verdict), "{verdict}");
-    let own = worktrees.join("plugin-made");
-    assert_eq!(w.probe_path(&l, &granted, "mkdir", &own), ALLOWED);
+    let add = |name: &str, checkout: &Path| {
+        let checkout = path(checkout);
+        host_git(&w.project, &["worktree", "add", "-qb", name, &checkout]);
+    };
+    add("feature", &w.outside.join("feature"));
+    add("in-data", &w.data.join("in-data"));
+    let records = w.project.join(GIT_DIR).join(GIT_WORKTREES_DIR);
+    let granted = [Capability::ProjectRead, Capability::GitWrite];
+    for l in launchers() {
+        for name in ["feature", "in-data"] {
+            let record = records.join(name);
+            assert_eq!(
+                w.probe_path(&l, &granted, "read", &record.join("HEAD")),
+                ALLOWED
+            );
+            for file in ["gitdir", "commondir", "HEAD", "config.worktree"] {
+                let verdict = w.probe_path(&l, &granted, "write", &record.join(file));
+                assert!(blocked(verdict), "{l:?}: {name}/{file}: {verdict}");
+            }
+        }
+        let new = records.join("new");
+        assert!(blocked(w.probe_path(&l, &granted, "mkdir", &new)), "{l:?}");
+    }
+}
+
+/// The same for the first worktree the user adds while a plugin runs: the
+/// folder of the records isn't there yet when it starts.
+#[test]
+fn git_write_does_not_make_the_folder_of_the_records() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
+    if landlock_abi().is_none() {
+        return;
+    }
+    let w = repo_world();
+    let records = w.project.join(GIT_DIR).join(GIT_WORKTREES_DIR);
+    for l in launchers() {
+        let verdict = w.probe_path(&l, &[Capability::GitWrite], "mkdir", &records);
+        assert!(blocked(verdict), "{l:?}: {verdict}");
+        assert!(!records.exists());
+    }
 }
 
 /// A `.git` file that does not check out, or no `.git` at all, starts the

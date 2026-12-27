@@ -11,15 +11,16 @@
 //! git directory stays read-only. This works with Landlock alone, which can
 //! only allow, and bubblewrap mounts the same layout.
 //!
-//! What this allows is what a harness needs (decision 0008): `git worktree
-//! add`, commits, `git worktree lock` and `remove` in the plugin's own
-//! worktrees. Git cannot delete a branch this way, because it rewrites
-//! `packed-refs` in the git directory itself to do that.
+//! `worktrees/` stays read-only too. It has one record for each linked
+//! worktree, and a record can send Git to another `commondir`. The user's
+//! worktrees have theirs there, and nothing in a record proves who made it.
+//! So a plugin keeps the records of its own worktrees in its data directory,
+//! in a git directory that shares this one's data (`:help plugin-sandbox`,
+//! decision 0072).
 //!
-//! Inside `worktrees/`, the admin directories of the user's own linked
-//! worktrees stay read-only too (their `commondir` would redirect those
-//! worktrees just like the main one). Only bubblewrap can carve them out of
-//! the writable `worktrees/`; [`super::SandboxReport::warning`] says so.
+//! This is what a harness needs (decision 0008): commits, and worktrees of
+//! its own. Git cannot delete a branch this way, because it rewrites
+//! `packed-refs` in the git directory itself to do that.
 
 use std::path::{Path, PathBuf};
 
@@ -27,12 +28,11 @@ use super::untrusted::read_untrusted;
 use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
 
 /// Directories of the common git directory that `git-write` makes writable:
-/// the object store, the refs and their logs, the admin directories of
-/// linked worktrees and, for repositories that use it, the reftable store.
-pub const GIT_WRITABLE_DIRS: &[&str] = &["objects", "refs", "logs", "worktrees", "reftable"];
-/// The directory of the common git directory that holds one admin directory
-/// per linked worktree. Ruvi creates it before a `git-write` plugin starts,
-/// because the plugin cannot create it in the read-only git directory.
+/// the object store, the refs and their logs and, for repositories that use
+/// it, the reftable store.
+pub const GIT_WRITABLE_DIRS: &[&str] = &["objects", "refs", "logs", "reftable"];
+/// The directory of the common git directory that holds one record for each
+/// linked worktree. `git-write` never opens it.
 pub const GIT_WORKTREES_DIR: &str = "worktrees";
 /// File in a git directory that points to the common git directory.
 const COMMONDIR_FILE: &str = "commondir";
@@ -75,35 +75,12 @@ impl GitDirs {
             && !common.join(COMMONDIR_FILE).exists();
         is_git_dir.then_some(Self { common })
     }
-
-    /// The directory that holds the linked worktrees' admin directories.
-    #[must_use]
-    pub fn worktrees(&self) -> PathBuf {
-        self.common.join(GIT_WORKTREES_DIR)
-    }
 }
 
-/// Creates the common git directory's `worktrees/` for a `git-write`
-/// plugin, which cannot create it itself. Does nothing outside a git
-/// repository.
-///
-/// # Errors
-///
-/// When the directory cannot be created.
-pub fn prepare_git_write(root: &ProjectRoot) -> std::io::Result<()> {
-    match GitDirs::find(root) {
-        Some(dirs) => std::fs::create_dir_all(dirs.worktrees()),
-        None => Ok(()),
-    }
-}
-
-/// Applies `git-write` for the project at `root`. `data_dir` is the
-/// plugin's data directory: worktrees checked out there are the plugin's
-/// own and stay writable.
+/// Applies `git-write` for the project at `root`.
 pub(super) fn apply_git_write_rules(
     policy: &mut SandboxPolicy,
     project: &ProjectRoot,
-    data_dir: &Path,
     project_write: bool,
 ) {
     let root = project.path();
@@ -126,9 +103,6 @@ pub(super) fn apply_git_write_rules(
     for dir in GIT_WRITABLE_DIRS {
         policy.write.push(dirs.common.join(dir));
     }
-    policy
-        .protected
-        .extend(foreign_worktree_admin_dirs(&dirs.worktrees(), data_dir));
 }
 
 /// The common directory of the linked worktree whose `.git` file is
@@ -146,26 +120,6 @@ fn linked_common_dir(root: &Path, dot_git: &Path) -> Option<PathBuf> {
         && back.file_name() == dot_git.file_name()
         && std::fs::canonicalize(back.parent()?).ok()? == root;
     agrees.then_some(common)
-}
-
-/// The admin directories in `worktrees` that belong to worktrees outside
-/// `data_dir`: the user's own, kept read-only.
-fn foreign_worktree_admin_dirs(worktrees: &Path, data_dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(worktrees) else {
-        return Vec::new();
-    };
-    let data_dir = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|admin| std::fs::symlink_metadata(admin).is_ok_and(|m| m.is_dir()))
-        .filter(|admin| {
-            // A checkout that is gone (prunable) has no canonical path.
-            let checkout = read_pointer(&admin.join(GITDIR_FILE))
-                .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
-            !checkout.is_some_and(|p| p.starts_with(&data_dir))
-        })
-        .collect()
 }
 
 /// The first line of a git pointer file (`commondir`, `gitdir`), trimmed.
