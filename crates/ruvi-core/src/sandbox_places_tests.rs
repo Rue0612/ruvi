@@ -197,24 +197,22 @@ fn the_shells_directory_tells_how_the_user_came() {
     let world = World::new();
     std::fs::create_dir(world.at("project/sub")).unwrap();
     symlink(world.at("project"), world.at("data/away")).unwrap();
-    let data = world.at("data");
-    let root = ProjectRoot::new(&world.at("project"));
-    assert!(!root.leaves(&data));
-    assert!(
-        root.clone()
-            .opened_from(&world.at("data/away"))
-            .leaves(&data)
-    );
-    // The project is found from a folder in it, too.
+    // A project is found from a folder in it, or named with `..`.
     symlink(world.at("project/sub"), world.at("data/part")).unwrap();
-    assert!(
-        root.clone()
-            .opened_from(&world.at("data/part"))
-            .leaves(&data)
-    );
-    // The directory of a shell that isn't in this project says nothing.
     symlink(world.at("other"), world.at("data/else")).unwrap();
-    assert!(!root.opened_from(&world.at("data/else")).leaves(&data));
+    symlink(world.at("project"), world.at("mine")).unwrap();
+    std::fs::create_dir(world.at("data/real")).unwrap();
+    let root = ProjectRoot::new(&world.at("project"));
+    let by_plugin = |shell: &str| {
+        let root = root.clone().opened_from(&world.at(shell));
+        root.checked_against(&[world.at("data")]).chosen_by_plugin()
+    };
+    for link in ["data/away", "data/part", "data/else"] {
+        assert!(by_plugin(link), "{link}");
+    }
+    for fine in ["project", "mine", "data/real", "other"] {
+        assert!(!by_plugin(fine), "{fine}");
+    }
 }
 
 /// `$PATH` can name folders of the project, but no link in there opens

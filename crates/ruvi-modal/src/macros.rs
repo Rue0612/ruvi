@@ -40,6 +40,14 @@ impl MacroRecorder {
         self.active.is_some()
     }
 
+    /// Returns the register currently being recorded, if any.
+    pub(crate) const fn recording_register(&self) -> Option<char> {
+        match self.active {
+            Some(ref rec) => Some(rec.reg),
+            None => None,
+        }
+    }
+
     /// Begins recording into `reg` (`'a'..='z'`, `'A'..='Z'` for append, `'0'..='9'`).
     pub(crate) fn start_recording(&mut self, reg: char) -> Result<(), ModalError> {
         if !is_valid_macro_register(reg) {

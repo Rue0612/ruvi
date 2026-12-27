@@ -144,7 +144,7 @@ impl Rig {
         let (loaded, warnings) = Externals::load(
             &config,
             &paths,
-            Some(&root),
+            Some(ruvi_core::sandbox::ProjectRoot::new(&root)),
             None,
             Arc::new(|| {}),
             Arc::new(|_| {}),

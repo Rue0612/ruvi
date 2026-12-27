@@ -270,6 +270,7 @@ pub struct ProjectRoot {
     real: PathBuf,
     /// The links that led to it.
     links: Vec<PathBuf>,
+    by_plugin: bool,
 }
 
 impl ProjectRoot {
@@ -289,21 +290,37 @@ impl ProjectRoot {
             path: if goes_up { real.clone() } else { path },
             real,
             links,
+            by_plugin: false,
         }
     }
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
+    /// For a project named from there, also with `..`.
     #[must_use]
     pub fn opened_from(mut self, shell_dir: &Path) -> Self {
         if shell_dir.is_absolute() {
-            let way = follow(shell_dir);
-            // The project can also start above the shell's directory.
-            if self.real.starts_with(&way.real) || way.real.starts_with(&self.real) {
-                self.links.extend(way.links);
-            }
+            self.links.extend(follow(shell_dir).links);
         }
         self
+    }
+
+    /// Notes whether a link in one of `folders`, each the data of a plugin,
+    /// leads to this project outside it.
+    #[must_use]
+    pub fn checked_against(mut self, folders: &[PathBuf]) -> Self {
+        self.by_plugin = folders.iter().any(|folder| {
+            let folder = follow(folder).real;
+            !self.real.starts_with(&folder) && self.links.iter().any(|l| l.starts_with(&folder))
+        });
+        self
+    }
+
+    /// Whether a plugin's link, not the user, chose the project
+    /// ([`Self::checked_against`]).
+    #[must_use]
+    pub const fn chosen_by_plugin(&self) -> bool {
+        self.by_plugin
     }
 
     /// The project's real folder, without links.
@@ -318,17 +335,9 @@ impl ProjectRoot {
         &self.path
     }
 
-    /// Whether a link is in the way to it.
-    pub(crate) const fn through_link(&self) -> bool {
-        !self.links.is_empty()
-    }
-
-    /// Whether a link in `folder` leads to this project outside it: the link,
-    /// not the user, chose the project.
-    #[must_use]
-    pub fn leaves(&self, folder: &Path) -> bool {
-        let folder = follow(folder).real;
-        !self.real.starts_with(&folder) && self.links.iter().any(|l| l.starts_with(&folder))
+    /// The links on the way to it, each by its own real path.
+    pub(crate) fn links(&self) -> &[PathBuf] {
+        &self.links
     }
 
     /// Checks that the folder is still the same one.
@@ -432,37 +441,43 @@ struct OwnFile {
     folder: Option<PathBuf>,
 }
 
-impl OwnFiles {
-    /// Protects `path` from plugins that may change a folder that holds it.
-    /// `name` is what the user calls it.
-    pub fn add_file(&mut self, path: &Path, name: &'static str) {
-        self.add(path, name, false);
-    }
-
-    /// Protects `path` and everything in it.
-    pub fn add_folder(&mut self, path: &Path, name: &'static str) {
-        self.add(path, name, true);
-    }
-
-    /// Links in `folder` can be a plugin's work, so none may choose what
-    /// another path means.
-    pub fn add_changeable(&mut self, folder: &Path) {
-        self.changeable.push(follow(folder).real);
-    }
-
-    fn add(&mut self, path: &Path, name: &'static str, folder: bool) {
+impl OwnFile {
+    fn new(path: &Path, name: &'static str) -> Self {
         // It can be missing now and made later: then this is where.
         let Way { real, links } = follow(path);
-        let mut found = vec![path.to_path_buf(), real.clone()];
+        let mut found = vec![path.to_path_buf(), real];
         found.extend(links);
         let parents = found.iter().filter_map(|path| path.parent());
         let parents: Vec<_> = parents.map(Path::to_path_buf).collect();
         found.extend(parents);
-        self.files.push(OwnFile {
+        Self {
             name,
             found,
-            folder: folder.then_some(real),
+            folder: None,
+        }
+    }
+}
+
+impl OwnFiles {
+    /// Protects `path` from plugins that may change a folder that holds it.
+    /// `name` is what the user calls it.
+    pub fn add_file(&mut self, path: &Path, name: &'static str) {
+        self.files.push(OwnFile::new(path, name));
+    }
+
+    /// Protects `path` and everything in it, except what
+    /// [`Self::add_changeable`] adds.
+    pub fn add_folder(&mut self, path: &Path, name: &'static str) {
+        self.files.push(OwnFile {
+            folder: Some(follow(path).real),
+            ..OwnFile::new(path, name)
         });
+    }
+
+    /// Plugins may change `folder`. Links in it can be their work, so none may
+    /// choose what another path means.
+    pub fn add_changeable(&mut self, folder: &Path) {
+        self.changeable.push(follow(folder).real);
     }
 
     /// Checks that a plugin may change `place`, whose real path is `real`.
@@ -470,10 +485,11 @@ impl OwnFiles {
     /// # Errors
     /// [`Refused::Own`] when it reaches one of these files.
     pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
+        let allowed = self.changeable.iter().any(|dir| real.starts_with(dir));
         let reached = self.files.iter().find(|own| {
             let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
             let inside = |folder: &PathBuf| real.starts_with(folder);
-            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
+            own.found.iter().any(held) || (!allowed && own.folder.as_ref().is_some_and(inside))
         });
         reached.map_or(Ok(()), |own| {
             Err(Refused::Own {

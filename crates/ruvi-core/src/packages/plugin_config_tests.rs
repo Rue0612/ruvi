@@ -36,7 +36,7 @@ fn an_override_through_a_link_only_takes_permissions_away() {
     let resolved = wide.resolved_for_project(&root);
     assert_eq!(resolved.allow, [Ui]);
     assert!(resolved.env.is_empty() && resolved.config.is_empty());
-    let said = wide.linked_override_message(&root).unwrap();
+    let said = wide.limit_message(&root).unwrap();
     assert!(said.contains(link.to_str().unwrap()), "{said}");
 
     // It adds nothing to a shorter override either.
@@ -53,13 +53,12 @@ fn an_override_through_a_link_only_takes_permissions_away() {
     ]);
     assert_eq!(hidden.resolved_for_project(&root).allow, [Ui]);
 
-    // A longer override with a real path decides alone.
+    // Not even a longer override with a real path adds to it.
     let longer = spec(vec![
-        entry(&link, &[]),
-        entry(&project.join("part"), &[ProjectWrite]),
+        entry(&link, &[Ui]),
+        entry(&project.join("part"), &[Ui, ProjectWrite]),
     ]);
-    assert_eq!(longer.resolved_for_project(&root).allow, [ProjectWrite]);
-    assert_eq!(longer.linked_override_message(&root), None);
+    assert_eq!(longer.resolved_for_project(&root).allow, [Ui]);
 }
 
 /// Why: some systems keep the home folder behind a link.
@@ -74,8 +73,91 @@ fn a_link_to_the_home_folder_is_not_one_of_a_plugin() {
     for raw in ["~/code", code.to_str().unwrap()] {
         let folder = override_folder(raw, Some(&home));
         assert_eq!(folder.real(), base.join("var/me/code"));
-        assert!(!folder.through_link(), "{raw}");
+        assert!(folder.links().is_empty(), "{raw}");
     }
-    symlink(&code, home.join("mine")).unwrap();
-    assert!(override_folder("~/mine", Some(&home)).through_link());
+    symlink("code", home.join("mine")).unwrap();
+    assert_eq!(override_folder("~/mine", Some(&home)).links().len(), 1);
+}
+
+/// Why: the limits of a folder hold for all that is opened from it.
+#[test]
+fn a_link_in_a_folder_keeps_the_limits_of_that_folder() {
+    use Capability::{Exec, ProjectRead, Ui};
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    fs::create_dir_all(base.join("work/narrow")).unwrap();
+    fs::create_dir_all(base.join("work/other/app")).unwrap();
+    symlink(base.join("work/other/app"), base.join("work/narrow/app")).unwrap();
+    symlink(base.join("work/other/app"), base.join("work/mine")).unwrap();
+    let mut spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui, Exec],
+        env: vec!["TOKEN".to_owned(), "SECRET".to_owned()],
+        projects: vec![entry(&base.join("work/narrow"), &[Ui, ProjectRead])],
+        ..PluginSpec::default()
+    };
+    let through = ProjectRoot::new(&base.join("work/narrow/app"));
+    let resolved = spec.resolved_for_project(&through);
+    assert_eq!(resolved.allow, [Ui]);
+    assert_eq!(resolved.env, ["TOKEN"]);
+    assert!(spec.limit_message(&through).unwrap().contains("led here"));
+
+    // The user's own link, in a folder whose entry holds the project too.
+    let mine = ProjectRoot::new(&base.join("work/mine"));
+    spec.projects.push(entry(&base.join("work"), &[Ui]));
+    spec.projects
+        .push(entry(&base.join("work/other"), &[Ui, Exec]));
+    assert_eq!(spec.resolved_for_project(&mine).allow, [Ui, Exec]);
+    assert_eq!(spec.limit_message(&mine), None);
+}
+
+/// Why: a plugin would borrow what the user gave to another project.
+#[test]
+fn a_plugins_link_brings_nothing_of_the_projects_entry() {
+    use Capability::{Exec, Ui};
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (data, project) = (base.join("data"), base.join("project"));
+    fs::create_dir(&data).unwrap();
+    fs::create_dir(&project).unwrap();
+    symlink(&project, data.join("away")).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui],
+        projects: vec![entry(&project, &[Ui, Exec])],
+        ..PluginSpec::default()
+    };
+    let open = |path: &Path| ProjectRoot::new(path).checked_against(std::slice::from_ref(&data));
+    let own = spec.resolved_for_project(&open(&project));
+    assert_eq!((own.allow.len(), own.env.len()), (2, 1));
+    let borrowed = spec.resolved_for_project(&open(&data.join("away")));
+    assert_eq!(borrowed.allow, [Ui]);
+    assert!(borrowed.env.is_empty() && borrowed.config.is_empty());
+}
+
+/// Why: the limits of an entry count for the folder it names in
+/// `config.toml`, wherever that leads.
+#[test]
+fn an_entry_counts_by_its_written_path_too() {
+    use Capability::{Exec, Ui};
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (narrow, wide) = (base.join("narrow"), base.join("wide"));
+    fs::create_dir_all(narrow.join("app")).unwrap();
+    fs::create_dir_all(wide.join("app")).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui, Exec],
+        projects: vec![entry(&narrow, &[Ui]), entry(&wide.join("app"), &[Ui, Exec])],
+        ..PluginSpec::default()
+    };
+    let opened = ProjectRoot::new(&narrow.join("app"));
+    fs::rename(&narrow, base.join("old")).unwrap();
+    symlink(&wide, &narrow).unwrap();
+    // Saving `config.toml` looks at the entries again.
+    assert_eq!(spec.resolved_for_project(&opened).allow, [Ui]);
+    let reopened = ProjectRoot::new(&narrow.join("app"));
+    assert_eq!(spec.resolved_for_project(&reopened).allow, [Ui]);
+    let own = ProjectRoot::new(&wide.join("app"));
+    assert_eq!(spec.resolved_for_project(&own).allow, [Ui]);
 }

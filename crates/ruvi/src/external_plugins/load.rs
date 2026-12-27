@@ -2,12 +2,11 @@
 //! with the supervisor.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
-use ruvi_core::packages::services::services_root;
 use ruvi_core::plugin_api::{Capability, Grants};
 use ruvi_core::sandbox::{
     OwnFiles, ProjectRoot, SandboxLauncher, Unsandboxed, check_grant, refuse_sites,
@@ -28,7 +27,7 @@ impl Externals {
     pub fn load(
         config: &RuviConfig,
         paths: &XdgPaths,
-        root: Option<&Path>,
+        root: Option<ProjectRoot>,
         sandbox: Option<&SandboxLauncher>,
         wake: Arc<dyn Fn() + Send + Sync>,
         on_packages_changed: OnChanged,
@@ -49,7 +48,7 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
-            project: root.map(opened_project),
+            project: root.map(|root| root.checked_against(&data_folders(paths))),
             data_dirs: BTreeMap::new(),
             project_readers: BTreeSet::new(),
             sites: BTreeMap::new(),
@@ -123,11 +122,11 @@ impl Externals {
                 };
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-            let linked = root.and_then(|r| spec.linked_override_message(r));
-            warnings.extend(linked.map(|why| format!("Plugin {} {why}", spec.name)));
+            let limited = root.and_then(|r| spec.limit_message(r));
+            warnings.extend(limited.map(|why| format!("Plugin {} {why}", spec.name)));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let data_dir = paths.plugin_data_dir(&spec.name);
-            let lost = keep_in_project(&mut grants, project.as_ref(), paths, &data_dir, &own_files);
+            let lost = keep_in_project(&mut grants, project.as_ref(), &data_dir, &own_files);
             warnings.extend(
                 lost.iter()
                     .map(|lost| format!("Plugin {} {lost}", spec.name)),
@@ -209,15 +208,16 @@ impl Externals {
     }
 }
 
-/// The project at `root`, with the way the user's shell took there.
-fn opened_project(root: &Path) -> ProjectRoot {
-    /// Set by shells: the working directory with the links the user typed.
-    const SHELL_DIR_VAR: &str = "PWD";
-    let project = ProjectRoot::new(root);
-    match std::env::var_os(SHELL_DIR_VAR) {
-        Some(dir) => project.opened_from(Path::new(&dir)),
-        None => project,
-    }
+/// The data directories of all plugins, also of those no longer listed. The
+/// user can keep one behind a link of their own.
+fn data_folders(paths: &XdgPaths) -> Vec<PathBuf> {
+    folders_in(&paths.plugin_data_root()).collect()
+}
+
+/// What `dir` holds, or nothing when it can't be read.
+fn folders_in(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let found = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    found.map(|entry| entry.path())
 }
 
 /// Takes from `grants` what a plugin may not have in this project, and
@@ -226,7 +226,6 @@ fn opened_project(root: &Path) -> ProjectRoot {
 fn keep_in_project(
     grants: &mut Grants,
     root: Option<&ProjectRoot>,
-    paths: &XdgPaths,
     data_dir: &Path,
     own_files: &OwnFiles,
 ) -> Vec<String> {
@@ -236,7 +235,7 @@ fn keep_in_project(
         Capability::ProjectWrite,
         Capability::ProjectRead,
     ];
-    if root.leaves(&paths.plugin_data_root()) {
+    if root.chosen_by_plugin() {
         let before = grants.granted.len();
         grants.granted.retain(|cap| !on_project.contains(cap));
         let lost = grants.granted.len() < before;
@@ -267,17 +266,15 @@ fn keep_in_project(
 /// do, or are written by Ruvi itself. `plugins` are the names in
 /// `config.toml`: replacing a plugin's folder would move what it may change.
 fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFiles {
-    const PROGRAMS: &str = "programs that Ruvi installed";
+    const KEPT: &str = "what Ruvi installed or saved";
     const PLUGIN_DATA: &str = "the folders of your plugins";
     const LOGS: &str = "Ruvi's logs";
-    let plugins_dir = paths.plugins_dir();
     let mut own = OwnFiles::default();
     for (file, name) in [
         (paths.config_file(), "config.toml"),
         (paths.lock_file(), "packages.lock"),
         (paths.grammar_catalog_file(), "grammars.toml"),
         (paths.server_catalog_file(), "servers.toml"),
-        (paths.trusted_roots_file(), "trusted_roots.toml"),
         (paths.log_file(), LOGS),
         (paths.plugin_data_root(), PLUGIN_DATA),
     ] {
@@ -286,24 +283,23 @@ fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFile
     for name in plugins {
         own.add_file(&paths.plugin_data_dir(&name), PLUGIN_DATA);
     }
-    for folder in [
-        services_root(&plugins_dir),
-        plugins_dir,
-        paths.servers_dir(),
-        paths.grammars_dir(),
-    ] {
-        own.add_folder(&folder, PROGRAMS);
-    }
-    // Without a state directory of their own, the logs are next to the plugins'
-    // data, which stays theirs.
-    if paths.state_dir != paths.data_dir {
-        own.add_folder(&paths.state_dir, LOGS);
+    // Everything else that Ruvi keeps is its own, so a new folder needs no
+    // line here. The user can keep one of them behind a link.
+    let plugin_data = paths.plugin_data_root();
+    for (dir, name) in [(&paths.data_dir, KEPT), (&paths.state_dir, LOGS)] {
+        own.add_folder(dir, name);
+        for folder in folders_in(dir).filter(|folder| *folder != plugin_data) {
+            own.add_folder(&folder, name);
+        }
     }
     // It starts the sandbox.
     if let Ok(ruvi) = std::env::current_exe() {
         own.add_file(&ruvi, "the ruvi program itself");
     }
     own.add_changeable(&paths.plugin_data_root());
+    for folder in folders_in(&paths.plugin_data_root()) {
+        own.add_changeable(&folder);
+    }
     own
 }
 

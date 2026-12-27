@@ -291,6 +291,9 @@ pub(crate) fn init_post_frame1_services(
     );
     external_plugins::register_review_commands(modal);
     let mut late_plugins = app::late_plugins::PluginLoader::new(project_root.clone(), &wake_tx);
+    if parsed_cli.starts_in_shell_dir() {
+        late_plugins.named_from_shell_dir();
+    }
     late_plugins.set_term_size(term_size.0, term_size.1);
     let (mut externals, mut external_warnings) = match xdg_paths.as_ref() {
         Some(paths) if crate::packages::declares_plugins(config) => {

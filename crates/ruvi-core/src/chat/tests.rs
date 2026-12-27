@@ -17,6 +17,11 @@ fn text_loses_control_characters_but_newlines() {
 }
 
 #[test]
+fn sanitize_text_normalizes_bare_carriage_returns() {
+    assert_eq!(sanitize_text("a\rb\r\nc\r"), "a\nb\nc\n");
+}
+
+#[test]
 fn write_streams_into_a_block_and_update_replaces_it() {
     let mut chat = log(&[(ChatBlockKind::Agent, "Read")]);
     chat.write(1, "ing").unwrap();
