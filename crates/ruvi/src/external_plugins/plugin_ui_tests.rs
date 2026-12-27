@@ -451,8 +451,15 @@ fn an_accepted_review_is_applied_and_resolved() {
     rig.until(|rig| rig.editor.tab_order().len() > 1);
     let message = rig.externals.plugin_ui_mut().take_announcement();
     assert_eq!(message.as_deref(), Some("Review ready in another tab: Fix"));
+    let is_seen = |rig: &mut Rig, shown: &str| {
+        let ui = rig.externals.plugin_ui_mut();
+        ui.is_seen(Some(shown), &rig.editor)
+    };
+    assert!(!is_seen(&mut rig, "Review ready in another tab: Fix"));
     let opened = rig.editor.tab_order()[1];
     assert!(rig.editor.switch_tab(opened));
+    assert!(is_seen(&mut rig, "Review ready in another tab: Fix"));
+    assert!(!is_seen(&mut rig, "Another message"));
     let _ = rig.externals.flush_plugin_ui(&mut rig.editor);
     for command in [review_actions::ACCEPT_FILE, review_actions::FINISH] {
         let done = rig
@@ -479,6 +486,34 @@ fn a_proposed_review_does_not_take_the_keyboard() {
     assert_eq!(rig.editor.active_buffer_id(), buffer);
 }
 
+// Why: a review shows a project file, so proposing or updating one needs
+// `project-read` too, and the refusal is the same whatever the request says
+// (decision 0013).
+#[test]
+fn a_review_needs_project_read() {
+    let edit = r#"{"start":{"line":0,"col":0},"end":{"line":0,"col":3},"text":"ONE"}"#;
+    let mut answers = BTreeSet::new();
+    for method in ["review/propose", "review/update"] {
+        for (file, edits) in [("{file}", edit), ("{file}", ""), ("missing.rs", "")] {
+            let request = format!(
+                r#"{{"jsonrpc":"2.0","id":7,"method":"{method}","params":{{"review":1,"changes":[{{"path":"{{root}}/{file}","edits":[{edits}]}}]}}}}"#
+            );
+            let allow = [Capability::Ui, Capability::Review];
+            let rig = Rig::start_allowing(&request, false, &allow);
+            let buffers = rig.editor.buffer_ids().count();
+            let (message, rig) = rig.answer();
+            assert!(
+                message.contains(&PERMISSION_DENIED.to_string()),
+                "{message}"
+            );
+            assert!(message.contains("`project-read`"), "{message}");
+            assert_eq!(rig.editor.buffer_ids().count(), buffers);
+            answers.insert(message.replace(method, "method"));
+        }
+    }
+    assert_eq!(answers.len(), 1, "{answers:?}");
+}
+
 // Why: `editor/open` must not open a file outside the project and the
 // plugin's data directory.
 #[test]
@@ -497,3 +532,46 @@ fn editor_open_refuses_a_file_outside_the_project() {
     );
     assert_eq!(rig.editor.buffer_ids().count(), buffers);
 }
+
+/// A tour whose cards point at `lib.rs`: the first one when it `opens`, the
+/// second one always.
+fn tour(opens: bool) -> String {
+    let target = r#""target":{"kind":"buffer","path":"{file}","line":1}"#;
+    let first = if opens { target } else { r#""tags":[]"# };
+    format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"ui/flow/open","params":{{"nodes":[{{"id":"a","title":"A","body":"","kind":"explain",{first}}},{{"id":"b","title":"B","body":"","kind":"explain",{target}}}],"edges":[{{"from":"a","to":"b"}}],"mode":"step"}}}}"#
+    )
+}
+
+/// The file on screen and the message to the user after a plugin with
+/// `allow` opened [`tour`] and, unless it `opens` at once, the user moved on.
+fn file_of_tour(opens: bool, allow: &[Capability]) -> (Option<PathBuf>, Option<String>) {
+    let (message, mut rig) = Rig::start_allowing(&tour(opens), false, allow).answer();
+    assert!(message.contains("flow:1"), "the cards show: {message}");
+    if !opens {
+        assert_eq!(rig.editor.active_buffer().path(), None);
+        rig.key('n');
+    }
+    let said = rig.externals.plugin_ui_mut().take_announcement();
+    (rig.editor.active_buffer().path().cloned(), said)
+}
+
+// Why: a card opens files under the rules of `editor/open`, whether the
+// plugin or the user moves to it (decision 0013).
+#[test]
+fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
+    for opens in [true, false] {
+        let both = [Capability::Ui, Capability::ProjectRead];
+        let (file, said) = file_of_tour(opens, &both);
+        assert!(file.is_some_and(|f| f.ends_with(SOURCE_FILE)), "{opens}");
+        assert_eq!(said, None);
+
+        let (file, said) = file_of_tour(opens, &[Capability::Ui]);
+        assert_eq!(file, None, "{opens}");
+        let said = said.expect("the user is told why nothing opened");
+        assert!(said.contains("Plugin ui") && said.contains("`project-read`"));
+    }
+}
+
+#[path = "plugin_ui_save_tests.rs"]
+mod save_tests;

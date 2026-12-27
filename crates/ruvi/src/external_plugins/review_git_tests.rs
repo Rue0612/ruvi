@@ -18,6 +18,7 @@ fn change(path: Option<&str>, buffer: Option<u64>) -> ReviewFileChange {
         path: path.map(str::to_owned),
         buffer: buffer.map(BufferRef),
         version: None,
+        delete: false,
         edits: vec![TextEdit {
             start: Position { line: 0, col: 0 },
             end: Position { line: 0, col: 0 },

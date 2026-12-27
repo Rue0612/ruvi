@@ -177,3 +177,44 @@ fn json_rpc_error_codes_match_spec() {
     assert_eq!(STALE_VERSION, -32011);
     assert_eq!(PROTOCOL_VERSION, 1);
 }
+
+#[test]
+fn service_start_answers_match_the_documented_shape() {
+    for (state, wire_name) in [
+        (ServiceState::Started, "started"),
+        (ServiceState::Running, "running"),
+        (ServiceState::Declined, "declined"),
+    ] {
+        let result = ServiceStartResult {
+            state,
+            update_pending: true,
+        };
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire, json!({ "state": wire_name, "updatePending": true }));
+        let back: ServiceStartResult = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, result);
+    }
+}
+
+#[test]
+fn initialize_names_the_service_socket_only_when_services_run() {
+    let mut wire = json!({
+        "protocolVersion": 1,
+        "ruviVersion": "0.1.0",
+        "name": "store",
+        "granted": ["ui"],
+        "dataDir": "/data/store",
+        "config": {},
+    });
+    let mut params: InitializeParams = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(params.service_socket, None);
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+
+    params.service_socket = Some("/run/store.sock".into());
+    wire["serviceSocket"] = json!("/run/store.sock");
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<InitializeParams>(wire).unwrap(),
+        params
+    );
+}

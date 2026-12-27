@@ -79,6 +79,7 @@ mod tests {
     use ruvi_core::sandbox::SandboxLauncher;
 
     use super::*;
+    use crate::needs::{self, Need};
     use crate::site_filter::LiveSites;
 
     fn launch(root: Option<PathBuf>, bubblewrap: bool) -> Launch {
@@ -95,6 +96,9 @@ mod tests {
 
     #[test]
     fn the_socket_is_the_users_alone_and_goes_away_with_the_gate() {
+        if !needs::available(&[Need::UnixSocket]) {
+            return;
+        }
         let gate = SiteGate::open(&launch(None, true)).unwrap().unwrap();
         let socket = gate.socket();
         let dir = socket.parent().unwrap();

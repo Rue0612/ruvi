@@ -19,6 +19,7 @@ fn input(width: u16) -> ModernInput<'static> {
         width,
         active: true,
         mode: "NORMAL",
+        macro_recording: None,
         icons: false,
         git_head: Some("main"),
         diagnostics: [0; 4],
@@ -136,7 +137,9 @@ fn mode_colors_and_labels() {
     assert_eq!(mode_info("V-BLOCK").0, "V-Block");
     assert_eq!(mode_info("V-BLOCK").1, "V-B");
     assert_eq!(mode_info("COMMAND").2, ModeKind::Command);
-    assert_eq!(mode_info("O-PENDING").0, "Normal");
+    assert_eq!(mode_info("O-PENDING").0, "O-Pending");
+    assert_eq!(mode_info("O-PENDING").1, "O");
+    assert_eq!(mode_info("O-PENDING").2, ModeKind::Other);
     assert_eq!(mode_info("SELECT").2, ModeKind::Other);
     assert_eq!(mode_info("WEIRD").0, "Weird");
 }
@@ -251,4 +254,128 @@ fn classic_statusline_renders_guard_badges_from_snapshot() {
         row_text.contains("[RO] [TRUNC 10MiB] [BIN] [LOSSY]"),
         "{row_text:?}"
     );
+}
+
+#[test]
+fn modern_statusline_shows_macro_recording_in_wide_and_narrow_panes() {
+    for width in [150, 80, 40] {
+        let mut i = input(width);
+        i.macro_recording = Some('a');
+        let pieces = modern_pieces(&i);
+        let text = line(&pieces);
+        assert_eq!(text_width(&text), usize::from(width), "{width}: {text:?}");
+        assert!(text.contains(" REC @a "), "{width}: {text:?}");
+        assert!(
+            pieces
+                .iter()
+                .any(|p| p.role == Role::Recording && p.text == " REC @a "),
+            "{width}: {pieces:?}"
+        );
+    }
+
+    // Inactive split panes must not repeat the macro recording badge.
+    let mut inactive = input(60);
+    inactive.active = false;
+    inactive.macro_recording = Some('a');
+    let text = line(&modern_pieces(&inactive));
+    assert!(!text.contains("REC @a"), "{text:?}");
+}
+
+#[test]
+fn classic_statusline_shows_macro_recording_on_active_pane_only() {
+    use crate::ui::UiTheme;
+    use crate::ui::grid::CellGrid;
+    use crate::ui::render::{gutter_width, render_snapshot_to_grid};
+    use ruvi_core::editor::EditorState;
+    use ruvi_core::layout::SplitAxis;
+    use ruvi_core::statusline::StatuslineStyle;
+
+    let mut editor = EditorState::new();
+    let mut settings = editor.statusline_settings().clone();
+    settings.style = StatuslineStyle::Classic;
+    editor.set_statusline_settings(settings);
+    editor.open_text("hello", None);
+    editor.split_active(SplitAxis::Vertical, true);
+    editor.sync_visible_viewports(80, 10, gutter_width);
+
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.macro_recording = Some('a');
+
+    let mut grid = CellGrid::new(80, 10);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let status_row = grid.row_text(8);
+    assert_eq!(
+        status_row.matches("REC @a").count(),
+        1,
+        "expected REC @a only on active split statusline: {status_row:?}"
+    );
+}
+
+#[test]
+fn bottom_row_renders_right_aligned_pending_cmd_without_overlapping() {
+    use crate::ui::UiTheme;
+    use crate::ui::grid::CellGrid;
+    use crate::ui::render::render_snapshot_to_grid;
+    use ruvi_core::editor::{CmdlineSnapshot, EditorState};
+
+    let mut editor = EditorState::new();
+    editor.open_text("hello", None);
+
+    // 1. Standalone right-aligned pending_cmd on bottom row.
+    let mut snap = editor.render_snapshot("O-PENDING", None, None);
+    snap.pending_cmd = Some("\"a2d".to_owned());
+    let mut grid = CellGrid::new(40, 6);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(bottom.ends_with("\"a2d"), "{bottom:?}");
+    assert!(
+        bottom.starts_with("   "),
+        "expected right alignment: {bottom:?}"
+    );
+
+    // 2. Short status message + pending_cmd coexist without overwriting each other.
+    let mut snap = editor.render_snapshot("NORMAL", None, Some("Saved file"));
+    snap.pending_cmd = Some("2g".to_owned());
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(bottom.starts_with("Saved file"), "{bottom:?}");
+    assert!(bottom.ends_with("2g"), "{bottom:?}");
+
+    // 3. Long single-line status message is clipped before the pending_cmd slot.
+    let long_msg = "a".repeat(38);
+    let mut snap = editor.render_snapshot("NORMAL", None, Some(&long_msg));
+    snap.pending_cmd = Some("\"a2d".to_owned());
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(bottom.ends_with(" \"a2d"), "{bottom:?}");
+
+    // 4. Active cmdline suppresses pending_cmd.
+    let cmd = CmdlineSnapshot {
+        prompt: ':',
+        text: "s/a/b".to_owned(),
+        cursor_byte: 5,
+        completion: None,
+    };
+    let mut snap = editor.render_snapshot("COMMAND", Some(cmd), None);
+    snap.pending_cmd = Some("2d".to_owned());
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(bottom.starts_with(":s/a/b"), "{bottom:?}");
+    assert!(!bottom.contains("2d"), "{bottom:?}");
+
+    // 5. Active confirm_prompt suppresses pending_cmd.
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.confirm_prompt = Some("Replace? (y/n)".to_owned());
+    snap.pending_cmd = Some("2d".to_owned());
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(bottom.starts_with("Replace? (y/n)"), "{bottom:?}");
+    assert!(!bottom.contains("2d"), "{bottom:?}");
+
+    // 6. Multi-line message pager prompt suppresses pending_cmd.
+    let mut snap = editor.render_snapshot("NORMAL", None, Some("line1\nline2"));
+    snap.pending_cmd = Some("2d".to_owned());
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let bottom = grid.row_text(5);
+    assert!(!bottom.contains("2d"), "{bottom:?}");
 }

@@ -414,7 +414,9 @@ pub(crate) fn feed(
                         super::review::answer_accept_file(target, resolution, modal, services);
                     }
                     DialogOwner::ReviewFinish(review) => {
-                        super::review::answer_finish(review, resolution, editor, modal, services);
+                        super::review::answer_finish(
+                            review, resolution, editor, modal, services, config,
+                        );
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);

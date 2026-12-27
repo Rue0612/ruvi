@@ -13,6 +13,10 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::path::Path;
 use std::process::Command;
 
@@ -104,6 +108,9 @@ fn expect_all(script: &str, error: &str, count: usize) {
 
 #[test]
 fn rarely_used_kernel_features_look_absent() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -132,6 +139,9 @@ fn rarely_used_kernel_features_look_absent() {
 
 #[test]
 fn namespaces_and_mounts_are_refused() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -157,6 +167,9 @@ fn namespaces_and_mounts_are_refused() {
 
 #[test]
 fn only_common_socket_families_exist() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -180,6 +193,9 @@ fn only_common_socket_families_exist() {
 
 #[test]
 fn kernel_tls_cannot_be_turned_on() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -195,6 +211,9 @@ fn kernel_tls_cannot_be_turned_on() {
 /// What ordinary programs need still works.
 #[test]
 fn ordinary_programs_still_work() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }

@@ -46,4 +46,4 @@ pub use selection::{
     SELECTION_GLYPH, SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING,
     draw_selection_marker,
 };
-pub use tabline::{tabline_close_hit, tabline_hit_test, tabline_tab_close_hit};
+pub use tabline::{tabline_hit_test, tabline_tab_close_hit};

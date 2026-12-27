@@ -186,11 +186,15 @@ fn installs_every_archive_kind_and_removes() {
     }
 }
 
-/// The archive holds a file of 2 GiB, all of it a hole, so the test itself
-/// needs no space.
+/// The archive holds files that pass the limit only together, all of them
+/// holes, so the test itself needs no space. Each one stays small enough for
+/// a shell that caps file sizes, such as an agent's sandbox at 256 MiB.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_archive_over_the_limit_keeps_the_installed_version() {
+    // Six files of 200 MiB are over the 1024 MiB a package may unpack to.
+    const HOLES: usize = 6;
+    const HOLE_BYTES: u64 = 200 << 20;
     if !(has("tar") && has("gzip")) {
         return;
     }
@@ -201,12 +205,16 @@ fn an_archive_over_the_limit_keeps_the_installed_version() {
     let catalog = catalog_for(&good, "binary", "fake-ls");
     install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
 
-    std::fs::File::create(tmp.path().join("huge"))
-        .and_then(|f| f.set_len(2 << 30))
-        .unwrap();
+    let holes: Vec<String> = (0..HOLES).map(|n| format!("hole-{n}")).collect();
+    for hole in &holes {
+        std::fs::File::create(tmp.path().join(hole))
+            .and_then(|f| f.set_len(HOLE_BYTES))
+            .unwrap();
+    }
     let archive = tmp.path().join("pkg.tar.gz");
     let packed = Command::new("tar")
-        .args(["--sparse", "-czf", "pkg.tar.gz", "fake-ls", "huge"])
+        .args(["--sparse", "-czf", "pkg.tar.gz", "fake-ls"])
+        .args(&holes)
         .current_dir(tmp.path())
         .status()
         .unwrap();

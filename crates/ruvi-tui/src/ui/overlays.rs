@@ -25,7 +25,7 @@ const PROGRESS_RIGHT_MARGIN: u16 = 1;
 /// The border's share of a box: one cell on each side.
 pub(super) const BORDER: u16 = 2;
 /// Marks text cut to fit.
-const ELLIPSIS: &str = "…";
+pub(super) const ELLIPSIS: &str = "…";
 
 /// One colored piece of a line.
 pub(super) type Span = (String, Color, CellModifiers);
@@ -35,7 +35,10 @@ pub(super) fn width(text: &str) -> usize {
 }
 
 fn spans_width(spans: &[Span]) -> usize {
-    spans.iter().map(|(text, ..)| width(text)).sum()
+    spans
+        .iter()
+        .map(|(text, ..)| width(sanitize_text(text).as_ref()))
+        .sum()
 }
 
 /// Writes `spans` from `col` on `row`, cut at `max` columns (with an
@@ -420,5 +423,44 @@ mod tests {
         assert_ne!(row_text(&tiny, 0).trim(), "");
         assert_eq!(tiny.cursor_pos(), Some((0, 0)));
         assert_eq!(tiny.cursor_shape(), CursorShape::Block);
+    }
+
+    #[test]
+    fn put_spans_truncates_expanded_control_chars_within_bounds() {
+        let theme = UiTheme::default();
+        let mut grid = CellGrid::new(16, 1);
+        for col in 0..16 {
+            grid.set_cell_with_char(0, col, '#', theme.fg, theme.bg, None, CellModifiers::NONE);
+        }
+        // Unsanitized width of "\x1b[31mhi" is 6, but sanitized "<U+001B>[31mhi" is 14.
+        let spans = [("\x1b[31mhi".to_owned(), theme.float_fg, CellModifiers::NONE)];
+        put_spans(&mut grid, 0, 2, &spans, 10, theme.float_bg);
+        assert_eq!(row_text(&grid, 0), "##<U+001B>[…####");
+    }
+
+    #[test]
+    fn put_spans_truncates_expanded_tabs_within_bounds() {
+        let theme = UiTheme::default();
+        let mut grid = CellGrid::new(10, 2);
+        for row in 0..2 {
+            for col in 0..10 {
+                grid.set_cell_with_char(
+                    row,
+                    col,
+                    '#',
+                    theme.fg,
+                    theme.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+        // Unsanitized width of "a\tb\tc\td" is 4, but sanitized "a b c d" is 7.
+        let spans = [("a\tb\tc\td".to_owned(), theme.float_fg, CellModifiers::NONE)];
+        put_spans(&mut grid, 0, 1, &spans, 5, theme.float_bg);
+        assert_eq!(row_text(&grid, 0), "#a b …####");
+
+        put_spans(&mut grid, 1, 1, &spans, 7, theme.float_bg);
+        assert_eq!(row_text(&grid, 1), "#a b c d##");
     }
 }
