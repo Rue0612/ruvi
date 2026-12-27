@@ -56,6 +56,8 @@ pub struct ReviewFile {
     /// The proposal as the plugin sent it, without the user's edits.
     proposed: String,
     trailing_nl: (bool, bool),
+    /// Set when the change deletes the file (decision 0029).
+    pub deletion: Option<Deletion>,
 }
 
 impl ReviewFile {
@@ -82,6 +84,7 @@ impl ReviewFile {
             reasons: BTreeMap::new(),
             proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
+            deletion: None,
         };
         file.proposed = file.after_text();
         file
@@ -134,6 +137,8 @@ impl ReviewFile {
 pub struct ReviewFileSummary {
     pub path: PathBuf,
     pub counts: (usize, usize, usize),
+    /// Whether the change deletes the file.
+    pub deletes: bool,
     pub active: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,6 +301,7 @@ impl ReviewSession {
                 .map(|(i, x)| ReviewFileSummary {
                     path: x.path.clone(),
                     counts: x.hunk_counts(),
+                    deletes: x.deletes(),
                     active: i == self.active_file,
                 })
                 .collect(),
@@ -396,10 +402,13 @@ impl ReviewStore {
     }
 }
 
+#[path = "review_delete.rs"]
+mod delete;
 #[path = "review_edit.rs"]
 mod edit;
 #[path = "review_update.rs"]
 mod update;
+pub use delete::{Deletion, DeletionError};
 pub use edit::{DiffSide, MAX_REASON_CHARS, clean_reason};
 pub use update::BaseLines;
 

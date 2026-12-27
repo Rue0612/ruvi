@@ -105,6 +105,7 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
             path: Some(path.display().to_string()),
             buffer: None,
             version: None,
+            delete: false,
             edits: Vec::new(),
         }],
     };

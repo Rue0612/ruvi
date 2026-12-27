@@ -46,6 +46,9 @@ pub(crate) struct PluginReviews {
     pub(super) views: BTreeMap<u64, ReviewView>,
     /// The code of finished reviews that is in open files.
     accepted: Vec<AcceptedFile>,
+    trash: Trash,
+    /// Files moved to the trash, until the event loop takes them.
+    trashed: Vec<PathBuf>,
 }
 
 impl PluginReviews {
@@ -137,6 +140,8 @@ impl PluginReviews {
             .ok_or_else(|| invalid(format!("no review {id}")))?;
         let mut plans = plan_apply(session, editor)?;
         save_unopened(&mut plans, session, editor)?;
+        // Last, so that code that moved is in its new file first.
+        trash_accepted(session, self.trash, editor, &mut self.trashed)?;
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
         let decision = match session.summary_decision() {
@@ -146,7 +151,8 @@ impl PluginReviews {
         };
         let applied = plans
             .iter()
-            .map(|p| execute_apply(p, editor))
+            .zip(&session.files)
+            .map(|(p, file)| execute_apply(p, file, editor))
             .collect::<Result<Vec<_>, _>>()?;
         self.follow_accepted(&session.plugin, id, &applied, editor);
         Ok(ResolvedReview {
@@ -169,6 +175,7 @@ impl PluginReviews {
                 path: Some(f.path.display().to_string()),
                 buffer: f.buffer.map(|b| BufferRef(b.0)),
                 version: f.base_version,
+                deleted: f.deletion.is_some_and(|deletion| deletion.done),
                 accepted_hunks: 0,
                 rejected_hunks: f.hunks.len(),
                 rejection_reasons: Vec::new(),
@@ -227,6 +234,9 @@ fn prepare_review_file(
     editor: &EditorState,
     allowed_roots: &[PathBuf],
 ) -> Result<ReviewFile, ResponseError> {
+    if change.delete {
+        return delete::prepare(idx, change, editor, allowed_roots);
+    }
     if change.path.is_none() && change.buffer.is_none() {
         return Err(invalid(format!(
             "change {idx}: requires `path` or `buffer`"
@@ -425,6 +435,11 @@ use undone::AcceptedFile;
 #[path = "review_apply.rs"]
 mod apply;
 use apply::{execute_apply, plan_apply, save_unopened};
+
+#[path = "review_delete.rs"]
+mod delete;
+pub(super) use delete::going_files;
+use delete::{Trash, trash_accepted};
 
 #[cfg(test)]
 #[path = "review_disk_tests.rs"]

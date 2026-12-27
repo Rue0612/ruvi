@@ -14,7 +14,7 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{BufferRef, RejectionReason, ReviewAppliedFile};
 
 use super::super::editor::commit;
-use super::{check_version, find_open_buffer_by_path, req_failed, stale};
+use super::{check_version, delete, find_open_buffer_by_path, req_failed, stale};
 
 pub(super) struct FileApplyPlan {
     path: PathBuf,
@@ -39,7 +39,7 @@ pub(super) fn plan_apply(
 ) -> Result<Vec<FileApplyPlan>, ResponseError> {
     let mut plans = Vec::with_capacity(session.files.len());
     let mut changed = Vec::new();
-    for file in &session.files {
+    for (index, file) in session.files.iter().enumerate() {
         let (accepted_hunks, rej, pend) = file.hunk_counts();
         let mut plan = FileApplyPlan {
             path: file.path.clone(),
@@ -50,7 +50,10 @@ pub(super) fn plan_apply(
             rejected_hunks: rej + pend,
             reasons: rejection_reasons(file),
         };
-        if accepted_hunks > 0 {
+        if file.deletes() {
+            let why = delete::blocked(session, index, editor);
+            changed.extend(why.map(|why| format!("{} {why}", name(session, &file.path))));
+        } else if accepted_hunks > 0 {
             if let Some(bid) = file.buffer {
                 let buf = editor
                     .buffer(bid)
@@ -164,7 +167,7 @@ fn save_one(
 }
 
 /// `path` as the user knows it: from the project's folder.
-fn name(session: &ReviewSession, path: &Path) -> String {
+pub(super) fn name(session: &ReviewSession, path: &Path) -> String {
     path.strip_prefix(&session.root)
         .unwrap_or(path)
         .display()
@@ -173,7 +176,7 @@ fn name(session: &ReviewSession, path: &Path) -> String {
 
 /// Refuses to apply `session` because of `files` (each a name and what is
 /// wrong with it), with the way out when other files are accepted too.
-fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
+pub(super) fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
     let accepted = session.files.iter().filter(|f| f.hunk_counts().0 > 0);
     let rest = match (accepted.count() > files.len(), files.len()) {
         (false, _) => "",
@@ -183,9 +186,11 @@ fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
     stale(files.join(", ") + rest)
 }
 
-/// Applies `plan` to its buffer, unless [`save_unopened`] already did.
+/// Applies `plan` to the buffer of `file`, unless [`save_unopened`] already
+/// did.
 pub(super) fn execute_apply(
     plan: &FileApplyPlan,
+    file: &ReviewFile,
     editor: &mut EditorState,
 ) -> Result<ReviewAppliedFile, ResponseError> {
     let version = match plan.buffer {
@@ -202,6 +207,7 @@ pub(super) fn execute_apply(
         path: Some(plan.path.display().to_string()),
         buffer: plan.buffer.map(|b| BufferRef(b.0)),
         version,
+        deleted: file.deletion.is_some_and(|deletion| deletion.done),
         accepted_hunks: plan.accepted_hunks,
         rejected_hunks: plan.rejected_hunks,
         rejection_reasons: plan.reasons.clone(),

@@ -73,10 +73,13 @@ pub(crate) struct RunningFile {
 /// The files of `session` with an accepted change that can run on their
 /// own.
 pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
+    // A deleted file runs no more.
     let accepted = |file: &&ReviewFile| {
-        file.hunks
-            .iter()
-            .any(|h| h.decision == HunkDecision::Accepted)
+        !file.deletes()
+            && file
+                .hunks
+                .iter()
+                .any(|h| h.decision == HunkDecision::Accepted)
     };
     let mut manifests = Manifests::new(session);
     session
@@ -154,6 +157,7 @@ impl<'a> Manifests<'a> {
                 let path = folder.join(MANIFEST_NAME);
                 let reviewed = session.files.iter().find(|file| file.path == path);
                 let text = match reviewed {
+                    Some(file) if file.is_going() => return None,
                     Some(file) => file.reconstruct_final_text(),
                     None => read_small(&path)?,
                 };
