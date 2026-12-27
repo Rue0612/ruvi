@@ -119,7 +119,8 @@ impl Folder {
     /// Systems without the plugin sandbox: no plugin is confined there.
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn open(real: &Path) -> io::Result<Option<Self>> {
-        Ok((!has_links(real)).then(|| Self {
+        let folder = std::fs::symlink_metadata(real)?.is_dir();
+        Ok((folder && !has_links(real)).then(|| Self {
             path: real.to_path_buf(),
         }))
     }
