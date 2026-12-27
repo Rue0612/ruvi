@@ -68,8 +68,8 @@ impl PluginLoader {
         }
     }
 
-    /// Notes that the project was named from the shell's working directory: the
-    /// links the user went through to get there lead to it.
+    /// Notes that the project was named from the shell's working directory
+    /// ([`ProjectRoot::opened_from`]).
     pub(crate) const fn named_from_shell_dir(&mut self) {
         self.from_shell_dir = true;
     }
@@ -79,9 +79,8 @@ impl PluginLoader {
         /// Set by shells: the working directory with the links the user typed.
         const SHELL_DIR_VAR: &str = "PWD";
         let project = ProjectRoot::new(self.root.as_deref()?);
-        let shell_dir = std::env::var_os(SHELL_DIR_VAR).filter(|_| self.from_shell_dir);
-        Some(match shell_dir {
-            Some(dir) => project.opened_from(Path::new(&dir)),
+        Some(match std::env::var_os(SHELL_DIR_VAR) {
+            Some(dir) => project.opened_from(Path::new(&dir), self.from_shell_dir),
             None => project,
         })
     }
