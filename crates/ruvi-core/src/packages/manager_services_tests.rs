@@ -43,7 +43,7 @@ impl World {
         std::fs::create_dir_all(staged.join("source")).unwrap();
         let text = format!(
             "[plugin]\nname = \"{PLUGIN}\"\nversion = \"{version}\"\nprotocol = 1\n\
-             [run]\ncommand = [\"bin/demo\"]\n[permissions]\nrequest = [\"service\"]\n\
+             [run]\ncommand = [\"bin/demo\"]\n\
              [service]\ncommand = [\"daemon\"]\nstop = [\"daemon\", \"stop\"]\nsocket = \"s\"\n\
              [service.files.daemon]\n{platform} = \"daemon-asset\"\n"
         );

@@ -35,14 +35,18 @@
 //! change must be the same file for the policy and for the trampoline
 //! ([`Place`], decision 0065).
 
+mod args;
 mod bwrap;
 #[cfg(target_os = "linux")]
 mod bwrap_trial;
 mod child;
+mod folders;
 mod git;
+mod own_files;
 mod places;
 mod policy;
 mod report;
+mod service;
 mod untrusted;
 mod way;
 
@@ -54,6 +58,7 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use crate::plugin_api::Capability;
 
+pub use self::args::{ArgsError, SandboxedCommand};
 pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLauncher};
 #[cfg(test)]
 use self::bwrap::{
@@ -66,16 +71,18 @@ pub use self::child::ChildRules;
 pub use self::child::{
     ChildCommand, ChildSandbox, MAX_PATHS, NotGranted, ServiceGrants, Trampoline, TrampolineError,
 };
+pub(crate) use self::git::is_git_data;
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
-pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};
+pub use self::own_files::OwnFiles;
+pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{
-    ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, check_grant, find_program,
-    script_interpreters,
+    PluginSandbox, SandboxPolicy, check_grant, find_program, script_interpreters,
 };
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
+pub use self::service::{ServiceFolders, ServiceSandbox, SocketTooLong, service_project};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
@@ -97,6 +104,9 @@ pub const SITE_FILTER_FLAG: &str = "--site-filter";
 pub const SITE_BRIDGE_FLAG: &str = "--site-bridge";
 /// Trampoline option: do not run the program on a kernel without Landlock.
 pub const REQUIRE_LANDLOCK_FLAG: &str = "--require-landlock";
+/// Trampoline option: the program is a plugin's service, which never runs
+/// without Landlock.
+pub const SERVICE_FLAG: &str = "--service";
 /// Trampoline option: name of the plugin being launched (for refusal messages).
 pub const PLUGIN_FLAG: &str = "--plugin";
 /// Separates the trampoline options from the program and its arguments.

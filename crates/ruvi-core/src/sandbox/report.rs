@@ -66,6 +66,12 @@ impl SandboxReport {
     ///
     /// Without Landlock when `policy` requires it: why, and what to do.
     pub fn check(self, policy: &SandboxPolicy, plugin: &str) -> Result<Self, String> {
+        if self.landlock_abi == 0 && policy.service {
+            return Err("this Linux kernel has no Landlock, and a plugin's service \
+                 never runs without it. The `lsm=landlock,...` boot option turns \
+                 it on (`:help plugin-service`)"
+                .to_owned());
+        }
         if self.landlock_abi == 0 && policy.require_landlock {
             let table = plugin_table_label(plugin);
             return Err(format!(

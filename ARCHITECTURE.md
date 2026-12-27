@@ -54,6 +54,7 @@ flowchart TD
 - Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
+- A plugin's service has its own list of capabilities and its own sandbox, one for each project ([0069](./docs/decisions/0069-the-sandbox-of-a-plugins-service.md)).
 - A sandbox that a plugin's service asks for never has more than the service ([0068](./docs/decisions/0068-a-service-asks-for-smaller-sandboxes.md)).
 - `cargo deny` runs in CI.
 

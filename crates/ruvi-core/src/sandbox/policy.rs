@@ -1,20 +1,17 @@
-//! Sandbox allow-list policy, trampoline argument encoding/parsing and program resolution.
+//! Sandbox allow-list policy and program resolution.
 
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use thiserror::Error;
-
-use super::child::{CHILD_FLAG, ChildRules};
+use super::child::ChildRules;
 use super::places::{Place, Places, ProjectRoot, Refused};
 use super::untrusted::{LastLink, open_plain};
 use super::{
-    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
-    LISTEN_LOCAL_FLAG, LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF,
-    PROGRAM_SEPARATOR, READ_FLAG, REQUIRE_LANDLOCK_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS,
-    SYSTEM_READ_DIRS, WRITE_FLAG, git,
+    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, HOME_TOOLCHAIN_DIRS, LOADER_DIRS, OwnFiles, PROC_SELF,
+    SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
+    git::{self, GitDirs},
 };
 use crate::plugin_api::Capability;
 
@@ -41,6 +38,9 @@ pub struct SandboxPolicy {
     /// Refuse to run the program when the kernel has no Landlock: nothing
     /// else would confine it.
     pub require_landlock: bool,
+    /// The program is a plugin's service: it never runs without Landlock, and
+    /// no key of `config.toml` changes that (decision 0069).
+    pub service: bool,
     /// Optional plugin name, used to name its `[plugin.<name>]` table in
     /// refusal messages.
     pub plugin: Option<String>,
@@ -55,37 +55,6 @@ pub struct SandboxPolicy {
     pub places: BTreeMap<PathBuf, Place>,
     /// Set for a sandbox that a plugin's service asked for.
     pub child: Option<ChildRules>,
-}
-
-/// What the trampoline was asked to run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SandboxedCommand {
-    /// The rules to apply.
-    pub policy: SandboxPolicy,
-    /// Program to run once the rules apply.
-    pub program: OsString,
-    /// Its arguments.
-    pub args: Vec<OsString>,
-}
-
-/// Why the trampoline arguments could not be read.
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum ArgsError {
-    /// An option that takes a path was last.
-    #[error("`{0}` needs a path")]
-    MissingPath(String),
-    /// A `--place` without a valid file after its path.
-    #[error("`{PLACE_FLAG}` needs a path and which file it is")]
-    BadPlace,
-    /// An option whose value makes no sense.
-    #[error("`{0}` needs a valid value")]
-    BadValue(String),
-    /// An option the trampoline does not know.
-    #[error("unknown option `{0}`")]
-    Unknown(String),
-    /// Nothing after `--`.
-    #[error("no program to run after `--`")]
-    NoProgram,
 }
 
 impl SandboxPolicy {
@@ -117,115 +86,6 @@ impl SandboxPolicy {
             .filter(|p| self.write.iter().any(|w| p.starts_with(w)))
             .map(PathBuf::as_path)
             .collect()
-    }
-
-    /// The trampoline options for this policy, ending with `--` (the caller
-    /// appends the program and its arguments).
-    #[must_use]
-    pub fn to_args(&self) -> Vec<OsString> {
-        let mut args = Vec::new();
-        for (flag, paths) in [
-            (READ_FLAG, &self.read),
-            (WRITE_FLAG, &self.write),
-            (EXECUTE_FLAG, &self.execute),
-            (LISTEN_LOCAL_FLAG, &self.listen_local),
-        ] {
-            for path in paths {
-                args.push(OsString::from(flag));
-                args.push(path.as_os_str().to_owned());
-            }
-        }
-        for (path, place) in &self.places {
-            args.push(OsString::from(PLACE_FLAG));
-            args.push(path.as_os_str().to_owned());
-            args.push(OsString::from(place.to_arg()));
-        }
-        if let Some(socket) = &self.site_filter {
-            args.push(OsString::from(SITE_FILTER_FLAG));
-            args.push(socket.as_os_str().to_owned());
-        }
-        if self.require_landlock {
-            args.push(OsString::from(REQUIRE_LANDLOCK_FLAG));
-        }
-        if let Some(plugin) = &self.plugin {
-            args.push(OsString::from(PLUGIN_FLAG));
-            args.push(OsString::from(plugin));
-        }
-        args.extend(self.child.iter().flat_map(ChildRules::to_args));
-        args.push(OsString::from(PROGRAM_SEPARATOR));
-        args
-    }
-
-    /// Reads the trampoline arguments (everything after
-    /// [`super::SANDBOX_EXEC_FLAG`]).
-    ///
-    /// # Errors
-    ///
-    /// See [`ArgsError`].
-    pub fn parse_args(
-        args: impl IntoIterator<Item = OsString>,
-    ) -> Result<SandboxedCommand, ArgsError> {
-        let mut policy = Self::default();
-        let mut args = args.into_iter();
-        while let Some(arg) = args.next() {
-            let list = match arg.to_str() {
-                Some(PROGRAM_SEPARATOR) => {
-                    let program = args.next().ok_or(ArgsError::NoProgram)?;
-                    return Ok(SandboxedCommand {
-                        policy,
-                        program,
-                        args: args.collect(),
-                    });
-                }
-                Some(SITE_FILTER_FLAG) => {
-                    let socket = args.next().ok_or_else(|| {
-                        ArgsError::MissingPath(arg.to_string_lossy().into_owned())
-                    })?;
-                    policy.site_filter = Some(PathBuf::from(socket));
-                    continue;
-                }
-                Some(PLACE_FLAG) => {
-                    let path = args.next().ok_or(ArgsError::BadPlace)?;
-                    let place = args.next().ok_or(ArgsError::BadPlace)?;
-                    let place = place.to_str().and_then(Place::parse);
-                    let place = place.ok_or(ArgsError::BadPlace)?;
-                    policy.places.insert(PathBuf::from(path), place);
-                    continue;
-                }
-                Some(REQUIRE_LANDLOCK_FLAG) => {
-                    policy.require_landlock = true;
-                    continue;
-                }
-                Some(PLUGIN_FLAG) => {
-                    let name = args.next().ok_or_else(|| {
-                        ArgsError::MissingPath(arg.to_string_lossy().into_owned())
-                    })?;
-                    policy.plugin = Some(name.to_string_lossy().into_owned());
-                    continue;
-                }
-                Some(READ_FLAG) => &mut policy.read,
-                Some(WRITE_FLAG) => &mut policy.write,
-                Some(EXECUTE_FLAG) => &mut policy.execute,
-                Some(LISTEN_LOCAL_FLAG) => &mut policy.listen_local,
-                Some(CHILD_FLAG) => {
-                    policy.child = Some(ChildRules::default());
-                    continue;
-                }
-                other => {
-                    if let (Some(child), Some(flag)) = (&mut policy.child, other)
-                        && child.read_arg(flag, || args.next())?
-                    {
-                        continue;
-                    }
-                    return Err(ArgsError::Unknown(arg.to_string_lossy().into_owned()));
-                }
-            };
-            let path = args
-                .next()
-                .ok_or_else(|| ArgsError::MissingPath(arg.to_string_lossy().into_owned()))?;
-            list.push(PathBuf::from(path));
-        }
-        Err(ArgsError::NoProgram)
     }
 }
 
@@ -261,45 +121,92 @@ impl PluginSandbox<'_> {
     /// [`Refused`] when a path the plugin may change goes through a link that
     /// isn't the user's, or holds Ruvi's own files.
     pub fn policy(&self) -> Result<SandboxPolicy, Refused> {
+        Rules {
+            installed: &[self.source],
+            read: None,
+            writable: &[self.data_dir],
+            own: self.data_dir,
+            data_dir: self.data_dir,
+            root: self.root,
+            git: self.root.and_then(GitDirs::find),
+            reads_git: false,
+            granted: self.granted,
+            own_files: self.own_files,
+            program: self.program,
+            path_var: self.path_var,
+            home: self.home,
+        }
+        .policy()
+    }
+}
+
+/// What the policy of a plugin and that of its service are both built from.
+pub(super) struct Rules<'a> {
+    /// Folders Ruvi installed for it: read and run.
+    pub installed: &'a [&'a Path],
+    /// A file it reads besides those.
+    pub read: Option<&'a Path>,
+    /// Folders it may change. They are `data_dir` or in it.
+    pub writable: &'a [&'a Path],
+    /// The writable folder where it may listen, and whose worktrees are its
+    /// own.
+    pub own: &'a Path,
+    /// The plugin's data directory.
+    pub data_dir: &'a Path,
+    pub root: Option<&'a ProjectRoot>,
+    /// The repository of `root`.
+    pub git: Option<GitDirs>,
+    /// Whether `project-read` reads `git` too when it is outside `root`, as a
+    /// linked worktree's is. Only for one that was checked like the project.
+    pub reads_git: bool,
+    pub granted: &'a [Capability],
+    pub own_files: &'a OwnFiles,
+    pub program: &'a Path,
+    pub path_var: Option<&'a OsStr>,
+    pub home: Option<&'a Path>,
+}
+
+impl Rules<'_> {
+    pub fn policy(&self) -> Result<SandboxPolicy, Refused> {
         let has = |cap| self.granted.contains(&cap);
         let mut policy = SandboxPolicy::default();
         policy.read.extend(paths(SYSTEM_READ_DIRS));
         policy.read.extend(paths(DEVICE_READ_PATHS));
         policy.read.push(PathBuf::from(PROC_SELF));
-        policy.read.push(self.source.to_path_buf());
+        policy.read.extend(owned(self.installed));
+        policy.read.extend(self.read.map(Path::to_path_buf));
         policy.write.extend(paths(DEVICE_WRITE_PATHS));
-        policy.write.push(self.data_dir.to_path_buf());
+        policy.write.extend(owned(self.writable));
         if has(Capability::ListenLocal) {
-            policy.listen_local.push(self.data_dir.to_path_buf());
+            policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            apply_project_rules(&mut policy, root, self.data_dir, self.granted);
+            git::apply_project_rules(&mut policy, root, self.git.clone(), self.own, self.granted);
         }
-        let mut programs = Vec::new();
+        if self.reads_git && has(Capability::ProjectRead) {
+            let common = self.git.iter().map(|git| git.common.clone());
+            policy.read.extend(common);
+        }
+        if let (Some(git), Some(root)) = (&self.git, self.root)
+            && has(Capability::ProjectWrite)
+            && git.common.starts_with(root.real())
+        {
+            policy.protected.push(git.common.clone());
+        }
         policy.execute.extend(paths(LOADER_DIRS));
-        policy.execute.push(self.source.to_path_buf());
+        policy.execute.extend(owned(self.installed));
         policy.execute.push(self.program.to_path_buf());
         policy
             .execute
             .extend(script_interpreters(self.program, self.path_var));
-        if has(Capability::Exec) {
-            policy.execute.extend(paths(SYSTEM_EXEC_DIRS));
-            let search = self.path_var.map(std::env::split_paths);
-            let dirs = search.into_iter().flatten().filter(|d| d.is_absolute());
-            let toolchains = self
-                .home
-                .into_iter()
-                .flat_map(|home| HOME_TOOLCHAIN_DIRS.iter().map(move |d| home.join(d)));
-            programs.extend(dirs.chain(toolchains));
-        }
-        let places = Places::new(self.root, &[self.data_dir, self.source]);
+        let known: Vec<&Path> = std::iter::once(self.data_dir)
+            .chain(self.installed.iter().copied())
+            .chain(self.read.and_then(Path::parent))
+            .collect();
+        let places = Places::new(self.root, &known);
         find_places(&mut policy, &places, self.data_dir, self.own_files)?;
-        for dir in programs {
-            if let Some(place) = places.programs(&dir, self.home, self.own_files) {
-                policy.places.entry(dir.clone()).or_insert(place);
-                policy.read.push(dir.clone());
-                policy.execute.push(dir);
-            }
+        if has(Capability::Exec) {
+            self.add_programs(&mut policy, &places);
         }
         dedup(&mut policy.read);
         dedup(&mut policy.write);
@@ -308,26 +215,24 @@ impl PluginSandbox<'_> {
         dedup(&mut policy.protected);
         Ok(policy)
     }
-}
 
-/// Applies `project-read`, `project-write` and `git-write` rules for `root`.
-fn apply_project_rules(
-    policy: &mut SandboxPolicy,
-    project: &ProjectRoot,
-    data_dir: &Path,
-    granted: &[Capability],
-) {
-    let root = project.path();
-    let project_write = granted.contains(&Capability::ProjectWrite);
-    if project_write {
-        policy.write.push(root.to_path_buf());
-    } else if granted.contains(&Capability::ProjectRead) {
-        policy.read.push(root.to_path_buf());
-    }
-    if granted.contains(&Capability::GitWrite) {
-        git::apply_git_write_rules(policy, project, data_dir, project_write);
-    } else if project_write {
-        policy.protected.push(root.join(GIT_DIR));
+    /// The programs of the system, of `$PATH` and of the toolchains, for
+    /// `exec`.
+    fn add_programs(&self, policy: &mut SandboxPolicy, places: &Places) {
+        policy.execute.extend(paths(SYSTEM_EXEC_DIRS));
+        let search = self.path_var.map(std::env::split_paths);
+        let dirs = search.into_iter().flatten().filter(|d| d.is_absolute());
+        let toolchains = self
+            .home
+            .into_iter()
+            .flat_map(|home| HOME_TOOLCHAIN_DIRS.iter().map(move |d| home.join(d)));
+        for dir in dirs.chain(toolchains) {
+            if let Some(place) = places.programs(&dir, self.home, self.own_files) {
+                policy.places.entry(dir.clone()).or_insert(place);
+                policy.read.push(dir.clone());
+                policy.execute.push(dir);
+            }
+        }
     }
 }
 
@@ -368,13 +273,23 @@ pub fn check_grant(
     own_files: &OwnFiles,
 ) -> Result<(), Refused> {
     let mut policy = SandboxPolicy::default();
-    apply_project_rules(&mut policy, root, data_dir, &[capability]);
+    git::apply_project_rules(
+        &mut policy,
+        root,
+        GitDirs::find(root),
+        data_dir,
+        &[capability],
+    );
     let places = Places::new(Some(root), &[data_dir]);
     find_places(&mut policy, &places, data_dir, own_files)
 }
 
 fn paths(list: &[&str]) -> impl Iterator<Item = PathBuf> {
     list.iter().map(PathBuf::from)
+}
+
+fn owned<'a>(list: &'a [&'a Path]) -> impl Iterator<Item = PathBuf> + 'a {
+    list.iter().map(|path| path.to_path_buf())
 }
 
 /// Removes repeated paths, keeping the first of each.

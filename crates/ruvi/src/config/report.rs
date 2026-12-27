@@ -208,10 +208,19 @@ const DROPPED_ALL: &str = "using defaults";
 /// What the message says when a reload kept the running config.
 const KEPT_PREVIOUS: &str = "kept the previous config";
 
+/// How the error starts for `service` in a plugin's `allow`, which it was
+/// before it got its own section (decision 0069).
+const SERVICE_WORD: &str = "unknown variant `service`";
+/// What to write instead.
+const SERVICE_HINT: &str = "`service` is not a word of `allow`: use a [plugin.<name>.service] section with its own `allow`";
+
 /// One line for the message bar: `config.toml:LINE:COL: reason (outcome)`.
 fn describe(raw: &str, err: &toml::de::Error, outcome: &str) -> String {
     let position = err.span().map(|span| line_col(raw, span.start));
-    let reason = err.message().lines().next().unwrap_or_default();
+    let mut reason = err.message().lines().next().unwrap_or_default();
+    if reason.starts_with(SERVICE_WORD) {
+        reason = SERVICE_HINT;
+    }
     match position {
         Some((line, col)) => format!("{FILE_LABEL}:{line}:{col}: {reason} ({outcome})"),
         None => format!("{FILE_LABEL}: {reason} ({outcome})"),
@@ -247,6 +256,15 @@ mod tests {
         let raw = "number = true\n\nscrolloff = \"many\"\n";
         let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
         assert!(recover(raw, &err).1.starts_with("config.toml:3:"));
+    }
+
+    #[test]
+    fn service_in_allow_points_at_its_section() {
+        let raw = "[plugin.demo]\nurl = \"/x\"\nallow = [\"service\"]\n";
+        let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
+        let text = recover(raw, &err).1;
+        assert!(text.starts_with("config.toml:3:"), "{text}");
+        assert!(text.contains("[plugin.<name>.service]"), "{text}");
     }
 
     /// Loading a file with invalid syntax returns the defaults and the one-line reason the editor shows.
