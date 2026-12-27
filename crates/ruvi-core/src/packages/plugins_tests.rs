@@ -324,7 +324,7 @@ config = { model = "work-model", nested = { a = 99 }, extra = true }
 
 [[projects]]
 path = "/work/secret"
-allow = ["ui", "editor-read", "review", "git-write"]
+allow = ["ui", "editor-read", "review", "exec"]
 env = ["SECRET_KEY"]
 config = { model = "secret-model" }
 "#;
@@ -369,7 +369,7 @@ config = { model = "secret-model" }
             Capability::Ui,
             Capability::EditorRead,
             Capability::Review,
-            Capability::GitWrite,
+            Capability::Exec,
         ]
     );
     assert_eq!(secret.env, ["SECRET_KEY"]);

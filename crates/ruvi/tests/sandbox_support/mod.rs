@@ -38,13 +38,6 @@ pub const ECHO_PREFIX: &[u8] = b"echo:";
 pub const CLIENT_PING: &[u8] = b"ping";
 /// Maximum probe echo buffer size in bytes.
 pub const ECHO_BUF_LEN: usize = 64;
-/// Separates the git directory from the checkout in a `git_worktree` probe.
-pub const GIT_PROBE_SEPARATOR: char = '|';
-/// Branch the `git_worktree` probe creates.
-const GIT_PROBE_BRANCH: &str = "agent/e2e";
-/// File the `git_worktree` probe commits.
-const GIT_PROBE_FILE: &str = "agent.txt";
-
 /// Runs inside the sandbox when [`PROBE_ENV`] is set; no-op otherwise.
 /// Each test binary calls it from its own `probe` test.
 pub fn run_probe() {
@@ -55,9 +48,6 @@ pub fn run_probe() {
     if kind == "serve_unix" {
         serve_unix(arg);
     }
-    if kind == "git_worktree" {
-        git_worktree(arg);
-    }
     let result = match kind {
         "noop" => Ok(()),
         "read" => std::fs::read(arg).map(drop),
@@ -67,6 +57,10 @@ pub fn run_probe() {
         "connect_unix" => UnixStream::connect(arg).map(drop),
         "connect_tcp" => std::net::TcpStream::connect(arg).map(drop),
         "run" => Command::new(arg).status().map(drop),
+        "sh" => match Command::new("sh").args(["-c", arg]).status() {
+            Ok(status) if !status.success() => Err(std::io::Error::other("the script failed")),
+            other => other.map(drop),
+        },
         "unshare_user" => match Command::new("unshare").args(["--user", "true"]).status() {
             Ok(status) if !status.success() => Err(ErrorKind::PermissionDenied.into()),
             other => other.map(drop),
@@ -98,70 +92,6 @@ pub fn run_probe() {
         }
     };
     std::process::exit(code);
-}
-
-/// Does what a harness plugin does with `git-write` (decision 0008), with
-/// the host's git config ignored: adds a worktree of the repository whose
-/// git directory is before [`GIT_PROBE_SEPARATOR`] at the checkout after
-/// it, commits a file there, locks and unlocks the worktree, and exits
-/// [`ALLOWED`]. Any failing git command exits [`OTHER_ERROR`] with its
-/// output.
-fn git_worktree(arg: &str) -> ! {
-    let (git_dir, checkout) = arg
-        .split_once(GIT_PROBE_SEPARATOR)
-        .expect("git_dir|checkout");
-    let git = |cwd: &str, args: &[&str]| {
-        let out = Command::new("git")
-            .current_dir(cwd)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "user.name=ruvi", "-c", "user.email=ruvi@localhost"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output();
-        match out {
-            Ok(out) if out.status.success() => {}
-            Ok(out) => {
-                eprintln!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-                std::process::exit(OTHER_ERROR);
-            }
-            Err(err) => {
-                eprintln!("git {args:?}: {err}");
-                std::process::exit(OTHER_ERROR);
-            }
-        }
-    };
-    let git_dir_arg = format!("--git-dir={git_dir}");
-    let parent = Path::new(checkout).parent().expect("checkout parent");
-    let parent = parent.to_str().expect("utf-8 path");
-    git(
-        parent,
-        &[
-            &git_dir_arg,
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            GIT_PROBE_BRANCH,
-            checkout,
-        ],
-    );
-    std::fs::write(Path::new(checkout).join(GIT_PROBE_FILE), b"agent").expect("write");
-    git(checkout, &["add", GIT_PROBE_FILE]);
-    git(checkout, &["commit", "-q", "-m", "agent checkpoint"]);
-    git(
-        parent,
-        &[
-            &git_dir_arg,
-            "worktree",
-            "lock",
-            "--reason",
-            "e2e",
-            checkout,
-        ],
-    );
-    git(parent, &[&git_dir_arg, "worktree", "unlock", checkout]);
-    std::process::exit(ALLOWED);
 }
 
 /// Binds a Unix socket, announces readiness, serves one echo client, and exits.

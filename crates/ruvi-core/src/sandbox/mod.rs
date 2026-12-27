@@ -14,9 +14,8 @@
 //! abstract sockets, only the site filter below), and the project's `.git`
 //! read-only even with `project-write`. Landlock still applies inside,
 //! and blocks creating Unix sockets everywhere unless `listen-local` grants
-//! it on the plugin's data directory. `git-write` opens only the data
-//! directories of the git repository (see [`GIT_WRITABLE_DIRS`]), with
-//! Landlock and bubblewrap alike.
+//! it on the plugin's data directory. No capability opens the project's
+//! Git data for writing (decision 0072).
 //!
 //! The policy is an allow list. Everything not listed is denied:
 //!
@@ -59,8 +58,8 @@ pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLaunch
 use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
+pub use self::git::GitDirs;
 pub(crate) use self::git::is_git_data;
-pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{
@@ -105,12 +104,6 @@ pub const PROGRAM_SEPARATOR: &str = "--";
 /// bubblewrap is used, so a plugin cannot plant hooks or `core.fsmonitor`
 /// that git would run later outside the sandbox.
 pub const GIT_DIR: &str = ".git";
-/// The repository config file inside [`GIT_DIR`]: read-only even with
-/// `git-write`, which opens only [`GIT_WRITABLE_DIRS`].
-pub const GIT_CONFIG_FILE: &str = "config";
-/// The hooks directory inside [`GIT_DIR`]: read-only even with
-/// `git-write`, which opens only [`GIT_WRITABLE_DIRS`].
-pub const GIT_HOOKS_DIR: &str = "hooks";
 /// Name of the private temporary directory inside the plugin's data
 /// directory (`TMPDIR` points there; `/tmp` itself is not writable).
 pub const PRIVATE_TMP_DIR: &str = ".ruvi-tmp";

@@ -28,7 +28,7 @@ fn old_split_values_are_removed_and_the_rest_stays() {
          help = \"split\"\nlists = \"tab\"\nsplit = \"split\"\ndiff = \"split\"\n",
     );
     assert!(!config.number, "the other settings stay");
-    assert!(message.unwrap().contains("migrated to config_version 5"));
+    assert!(message.unwrap().contains("migrated to config_version 6"));
     assert!(written.contains("lists = \"tab\""), "{written}");
     assert!(written.contains("diff = \"split\""), "{written}");
     assert!(!written.contains("open ="), "{written}");
@@ -55,7 +55,7 @@ fn inline_windows_table_is_migrated_too() {
 #[test]
 fn split_in_a_current_file_is_reported_and_only_windows_is_dropped() {
     let (config, message, written) =
-        load("config_version = 5\nnumber = false\n[windows]\nopen = \"split\"\n");
+        load("config_version = 6\nnumber = false\n[windows]\nopen = \"split\"\n");
     assert!(!config.number);
     assert_eq!(config.windows.mode_for(WindowKind::Split), WindowOpen::Tab);
     let message = message.unwrap();
