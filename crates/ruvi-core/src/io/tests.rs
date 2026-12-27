@@ -310,3 +310,47 @@ fn save_refuses_a_file_rewritten_in_place_since_it_was_read() {
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
 }
+
+#[test]
+fn a_refused_save_leaves_nothing_behind() {
+    let dir = tempdir().unwrap();
+    let folder = dir.path().join("folder");
+    fs::create_dir(&folder).unwrap();
+    let mut buf = Buffer::from_rope(Rope::from_str("text\n"));
+
+    assert!(save_file(&mut buf, Some(&folder), true).is_err());
+
+    let names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["folder"]);
+}
+
+#[test]
+fn a_path_written_as_a_folder_is_not_saved_to() {
+    let dir = tempdir().unwrap();
+    let mut buf = Buffer::from_rope(Rope::from_str("text\n"));
+    for end in ["new/", "new/."] {
+        let path = dir.path().join(end);
+        assert!(matches!(
+            save_file(&mut buf, Some(&path), true),
+            Err(IoError::IsDirectory(_))
+        ));
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_file_written_as_a_folder_is_not_opened() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "text\n").unwrap();
+    assert!(load_file(&dir.path().join("a.txt/")).is_err());
+}
+
+#[test]
+fn a_plugin_is_not_told_where_a_link_leads() {
+    let moved = IoError::Moved("project/a".into(), "/home/secret".into());
+    assert!(moved.to_string().contains("secret"));
+    assert!(!moved.for_plugin().contains("secret"));
+}

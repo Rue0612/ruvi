@@ -313,3 +313,27 @@ fn a_changeable_folder_that_holds_ruvis_is_no_exception() {
     assert!(check("data/plugin-data/demo"));
     assert!(!check("data/plugins/demo"));
 }
+
+#[test]
+fn one_look_tells_whether_a_link_leads_nowhere() {
+    use super::super::way::lead_plugin;
+
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("there")).unwrap();
+    for (link, target) in [("ok", "there"), ("gone", "missing/x"), ("twice", "gone")] {
+        std::os::unix::fs::symlink(target, base.join(link)).unwrap();
+    }
+    for (path, nowhere) in [
+        ("there/new", false),
+        ("new", false),
+        ("ok/new", false),
+        ("ok", false),
+        ("gone", true),
+        ("gone/new", true),
+        ("twice", true),
+    ] {
+        let led = lead_plugin(&base.join(path), &|_| true).unwrap();
+        assert_eq!(led.nowhere, nowhere, "{path}");
+    }
+}

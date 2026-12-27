@@ -17,6 +17,8 @@ use ruvi_protocols::plugin::{
     PERMISSION_DENIED, TabFocusParams, TabOpenParams, TabOpenResult, TabRef,
 };
 
+use super::roots::{Root, from_real};
+
 /// Why `tab/focus` is refused.
 const NOT_YOURS: &str = "no open tab of this plugin has that id";
 
@@ -26,9 +28,9 @@ pub(crate) struct TabOpenScope<'a> {
     /// Name of the calling plugin (stored as `TabContext::owner_plugin`).
     pub(crate) plugin: &'a str,
     /// Editor's default project root.
-    pub(crate) project_root: &'a Path,
+    pub(crate) project_root: &'a Root,
     /// Calling plugin's private data directory.
-    pub(crate) plugin_data_dir: &'a Path,
+    pub(crate) plugin_data_dir: &'a Root,
     /// Whether the calling plugin may open verified worktrees of `project_root`.
     pub(crate) can_access_worktrees: bool,
 }
@@ -58,13 +60,14 @@ pub(crate) fn open(
     scope: TabOpenScope<'_>,
     params: &TabOpenParams,
 ) -> Result<TabOpenResult, ResponseError> {
+    let named = Path::new(&params.root);
     let canonical_root = validate_tab_root(
-        Path::new(&params.root),
-        scope.project_root,
-        scope.plugin_data_dir,
+        &from_real(named, [scope.project_root, scope.plugin_data_dir]),
+        scope.project_root.real(),
+        scope.plugin_data_dir.real(),
         scope.can_access_worktrees,
     )
-    .map_err(|err| tab_root_error_to_rpc(&err))?;
+    .map_err(|err| tab_root_error_to_rpc(&err, named))?;
 
     let title = params
         .title
@@ -127,13 +130,13 @@ pub(crate) fn effective_root<'a>(
     tabs.effective_root(active_tab, default_root)
 }
 
-/// Returns every distinct root recorded across open plugin tabs (for
-/// `editor/open` boundary checks). The user's own tabs open no folder.
-#[must_use]
-pub(crate) fn all_tab_roots(tabs: &TabContextMap) -> Vec<PathBuf> {
-    let mut owned = tabs.clone();
-    owned.retain(|_, context| context.owner_plugin.is_some());
-    owned.all_roots()
+/// The roots of the tabs `plugin` opened (for `editor/open` boundary
+/// checks). The user's own tabs open no folder.
+pub(crate) fn tab_roots(tabs: &TabContextMap, plugin: &str) -> impl Iterator<Item = PathBuf> {
+    let own = tabs
+        .iter()
+        .filter(move |(_, tab)| tab.owner_plugin.as_deref() == Some(plugin));
+    own.map(|(_, tab)| tab.root.clone())
 }
 
 /// Gives a file opened from a plugin's tab that tab's root, when the file is
@@ -172,13 +175,19 @@ pub(crate) fn drop_plugin_tabs(tabs: &mut TabContextMap, plugin: &str) {
     let _ = tabs.remove_by_owner(plugin);
 }
 
-fn tab_root_error_to_rpc(err: &TabRootError) -> ResponseError {
-    match err {
-        TabRootError::NotADirectory(_) => {
-            ResponseError::new(error_codes::INVALID_PARAMS, err.to_string())
+/// The answer to a plugin that asked for the folder it calls `named`.
+fn tab_root_error_to_rpc(err: &TabRootError, named: &Path) -> ResponseError {
+    let named = named.to_path_buf();
+    let (code, err) = match err {
+        TabRootError::NotADirectory(_) => (
+            error_codes::INVALID_PARAMS,
+            TabRootError::NotADirectory(named),
+        ),
+        TabRootError::PermissionDenied(_) => {
+            (PERMISSION_DENIED, TabRootError::PermissionDenied(named))
         }
-        TabRootError::PermissionDenied(_) => ResponseError::new(PERMISSION_DENIED, err.to_string()),
-    }
+    };
+    ResponseError::new(code, err.to_string())
 }
 
 #[cfg(test)]

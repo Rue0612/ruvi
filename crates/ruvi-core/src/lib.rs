@@ -27,6 +27,7 @@ pub mod io;
 pub mod layout;
 pub mod list_scroll;
 pub mod message_pager;
+pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;

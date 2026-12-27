@@ -84,8 +84,8 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
     let initial_tab = editor.active_tab_id();
     let scope = TabOpenScope {
         plugin: "explorer",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
 
@@ -167,8 +167,8 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
     let mut tabs = TabContextMap::new();
     let scope = TabOpenScope {
         plugin: "my-plugin",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui]),
     };
 
@@ -207,14 +207,13 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
     assert_eq!(err.code, PERMISSION_DENIED);
     assert_eq!(editor.tab_count(), count_before);
 
-    // Non-existent path and regular file fail with INVALID_PARAMS.
+    // A missing folder and a regular file in the project fail with INVALID_PARAMS.
     let err_missing = open(
         &mut editor,
         &mut tabs,
         scope,
         &TabOpenParams {
-            root: tmp
-                .path()
+            root: project
                 .join("does-not-exist")
                 .to_string_lossy()
                 .into_owned(),
@@ -272,8 +271,8 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
     assert!(!can_access_worktrees(&[Capability::Ui]));
     let ui_only = TabOpenScope {
         plugin: "ui-only",
-        project_root: &main_repo,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&main_repo),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui]),
     };
     let err = open(
@@ -297,8 +296,8 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
     ]));
     let agent_scope = TabOpenScope {
         plugin: "agent",
-        project_root: &main_repo,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&main_repo),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui, Capability::ProjectRead]),
     };
     let opened = open(
@@ -350,7 +349,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
 }
 
 #[test]
-fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
+fn tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     let tmp = tempdir().unwrap();
     let project = tmp.path().join("project");
     let dir_a = project.join("a");
@@ -364,14 +363,14 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     let mut tabs = TabContextMap::new();
     let scope_alpha = TabOpenScope {
         plugin: "alpha",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
     let scope_beta = TabOpenScope {
         plugin: "beta",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
 
@@ -417,8 +416,14 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
 
     let canon_a: PathBuf = fs::canonicalize(&dir_a).unwrap();
     let canon_b: PathBuf = fs::canonicalize(&dir_b).unwrap();
-    // Deduplicated roots in deterministic TabId order.
-    assert_eq!(all_tab_roots(&tabs), vec![canon_a.clone(), canon_b.clone()]);
+    let roots =
+        |tabs: &TabContextMap, plugin: &str| -> Vec<PathBuf> { tab_roots(tabs, plugin).collect() };
+    // A plugin reaches only the tabs it opened.
+    assert_eq!(
+        roots(&tabs, "alpha"),
+        vec![canon_a.clone(), canon_a.clone()]
+    );
+    assert_eq!(roots(&tabs, "beta"), vec![canon_b.clone()]);
 
     // Closing tab t3 in editor and pruning removes only t3 from TabContextMap.
     assert_eq!(editor.active_tab_id(), TabId(t3.0));
@@ -427,7 +432,8 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     assert!(!tabs.contains(TabId(t3.0)));
     assert!(tabs.contains(TabId(t1.0)));
     assert!(tabs.contains(TabId(t2.0)));
-    assert_eq!(all_tab_roots(&tabs), vec![canon_a]);
+    assert_eq!(roots(&tabs, "alpha"), vec![canon_a.clone(), canon_a]);
+    assert_eq!(roots(&tabs, "beta"), [] as [PathBuf; 0]);
 
     // Dropping plugin "alpha" clears its remaining tab contexts without touching unrelated plugins.
     let t4: TabRef = open(
@@ -447,7 +453,8 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     assert!(!tabs.contains(TabId(t1.0)));
     assert!(!tabs.contains(TabId(t2.0)));
     assert!(tabs.contains(TabId(t4.0)));
-    assert_eq!(all_tab_roots(&tabs), vec![canon_b]);
+    assert_eq!(roots(&tabs, "alpha"), [] as [PathBuf; 0]);
+    assert_eq!(roots(&tabs, "beta"), vec![canon_b]);
 }
 
 #[test]
@@ -458,8 +465,8 @@ fn tab_focus_reaches_only_open_tabs_of_the_plugin() {
     let first = editor.active_tab_id();
     let scope = TabOpenScope {
         plugin: "harness",
-        project_root: project.path(),
-        plugin_data_dir: project.path(),
+        project_root: &Root::resolve(project.path()),
+        plugin_data_dir: &Root::resolve(project.path()),
         can_access_worktrees: false,
     };
     let params = TabOpenParams {

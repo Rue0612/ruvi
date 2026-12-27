@@ -61,6 +61,7 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+mod roots;
 mod service;
 pub(crate) mod sites;
 pub mod stream;
@@ -72,7 +73,7 @@ mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
@@ -176,7 +177,7 @@ pub struct Externals {
     /// The tables of the last save, once one changed `sites`.
     site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
-    data_dirs: BTreeMap<String, PathBuf>,
+    data_dirs: BTreeMap<String, roots::Root>,
     /// The plugins with `project-read`.
     project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
