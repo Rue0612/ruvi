@@ -3,6 +3,7 @@
 //! plugin going through the real host: permission checks, dispatch, the
 //! user's keys and the notifications back.
 
+use crate::external_plugins::roots::Root;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -188,8 +189,8 @@ impl Rig {
         let mut tabs = TabContextMap::default();
         let scope = tabs::TabOpenScope {
             plugin: "ui",
-            project_root: &self.root,
-            plugin_data_dir: &self.root,
+            project_root: &Root::resolve(&self.root),
+            plugin_data_dir: &Root::resolve(&self.root),
             can_access_worktrees: false,
         };
         let params = serde_json::json!({ "root": self.root });

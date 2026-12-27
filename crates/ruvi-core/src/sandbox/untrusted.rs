@@ -6,14 +6,14 @@ use std::path::Path;
 
 /// Whether a link may be the last name of a path.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum LastLink {
+pub(crate) enum LastLink {
     Follow,
     Refuse,
 }
 
 /// Opens `path` to read it when it is a plain file. Opening anything else,
 /// such as a pipe, could block.
-pub(super) fn open_plain(path: &Path, last: LastLink) -> Option<File> {
+pub(crate) fn open_plain(path: &Path, last: LastLink) -> Option<File> {
     #[cfg(unix)]
     let file = {
         use rustix::fs::{Mode, OFlags, open};

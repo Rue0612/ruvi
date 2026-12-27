@@ -7,6 +7,8 @@ use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
+use crate::sandbox::{LastLink, open_plain};
+
 /// Bytes read at a time while comparing a file.
 const CHUNK_BYTES: usize = 64 * 1024;
 
@@ -38,14 +40,14 @@ impl DiskStamp {
     pub fn read(path: &Path) -> Self {
         match fs::metadata(path) {
             Err(e) if e.kind() == ErrorKind::NotFound => Self::Absent,
-            // Opening a pipe would wait forever.
-            Ok(meta) if meta.is_file() => Self::hash(path).unwrap_or_default(),
-            _ => Self::Unknown,
+            Ok(_) => open_plain(path, LastLink::Follow)
+                .and_then(|file| Self::hash(file).ok())
+                .unwrap_or_default(),
+            Err(_) => Self::Unknown,
         }
     }
 
-    fn hash(path: &Path) -> std::io::Result<Self> {
-        let mut file = File::open(path)?;
+    fn hash(mut file: File) -> std::io::Result<Self> {
         let mut hasher = Sha256::new();
         let mut chunk = vec![0; CHUNK_BYTES];
         let mut len = 0;

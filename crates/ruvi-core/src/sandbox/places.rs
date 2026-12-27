@@ -15,7 +15,8 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use super::own_files::OwnFiles;
-use super::way::{Way, follow};
+use super::way::{follow, on_disk};
+use crate::no_links;
 
 #[cfg(target_os = "linux")]
 mod opened;
@@ -78,7 +79,7 @@ impl Place {
 
     /// Opens `real` without following any link in it.
     pub(super) fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
-        match open_without_links(real) {
+        match no_links::find(real) {
             Ok(None) => Err(Refused::Link(real.to_path_buf())),
             Ok(Some((file, meta))) if meta.is_dir() || !folder => Ok(Self {
                 id: Some(file_id(&meta)),
@@ -125,52 +126,6 @@ impl Place {
     }
 }
 
-/// The open file, where the sandbox needs it, and what it is.
-type Opened = (Option<File>, std::fs::Metadata);
-
-/// Opens an absolute path one name at a time. `None` when a link is in it.
-#[cfg(target_os = "linux")]
-pub(super) fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    use rustix::fs::{CWD, Mode, OFlags, openat};
-    use rustix::io::Errno;
-
-    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut names = real.components().peekable();
-    if names.next() != Some(Component::RootDir) {
-        return Err(std::io::ErrorKind::InvalidInput.into());
-    }
-    let mut at = openat(CWD, "/", flags | OFlags::DIRECTORY, Mode::empty())?;
-    while let Some(name) = names.next() {
-        let Component::Normal(name) = name else {
-            return Err(std::io::ErrorKind::InvalidInput.into());
-        };
-        // Without `DIRECTORY`, the last name can be a file, or the link itself.
-        let kind = if names.peek().is_some() {
-            OFlags::DIRECTORY
-        } else {
-            OFlags::empty()
-        };
-        at = match openat(&at, name, flags | kind, Mode::empty()) {
-            Ok(next) => next,
-            Err(Errno::NOTDIR | Errno::LOOP) => return Ok(None),
-            Err(err) => return Err(err.into()),
-        };
-    }
-    let file = File::from(at);
-    let meta = file.metadata()?;
-    Ok((!meta.is_symlink()).then_some((Some(file), meta)))
-}
-
-/// Systems without the plugin sandbox: nothing runs with this policy.
-#[cfg(not(target_os = "linux"))]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    let meta = std::fs::symlink_metadata(real)?;
-    if meta.is_symlink() || std::fs::canonicalize(real)? != real {
-        return Ok(None);
-    }
-    Ok(Some((None, meta)))
-}
-
 #[cfg(unix)]
 fn file_id(meta: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
@@ -191,7 +146,7 @@ pub struct ProjectRoot {
     /// The links that led to it.
     links: Vec<PathBuf>,
     by_plugin: bool,
-    /// Whether all of the way to it is known ([`Way::ends`]).
+    /// Whether all of the way to it is known ([`super::way::Way::ends`]).
     known: bool,
 }
 
@@ -206,7 +161,9 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links, ends } = follow(&path);
+        let way = follow(&path);
+        let (links, ends) = (way.links, way.ends);
+        let real = on_disk(way.real);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },

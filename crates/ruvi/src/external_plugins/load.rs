@@ -14,6 +14,7 @@ use ruvi_core::sandbox::{
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
+use super::roots::Root;
 use super::stream::Streams;
 use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
@@ -134,7 +135,8 @@ impl Externals {
             let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
-            self.data_dirs.insert(spec.name.clone(), data_dir.clone());
+            self.data_dirs
+                .insert(spec.name.clone(), Root::resolve(&data_dir));
             if grants.granted.contains(&Capability::ProjectRead) {
                 self.project_readers.insert(spec.name.clone());
             }

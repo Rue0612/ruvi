@@ -7,9 +7,9 @@ use std::path::Path;
 
 use super::places::Refused;
 #[cfg(target_os = "linux")]
-use super::places::open_without_links;
-#[cfg(target_os = "linux")]
 use super::way::follow;
+#[cfg(target_os = "linux")]
+use crate::no_links;
 
 /// Makes `folders`, each in the one before it and the first in `base`, for
 /// the user alone. One can be there already, but a link never is followed.
@@ -24,7 +24,7 @@ pub(super) fn make_folders(base: &Path, folders: &[&OsStr]) -> Result<(), Refuse
         path: path.to_path_buf(),
         source,
     };
-    let Some((Some(mut at), _)) = open_without_links(&base).map_err(|e| failed(&base, e))? else {
+    let Some((Some(mut at), _)) = no_links::find(&base).map_err(|e| failed(&base, e))? else {
         return Err(Refused::Link(base));
     };
     let mut path = base;
