@@ -21,6 +21,8 @@ flowchart TD
     MODAL --> CORE
     TUI --> CORE
     PROTO --> CORE
+    CORE --> SDK["ruvi-plugin-sdk"]
+    PROTO --> SDK
 ```
 
 | Crate | Holds |
@@ -28,7 +30,7 @@ flowchart TD
 | `ruvi-core` | Text, transactions, extmarks, display map, editor state, Tree-sitter, diff, persistence, file watcher, packages, review and flow state, sandbox policy |
 | `ruvi-modal` | Vim grammar, keymaps, search, Ex commands, Neovim oracle tests |
 | `ruvi-tui` | `ui`: frontend-agnostic cell grid and widgets. `tui`: the terminal. No `tokio` |
-| `ruvi-protocols` | `Content-Length` codec, LSP client, debug adapter client, plugin protocol, plugin host and the plugins' site filter |
+| `ruvi-protocols` | `Content-Length` codec, LSP client, debug adapter client, plugin protocol, plugin host, the plugins' site filter and the sandboxes of their services |
 | `ruvi` | Startup, CLI, config, clipboard, `:help`, built-in features, LSP and plugin wiring |
 
 **Terminal first, GUI later.** Design every interface for the terminal, in a full window and in a split. A GUI only draws the same UI state.
@@ -52,6 +54,7 @@ flowchart TD
 - Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
+- A sandbox that a plugin's service asks for never has more than the service ([0068](./docs/decisions/0068-a-service-asks-for-smaller-sandboxes.md)).
 - `cargo deny` runs in CI.
 
 ### 3.3 Performance
