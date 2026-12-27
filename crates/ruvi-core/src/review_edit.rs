@@ -36,7 +36,12 @@ impl ReviewFile {
     /// computes the hunks again. A hunk keeps its decision when it still
     /// covers the same lines of the base text; any other hunk is pending,
     /// so nothing the user has not decided on is ever applied.
+    ///
+    /// A file the change deletes has no proposed text to edit.
     pub fn set_after_text(&mut self, after: &str) {
+        if self.deletes() {
+            return;
+        }
         let decided: BTreeMap<(usize, usize), HunkDecision> = self
             .hunks
             .iter()

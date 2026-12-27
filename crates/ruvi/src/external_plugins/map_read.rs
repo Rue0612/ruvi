@@ -10,10 +10,11 @@ use ruvi_core::editor::EditorState;
 use ruvi_core::review::{DiffSide, ReviewFile};
 
 use super::map_code::MapCode;
+use super::map_marks::own_rows;
 use super::map_owners::{Asked, HunkKey};
 
-/// One screen row of a hunk: line `line` of its old or new text, from its
-/// first, and `part` of it when it wraps.
+/// One screen row of a hunk: line `line` of its old text drawn between the
+/// rows, or of the window's own text (`new`), from its first, and `part` of it when it wraps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Piece {
     pub(super) new: bool,
@@ -99,8 +100,9 @@ fn pieces(editor: &EditorState, code: &MapCode, file: &ReviewFile, asked: Asked)
     let map = editor.active_window().display_map();
     let old = code.deleted.iter().filter(|(hunk, _)| *hunk == asked.hunk);
     let old = old.map(|(_, piece)| *piece);
-    let new = (0..diff.new_count).flat_map(|line| {
-        let row = BufferRow(diff.new_start + line);
+    let rows = own_rows(file, diff);
+    let new = rows.clone().enumerate().flat_map(|(line, row)| {
+        let row = BufferRow(row);
         let parts = map.visual_rows_for_buffer_row(row).len();
         (0..parts).map(move |part| Piece {
             new: true,
@@ -113,8 +115,8 @@ fn pieces(editor: &EditorState, code: &MapCode, file: &ReviewFile, asked: Asked)
         return all;
     };
     let own = |p: &&Piece| {
-        let (side, start) = if p.new {
-            (DiffSide::Proposed, diff.new_start)
+        let (side, start) = if p.new && !file.deletes() {
+            (DiffSide::Proposed, rows.start)
         } else {
             (DiffSide::Base, diff.old_start)
         };

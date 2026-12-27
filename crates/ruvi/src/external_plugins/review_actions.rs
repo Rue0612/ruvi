@@ -7,6 +7,7 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
+use super::review::going_files;
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -98,10 +99,13 @@ pub(crate) enum ReviewCommand {
         unopened: usize,
     },
     /// Applying the review waits for the user to confirm it, because
-    /// `files` were accepted and can run on their own (decision 0038).
+    /// `files` were accepted and can run on their own (decision 0038), or
+    /// files go to the trash.
     ConfirmFinish {
         review: ReviewAt,
         files: Vec<RunningFile>,
+        /// The files that go to the trash (decision 0029).
+        going: Vec<String>,
         /// How the review was answered, when the question opens by itself
         /// after the last answer (decision 0061).
         after_last: Option<Tally>,
@@ -191,7 +195,7 @@ impl PluginUi {
     }
 
     /// Applies review `review`, or asks first when an accepted file can run
-    /// on its own, and always `after_last`, when no key asked to finish.
+    /// on its own or goes to the trash, and always `after_last`, when no key asked to finish.
     pub(super) fn ask_or_finish(
         &mut self,
         review: u64,
@@ -203,16 +207,18 @@ impl PluginUi {
         if let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
-        let asked = self
-            .reviews
-            .store
-            .get_mut(review)
-            .map(|s| (at(s), running_files(s), after_last.then(|| Tally::of(s))));
+        let asked = self.reviews.store.get_mut(review).map(|s| {
+            let tally = after_last.then(|| Tally::of(s));
+            (at(s), running_files(s), going_files(s), tally)
+        });
         match asked {
-            Some((review, files, after_last)) if !files.is_empty() || after_last.is_some() => {
+            Some((review, files, going, after_last))
+                if !(files.is_empty() && going.is_empty()) || after_last.is_some() =>
+            {
                 ReviewCommand::ConfirmFinish {
                     review,
                     files,
+                    going,
                     after_last,
                 }
             }

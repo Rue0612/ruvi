@@ -2,8 +2,13 @@
 //! with each row of deleted text known by its hunk, and the node's note
 //! above its own lines (decision 0061).
 
+use std::ops::Range;
+
 use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
-use ruvi_core::editor::{BufferId, EditorState, VirtualLine, VirtualLineKind, WindowId};
+use ruvi_core::diff::{DiffHunk, DiffRowKind};
+use ruvi_core::editor::{
+    BufferId, EditorState, VirtualLine, VirtualLineKind, WindowId, WindowVirtualLines,
+};
 use ruvi_core::flow::map::{text_width, wrap_text};
 use ruvi_core::flow::{FlowNodeState, FlowSession, FlowTarget};
 use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
@@ -23,7 +28,7 @@ const NOTE_FRAME_CELLS: usize = 3;
 pub(super) struct Shown<'a> {
     pub(super) node: &'a FlowNodeState,
     pub(super) file: &'a ReviewFile,
-    /// The row of the proposal where its changes start.
+    /// The row of the window's text where its changes start.
     pub(super) row: usize,
 }
 
@@ -37,16 +42,44 @@ impl<'a> Shown<'a> {
     ) -> Option<Self> {
         let node = flow.nodes.iter().find(|n| n.id == id)?;
         let file = review.files.get(index)?;
-        let start = |hunk: usize| file.hunks.get(hunk).map(|h| h.diff.new_start);
+        let start = |hunk: usize| file.hunks.get(hunk).map(|h| own_rows(file, h.diff).start);
+        let side = if file.deletes() {
+            DiffSide::Base
+        } else {
+            DiffSide::Proposed
+        };
         let line = match node.target {
             FlowTarget::Review { lines, .. } => lines,
             _ => None,
         };
-        let line = line.filter(|l| l.side == DiffSide::Proposed);
+        let line = line.filter(|l| l.side == side);
         let first = first_hunk(flow, review, index, node).and_then(start);
         let row = first.max(line.map(|l| l.first));
         let row = row.or_else(|| start(0)).unwrap_or(0);
         Some(Self { node, file, row })
+    }
+}
+
+/// The rows `diff` has in the text the window shows: its new lines, or, in a
+/// file that goes, its old ones.
+pub(super) const fn own_rows(file: &ReviewFile, diff: DiffHunk) -> Range<usize> {
+    let (start, count) = if file.deletes() {
+        (diff.old_start, diff.old_count)
+    } else {
+        (diff.new_start, diff.new_count)
+    };
+    start..start + count
+}
+
+/// The inline diff of `file`, or, of a file that goes, its text as deleted.
+fn marked_lines(file: &ReviewFile) -> WindowVirtualLines {
+    if !file.deletes() {
+        return inline_lines(file);
+    }
+    let rows = (0..file.before_lines.len()).map(|row| (BufferRow(row), DiffRowKind::Deleted));
+    WindowVirtualLines {
+        row_kinds: rows.collect(),
+        ..WindowVirtualLines::default()
     }
 }
 
@@ -63,6 +96,11 @@ fn note_lines(
     let deleted = deleted
         .filter(|d| d.new_start == row && d.new_count == 0)
         .find_map(|d| file.before_lines.get(d.old_start));
+    let deleted = if file.deletes() {
+        file.before_lines.get(row)
+    } else {
+        deleted
+    };
     let indent = deleted
         .or_else(|| file.after_lines.get(row))
         .map_or(0, |line| indent_cells(line, tabstop));
@@ -135,15 +173,13 @@ impl MapCode {
         let cols = usize::from(self.cols).max(1);
         let textwidth = usize::from(window.options.textwidth);
         let tabstop = usize::from(window.options.tabstop);
-        let mut lines = inline_lines(file);
+        let mut lines = marked_lines(file);
         lines.buffer = buffer;
         lines.before.clear();
         self.above.clear();
         self.deleted.clear();
         let hunks = file.hunks.iter().map(|h| h.diff);
-        self.added = hunks
-            .map(|d| d.new_start..d.new_start + d.new_count)
-            .collect();
+        self.added = hunks.map(|d| own_rows(file, d)).collect();
         self.keys = (0..file.hunks.len())
             .map(|hunk| HunkKey::of(self.file, file, hunk))
             .collect();
@@ -153,7 +189,8 @@ impl MapCode {
             self.above.insert(first, vec![None; note.len()]);
             lines.before.insert(first, note);
         }
-        for (hunk, h) in file.hunks.iter().enumerate() {
+        let above = if file.deletes() { &[] } else { &file.hunks[..] };
+        for (hunk, h) in above.iter().enumerate() {
             let d = h.diff;
             let old = file.before_lines.iter().skip(d.old_start).take(d.old_count);
             let rows = old.enumerate().flat_map(|(line, text)| {
@@ -196,7 +233,8 @@ impl MapCode {
         self.passed = (passed > 0).then_some((hunk, passed));
         let (win, buffer) = (editor.active_window().id, editor.active_buffer_id());
         self.draw_marks(editor, (win, buffer), shown);
-        let row = shown.file.hunks[hunk].diff.new_start + if piece.new { piece.line } else { 0 };
+        let rows = own_rows(shown.file, shown.file.hunks[hunk].diff);
+        let row = rows.start + if piece.new { piece.line } else { 0 };
         let part = if piece.new { piece.part } else { 0 };
         let map = editor.active_window().display_map();
         let top = VisualRow(map.visual_rows_for_buffer_row(BufferRow(row)).start + part);

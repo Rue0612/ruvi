@@ -12,6 +12,8 @@ use ruvi_core::flow::{
 };
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 
+use super::map_marks::own_rows;
+
 /// Group of the nodes Ruvi adds.
 const REST_GROUP: &str = "Not on the map";
 /// What such a node says of its file's changes.
@@ -23,6 +25,8 @@ const REST_BODY: &str = "Nothing on this map explains these changes.";
 pub(super) struct HunkKey {
     file: usize,
     base: (usize, usize),
+    /// Whether the file goes; `new` is the text that goes with it then.
+    deletes: bool,
     new: String,
 }
 
@@ -30,14 +34,26 @@ impl HunkKey {
     /// The key of hunk `hunk` of `file`, the review's file `index`.
     pub(super) fn of(index: usize, file: &ReviewFile, hunk: usize) -> Self {
         let d = file.hunks[hunk].diff;
-        let new = file.after_lines.iter().skip(d.new_start).take(d.new_count);
+        let deletes = file.deletes();
+        let new = if deletes {
+            &file.before_lines
+        } else {
+            &file.after_lines
+        };
+        let rows = own_rows(file, d);
+        let new = new.iter().skip(rows.start).take(rows.len());
         Self {
             file: index,
             base: (d.old_start, d.old_count),
+            deletes,
             new: new.flat_map(|line| [line.as_str(), "\n"]).collect(),
         }
     }
 }
+
+/// What the card of a file that goes says, beside its [`REMOVED_ICON`].
+const REMOVED: &str = "removed file";
+const REMOVED_ICON: &str = "−";
 
 /// The nodes that already said yes to a hunk.
 pub(super) type Answered = BTreeSet<(String, HunkKey)>;
@@ -202,7 +218,8 @@ pub(super) fn rest_nodes(flow: &FlowSession, review: &ReviewSession) -> Vec<Flow
 
 /// The node for the `left` changes of file `index` that no other explains.
 fn rest_node(review: &ReviewSession, index: usize, left: usize) -> FlowNodeState {
-    let path = &review.files[index].path;
+    let file = &review.files[index];
+    let path = &file.path;
     let shown = path.strip_prefix(&review.root).unwrap_or(path);
     let title = shown.display().to_string();
     FlowNodeState {
@@ -221,10 +238,18 @@ fn rest_node(review: &ReviewSession, index: usize, left: usize) -> FlowNodeState
         group: Some(REST_GROUP.to_owned()),
         tags: Vec::new(),
         card: Some(FlowCardState {
-            lines: vec![vec![FlowSpan {
-                text: format!("{left} change{}", if left == 1 { "" } else { "s" }),
-                style: FlowStyle::Muted,
-                ..FlowSpan::default()
+            lines: vec![vec![if file.deletes() {
+                FlowSpan {
+                    text: format!("{REMOVED_ICON} {REMOVED}"),
+                    style: FlowStyle::Risk,
+                    ..FlowSpan::default()
+                }
+            } else {
+                FlowSpan {
+                    text: format!("{left} change{}", if left == 1 { "" } else { "s" }),
+                    style: FlowStyle::Muted,
+                    ..FlowSpan::default()
+                }
             }]],
             ..FlowCardState::default()
         }),

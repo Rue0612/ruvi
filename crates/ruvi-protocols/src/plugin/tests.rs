@@ -289,6 +289,7 @@ fn confirm_review_and_flow_round_trip() {
             path: Some("src/lib.rs".into()),
             buffer: Some(BufferRef(1)),
             version: Some(3),
+            deleted: false,
             accepted_hunks: 1,
             rejected_hunks: 1,
             rejection_reasons: vec![RejectionReason {

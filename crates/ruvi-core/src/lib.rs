@@ -17,6 +17,7 @@ pub mod editor;
 pub mod extmarks;
 pub mod flow;
 pub mod foldtext;
+pub mod git_ignored;
 pub mod git_internals;
 pub mod git_signs;
 pub mod guess_indent;
