@@ -1,5 +1,6 @@
 //! What a service has, and whether a path is part of it.
 
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use thiserror::Error;
@@ -207,9 +208,10 @@ impl ServiceGrants {
         Ok(found)
     }
 
-    /// Whether the service could move or replace something on the way from the
-    /// real folder `root` to `below` in it, while a sandbox is being made.
-    pub(super) fn can_move(&self, root: &Path, below: &Path) -> bool {
+    /// Whether the way from the real folder `root` to `below` in it can lead
+    /// somewhere else: through a link that is there, or because the service
+    /// could move or replace something on it at any time.
+    pub(super) fn leads_away(&self, root: &Path, below: &Path) -> bool {
         let mut real = root.to_path_buf();
         below.components().any(|name| {
             let holding = self.write.iter().filter(|g| real.starts_with(&g.real));
@@ -217,7 +219,8 @@ impl ServiceGrants {
             let writable = grant.is_some_and(|grant| !self.is_protected(&real, grant));
             real.push(name);
             // A protected one is a mount in the service's own sandbox.
-            writable && !self.protected.contains(&real)
+            let changes = writable && !self.protected.contains(&real);
+            changes || may_be_link(&real)
         })
     }
 
@@ -256,6 +259,14 @@ impl Grant {
         let below = path.strip_prefix(&self.path);
         let below = below.or_else(|_| path.strip_prefix(&self.real)).ok()?;
         Some((self, below))
+    }
+}
+
+/// Whether `path` is a link, or that can't be told.
+fn may_be_link(path: &Path) -> bool {
+    match path.symlink_metadata() {
+        Ok(meta) => meta.is_symlink(),
+        Err(error) => error.kind() != ErrorKind::NotFound,
     }
 }
 

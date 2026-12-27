@@ -148,6 +148,12 @@ impl PluginSpec {
     #[must_use]
     pub fn resolved_for_project(&self, project_root: &ProjectRoot) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
+        if !project_root.way_is_known() {
+            return ResolvedPluginSpec {
+                config: resolved.config,
+                ..ResolvedPluginSpec::default()
+            };
+        }
         let Overrides { plain, limits } = self.overrides(project_root);
         if let Some(ov) = plain {
             if let Some(allow) = &ov.allow {
@@ -205,6 +211,9 @@ impl PluginSpec {
     /// permissions away in `project_root`.
     #[must_use]
     pub fn limit_message(&self, project_root: &ProjectRoot) -> Option<String> {
+        if !project_root.way_is_known() {
+            return Some("gets no permissions here: too many links lead to this project. Open it from its real folder".to_owned());
+        }
         let limits = self.overrides(project_root).limits;
         let Limit { ov, why } = limits.first()?;
         let path = &ov.path;
@@ -229,7 +238,7 @@ impl PluginSpec {
     pub fn sites_limited(&self, project_root: &ProjectRoot, requested: &[Site]) -> bool {
         let given = self.resolved_for_project(project_root).sites;
         let Overrides { plain, limits } = self.overrides(project_root);
-        if project_root.chosen_by_plugin() && !limits.is_empty() {
+        if !project_root.way_is_known() || (project_root.chosen_by_plugin() && !limits.is_empty()) {
             return true;
         }
         let own = plain.and_then(|ov| ov.sites.as_ref());

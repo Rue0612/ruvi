@@ -51,6 +51,8 @@ pub(super) struct StartParams {
     pub links: Vec<Bytes>,
     /// Whether one of them was a plugin's.
     pub by_plugin: bool,
+    /// Whether the window knew all of the way there.
+    pub way_is_known: bool,
     /// The variables that plugins get, and those the plugin's table names.
     pub env: Vec<(Bytes, Bytes)>,
 }
@@ -69,6 +71,7 @@ impl StartParams {
             real: bytes(opened.real()),
             links: opened.links().iter().map(|link| bytes(link)).collect(),
             by_plugin: opened.chosen_by_plugin(),
+            way_is_known: opened.way_is_known(),
             env: env.map(|(k, v)| (k.into_vec(), v.into_vec())).collect(),
         }
     }
@@ -92,6 +95,7 @@ impl StartParams {
             real,
             links,
             self.by_plugin,
+            self.way_is_known,
         ))
     }
 
@@ -130,4 +134,33 @@ pub(super) fn receive<T: DeserializeOwned>(stream: &UnixStream) -> io::Result<T>
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(serde_json::from_slice(&line)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// Why: the process must not think better of a project than the window did,
+    /// which saw the links before a plugin could change them.
+    #[test]
+    fn a_project_arrives_as_the_window_opened_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir(base.join("project")).unwrap();
+        std::fs::create_dir(base.join("data")).unwrap();
+        symlink(base.join("project"), base.join("data/link")).unwrap();
+        symlink("loop", base.join("loop")).unwrap();
+        let plain = ProjectRoot::new(&base.join("project"));
+        let linked = ProjectRoot::new(&base.join("data/link"));
+        let linked = linked.checked_against(&[base.join("data")]);
+        let far = plain.clone().opened_from(&base.join("loop"), true);
+        assert!(linked.chosen_by_plugin() && !far.way_is_known());
+        for opened in [plain, linked, far] {
+            let line = serde_json::to_vec(&StartParams::new("demo", &opened, [])).unwrap();
+            let params: StartParams = serde_json::from_slice(&line).unwrap();
+            assert_eq!(params.project().unwrap(), opened);
+        }
+    }
 }

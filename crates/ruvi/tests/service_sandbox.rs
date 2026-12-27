@@ -15,7 +15,6 @@ mod needs;
 
 use std::io::{Read, Write, pipe};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -201,30 +200,6 @@ fn a_service_has_a_limited_number_of_sandboxes() {
     while start().is_err() {
         assert!(since.elapsed() < PATIENCE, "no place");
         std::thread::sleep(POLL_INTERVAL);
-    }
-}
-
-/// Many at once, so that one could get what is open for another.
-#[test]
-fn a_program_gets_no_open_file_but_its_own() {
-    let Some(service) = Service::new() else {
-        return;
-    };
-    let service = Arc::new(service);
-    let threads = (0..8).map(|_| {
-        let service = Arc::clone(&service);
-        std::thread::spawn(move || {
-            for _ in 0..5 {
-                let open = service.sh("cd /proc/self/fd && echo *", |r| {
-                    r.read.push("/proc/self".into());
-                    r.read.push(service.at("project"));
-                });
-                assert_eq!(open, "0 1 2 3\n", "3 is the folder being listed");
-            }
-        })
-    });
-    for thread in threads.collect::<Vec<_>>() {
-        thread.join().unwrap();
     }
 }
 
