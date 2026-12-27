@@ -228,6 +228,7 @@ impl ServiceSandbox<'_> {
             data_dir: &self.folders.data_dir,
             root: Some(self.root),
             git: self.git.cloned(),
+            reads_git: true,
             granted: self.granted,
             own_files: self.own_files,
             program: self.program,
