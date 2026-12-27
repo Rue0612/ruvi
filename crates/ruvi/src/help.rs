@@ -177,6 +177,8 @@ const TOPICS: &[HelpTopic] = &[
             "sidecars",
             "ruvi-sidecar.toml",
             "plugin-programs",
+            "plugin-service",
+            "service",
         ],
         markdown: include_str!("../docs/plugin-api.md"),
     },

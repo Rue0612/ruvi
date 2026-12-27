@@ -22,6 +22,7 @@ pub mod plugin_manifest;
 pub mod plugins;
 pub mod programs;
 pub mod servers;
+pub mod services;
 pub mod sidecars;
 pub mod status;
 pub mod store;
