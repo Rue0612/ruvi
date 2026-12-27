@@ -238,6 +238,11 @@ impl PluginUi {
         taken
     }
 
+    /// Why the last paste into a text box failed, once.
+    pub(crate) fn take_image_notice(&mut self) -> Option<String> {
+        self.docked.notice.take()
+    }
+
     /// A left click in a chat tab: in the text box it goes there, on a
     /// message it selects it, and on a review also opens it. Returns whether
     /// the click was in the chat or its box.

@@ -237,7 +237,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
-- `ui/input/submit` — `{ "input", "text", "marked"?: [id] }`. The user sent the text box. `marked` lists the chat blocks marked to reply to, in chat order
+- `ui/input/submit` — `{ "input", "text", "marked"?: [id], "images"?: [path] }`. The user sent the text box. `images` are PNG, JPEG, GIF or WebP files, checked by content; a pasted one is `[image N]` in the text, in the order of the list. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
 - `chat/map` — `{ "tab" }`. The user wants your map (`m`, or `-` when the chat has a place): show it, on the chat's card when it has one
 - `ui/pending/open` — `{ "id", "map"?: true }`. The user chose an item of `ui/pending`: open it where they answer, or show its card with `map`
@@ -280,7 +280,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
-| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }] }` → `{ "input" }`. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
+| `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
 | `ui/input/restore` | `ui` | `{ "input", "text" }` → `null`. Gives back a text that could not be used, unless the user already wrote another |
 | `ui/input/status` | `ui` | `{ "input", "status": [{ "text", "style" }] }` → `null`. One line of styled text for the statusline, after the tab's name, such as a mode. Replaces the last one; empty shows nothing |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |

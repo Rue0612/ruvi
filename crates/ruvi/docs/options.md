@@ -23,6 +23,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
+- `[images]` — `paste_key`, `paste` and `max_bytes`, for images sent to a chat (`:help images`)
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. `[]` turns the key off
 - `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page a plugin asks for, once you say yes; `{url}` is its address
 

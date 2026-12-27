@@ -100,6 +100,10 @@ const TOPICS: &[HelpTopic] = &[
         aliases: &[
             "config",
             "config-reload",
+            "images",
+            "images.max_bytes",
+            "images.paste",
+            "images.paste_key",
             "themes",
             "keymaps",
             "xdg",

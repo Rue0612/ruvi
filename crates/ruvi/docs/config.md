@@ -106,6 +106,25 @@ Uppercase keywords: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`, `HACK`, `W
 
 Theme keys: `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg`.
 
+## Images
+
+In a chat that takes them, such as an agent's, you can send images with your message (PNG, JPEG, GIF or WebP, checked by content; not SVG).
+
+- `<C-v>` pastes the copied image, such as a screenshot. The text gets `[image 1]`; delete it to drop the image.
+- A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
+
+Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+
+```toml
+[images]
+paste_key = "<C-v>"
+# Writes the copied image as PNG. `wl-paste` on Wayland, `xclip` otherwise.
+paste = ["wl-paste", "--type", "image/png"]
+max_bytes = 5242880
+```
+
+Ruvi installs neither program: get `wl-clipboard` or `xclip` from your system's package manager. A pasted image is kept in a private folder that goes when Ruvi closes.
+
 ## External terminal
 
 `<leader>tt` opens a separate terminal window in the file's folder. It stays open when Ruvi quits. The command is `external_terminal`:
