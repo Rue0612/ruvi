@@ -137,6 +137,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `p` | List what waits for you (also `<leader>hp`, in any tab) |
 | `<C-n>` | Go to the next thing that waits for you, in the order of the list |
 | `-` | Show the chat's card on the map, when it has one |
+| `m` | Go to the map of the chat's plugin; `m` there comes back |
 | `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
@@ -182,6 +183,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
+- `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
 - `q` — Close the map
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
