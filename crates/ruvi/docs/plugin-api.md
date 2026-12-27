@@ -123,7 +123,12 @@ socket  = "daemon.sock"          # in the plugin's data directory; Ruvi connects
 x86_64-linux = "my-daemon-x86_64-linux"
 ```
 
-`service/start` runs `command`, and nothing the plugin chooses.
+- `service/start` runs `command`, and nothing the plugin chooses. No program here can be a path: only a name in `files`.
+- Ruvi downloads the files with the plugin, from the same release and with the same SHA-256 check and lock. One that is missing for the platform or wrong fails the install, and the old version stays.
+- They go to `~/.local/share/ruvi/plugin-services/<plugin>/<version>-<commit>/`, which no plugin can write to. The commit is there because a tag can move. A version may be running, so its files are never replaced. Old versions are deleted later, except the previous one, kept for a rollback.
+- `ruvi --sync` puts back a file that is gone. Removing the plugin deletes them all, and a rollback after that downloads them again.
+- With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there.
+- One service per plugin, with 16 files at most. Links are refused.
 
 ## Running plugins
 

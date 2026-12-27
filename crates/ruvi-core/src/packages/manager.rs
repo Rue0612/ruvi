@@ -412,12 +412,7 @@ impl<'a> Manager<'a> {
                 Kind::Server => remove_server(&self.dirs.servers, &name),
                 Kind::Plugin => {
                     if self.plugin_manifest(&name).is_some() {
-                        store::remove(&self.dirs.plugins, &name).map_err(|e| {
-                            PackageError::Install {
-                                name: name.clone(),
-                                message: e.to_string(),
-                            }
-                        })
+                        self.remove_plugin(&name)
                     } else {
                         Ok(false)
                     }
@@ -449,7 +444,7 @@ impl<'a> Manager<'a> {
         let mut dropped = Vec::new();
         for name in dedup(names.to_vec()) {
             let outcome = if valid_name(&name) {
-                match store::restore_previous(self.dirs.root(kind), &name) {
+                match self.restore_previous(kind, &name) {
                     Ok(true) => {
                         let version = self.installed_version(kind, &name);
                         if version.is_none() {
@@ -458,10 +453,7 @@ impl<'a> Manager<'a> {
                         Outcome::RolledBack(version)
                     }
                     Ok(false) => Outcome::Failed(PackageError::NoPrevious(name.clone())),
-                    Err(e) => Outcome::Failed(PackageError::Install {
-                        name: name.clone(),
-                        message: e.to_string(),
-                    }),
+                    Err(e) => Outcome::Failed(e),
                 }
             } else {
                 Outcome::Failed(PackageError::Unknown(name.clone()))
@@ -559,11 +551,9 @@ impl<'a> Manager<'a> {
                 }
         });
         if let (Some(m), true) = (&installed, current) {
-            report.push(
-                Kind::Plugin,
-                &spec.name,
-                Outcome::UpToDate(plugins::label(m.version.as_deref(), &m.rev)),
-            );
+            let label = plugins::label(m.version.as_deref(), &m.rev);
+            let outcome = self.up_to_date(&spec.name, label, on_progress);
+            report.push(Kind::Plugin, &spec.name, outcome);
             return;
         }
         on_progress(Kind::Plugin, &spec.name);
@@ -582,7 +572,7 @@ impl<'a> Manager<'a> {
         });
         let outcome = match result {
             Ok(Some(m)) => installed_outcome(from, plugins::label(m.version.as_deref(), &m.rev)),
-            Ok(None) => Outcome::UpToDate(from.unwrap_or_default()),
+            Ok(None) => self.up_to_date(&spec.name, from.unwrap_or_default(), &mut |_, _| {}),
             Err(e) => Outcome::Failed(e),
         };
         report.push(Kind::Plugin, &spec.name, outcome);
@@ -718,6 +708,9 @@ fn valid_name(s: &str) -> bool {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
+
+#[path = "manager_services.rs"]
+mod services;
 
 #[path = "manager_sidecars.rs"]
 mod sidecars;
