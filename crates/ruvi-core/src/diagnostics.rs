@@ -173,13 +173,29 @@ fn sort_diagnostics(items: &mut [Diagnostic]) {
     items.sort_by_key(diag_sort_key);
 }
 
+fn is_plugin_server(server: &str) -> bool {
+    server.starts_with(PLUGIN_SERVER_PREFIX)
+}
+
 /// Diagnostics per buffer and server.
 #[derive(Clone, Debug, Default)]
 pub struct DiagnosticStore {
     sets: BTreeMap<(BufferId, String), Entry>,
+    plugin_generation: u64,
 }
 
 impl DiagnosticStore {
+    /// Monotonic counter incremented whenever a plugin diagnostic set is added,
+    /// updated, rebased, or removed.
+    #[must_use]
+    pub const fn plugin_generation(&self) -> u64 {
+        self.plugin_generation
+    }
+
+    const fn bump_plugin_generation(&mut self) {
+        self.plugin_generation = self.plugin_generation.wrapping_add(1);
+    }
+
     /// Replaces what `server` said about `buffer`. The ranges of `items` are
     /// valid for `base` (the version the server looked at); they are carried
     /// to the buffer's current version. Returns `false` when that is not
@@ -194,15 +210,23 @@ impl DiagnosticStore {
         buf: &Buffer,
     ) -> bool {
         let key = (id, server.to_owned());
+        let plugin = is_plugin_server(server);
         if items.is_empty() {
-            self.sets.remove(&key);
+            if self.sets.remove(&key).is_some() && plugin {
+                self.bump_plugin_generation();
+            }
             return true;
         }
         if !rebase(&mut items, base, buf) {
-            self.sets.remove(&key);
+            if self.sets.remove(&key).is_some() && plugin {
+                self.bump_plugin_generation();
+            }
             return false;
         }
         self.sets.insert(key, Entry::new(buf.version(), items));
+        if plugin {
+            self.bump_plugin_generation();
+        }
         true
     }
 
@@ -214,6 +238,7 @@ impl DiagnosticStore {
             .take_while(|((b, _), _)| *b == id)
             .map(|(k, _)| k.clone())
             .collect();
+        let mut plugin_changed = false;
         for key in keys {
             let Some(entry) = self.sets.get_mut(&key) else {
                 continue;
@@ -227,17 +252,37 @@ impl DiagnosticStore {
             } else {
                 self.sets.remove(&key);
             }
+            if is_plugin_server(&key.1) {
+                plugin_changed = true;
+            }
+        }
+        if plugin_changed {
+            self.bump_plugin_generation();
         }
     }
 
     /// Forgets every set of buffers that are not in `alive`.
     pub fn retain_buffers(&mut self, alive: &BTreeSet<BufferId>) {
-        self.sets.retain(|(id, _), _| alive.contains(id));
+        let mut plugin_removed = false;
+        self.sets.retain(|(id, server), _| {
+            let keep = alive.contains(id);
+            if !keep && is_plugin_server(server) {
+                plugin_removed = true;
+            }
+            keep
+        });
+        if plugin_removed {
+            self.bump_plugin_generation();
+        }
     }
 
     /// Forgets everything `server` reported (it stopped).
     pub fn clear_server(&mut self, server: &str) {
+        let before = self.sets.len();
         self.sets.retain(|(_, name), _| name != server);
+        if self.sets.len() != before && is_plugin_server(server) {
+            self.bump_plugin_generation();
+        }
     }
 
     /// Forgets the sets of plugins that are not in `running`. Returns whether
@@ -249,7 +294,11 @@ impl DiagnosticStore {
                 .strip_prefix(PLUGIN_SERVER_PREFIX)
                 .is_none_or(|name| running.contains(name))
         });
-        self.sets.len() != before
+        let changed = self.sets.len() != before;
+        if changed {
+            self.bump_plugin_generation();
+        }
+        changed
     }
 
     /// Whether a plugin reported anything about `id`.
@@ -258,9 +307,34 @@ impl DiagnosticStore {
         self.sets
             .range((id, PLUGIN_SERVER_PREFIX.to_owned())..)
             .next()
-            .is_some_and(|((buffer, server), _)| {
-                *buffer == id && server.starts_with(PLUGIN_SERVER_PREFIX)
-            })
+            .is_some_and(|((buffer, server), _)| *buffer == id && is_plugin_server(server))
+    }
+
+    /// The plugin diagnostics of `id` at the buffer's current text, ordered by
+    /// start byte and worst severity first. Skips non-plugin LSP sets.
+    #[must_use]
+    pub fn plugin_diagnostics_for_buffer(&self, id: BufferId, buf: &Buffer) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        let mut entry_count = 0usize;
+        let mut any_rebased = false;
+        for ((b, server), entry) in self.sets.range((id, PLUGIN_SERVER_PREFIX.to_owned())..) {
+            if *b != id || !is_plugin_server(server) {
+                break;
+            }
+            let mut items = entry.items.clone();
+            if entry.version != buf.version() {
+                if !rebase(&mut items, entry.version, buf) {
+                    continue;
+                }
+                any_rebased = true;
+            }
+            entry_count += 1;
+            out.extend(items);
+        }
+        if entry_count > 1 || any_rebased {
+            sort_diagnostics(&mut out);
+        }
+        out
     }
 
     /// Whether anything is stored.
@@ -320,90 +394,6 @@ impl DiagnosticStore {
         }
         total
     }
-
-    /// The rows of `rows` that diagnostics of `id` touch, using pre-sorted
-    /// viewport slices without cloning off-screen diagnostics.
-    #[must_use]
-    pub fn rows_for_buffer(
-        &self,
-        id: BufferId,
-        buf: &Buffer,
-        rows: Range<usize>,
-    ) -> BTreeMap<usize, DiagnosticRow> {
-        let rope = buf.rope();
-        let Some((vis_rows, view_start_byte, next_line_byte)) = viewport_byte_bounds(rope, rows)
-        else {
-            return BTreeMap::new();
-        };
-
-        let mut slices: Vec<EntrySlice<'_>> = Vec::new();
-        for ((b, _), entry) in self.sets.range((id, String::new())..) {
-            if *b != id {
-                break;
-            }
-            if entry.version == buf.version() {
-                let slice = entry.viewport_slice(view_start_byte, next_line_byte);
-                if !slice.is_empty() {
-                    slices.push(EntrySlice::Fresh(slice));
-                }
-            } else {
-                let mut items = entry.items.clone();
-                if rebase(&mut items, entry.version, buf) && !items.is_empty() {
-                    let rebased = Entry::new(buf.version(), items);
-                    if !rebased
-                        .viewport_slice(view_start_byte, next_line_byte)
-                        .is_empty()
-                    {
-                        slices.push(EntrySlice::Stale(rebased));
-                    }
-                }
-            }
-        }
-
-        let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
-        let line_count = rope.len_lines();
-        match slices.as_slice() {
-            [] => return out,
-            [only] => {
-                for d in only.as_slice(view_start_byte, next_line_byte) {
-                    if d.range.end >= view_start_byte {
-                        accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
-                    }
-                }
-            }
-            many => {
-                let mut visible: Vec<&Diagnostic> = many
-                    .iter()
-                    .flat_map(|s| s.as_slice(view_start_byte, next_line_byte))
-                    .filter(|d| d.range.end >= view_start_byte)
-                    .collect();
-                visible.sort_by_key(|d| diag_sort_key(d));
-                for d in visible {
-                    accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
-                }
-            }
-        }
-        finalize_rows(&mut out);
-        out
-    }
-}
-
-enum EntrySlice<'a> {
-    Fresh(&'a [Diagnostic]),
-    Stale(Entry),
-}
-
-impl<'a> EntrySlice<'a> {
-    fn as_slice(
-        &'a self,
-        view_start_byte: usize,
-        next_line_byte: Option<usize>,
-    ) -> &'a [Diagnostic] {
-        match self {
-            Self::Fresh(slice) => slice,
-            Self::Stale(entry) => entry.viewport_slice(view_start_byte, next_line_byte),
-        }
-    }
 }
 
 /// Carries `items` from `from` to the buffer's current version.
@@ -434,60 +424,11 @@ fn rebase(items: &mut Vec<Diagnostic>, from: BufferVersion, buf: &Buffer) -> boo
     true
 }
 
-/// Converts a visible row range into clamped `(vis_rows, view_start_byte, next_line_byte)`.
-/// Returns `None` when no buffer line overlaps `rows`.
-fn viewport_byte_bounds(
-    rope: &ropey::Rope,
-    rows: Range<usize>,
-) -> Option<(Range<usize>, usize, Option<usize>)> {
-    let line_count = rope.len_lines();
-    let vis_start = rows.start;
-    let vis_end = rows.end.min(line_count);
-    if vis_start >= vis_end {
-        return None;
-    }
-    let view_start_byte = rope.line_to_byte(vis_start);
-    let next_line_byte = (vis_end < line_count).then(|| rope.line_to_byte(vis_end));
-    Some((vis_start..vis_end, view_start_byte, next_line_byte))
-}
-
 #[path = "diagnostics_rows.rs"]
 mod row_build;
-use row_build::{accumulate_diagnostic_row, finalize_rows};
-
-/// The rows of `rows` that diagnostics touch, for drawing.
-#[must_use]
-pub fn rows(
-    diagnostics: &[Diagnostic],
-    buf: &Buffer,
-    rows: Range<usize>,
-) -> BTreeMap<usize, DiagnosticRow> {
-    let rope = buf.rope();
-    let Some((vis_rows, view_start_byte, next_line_byte)) = viewport_byte_bounds(rope, rows) else {
-        return BTreeMap::new();
-    };
-    let line_count = rope.len_lines();
-    let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
-    for d in diagnostics {
-        if d.range.end < view_start_byte || next_line_byte.is_some_and(|end| d.range.start >= end) {
-            continue;
-        }
-        accumulate_diagnostic_row(d, rope, line_count, &vis_rows, &mut out);
-    }
-    finalize_rows(&mut out);
-    out
-}
-
-/// How many diagnostics there are of each severity, indexed like
-/// [`DiagnosticSeverity`] (`Error`, `Warn`, `Info`, `Hint`).
-#[must_use]
-pub fn counts(diagnostics: &[Diagnostic]) -> [usize; 4] {
-    let mut out = [0; 4];
-    for d in diagnostics {
-        out[d.severity as usize] += 1;
-    }
-    out
-}
+#[cfg(test)]
+use row_build::viewport_byte_bounds;
+pub use row_build::{counts, rows};
 
 #[path = "diagnostics_nav.rs"]
 mod nav;

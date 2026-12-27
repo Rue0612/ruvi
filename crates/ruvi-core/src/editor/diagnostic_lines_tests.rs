@@ -105,3 +105,6 @@ fn a_long_message_has_a_limit_and_shows_invisible_characters() {
 fn a_word_longer_than_the_line_is_cut_into_lines() {
     assert_eq!(wrap("abcdefgh ij", 3), ["abc", "def", "gh", "ij"]);
 }
+
+#[path = "diagnostic_lines_cache_tests.rs"]
+mod cache;
