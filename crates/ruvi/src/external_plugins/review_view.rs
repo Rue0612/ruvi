@@ -73,7 +73,7 @@ fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
     let base = editor.add_unsaved(&file.before_text());
     let _ = editor.set_scratch(base);
     let draft = editor.add_unsaved(&file.after_text());
-    let _ = editor.set_draft(draft);
+    protect(editor, draft, file);
     let name = CompactString::from(file.path.display().to_string());
     let _ = editor.set_unsaved_name(base, Some(name.clone()));
     let _ = editor.set_unsaved_name(draft, Some(name));
@@ -87,6 +87,16 @@ fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
         draft,
         synced: version_of(editor, draft),
     }
+}
+
+/// Lets the user edit the proposal of `file`, but not that of a file that
+/// goes: it has no text.
+fn protect(editor: &mut EditorState, draft: BufferId, file: &ReviewFile) {
+    let _ = if file.deletes() {
+        editor.set_scratch(draft)
+    } else {
+        editor.set_draft(draft)
+    };
 }
 
 fn version_of(editor: &EditorState, id: BufferId) -> BufferVersion {
@@ -158,10 +168,16 @@ impl ReviewView {
             self.drawn = None;
             self.draw_virtual_lines(editor, session);
         }
-        let _ = editor.focus_window(self.draft_win);
-        let row = hunk.and_then(|h| session.files.get(file)?.hunk_row(DiffSide::Proposed, h));
+        self.focus_text(editor, session);
+        let on_base = Some(editor.active_window().id) == self.base_win;
+        let (side, buffer) = if on_base {
+            (DiffSide::Base, buffers.base)
+        } else {
+            (DiffSide::Proposed, buffers.draft)
+        };
+        let row = hunk.and_then(|h| session.files.get(file)?.hunk_row(side, h));
         if let Some(row) = row
-            && let Some(buf) = editor.buffer(buffers.draft)
+            && let Some(buf) = editor.buffer(buffer)
         {
             let rope = buf.rope();
             let line = row.min(rope.len_lines().saturating_sub(1));
@@ -183,6 +199,7 @@ impl ReviewView {
                 .rewrite_unsaved(buffers.base, &file.before_text())
                 .and_then(|()| editor.rewrite_unsaved(buffers.draft, &file.after_text()))
                 .map_err(req_failed)?;
+            protect(editor, buffers.draft, file);
             buffers.synced = version_of(editor, buffers.draft);
         }
         for file in session.files.iter().skip(self.files.len()) {

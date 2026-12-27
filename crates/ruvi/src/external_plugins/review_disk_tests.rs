@@ -22,6 +22,7 @@ fn change(path: &str) -> ReviewFileChange {
         path: Some(path.to_owned()),
         buffer: None,
         version: None,
+        delete: false,
         edits: vec![TextEdit {
             start: Position { line: 0, col: 0 },
             end: Position { line: 0, col: 0 },

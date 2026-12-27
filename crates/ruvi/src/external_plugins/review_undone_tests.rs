@@ -45,6 +45,7 @@ impl Fixture {
                 path: None,
                 buffer: Some(BufferRef(id.0)),
                 version: None,
+                delete: false,
                 edits: vec![edit],
             }],
         };

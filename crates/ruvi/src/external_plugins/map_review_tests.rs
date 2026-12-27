@@ -10,7 +10,7 @@ use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_protocols::plugin::{UiFlowOpenParams, methods};
 use serde_json::{Value, json};
 
-use super::super::map_actions::{ENTER, NEXT_NODE};
+use super::super::map_actions::{ENTER, NEXT_NODE, NOTHING_TO_EDIT, TOGGLE_MAP};
 use super::super::review_actions::{ACCEPT_FILE, Tally};
 use super::*;
 
@@ -29,14 +29,25 @@ struct Rig {
 
 /// A review of one file in its map, on the map's first box.
 fn rig(before: &str, after: &str, nodes: &[Value]) -> Rig {
+    rig_of(before, Some(after), nodes)
+}
+
+/// The same, where the file goes when there is no text `after`.
+fn rig_of(before: &str, after: Option<&str>, nodes: &[Value]) -> Rig {
     let mut editor = EditorState::new();
     editor.open_text("mine\n", None);
     let mut ui = PluginUi::default();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main.rs");
     std::fs::write(&path, before).unwrap();
-    let mut file = ReviewFile::from_texts(path.clone(), None, None, before, after);
-    file.disk = Some(DiskBase::of(&ruvi_core::io::load_file(&path).unwrap()));
+    let on_disk = ruvi_core::io::load_file(&path).unwrap();
+    let file = if let Some(after) = after {
+        let mut file = ReviewFile::from_texts(path, None, None, before, after);
+        file.disk = Some(DiskBase::of(&on_disk));
+        file
+    } else {
+        ReviewFile::deletion_of(path, &on_disk)
+    };
     let review = ui.reviews.store.insert(ReviewSession {
         plugin: "agent".to_owned(),
         files: vec![file],
@@ -295,4 +306,34 @@ fn a_node_of_the_rest_starts_at_what_it_asks_about() {
     assert_eq!(rig.key(ACCEPT_HUNK), ReviewCommand::Done(None));
     assert_eq!(rig.node(), Some("ruvi:0"));
     assert_eq!(rig.editor.cursor_row_byte_col().0, BufferRow(2));
+}
+
+/// The code of a file that goes is its old text, which has to be read to its
+/// end like any other change; `y` and `n` answer it, nothing edits it, and
+/// the question at the end names it.
+#[test]
+fn a_deleted_file_is_read_and_answered_like_a_change() {
+    let old = long("old");
+    let whole = json!({ "id": "gone", "title": "gone", "body": "Why.", "target": {
+        "kind": "review", "review": 1, "file": "main.rs" } });
+    let left_out = json!({ "id": "turn", "title": "turn", "body": "", "target": {
+        "kind": "review", "review": 1 } });
+    for node in [whole, left_out] {
+        let mut rig = rig_of(&old, None, &[node]);
+        let _ = rig.ui.map_command(ENTER, &mut rig.editor);
+        assert_eq!(rig.editor.active_buffer().rope().to_string(), old);
+        let told = rig.ui.map_command(TOGGLE_MAP, &mut rig.editor);
+        assert_eq!(told.as_deref(), Some(NOTHING_TO_EDIT));
+        assert!(presses(&mut rig) > LONG / usize::from(ROWS));
+        assert_eq!(rig.decisions(), [HunkDecision::Accepted]);
+        assert!(rig.dir.path().join("main.rs").exists());
+        let ReviewCommand::ConfirmFinish { going, .. } = rig.key(FINISH) else {
+            panic!("no question");
+        };
+        assert_eq!(going.len(), 1);
+        let _ = rig
+            .ui
+            .review_command(REJECT_HUNK_BECAUSE, "used", &mut rig.editor);
+        assert_eq!(rig.decisions(), [HunkDecision::Rejected]);
+    }
 }
