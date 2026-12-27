@@ -46,6 +46,10 @@ pub struct SandboxBroker {
 impl SandboxBroker {
     /// A broker for the service that has `grants`.
     ///
+    /// Every sandbox inherits the files that this process got from whoever
+    /// started it, and nothing here can close them. So the process must check
+    /// that there are none before it makes a broker.
+    ///
     /// # Errors
     /// When its thread can't be started.
     pub fn new(
