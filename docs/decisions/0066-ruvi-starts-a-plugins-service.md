@@ -1,6 +1,6 @@
 # 0066. Ruvi installs and starts a plugin's service
 
-Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service. 0067 changes who starts it.
+Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service. 0067 changes who starts it. Amended by 0069 and 0071: a service runs in a sandbox, one for each project, and has no stop command and no socket of its own.
 
 **Decision:**
 - **Declared:** a plugin's `ruvi-plugin.toml` may name one service in `[service]`: its files, the command that starts it, the one that stops it, and its socket.

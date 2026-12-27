@@ -13,7 +13,9 @@ fn ruvi(
         let (stream, _) = listener.accept().unwrap();
         let mut lines = Lines::new(stream);
         let line = lines.next(Wait::Forever).unwrap().unwrap();
-        let ServiceRequest::Run(request) = serde_json::from_slice(&line.text).unwrap();
+        let ServiceRequest::Run(request) = serde_json::from_slice(&line.text).unwrap() else {
+            panic!("another request");
+        };
         for answer in answers {
             send_line(lines.stream(), &answer, &[]).unwrap();
         }
@@ -77,7 +79,9 @@ fn a_ruvi_that_goes_away_is_an_error() {
 #[test]
 fn the_wire_format() {
     let line = r#"{"method":"sandbox/run","params":{"program":"cargo","workingDir":"/w","mounts":[{"dest":"/w/.git"}],"limits":{"cpuSeconds":3}}}"#;
-    let ServiceRequest::Run(request) = serde_json::from_str(line).unwrap();
+    let ServiceRequest::Run(request) = serde_json::from_str(line).unwrap() else {
+        panic!("another request");
+    };
     assert_eq!(request.limits.cpu_seconds, Some(3));
     assert_eq!(request.mounts[0].source, None);
     let answer = serde_json::to_string(&SandboxAnswer::Started {}).unwrap();

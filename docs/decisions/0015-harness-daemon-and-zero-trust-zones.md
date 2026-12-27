@@ -1,6 +1,6 @@
 # 0015. Harness daemon, three sandbox zones, and tasks across repositories
 
-Accepted, 2026-12-14. Amends 0008.
+Accepted, 2026-12-14. Amends 0008. Amended by 0071: the daemon is one for each project, in a sandbox, and Ruvi makes the sandboxes of zones A and C for it.
 
 **Decision:**
 - **Daemon and plugin:** `ruvi-harnessd` is one supervisor per user, started on demand. The `ruvi-harness` plugin is only its UI and needs no `exec`, `network` or `git-write`.

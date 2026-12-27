@@ -116,8 +116,6 @@ A plugin whose work must go on after Ruvi closes can bring one program of its ow
 ```toml
 [service]
 command = ["my-daemon"]          # the first word is one of `files`
-stop    = ["my-daemon", "stop"]  # ends it; exits with 0 also when it wasn't running
-socket  = "daemon.sock"          # the file name of its socket
 request = ["project-read", "exec"]  # what it needs
 
 [service.files.my-daemon]
@@ -130,7 +128,6 @@ x86_64-linux = "my-daemon-x86_64-linux"
 - `ruvi --sync` puts back a file that is gone. Removing the plugin deletes them all, and a rollback after that downloads them again.
 - With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there. A plugin's folder that is a link to your checkout has no service: set `url` to the checkout and pin a `rev`.
 - One service per plugin, with 16 files at most. Links are refused.
-- This version installs services and doesn't start them yet: `service/start` is refused.
 
 #### What you give it
 
@@ -159,7 +156,9 @@ There is one service for each plugin and project, and each runs in its own sandb
 | The project, its Git data, other programs | nothing | as for a plugin (`:help plugin-sandbox`) |
 | Your home and everything else | nothing | |
 
-- It needs bubblewrap and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`.
+- It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
+- It has no internet: `sites` doesn't open any for a service yet.
+- It starts only when nothing but Ruvi's own files is open. Some terminals leave a file open in the programs they start, and a sandbox can't take that back. Then Ruvi names the file: open it in tmux or in another terminal.
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
 - Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles, or a linked worktree of one. `/tmp` and other folders where programs keep their sockets have none either. A worktree that a service made in its own folder can be opened.
@@ -173,18 +172,34 @@ There is one service for each plugin and project, and each runs in its own sandb
 
 The plugin calls `service/start` each time it needs the service. The call has no parameters.
 
-- It needs two yeses: `service` in the plugin's `allow`, and the user's answer on the screen the first time on each computer. The answer is for that repository: another one asks again, an update doesn't. A no isn't saved, so the next call asks again. While the question is open, a second call is refused.
-- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), must run too. It will manage the services of plugins; for now it starts none. Ruvi starts it at the first `service/start`, so without a plugin that has a service it never runs. It ends when no window uses it any more. It needs Linux.
+- It needs two yeses: the plugin's `service` section in `config.toml`, and the user's answer on the screen the first time on each computer. The question says what the service can do in this project. The answer is for that repository: another one asks again, an update doesn't. A no isn't saved, so the next call asks again. While the question is open, a second call is refused.
+- Ruvi must be open in a project.
+- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), runs all services. It reads what they may do from your files, not from the window that asks. Ruvi starts it at the first `service/start` that has both yeses, so without a plugin that has a service it never runs. It ends when no window uses it any more and no service is left. It needs Linux.
   - After an update, the next `service/start` replaces it when no service is at work. If the new Ruvi can't use the old one until then, it says so.
   - Windows that share a data directory must also share the config directory and `$XDG_RUNTIME_DIR`.
   - Its errors go to `~/.local/state/ruvi/services.log`, emptied at each start.
-- One service serves every window and project. If something listens on its socket, nothing is started.
-- It must stay in the foreground and listen on its socket within 10 seconds. Otherwise Ruvi ends it.
-- It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`. What a project's own settings add never reaches it. It starts in `/`, with no terminal.
-- Its errors go to `~/.local/state/ruvi/<plugin>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it.
-- An update doesn't interrupt it: `updatePending` is `true` until the plugin has it restarted.
-- It should end by itself when no Ruvi uses it and its work is done. The next call starts it again.
-- Removing the plugin runs `stop` first, if Ruvi ever started the service or it listens. It must not count on the socket, which the plugin can delete. If that fails and it still runs, nothing is deleted. The plugin's data stays.
+  - It makes every sandbox with a copy of the `ruvi` that started it, `~/.local/share/ruvi/plugin-services/ruvi.running`, so you can update or build Ruvi meanwhile. The copy is deleted when it ends.
+  - When it is killed, the services and their sandboxes end with it.
+- One service serves every window of its project.
+- It must stay in the foreground and take the connections of its windows (`:help service-protocol`) within 10 seconds. Otherwise Ruvi ends it.
+- It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`, as they count in this project. It starts in `/`, with no terminal.
+- Its errors go to `~/.local/state/ruvi/<plugin>-<key>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it.
+- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Until then `updatePending` is `true`.
+- It should end by itself when no Ruvi uses it and its work is done. The next call starts it again. A call that comes while it ends waits, and then starts the next one.
+- Removing the plugin asks its services to end, in every project, and waits 90 seconds. What is left then is killed. The plugin's data stays.
+
+#### How it talks to Ruvi and to its windows (`service-protocol`)
+
+The plugin connects to the Unix socket in `serviceSocket`, a field of `initialize`. It isn't there without a service that can run. The socket exists while the service takes connections. What they say to each other is up to them: Ruvi doesn't read it.
+
+The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERVICES`. Each connection to it starts with one line of JSON that says what it is for. The Rust SDK (`ruvi_plugin_sdk::services`, feature `services`) has the types and the calls.
+
+- `{ "method": "connections/take" }`: Ruvi then sends `{ "method": "connection" }` for each window, with the open connection beside the line (`SCM_RIGHTS`). This also says that the service is ready.
+  - It works once for each start. Ruvi hangs up on a second one, which could come from a program that the service runs.
+  - To end, the service closes its writing half. No window can connect any more. Ruvi sends the ones that already did, and closes. Then the service has 90 seconds.
+  - When Ruvi closes first, the service has to end.
+  - A connection that the service has no room for is closed. So read them all the time.
+- `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
 
 ## Running plugins
 
@@ -297,7 +312,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 
 ### Life cycle
 
-1. `initialize` (request): `{ "protocolVersion": 1, "ruviVersion", "name", "granted": [...], "dataDir", "root"?, "config" }`. `config` is the plugin's own table, with project overrides applied. Answer `{ "protocolVersion": 1, "subscribe": ["BufWritePost"] }`; another version stops the plugin.
+1. `initialize` (request): `{ "protocolVersion": 1, "ruviVersion", "name", "granted": [...], "dataDir", "root"?, "serviceSocket"?, "config" }`. `config` is the plugin's own table, with project overrides applied. `serviceSocket` is where its service takes connections (`:help service-protocol`). Answer `{ "protocolVersion": 1, "subscribe": ["BufWritePost"] }`; another version stops the plugin.
 2. `initialized` (notification): the plugin may now call Ruvi.
 3. `shutdown` (request), then `exit` (notification).
 
@@ -362,7 +377,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
-| `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the version that runs isn't the installed one |
+| `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |

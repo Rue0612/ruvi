@@ -1,0 +1,30 @@
+# 0071. `ruvi --services` starts each service in its sandbox
+
+Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
+
+**Decision:**
+- **Always in a sandbox:** a service starts only through bubblewrap and Landlock, and no key turns that off. Ruvi uses a `bwrap` that nobody but root can replace, and tries it before each start. The trial finds versions with CVE-2026-87766.
+- **Who decides:** the window finds out what a service may do, to ask the user or to say what is missing, and writes down the yes. The process reads `config.toml`, the manifest and the yes again, and believes no message about them. A request says only which plugin, which folder as the window opened it, and the short environment.
+- **One connection for each request** (`service/start`, `service/hold`), with one answer. Each has a thread, and a project's disk that hangs is given up after 10 seconds.
+- **One thread for each service.** It starts bubblewrap, which ends with that thread, and serves the service until everything of it is gone. Only then can the next one start, so two never work in one folder.
+- **Two sockets for each service,** each in a folder of its own where only Ruvi writes. The plugin sees the folder of `client.sock`, and the service the one of `ruvi.sock`. Ruvi takes the windows, checks that they are the same user's, and hands the connections over.
+- **The windows are given once** for each start (`connections/take`). A program that the service runs has the same socket, and must not take them in its place.
+- **The end:** the service says that it takes no more windows, gets those that already connected, and has 90 seconds. A removal asks for the same and keeps the plugin's services off until its files are gone. Without a process, the remover holds its lock instead.
+- **A copy of Ruvi's program** makes the sandboxes, in a folder no plugin changes. An update or a build of Ruvi doesn't change what a running service starts.
+- **No sandbox outlives Ruvi.** The process holds a lock on that copy, and in a service's sandbox `ruvi --sandbox-exec` starts nothing when the lock is free. bubblewrap's `--die-with-parent` alone leaves a sandbox running when Ruvi is killed just as it starts.
+- **Files left open:** the process and every sandbox of a service refuse to start with an open file that they don't know. A sandbox can't take it back.
+- **A window without bubblewrap** starts no service, because its plugins could reach the sockets of any.
+
+**Why:** a service works when nobody looks, so the part outside the sandboxes must be small, hear little, and leave nothing behind.
+
+**Limits:**
+- When Ruvi is killed in the first moments of a sandbox, a `bwrap` process can stay that waits for ever. It has mounted nothing and runs nothing.
+- A permission taken away in `config.toml` counts from the service's next start. `updatePending` says so.
+- Services have no internet yet.
+- A home folder on a network file system without `flock` has no services.
+
+**Rejected:**
+- The service listening on its own socket: another program in its sandbox could replace it.
+- Closing the unknown open files: it needs `unsafe`, and the rule has no exception.
+- Starting through the path of the installed `ruvi`: a build puts another program there, and it can be inside the project that the service works on.
+- Killing a service at once at a removal: an agent's work would be lost.

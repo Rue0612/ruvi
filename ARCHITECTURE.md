@@ -42,7 +42,7 @@ flowchart TD
 3. **State:** `ruvi-core` owns buffers, windows, tabs and scroll. Frontends read an immutable `RenderSnapshot`.
 4. **Keys:** one `KeymapRegistry` with typed actions serves every mode, popup and key hint.
 5. **Built-in features:** use the internal `Plugin` trait and its life cycle events.
-6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009), and a plugin's service, which has no sandbox, through `ruvi --service-exec` (decision 0066). One `ruvi --services` for each user will manage those services; for now it only starts and ends (decision 0067).
+6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009), and so does a plugin's service, always in bubblewrap too. One `ruvi --services` for each user starts the services and the smaller sandboxes they ask for (decisions 0067 and 0071).
 7. **External plugins:** `:help plugin-api` is the contract.
 
 ### 3.2 Security
