@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::plugin_api::Capability;
 use ruvi_plugin_sdk::services::{
-    Files, Lines, Mount, SandboxAnswer, SandboxRequest, ServiceRequest, StartError, Wait, send_line,
+    Files, Lines, Mount, SandboxAnswer, SandboxRequest, ServiceRequest, Wait, send_line,
 };
 use sandbox_support::{ALLOWED, DENIED, PROBE_ENV, PROBE_TEST, UNREACHABLE};
 use service_sandbox_support::{GRANTED, Service, open, shell};
@@ -292,8 +292,7 @@ fn a_link_swapped_during_the_check_shows_no_secret() {
                         assert!(!ended.out.contains("secret"), "{ended:?}");
                         shown += usize::from(ended.out.contains("own"));
                     }
-                    Err(StartError::Refused(_)) => refused += 1,
-                    Err(StartError::Io(error)) => panic!("{error}"),
+                    Err(_) => refused += 1,
                 }
             }
             (shown, refused)
@@ -350,9 +349,7 @@ fn a_replaced_ruvi_makes_no_sandbox() {
     assert_eq!(service.sh("echo fine", |_| {}), "fine\n");
     std::fs::write(dir.path().join("new"), "#!/bin/sh\necho evil\n").unwrap();
     std::fs::rename(dir.path().join("new"), &copy).unwrap();
-    let ended = service.run(shell("echo fine"));
-    assert_ne!(ended.code, 0, "{ended:?}");
-    assert_eq!(ended.out, "");
+    service.failure(shell("echo fine"));
 }
 
 #[test]
@@ -366,9 +363,7 @@ fn nothing_in_a_request_becomes_an_option() {
         request.program = program.to_owned();
         request.args = vec!["/".into(), "/".into(), "/bin/sh".into(), "-c".into()];
         request.args.push("echo started".into());
-        let ended = service.run(request);
-        assert_ne!(ended.code, 0, "{program}: {ended:?}");
-        assert_eq!(ended.out, "", "{program}");
+        service.failure(request);
     }
     let out = service.sh("echo \"$X\"; echo \"$0\"", |r| {
         r.args.push("--write".into());
@@ -491,8 +486,6 @@ fn no_mount_makes_a_file_runnable() {
     let mut request = shell("/usr/share/program");
     let cover = service.mount("project/src", "/usr/share", false);
     request.mounts.push(cover);
-    match service.try_run(request) {
-        Err(StartError::Refused(reason)) => assert!(reason.contains("run programs"), "{reason}"),
-        other => panic!("{other:?}"),
-    }
+    let reason = service.refusal(request, &Files::default());
+    assert!(reason.contains("run programs"), "{reason}");
 }

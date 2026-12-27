@@ -3,6 +3,7 @@
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
+use crate::needs::{self, Need};
 
 /// A program that takes bubblewrap's place. Another process writes it: a
 /// program that this one has open for writing can't run, and a test that starts
@@ -31,6 +32,9 @@ link=$(readlink "$(dirname "$dir")") || { mkdir -p "$dir"; exit; }
 
 #[test]
 fn one_that_follows_links_is_refused() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     let script = format!("{MAKES_FOLDERS} mkdir \"${{link#/oldroot}}/$(basename \"$dir\")\"");
     let (_dir, bwrap) = stand_in(&script);
     assert_eq!(follows_links(&bwrap), Ok(true));
@@ -41,12 +45,18 @@ fn one_that_follows_links_is_refused() {
 
 #[test]
 fn one_that_stays_inside_is_fine() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     let (_dir, bwrap) = stand_in(&format!("{MAKES_FOLDERS} exit 1"));
     assert_eq!(ServiceBubblewrap::check(&bwrap).unwrap().path(), bwrap);
 }
 
 #[test]
 fn one_that_does_not_work_is_never_called_fine() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     for script in ["echo no >&2; exit 1", "exit 0"] {
         let (_dir, bwrap) = stand_in(script);
         let problem = ServiceBubblewrap::check(&bwrap).unwrap_err();

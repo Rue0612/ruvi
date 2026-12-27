@@ -45,8 +45,8 @@ pub enum ServiceEvent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params")]
 pub enum SandboxAnswer {
-    /// The sandbox is being made. A failure after this is an [`Self::Ended`]
-    /// with code 125 or 1, and its reason is on the program's stderr.
+    /// The sandbox is being made. Its end is one [`Self::Ended`] or
+    /// [`Self::Failed`].
     #[serde(rename = "sandbox/started")]
     Started {},
     /// Nothing was started.
@@ -60,6 +60,13 @@ pub enum SandboxAnswer {
     Ended {
         /// Its exit code, or 128 plus the signal that ended it.
         code: i32,
+    },
+    /// The program never ran, and nothing is left of the sandbox. Also when it
+    /// was ended before its program started.
+    #[serde(rename = "sandbox/failed")]
+    Failed {
+        /// What failed. Never the program's own words.
+        reason: String,
     },
 }
 

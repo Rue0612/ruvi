@@ -29,18 +29,27 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         Ok(command) => command,
         Err(err) => return fail(&err.to_string()),
     };
+    let files = match backend::program_files(&command.policy) {
+        Ok(files) => files,
+        Err(reason) => return fail(&reason),
+    };
     // Before the rules, which forbid opening a port and starting programs.
     let proxy_port = match backend::open_sites(&command.policy) {
         Ok(port) => port,
         Err(reason) => return fail(&reason),
     };
     match backend::apply(&command.policy, proxy_port) {
-        // The stderr of a service's sandbox belongs to its program.
-        Ok(_) if command.policy.child.is_some() => {}
+        // Nobody reads it for a service's sandbox.
+        Ok(_) if files.is_some() => {}
         Ok(report) => eprintln!("{}", report.to_line()),
         Err(reason) => return fail(&reason),
     }
-    let err = backend::exec(&command, proxy_port);
+    let for_a_service = files.is_some();
+    let err = backend::exec(&command, proxy_port, files);
+    if for_a_service {
+        // It is in the report, and stderr can be the program's by now.
+        return SANDBOX_FAILURE_EXIT;
+    }
     // The report line was already written, so this is a second line; it
     // still reaches the plugin log.
     eprintln!(
@@ -83,6 +92,7 @@ mod backend {
     use ruvi_core::sandbox::{
         ChildRules, SandboxPolicy, SandboxReport, SandboxedCommand, starter_lives,
     };
+    use ruvi_protocols::service_sandbox::ProgramFiles;
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -93,6 +103,14 @@ mod backend {
     const TARGET_ABI: ABI = ABI::V6;
     /// No core dumps: a crashing plugin must not write its memory to disk.
     const CORE_DUMP_LIMIT: u64 = 0;
+
+    /// The files of the program in a sandbox that a service asked for.
+    pub fn program_files(policy: &SandboxPolicy) -> Result<Option<ProgramFiles>, String> {
+        let files = policy.child.is_some().then(ProgramFiles::receive);
+        files
+            .transpose()
+            .map_err(|e| format!("cannot get the program's files: {e}"))
+    }
 
     /// Starts the way to the policy's sites, if any, and returns its port.
     pub fn open_sites(policy: &SandboxPolicy) -> Result<Option<u16>, String> {
@@ -280,7 +298,11 @@ mod backend {
     }
 
     /// Replaces this process with the program. Returns only on failure.
-    pub fn exec(run: &SandboxedCommand, proxy_port: Option<u16>) -> std::io::Error {
+    pub fn exec(
+        run: &SandboxedCommand,
+        proxy_port: Option<u16>,
+        files: Option<ProgramFiles>,
+    ) -> std::io::Error {
         let mut command = std::process::Command::new(&run.program);
         if let Some(port) = proxy_port {
             site_bridge::set_proxy(&mut command, port);
@@ -288,12 +310,17 @@ mod backend {
         if let Some(child) = &run.policy.child {
             command.envs(&child.env);
         }
-        command.args(&run.args).exec()
+        command.args(&run.args);
+        match files {
+            Some(files) => files.exec(&mut command),
+            None => command.exec(),
+        }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod backend {
+    use std::convert::Infallible;
     use std::path::Path;
 
     use ruvi_core::sandbox::{SandboxPolicy, SandboxReport, SandboxedCommand};
@@ -308,6 +335,12 @@ mod backend {
 
     /// `apply` refuses to go on.
     #[expect(clippy::unnecessary_wraps, reason = "the Linux backend can fail")]
+    pub fn program_files(_policy: &SandboxPolicy) -> Result<Option<Infallible>, String> {
+        Ok(None)
+    }
+
+    /// `apply` refuses to go on.
+    #[expect(clippy::unnecessary_wraps, reason = "the Linux backend can fail")]
     pub fn open_sites(_policy: &SandboxPolicy) -> Result<Option<u16>, String> {
         Ok(None)
     }
@@ -316,7 +349,11 @@ mod backend {
         Err(UNAVAILABLE.to_owned())
     }
 
-    pub fn exec(_run: &SandboxedCommand, _port: Option<u16>) -> std::io::Error {
+    pub fn exec(
+        _run: &SandboxedCommand,
+        _port: Option<u16>,
+        _files: Option<Infallible>,
+    ) -> std::io::Error {
         std::io::Error::other(UNAVAILABLE)
     }
 }

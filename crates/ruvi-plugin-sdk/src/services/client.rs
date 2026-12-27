@@ -38,6 +38,28 @@ impl From<io::Error> for StartError {
     }
 }
 
+/// Why there is no exit code.
+#[derive(Debug)]
+pub enum WaitError {
+    /// The program never ran, with the reason. Nothing it would have said or
+    /// done means anything.
+    NotStarted(String),
+    /// Ruvi went away, and the sandbox with it. [`Sandbox::try_wait`] and
+    /// [`Sandbox::wait`] can't tell how the program ended.
+    Io(io::Error),
+}
+
+impl std::fmt::Display for WaitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted(reason) => write!(f, "the program did not start: {reason}"),
+            Self::Io(error) => write!(f, "cannot tell how the program ended: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for WaitError {}
+
 /// The standard input, output and error of the program, each a pipe or a
 /// plain file. A missing one is `/dev/null`.
 #[derive(Debug, Default)]
@@ -54,7 +76,8 @@ pub struct Files {
 #[derive(Debug)]
 pub struct Sandbox {
     lines: Lines,
-    code: Option<i32>,
+    /// Its exit code, or why it never ran.
+    end: Option<Result<i32, String>>,
 }
 
 impl Sandbox {
@@ -66,6 +89,14 @@ impl Sandbox {
     /// service has.
     pub fn start(
         socket: &Path,
+        request: SandboxRequest,
+        files: &Files,
+    ) -> Result<Self, StartError> {
+        Self::start_over(UnixStream::connect(socket)?, request, files)
+    }
+
+    fn start_over(
+        stream: UnixStream,
         mut request: SandboxRequest,
         files: &Files,
     ) -> Result<Self, StartError> {
@@ -77,13 +108,14 @@ impl Sandbox {
             .flatten()
             .map(AsFd::as_fd)
             .collect();
-        let stream = UnixStream::connect(socket)?;
         send_line(&stream, &ServiceRequest::Run(Box::new(request)), &sent)?;
         let mut lines = Lines::new(stream);
         match answer(&mut lines, Wait::Until(Instant::now() + START_TIMEOUT))? {
-            SandboxAnswer::Started {} => Ok(Self { lines, code: None }),
+            SandboxAnswer::Started {} => Ok(Self { lines, end: None }),
             SandboxAnswer::Refused { reason } => Err(StartError::Refused(reason)),
-            SandboxAnswer::Ended { .. } => Err(StartError::Io(ErrorKind::InvalidData.into())),
+            SandboxAnswer::Ended { .. } | SandboxAnswer::Failed { .. } => {
+                Err(StartError::Io(ErrorKind::InvalidData.into()))
+            }
         }
     }
 
@@ -91,8 +123,8 @@ impl Sandbox {
     /// code, or 128 plus the signal that ended it.
     ///
     /// # Errors
-    /// When Ruvi went away. The sandbox ended then too.
-    pub fn wait(&mut self) -> io::Result<i32> {
+    /// [`WaitError::NotStarted`] when the program never ran.
+    pub fn wait(&mut self) -> Result<i32, WaitError> {
         self.ended(Wait::Forever)
     }
 
@@ -100,9 +132,9 @@ impl Sandbox {
     ///
     /// # Errors
     /// As [`Self::wait`].
-    pub fn try_wait(&mut self) -> io::Result<Option<i32>> {
+    pub fn try_wait(&mut self) -> Result<Option<i32>, WaitError> {
         match self.ended(Wait::Now) {
-            Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(None),
+            Err(WaitError::Io(error)) if error.kind() == ErrorKind::WouldBlock => Ok(None),
             other => other.map(Some),
         }
     }
@@ -115,17 +147,16 @@ impl Sandbox {
         self.lines.stream().shutdown(Shutdown::Write)
     }
 
-    fn ended(&mut self, wait: Wait) -> io::Result<i32> {
-        if let Some(code) = self.code {
-            return Ok(code);
-        }
-        match answer(&mut self.lines, wait)? {
-            SandboxAnswer::Ended { code } => {
-                self.code = Some(code);
-                Ok(code)
-            }
-            _ => Err(ErrorKind::InvalidData.into()),
-        }
+    fn ended(&mut self, wait: Wait) -> Result<i32, WaitError> {
+        let end = match self.end.take() {
+            Some(end) => end,
+            None => match answer(&mut self.lines, wait).map_err(WaitError::Io)? {
+                SandboxAnswer::Ended { code } => Ok(code),
+                SandboxAnswer::Failed { reason } => Err(reason),
+                _ => return Err(WaitError::Io(ErrorKind::InvalidData.into())),
+            },
+        };
+        self.end.insert(end).clone().map_err(WaitError::NotStarted)
     }
 }
 
