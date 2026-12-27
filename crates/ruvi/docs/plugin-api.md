@@ -393,7 +393,7 @@ A flow is a graph of cards, for a tour or a review:
 ```
 
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
-- **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk` or `line` and `endLine`, `side`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card. Lines are 0-based and inclusive, of the proposal, or of the old text with `side: "old"`; Ruvi finds the changes they touch.
+- **`target`:** `buffer` (`path`, `line`, `endLine`; opens the file with the permissions and limits of `editor/open`, so without `project-read` the card shows, nothing opens and Ruvi tells the user), `review` (`review`, `file`, `hunk` or `line` and `endLine`, `side`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card. Lines are 0-based and inclusive, of the proposal, or of the old text with `side: "old"`; Ruvi finds the changes they touch.
 - **`id`:** can't start with `ruvi:`. Those are the nodes Ruvi adds to a review's map for the changes that no node of the plugin is about (`:help map-review`).
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
 - **Moving around a map** is Ruvi's, the same for every plugin, with no code of its own: dragging an empty space with the mouse, keeping the box selected by the keys in the middle up to the map's edges, and gliding there (`:help map-tab`).

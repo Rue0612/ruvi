@@ -73,6 +73,8 @@ pub(super) struct CallScope<'a> {
     pub(super) project_root: &'a Path,
     /// The calling plugin's private data directory.
     pub(super) data_dir: &'a Path,
+    /// Whether the plugin has `project-read`, which opening a file needs.
+    pub(super) reads_project: bool,
 }
 
 /// A notification for one plugin.
@@ -112,7 +114,7 @@ pub struct PluginUi {
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
     dirty: bool,
-    /// The message about a review that arrived, not yet shown.
+    /// A message about a review that arrived or a refused card, not yet shown.
     pub(super) announce: Option<String>,
 }
 
@@ -152,17 +154,17 @@ impl PluginUi {
             methods::UI_FLOW_OPEN => take_params::<UiFlowOpenParams>(params)
                 .and_then(|p| self.flows.handle_open(&plugin, p))
                 .map(|(result, jump)| {
-                    self.jump(editor, jump, scope);
+                    self.jump(editor, &plugin, jump, scope);
                     to_value(&result)
                 }),
             methods::UI_FLOW_UPDATE => take_params::<UiFlowUpdateParams>(params)
                 .and_then(|p| self.flows.handle_update(&plugin, p))
-                .map(|jump| self.jump(editor, jump, scope)),
+                .map(|jump| self.jump(editor, &plugin, jump, scope)),
             methods::UI_FLOW_FOCUS => take_params::<UiFlowFocusParams>(params)
                 .and_then(|p| Ok((p.flow.0, self.flows.handle_focus(&plugin, &p)?)))
                 .map(|(flow, jump)| {
                     self.maps.show_cards(flow, &self.flows, editor);
-                    self.jump(editor, jump, scope)
+                    self.jump(editor, &plugin, jump, scope)
                 }),
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
@@ -236,16 +238,21 @@ impl PluginUi {
         call.respond(result);
     }
 
-    /// Moves the editor to where a flow node points. Buffer targets go
-    /// through the same path checks as `editor/open`; review targets focus
-    /// that review. Returns `null` for the call that caused it.
+    /// Moves the editor to where a flow node of `plugin` points. Buffer
+    /// targets need the permissions and pass the path checks of
+    /// `editor/open` (decision 0013); review targets focus that review.
+    /// Returns `null` for the call that caused it.
     pub(super) fn jump(
         &mut self,
         editor: &mut EditorState,
+        plugin: &str,
         jump: Option<FlowJumpTarget>,
         scope: CallScope<'_>,
     ) -> Value {
         match jump {
+            Some(FlowJumpTarget::Buffer { .. }) if !scope.reads_project => {
+                self.announce = Some(open::card_refused(plugin));
+            }
             Some(FlowJumpTarget::Buffer { path, line, .. }) => {
                 let params = EditorOpenParams {
                     path: path.to_string_lossy().into_owned(),
