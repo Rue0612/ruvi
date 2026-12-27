@@ -8,6 +8,7 @@ use ruvi_core::chat::ChatBlockKind;
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_protocols::plugin::{ChatOpenParams, TabRef, methods};
 
+use super::chat_images;
 use super::{ChatTab, ChatTabs, Notice};
 
 impl ChatTab {
@@ -83,34 +84,33 @@ impl ChatTabs {
         }
     }
 
-    /// Tells the plugin the user opened the selected message.
-    pub(crate) fn open_selected(&mut self, editor: &mut EditorState) {
-        let Some(chat) = self.active_mut(editor) else {
-            return;
-        };
+    /// Opens the selected message: an image card in the viewer, any other by
+    /// telling the plugin. Returns why an image did not open.
+    pub(crate) fn open_selected(&mut self, editor: &mut EditorState) -> Option<String> {
+        let chat = self.active_mut(editor)?;
         let id = chat
             .selected(editor)
             .and_then(|i| chat.log.blocks().get(i))
             .map(|b| b.id);
-        if let Some(id) = id {
-            let notice = chat.open_notice(id);
-            self.outgoing.push(notice);
+        let id = id?;
+        if let Some((_, path)) = chat.images.iter().find(|(block, _)| *block == id) {
+            let path = path.clone();
+            return chat_images::open(&path, &self.images);
         }
+        let notice = chat.open_notice(id);
+        self.outgoing.push(notice);
+        None
     }
 
     /// A click on screen row `row` of the chat: selects the message there,
-    /// and opens it when it is a review.
-    pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) {
-        let Some(index) = self.select_row(editor, row) else {
-            return;
-        };
-        let Some(chat) = self.active_mut(editor) else {
-            return;
-        };
+    /// and opens it when it is a review or an image.
+    pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) -> Option<String> {
+        let index = self.select_row(editor, row)?;
+        let chat = self.active_mut(editor)?;
         let block = &chat.log.blocks()[index];
-        if block.kind == ChatBlockKind::Review {
-            let notice = chat.open_notice(block.id);
-            self.outgoing.push(notice);
+        match block.kind {
+            ChatBlockKind::Review | ChatBlockKind::Image => self.open_selected(editor),
+            _ => None,
         }
     }
 

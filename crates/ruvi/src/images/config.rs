@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 /// Bytes of the largest image taken, what the model APIs accept.
 const DEFAULT_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
+/// The system's own opener of files.
+const OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImagesConfig {
@@ -14,6 +21,9 @@ pub struct ImagesConfig {
     /// default is `wl-paste` on Wayland and `xclip` otherwise; `[]` turns
     /// pasting off.
     pub paste: Vec<String>,
+    /// Command that opens an image; `{path}` is its file (`xdg-open`, or
+    /// `open` on macOS).
+    pub open: Vec<String>,
     /// Bytes of the largest image taken (5 MiB).
     pub max_bytes: u64,
 }
@@ -24,6 +34,7 @@ impl Default for ImagesConfig {
         Self {
             paste_key: "<C-v>".to_owned(),
             paste: paste_command(wayland).map(str::to_owned).collect(),
+            open: vec![OPENER.to_owned(), "{path}".to_owned()],
             max_bytes: DEFAULT_MAX_BYTES,
         }
     }

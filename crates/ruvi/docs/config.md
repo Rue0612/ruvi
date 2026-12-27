@@ -113,6 +113,8 @@ In a chat that takes them, such as an agent's, you can send images with your mes
 - `<C-v>` pastes the copied image, such as a screenshot. The text gets `[image 1]`; delete it to drop the image.
 - A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
 
+An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
+
 Under the text, one line for each image says what will be sent. Up to 8 go with one message.
 
 ```toml
@@ -120,6 +122,7 @@ Under the text, one line for each image says what will be sent. Up to 8 go with 
 paste_key = "<C-v>"
 # Writes the copied image as PNG. `wl-paste` on Wayland, `xclip` otherwise.
 paste = ["wl-paste", "--type", "image/png"]
+open = ["xdg-open", "{path}"]
 max_bytes = 5242880
 ```
 

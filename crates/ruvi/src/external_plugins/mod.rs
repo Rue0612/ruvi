@@ -18,6 +18,7 @@
 mod arrivals;
 mod browser;
 mod chat_actions;
+mod chat_images;
 mod chat_mirror;
 mod chat_tab;
 mod commit;
@@ -196,6 +197,7 @@ impl Externals {
         self.ui.maps.set_motion_options(config);
         self.ui.browser.clone_from(&config.browser);
         self.ui.docked.image_options.clone_from(&config.images);
+        self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 

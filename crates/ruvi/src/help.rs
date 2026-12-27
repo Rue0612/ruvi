@@ -102,6 +102,7 @@ const TOPICS: &[HelpTopic] = &[
             "config-reload",
             "images",
             "images.max_bytes",
+            "images.open",
             "images.paste",
             "images.paste_key",
             "themes",
