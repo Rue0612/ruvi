@@ -24,7 +24,8 @@ const MAX_CONNECTIONS: usize = 64;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a site may say nothing to a client that is done sending, before
-/// the tunnel ends: the client may have left.
+/// the tunnel ends: the client may have left. Also how long a site may take
+/// nothing of what it is sent, which hides whether the client is there.
 #[cfg(not(test))]
 const LAST_WORDS: Duration = Duration::from_secs(5 * 60);
 #[cfg(test)]
@@ -100,21 +101,42 @@ fn accept(listener: &UnixListener, stopped: &AtomicBool, rules: &Arc<Rules>) {
             tracing::warn!("site filter stopped: cannot accept connections");
             break;
         };
-        if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            open.fetch_sub(1, Ordering::AcqRel);
+        let place = Place::take(&open);
+        if place.taken > MAX_CONNECTIONS {
             // Here, not in a thread of its own: this has a time limit, and
             // a crowd must not start threads without end.
             refuse(client, "503 Service Unavailable");
             continue;
         }
-        let (rules, count) = (Arc::clone(rules), Arc::clone(&open));
-        let spawned = thread::Builder::new().spawn(move || {
+        let rules = Arc::clone(rules);
+        // Without a thread, the connection closes.
+        let _ = thread::Builder::new().spawn(move || {
+            let _place = place;
             serve(client, &rules);
-            count.fetch_sub(1, Ordering::AcqRel);
         });
-        if spawned.is_err() {
-            open.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// One of the connections served at once, given back when dropped, also by a
+/// thread that panics.
+struct Place {
+    open: Arc<AtomicUsize>,
+    /// How many are taken, with this one.
+    taken: usize,
+}
+
+impl Place {
+    fn take(open: &Arc<AtomicUsize>) -> Self {
+        Self {
+            open: Arc::clone(open),
+            taken: open.fetch_add(1, Ordering::AcqRel) + 1,
         }
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.open.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -138,6 +160,7 @@ fn serve(mut client: UnixStream, rules: &Rules) {
     // that is done.
     let ready = client.set_read_timeout(None).is_ok()
         && site.set_read_timeout(Some(LAST_WORDS)).is_ok()
+        && site.set_write_timeout(Some(LAST_WORDS)).is_ok()
         && client.write_all(CONNECTED).is_ok()
         && site.write_all(&request.early).is_ok();
     if ready {
