@@ -491,3 +491,6 @@ fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
         assert!(said.contains("Plugin ui") && said.contains("`project-read`"));
     }
 }
+
+#[path = "plugin_ui_save_tests.rs"]
+mod save_tests;

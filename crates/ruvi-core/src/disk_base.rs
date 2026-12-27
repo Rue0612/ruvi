@@ -8,7 +8,8 @@ use std::path::Path;
 use ropey::Rope;
 use thiserror::Error;
 
-use crate::buffer::{Buffer, LineEnding};
+use crate::buffer::{Buffer, FileIdentity};
+use crate::disk_stamp::DiskStamp;
 use crate::io::{self, IoError};
 
 /// Why a file may not be saved over its [`DiskBase`]. Each message follows
@@ -25,6 +26,8 @@ pub enum DiskBaseError {
     NotAFile,
     #[error("is now behind a link")]
     Linked,
+    #[error("is read-only")]
+    ReadOnly,
     /// Ruvi did not read every byte as text, so saving would lose some.
     #[error("can't be saved without losing data (binary, not UTF-8 or too large)")]
     Partial,
@@ -39,38 +42,49 @@ impl From<std::io::Error> for DiskBaseError {
 }
 
 /// What a path held on disk at one moment.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiskBase {
-    /// `None` when there was no file.
-    contents: Option<Contents>,
+    held: DiskStamp,
     /// Whether the buffer holds less than the file.
     partial: bool,
+    /// Whether the user made the buffer read-only.
+    readonly: bool,
 }
 
-/// With [`DiskBase::partial`] unset, these give back every byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Contents {
-    text: Rope,
-    has_bom: bool,
-    line_ending: LineEnding,
+/// A text that is now on disk, for the buffer that holds the same text.
+#[derive(Clone, Copy, Debug)]
+#[must_use = "until the buffer knows, it counts as changed on disk"]
+pub struct Saved {
+    identity: Option<FileIdentity>,
+    stamp: DiskStamp,
+}
+
+impl Saved {
+    /// Marks `buffer`, which holds the text that was saved, as saved.
+    pub fn mark(self, buffer: &mut Buffer) {
+        buffer.set_file_identity(self.identity);
+        buffer.set_disk_stamp(self.stamp);
+        buffer.mark_saved();
+    }
 }
 
 impl DiskBase {
-    /// The base of the file `buffer` was just loaded from with
-    /// [`io::load_file`].
+    /// What the file of `buffer` held when it was last read or written.
     #[must_use]
-    pub fn of(buffer: &Buffer) -> Self {
+    pub const fn of(buffer: &Buffer) -> Self {
+        let partial = buffer.truncated()
+            || buffer.encoding_lossy()
+            || buffer.binary_guard()
+            || buffer.large_file_guard();
         Self {
-            contents: buffer.file_identity().is_some().then(|| Contents {
-                text: buffer.rope().clone(),
-                has_bom: buffer.has_bom(),
-                line_ending: buffer.line_ending(),
-            }),
-            partial: buffer.readonly(),
+            held: buffer.disk_stamp(),
+            partial,
+            readonly: buffer.readonly() && !partial,
         }
     }
 
-    /// Checks that `path`, which had no links in it, still holds this base.
+    /// Checks that `path`, which had no links in it, still holds this base
+    /// and may be written.
     ///
     /// # Errors
     /// What is different now, or why the file can't be saved at all.
@@ -81,26 +95,30 @@ impl DiskBase {
         if path.ancestors().any(Path::is_symlink) {
             return Err(DiskBaseError::Linked);
         }
-        match (fs::symlink_metadata(path), &self.contents) {
-            (Err(e), None) if e.kind() == ErrorKind::NotFound => return Ok(()),
-            (Err(e), Some(_)) if e.kind() == ErrorKind::NotFound => {
-                return Err(DiskBaseError::Deleted);
-            }
-            (Err(e), _) => return Err(e.into()),
-            (Ok(_), None) => return Err(DiskBaseError::Created),
+        let gone = self.held == DiskStamp::Absent;
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound && gone => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Err(DiskBaseError::Deleted),
+            Err(e) => return Err(e.into()),
+            Ok(_) if gone => return Err(DiskBaseError::Created),
             // Opening a pipe would wait forever.
-            (Ok(meta), Some(_)) if !meta.is_file() => return Err(DiskBaseError::NotAFile),
-            (Ok(_), Some(_)) => {}
+            Ok(meta) if !meta.is_file() => return Err(DiskBaseError::NotAFile),
+            // A save replaces the file, so the system would not refuse it.
+            Ok(meta) if self.readonly || meta.permissions().readonly() => {
+                return Err(DiskBaseError::ReadOnly);
+            }
+            Ok(_) => {}
         }
-        if Self::of(&io::load_file(path)?) == *self {
+        if self.held != DiskStamp::Unknown && DiskStamp::read(path) == self.held {
             Ok(())
         } else {
             Err(DiskBaseError::Changed)
         }
     }
 
-    /// Saves `buffer` to `path`, with its missing folders, unless `path` no
-    /// longer holds this base.
+    /// Saves `text` to `path` as the file of `buffer`, with its missing
+    /// folders, unless `path` no longer holds this base. `buffer` stays as it
+    /// is: [`Saved::mark`] it once it holds `text`.
     ///
     /// The last check comes right before the rename that puts the new file
     /// in place. A new file never replaces one. For an existing file, no
@@ -109,24 +127,29 @@ impl DiskBase {
     ///
     /// # Errors
     /// As [`Self::check`]; nothing at `path` changed then.
-    pub fn save(&self, buffer: &mut Buffer, path: &Path) -> Result<(), DiskBaseError> {
+    pub fn save(&self, buffer: &Buffer, text: &str, path: &Path) -> Result<Saved, DiskBaseError> {
         self.check(path)?;
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let (temp, stamp) = io::write_temp(buffer, path)?;
+        let mut file = Buffer::from_rope(Rope::from_str(text));
+        file.set_has_bom(buffer.has_bom());
+        file.set_line_ending(buffer.line_ending());
+        let (temp, stamp) = io::write_temp(&file, path)?;
         self.check(path)?;
-        if self.contents.is_some() {
-            temp.persist(path).map_err(IoError::from)?;
-        } else {
+        if self.held == DiskStamp::Absent {
             temp.persist_noclobber(path)
                 .map_err(|e| match e.error.kind() {
                     ErrorKind::AlreadyExists => DiskBaseError::Created,
                     _ => IoError::from(e).into(),
                 })?;
+        } else {
+            temp.persist(path).map_err(IoError::from)?;
         }
-        io::mark_written(buffer, path, stamp)?;
-        Ok(())
+        Ok(Saved {
+            identity: io::file_identity(path).ok(),
+            stamp,
+        })
     }
 }
 
