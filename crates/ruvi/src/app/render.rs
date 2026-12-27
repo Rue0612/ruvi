@@ -68,6 +68,8 @@ fn draw_frame<F: Frontend>(
     if let Some(display) = modal.status_message_display() {
         snapshot.status_msg_top = editor.message_pager().top_for(&display);
     }
+    snapshot.macro_recording = modal.recording_register();
+    snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay
         .and_then(|services| services.externals.as_ref())
         .map_or(0, |ext| ext.plugin_ui().chats.pending_count());

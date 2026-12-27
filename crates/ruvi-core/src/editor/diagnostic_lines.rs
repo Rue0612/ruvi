@@ -18,8 +18,10 @@ use crate::visible_text::visible_grapheme;
 
 /// Before the first line of a message, under the line's first character.
 const LEAD: &str = "╰─ ";
-/// Before the other lines, as wide as [`LEAD`].
-const MORE: &str = "   ";
+/// Before continuation lines when [`LEAD`] and a severity prefix are shown.
+const MORE: &str = "      ";
+/// Before continuation lines when only the severity prefix is shown.
+const COMPACT_MORE: &str = "   ";
 /// Narrowest text a message wraps to before it gives up its indent.
 const MIN_TEXT: usize = 20;
 /// Most lines of one message.
@@ -73,12 +75,19 @@ fn lines_under(
     let mut out: BTreeMap<BufferRow, Vec<VirtualLine>> = BTreeMap::new();
     for diagnostic in found.iter().filter(|d| d.from_plugin()) {
         let row = rope.byte_to_line(diagnostic.range.start.min(rope.len_bytes()));
-        let lead = LEAD.width();
+        let prefix = diagnostic.severity.prefix();
+        let full_first = format!("{LEAD}{prefix} ");
+        let (first, more) = if width > full_first.width() {
+            (full_first, MORE)
+        } else {
+            (format!("{prefix} "), COMPACT_MORE)
+        };
+        let lead = first.width();
         let mut indent = indent_of(rope.line(row).chars(), tabstop.max(1));
         if indent + lead + MIN_TEXT > width {
             indent = 0;
         }
-        let text_width = width.saturating_sub(indent + lead).max(MIN_TEXT);
+        let text_width = width.saturating_sub(indent + lead).max(1);
         let kind = VirtualLineKind::Diagnostic {
             indent: u16::try_from(indent).unwrap_or(0),
             severity: diagnostic.severity,
@@ -90,7 +99,7 @@ fn lines_under(
             .take(MAX_LINES)
             .enumerate()
             .map(|(at, text)| VirtualLine {
-                text: format!("{}{text}", if at == 0 { LEAD } else { MORE }),
+                text: format!("{}{text}", if at == 0 { first.as_str() } else { more }),
                 kind,
             });
         out.entry(BufferRow(row + 1)).or_default().extend(wrapped);
@@ -128,7 +137,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
             line.clear();
         }
         for grapheme in shown.graphemes(true) {
-            if line.width() + grapheme.width() > width && grapheme != " " {
+            if !line.is_empty() && line.width() + grapheme.width() > width && grapheme != " " {
                 out.push(line.trim_end().to_owned());
                 line.clear();
             }

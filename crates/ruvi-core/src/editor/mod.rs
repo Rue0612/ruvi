@@ -456,6 +456,10 @@ pub struct RenderSnapshot {
     pub dock_rows: u16,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
+    /// Active macro recording register (`q{reg}`), if recording.
+    pub macro_recording: Option<char>,
+    /// Pending Normal/Visual/Operator-Pending keystrokes (`showcmd`), if any.
+    pub pending_cmd: Option<String>,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].

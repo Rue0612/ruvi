@@ -39,11 +39,7 @@ fn contrast_ratio(a: Color, b: Color) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-pub(in crate::ui::render) fn assert_min_contrast(
-    theme_name: &str,
-    pairs: &[(&str, Color, Color)],
-    min_ratio: f64,
-) {
+pub(crate) fn assert_min_contrast(name: &str, pairs: &[(&str, Color, Color)], min_ratio: f64) {
     let mut failures = Vec::new();
     for &(label, a, b) in pairs {
         let ratio = contrast_ratio(a, b);
@@ -55,7 +51,7 @@ pub(in crate::ui::render) fn assert_min_contrast(
     }
     assert!(
         failures.is_empty(),
-        "{theme_name} failed WCAG contrast check ({min_ratio:.1}:1):\n{}",
+        "{name} failed WCAG contrast check ({min_ratio:.1}:1):\n{}",
         failures.join("\n")
     );
 }
@@ -171,6 +167,7 @@ fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ),
         ("fg on map.node_bg", theme.fg, theme.map.node_bg),
         ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
+        ("indent_scope_fg on bg", theme.indent_scope_fg, theme.bg),
         (
             "map.group_fg on map.node_bg",
             theme.map.group_fg,
@@ -285,15 +282,18 @@ fn audited_syntax_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
 
 fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     let chat_selected = theme.chat_selected_bg();
+    let (scope, map) = (theme.indent_scope_fg, &theme.map);
     vec![
         ("divider_fg on bg", theme.divider_fg, theme.bg),
         ("indent_guide_fg on bg", theme.indent_guide_fg, theme.bg),
-        ("indent_scope_fg on bg", theme.indent_scope_fg, theme.bg),
+        ("indent_scope_fg on bg", scope, theme.bg),
+        ("indent_scope_fg on map.node_bg", scope, map.node_bg),
+        ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
         ("whitespace_fg on bg", theme.whitespace_fg, theme.bg),
         ("tilde_fg on bg", theme.tilde_fg, theme.bg),
-        ("map.link_fg on bg", theme.map.link_fg, theme.bg),
-        ("map.link_fg on float_bg", theme.map.link_fg, theme.float_bg),
-        ("map.selected_bg on bg", theme.map.selected_bg, theme.bg),
+        ("map.link_fg on bg", map.link_fg, theme.bg),
+        ("map.link_fg on float_bg", map.link_fg, theme.float_bg),
+        ("map.selected_bg on bg", map.selected_bg, theme.bg),
         ("visual_bg on bg", theme.visual_bg, theme.bg),
         (
             "dialog_selected_bg on float_bg",
@@ -373,14 +373,16 @@ fn a_selected_state_differs_from_the_state_around_it() {
 fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
     let theme = UiTheme::catppuccin_mocha_transparent();
+    let (scope, map) = (theme.indent_scope_fg, &theme.map);
     let text_pairs = [
         (
-            "map.selected_fg on map.selected_bg",
-            theme.map.selected_fg,
-            theme.map.selected_bg,
+            "map.selected_fg on selected_bg",
+            map.selected_fg,
+            map.selected_bg,
         ),
-        ("fg on map.node_bg", theme.fg, theme.map.node_bg),
-        ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
+        ("fg on map.node_bg", theme.fg, map.node_bg),
+        ("fg on map.selected_bg", theme.fg, map.selected_bg),
+        ("indent_scope_fg on base", scope, CATPPUCCIN_BASE),
         (
             "fg on dialog_selected_bg",
             theme.fg,
@@ -395,8 +397,10 @@ fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     assert_min_contrast("catppuccin-mocha flow text", &text_pairs, WCAG_AA_TEXT);
 
     let nontext_pairs = [
-        ("map.link_fg on base", theme.map.link_fg, CATPPUCCIN_BASE),
-        ("map.link_fg on float_bg", theme.map.link_fg, theme.float_bg),
+        ("map.link_fg on base", map.link_fg, CATPPUCCIN_BASE),
+        ("map.link_fg on float_bg", map.link_fg, theme.float_bg),
+        ("indent_scope_fg on map.node_bg", scope, map.node_bg),
+        ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
     ];
     assert_min_contrast(
         "catppuccin-mocha flow non-text",

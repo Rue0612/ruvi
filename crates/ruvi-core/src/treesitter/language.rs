@@ -12,6 +12,7 @@
 //!   src/parser.c          # generated parser (+ optional scanner.c, tree_sitter/*.h)
 //!   queries/highlights.scm
 //!   lib/                  # compiled parser cache, created on first load
+//!                         # (catalog installs keep only this: no `src/`)
 //! ```
 //!
 //! The parser is compiled once with the system C compiler and cached in
@@ -19,6 +20,7 @@
 //! that language is opened. Removing the directory uninstalls the language;
 //! listing it in `disabled` turns it off without removing it.
 
+use super::library;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -456,7 +458,7 @@ pub fn read_manifest(dir: &Path) -> Result<GrammarManifest, GrammarError> {
     Ok(manifest)
 }
 
-/// Compiles (if the cached library is missing or stale) and opens a package's parser.
+/// Opens a package's parser and compiles its queries.
 fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
     // `tree-sitter-loader` guards compiles with a lock file keyed only by the
     // grammar name, so two same-named compiles into different directories
@@ -470,17 +472,12 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
     let _compiling = COMPILE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let src = package.dir.join("src");
-    let loader = tree_sitter_loader::Loader::with_parser_lib_path(package.dir.join("lib"));
-    let mut config = tree_sitter_loader::CompileConfig::new(&src, None, None);
-    config.name = package
+    let symbol = package
         .manifest
         .symbol
         .clone()
         .unwrap_or_else(|| name.replace('-', "_"));
-    let language = loader
-        .load_language_at_path_with_name(config)
-        .map_err(|e| load_err(format!("{e:#}")))?;
+    let language = library::open_parser(&package.dir, &symbol, name).map_err(load_err)?;
     // Own patterns first so they take precedence over inherited ones.
     let read_highlights =
         |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));

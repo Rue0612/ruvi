@@ -1,7 +1,8 @@
 //! Applying a finished review: every file's accepted hunks, checked against
-//! what the review was proposed for, as one undoable change per file, saved
-//! when no buffer held the file (decision 0039).
+//! what the review was proposed for, as one undoable change per file, and
+//! saved (decisions 0039 and 0063).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
@@ -14,13 +15,13 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{BufferRef, RejectionReason, ReviewAppliedFile};
 
 use super::super::editor::commit;
-use super::{check_version, find_open_buffer_by_path, req_failed, stale};
+use super::{check_version, delete, find_open_buffer_by_path, req_failed, stale};
 
 pub(super) struct FileApplyPlan {
     path: PathBuf,
     buffer: Option<BufferId>,
-    /// What the file must still hold on disk, when it has accepted hunks
-    /// and no buffer.
+    /// What the file must still hold on disk to be written. `None` when
+    /// there is nothing to write, or it is written already.
     disk: Option<DiskBase>,
     final_text: String,
     accepted_hunks: usize,
@@ -39,7 +40,7 @@ pub(super) fn plan_apply(
 ) -> Result<Vec<FileApplyPlan>, ResponseError> {
     let mut plans = Vec::with_capacity(session.files.len());
     let mut changed = Vec::new();
-    for file in &session.files {
+    for (index, file) in session.files.iter().enumerate() {
         let (accepted_hunks, rej, pend) = file.hunk_counts();
         let mut plan = FileApplyPlan {
             path: file.path.clone(),
@@ -50,33 +51,13 @@ pub(super) fn plan_apply(
             rejected_hunks: rej + pend,
             reasons: rejection_reasons(file),
         };
-        if accepted_hunks > 0 {
-            if let Some(bid) = file.buffer {
-                let buf = editor
-                    .buffer(bid)
-                    .ok_or_else(|| stale(format!("buffer {} closed during review", bid.0)))?;
-                check_version(bid, buf, file.base_version)?;
-            } else if let Some(bid) = find_open_buffer_by_path(editor, &file.path)
-                .filter(|&id| !editor.is_untouched(id) || saved(editor, id, &plan))
-            {
-                let buf = editor.buffer(bid).expect("open buffer");
-                // The final text is there when an earlier try saved it.
-                if *buf.rope() != file.before_text() && *buf.rope() != plan.final_text {
-                    return Err(stale(format!(
-                        "{} was modified during review",
-                        name(session, &file.path)
-                    )));
-                }
-                plan.buffer = Some(bid);
-            } else {
-                let base = file.disk.as_ref().ok_or_else(|| {
-                    stale(format!("{} was never read", name(session, &file.path)))
-                })?;
-                if let Err(why) = base.check(&file.path) {
-                    changed.push(format!("{} {why}", name(session, &file.path)));
-                }
-                plan.disk = Some(base.clone());
-            }
+        if file.deletes() {
+            let why = delete::blocked(session, index, editor);
+            changed.extend(why.map(|why| format!("{} {why}", name(session, &file.path))));
+        } else if accepted_hunks > 0
+            && let Err(why) = plan_file(&mut plan, session, file, editor)?
+        {
+            changed.push(format!("{} {why}", name(session, &file.path)));
         }
         plans.push(plan);
     }
@@ -86,47 +67,122 @@ pub(super) fn plan_apply(
     Err(refusal(session, &changed))
 }
 
-/// Whether an earlier try of this finish wrote `plan` through buffer `id`.
-fn saved(editor: &EditorState, id: BufferId, plan: &FileApplyPlan) -> bool {
-    editor.buffer(id).is_some_and(|buf| {
-        *buf.rope() == plan.final_text && DiskBase::of(buf).check(&plan.path).is_ok()
+/// Finds what `plan` changes, a buffer or a file on disk, and whether the
+/// file may be written.
+///
+/// # Errors
+/// `STALE_VERSION` when the text is no longer what `file` was proposed for.
+fn plan_file(
+    plan: &mut FileApplyPlan,
+    session: &ReviewSession,
+    file: &ReviewFile,
+    editor: &EditorState,
+) -> Result<Result<(), DiskBaseError>, ResponseError> {
+    plan.buffer = open_buffer(file, editor);
+    let Some(id) = plan.buffer else {
+        plan.disk = file.disk;
+        let base = file
+            .disk
+            .ok_or_else(|| stale(format!("{} was never read", name(session, &file.path))))?;
+        return Ok(base.check(&file.path));
+    };
+    let buf = editor
+        .buffer(id)
+        .ok_or_else(|| stale(format!("buffer {} closed during review", id.0)))?;
+    let base = file.disk.map(|_| DiskBase::of(buf));
+    // An earlier try to finish wrote it.
+    if *buf.rope() == plan.final_text
+        && !buf.is_dirty()
+        && base.is_some_and(|base| base.check(&file.path).is_ok())
+    {
+        return Ok(Ok(()));
+    }
+    if file.buffer.is_some() {
+        check_version(id, buf, file.base_version)?;
+    } else if *buf.rope() != file.before_text() {
+        return Err(stale(format!(
+            "{} was modified during review",
+            name(session, &file.path)
+        )));
+    }
+    plan.disk = base;
+    Ok(base.map_or(Ok(()), |base| base.check(&file.path)))
+}
+
+/// The buffer that `file` changes: the one it was proposed for, or one the
+/// user opened since.
+fn open_buffer(file: &ReviewFile, editor: &EditorState) -> Option<BufferId> {
+    file.buffer.or_else(|| {
+        let id = find_open_buffer_by_path(editor, &file.path)?;
+        // Nobody saw it, so it may be older than the file. It counts only
+        // with the text that an earlier try to finish wrote.
+        let written = || {
+            editor.buffer(id).is_some_and(|buf| {
+                *buf.rope() == file.reconstruct_final_text()
+                    && DiskBase::of(buf).check(&file.path).is_ok()
+            })
+        };
+        (!editor.is_untouched(id) || written()).then_some(id)
     })
 }
 
-/// Saves the accepted hunks of every file no buffer holds; `plans` then
-/// name the hidden buffer of each.
+/// The files of `session` that hold unsaved changes of the user, which are
+/// saved with the accepted ones, from the project's root.
+pub(crate) fn unsaved_files(session: &ReviewSession, editor: &EditorState) -> Vec<String> {
+    let written =
+        |file: &&ReviewFile| file.disk.is_some() && !file.deletes() && file.hunk_counts().0 > 0;
+    let unsaved = |file: &&ReviewFile| {
+        let buf = open_buffer(file, editor).and_then(|id| editor.buffer(id));
+        buf.is_some_and(Buffer::is_dirty)
+    };
+    let files = session.files.iter().filter(written).filter(unsaved);
+    files.map(|file| name(session, &file.path)).collect()
+}
+
+/// Applies and saves the accepted hunks of every file; `plans` then name the
+/// buffer of each, and `saved` has those that were written.
 ///
 /// # Errors
 /// `STALE_VERSION` at the first file that can't be saved. The ones before
 /// it stay saved, and planning again takes them as done.
-pub(super) fn save_unopened(
+pub(super) fn save_accepted(
     plans: &mut [FileApplyPlan],
     session: &ReviewSession,
     editor: &mut EditorState,
+    saved: &mut Vec<BufferId>,
 ) -> Result<(), ResponseError> {
-    let mut saved = Vec::new();
-    for plan in plans {
+    let mut done = Vec::new();
+    for index in 0..plans.len() {
+        let plan = &mut plans[index];
         let Some(base) = plan.disk.take() else {
             continue;
         };
         let file = name(session, &plan.path);
         match save_one(plan, &base, editor) {
-            Ok(id) => plan.buffer = Some(id),
+            Ok(id) => {
+                plan.buffer = Some(id);
+                saved.push(id);
+            }
             Err(why) => {
                 let mut err = refusal(session, &[format!("{file} {why}")]);
-                if !saved.is_empty() {
-                    err.message.push_str("; already applied: ");
-                    err.message.push_str(&saved.join(", "));
+                let left = plans[index..].iter().filter(|plan| plan.disk.is_some());
+                let left: Vec<_> = left.map(|plan| name(session, &plan.path)).collect();
+                for (what, files) in [("already applied", &done), ("not applied yet", &left)] {
+                    if !files.is_empty() {
+                        let _ = write!(err.message, "; {what}: {}", files.join(", "));
+                    }
                 }
                 return Err(err);
             }
         }
-        saved.push(file);
+        done.push(file);
     }
     Ok(())
 }
 
-/// Saves `plan` over `base`, as one undoable change of a hidden buffer.
+/// Saves `plan` over `base`, then makes it one undoable change of the file's
+/// buffer, a hidden one when the file isn't open. The disk comes first: when
+/// it refuses, an open file is still as the user left it.
 fn save_one(
     plan: &FileApplyPlan,
     base: &DiskBase,
@@ -135,7 +191,11 @@ fn save_one(
     let text = |err: DiskBaseError| err.to_string();
     base.check(&plan.path).map_err(text)?;
     let open: Vec<BufferId> = editor.buffer_ids().collect();
-    let id = match find_open_buffer_by_path(editor, &plan.path) {
+    let id = match plan
+        .buffer
+        .or_else(|| find_open_buffer_by_path(editor, &plan.path))
+    {
+        Some(id) if plan.buffer.is_some() => id,
         // Unseen, and maybe older than the file it is about to write.
         Some(id) => {
             editor
@@ -147,24 +207,33 @@ fn save_one(
             .open_file_hidden(&plan.path)
             .map_err(|err| text(err.into()))?,
     };
-    let changed = editor
-        .buffer(id)
-        .ok_or_else(|| stale("the buffer closed"))
-        .and_then(|buf| build_single_changeset(buf, &plan.final_text))
-        .and_then(|changes| commit(editor, id, changes, TxOrigin::External, None));
-    let saved = match (changed, editor.buffer_mut(id)) {
-        (Ok(_), Some(buf)) => base.save(buf, &plan.path).map_err(text),
-        (Err(err), _) => Err(err.message),
-        (Ok(_), None) => Err("closed".to_owned()),
-    };
+    let saved = write_and_commit(plan, base, id, editor);
     if saved.is_err() && !open.contains(&id) {
         let _ = editor.delete_buffer(id, true);
     }
     saved.map(|()| id)
 }
 
+fn write_and_commit(
+    plan: &FileApplyPlan,
+    base: &DiskBase,
+    id: BufferId,
+    editor: &mut EditorState,
+) -> Result<(), String> {
+    let buf = editor.buffer(id).ok_or("closed")?;
+    let changes = build_single_changeset(buf, &plan.final_text).map_err(|err| err.message)?;
+    let saved = base
+        .save(buf, &plan.final_text, &plan.path)
+        .map_err(|err| err.to_string())?;
+    commit(editor, id, changes, TxOrigin::External, None).map_err(|err| err.message)?;
+    if let Some(buf) = editor.buffer_mut(id) {
+        saved.mark(buf);
+    }
+    Ok(())
+}
+
 /// `path` as the user knows it: from the project's folder.
-fn name(session: &ReviewSession, path: &Path) -> String {
+pub(super) fn name(session: &ReviewSession, path: &Path) -> String {
     path.strip_prefix(&session.root)
         .unwrap_or(path)
         .display()
@@ -173,7 +242,7 @@ fn name(session: &ReviewSession, path: &Path) -> String {
 
 /// Refuses to apply `session` because of `files` (each a name and what is
 /// wrong with it), with the way out when other files are accepted too.
-fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
+pub(super) fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
     let accepted = session.files.iter().filter(|f| f.hunk_counts().0 > 0);
     let rest = match (accepted.count() > files.len(), files.len()) {
         (false, _) => "",
@@ -183,9 +252,11 @@ fn refusal(session: &ReviewSession, files: &[String]) -> ResponseError {
     stale(files.join(", ") + rest)
 }
 
-/// Applies `plan` to its buffer, unless [`save_unopened`] already did.
+/// Applies `plan` to the buffer of `file`, unless [`save_accepted`] already
+/// did.
 pub(super) fn execute_apply(
     plan: &FileApplyPlan,
+    file: &ReviewFile,
     editor: &mut EditorState,
 ) -> Result<ReviewAppliedFile, ResponseError> {
     let version = match plan.buffer {
@@ -202,6 +273,7 @@ pub(super) fn execute_apply(
         path: Some(plan.path.display().to_string()),
         buffer: plan.buffer.map(|b| BufferRef(b.0)),
         version,
+        deleted: file.deletion.is_some_and(|deletion| deletion.done),
         accepted_hunks: plan.accepted_hunks,
         rejected_hunks: plan.rejected_hunks,
         rejection_reasons: plan.reasons.clone(),
