@@ -8,7 +8,7 @@ use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
 
 use crate::{
-    ConfirmChoice, ConfirmPrompt, DispatchOutcome, ExCommand, ModalEngine, ModalError,
+    ConfirmChoice, ConfirmPrompt, DispatchOutcome, ExCommand, KeyPress, ModalEngine, ModalError,
     map_layout_error,
 };
 
@@ -29,6 +29,32 @@ impl ModalEngine {
         self.pending_confirm.as_ref()
     }
 
+    /// The changed files the waiting question is about.
+    #[must_use]
+    pub fn save_question_files(&self, editor: &EditorState) -> Vec<BufferId> {
+        self.pending_confirm
+            .as_ref()
+            .map_or_else(Vec::new, |prompt| {
+                files_at_stake(&prompt.pending, prompt.closing, editor)
+            })
+    }
+
+    /// A key typed at the question on the command line. One key never
+    /// discards several files.
+    pub(crate) fn answer_confirm_key(
+        &mut self,
+        key: KeyPress,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        match ConfirmPrompt::handle_key(key) {
+            Some(ConfirmChoice::Discard) if self.save_question_files(editor).len() > 1 => {
+                Ok(DispatchOutcome::Continue)
+            }
+            Some(choice) => self.answer_confirm(choice, editor),
+            None => Ok(DispatchOutcome::Continue),
+        }
+    }
+
     pub(crate) fn quit_or_close_window(
         &mut self,
         editor: &mut EditorState,
@@ -42,7 +68,7 @@ impl ModalEngine {
         if !self.confirm_on_ex {
             return Err(ModalError::DirtyBuffer);
         }
-        self.start_confirm_prompt(ExCommand::Quit, editor);
+        self.start_confirm_prompt(ExCommand::Quit, None, editor);
         Ok(DispatchOutcome::Continue)
     }
 
@@ -101,10 +127,7 @@ impl ModalEngine {
         editor: &mut EditorState,
     ) {
         editor.go_to_buffer(file);
-        self.start_confirm_prompt(cmd, editor);
-        if let Some(prompt) = &mut self.pending_confirm {
-            prompt.closing = Some(file);
-        }
+        self.start_confirm_prompt(cmd, Some(file), editor);
     }
 
     /// Closes tab `tab` for a click on it. A file with unsaved changes is
@@ -129,7 +152,14 @@ impl ModalEngine {
         }
     }
 
-    pub(crate) fn start_confirm_prompt(&mut self, pending: ExCommand, editor: &mut EditorState) {
+    /// Puts the question about `pending` on the command line. `closing` is the
+    /// file it would close, when it closes only that one.
+    pub(crate) fn start_confirm_prompt(
+        &mut self,
+        pending: ExCommand,
+        closing: Option<BufferId>,
+        editor: &mut EditorState,
+    ) {
         let buffer = match &pending {
             ExCommand::Quit | ExCommand::QuitAll if !editor.active_buffer().is_dirty() => editor
                 .buffer_ids()
@@ -140,7 +170,12 @@ impl ModalEngine {
         let name = buffer
             .and_then(Buffer::path)
             .map(|p| p.display().to_string());
-        let prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
+        let mut prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
+        prompt.closing = closing;
+        let several = files_at_stake(&prompt.pending, closing, editor).len();
+        if several > 1 {
+            prompt.message = format!("Save changes to {several} files? [S]ave / [C]ancel");
+        }
         editor.set_confirm_prompt(Some(prompt.message.clone()));
         self.status_message.prompt(prompt.message.clone());
         self.pending_confirm = Some(prompt);
@@ -208,6 +243,22 @@ impl ModalEngine {
         }
         Ok(DispatchOutcome::Continue)
     }
+}
+
+/// The changed files an answer about `pending` acts on: the one that closes,
+/// the current one for `:e`, or all of them when Ruvi quits.
+fn files_at_stake(
+    pending: &ExCommand,
+    closing: Option<BufferId>,
+    editor: &EditorState,
+) -> Vec<BufferId> {
+    let only = closing
+        .or_else(|| matches!(pending, ExCommand::Edit(_)).then(|| editor.active_buffer_id()));
+    editor
+        .buffer_ids()
+        .filter(|&id| only.is_none_or(|only| only == id))
+        .filter(|&id| editor.buffer(id).is_some_and(Buffer::is_dirty))
+        .collect()
 }
 
 pub(crate) fn needs_confirm_prompt(cmd: &ExCommand, editor: &EditorState) -> bool {

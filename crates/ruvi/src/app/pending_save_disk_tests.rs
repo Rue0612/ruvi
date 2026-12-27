@@ -333,3 +333,44 @@ fn a_save_still_waiting_when_the_event_loop_ends_is_written() {
     );
     assert_eq!(session.on_disk("main.rs"), format!("{NEW}{UNFORMATTED}"));
 }
+
+/// Opens `:q!`, then lets the parked save fail under it.
+fn fail_under_a_command_line(session: &mut Session) {
+    session.ex("w");
+    make_readonly(session);
+    type_ex_command(&mut session.modal, &mut session.editor, "q!");
+    session.services.pending_save.as_mut().unwrap().deadline = Instant::now();
+    assert_eq!(session.settle(), None);
+}
+
+#[test]
+fn a_command_typed_over_a_failed_save_does_not_run() {
+    let Some(mut session) = Session::editing("main.rs", UNFORMATTED).with_server(NEVER_MS) else {
+        return;
+    };
+    fail_under_a_command_line(&mut session);
+
+    assert_eq!(session.run(Action::SubmitCommand), Step::Stop);
+    assert!(
+        session.message().contains("read-only"),
+        "{}",
+        session.message()
+    );
+    assert!(session.modal.cmdline_snapshot().is_none());
+    // Now that the error was read, the same command runs.
+    assert_eq!(session.ex("q!"), Step::Exit(0));
+}
+
+#[test]
+fn an_error_shown_by_leaving_the_command_line_does_not_stop_the_next_command() {
+    let Some(mut session) = Session::editing("main.rs", UNFORMATTED).with_server(NEVER_MS) else {
+        return;
+    };
+    fail_under_a_command_line(&mut session);
+
+    assert_eq!(session.run(Action::CancelCommand), Step::Next);
+    assert_eq!(session.run(Action::EnterCommand), Step::Next);
+    session.run(Action::CommandInput('q'));
+    session.run(Action::CommandInput('!'));
+    assert_eq!(session.run(Action::SubmitCommand), Step::Exit(0));
+}
