@@ -16,7 +16,10 @@ use ruvi_modal::{
 use crate::file_index::Ranker;
 use crate::help;
 
+mod listed;
 mod plugin_args;
+
+pub(crate) use listed::listed_commands;
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +32,7 @@ enum Args {
 }
 
 /// One Ex command: canonical name, shorter aliases, description, arguments.
-struct Command {
+pub(crate) struct Command {
     name: &'static str,
     aliases: &'static [&'static str],
     desc: &'static str,
@@ -418,7 +421,7 @@ fn expand_dir(dir_part: &str) -> PathBuf {
 }
 
 /// Looks a typed command name up, by name or alias.
-fn find_command(name: &str) -> Option<&'static Command> {
+pub(crate) fn find_command(name: &str) -> Option<&'static Command> {
     let name = &*canonical_ex_name(name);
     COMMANDS
         .iter()

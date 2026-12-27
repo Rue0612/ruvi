@@ -48,8 +48,33 @@ const TERMINAL: &[DefaultBinding] = &[row(
     "Open external terminal in current file directory",
 )];
 
-/// File picker, live grep, recent files and open tabs.
+/// The picker: files, live grep, recent files, open tabs and its lists.
 const PICKER: &[DefaultBinding] = &[
+    row(
+        "normal",
+        "<leader>sr",
+        "picker.config",
+        "[S]earch [R]uvi config files",
+    ),
+    row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
+    row(
+        "normal",
+        "<leader>sk",
+        "picker.keymaps",
+        "[S]earch [K]eymaps",
+    ),
+    row(
+        "normal",
+        "<leader>sw",
+        "picker.word",
+        "[S]earch current [W]ord",
+    ),
+    row(
+        "normal",
+        "<leader>sc",
+        "picker.commands",
+        "[S]earch [C]ommands",
+    ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
     row(
@@ -150,6 +175,11 @@ pub struct Features {
 }
 
 const FIRST_ALWAYS_ON_TABLE: usize = 4;
+
+/// Every default key, of features that are off too.
+pub(crate) fn default_rows() -> impl Iterator<Item = &'static DefaultBinding> {
+    all_tables().into_iter().flatten()
+}
 
 fn all_tables() -> Vec<&'static [DefaultBinding]> {
     let own = [
@@ -273,7 +303,7 @@ fn dialog_warnings(keys: &BTreeMap<String, KeymapValue>) -> impl Iterator<Item =
         })
 }
 
-fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {
+pub(crate) fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {
     fn mode(m: Mode) -> &'static str {
         match m {
             Mode::Normal => "normal",

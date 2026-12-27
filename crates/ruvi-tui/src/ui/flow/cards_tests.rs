@@ -391,12 +391,16 @@ fn a_bar_fills_the_room_its_text_leaves() {
     let drawn = draw(&store, &MapView::default(), AREA, &[]);
     let text = drawn.text();
     let line = |part: &str| text.lines().find(|l| l.contains(part)).unwrap().trim();
-    assert!(line("2 of 5").starts_with("│ ━━━━━━"), "{text}");
-    assert!(line("2 of 5").contains("━ 2 of 5 │"), "{text}");
-    assert!(line("Now").ends_with(" 31k │"), "{text}");
     let theme = UiTheme::default();
-    assert_eq!(drawn.color("━"), style_color(FlowStyle::Ok, &theme));
-    assert_eq!(drawn.color("━ 2 of 5"), theme.map.link_fg);
+    assert!(line("2 of 5").starts_with("│ ━━━━━━"), "{text}");
+    assert!(line("2 of 5").contains("─ 2 of 5 │"), "{text}");
+    assert!(line("Now").ends_with(" 31k │"), "{text}");
+    let filled = drawn.cell(PROGRESS_FILLED);
+    assert_eq!(filled.fg, style_color(FlowStyle::Ok, &theme));
+    assert_eq!(filled.modifiers, CellModifiers::BOLD);
+    let empty = drawn.cell(&format!("{PROGRESS_EMPTY} 2 of 5"));
+    assert_eq!(empty.fg, theme.indent_scope_fg);
+    assert_eq!(empty.modifiers, CellModifiers::NONE);
 }
 
 #[test]

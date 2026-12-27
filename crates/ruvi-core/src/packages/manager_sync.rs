@@ -55,6 +55,8 @@ impl Manager<'_> {
             if needed {
                 on_progress(Kind::Grammar, &name);
                 done.extend(self.install_grammar(&name, Some(&lock), &mut report));
+            } else {
+                self.prune_grammar_source(&name);
             }
         }
 

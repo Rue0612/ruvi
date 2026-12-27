@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PackageError;
 use super::plugins::valid_name;
+use super::services::ServiceDecl;
 use crate::plugin_api::{Capability, EVENT_NAMES, PROTOCOL_VERSION};
 use crate::site::Site;
 
@@ -67,6 +68,9 @@ pub struct PluginManifestFile {
     /// Helper executables its config lists (decision 0025).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidecars: Option<SidecarsDecl>,
+    /// A program of its own that goes on after Ruvi closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<ServiceDecl>,
 }
 
 /// `[sidecars]`: where in the plugin's config the sidecar tables are.
@@ -273,6 +277,9 @@ impl PluginManifestFile {
         if let Some(release) = &self.release {
             check_release(release, &self.run.command).map_err(bad)?;
         }
+        if let Some(service) = &self.service {
+            service.check(&self.permissions.request).map_err(bad)?;
+        }
         if let Some(sidecars) = &self.sidecars
             && !valid_name(&sidecars.config)
         {
@@ -405,24 +412,21 @@ fn check_release(release: &Release, command: &[String]) -> Result<(), String> {
              where Ruvi puts the downloaded executable"
         ));
     }
-    check_assets(release)
+    check_assets(release, "release.assets")
 }
 
-/// Checks `[release] assets`: at least one platform, plain file names.
-pub(crate) fn check_assets(release: &Release) -> Result<(), String> {
+/// Checks the assets of the manifest's `field`: at least one platform, plain
+/// file names.
+pub(crate) fn check_assets(release: &Release, field: &str) -> Result<(), String> {
     if release.assets.is_empty() {
-        return Err("release.assets must list at least one platform".to_owned());
+        return Err(format!("{field} must list at least one platform"));
     }
     for (platform, asset) in &release.assets {
         if !valid_file_name(platform) {
-            return Err(format!(
-                "release.assets: `{platform}` is not a platform name"
-            ));
+            return Err(format!("{field}: `{platform}` is not a platform name"));
         }
         if !valid_file_name(asset) || asset == CHECKSUMS_ASSET {
-            return Err(format!(
-                "release.assets: `{asset}` is not a release file name"
-            ));
+            return Err(format!("{field}: `{asset}` is not a release file name"));
         }
     }
     Ok(())

@@ -127,7 +127,7 @@ impl ModalEngine {
             }
             ExCommand::Edit(path) => {
                 if path.is_none() && self.confirm_on_ex && editor.active_buffer().is_dirty() {
-                    self.start_confirm_prompt(ExCommand::Edit(path), editor);
+                    self.start_confirm_prompt(ExCommand::Edit(path), None, editor);
                     return Ok(DispatchOutcome::Continue);
                 }
                 if let Some(p) = path {
@@ -320,7 +320,7 @@ impl ModalEngine {
             ExCommand::QuitAll => {
                 if editor.any_dirty() {
                     if self.confirm_on_ex {
-                        self.start_confirm_prompt(ExCommand::QuitAll, editor);
+                        self.start_confirm_prompt(ExCommand::QuitAll, None, editor);
                         Ok(DispatchOutcome::Continue)
                     } else {
                         Err(ModalError::DirtyBuffer)
@@ -331,7 +331,7 @@ impl ModalEngine {
             }
             ExCommand::ForceQuitAll => Ok(DispatchOutcome::Quit),
             ExCommand::WriteAll => {
-                crate::overwrite::save_all(editor, |b| b.path().is_some())?;
+                crate::overwrite::save_all(editor)?;
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::LspRename(name) => Ok(DispatchOutcome::Custom(CommandId::new(format!(
@@ -346,7 +346,7 @@ impl ModalEngine {
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {
-                crate::overwrite::save_all(editor, |_| true)?;
+                crate::overwrite::save_all(editor)?;
                 Ok(DispatchOutcome::Quit)
             }
             ExCommand::AnswerConfirm(choice) => self.answer_confirm(choice, editor),
@@ -560,10 +560,7 @@ impl ModalEngine {
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         if self.pending_confirm.is_some() {
-            return ConfirmPrompt::handle_key(key)
-                .map_or(Ok(DispatchOutcome::Continue), |choice| {
-                    self.answer_confirm(choice, editor)
-                });
+            return self.answer_confirm_key(key, editor);
         }
 
         if let Some(mut session) = self.pending_sub_confirm.take() {
