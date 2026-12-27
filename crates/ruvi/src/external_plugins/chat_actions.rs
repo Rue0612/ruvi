@@ -131,7 +131,7 @@ impl PluginUi {
             }
             MARK_MESSAGE => self.chats.toggle_mark(editor),
             CLEAR_MARKS => self.chats.clear_marks(editor),
-            OPEN_MESSAGE => self.chats.open_selected(editor),
+            OPEN_MESSAGE => return self.chats.open_selected(editor),
             NEXT_PENDING => return self.next_pending(editor),
             MAP => {
                 let shown = self.chats.show_on_map(editor);
@@ -238,6 +238,11 @@ impl PluginUi {
         taken
     }
 
+    /// Why the last paste into a text box failed, once.
+    pub(crate) fn take_image_notice(&mut self) -> Option<String> {
+        self.docked.notice.take()
+    }
+
     /// A left click in a chat tab: in the text box it goes there, on a
     /// message it selects it, and on a review also opens it. Returns whether
     /// the click was in the chat or its box.
@@ -252,7 +257,8 @@ impl PluginUi {
         } else if rect_has(chat_area(editor), at) {
             self.docked.set_focus(tab, false);
             if !self.chats.click_answer(editor, at, Instant::now()) {
-                self.chats.click(editor, at.1);
+                let problem = self.chats.click(editor, at.1);
+                self.docked.notice = problem;
             }
             true
         } else {

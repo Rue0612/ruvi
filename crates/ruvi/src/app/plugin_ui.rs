@@ -42,6 +42,9 @@ pub(crate) fn key(
         editor,
         modal,
     ) {
+        if let Some(problem) = externals.plugin_ui_mut().take_image_notice() {
+            modal.set_status_message(Some(problem));
+        }
         if let Some(message) = super::pending::open_if_asked(editor, services) {
             modal.set_status_message(Some(message));
         }
