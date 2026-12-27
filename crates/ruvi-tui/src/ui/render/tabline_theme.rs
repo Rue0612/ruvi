@@ -44,27 +44,66 @@ impl TablineTheme {
             active_fg: Color::Rgb(205, 214, 244),             // Text #CDD6F4
             active_bg: Color::Rgb(69, 71, 90),                // Surface1 #45475A
             fill_bg: Color::Rgb(17, 17, 27),                  // Crust #11111B
-            count_fg: Color::Rgb(137, 180, 250),              // Blue #89B4FA (Title)
+            count_fg: Color::Rgb(180, 190, 254),              // Lavender #B4BEFE (Title)
             hidden_fg: Color::Rgb(137, 180, 250),             // Blue #89B4FA
             indicator_fg: Color::Rgb(137, 180, 250),          // Blue #89B4FA
-            inactive_indicator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            inactive_indicator_fg: Color::Rgb(127, 132, 156), // Overlay1 #7F849C
             hover_bg: Color::Rgb(49, 50, 68),                 // Surface0 #313244
             close_fg: Color::Rgb(205, 214, 244),              // Text #CDD6F4
             preview_fg: None,
         }
     }
 
+    /// Foreground for a hovered tab: `active_fg` when it reaches 4.5:1 on
+    /// `hover_bg` (or when contrast cannot be computed), otherwise `fg` when
+    /// `fg` has higher contrast on `hover_bg`.
+    #[must_use]
+    pub fn hover_fg(&self) -> Color {
+        match rgb_contrast(self.active_fg, self.hover_bg) {
+            Some(active_ratio) if active_ratio < READABLE_CONTRAST => {
+                if rgb_contrast(self.fg, self.hover_bg)
+                    .is_some_and(|fg_ratio| fg_ratio > active_ratio)
+                {
+                    self.fg
+                } else {
+                    self.active_fg
+                }
+            }
+            _ => self.active_fg,
+        }
+    }
+
+    /// Returns `preferred` when it reaches 4.5:1 on `bg` (or when either color
+    /// is non-RGB), and falls back to `fallback` otherwise.
+    #[must_use]
+    pub fn readable_fg(preferred: Color, fallback: Color, bg: Color) -> Color {
+        match rgb_contrast(preferred, bg) {
+            Some(ratio) if ratio < READABLE_CONTRAST => fallback,
+            _ => preferred,
+        }
+    }
+
+    /// `preview_fg` on `active_bg`, or else `fg` moved toward `bg` by up to
+    /// 20%, as far as it stays readable on `bg` (4.5:1).
+    #[must_use]
+    pub fn preview_gray_for(&self, fg: Color, bg: Color) -> Color {
+        if bg == self.active_bg
+            && let Some(explicit) = self.preview_fg
+        {
+            return explicit;
+        }
+        (1..=MOST_FADED_PERCENT)
+            .rev()
+            .filter_map(|percent| mix(fg, bg, percent))
+            .find(|&gray| contrast(gray, bg) >= READABLE_CONTRAST)
+            .unwrap_or(fg)
+    }
+
     /// `preview_fg`, or else `active_fg` moved toward `active_bg` by up to
     /// 20%, as far as it stays readable on it (4.5:1).
     #[must_use]
     pub fn preview_gray(&self) -> Color {
-        self.preview_fg.unwrap_or_else(|| {
-            (1..=MOST_FADED_PERCENT)
-                .rev()
-                .filter_map(|percent| mix(self.active_fg, self.active_bg, percent))
-                .find(|&gray| contrast(gray, self.active_bg) >= READABLE_CONTRAST)
-                .unwrap_or(self.active_fg)
-        })
+        self.preview_gray_for(self.active_fg, self.active_bg)
     }
 }
 
@@ -89,8 +128,8 @@ fn mix(from: Color, to: Color, percent: u16) -> Option<Color> {
     ))
 }
 
-/// WCAG 2.2 contrast ratio of two RGB colors, 1 for any other.
-fn contrast(first: Color, second: Color) -> f64 {
+/// WCAG 2.2 contrast ratio of two RGB colors, `None` if either is non-RGB.
+fn rgb_contrast(first: Color, second: Color) -> Option<f64> {
     let luminance = |color| {
         let Color::Rgb(red, green, blue) = color else {
             return None;
@@ -105,10 +144,13 @@ fn contrast(first: Color, second: Color) -> f64 {
         };
         Some(0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue))
     };
-    match (luminance(first), luminance(second)) {
-        (Some(one), Some(other)) => (one.max(other) + 0.05) / (one.min(other) + 0.05),
-        _ => 1.0,
-    }
+    let (one, other) = (luminance(first)?, luminance(second)?);
+    Some((one.max(other) + 0.05) / (one.min(other) + 0.05))
+}
+
+/// WCAG 2.2 contrast ratio of two RGB colors, 1 for any other.
+fn contrast(first: Color, second: Color) -> f64 {
+    rgb_contrast(first, second).unwrap_or(1.0)
 }
 
 #[cfg(test)]
@@ -128,8 +170,45 @@ mod tests {
         let mut theme = TablineTheme::catppuccin_mocha();
         theme.preview_fg = Some(Color::Rgb(1, 2, 3));
         assert_eq!(theme.preview_gray(), Color::Rgb(1, 2, 3));
+        // Explicit preview_fg applies only on active_bg, not hover_bg.
+        assert_eq!(
+            theme.preview_gray_for(theme.hover_fg(), theme.hover_bg),
+            Color::Rgb(0xAE, 0xB5, 0xD1)
+        );
         theme.preview_fg = None;
         theme.active_bg = Color::Reset;
         assert_eq!(theme.preview_gray(), theme.active_fg);
+    }
+
+    #[test]
+    fn state_aware_helpers_fall_back_for_high_contrast_and_keep_non_rgb() {
+        let hc = TablineTheme::high_contrast();
+        assert_eq!(hc.hover_fg(), hc.fg);
+        assert_eq!(
+            TablineTheme::readable_fg(hc.count_fg, hc.active_fg, hc.active_bg),
+            hc.count_fg
+        );
+        assert_eq!(
+            TablineTheme::readable_fg(hc.count_fg, hc.hover_fg(), hc.hover_bg),
+            hc.fg
+        );
+        assert_eq!(TablineTheme::readable_fg(hc.count_fg, hc.fg, hc.bg), hc.fg);
+        assert_eq!(
+            hc.preview_gray_for(hc.hover_fg(), hc.hover_bg),
+            Color::Rgb(0xDD, 0xDE, 0xE2)
+        );
+
+        // Non-RGB backgrounds or foregrounds preserve the preferred color.
+        let mut non_rgb = hc;
+        non_rgb.hover_bg = Color::Reset;
+        assert_eq!(non_rgb.hover_fg(), non_rgb.active_fg);
+        assert_eq!(
+            TablineTheme::readable_fg(hc.count_fg, hc.fg, Color::Reset),
+            hc.count_fg
+        );
+        assert_eq!(
+            TablineTheme::readable_fg(Color::Reset, hc.fg, hc.bg),
+            Color::Reset
+        );
     }
 }

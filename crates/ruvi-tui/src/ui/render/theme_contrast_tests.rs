@@ -3,6 +3,10 @@
 
 use super::*;
 
+#[path = "theme_contrast_tabline.rs"]
+mod tabline;
+use tabline::audited_tabline_text_pairs;
+
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;
@@ -120,41 +124,6 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
             theme.cursearch_bg,
         ),
         ("yank_fg on yank_bg", theme.yank_fg, theme.yank_bg),
-    ]
-}
-
-fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    vec![
-        (
-            "tabline.fg on tabline.bg",
-            theme.tabline.fg,
-            theme.tabline.bg,
-        ),
-        (
-            "tabline.fg on tabline.hover_bg",
-            theme.tabline.fg,
-            theme.tabline.hover_bg,
-        ),
-        (
-            "tabline.active_fg on tabline.active_bg",
-            theme.tabline.active_fg,
-            theme.tabline.active_bg,
-        ),
-        (
-            "tabline.count_fg on tabline.active_bg",
-            theme.tabline.count_fg,
-            theme.tabline.active_bg,
-        ),
-        (
-            "tabline.hidden_fg on tabline.fill_bg",
-            theme.tabline.hidden_fg,
-            theme.tabline.fill_bg,
-        ),
-        (
-            "tabline.close_fg on tabline.active_bg",
-            theme.tabline.close_fg,
-            theme.tabline.active_bg,
-        ),
     ]
 }
 
@@ -319,6 +288,11 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
             "tabline.inactive_indicator_fg on tabline.bg",
             theme.tabline.inactive_indicator_fg,
             theme.tabline.bg,
+        ),
+        (
+            "tabline.inactive_indicator_fg on tabline.hover_bg",
+            theme.tabline.inactive_indicator_fg,
+            theme.tabline.hover_bg,
         ),
         ("float_border_fg on bg", theme.float_border_fg, theme.bg),
         (
