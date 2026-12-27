@@ -4,13 +4,19 @@
 //! exactly fill the window width; the renderer only paints them.
 
 use ruvi_core::buffer::LineEnding;
-use unicode_width::UnicodeWidthStr;
 
-use crate::ui::icons::file_icon;
 use crate::ui::responsive::{BudgetItem, WidthTier, allocate_horizontal_budget};
 
-/// Width below which the full path switches to the relative path.
-const FILENAME_TRUNC: u16 = 140;
+#[path = "statusline_format.rs"]
+mod format;
+
+#[cfg(test)]
+pub(crate) use self::format::format_size;
+use self::format::{
+    format_diagnostics, format_fileinfo, format_location, format_macro_recording,
+    format_raw_filename, format_search, group, text_width, truncate_start,
+};
+
 /// Width at or above which diagnostics include the `Diag`/icon prefix.
 const DIAG_LABEL_MIN: u16 = 75;
 /// Fewest columns kept for the file name, with its padding.
@@ -21,8 +27,6 @@ const FILENAME_PREFERRED: usize = 13;
 const GIT_CUT_MIN: u16 = 40;
 /// Fewest columns worth showing of a cut Git branch.
 const GIT_HEAD_MIN: usize = 4;
-/// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
-const SEARCH_MAX_COUNT: usize = 99;
 
 /// Mode color family: picks the color of the mode and location blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +44,8 @@ pub(crate) enum ModeKind {
 pub(crate) enum Role {
     /// Mode block and the search + location block, in the mode color.
     Mode(ModeKind),
+    /// Active macro recording badge (`REC @a`).
+    Recording,
     /// Git, diff, diagnostics and LSP block.
     Devinfo,
     /// File name and the fill after it.
@@ -64,6 +70,8 @@ pub(crate) struct ModernInput<'a> {
     pub active: bool,
     /// Mode label from the snapshot (`NORMAL`, `V-LINE`, ...).
     pub mode: &'a str,
+    /// Active macro recording register (`q{reg}`), if recording.
+    pub macro_recording: Option<char>,
     pub icons: bool,
     pub git_head: Option<&'a str>,
     /// Diagnostics of the buffer by severity (`E`, `W`, `I`, `H`).
@@ -94,7 +102,8 @@ pub(crate) struct ModernInput<'a> {
 /// Long and short mode labels plus color family for a snapshot mode label.
 pub(crate) fn mode_info(mode: &str) -> (String, String, ModeKind) {
     let known = match mode {
-        "NORMAL" | "O-PENDING" => Some(("Normal", "N", ModeKind::Normal)),
+        "NORMAL" => Some(("Normal", "N", ModeKind::Normal)),
+        "O-PENDING" => Some(("O-Pending", "O", ModeKind::Other)),
         "INSERT" => Some(("Insert", "I", ModeKind::Insert)),
         "VISUAL" => Some(("Visual", "V", ModeKind::Visual)),
         "V-LINE" => Some(("V-Line", "V-L", ModeKind::Visual)),
@@ -119,131 +128,6 @@ pub(crate) fn mode_info(mode: &str) -> (String, String, ModeKind) {
     (long, short, ModeKind::Other)
 }
 
-/// Human file size like mini.statusline: `512B`, `4.21KiB`, `1.50MiB`.
-pub(crate) fn format_size(bytes: usize) -> String {
-    #[expect(clippy::cast_precision_loss, reason = "display only")]
-    let size = bytes as f64;
-    if bytes < 1024 {
-        format!("{bytes}B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.2}KiB", size / 1024.0)
-    } else {
-        format!("{:.2}MiB", size / (1024.0 * 1024.0))
-    }
-}
-
-fn format_count(n: usize) -> String {
-    if n > SEARCH_MAX_COUNT {
-        format!(">{SEARCH_MAX_COUNT}")
-    } else {
-        n.to_string()
-    }
-}
-
-fn text_width(s: &str) -> usize {
-    UnicodeWidthStr::width(s)
-}
-
-/// ` a b ` for the non-empty strings of a group, or nothing when all are empty.
-fn group(strings: &[String]) -> String {
-    let parts: Vec<&str> = strings
-        .iter()
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if parts.is_empty() {
-        String::new()
-    } else {
-        format!(" {} ", parts.join(" "))
-    }
-}
-
-/// Keeps the end of `text` within `max` columns, marking the cut with `<`
-/// like Neovim's `%<`.
-fn truncate_start(text: &str, max: usize) -> String {
-    if text_width(text) <= max {
-        return text.to_owned();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    let mut kept: Vec<char> = Vec::new();
-    let mut used = 1; // the `<` marker
-    for ch in text.chars().rev() {
-        let w = text_width(ch.encode_utf8(&mut [0; 4]));
-        if used + w > max {
-            break;
-        }
-        used += w;
-        kept.push(ch);
-    }
-    let mut out = String::from("<");
-    out.extend(kept.into_iter().rev());
-    out
-}
-
-fn format_diagnostics(counts: [usize; 4]) -> String {
-    ['E', 'W', 'I', 'H']
-        .iter()
-        .zip(counts)
-        .filter(|&(_, n)| n > 0)
-        .map(|(sign, n)| format!("{sign}{n}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn format_fileinfo(input: &ModernInput<'_>, detailed: bool) -> String {
-    let Some(ft) = input.filetype.filter(|ft| !ft.is_empty() && !input.view) else {
-        return String::new();
-    };
-    let mut parts = Vec::new();
-    if input.icons {
-        let name = input
-            .full_path
-            .and_then(|p| std::path::Path::new(p).file_name())
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
-        parts.push(file_icon(name).0.to_owned());
-    }
-    parts.push(ft.to_owned());
-    if detailed {
-        let format = match input.line_ending {
-            LineEnding::Lf => "unix",
-            LineEnding::CrLf => "dos",
-        };
-        parts.push(format!("utf-8[{format}]"));
-        parts.push(format_size(input.size_bytes));
-    }
-    group(&[parts.join(" ")])
-}
-
-fn format_raw_filename(input: &ModernInput<'_>) -> String {
-    let path = if input.width < FILENAME_TRUNC {
-        input.relative_path.or(input.full_path)
-    } else {
-        input.full_path
-    };
-    let mut name = path.unwrap_or("[No Name]").to_owned();
-    if input.dirty {
-        name.push_str("[+]");
-    }
-    if input.readonly {
-        name.push_str("[RO]");
-    }
-    if input.truncated {
-        name.push_str("[TRUNC 10MiB]");
-    } else if input.large_file_guard {
-        name.push_str("[LARGE]");
-    }
-    if input.binary_guard {
-        name.push_str("[BIN]");
-    }
-    if input.encoding_lossy {
-        name.push_str("[LOSSY]");
-    }
-    name
-}
-
 fn group_delta(item: &str, sibling_empty: bool) -> usize {
     if item.is_empty() {
         0
@@ -257,6 +141,7 @@ fn group_delta(item: &str, sibling_empty: bool) -> usize {
 struct ModernSections {
     kind: ModeKind,
     mode: String,
+    macro_rec: String,
     devinfo: String,
     raw_filename: String,
     fileinfo: String,
@@ -285,26 +170,28 @@ fn compact_git(
     String::new()
 }
 
-/// `3/7` while search highlighting is on.
-fn format_search(input: &ModernInput<'_>) -> String {
-    match input.search {
-        Some((cur, tot)) if tot > 0 => format!("{}/{}", format_count(cur), format_count(tot)),
-        _ => String::new(),
-    }
-}
-
-/// The cursor's line and column, for a window with a file.
-fn format_location(input: &ModernInput<'_>) -> String {
-    if input.view {
-        String::new()
-    } else {
-        format!("{:>2}:{:<2}", input.line, input.virtual_col)
-    }
-}
-
 /// `text` when it fits, else nothing.
 fn keep_if(fits: bool, text: String) -> String {
     if fits { text } else { String::new() }
+}
+
+fn filename_budget(raw_filename: &str) -> (usize, usize) {
+    let full = if raw_filename.is_empty() {
+        0
+    } else {
+        text_width(raw_filename) + 2
+    };
+    let min = full.min(FILENAME_MIN);
+    let pref = full.min(FILENAME_PREFERRED).saturating_sub(min);
+    (min, pref)
+}
+
+fn extension_width(tier: WidthTier, long: &str, short: &str) -> usize {
+    if tier.is_wide() {
+        text_width(long).saturating_sub(text_width(short))
+    } else {
+        0
+    }
 }
 
 fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
@@ -312,6 +199,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     let tier = WidthTier::for_cols(input.width);
     let (long, short, kind) = mode_info(input.mode);
     let (mode_short, mode_long) = (group(&[short]), group(&[long]));
+    let macro_rec_full = format_macro_recording(input.macro_recording);
     let diag_compact = format_diagnostics(input.diagnostics);
     let diag_prefix = if input.icons { "\u{f0536} " } else { "Diag " };
     let git_prefix = if input.icons { "\u{e725} " } else { "Git " };
@@ -321,14 +209,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         .unwrap_or_default();
 
     let raw_filename = format_raw_filename(input);
-    let fn_full = if raw_filename.is_empty() {
-        0
-    } else {
-        text_width(&raw_filename) + 2
-    };
-    let fn_min = fn_full.min(FILENAME_MIN);
-    let fn_pref = fn_full.min(FILENAME_PREFERRED).saturating_sub(fn_min);
-
+    let (fn_min, fn_pref) = filename_budget(&raw_filename);
     let fileinfo_short = format_fileinfo(input, false);
     let fileinfo_full = format_fileinfo(input, true);
     let search_str = format_search(input);
@@ -339,20 +220,13 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     } else {
         text_width(diag_prefix)
     };
-    let mode_ext = if tier.is_wide() {
-        text_width(&mode_long).saturating_sub(text_width(&mode_short))
-    } else {
-        0
-    };
-    let fi_ext = if tier.is_wide() {
-        text_width(&fileinfo_full).saturating_sub(text_width(&fileinfo_short))
-    } else {
-        0
-    };
+    let mode_ext = extension_width(tier, &mode_long, &mode_short);
+    let fi_ext = extension_width(tier, &fileinfo_full, &fileinfo_short);
 
     let items = [
         BudgetItem::new(0, text_width(&mode_short)),
         BudgetItem::new(0, group_delta(&location, true)),
+        BudgetItem::new(1, text_width(&macro_rec_full)),
         BudgetItem::new(1, group_delta(&search_str, location.is_empty())),
         BudgetItem::new(2, group_delta(&diag_compact, true)),
         BudgetItem::new(3, fn_min),
@@ -367,6 +241,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     let [
         _,
         _,
+        macro_fits,
         search_fits,
         diag_fits,
         _,
@@ -383,6 +258,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     } else {
         mode_short
     };
+    let macro_rec = keep_if(macro_fits, macro_rec_full);
     let diag = if diag_label_fits && diag_lbl_w > 0 {
         format!("{diag_prefix}{diag_compact}")
     } else {
@@ -403,15 +279,14 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     } else {
         fileinfo_short
     };
-    let fileinfo = keep_if(fileinfo_fits, fileinfo);
-    let search = keep_if(search_fits, search_str);
     ModernSections {
         kind,
         mode,
+        macro_rec,
         devinfo: group(&[git, diag]),
         raw_filename,
-        fileinfo,
-        right_mode: group(&[search, location]),
+        fileinfo: keep_if(fileinfo_fits, fileinfo),
+        right_mode: group(&[keep_if(search_fits, search_str), location]),
     }
 }
 
@@ -430,14 +305,18 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     let ModernSections {
         kind,
         mode,
+        macro_rec,
         devinfo,
         raw_filename,
         mut fileinfo,
         mut right_mode,
     } = select_modern_sections(input);
 
-    let fixed =
-        text_width(&mode) + text_width(&devinfo) + text_width(&fileinfo) + text_width(&right_mode);
+    let fixed = text_width(&mode)
+        + text_width(&macro_rec)
+        + text_width(&devinfo)
+        + text_width(&fileinfo)
+        + text_width(&right_mode);
     let room = width.saturating_sub(fixed);
     let filename = if room >= 3 {
         format!(" {} ", truncate_start(&raw_filename, room - 2))
@@ -446,7 +325,7 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     };
     let fill = room.saturating_sub(text_width(&filename));
 
-    let left = text_width(&mode) + text_width(&devinfo);
+    let left = text_width(&mode) + text_width(&macro_rec) + text_width(&devinfo);
     let right_room = width.saturating_sub(left);
     if text_width(&fileinfo) + text_width(&right_mode) > right_room {
         let keep_info = right_room.saturating_sub(text_width(&right_mode));
@@ -460,6 +339,10 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
         Piece {
             text: mode,
             role: Role::Mode(kind),
+        },
+        Piece {
+            text: macro_rec,
+            role: Role::Recording,
         },
         Piece {
             text: devinfo,

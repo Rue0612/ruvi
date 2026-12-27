@@ -20,9 +20,20 @@ mod plugin;
 
 use file_tree::{FileTree, FileTreeOutcome, TrashBackend};
 use ruvi_core::editor::FloatId;
-use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, ModalEngine};
+use ruvi_modal::keymap_spec::{BindEnv, register_defaults};
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeymapRegistry, ModalEngine};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 use tempfile::tempdir;
+
+fn bind_file_tree_keymaps(registry: &mut KeymapRegistry, float_id: FloatId) {
+    let popup = |name: &str| (name == file_tree::CONTEXT).then_some(float_id);
+    let env = BindEnv {
+        popup: &popup,
+        is_command: None,
+    };
+    register_defaults(registry, file_tree::KEYS_GLOBAL, &env);
+    register_defaults(registry, file_tree::KEYS_POPUP, &env);
+}
 
 struct RecordingTrash(Arc<Mutex<Vec<PathBuf>>>);
 
@@ -41,7 +52,7 @@ fn delete_confirm_cancels_on_enter_and_ignores_modified_y() {
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(7);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);

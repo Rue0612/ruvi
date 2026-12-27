@@ -1,0 +1,137 @@
+//! Where a path leads: its links followed one name at a time.
+
+use std::path::{Component, Path, PathBuf};
+
+/// Where a path leads, and through which links.
+pub(super) struct Way {
+    pub(super) real: PathBuf,
+    /// The real path of each link itself, not of what it points to.
+    pub(super) links: Vec<PathBuf>,
+    /// The path from its first [`is_process_link`] on, not followed.
+    process: Option<PathBuf>,
+    /// Whether the last name of the path was itself a link.
+    last: bool,
+}
+
+/// Whether `path`, below `/proc`, is a link that the system doesn't follow by
+/// its text: it leads to what a process has open, and the text can name
+/// another file here. The folders of Ruvi's own process are what they say.
+fn is_process_link(path: &Path) -> bool {
+    let Ok(below) = path.strip_prefix("/proc") else {
+        return false;
+    };
+    let folder = below.parent().unwrap_or(below);
+    let own = || folder == Path::new(&std::process::id().to_string());
+    let name = below.file_name().and_then(|name| name.to_str());
+    folder.ends_with("fd") || (matches!(name, Some("root" | "cwd" | "exe")) && !own())
+}
+
+/// Whether a path from [`real_path`] goes through what a process has open, so
+/// that only the system can follow it.
+#[must_use]
+pub fn through_process(real: &Path) -> bool {
+    real.ancestors().any(is_process_link)
+}
+
+/// Follows the links of an absolute path one name at a time. What doesn't
+/// exist is kept as written.
+#[cfg(unix)]
+pub(super) fn follow(path: &Path) -> Way {
+    /// As many as Linux follows. The next one stays in the path, and opening
+    /// that is refused.
+    const MAX_LINKS: usize = 40;
+    let mut way = Way {
+        real: PathBuf::new(),
+        links: Vec::new(),
+        process: None,
+        last: false,
+    };
+    let names = |path: &Path| -> Vec<PathBuf> {
+        let names = path.components().rev();
+        names.map(|name| PathBuf::from(name.as_os_str())).collect()
+    };
+    let mut left = names(path);
+    while let Some(name) = left.pop() {
+        match name.components().next() {
+            Some(Component::ParentDir) => {
+                way.real.pop();
+            }
+            Some(Component::Normal(_)) => {
+                let next = way.real.join(name);
+                match std::fs::read_link(&next) {
+                    Ok(target) if way.links.len() < MAX_LINKS => {
+                        if way.process.is_none() && is_process_link(&next) {
+                            let rest = left.iter().rev();
+                            way.process = Some(rest.fold(next.clone(), |at, name| at.join(name)));
+                        }
+                        way.last |= left.is_empty();
+                        way.links.push(next);
+                        left.extend(names(&target));
+                    }
+                    _ => way.real = next,
+                }
+            }
+            Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
+            _ => {}
+        }
+    }
+    // The disk can ignore case: this gives the names as they are on it.
+    #[cfg(target_os = "macos")]
+    if let Ok(real) = way.real.canonicalize() {
+        way.real = real;
+    }
+    way
+}
+
+/// Systems without the plugin sandbox need only the real path.
+#[cfg(not(unix))]
+pub(super) fn follow(path: &Path) -> Way {
+    let mut real = PathBuf::new();
+    for name in path.components() {
+        match name {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Normal(name) => {
+                real.push(name);
+                real = real.canonicalize().unwrap_or(real);
+            }
+            // A drive alone is not a folder: `S:` is where the user is in it.
+            root => real.push(root),
+        }
+    }
+    Way {
+        real,
+        links: Vec::new(),
+        process: None,
+        last: path.is_symlink(),
+    }
+}
+
+/// The real path of `path`, without links. What doesn't exist is kept as
+/// written, also behind a link that leads there. So is what comes after a
+/// link to what a process has open ([`through_process`]).
+#[must_use]
+pub fn real_path(path: &Path) -> PathBuf {
+    real_path_and_link(path).0
+}
+
+/// [`real_path`], and whether the last name of `path` was a link when it was
+/// followed.
+pub(crate) fn real_path_and_link(path: &Path) -> (PathBuf, bool) {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let way = follow(&path);
+    let real = way.process.unwrap_or_else(|| on_disk(way.real));
+    (real, way.last)
+}
+
+/// `real` with its names as the disk has them: macOS finds a file by its name
+/// in any case.
+pub(super) fn on_disk(real: PathBuf) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        crate::watcher::normalize_watch_path(&real)
+    } else {
+        real
+    }
+}

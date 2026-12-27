@@ -41,6 +41,7 @@ mod places;
 mod policy;
 mod report;
 mod untrusted;
+mod way;
 
 #[cfg(test)]
 use std::ffi::{OsStr, OsString};
@@ -56,8 +57,7 @@ use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
-pub(crate) use self::places::real_path_and_link;
-pub use self::places::{OwnFiles, Place, ProjectRoot, Refused, real_path, through_process};
+pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};
 pub use self::policy::{
     ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, check_grant, find_program,
     script_interpreters,
@@ -67,6 +67,8 @@ pub use self::report::{
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
 pub(crate) use self::untrusted::{LastLink, open_plain};
+pub(crate) use self::way::real_path_and_link;
+pub use self::way::{real_path, through_process};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";

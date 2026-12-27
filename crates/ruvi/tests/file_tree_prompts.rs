@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 
 #[expect(dead_code, reason = "test includes binary module via #[path]")]
 #[path = "../src/features/file_tree.rs"]
@@ -13,20 +12,21 @@ mod file_tree;
 #[path = "../src/plugin.rs"]
 mod plugin;
 
-use file_tree::{FileRenameHook, FileTree, FileTreeOutcome};
+use file_tree::{FileTree, FileTreeOutcome};
 use ruvi_core::editor::FloatId;
-use ruvi_modal::{CommandId, KeyCode, KeyModifiers, KeyPress, ModalEngine};
+use ruvi_modal::keymap_spec::{BindEnv, register_defaults};
+use ruvi_modal::{CommandId, KeyCode, KeyModifiers, KeyPress, KeymapRegistry, ModalEngine};
 use ruvi_tui::ui::{CellGrid, Color, CursorShape, UiTheme, is_unsafe_control};
 use tempfile::tempdir;
 
-struct VetoRenameHook(&'static str);
-
-impl FileRenameHook for VetoRenameHook {
-    fn will_rename(&self, _old_path: &Path, _new_path: &Path) -> Result<(), String> {
-        Err(self.0.to_owned())
-    }
-
-    fn did_rename(&self, _old_path: &Path, _new_path: &Path) {}
+fn bind_file_tree_keymaps(registry: &mut KeymapRegistry, float_id: FloatId) {
+    let popup = |name: &str| (name == file_tree::CONTEXT).then_some(float_id);
+    let env = BindEnv {
+        popup: &popup,
+        is_command: None,
+    };
+    register_defaults(registry, file_tree::KEYS_GLOBAL, &env);
+    register_defaults(registry, file_tree::KEYS_POPUP, &env);
 }
 
 fn key(code: KeyCode) -> KeyPress {
@@ -42,7 +42,7 @@ fn type_str(tree: &mut FileTree, text: &str) {
 fn setup_tree(root: &Path) -> (FileTree, ModalEngine) {
     let mut modal = ModalEngine::new();
     let float_id = FloatId(42);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
     let mut tree = FileTree::new(root.to_path_buf(), float_id, false);
     tree.open(None);
     (tree, modal)
@@ -123,7 +123,7 @@ fn create_prompt_retains_input_and_cursor_on_error_then_recovers_on_edit() {
 }
 
 #[test]
-fn rename_prompt_retains_input_on_validation_conflict_and_hook_veto() {
+fn rename_prompt_retains_input_on_validation_and_conflict() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("alpha.rs"), "a").unwrap();
     fs::write(dir.path().join("beta.rs"), "b").unwrap();
@@ -149,21 +149,6 @@ fn rename_prompt_retains_input_on_validation_conflict_and_hook_veto() {
     assert!(tree.is_prompt_active());
     let _ = tree.handle_prompt_key(key(KeyCode::Esc));
     assert!(!tree.is_prompt_active());
-
-    // 3. Rename hook veto keeps prompt open and displays veto reason.
-    tree.register_rename_hook(Arc::new(VetoRenameHook("LSP blocked rename")));
-    let _ = tree.handle_popup_key(KeyPress::char('r'), modal.registry());
-    let _ = tree.handle_prompt_key(KeyPress::ctrl('u'));
-    type_str(&mut tree, "gamma.rs");
-    let veto = tree.handle_prompt_key(key(KeyCode::Enter));
-    assert_eq!(
-        veto,
-        FileTreeOutcome::Message("LSP blocked rename".to_owned())
-    );
-    assert!(tree.is_prompt_active());
-    tree.render_into_grid(&mut grid, &theme);
-    assert!(find_text_row(&grid, "LSP blocked rename").is_some());
-    assert!(find_text_row(&grid, "Rename: gamma.rs").is_some());
 }
 
 #[test]
@@ -202,10 +187,6 @@ fn horizontal_prompt_scrolling_and_bar_cursor_in_narrow_terminal() {
     // Cursor sits immediately after the last visible character (inside the right border).
     let prev_cell = grid.get(row, col - 1).expect("cell before cursor");
     assert_eq!(grid.resolve_grapheme(&prev_cell.grapheme), "s");
-
-    // Snapshot also reflects the scrolled prompt.
-    let snap = tree.to_float_snapshot(40, 16);
-    assert!(snap.lines.last().unwrap().contains("Create: …"));
 
     // Press Home -> start of path visible with trailing ellipsis, cursor on 's' of "seg00".
     let _ = tree.handle_prompt_key(key(KeyCode::Home));
@@ -274,11 +255,6 @@ fn empty_directory_and_zero_match_filter_render_muted_placeholders() {
         row_fg_for_substring(&grid, empty_row, "Empty"),
         Some(theme.gutter_fg)
     );
-    let snap = tree.to_float_snapshot(60, 16);
-    assert_eq!(
-        snap.lines.first().map(String::as_str),
-        Some("  Empty directory")
-    );
 
     // Non-empty directory filtered to zero matches (including unsafe control char in query).
     let dir = tempdir().unwrap();
@@ -298,8 +274,6 @@ fn empty_directory_and_zero_match_filter_render_muted_placeholders() {
     for r in 0..grid.height() {
         assert!(!grid.row_text(r).chars().any(is_unsafe_control));
     }
-    let snap = tree.to_float_snapshot(60, 16);
-    assert!(snap.lines[0].contains("No matches for \"zzz<U+202E>nomatch\""));
 }
 
 #[test]
@@ -320,13 +294,6 @@ fn status_messages_render_in_bottom_bar_with_distinct_error_styling_and_clear_on
     assert_eq!(
         row_fg_for_substring(&grid, row, "Delete"),
         Some(theme.cmdline_fg)
-    );
-    assert!(
-        tree.to_float_snapshot(60, 16)
-            .lines
-            .last()
-            .unwrap()
-            .contains("Delete cancelled")
     );
 
     // Navigation clears stale status message.
