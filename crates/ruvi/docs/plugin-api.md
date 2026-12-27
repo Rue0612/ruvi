@@ -339,7 +339,7 @@ A sandbox never has more than its service:
 
 It needs Linux with Landlock, and bubblewrap 0.12 or newer, not setuid. Ruvi tries bubblewrap first and refuses one with the flaw CVE-2026-87766. No option turns this off: update bubblewrap with your system's package manager.
 
-To test a service without Ruvi around it, build the example `service_sandboxes` from Ruvi's repository: it answers these requests with the same code.
+To test a service without Ruvi around it, build the example `service_sandboxes` from Ruvi's repository: it answers these requests, and those for a sign-in port, with the same code.
 
 ### Without a sandbox: `allow_unsandboxed`
 
