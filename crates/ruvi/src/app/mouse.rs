@@ -147,7 +147,7 @@ pub(crate) fn handle_mouse_event(
             modal.mouse_drag(editor, ch).is_ok()
         }
         MouseKind::Moved => {
-            let hovered = if editor.tabline_shown(grid.height()) {
+            let hovered = if mouse.row == 0 && editor.tabline_shown(grid.height()) {
                 let tabs = editor.tab_snapshots();
                 tabline_hit_test(
                     &tabs,

@@ -113,3 +113,32 @@ fn a_double_click_keeps_the_preview_tab() {
     assert!(handle_mouse_event(click, &mut editor, &mut modal, &grid));
     assert!(!editor.tab_snapshots()[1].preview);
 }
+
+#[test]
+fn moving_off_tabline_row_clears_hovered_tab() {
+    let mut editor = EditorState::new();
+    editor.open_text("a", Some(PathBuf::from("a.rs")));
+    let _ = editor.new_tab();
+    editor.open_text("b", Some(PathBuf::from("b.rs")));
+    let mut modal = ModalEngine::new();
+    let grid = CellGrid::new(COLS, ROWS);
+    sync_viewport(&mut editor, COLS, ROWS);
+
+    assert!(handle_mouse_event(
+        mouse(MouseKind::Moved, 2),
+        &mut editor,
+        &mut modal,
+        &grid
+    ));
+    assert!(editor.tab_snapshots()[0].hovered);
+
+    let row_one = MouseEvent {
+        kind: MouseKind::Moved,
+        column: 2,
+        row: 1,
+        modifiers: UiKeyModifiers::NONE,
+    };
+    assert!(handle_mouse_event(row_one, &mut editor, &mut modal, &grid));
+    assert!(!editor.tab_snapshots()[0].hovered);
+    assert!(!handle_mouse_event(row_one, &mut editor, &mut modal, &grid));
+}
