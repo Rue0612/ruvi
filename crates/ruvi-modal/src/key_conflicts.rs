@@ -69,7 +69,7 @@ impl ModalEngine {
             if done {
                 return last || !self.registry.has_longer(scope, &seq[..=typed]);
             }
-            if !probe.probe_waits() {
+            if !probe.waits_for_key() {
                 // No built-in key starts like this.
                 return false;
             }
@@ -83,7 +83,8 @@ impl ModalEngine {
 
     /// Whether the engine holds a started key: pending keys, a count, an
     /// operator, a register or a key that waits for its argument.
-    fn probe_waits(&self) -> bool {
+    #[must_use]
+    pub fn waits_for_key(&self) -> bool {
         !self.pending_keys.is_empty()
             || self.count.is_some()
             || self.mode == Mode::OperatorPending

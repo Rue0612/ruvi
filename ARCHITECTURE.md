@@ -28,7 +28,7 @@ flowchart TD
 | `ruvi-core` | Text, transactions, extmarks, display map, editor state, Tree-sitter, diff, persistence, file watcher, packages, review and flow state, sandbox policy |
 | `ruvi-modal` | Vim grammar, keymaps, search, Ex commands, Neovim oracle tests |
 | `ruvi-tui` | `ui`: frontend-agnostic cell grid and widgets. `tui`: the terminal. No `tokio` |
-| `ruvi-protocols` | `Content-Length` codec, LSP client, plugin protocol, plugin host and the plugins' site filter |
+| `ruvi-protocols` | `Content-Length` codec, LSP client, debug adapter client, plugin protocol, plugin host and the plugins' site filter |
 | `ruvi` | Startup, CLI, config, clipboard, `:help`, built-in features, LSP and plugin wiring |
 
 **Terminal first, GUI later.** Design every interface for the terminal, in a full window and in a split. A GUI only draws the same UI state.
