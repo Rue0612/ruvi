@@ -85,28 +85,28 @@ impl IoError {
     }
 }
 
-/// Extracts `(st_dev, st_ino)` from file metadata on Unix platforms.
+/// Which file `meta` is of, by device and inode.
 #[cfg(unix)]
 #[must_use]
-pub fn identity_from_metadata(meta: &fs::Metadata) -> FileIdentity {
+pub fn identity_from_metadata(meta: &fs::Metadata) -> Option<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
-    FileIdentity {
+    Some(FileIdentity {
         dev: meta.dev(),
         ino: meta.ino(),
-    }
+    })
 }
 
-/// Fallback file identity on non-Unix platforms.
+/// Other systems don't tell: files are only compared by path there.
 #[cfg(not(unix))]
 #[must_use]
-pub fn identity_from_metadata(_meta: &fs::Metadata) -> FileIdentity {
-    FileIdentity { dev: 0, ino: 0 }
+pub fn identity_from_metadata(_meta: &fs::Metadata) -> Option<FileIdentity> {
+    None
 }
 
-/// Queries `fs::metadata(path)` and returns its [`FileIdentity`].
-pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
-    let meta = fs::metadata(path)?;
-    Ok(identity_from_metadata(&meta))
+/// Which file is at `path`, if one is and the system tells.
+#[must_use]
+pub fn file_identity(path: &Path) -> Option<FileIdentity> {
+    identity_from_metadata(&fs::metadata(path).ok()?)
 }
 
 /// Whether `path` is written as a folder: it ends in `/` or `/.`.
@@ -143,7 +143,7 @@ fn read_open(file: File, meta: &fs::Metadata, path: &Path) -> Result<Buffer, IoE
 
     let mut buf = load_bytes_internal(&raw, pre_flagged_large || exceeded_cap, exceeded_cap);
     buf.set_path(Some(path.to_path_buf()));
-    buf.set_file_identity(Some(identity));
+    buf.set_file_identity(identity);
     buf.set_disk_stamp(stamp);
     buf.mark_saved();
     Ok(buf)
@@ -300,14 +300,8 @@ fn targets_own_file(
             return true;
         }
     }
-    if cfg!(unix)
-        && let Some(loaded) = buffer.file_identity()
-        && let Ok(meta) = fs::metadata(resolved_target)
-        && identity_from_metadata(&meta) == loaded
-    {
-        return true;
-    }
-    false
+    let loaded = buffer.file_identity();
+    loaded.is_some() && loaded == file_identity(resolved_target)
 }
 
 /// Whether writing to `path` writes the file `buffer` has open, under this or

@@ -527,15 +527,14 @@ impl Buffer {
     }
 
     /// [`Self::holds_file`], also under another name of the same file, as the
-    /// system tells it. Only Unix does.
+    /// system tells it.
     #[must_use]
     pub fn is_same_file(&self, real: &Path) -> bool {
         let identity = || {
             let meta = metadata_without_links(real).ok()?;
-            Some(identity_from_metadata(&meta))
+            identity_from_metadata(&meta)
         };
-        self.holds_file(real)
-            || (cfg!(unix) && self.file_identity.is_some() && self.file_identity == identity())
+        self.holds_file(real) || (self.file_identity.is_some() && self.file_identity == identity())
     }
 
     /// [`Self::real_path`], when the bound path still leads there.

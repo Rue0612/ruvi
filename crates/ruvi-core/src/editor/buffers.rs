@@ -124,7 +124,7 @@ impl EditorState {
 
     /// Updates open buffer path and file identity when a file is renamed on disk.
     pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
-        let new_identity = io::file_identity(new_path).ok();
+        let new_identity = io::file_identity(new_path);
         for buf in self.buffers.values_mut() {
             if buf.path().is_some_and(|p| p == old_path) {
                 buf.set_path(Some(new_path.to_path_buf()));

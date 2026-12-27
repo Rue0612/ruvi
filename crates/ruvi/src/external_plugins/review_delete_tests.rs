@@ -271,13 +271,14 @@ fn finishing_again_goes_on_after_the_trash_refused() {
 
 /// A plugin can put a Git directory in the folder's place after proposing.
 #[test]
-fn a_folder_that_became_gits_is_not_written_to() {
-    let mut rig = Rig::new(&["store/x.rs"]);
-    let id = rig.answered(&json!([write("store/x.rs")]), HunkDecision::Accepted);
-    let before = std::fs::read(rig.path("store/x.rs")).unwrap();
-    for name in ["store/HEAD", "store/commondir"] {
-        std::fs::write(rig.path(name), "").unwrap();
+fn a_folder_that_became_gits_is_not_changed() {
+    for change in [write("store/x.rs"), delete("store/x.rs")] {
+        let mut rig = Rig::new(&["store/x.rs"]);
+        let id = rig.answered(&json!([change]), HunkDecision::Accepted);
+        for name in ["store/HEAD", "store/commondir"] {
+            fs::write(rig.path(name), "").unwrap();
+        }
+        rig.refused(id, "store/x.rs belongs to Git: a review can't change it");
+        assert_eq!(fs::read_to_string(rig.path("store/x.rs")).unwrap(), TEXT);
     }
-    rig.refused(id, "store/x.rs belongs to Git: a review can't change it");
-    assert_eq!(std::fs::read(rig.path("store/x.rs")).unwrap(), before);
 }

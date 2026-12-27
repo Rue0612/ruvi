@@ -91,7 +91,7 @@ pub(crate) fn mark_written(
     file: &fs::File,
     stamp: DiskStamp,
 ) -> io::Result<()> {
-    buffer.set_file_identity(Some(identity_from_metadata(&file.metadata()?)));
+    buffer.set_file_identity(identity_from_metadata(&file.metadata()?));
     buffer.set_disk_stamp(stamp);
     buffer.mark_saved();
     Ok(())

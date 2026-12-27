@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::io;
 use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::sandbox::metadata_without_links;
@@ -127,6 +128,10 @@ pub(super) fn blocked(
     };
     if open_at(editor, &file.path, resolved).iter().any(unsaved) {
         return Some(UNSAVED.to_owned());
+    }
+    // Checked when it was proposed, but its folder can be another one now.
+    if is_git_internal(&file.path) {
+        return Some("belongs to Git: a review can't change it".to_owned());
     }
     // Two names of one file, as when only their case differs and the disk
     // ignores it: deleting one would delete the other's text.

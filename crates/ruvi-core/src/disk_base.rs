@@ -161,7 +161,7 @@ impl DiskBase {
             identity: file
                 .metadata()
                 .ok()
-                .map(|meta| io::identity_from_metadata(&meta)),
+                .and_then(|meta| io::identity_from_metadata(&meta)),
             stamp,
         })
     }

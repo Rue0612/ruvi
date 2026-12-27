@@ -61,7 +61,7 @@ impl EditorState {
         let mut open = self.buffers.iter();
         let same = open.find(|(_, b)| match identity {
             Some(_) => b.file_identity() == identity,
-            None => b.path().is_some_and(|path| path == real),
+            None => b.holds_file(real) || b.path().is_some_and(|path| path == real),
         });
         if let Some((&id, _)) = same {
             return Ok(id);
@@ -79,7 +79,7 @@ impl EditorState {
     /// of it (a link, a relative path), also when it is not on disk yet.
     #[must_use]
     pub fn buffer_of_file(&self, path: &Path) -> Option<BufferId> {
-        let identity = io::file_identity(path).ok();
+        let identity = io::file_identity(path);
         self.buffers
             .iter()
             .find(|(_, b)| identity.is_some() && b.file_identity() == identity)
