@@ -61,11 +61,13 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
     const UI: &[Capability] = &[Capability::Ui];
     const UI_AND_PROJECT_READ: &[Capability] = &[Capability::Ui, Capability::ProjectRead];
     const EDITOR_READ: &[Capability] = &[Capability::EditorRead];
+    const HELP_READ: &[Capability] = &[Capability::HelpRead];
     const UI_AND_EDITOR_READ: &[Capability] = &[Capability::Ui, Capability::EditorRead];
     const EDITOR_WRITE: &[Capability] = &[Capability::EditorWrite];
     const REVIEW: &[Capability] = &[Capability::Review];
     const REVIEW_AND_PROJECT_READ: &[Capability] = &[Capability::Review, Capability::ProjectRead];
     const OPEN_LINKS: &[Capability] = &[Capability::OpenLinks];
+    const SERVICE: &[Capability] = &[Capability::Service];
     const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
     const PACKAGES_WRITE: &[Capability] = &[Capability::PackagesWrite];
 
@@ -101,6 +103,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         }
         // It points at lines, so it needs to be able to read them.
         m::EDITOR_DIAGNOSTICS_SET => Access::Needs(UI_AND_EDITOR_READ),
+        m::HELP_TOPICS | m::HELP_KEYS => Access::Needs(HELP_READ),
         m::EDITOR_EDIT => Access::Needs(EDITOR_WRITE),
         m::EDITOR_STREAM_OPEN | m::EDITOR_STREAM_WRITE | m::EDITOR_STREAM_CLOSE => Access::Scoped {
             all: EDITOR_WRITE,
@@ -110,6 +113,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         m::REVIEW_PROPOSE | m::REVIEW_UPDATE => Access::Needs(REVIEW_AND_PROJECT_READ),
         m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::BROWSER_OPEN => Access::Needs(OPEN_LINKS),
+        m::SERVICE_START => Access::Needs(SERVICE),
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
         _ => return None,
@@ -136,6 +140,8 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::EDITOR_OPEN,
     methods::EDITOR_DIAGNOSTICS,
     methods::EDITOR_DIAGNOSTICS_SET,
+    methods::HELP_TOPICS,
+    methods::HELP_KEYS,
     methods::EDITOR_EDIT,
     methods::EDITOR_SUBSCRIBE,
     methods::EDITOR_STREAM_OPEN,
@@ -147,6 +153,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::TAB_OPEN,
     methods::TAB_FOCUS,
     methods::BROWSER_OPEN,
+    methods::SERVICE_START,
     methods::CHAT_APPEND,
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,

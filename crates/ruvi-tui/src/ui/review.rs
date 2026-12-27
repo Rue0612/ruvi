@@ -22,6 +22,8 @@ const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
 const RECOMMENDED_SUFFIX: &str = " (recommended)";
 const REASON_PREFIX: &str = ": ";
+/// Follows the path of a file that the review deletes.
+pub const DELETED_SUFFIX: &str = " (deleted)";
 const ELLIPSIS: &str = "…";
 
 /// Words for the view on screen.
@@ -71,6 +73,10 @@ pub fn render_review_bar(
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
         let path = file.path.display().to_string();
         pen.put(&sanitize_text(&path), fg, CellModifiers::NONE);
+        if file.deletes {
+            let color = theme.plugin_fg(PluginRole::Error);
+            pen.put(DELETED_SUFFIX, color, CellModifiers::NONE);
+        }
         let position = format!(" ({}/{})", snapshot.active_file + 1, snapshot.files.len());
         pen.put(&position, muted, CellModifiers::NONE);
         let (accepted, rejected, pending) = file.counts;
@@ -257,11 +263,13 @@ mod tests {
                     path: PathBuf::from("src/lib.rs"),
                     counts: (1, 0, 1),
                     active: true,
+                    deletes: false,
                 },
                 ReviewFileSummary {
                     path: PathBuf::from("src/main.rs"),
                     counts: (0, 1, 0),
                     active: false,
+                    deletes: false,
                 },
             ],
             active_file: 0,
@@ -328,6 +336,7 @@ mod reason_tests {
                 path: PathBuf::from("a.rs"),
                 counts: (0, 1, 0),
                 active: true,
+                deletes: false,
             }],
             active_file: 0,
             active_hunk: 0,

@@ -53,6 +53,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             path: Some("../outside.rs".into()),
             buffer: None,
             version: None,
+            delete: false,
             edits: vec![],
         }],
     };
@@ -70,6 +71,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             path: None,
             buffer: Some(BufferRef(bid.0)),
             version: Some(99),
+            delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE")],
         }],
     };
@@ -87,6 +89,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             path: None,
             buffer: Some(BufferRef(bid.0)),
             version: Some(editor.buffer(bid).unwrap().version().0),
+            delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE"), edit(2, 0, 2, 5, "THREE")],
         }],
     };
@@ -122,6 +125,7 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
             path: Some("code.rs".into()),
             buffer: None,
             version: Some(base_ver),
+            delete: false,
             edits: vec![edit(0, 0, 0, 5, "ALPHA"), edit(3, 0, 3, 5, "DELTA")],
         }],
     };
@@ -169,6 +173,7 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
             path: None,
             buffer: Some(BufferRef(bid.0)),
             version: None,
+            delete: false,
             edits: vec![edit(0, 0, 0, 5, "HELLO")],
         }],
     };
@@ -219,12 +224,14 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 path: Some("a.rs".into()),
                 buffer: None,
                 version: None,
+                delete: false,
                 edits: vec![edit(0, 0, 0, 2, "A1"), edit(2, 0, 2, 2, "A3")],
             },
             ReviewFileChange {
                 path: Some("b.rs".into()),
                 buffer: None,
                 version: None,
+                delete: false,
                 edits: vec![edit(0, 0, 0, 2, "B1")],
             },
         ],
@@ -289,6 +296,17 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
     assert_eq!(snap.note, None);
 }
 
+/// A change of `disk.rs`, which is in no buffer.
+fn disk_change(edit: TextEdit) -> ReviewFileChange {
+    ReviewFileChange {
+        path: Some("disk.rs".into()),
+        buffer: None,
+        version: None,
+        delete: false,
+        edits: vec![edit],
+    }
+}
+
 #[test]
 fn cancel_unopened_file_save_and_plugin_drop() {
     let dir = tempdir().unwrap();
@@ -314,6 +332,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     path: None,
                     buffer: Some(BufferRef(bid.0)),
                     version: None,
+                    delete: false,
                     edits: vec![edit(0, 0, 0, 4, "CHANGED")],
                 }],
             },
@@ -336,12 +355,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 title: Some("Disk edit".into()),
                 description: None,
                 layout: ReviewLayout::Inline,
-                changes: vec![ReviewFileChange {
-                    path: Some("disk.rs".into()),
-                    buffer: None,
-                    version: None,
-                    edits: vec![edit(0, 0, 0, 3, "NEW")],
-                }],
+                changes: vec![disk_change(edit(0, 0, 0, 3, "NEW"))],
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -361,12 +375,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 title: Some("Drop".into()),
                 description: None,
                 layout: ReviewLayout::SideBySide,
-                changes: vec![ReviewFileChange {
-                    path: Some("disk.rs".into()),
-                    buffer: None,
-                    version: None,
-                    edits: vec![edit(0, 0, 0, 3, "X")],
-                }],
+                changes: vec![disk_change(edit(0, 0, 0, 3, "X"))],
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -379,12 +388,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 title: Some("Keep".into()),
                 description: None,
                 layout: ReviewLayout::SideBySide,
-                changes: vec![ReviewFileChange {
-                    path: Some("disk.rs".into()),
-                    buffer: None,
-                    version: None,
-                    edits: vec![edit(0, 0, 0, 3, "Y")],
-                }],
+                changes: vec![disk_change(edit(0, 0, 0, 3, "Y"))],
             },
             &mut editor,
             std::slice::from_ref(&root),

@@ -31,6 +31,7 @@ mod docked_keys;
 pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
+mod help_read;
 pub(crate) mod home;
 mod home_actions;
 mod home_draw;
@@ -115,6 +116,10 @@ pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
 
 fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn take_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| invalid(format!("bad params: {err}")))
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {

@@ -370,8 +370,15 @@ fn an_accepted_review_is_applied_and_resolved() {
     rig.until(|rig| rig.editor.tab_order().len() > 1);
     let message = rig.externals.plugin_ui_mut().take_announcement();
     assert_eq!(message.as_deref(), Some("Review ready in another tab: Fix"));
+    let is_seen = |rig: &mut Rig, shown: &str| {
+        let ui = rig.externals.plugin_ui_mut();
+        ui.is_seen(Some(shown), &rig.editor)
+    };
+    assert!(!is_seen(&mut rig, "Review ready in another tab: Fix"));
     let opened = rig.editor.tab_order()[1];
     assert!(rig.editor.switch_tab(opened));
+    assert!(is_seen(&mut rig, "Review ready in another tab: Fix"));
+    assert!(!is_seen(&mut rig, "Another message"));
     let _ = rig.externals.flush_plugin_ui(&mut rig.editor);
     for command in [review_actions::ACCEPT_FILE, review_actions::FINISH] {
         let done = rig
@@ -484,3 +491,6 @@ fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
         assert!(said.contains("Plugin ui") && said.contains("`project-read`"));
     }
 }
+
+#[path = "plugin_ui_save_tests.rs"]
+mod save_tests;

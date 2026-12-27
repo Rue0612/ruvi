@@ -159,6 +159,11 @@ pub struct Features {
 
 const FIRST_ALWAYS_ON_TABLE: usize = 4;
 
+/// Every default key, of features that are off too.
+pub(crate) fn default_rows() -> impl Iterator<Item = &'static DefaultBinding> {
+    all_tables().into_iter().flatten()
+}
+
 fn all_tables() -> Vec<&'static [DefaultBinding]> {
     let own = [
         BUILTIN_DEFAULTS,
@@ -280,7 +285,7 @@ fn dialog_warnings(keys: &BTreeMap<String, KeymapValue>) -> impl Iterator<Item =
         })
 }
 
-fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {
+pub(crate) fn scope_label(scope: &KeyScope, tree: Option<FloatId>) -> String {
     fn mode(m: Mode) -> &'static str {
         match m {
             Mode::Normal => "normal",

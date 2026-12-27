@@ -25,6 +25,7 @@ use super::servers::{
     ServerCatalog, current_platform, install_server_pinned, read_server_manifest, remove_server,
 };
 use super::{Catalog, PackageError, install_grammar_pinned, store};
+use crate::treesitter::drop_source;
 use crate::treesitter::{GrammarManifest, PACKAGE_FORMAT, read_manifest};
 
 /// The kinds of package Ruvi manages.
@@ -346,6 +347,7 @@ impl<'a> Manager<'a> {
                     });
                     if current {
                         let version = self.grammar_version(&m);
+                        self.prune_grammar_source(&name);
                         report.push(kind, &name, Outcome::UpToDate(version));
                     } else {
                         done.extend(self.install_grammar(&name, None, &mut report));
@@ -412,12 +414,7 @@ impl<'a> Manager<'a> {
                 Kind::Server => remove_server(&self.dirs.servers, &name),
                 Kind::Plugin => {
                     if self.plugin_manifest(&name).is_some() {
-                        store::remove(&self.dirs.plugins, &name).map_err(|e| {
-                            PackageError::Install {
-                                name: name.clone(),
-                                message: e.to_string(),
-                            }
-                        })
+                        self.remove_plugin(&name)
                     } else {
                         Ok(false)
                     }
@@ -449,7 +446,7 @@ impl<'a> Manager<'a> {
         let mut dropped = Vec::new();
         for name in dedup(names.to_vec()) {
             let outcome = if valid_name(&name) {
-                match store::restore_previous(self.dirs.root(kind), &name) {
+                match self.restore_previous(kind, &name) {
                     Ok(true) => {
                         let version = self.installed_version(kind, &name);
                         if version.is_none() {
@@ -458,10 +455,7 @@ impl<'a> Manager<'a> {
                         Outcome::RolledBack(version)
                     }
                     Ok(false) => Outcome::Failed(PackageError::NoPrevious(name.clone())),
-                    Err(e) => Outcome::Failed(PackageError::Install {
-                        name: name.clone(),
-                        message: e.to_string(),
-                    }),
+                    Err(e) => Outcome::Failed(e),
                 }
             } else {
                 Outcome::Failed(PackageError::Unknown(name.clone()))
@@ -559,11 +553,9 @@ impl<'a> Manager<'a> {
                 }
         });
         if let (Some(m), true) = (&installed, current) {
-            report.push(
-                Kind::Plugin,
-                &spec.name,
-                Outcome::UpToDate(plugins::label(m.version.as_deref(), &m.rev)),
-            );
+            let label = plugins::label(m.version.as_deref(), &m.rev);
+            let outcome = self.up_to_date(&spec.name, label, on_progress);
+            report.push(Kind::Plugin, &spec.name, outcome);
             return;
         }
         on_progress(Kind::Plugin, &spec.name);
@@ -582,7 +574,7 @@ impl<'a> Manager<'a> {
         });
         let outcome = match result {
             Ok(Some(m)) => installed_outcome(from, plugins::label(m.version.as_deref(), &m.rev)),
-            Ok(None) => Outcome::UpToDate(from.unwrap_or_default()),
+            Ok(None) => self.up_to_date(&spec.name, from.unwrap_or_default(), &mut |_, _| {}),
             Err(e) => Outcome::Failed(e),
         };
         report.push(Kind::Plugin, &spec.name, outcome);
@@ -608,6 +600,21 @@ impl<'a> Manager<'a> {
             .filter(|spec| spec.git.rev == rev)
             .and_then(|spec| spec.git.tag.clone())
             .unwrap_or_else(|| rev.chars().take(12).collect())
+    }
+
+    /// Frees the source that a grammar installed by an earlier Ruvi still
+    /// has, in both kept versions. The package works without it, so a
+    /// failure to delete only costs disk space and is logged.
+    pub(super) fn prune_grammar_source(&self, name: &str) {
+        if self.grammars.grammar(name).is_none() {
+            return;
+        }
+        let root = &self.dirs.grammars;
+        for dir in [root.join(name), store::prev_path(root, name)] {
+            if let Err(err) = drop_source(&dir) {
+                tracing::warn!("cannot remove the source of grammar `{name}`: {err}");
+            }
+        }
     }
 
     fn outdated_grammars(&self) -> Vec<String> {
@@ -718,6 +725,9 @@ fn valid_name(s: &str) -> bool {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
+
+#[path = "manager_services.rs"]
+mod services;
 
 #[path = "manager_sidecars.rs"]
 mod sidecars;

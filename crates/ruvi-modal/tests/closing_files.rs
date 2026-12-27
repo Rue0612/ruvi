@@ -7,8 +7,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::io::IoError;
 use ruvi_core::placement::{WindowOpen, WindowPlacement};
-use ruvi_modal::{Action, ConfirmChoice, ExCommand, KeySequence, ModalEngine, ScopeContext};
+use ruvi_modal::{
+    Action, ConfirmChoice, DispatchOutcome, ExCommand, KeyCode, KeyModifiers, KeyPress,
+    KeySequence, ModalEngine, ModalError, ScopeContext,
+};
 
 struct Rig {
     dir: PathBuf,
@@ -226,4 +230,53 @@ fn a_file_asked_for_in_a_new_tab_is_not_a_preview() {
     fs::write(rig.path("a"), "a").unwrap();
     rig.keys(&format!(":tabnew {}<CR>", rig.path("a").display()));
     assert!(!rig.editor.is_preview(rig.editor.active_buffer_id()));
+}
+
+/// Two changed files and a changed one that has no name, between them.
+fn with_an_unnamed_change() -> Rig {
+    let mut rig = Rig::new(&["a", "b"]);
+    rig.keys("A!<Esc>");
+    rig.editor.open_text("scratch", None);
+    rig.keys("A!<Esc>");
+    rig.editor.open_file(&rig.path("a")).unwrap();
+    rig.keys("A!<Esc>");
+    rig
+}
+
+fn run(rig: &mut Rig, command: ExCommand) -> Result<DispatchOutcome, ModalError> {
+    rig.engine
+        .execute_action(Action::RunEx(command), &mut rig.editor)
+}
+
+#[test]
+fn saving_everything_tells_of_the_file_without_a_name() {
+    for command in [ExCommand::WriteAll, ExCommand::WriteQuitAll] {
+        let mut rig = with_an_unnamed_change();
+        let result = run(&mut rig, command.clone());
+        assert!(
+            matches!(result, Err(ModalError::Io(IoError::NoFileName))),
+            "{command:?}: {result:?}"
+        );
+        assert_eq!(rig.on_disk("a"), "a!", "{command:?}");
+        assert_eq!(rig.on_disk("b"), "b!", "{command:?}");
+        assert!(rig.editor.any_dirty(), "{command:?}");
+    }
+}
+
+#[test]
+fn one_key_does_not_discard_several_files() {
+    let mut rig = Rig::new(&["a", "b"]);
+    rig.engine.set_confirm_on_ex(true);
+    rig.keys("A!<Esc>");
+    rig.editor.open_file(&rig.path("a")).unwrap();
+    rig.keys("A!<Esc>:qa<CR>");
+    for key in ['d', 'n'] {
+        let press = KeyPress::new(KeyCode::Char(key), KeyModifiers::default());
+        let out = rig
+            .engine
+            .execute_action(Action::ConfirmKey(press), &mut rig.editor)
+            .unwrap();
+        assert_eq!(out, DispatchOutcome::Continue, "{key}");
+        assert!(rig.engine.save_question().is_some(), "{key}");
+    }
 }

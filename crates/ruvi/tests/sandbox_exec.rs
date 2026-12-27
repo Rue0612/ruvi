@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
+use ruvi_core::packages::services::service_dir;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, NETWORK_MIN_LANDLOCK_ABI, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG,
@@ -191,6 +192,32 @@ fn files_outside_the_policy_are_denied() {
         assert!(blocked(w.verdict(l, &[], &format!("write:{outside_new}"))));
         let state = path(&w.data.join("state"));
         assert_eq!(w.verdict(l, &[], &format!("write:{state}")), ALLOWED);
+    }
+}
+
+/// Ruvi runs the files of a plugin's service outside the sandbox, so no
+/// capability lets a plugin change them or add others.
+#[test]
+fn no_grant_writes_to_the_services() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
+    if landlock_abi().is_none() {
+        return;
+    }
+    for l in &launchers() {
+        let w = World::new();
+        let plugins = w.data.with_file_name("plugins");
+        let dir = service_dir(&plugins, "demo");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let program = dir.join("daemon");
+        std::fs::write(&program, "daemon").expect("write");
+        for file in [&program, &dir.join("new")] {
+            let action = format!("write:{}", path(file));
+            assert!(blocked(w.verdict(l, &Capability::ALL, &action)));
+        }
+        assert_eq!(std::fs::read_to_string(&program).expect("read"), "daemon");
+        assert!(!dir.join("new").exists());
     }
 }
 
