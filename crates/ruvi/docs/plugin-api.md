@@ -135,9 +135,9 @@ x86_64-linux = "my-daemon-x86_64-linux"
 The plugin calls `service/start` each time it needs the service. The call has no parameters.
 
 - It needs two yeses: `service` in the plugin's `allow`, and the user's answer on the screen the first time on each computer. The answer is for that repository: another one asks again, an update doesn't. A no isn't saved, so the next call asks again. While the question is open, a second call is refused.
-- Services are managed by one process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes). Ruvi starts it at the first `service/start`, so without a plugin that has a service it never runs. It ends after the last window closes. It needs Linux.
-  - After an update, the new Ruvi replaces it when no service is at work. Until then a new Ruvi that can't use it says so.
-  - Windows that share a data directory must also share the config directory.
+- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), must run too. It will manage the services of plugins; for now it starts none. Ruvi starts it at the first `service/start`, so without a plugin that has a service it never runs. It ends when no window uses it any more. It needs Linux.
+  - After an update, the next `service/start` replaces it when no service is at work. If the new Ruvi can't use the old one until then, it says so.
+  - Windows that share a data directory must also share the config directory and `$XDG_RUNTIME_DIR`.
   - Its errors go to `~/.local/state/ruvi/services.log`, emptied at each start.
 - One service serves every window and project. If something listens on its socket, nothing is started.
 - It must stay in the foreground and listen on its socket within 10 seconds. Otherwise Ruvi ends it.
@@ -208,7 +208,7 @@ It can never gain privileges, read other processes' environment or write core du
 - `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
-- In a project that holds the socket of `ruvi --services`, plugins get no access to the project. The socket is in `$XDG_RUNTIME_DIR/ruvi/`, or in `~/.local/state/ruvi/` on a system without that directory.
+- In a project that holds the socket of `ruvi --services`, plugins get no access to the project. The socket is in `$XDG_RUNTIME_DIR/ruvi/`, in `/run/user/<your id>/ruvi/` when the variable is missing, or in `~/.local/state/ruvi/` when neither is a private directory of yours.
 - In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins and services it installed.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 

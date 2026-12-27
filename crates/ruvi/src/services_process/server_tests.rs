@@ -16,13 +16,18 @@ fn server(dir: &Path, limits: Limits) -> Option<Server> {
     let listener = available(&[Need::UnixSocket]).then(|| UnixListener::bind(dir.join("s")))?;
     let listener = listener.unwrap();
     listener.set_nonblocking(true).unwrap();
-    Some(Server::new(listener, "/config".into(), limits))
+    Some(Server::new(
+        listener,
+        "k".to_owned(),
+        "/config".into(),
+        limits,
+    ))
 }
 
 fn says(dir: &Path, protocol: u32, version: Version) -> UnixStream {
     let mut stream = UnixStream::connect(dir.join("s")).unwrap();
     let hello = format!(
-        "{{\"protocol\":{protocol},\"version\":{version:?},\"config\":\"/config\",\"project\":null}}\n"
+        "{{\"protocol\":{protocol},\"version\":{version:?},\"key\":\"k\",\"starts\":true,\"config\":\"/config\"}}\n"
     );
     stream.write_all(hello.as_bytes()).unwrap();
     stream
@@ -112,8 +117,9 @@ fn it_hangs_up_on_who_says_nothing() {
     assert_eq!(silent.read(&mut [0]).unwrap(), 0);
 }
 
+/// Why: a program that connects without end must not keep a window out.
 #[test]
-fn it_holds_a_limited_number_of_connections() {
+fn silent_connections_make_room_for_a_window() {
     let tmp = tempfile::tempdir().unwrap();
     let limits = Limits {
         hello: LONG,
@@ -123,13 +129,20 @@ fn it_holds_a_limited_number_of_connections() {
         return;
     };
     let connect = || UnixStream::connect(tmp.path().join("s")).unwrap();
-    let mut all = Vec::new();
-    for _ in 0..=MAX_GUESTS {
-        all.push(connect());
+    let mut first = connect();
+    let _crowd: Vec<_> = (0..MAX_SILENT).map(|_| connect()).collect();
+    server.step().unwrap();
+    // It hears those before it takes more.
+    assert_eq!(server.guests.len(), MAX_ARRIVALS);
+
+    let window = says(tmp.path(), 1, Speaker::this().version);
+    while !server.had_window {
         server.step().unwrap();
+        let silent = server.guests.iter().filter(|guest| !guest.is_window);
+        assert!(silent.count() <= MAX_SILENT);
     }
-    assert_eq!(server.guests.len(), MAX_GUESTS);
-    assert_eq!(all.last_mut().unwrap().read(&mut [0]).unwrap(), 0);
+    assert_eq!(answer(&window), State::Ready);
+    assert_eq!(first.read(&mut [0]).unwrap(), 0, "the oldest went first");
 }
 
 /// Not a test of its own: the process that the tests of `window.rs` start.

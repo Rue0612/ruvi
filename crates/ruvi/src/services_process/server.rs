@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::fs::File;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -14,7 +16,7 @@ use rustix::net::sockopt::socket_peercred;
 use rustix::process::{geteuid, setsid};
 
 use super::place::{Place, runtime_dir};
-use super::{Answer, Hello, MAX_HELLO_BYTES, Speaker, State};
+use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
 use crate::config::{XdgPaths, write_secure_file};
 
 /// Its name in a list of processes.
@@ -22,12 +24,19 @@ const PROCESS_NAME: &str = "ruvi-services";
 /// Where the system takes that name from.
 const NAME_FILE: &str = "/proc/self/comm";
 const SOCKET_MODE: u32 = 0o600;
-/// The most connections at once. A window has one.
-const MAX_GUESTS: usize = 256;
+/// The most windows at once.
+const MAX_WINDOWS: usize = 256;
+/// The most connections that haven't said hello. The oldest one goes first.
+const MAX_SILENT: usize = 32;
+/// The most connections it takes before it hears those it has.
+const MAX_ARRIVALS: usize = 16;
 const READ_BYTES: usize = 4 * 1024;
-/// How long to wait after the system refused a connection, which it may do
-/// again at once.
+/// How long it takes no connection after the system refused one, which it may
+/// do again at once.
 const PAUSE: Duration = Duration::from_millis(100);
+/// Where the system gives random bytes.
+const RANDOM_FILE: &str = "/dev/urandom";
+const KEY_BYTES: usize = 32;
 
 /// How long it waits for others.
 #[derive(Clone, Copy, Debug)]
@@ -64,17 +73,42 @@ pub(super) fn run() -> Result<(), String> {
 
 fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result<(), String> {
     let place = &Place::find(paths, runtime)?;
-    let config = paths.config_dir.clone();
     let Some(_lock) = place.lock()? else {
         return Ok(());
     };
     write_secure_file(&place.log, b"")
         .map_err(|err| format!("cannot write {}: {err}", place.log.display()))?;
     let version = Speaker::this().version_text();
-    eprintln!("started: ruvi {version}, process {}", std::process::id());
-    let end = Server::new(listen(place)?, config, limits).serve()?;
-    eprintln!("{end}");
+    note(&format!(
+        "started: ruvi {version}, process {}",
+        std::process::id()
+    ));
+    let key = new_key(place)?;
+    let config = paths.config_dir.clone();
+    let end = Server::new(listen(place)?, key, config, limits).serve()?;
+    note(&end);
     Ok(())
+}
+
+/// Writes a line to the log. A full disk must not end the process, as
+/// `eprintln!` would.
+fn note(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// Makes the key of this process and writes it for the windows.
+fn new_key(place: &Place) -> Result<String, String> {
+    let mut bytes = [0; KEY_BYTES];
+    File::open(RANDOM_FILE)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|err| format!("cannot read {RANDOM_FILE}: {err}"))?;
+    let key = bytes.iter().fold(String::new(), |mut key, byte| {
+        let _ = write!(key, "{byte:02x}");
+        key
+    });
+    write_secure_file(&place.key, key.as_bytes())
+        .map_err(|err| format!("cannot write {}: {err}", place.key.display()))?;
+    Ok(key)
 }
 
 /// Listens on the socket of `place`. Only the holder of the lock may: it
@@ -106,6 +140,9 @@ struct Guest {
 #[derive(Debug)]
 struct Server {
     listener: UnixListener,
+    /// Until when it takes no connection, after the system refused one.
+    paused_until: Option<Instant>,
+    key: String,
     /// The config directory.
     config: PathBuf,
     limits: Limits,
@@ -117,9 +154,11 @@ struct Server {
 }
 
 impl Server {
-    fn new(listener: UnixListener, config: PathBuf, limits: Limits) -> Self {
+    fn new(listener: UnixListener, key: String, config: PathBuf, limits: Limits) -> Self {
         Self {
             listener,
+            paused_until: None,
+            key,
             config,
             limits,
             started: Instant::now(),
@@ -159,13 +198,25 @@ impl Server {
                 kept.push(guest);
             }
         }
+        // The guests are in the order they came.
+        let silent = kept.iter().filter(|guest| !guest.is_window).count();
+        let mut too_many = silent.saturating_sub(MAX_SILENT);
+        kept.retain(|guest| {
+            let goes = !guest.is_window && too_many > 0;
+            too_many -= usize::from(goes);
+            !goes
+        });
         self.guests = kept;
         Ok(self.is_done().then(|| "ends: nobody needs it".to_owned()))
     }
 
+    fn windows(&self) -> usize {
+        self.guests.iter().filter(|guest| guest.is_window).count()
+    }
+
     fn is_done(&self) -> bool {
         let waits = !self.had_window && self.started.elapsed() < self.limits.first_window;
-        !waits && self.at_work.is_empty() && !self.guests.iter().any(|guest| guest.is_window)
+        !waits && self.at_work.is_empty() && self.windows() == 0
     }
 
     /// Whether somebody wants to connect, and which guests have something to
@@ -174,11 +225,19 @@ impl Server {
         let silent = self.guests.iter().filter(|guest| !guest.is_window);
         let hello = silent.map(|guest| guest.since + self.limits.hello);
         let first = (!self.had_window).then(|| self.started + self.limits.first_window);
-        let next = hello.chain(first).min();
+        let next = hello.chain(first).chain(self.paused_until).min();
         let left = next.map(|at| at.saturating_duration_since(Instant::now()));
         let left = left.and_then(|left| Timespec::try_from(left).ok());
 
-        let mut fds = vec![PollFd::new(&self.listener, PollFlags::IN)];
+        let arrivals = if self
+            .paused_until
+            .is_some_and(|until| Instant::now() < until)
+        {
+            PollFlags::empty()
+        } else {
+            PollFlags::IN
+        };
+        let mut fds = vec![PollFd::new(&self.listener, arrivals)];
         let guests = self.guests.iter();
         fds.extend(guests.map(|guest| PollFd::new(&guest.stream, PollFlags::IN)));
         match poll(&mut fds, left.as_ref()) {
@@ -190,20 +249,23 @@ impl Server {
         Ok((arrival, happened.collect()))
     }
 
-    /// Takes the connections that wait, those of this user only.
+    /// Takes connections that wait, those of this user only.
     fn welcome(&mut self) {
-        loop {
+        for _ in 0..MAX_ARRIVALS {
             let stream = match self.listener.accept() {
                 Ok((stream, _)) => stream,
                 Err(err) if err.kind() == ErrorKind::WouldBlock => return,
                 Err(err) => {
-                    eprintln!("cannot take a connection: {err}");
-                    std::thread::sleep(PAUSE);
+                    // Said once, however long it lasts.
+                    if self.paused_until.is_none() {
+                        note(&format!("cannot take a connection: {err}"));
+                    }
+                    self.paused_until = Some(Instant::now() + PAUSE);
                     return;
                 }
             };
-            let same_user = socket_peercred(&stream).is_ok_and(|peer| peer.uid == geteuid());
-            if same_user && self.guests.len() < MAX_GUESTS && stream.set_nonblocking(true).is_ok() {
+            self.paused_until = None;
+            if is_same_user(&stream) && stream.set_nonblocking(true).is_ok() {
                 self.guests.push(Guest {
                     stream,
                     since: Instant::now(),
@@ -245,7 +307,7 @@ impl Server {
         let told = self.tell(&mut guest.stream, state);
         match state {
             State::Retiring => Heard::Retire(speaker.version_text()),
-            State::Ready if told => {
+            State::Ready if told && self.windows() < MAX_WINDOWS => {
                 guest.is_window = true;
                 self.had_window = true;
                 Heard::Keep
@@ -254,28 +316,31 @@ impl Server {
         }
     }
 
-    /// What to answer to `line`. `None` when it is no hello.
+    /// What to answer to `line`. `None` when it is no hello of a window.
     fn consider(&self, line: &[u8]) -> Option<(Speaker, State)> {
         let this = Speaker::this();
         // First only what every protocol has.
-        let speaker: Speaker = serde_json::from_slice(line).ok()?;
-        let state = if speaker.is_newer_than(this) && self.at_work.is_empty() {
-            State::Retiring
-        } else if speaker.protocol != this.protocol {
-            State::Incompatible
-        } else {
+        let greeting: Greeting = serde_json::from_slice(line).ok()?;
+        if greeting.key != self.key {
+            return None;
+        }
+        let speaker = greeting.speaker;
+        if speaker.protocol == this.protocol {
             let hello: Hello = serde_json::from_slice(line).ok()?;
-            // Only the text: a folder on a network can hang, and this thread
-            // serves every window.
-            let mut dirs = hello.project.iter().chain([&hello.config]);
-            if !dirs.all(|dir| dir.is_absolute()) {
+            if !hello.config.is_absolute() {
                 return None;
             }
-            if hello.config == self.config {
-                State::Ready
-            } else {
-                State::OtherConfig
+            if hello.config != self.config {
+                return Some((speaker, State::OtherConfig));
             }
+        }
+        let gives_way = greeting.starts && speaker.is_newer_than(this) && self.at_work.is_empty();
+        let state = if gives_way {
+            State::Retiring
+        } else if speaker.protocol == this.protocol {
+            State::Ready
+        } else {
+            State::Incompatible
         };
         Some((speaker, state))
     }
@@ -293,6 +358,11 @@ impl Server {
         line.push(b'\n');
         stream.write_all(&line).is_ok()
     }
+}
+
+/// Whether the program at the other end of `stream` is of this user.
+pub(super) fn is_same_user(stream: &UnixStream) -> bool {
+    socket_peercred(stream).is_ok_and(|peer| peer.uid == geteuid())
 }
 
 /// What to do with a guest after hearing it.

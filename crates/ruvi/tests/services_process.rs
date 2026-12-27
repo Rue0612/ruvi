@@ -71,8 +71,14 @@ impl User {
     }
 
     fn socket(&self) -> Option<PathBuf> {
-        let mut entries = std::fs::read_dir(self.runtime().join("ruvi")).ok()?;
-        entries.next().map(|entry| entry.unwrap().path())
+        let entries = std::fs::read_dir(self.runtime().join("ruvi")).ok()?;
+        let mut paths = entries.map(|entry| entry.unwrap().path());
+        paths.find(|path| path.extension().is_some_and(|end| end == "sock"))
+    }
+
+    /// What a window must know to be heard.
+    fn key(&self) -> String {
+        std::fs::read_to_string(self.socket().unwrap().with_extension("key")).unwrap()
     }
 
     /// Connects once a process listens.
@@ -92,6 +98,7 @@ impl User {
     fn window(&self, hello: &str) -> (UnixStream, String) {
         let mut stream = self.connect();
         let hello = hello.replace("CONFIG", &self.config());
+        let hello = hello.replace("KEY", &self.key());
         let _ = stream.write_all(hello.as_bytes());
         let answer = read_line(&stream);
         (stream, answer)
@@ -135,16 +142,16 @@ fn version() -> [u64; 3] {
     [(); 3].map(|()| parts.next().unwrap().parse().unwrap())
 }
 
-/// A hello. [`User::window`] puts the config directory in it.
-fn hello(protocol: u32, version: [u64; 3], project: &str) -> String {
+/// A hello. [`User::window`] puts the key and the config directory in it.
+fn hello(protocol: u32, version: [u64; 3]) -> String {
     format!(
-        "{{\"protocol\":{protocol},\"version\":{version:?},\"config\":\"CONFIG\",\"project\":{project}}}\n"
+        "{{\"protocol\":{protocol},\"version\":{version:?},\"key\":\"KEY\",\"starts\":true,\"config\":\"CONFIG\"}}\n"
     )
 }
 
-/// What a window of this Ruvi says, with no project open.
+/// What a window of this Ruvi says.
 fn hi() -> String {
-    hello(1, version(), "null")
+    hello(1, version())
 }
 
 fn mode(path: &Path) -> u32 {
@@ -157,7 +164,7 @@ fn it_ends_when_the_last_window_closes() {
     let process = user.start();
     let (first, answer) = user.window(&hi());
     assert!(answer.contains(r#""state":"ready""#), "{answer}");
-    let (second, answer) = user.window(&hello(1, version(), "\"/\""));
+    let (second, answer) = user.window(&hi());
     assert!(answer.contains(r#""state":"ready""#), "{answer}");
 
     drop(first);
@@ -210,11 +217,11 @@ fn it_gives_way_to_a_newer_ruvi() {
     let [major, minor, patch] = version();
     let process = user.start();
     let (_old, _) = user.window(&hi());
-    let (older, answer) = user.window(&hello(1, [0, 0, 1], "null"));
+    let (older, answer) = user.window(&hello(1, [0, 0, 1]));
     assert!(answer.contains(r#""state":"ready""#), "{answer}");
     drop(older);
 
-    let (new, answer) = user.window(&hello(1, [major, minor, patch + 1], "null"));
+    let (new, answer) = user.window(&hello(1, [major, minor, patch + 1]));
     assert!(answer.contains(r#""state":"retiring""#), "{answer}");
     assert!(user.wait(process).success());
     assert_eq!(read_line(&new), "");
@@ -227,13 +234,15 @@ fn it_never_gives_way_to_an_older_ruvi() {
     let Some(mut user) = User::new() else { return };
     let process = user.start();
     let (_window, _) = user.window(&hi());
-    let (_other, answer) = user.window(&hello(0, version(), "null"));
+    let (_other, answer) = user.window(&hello(0, version()));
     assert!(answer.contains(r#""state":"incompatible""#), "{answer}");
     std::thread::sleep(A_WHILE);
     assert_eq!(user.ended(process), None);
 
     // It learns only the protocol and the version of a newer one.
-    let (_newer, answer) = user.window("{\"protocol\":2,\"version\":[99,0,0],\"new\":[]}\n");
+    let (_newer, answer) = user.window(
+        "{\"protocol\":2,\"version\":[99,0,0],\"key\":\"KEY\",\"starts\":true,\"new\":[]}\n",
+    );
     assert!(answer.contains(r#""state":"retiring""#), "{answer}");
 }
 
@@ -251,7 +260,6 @@ fn it_hangs_up_on_anything_else() {
         "{}\n",
         &long,
         &more,
-        &hello(1, version(), "\"relative\""),
         &hi().replace("CONFIG", "relative"),
         &hi().replace("config", "other"),
     ] {
@@ -284,12 +292,88 @@ fn it_refuses_a_window_with_another_config() {
     assert_eq!(user.ended(process), None);
 }
 
-/// Why: a folder on a network that hangs would stop every window.
+/// Why: a window that only joins would leave everybody without a process.
 #[test]
-fn it_never_looks_at_the_project() {
+fn it_gives_way_only_to_a_window_that_starts_another() {
     let Some(mut user) = User::new() else { return };
+    let process = user.start();
+    let (_window, _) = user.window(&hi());
+    let joins = hello(1, [99, 0, 0]).replace("true", "false");
+    let (_newer, answer) = user.window(&joins);
+    assert!(answer.contains("ready"), "{answer}");
+    let (_newest, answer) = user.window(&joins.replace("\"protocol\":1", "\"protocol\":2"));
+    assert!(answer.contains("incompatible"), "{answer}");
+    // Nor to one that couldn't share it with these windows.
+    let (_other, answer) = user.window(&hello(1, [99, 0, 0]).replace("CONFIG", "/other"));
+    assert!(answer.contains("otherconfig"), "{answer}");
+    assert_eq!(user.ended(process), None);
+}
+
+/// Why: without bubblewrap a plugin can connect to any socket of the user, and
+/// can guess the name of this one. It can't read the key beside it.
+#[test]
+fn a_program_without_the_key_is_not_heard() {
+    let Some(mut user) = User::new() else { return };
+    let process = user.start();
+    let (_window, _) = user.window(&hi());
+    for key in ["", "0", &"0".repeat(64)] {
+        for hello in [hi(), hello(1, [99, 0, 0]), hello(2, [99, 0, 0])] {
+            let (_stream, answer) = user.window(&hello.replace("KEY", key));
+            assert_eq!(answer, "", "{key}");
+        }
+    }
+    assert_eq!(user.ended(process), None);
+
+    let key = user.socket().unwrap().with_extension("key");
+    assert_eq!(mode(&key), 0o600);
+    assert!(user.key().len() >= 64);
+    let output = Command::new(RUVI)
+        .args(["--sandbox-exec", "--require-landlock"])
+        .args([
+            "--read", "/usr", "--read", "/lib", "--read", "/lib64", "--read", "/etc",
+        ])
+        .args([
+            "--execute",
+            "/usr",
+            "--execute",
+            "/lib",
+            "--execute",
+            "/lib64",
+        ])
+        .args(["--", "/usr/bin/cat"])
+        .arg(&key)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    if said.contains("Landlock") && std::env::var_os("GITHUB_ACTIONS").is_none() {
+        eprintln!("skipping the sandbox: {said}");
+        return;
+    }
+    assert!(said.contains("Permission denied"), "{said}");
+    assert_eq!(output.stdout, b"");
+}
+
+/// Why: another start gets a new key, so one that leaked is worth nothing.
+#[test]
+fn each_process_has_its_own_key() {
+    let Some(mut user) = User::new() else { return };
+    let first = user.start();
+    let (window, _) = user.window(&hi());
+    let key = user.key();
+    drop(window);
+    user.wait(first);
     user.start();
-    let (_window, answer) = user.window(&hello(1, version(), "\"/no/such/folder\""));
+    until("another key", || user.key() != key);
+}
+
+/// Why: a full disk must not end a process that has work.
+#[test]
+fn it_runs_when_its_log_cannot_be_written() {
+    let Some(mut user) = User::new() else { return };
+    let full = std::fs::File::options().write(true).open("/dev/full");
+    let child = user.command().stderr(full.unwrap()).spawn().unwrap();
+    user.started.push(child);
+    let (_window, answer) = user.window(&hi());
     assert!(answer.contains("ready"), "{answer}");
 }
 

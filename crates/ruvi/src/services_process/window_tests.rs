@@ -36,7 +36,7 @@ pub(crate) fn window(home: &Path) -> ServicesProcess {
         runtime: Some(runtime),
         launcher,
         limit: WAIT_LIMIT,
-        ..ServicesProcess::new(paths, None)
+        ..ServicesProcess::new(paths)
     }
 }
 
@@ -75,12 +75,10 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 pub(crate) fn is_connected(window: &ServicesProcess) -> bool {
-    window
-        .connection
-        .lock()
-        .unwrap()
-        .as_mut()
-        .is_some_and(is_open)
+    let connection = window.connection.lock().unwrap();
+    connection
+        .as_ref()
+        .is_some_and(|open| is_open(&open.stream))
 }
 
 /// Why: a user with no service must not get a process for nothing.
@@ -122,10 +120,14 @@ fn windows_that_start_it_at_once_get_one() {
             scope.spawn(|| window.start().unwrap());
         }
     });
-    // Connected at the same time, and one process has the lock.
+    let pids = windows.iter().map(|window| {
+        let connection = window.connection.lock().unwrap();
+        let stream = &connection.as_ref().unwrap().stream;
+        rustix::net::sockopt::socket_peercred(stream).unwrap().pid
+    });
+    let pids: std::collections::BTreeSet<_> = pids.map(Pid::as_raw_nonzero).collect();
+    assert_eq!(pids.len(), 1);
     assert!(windows.iter().all(is_connected));
-    let log = std::fs::read_to_string(place(home.path()).log).unwrap();
-    assert_eq!(log.matches("started: ").count(), 1, "{log}");
 }
 
 #[test]
@@ -168,10 +170,72 @@ fn a_start_that_fails_is_explained() {
     );
 }
 
+/// Why: "it did not answer" would say nothing about what to do.
+#[test]
+fn a_process_out_of_reach_is_explained() {
+    let Some(home) = new_user() else { return };
+    let first = window(home.path());
+    first.start().unwrap();
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    // What it starts finds the lock taken.
+    let other = ServicesProcess {
+        runtime: Some(elsewhere.into_os_string()),
+        limit: START_EVERY * 5,
+        ..window(home.path())
+    };
+    assert_eq!(other.start().unwrap_err(), OUT_OF_REACH);
+    assert!(is_connected(&first));
+}
+
+/// Why: a window can join an older process while that one has work, and later
+/// it has none.
+#[test]
+fn an_older_process_is_asked_again_to_give_way() {
+    let Some(home) = new_user() else { return };
+    let window = window(home.path());
+    window.start().unwrap();
+    let version = || {
+        let connection = window.connection.lock().unwrap();
+        connection.as_ref().unwrap().process.version
+    };
+    window
+        .connection
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .process
+        .version = [0, 0, 0];
+    window.join();
+    assert_eq!(version(), [0, 0, 0], "joining changes nothing");
+    window.start().unwrap();
+    assert_eq!(version(), Speaker::this().version);
+}
+
+/// Why: the process can be stopped, or its queue full, and the next
+/// `service/start` of the window would wait for this one.
+#[test]
+fn a_process_that_never_answers_is_given_up() {
+    let Some(home) = new_user() else { return };
+    let place = place(home.path());
+    std::fs::write(&place.key, "k").unwrap();
+    let _listener = UnixListener::bind(&place.socket).unwrap();
+    let window = ServicesProcess {
+        limit: START_EVERY,
+        ..window(home.path())
+    };
+    let started = Instant::now();
+    let said = window.start().unwrap_err();
+    assert!(said.starts_with("it did not answer"), "{said}");
+    assert!(started.elapsed() < WAIT_LIMIT);
+}
+
 /// A process that answers every hello with `state`, and then hangs up.
 fn answers(home: &Path, state: &'static str, times: usize) -> std::thread::JoinHandle<()> {
-    let socket = place(home).socket;
-    let listener = UnixListener::bind(&socket).unwrap();
+    let place = place(home);
+    std::fs::write(&place.key, "k").unwrap();
+    let listener = UnixListener::bind(&place.socket).unwrap();
     std::thread::spawn(move || {
         for _ in 0..times {
             let (mut stream, _) = listener.accept().unwrap();

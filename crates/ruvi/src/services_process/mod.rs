@@ -38,7 +38,7 @@ const FAILURE_EXIT: i32 = 125;
 /// not understand gets the next number.
 #[cfg(target_os = "linux")]
 const PROTOCOL: u32 = 1;
-/// The most a hello may be: the longest path, every byte of it escaped.
+/// The most a line may be: the longest path, every byte of it escaped.
 #[cfg(target_os = "linux")]
 const MAX_HELLO_BYTES: usize = 32 * 1024;
 
@@ -46,8 +46,8 @@ const MAX_HELLO_BYTES: usize = 32 * 1024;
 #[cfg(target_os = "linux")]
 type Version = [u64; 3];
 
-/// What every protocol starts with. The two sides can be of different
-/// versions, so these fields never change.
+/// Who speaks. The two sides can be of different versions, so these fields
+/// never change.
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Speaker {
@@ -80,17 +80,29 @@ impl Speaker {
     }
 }
 
-/// The first line of a window.
+/// The first line of a window. Every protocol has the fields of [`Greeting`];
+/// the others can change with it.
 #[cfg(target_os = "linux")]
 #[derive(Debug, Serialize, Deserialize)]
 struct Hello {
     #[serde(flatten)]
-    speaker: Speaker,
+    greeting: Greeting,
     /// Its config directory, which must be the one of the process too:
     /// `config.toml` says what plugins may do.
     config: PathBuf,
-    /// The project it has open.
-    project: Option<PathBuf>,
+}
+
+/// The start of a hello, which never changes either.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Serialize, Deserialize)]
+struct Greeting {
+    #[serde(flatten)]
+    speaker: Speaker,
+    /// What the file beside the socket says. A plugin without bubblewrap can
+    /// connect to the socket, but it can't read that file.
+    key: String,
+    /// Whether the window will start a process if this one gives way.
+    starts: bool,
 }
 
 /// The first line of the process.
@@ -179,7 +191,7 @@ pub struct ServicesProcess;
 impl ServicesProcess {
     /// See the Linux version.
     #[must_use]
-    pub fn new(_paths: XdgPaths, _project: Option<PathBuf>) -> Self {
+    pub fn new(_paths: XdgPaths) -> Self {
         Self
     }
 

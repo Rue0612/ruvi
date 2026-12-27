@@ -27,6 +27,8 @@ const WRITABLE_BY_OTHERS: u32 = 0o022;
 #[derive(Clone, Debug)]
 pub(super) struct Place {
     pub(super) socket: PathBuf,
+    /// Says what a window must send to be heard.
+    pub(super) key: PathBuf,
     pub(super) log: PathBuf,
     lock: PathBuf,
 }
@@ -36,8 +38,8 @@ pub(super) fn runtime_dir() -> Option<OsString> {
     std::env::var_os(RUNTIME_DIR_VAR)
 }
 
-/// The directories where the socket can be, the best first. The last one
-/// always works.
+/// The directories where the socket can be, the best first. The last one is
+/// there on every system.
 pub(super) fn socket_dirs(paths: &XdgPaths, runtime: Option<OsString>) -> Vec<PathBuf> {
     let by_user = Path::new(RUNTIME_DIRS).join(geteuid().as_raw().to_string());
     let mut dirs: Vec<PathBuf> = runtime
@@ -81,8 +83,10 @@ impl Place {
         }
         // Each data directory has its own plugins, so its own process.
         let data = std::fs::metadata(&paths.data_dir).map_err(|err| fail(&paths.data_dir, &err))?;
+        let name = format!("services-{}-{}", data.dev(), data.ino());
         Ok(Self {
-            socket: dir.join(format!("services-{}-{}.sock", data.dev(), data.ino())),
+            socket: dir.join(format!("{name}.sock")),
+            key: dir.join(format!("{name}.key")),
             log: paths.state_dir.join(LOG_FILE),
             lock: paths.data_dir.join(LOCK_FILE),
         })

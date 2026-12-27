@@ -42,7 +42,7 @@ impl Externals {
         );
         let services = ServiceBridge::new(
             Services::new(paths.clone()),
-            ServicesProcess::new(paths.clone(), root.map(Path::to_path_buf)),
+            ServicesProcess::new(paths.clone()),
             Arc::clone(&wake),
         );
         let host = PluginHost::new(config.plugin_host.host_options(), wake);

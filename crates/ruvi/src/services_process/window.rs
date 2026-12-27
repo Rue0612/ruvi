@@ -4,15 +4,18 @@
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use rustix::io::{Errno, ioctl_fionbio};
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
 use ruvi_core::plugin_env::plugin_env;
 
 use super::place::{Place, RUNTIME_DIR_VAR, runtime_dir};
-use super::{Answer, Hello, MAX_HELLO_BYTES, SERVICES_FLAG, Speaker, State};
+use super::server::is_same_user;
+use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, SERVICES_FLAG, Speaker, State};
 use crate::config::XdgPaths;
 use crate::service::{last_line, reap};
 
@@ -32,17 +35,26 @@ const START_EVERY: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug)]
 pub struct ServicesProcess {
     paths: XdgPaths,
-    project: Option<PathBuf>,
     runtime: Option<OsString>,
     /// The program that becomes the process, and its arguments.
     launcher: Vec<OsString>,
     limit: Duration,
-    connection: Arc<Mutex<Option<UnixStream>>>,
+    connection: Arc<Mutex<Option<Connection>>>,
 }
+
+/// An open connection and who is at the other end.
+#[derive(Debug)]
+struct Connection {
+    stream: UnixStream,
+    process: Speaker,
+}
+
+/// Said when a process runs and this window can't find its socket.
+const OUT_OF_REACH: &str = "another Ruvi runs it where this window can't reach it, maybe with another XDG_RUNTIME_DIR: close the other windows first";
 
 /// What came of one try to connect.
 enum Try {
-    Connected(UnixStream),
+    Connected(Connection),
     /// Nobody listens.
     Nobody,
     /// It was ending. Another try finds out more.
@@ -50,12 +62,11 @@ enum Try {
 }
 
 impl ServicesProcess {
-    /// For a window with `project` open.
+    /// For one window.
     #[must_use]
-    pub fn new(paths: XdgPaths, project: Option<PathBuf>) -> Self {
+    pub fn new(paths: XdgPaths) -> Self {
         Self {
             paths,
-            project,
             runtime: runtime_dir(),
             launcher: vec![THIS_PROGRAM.into(), SERVICES_FLAG.into()],
             limit: ANSWER_LIMIT,
@@ -82,22 +93,28 @@ impl ServicesProcess {
     fn connect(&self, start: bool) -> Result<(), String> {
         let connection = self.connection.lock();
         let mut connection = connection.unwrap_or_else(PoisonError::into_inner);
-        if connection.as_mut().is_some_and(is_open) {
-            return Ok(());
+        if let Some(open) = connection.as_ref().filter(|open| is_open(&open.stream)) {
+            // An older one may give way by now.
+            if !start || !Speaker::this().is_newer_than(open.process) {
+                return Ok(());
+            }
         }
         *connection = None;
         let place = Place::find(&self.paths, self.runtime.clone())?;
         let end = Instant::now() + self.limit;
         let mut child: Option<Child> = None;
         let mut next_start = Instant::now();
-        let stream = loop {
-            match self.try_connect(&place, end) {
-                Ok(Try::Connected(stream)) => break Ok(stream),
+        // One that ends well found that another holds the lock.
+        let mut another_runs = false;
+        let found = loop {
+            match self.try_connect(&place, start, end) {
+                Ok(Try::Connected(found)) => break Ok(found),
                 Ok(Try::Nobody) if !start => return Ok(()),
                 Ok(Try::Nobody) => match ended(child.as_mut()) {
                     Some(false) => break Err(explain(&place, "it could not start")),
                     // The first try, or another one held the lock when it came.
                     Some(true) if Instant::now() >= next_start => {
+                        another_runs = child.is_some();
                         child = Some(self.spawn(&place)?);
                         next_start = Instant::now() + START_EVERY;
                     }
@@ -107,34 +124,45 @@ impl ServicesProcess {
                 Err(err) => break Err(err),
             }
             if Instant::now() >= end {
-                break Err(explain(&place, "it did not answer"));
+                break Err(if another_runs {
+                    OUT_OF_REACH.to_owned()
+                } else {
+                    explain(&place, "it did not answer")
+                });
             }
             std::thread::sleep(POLL_EVERY);
         };
         if let Some(child) = child {
             reap(child);
         }
-        *connection = Some(stream?);
+        *connection = Some(found?);
         Ok(())
     }
 
-    fn try_connect(&self, place: &Place, end: Instant) -> Result<Try, String> {
-        let mut stream = match UnixStream::connect(&place.socket) {
+    fn try_connect(&self, place: &Place, start: bool, end: Instant) -> Result<Try, String> {
+        let fail = |err: std::io::Error| format!("cannot reach {}: {err}", place.socket.display());
+        let mut stream = match open_socket(&place.socket) {
             Ok(stream) => stream,
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                ) =>
-            {
-                return Ok(Try::Nobody);
-            }
-            Err(err) => return Err(format!("cannot reach {}: {err}", place.socket.display())),
+            Err(Errno::NOENT | Errno::CONNREFUSED) => return Ok(Try::Nobody),
+            // Too busy to take it.
+            Err(Errno::AGAIN) => return Ok(Try::Ending),
+            Err(err) => return Err(fail(err.into())),
+        };
+        if !is_same_user(&stream) {
+            return Err("its socket belongs to another user".to_owned());
+        }
+        // One that is just starting writes another key. It hangs up on the old
+        // one, and the next try reads the new one.
+        let Ok(key) = std::fs::read_to_string(&place.key) else {
+            return Ok(Try::Ending);
         };
         let hello = Hello {
-            speaker: Speaker::this(),
+            greeting: Greeting {
+                speaker: Speaker::this(),
+                key,
+                starts: start,
+            },
             config: self.paths.config_dir.clone(),
-            project: self.project.clone(),
         };
         let mut line = serde_json::to_vec(&hello).map_err(|err| err.to_string())?;
         line.push(b'\n');
@@ -153,7 +181,10 @@ impl ServicesProcess {
         let answer: Answer =
             serde_json::from_str(&answer).map_err(|err| format!("its answer is wrong: {err}"))?;
         match answer.state {
-            State::Ready => Ok(Try::Connected(stream)),
+            State::Ready => Ok(Try::Connected(Connection {
+                stream,
+                process: answer.speaker,
+            })),
             State::Retiring => Ok(Try::Ending),
             State::Incompatible => Err(format!(
                 "ruvi {} still runs the services of plugins: close its windows and wait until its services end",
@@ -190,9 +221,18 @@ impl ServicesProcess {
     }
 }
 
+/// Connects to the socket at `path` without waiting for room in its queue.
+fn open_socket(path: &Path) -> Result<UnixStream, Errno> {
+    let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
+    let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
+    connect(&socket, &SocketAddrUnix::new(path)?)?;
+    ioctl_fionbio(&socket, false)?;
+    Ok(UnixStream::from(socket))
+}
+
 /// Whether the process still holds the other end. It never says anything after
 /// its answer.
-fn is_open(stream: &mut UnixStream) -> bool {
+fn is_open(mut stream: &UnixStream) -> bool {
     let read = stream
         .set_nonblocking(true)
         .and_then(|()| stream.read(&mut [0]));
