@@ -183,6 +183,8 @@ pub struct ProjectRoot {
     /// The links that led to it.
     links: Vec<PathBuf>,
     by_plugin: bool,
+    /// Whether all of the way to it is known ([`Way::ends`]).
+    known: bool,
 }
 
 impl ProjectRoot {
@@ -196,13 +198,14 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links, .. } = follow(&path);
+        let Way { real, links, ends } = follow(&path);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },
             real,
             links,
             by_plugin: false,
+            known: ends,
         }
     }
 
@@ -217,6 +220,7 @@ impl ProjectRoot {
         if shell_dir.is_absolute() {
             let way = follow(shell_dir);
             let near = self.real.starts_with(&way.real) || way.real.starts_with(&self.real);
+            self.known &= way.ends;
             if named || near || !way.ends {
                 self.links.extend(way.links);
             }
@@ -240,6 +244,13 @@ impl ProjectRoot {
     #[must_use]
     pub const fn chosen_by_plugin(&self) -> bool {
         self.by_plugin
+    }
+
+    /// Whether Ruvi knows each link on the way to it. If not, the system may
+    /// have opened another folder, and plugins get no permissions.
+    #[must_use]
+    pub const fn way_is_known(&self) -> bool {
+        self.known
     }
 
     /// The project's real folder, without links.
