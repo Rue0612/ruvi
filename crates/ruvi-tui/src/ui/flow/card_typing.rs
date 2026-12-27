@@ -26,6 +26,7 @@ pub fn render_card_typing(
     theme: &UiTheme,
 ) -> Option<(u16, u16)> {
     let view = DockedInputView {
+        notes: &[],
         prompt: "",
         placeholder: &typing.placeholder,
         input: &typing.input,

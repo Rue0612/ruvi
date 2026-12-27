@@ -35,6 +35,22 @@ Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Word Under the Cursor (`<leader>sw`)
+
+The text search, already holding the word under the cursor and matching it as a whole word only. Once you edit the text, it searches as `<leader>sg` does.
+
+## Help, Keys and Commands (`<leader>sh`, `<leader>sk`, `<leader>sc`)
+
+The same window over a list, matching names first and then what they do:
+
+- `<leader>sh` lists the `:help` tags; `<CR>` opens the help there.
+- `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
+- `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
+
+## Config Files (`<leader>sr`)
+
+The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
+
 ## Recent Files (`<leader>s.`)
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.

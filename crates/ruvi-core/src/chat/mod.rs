@@ -74,6 +74,8 @@ pub enum ChatBlockKind {
     Notice,
     /// A note the user should not miss, drawn as a warning panel with a `!` mark.
     Warning,
+    /// A card of an image file.
+    Image,
 }
 
 impl ChatBlockKind {
@@ -88,6 +90,7 @@ impl ChatBlockKind {
                 | Self::Question
                 | Self::Permission
                 | Self::Warning
+                | Self::Image
         )
     }
 }

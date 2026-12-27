@@ -31,7 +31,7 @@ const WARN_MARK: &str = "!";
 /// The role that colors a block's bar, mark or first line.
 const fn accent_role(kind: ChatBlockKind) -> PluginRole {
     match kind {
-        ChatBlockKind::User => PluginRole::Info,
+        ChatBlockKind::User | ChatBlockKind::Image => PluginRole::Info,
         ChatBlockKind::Review | ChatBlockKind::TurnMeta => PluginRole::Accent,
         ChatBlockKind::ReviewEnded | ChatBlockKind::Tool => PluginRole::Key,
         ChatBlockKind::Question | ChatBlockKind::Permission | ChatBlockKind::Warning => {
