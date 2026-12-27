@@ -15,7 +15,7 @@ sites = ["api.example.com", "unasked.example.com"]
 env = ["DEMO_KEY"]
 
 [service]
-allow = ["project-read", "git-write"]
+allow = ["project-read", "listen-local"]
 
 [config]
 color = "red"
@@ -55,7 +55,7 @@ impl World {
             _dir: dir,
             base,
             spec,
-            requested: vec![Capability::ProjectRead, Capability::GitWrite],
+            requested: vec![Capability::ProjectRead, Capability::ListenLocal],
         }
     }
 
@@ -95,7 +95,7 @@ fn it_gets_its_own_list_and_not_the_plugins() {
     let access = world.resolve("work/repo").unwrap();
     assert_eq!(
         access.granted,
-        [Capability::ProjectRead, Capability::GitWrite]
+        [Capability::ProjectRead, Capability::ListenLocal]
     );
     assert_eq!(access.env, ["DEMO_KEY"]);
     let sites: Vec<_> = access.sites.iter().map(ToString::to_string).collect();
@@ -110,7 +110,7 @@ fn it_gets_its_own_list_and_not_the_plugins() {
     world.requested.push(Capability::Exec);
     let refused = world.refusal("work/repo");
     assert!(refused.contains("needs `exec`"), "{refused}");
-    let line = "`allow = [\"project-read\", \"git-write\", \"exec\"]` in [plugin.demo.service]";
+    let line = "`allow = [\"project-read\", \"listen-local\", \"exec\"]` in [plugin.demo.service]";
     assert!(refused.contains(line), "{refused}");
 }
 
@@ -129,12 +129,12 @@ fn without_its_section_a_service_never_starts() {
     let mut world = World::new("");
     world.spec.service = None;
     let refused = world.refusal("work/repo");
-    let line = "`allow = [\"project-read\", \"git-write\"]` in [plugin.demo.service]";
+    let line = "`allow = [\"project-read\", \"listen-local\"]` in [plugin.demo.service]";
     assert!(refused.contains(line), "{refused}");
 
     // An entry for one project can't add it.
     let mut world = World::new(
-        "[[projects]]\npath = \"{base}/work/repo\"\nservice = { allow = [\"project-read\", \"git-write\"] }\n",
+        "[[projects]]\npath = \"{base}/work/repo\"\nservice = { allow = [\"project-read\", \"listen-local\"] }\n",
     );
     assert!(world.resolve("work/repo").is_ok());
     world.spec.service = None;
@@ -149,7 +149,7 @@ fn an_entry_with_allow_and_no_service_turns_it_off_there() {
     assert!(world.resolve("work/other").is_ok());
     let refused = world.refusal("work/repo");
     let entry = format!(
-        "`service = {{ allow = [\"project-read\", \"git-write\"] }}` in \
+        "`service = {{ allow = [\"project-read\", \"listen-local\"] }}` in \
          [[plugin.demo.projects]] with path = \"{}\"",
         world.at("work/repo").display()
     );
@@ -159,7 +159,7 @@ fn an_entry_with_allow_and_no_service_turns_it_off_there() {
         "[[projects]]\npath = \"{base}/work/repo\"\nservice = { allow = [\"project-read\"] }\n",
     )
     .refusal("work/repo");
-    assert!(less.contains("needs `git-write`"), "{less}");
+    assert!(less.contains("needs `listen-local`"), "{less}");
     assert!(less.contains("[[plugin.demo.projects]]"), "{less}");
 }
 
@@ -189,7 +189,7 @@ fn a_service_is_given_only_what_a_service_can_have() {
 #[test]
 fn a_folder_that_is_given_less_than_its_repository_starts_none() {
     for (limit, word) in [
-        ("service = { allow = [\"project-read\"] }", "`git-write`"),
+        ("service = { allow = [\"project-read\"] }", "`listen-local`"),
         ("allow = []", "`service`"),
         ("sites = []", "`api.example.com`"),
         ("env = []", "`DEMO_KEY`"),
@@ -382,9 +382,8 @@ fn resolving_makes_nothing_and_preparing_makes_all() {
         assert_eq!(mode & 0o777, 0o600);
         assert!(policy.read.contains(&access.config_file));
         assert!(!policy.write.contains(&access.config_file));
-        let git = world.at("work/repo/.git");
-        assert!(git.join("worktrees").is_dir());
-        assert!(policy.write.contains(&git.join("objects")));
+        let repository = world.at("work/repo");
+        assert!(!policy.write.iter().any(|dir| dir.starts_with(&repository)));
         let config_dir = world.at("data/plugin-services/demo");
         assert!(!policy.read.contains(&config_dir));
         // Again, for the next start.
@@ -433,7 +432,7 @@ fn a_name_that_is_a_path_is_refused() {
 }
 
 /// Ruvi's own repository, with the `ruvi` that runs built inside it: the
-/// service changes only Git's data there, which doesn't hold the program.
+/// service changes nothing there.
 #[test]
 fn the_repository_of_the_running_ruvi_has_a_service() {
     let mut world = World::new("");
@@ -445,7 +444,6 @@ fn the_repository_of_the_running_ruvi_has_a_service() {
     world.requested = vec![
         Capability::ProjectRead,
         Capability::Exec,
-        Capability::GitWrite,
         Capability::ListenLocal,
     ];
     let prepare = |world: &World, path_var: Option<&OsStr>| {
@@ -466,7 +464,6 @@ fn the_repository_of_the_running_ruvi_has_a_service() {
     for path_var in [None, Some(release.as_os_str())] {
         let policy = prepare(&world, path_var).unwrap();
         assert!(policy.read.contains(&world.at("work/repo")));
-        assert!(policy.write.contains(&world.at("work/repo/.git/objects")));
         assert!(!policy.write.iter().any(|dir| release.starts_with(dir)));
         assert_eq!(policy.execute.contains(&release), path_var.is_some());
     }

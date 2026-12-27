@@ -64,8 +64,8 @@ version = "0.1"
 A plugin may bring one program that goes on after Ruvi closes, such as the daemon that runs AI agents. It runs in a sandbox of its own, and only if you give it a section:
 
 ```toml
-[plugin.ruvi-harness.service]
-allow = ["project-read", "exec", "git-write", "listen-local"]
+[plugin.my-plugin.service]
+allow = ["project-read", "exec", "listen-local"]
 ```
 
 Ruvi installs its files with the plugin, checked and locked the same way. `ruvi --sync` puts back one that is gone, and removing the plugin deletes them. More in `:help plugin-service`.

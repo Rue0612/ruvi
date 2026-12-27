@@ -92,14 +92,6 @@ impl GitDirs {
         let parent = self.common.parent().filter(|_| named);
         parent.unwrap_or(&self.common)
     }
-
-    /// Creates `worktrees/` for a `git-write` program, which can't.
-    ///
-    /// # Errors
-    /// When it can't be created.
-    pub fn prepare_write(&self) -> std::io::Result<()> {
-        std::fs::create_dir_all(self.worktrees())
-    }
 }
 
 /// Creates the common git directory's `worktrees/` for a `git-write`
@@ -111,7 +103,7 @@ impl GitDirs {
 /// When the directory cannot be created.
 pub fn prepare_git_write(root: &ProjectRoot) -> std::io::Result<()> {
     match GitDirs::find(root) {
-        Some(dirs) => dirs.prepare_write(),
+        Some(dirs) => std::fs::create_dir_all(dirs.worktrees()),
         None => Ok(()),
     }
 }

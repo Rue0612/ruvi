@@ -26,17 +26,14 @@ use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::packages::service_access::{ServiceAccess, ServiceRequest};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    GIT_CONFIG_FILE, OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy,
-    SandboxReport,
+    OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport,
 };
 use sandbox_support::{
-    ALLOWED, GIT_PROBE_SEPARATOR, OTHER_ERROR, PROBE_ENV, PROBE_TEST, blocked, landlock_abi,
-    launchers, layered, path,
+    ALLOWED, OTHER_ERROR, PROBE_ENV, PROBE_TEST, blocked, landlock_abi, launchers, layered, path,
 };
 
-const REQUESTED: [Capability; 4] = [
+const REQUESTED: [Capability; 3] = [
     Capability::ProjectRead,
-    Capability::GitWrite,
     Capability::Exec,
     Capability::ListenLocal,
 ];
@@ -47,7 +44,7 @@ version = "1.0"
 allow = ["ui"]
 
 [service]
-allow = ["project-read", "git-write", "exec", "listen-local"]
+allow = ["project-read", "exec", "listen-local"]
 "#;
 
 /// Runs inside the sandbox when the probe variable is set; no-op otherwise.
@@ -231,7 +228,7 @@ fn it_reads_only_its_project_and_its_own_files() {
 }
 
 #[test]
-fn it_changes_only_its_two_folders_and_the_git_data() {
+fn it_changes_only_its_two_folders() {
     if !can_run() {
         return;
     }
@@ -250,6 +247,8 @@ fn it_changes_only_its_two_folders_and_the_git_data() {
                 "code/mine/new.rs",
                 "code/mine/.git/config",
                 "code/mine/.git/HEAD",
+                "code/mine/.git/refs/heads/agent",
+                "code/mine/.git/objects/planted",
                 "code/mine/.git/commondir",
                 "code/mine/.git/hooks/pre-commit",
                 "ruvi/plugin-services/allowed.toml",
@@ -268,7 +267,6 @@ fn it_changes_only_its_two_folders_and_the_git_data() {
                 folders.own().join("state"),
                 folders.shared().join("limits"),
                 folders.tmp().join("scratch"),
-                service.home.join("code/mine/.git/refs/heads/agent"),
             ],
         );
     }
@@ -295,31 +293,6 @@ fn in_a_linked_worktree_it_reads_the_repository_and_changes_nothing() {
                 "code/mine/.git/objects/planted",
                 "code/mine/.git/worktrees/linked/commondir",
             ],
-        );
-    }
-}
-
-/// What a harness needs from Git works, in the service's own folder.
-#[test]
-fn it_makes_worktrees_and_commits() {
-    if !can_run() {
-        return;
-    }
-    for launcher in &launchers() {
-        let service = Service::new();
-        let git_dir = service.home.join("code/mine/.git");
-        let config = std::fs::read(git_dir.join(GIT_CONFIG_FILE)).unwrap();
-        let checkout = service.access.folders.own().join("agent");
-        let action = format!(
-            "git_worktree:{}{GIT_PROBE_SEPARATOR}{}",
-            path(&git_dir),
-            path(&checkout)
-        );
-        assert_eq!(service.verdict(launcher, &action), ALLOWED);
-        assert!(checkout.join("agent.txt").is_file());
-        assert_eq!(
-            std::fs::read(git_dir.join(GIT_CONFIG_FILE)).unwrap(),
-            config
         );
     }
 }
