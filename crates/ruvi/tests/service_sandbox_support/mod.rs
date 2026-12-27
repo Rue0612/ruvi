@@ -1,0 +1,226 @@
+//! A service that asks for sandboxes, and the part of Ruvi that answers it,
+//! for the end-to-end tests of decision 0068.
+
+use std::fs::File;
+use std::io::{PipeReader, Read, pipe};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+
+use ruvi_core::plugin_api::Capability;
+use ruvi_core::sandbox::{
+    BUBBLEWRAP_PROGRAM, OwnFiles, PluginSandbox, ProjectRoot, ServiceBubblewrap, ServiceGrants,
+    Trampoline, find_program,
+};
+use ruvi_plugin_sdk::services::{
+    Files, Lines, Mount, Sandbox, SandboxRequest, ServiceRequest, StartError, Wait,
+};
+use ruvi_protocols::service_sandbox::SandboxBroker;
+
+use crate::needs::{self, Need};
+
+pub const GRANTED: &[Capability] = &[
+    Capability::Exec,
+    Capability::ProjectRead,
+    Capability::ListenLocal,
+];
+
+/// How a sandbox ended.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub code: i32,
+    pub out: String,
+    pub err: String,
+}
+
+/// The folders of a service, its connection to Ruvi, and Ruvi's answers.
+pub struct Service {
+    _dir: tempfile::TempDir,
+    base: PathBuf,
+    pub broker: Arc<SandboxBroker>,
+}
+
+impl Service {
+    /// `None` where this machine can't run these tests. CI always can.
+    pub fn new() -> Option<Self> {
+        Self::with(&PathBuf::from(env!("CARGO_BIN_EXE_ruvi")), GRANTED)
+    }
+
+    /// With another `program` as the trampoline, and other permissions.
+    pub fn with(program: &Path, granted: &[Capability]) -> Option<Self> {
+        let bubblewrap = bubblewrap()?;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = dir.path().canonicalize().expect("real path");
+        for name in [
+            "data/work",
+            "project/src",
+            "project/.git/objects",
+            "project/.git/hooks",
+            "secret",
+            "sockets",
+            "plugin",
+        ] {
+            std::fs::create_dir_all(base.join(name)).expect("mkdir");
+        }
+        for (file, text) in [
+            ("project/file", "project"),
+            ("project/.git/config", "config"),
+            ("secret/key", "secret"),
+        ] {
+            std::fs::write(base.join(file), text).expect("write");
+        }
+        let me = std::env::current_exe().expect("test program");
+        let policy = PluginSandbox {
+            source: me.parent().expect("folder"),
+            data_dir: &base.join("data"),
+            root: Some(&ProjectRoot::new(&base.join("project"))),
+            granted,
+            own_files: &OwnFiles::default(),
+            program: &me,
+            path_var: None,
+            home: None,
+        }
+        .policy()
+        .expect("policy");
+        let grants = ServiceGrants::new(&policy, &[base.join("sockets")]).expect("grants");
+        let trampoline = Trampoline::open(program).expect("trampoline");
+        let broker = SandboxBroker::new(bubblewrap, trampoline, grants).expect("broker");
+        let listener = UnixListener::bind(base.join("sockets/ask")).expect("socket");
+        let answers = Arc::clone(&broker);
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let broker = Arc::clone(&answers);
+                let mut lines = Lines::new(stream.expect("connection"));
+                thread::spawn(move || {
+                    let line = lines.next(Wait::Forever).expect("line").expect("request");
+                    let Ok(ServiceRequest::Run(request)) = serde_json::from_slice(&line.text)
+                    else {
+                        return;
+                    };
+                    let _ = broker.serve(&lines, request, line.descriptors);
+                });
+            }
+        });
+        Some(Self {
+            _dir: dir,
+            base,
+            broker,
+        })
+    }
+
+    pub fn at(&self, name: &str) -> PathBuf {
+        self.base.join(name)
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.at("sockets/ask")
+    }
+
+    pub fn mount(&self, source: &str, dest: impl Into<PathBuf>, write: bool) -> Mount {
+        Mount {
+            source: Some(self.at(source)),
+            dest: dest.into(),
+            write,
+        }
+    }
+
+    pub fn start(&self, request: SandboxRequest, files: &Files) -> Result<Sandbox, StartError> {
+        Sandbox::start(&self.socket(), request, files)
+    }
+
+    /// Runs `request` until it ends, with nothing to read.
+    pub fn try_run(&self, request: SandboxRequest) -> Result<Outcome, StartError> {
+        let (out, stdout) = pipe()?;
+        let (err, stderr) = pipe()?;
+        let files = Files {
+            stdin: None,
+            stdout: Some(stdout.into()),
+            stderr: Some(stderr.into()),
+        };
+        let mut sandbox = self.start(request, &files)?;
+        drop(files);
+        let out = read_all(out);
+        let err = read_all(err);
+        Ok(Outcome {
+            code: sandbox.wait()?,
+            out: out.join().expect("output"),
+            err: err.join().expect("errors"),
+        })
+    }
+
+    pub fn run(&self, request: SandboxRequest) -> Outcome {
+        self.try_run(request).expect("a sandbox")
+    }
+
+    /// What `script` prints, with `change` of its request.
+    pub fn sh(&self, script: &str, change: impl FnOnce(&mut SandboxRequest)) -> String {
+        let mut request = shell(script);
+        change(&mut request);
+        let ended = self.run(request);
+        assert_eq!(ended.code, 0, "{ended:?}");
+        ended.out
+    }
+
+    /// Why `request` with `files` isn't run.
+    pub fn refusal(&self, request: SandboxRequest, files: &Files) -> String {
+        match self.start(request, files) {
+            Err(StartError::Refused(reason)) => reason,
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+}
+
+/// A request to run the shell command `script`, which sees the system.
+pub fn shell(script: &str) -> SandboxRequest {
+    SandboxRequest {
+        program: "/bin/sh".to_owned(),
+        args: vec!["-c".to_owned(), script.to_owned()],
+        env: [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into(),
+        working_dir: "/".into(),
+        read: system(),
+        execute: system(),
+        write: vec!["/dev/null".into()],
+        ..SandboxRequest::default()
+    }
+}
+
+/// The folders with the system's programs and libraries.
+pub fn system() -> Vec<PathBuf> {
+    let dirs = ["/usr", "/bin", "/lib", "/lib64", "/nix/store"];
+    dirs.map(PathBuf::from).into()
+}
+
+pub fn read_all(mut from: PipeReader) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let mut text = String::new();
+        from.read_to_string(&mut text).expect("text");
+        text
+    })
+}
+
+pub fn open(path: &Path) -> OwnedFd {
+    File::open(path).expect("open").into()
+}
+
+/// The bubblewrap of this machine, checked. On GitHub Actions it must be there
+/// and be fit for this.
+fn bubblewrap() -> Option<ServiceBubblewrap> {
+    if !needs::available(&[Need::NestedSandbox, Need::UnixSocket]) {
+        return None;
+    }
+    let path_var = std::env::var_os("PATH");
+    let found = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var.as_deref());
+    let checked = found
+        .ok_or_else(|| "bubblewrap isn't installed".to_owned())
+        .and_then(|path| ServiceBubblewrap::check(&path).map_err(|e| e.to_string()));
+    match checked {
+        Ok(bubblewrap) => Some(bubblewrap),
+        Err(why) => {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "in CI: {why}");
+            eprintln!("skipped: {why}");
+            None
+        }
+    }
+}

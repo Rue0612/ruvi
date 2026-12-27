@@ -254,6 +254,43 @@ sites = ["api.example.com"]
 - The filter doesn't read what is sent, so an allowed site can receive anything the plugin can read.
 - It needs bubblewrap. Without it, and on macOS and Windows, a plugin that lists sites doesn't start, even with `allow_unsandboxed`.
 
+### Smaller sandboxes for a service (`plugin-service-sandboxes`)
+
+A sandboxed program can't make another sandbox. A service that needs one for each thing it runs, such as an agent, asks Ruvi over the Unix socket in `$RUVI_SERVICES`. In Rust, `ruvi-plugin-sdk` does it with the feature `services`:
+
+```rust
+let mut sandbox = Sandbox::start(&socket, request, &files)?;
+let code = sandbox.wait()?;
+```
+
+One connection is one sandbox. The first line is the request, and the answers are lines of JSON too:
+
+```json
+{"method":"sandbox/run","params":{"program":"/bin/sh","args":["-c","make"],"workingDir":"/data/work","read":["/usr","/lib","/lib64"],"write":["/data/work"],"execute":["/usr","/bin","/lib","/lib64"]}}
+```
+
+- `sandbox/started`, then `sandbox/ended` with the `code`: the exit code, or 128 plus the signal. Or `sandbox/refused` with the `reason`
+- `program`, `args`, `env`, `workingDir` — What to run. `env` is everything it gets, and other programs of the user can read it: send a secret some other way
+- `read`, `write`, `execute` — What it may use, at the same path as outside. A missing path is skipped
+- `sockets` — Folders where it may create Unix sockets
+- `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
+- `loopback` — `true` lets it use TCP with itself. It never reaches anything else
+- `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
+- `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
+
+A sandbox never has more than its service:
+
+- One path that the service can't use that way itself refuses the whole request. Links count as what they lead to.
+- A mount inside a folder of `execute` needs a `source` that the service may run too, and a writable one inside a folder of `sockets` one where it may create sockets. Behind a link, or inside a folder that the service can change, this holds for every mount, whenever the request has such a list. `/dev/null` and empty folders are always fine.
+- What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused behind a link, or inside a folder that the service can change.
+- The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A read-only mount can cover something in them, but not what Ruvi's own program loads, nor through a link or inside another such mount.
+- Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` comes when they are all gone.
+- 64 sandboxes at once, with 256 paths each.
+
+It needs Linux with Landlock, and bubblewrap 0.12 or newer, not setuid. Ruvi tries bubblewrap first and refuses one with the flaw CVE-2026-87766. No option turns this off: update bubblewrap with your system's package manager.
+
+To test a service without Ruvi around it, build the example `service_sandboxes` from Ruvi's repository: it answers these requests with the same code.
+
 ### Without a sandbox: `allow_unsandboxed`
 
 There, a plugin can do everything you can, so it doesn't start unless its table has `allow_unsandboxed = true`. Ruvi then warns once. Allow only plugins you trust.

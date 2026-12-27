@@ -16,27 +16,27 @@ pub const BUBBLEWRAP_ERROR_PREFIX: &str = "bwrap: ";
 pub(super) const BWRAP_UNSHARE_ALL: &str = "--unshare-all";
 /// bubblewrap: insist on a new user namespace, which
 /// [`BWRAP_DISABLE_USERNS`] needs.
-const BWRAP_UNSHARE_USER: &str = "--unshare-user";
+pub(super) const BWRAP_UNSHARE_USER: &str = "--unshare-user";
 /// bubblewrap 0.8+: no further user namespaces inside, a frequent way into
 /// kernel bugs.
-const BWRAP_DISABLE_USERNS: &str = "--disable-userns";
+pub(super) const BWRAP_DISABLE_USERNS: &str = "--disable-userns";
 /// bubblewrap: kill the sandbox when Ruvi dies.
 pub(super) const BWRAP_DIE_WITH_PARENT: &str = "--die-with-parent";
 /// bubblewrap: new session, so the plugin cannot inject input into a
 /// terminal (`TIOCSTI`).
 pub(super) const BWRAP_NEW_SESSION: &str = "--new-session";
 /// bubblewrap: a minimal `/dev` (`null`, `zero`, `random`, `urandom`...).
-const BWRAP_DEV: &str = "--dev";
+pub(super) const BWRAP_DEV: &str = "--dev";
 /// bubblewrap: a `/proc` for the new PID namespace.
-const BWRAP_PROC: &str = "--proc";
+pub(super) const BWRAP_PROC: &str = "--proc";
 /// bubblewrap: read-only bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_RO_BIND_TRY: &str = "--ro-bind-try";
 /// bubblewrap: read-write bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_BIND_TRY: &str = "--bind-try";
 /// Where bubblewrap mounts its own `/dev`.
-const DEV_DIR: &str = "/dev";
+pub(super) const DEV_DIR: &str = "/dev";
 /// Where bubblewrap mounts its own `/proc`.
-const PROC_DIR: &str = "/proc";
+pub(super) const PROC_DIR: &str = "/proc";
 
 /// How a sandboxed program is started: through the `ruvi` trampoline, and
 /// inside bubblewrap when it is installed.

@@ -18,6 +18,9 @@ use super::own_files::OwnFiles;
 use super::way::{follow, on_disk};
 use crate::no_links;
 
+#[cfg(target_os = "linux")]
+mod opened;
+
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
 /// Between the device and the inode in the arguments.
@@ -53,7 +56,11 @@ pub struct Place {
     /// Device and inode, or `None` when nothing was there.
     id: Option<(u64, u64)>,
     /// Kept open, so that the system gives the inode to no other file.
-    _open: Option<Arc<File>>,
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only a service's sandboxes read it")
+    )]
+    open: Option<Arc<File>>,
 }
 
 impl PartialEq for Place {
@@ -67,16 +74,16 @@ impl Eq for Place {}
 impl Place {
     const NOTHING: Self = Self {
         id: None,
-        _open: None,
+        open: None,
     };
 
     /// Opens `real` without following any link in it.
-    fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
+    pub(super) fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
         match no_links::find(real) {
             Ok(None) => Err(Refused::Link(real.to_path_buf())),
             Ok(Some((file, meta))) if meta.is_dir() || !folder => Ok(Self {
                 id: Some(file_id(&meta)),
-                _open: file.map(Arc::new),
+                open: file.map(Arc::new),
             }),
             Ok(Some(_)) => Err(Refused::Link(real.to_path_buf())),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::NOTHING),
@@ -114,7 +121,7 @@ impl Place {
         let (device, inode) = arg.split_once(ID_SEPARATOR)?;
         Some(Self {
             id: Some((device.parse().ok()?, inode.parse().ok()?)),
-            _open: None,
+            open: None,
         })
     }
 }
@@ -301,7 +308,7 @@ impl Places {
         let place = Place::open(&self.real(path), false)?;
         Ok(Place {
             id: place.id,
-            _open: None,
+            open: None,
         })
     }
 

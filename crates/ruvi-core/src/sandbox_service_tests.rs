@@ -323,3 +323,58 @@ fn a_socket_is_in_ruvis_folder_and_fits_the_system() {
     let refused = folders.socket(&long(108), "demo").unwrap_err();
     assert!(refused.to_string().contains("XDG_RUNTIME_DIR"), "{refused}");
 }
+
+#[test]
+fn a_smaller_sandbox_gets_no_more_than_this_policy() {
+    use crate::sandbox::ServiceGrants;
+    use ruvi_plugin_sdk::services::SandboxRequest;
+
+    let world = World::new();
+    let policy = world.policy(&[
+        Capability::ProjectRead,
+        Capability::ProjectWrite,
+        Capability::Exec,
+        Capability::ListenLocal,
+    ]);
+    let folders = world.folders();
+    let data = world.at("plugin-data/demo");
+    let other = data.join("projects/other");
+    std::fs::create_dir(&other).unwrap();
+    let grants = ServiceGrants::new(&policy, &[world.at("runtime")]).unwrap();
+    let ask = |read: &[&Path], write: &[&Path], execute: &[&Path], listen: &[&Path]| {
+        let list = |paths: &[&Path]| paths.iter().map(|path| path.to_path_buf()).collect();
+        let request = SandboxRequest {
+            program: "true".to_owned(),
+            working_dir: PathBuf::from("/"),
+            read: list(read),
+            write: list(write),
+            execute: list(execute),
+            sockets: list(listen),
+            ..SandboxRequest::default()
+        };
+        grants.plan(&request)
+    };
+    let (own, shared) = (folders.own(), folders.shared());
+    let project = world.at("project");
+    assert!(ask(&[own], &[own], &[own], &[own]).is_ok());
+    assert!(ask(&[], &[shared, &project], &[], &[]).is_ok());
+
+    for hidden in [&data, &other, &world.at("home"), &world.at("runtime")] {
+        assert!(ask(&[hidden], &[], &[], &[]).is_err(), "{hidden:?}");
+    }
+    for fixed in [
+        project.join(".git"),
+        project.join(".git/objects"),
+        world.at("plugin-services/demo/key.toml"),
+        world.at("plugin-services/demo/1.0.0"),
+        world.at("plugin-sidecars/demo"),
+    ] {
+        assert!(ask(&[&fixed], &[], &[], &[]).is_ok(), "{fixed:?}");
+        assert!(ask(&[], &[&fixed], &[], &[]).is_err(), "{fixed:?}");
+    }
+    // Neither what all the plugin's services share, nor the project.
+    for not_run in [shared, &project] {
+        assert!(ask(&[], &[], &[not_run], &[]).is_err(), "{not_run:?}");
+        assert!(ask(&[], &[], &[], &[not_run]).is_err(), "{not_run:?}");
+    }
+}
