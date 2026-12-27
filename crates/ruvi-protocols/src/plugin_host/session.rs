@@ -290,6 +290,19 @@ fn resolve_program(program: &str, cwd: &Path) -> PathBuf {
     }
 }
 
+fn initialize_params(launch: &Launch) -> InitializeParams {
+    InitializeParams {
+        protocol_version: PROTOCOL_VERSION,
+        ruvi_version: env!("CARGO_PKG_VERSION").to_owned(),
+        name: launch.name.clone(),
+        granted: launch.granted.clone(),
+        data_dir: launch.data_dir.clone(),
+        root: launch.root.clone(),
+        service_socket: None,
+        config: launch.config.clone(),
+    }
+}
+
 impl Session {
     /// Spawns the plugin and runs the `initialize` handshake. Must run
     /// inside a tokio runtime. Returns the session and the mailbox of what
@@ -359,16 +372,7 @@ impl Session {
                 label: "plugin",
             },
         );
-        let params = InitializeParams {
-            protocol_version: PROTOCOL_VERSION,
-            ruvi_version: env!("CARGO_PKG_VERSION").to_owned(),
-            name: launch.name.clone(),
-            granted: launch.granted.clone(),
-            data_dir: launch.data_dir.clone(),
-            root: launch.root.clone(),
-            service_socket: None,
-            config: launch.config.clone(),
-        };
+        let params = initialize_params(launch);
         // Dropping `child` on an error below kills the process.
         let value = tokio::time::timeout(
             options.startup_timeout,
