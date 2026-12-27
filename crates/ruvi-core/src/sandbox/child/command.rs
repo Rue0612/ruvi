@@ -230,7 +230,9 @@ mod tests {
             working_dir: "/".into(),
         };
         let own = std::env::current_exe().unwrap();
-        let trampoline = Trampoline::open(&own).unwrap();
+        // Not `Trampoline::open`: another test loads a grammar from a temporary
+        // folder into this process, which it rightly refuses.
+        let trampoline = Trampoline(File::open(own).unwrap());
         let null = File::open("/dev/null").unwrap();
         let command = sandbox
             .command(&trampoline, null.as_fd(), null.as_fd())

@@ -14,6 +14,9 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+#[cfg(target_os = "linux")]
+mod opened;
+
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
 /// Between the device and the inode in the arguments.
@@ -85,20 +88,6 @@ impl Place {
                 source,
             }),
         }
-    }
-
-    /// Opens `real` without following any link in it. `None` when nothing is
-    /// there.
-    #[cfg(target_os = "linux")]
-    pub(super) fn find(real: &Path) -> Result<Option<Self>, Refused> {
-        let place = Self::open(real, false)?;
-        Ok(place.id.is_some().then_some(place))
-    }
-
-    /// The file itself, kept open since the check.
-    #[cfg(target_os = "linux")]
-    pub(super) fn file(&self) -> Option<&Arc<File>> {
-        self.open.as_ref()
     }
 
     /// Whether the open `file` is the one that was there.
