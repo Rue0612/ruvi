@@ -25,3 +25,7 @@ pub mod site_filter;
 pub const fn protocols_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[cfg(test)]
+#[path = "../../test-support/needs.rs"]
+mod needs;

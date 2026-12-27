@@ -105,6 +105,13 @@ impl Docked {
             input.focused |= take;
             return take;
         }
+        if self.is_paste_key(key) {
+            self.paste_image(editor);
+            return true;
+        }
+        let Some(input) = self.inputs.get_mut(&tab) else {
+            return false;
+        };
         match input_key(key) {
             InputKey::Submit => self.submit(tab, marked),
             InputKey::Leave => input.focused = false,
@@ -124,8 +131,43 @@ impl Docked {
                 }
             }
         }
+        self.refresh_images();
         let _ = self.sync_rows(editor);
         true
+    }
+
+    /// Whether `key` pastes an image.
+    fn is_paste_key(&self, key: KeyPress) -> bool {
+        single_key(&self.image_options.paste_key).is_ok_and(|wanted| wanted == key.normalized())
+    }
+
+    /// Puts the copied image in the focused box of the active tab, or says
+    /// why not. A box that takes no images ignores the key.
+    fn paste_image(&mut self, editor: &mut EditorState) {
+        let Some(input) = self.inputs.get_mut(&editor.active_tab_id()) else {
+            return;
+        };
+        let Some(images) = input.images.as_mut() else {
+            return;
+        };
+        let options = &self.image_options;
+        match self.pasted.save(&options.paste, options.max_bytes) {
+            Ok(path) => input.text.insert(&images.add_pasted(path)),
+            Err(problem) => self.notice = Some(format!("WARN image: {problem}")),
+        }
+        self.refresh_images();
+        let _ = self.sync_rows(editor);
+    }
+
+    /// Looks again at the images each box carries.
+    pub(super) fn refresh_images(&mut self) {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let max = self.image_options.max_bytes;
+        for input in self.inputs.values_mut() {
+            if let Some(images) = input.images.as_mut() {
+                images.refresh(input.text.text(), home.as_deref(), max);
+            }
+        }
     }
 
     /// Pastes `text` into the focused input of the active tab. Returns
@@ -138,6 +180,7 @@ impl Docked {
             return false;
         }
         input.text.insert(text);
+        self.refresh_images();
         let _ = self.sync_rows(editor);
         true
     }

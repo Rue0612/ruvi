@@ -1,0 +1,184 @@
+//! The picker's lists that need the editor or the modal engine: the word under
+//! the cursor (`<leader>sw`), help (`<leader>sh`), keys (`<leader>sk`) and
+//! commands (`<leader>sc`), and what choosing from them does. Also the files of
+//! Ruvi's config folder (`<leader>sr`), as the host knows where it is.
+
+use std::path::Path;
+
+use ruvi_modal::keymap_spec::name_of_action;
+use ruvi_modal::{KeyScope, KeymapRegistry, word_under_cursor};
+
+use crate::app::read_only_view::open_help_topic;
+use crate::cmdline_completion::listed_commands;
+use crate::features::picker::{self, ListItem, Picker};
+use crate::*;
+
+const WORD: &str = "picker.word";
+const HELP: &str = "picker.help";
+const KEYMAPS: &str = "picker.keymaps";
+const COMMANDS: &str = "picker.commands";
+const CONFIG: &str = "picker.config";
+
+/// Said when the system names no folder for the config.
+const NO_CONFIG_DIR: &str = "No config folder on this system";
+/// Said when there is no word to search for.
+const NO_WORD: &str = "No word under the cursor";
+
+/// Whether `id` is a list this module opens.
+pub(crate) fn is_command(id: &str) -> bool {
+    [WORD, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
+}
+
+/// Opens the list `id` names.
+pub(crate) fn open(
+    id: &str,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) {
+    let tab_root = services
+        .externals
+        .as_ref()
+        .and_then(|ext| ext.active_tab_root(editor))
+        .map(Path::to_path_buf);
+    if id == CONFIG {
+        let Some(paths) = services.xdg_paths.clone() else {
+            modal.set_status_message(Some(NO_CONFIG_DIR.to_owned()));
+            return;
+        };
+        // With no file yet there is nothing to list: start one.
+        let file = paths.config_file();
+        if !file.exists() {
+            let open = vec![HostRequest::OpenFile(file)];
+            super::actions::apply_host_requests(open, editor, modal, config, grid, services);
+            return;
+        }
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_in(paths.config_dir);
+        }
+        return;
+    }
+    services.plugins.load(picker::PLUGIN_NAME);
+    let Some(picker) = services.plugins.get_mut::<Picker>() else {
+        return;
+    };
+    picker.follow_tab_root(tab_root.as_deref());
+    match id {
+        WORD => match word_under_cursor(editor.active_buffer(), editor.cursor()) {
+            Some(word) => picker.open_word(word),
+            None => modal.set_status_message(Some(NO_WORD.to_owned())),
+        },
+        HELP => picker.open_list(" Help ", help_items()),
+        KEYMAPS => picker.open_list(" Keymaps ", key_items(modal.registry())),
+        COMMANDS => {
+            let items = command_items(modal);
+            picker.open_list(" Commands ", items);
+        }
+        _ => {}
+    }
+}
+
+fn help_items() -> Vec<ListItem> {
+    help::all_tags()
+        .into_iter()
+        .map(|(tag, topic)| ListItem {
+            request: HostRequest::Help(tag.clone()),
+            name: tag,
+            about: topic.to_owned(),
+        })
+        .collect()
+}
+
+fn command_items(modal: &ModalEngine) -> Vec<ListItem> {
+    listed_commands(modal.user_commands())
+        .into_iter()
+        .map(|(line, about)| ListItem {
+            name: format!(":{}", line.trim_end()),
+            about,
+            request: HostRequest::CommandLine(line),
+        })
+        .collect()
+}
+
+/// What choosing a key does: a command runs; anything else is only named, since
+/// it may move, edit or quit, and is meant to be typed.
+fn key_request(mode: Mode, keys: &str, action: Action) -> HostRequest {
+    match action {
+        Action::Custom(_) if mode == Mode::Normal => HostRequest::Run(action),
+        _ => HostRequest::Message(format!("Press {keys} to run it")),
+    }
+}
+
+/// The keys of the modes, sorted by mode and key. Keys that only work inside a
+/// window of their own are left out.
+fn key_items(registry: &KeymapRegistry) -> Vec<ListItem> {
+    let mut rows: Vec<(&'static str, String, String, HostRequest)> = Vec::new();
+    for (scope, entry) in registry.all_entries() {
+        let (KeyScope::Global(mode) | KeyScope::ModeFiletype { mode, .. }) = scope else {
+            continue;
+        };
+        let label = match mode {
+            Mode::Normal => "n",
+            Mode::Insert => "i",
+            Mode::Command => "c",
+            Mode::Visual(_) => "v",
+            Mode::OperatorPending => "o",
+            Mode::Select => "s",
+        };
+        let keys = entry.sequence.to_notation();
+        let about = if entry.description.is_empty() {
+            name_of_action(&entry.action).unwrap_or_default()
+        } else {
+            entry.description.to_string()
+        };
+        // The three kinds of Visual mode share their keys.
+        if !rows.iter().any(|r| r.0 == label && r.1 == keys) {
+            let request = key_request(mode, &keys, entry.action);
+            rows.push((label, keys, about, request));
+        }
+    }
+    rows.sort_by(|a, b| (a.0 != "n", a.0, &a.1).cmp(&(b.0 != "n", b.0, &b.1)));
+    rows.into_iter()
+        .map(|(label, keys, about, request)| ListItem {
+            name: format!("{label}  {keys}"),
+            about,
+            request,
+        })
+        .collect()
+}
+
+/// Does what was chosen from one of these lists.
+pub(crate) fn accept(
+    chosen: HostRequest,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) {
+    match chosen {
+        HostRequest::Help(tag) => {
+            open_help_topic(Some(&tag), editor, modal, services.tree_float);
+        }
+        HostRequest::CommandLine(line) => modal.open_command_line(&line, editor),
+        HostRequest::Run(action) => {
+            // Only commands come here, and no command quits.
+            if let Err(err) = super::actions::execute_single_action(
+                action, editor, modal, config, grid, None, services,
+            ) {
+                modal.set_status_message(Some(err.to_string()));
+            }
+        }
+        _ => {}
+    }
+    if viewports_need_sync(editor, grid.width(), grid.height()) {
+        sync_viewport(editor, grid.width(), grid.height());
+    }
+}
+
+#[cfg(test)]
+#[path = "search_lists_tests.rs"]
+mod tests;

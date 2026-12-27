@@ -146,9 +146,9 @@ pub(crate) fn handle_mouse_event(
     }
 }
 
-/// A left click on the tabline row: a tab's close icon closes that tab, the
-/// `X` in the last column closes the current tab (Neovim), a tab switches to
-/// it, and a double click keeps the preview tab. Returns `true` when something changed.
+/// A left click on the tabline row: a tab's close icon closes that tab, a tab
+/// switches to it, and a double click keeps the preview tab. Returns `true`
+/// when something changed.
 fn tabline_click(
     column: u16,
     editor: &mut EditorState,
@@ -157,12 +157,7 @@ fn tabline_click(
 ) -> bool {
     let tabs = editor.tab_snapshots();
     let tab_close = editor.tab_close().clone();
-    let closing = if tabline_close_hit(&tabs, &tab_close, term_cols, column, 0) {
-        Some(editor.active_tab_id())
-    } else {
-        tabline_tab_close_hit(&tabs, &tab_close, term_cols, column, 0)
-    };
-    if let Some(tab) = closing {
+    if let Some(tab) = tabline_tab_close_hit(&tabs, &tab_close, term_cols, column, 0) {
         if tab == editor.active_tab_id() {
             modal.exit_visual_on_focus_change();
         }

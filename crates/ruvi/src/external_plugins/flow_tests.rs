@@ -84,6 +84,9 @@ fn open_params() -> UiFlowOpenParams {
                     review: ReviewId(3),
                     file: Some("src/auth.rs".into()),
                     hunk: Some(0),
+                    line: None,
+                    end_line: None,
+                    side: None,
                     layout: Some(ReviewLayout::SideBySide),
                 },
                 actions: Vec::new(),
@@ -100,6 +103,9 @@ fn open_params() -> UiFlowOpenParams {
                     review: ReviewId(4),
                     file: Some("tests/auth.rs".into()),
                     hunk: Some(1),
+                    line: None,
+                    end_line: None,
+                    side: None,
                     layout: Some(ReviewLayout::Inline),
                 },
                 actions: Vec::new(),
@@ -156,6 +162,7 @@ fn rpc_lifecycle_jumps_across_buffer_reviews_and_views() {
             review: ReviewId(4),
             file: Some(PathBuf::from("tests/auth.rs")),
             hunk: Some(1),
+            lines: None,
             layout: Some(ReviewLayout::Inline),
         })
     );
@@ -187,6 +194,7 @@ fn rpc_lifecycle_jumps_across_buffer_reviews_and_views() {
             review: ReviewId(3),
             file: Some(PathBuf::from("src/auth.rs")),
             hunk: Some(0),
+            lines: None,
             layout: Some(ReviewLayout::SideBySide),
         })
     );
@@ -331,6 +339,7 @@ fn code_as_button_anchors_jump_to_targets() {
             review: ReviewId(4),
             file: Some(PathBuf::from("tests/auth.rs")),
             hunk: Some(1),
+            lines: None,
             layout: Some(ReviewLayout::Inline),
         })
     );
