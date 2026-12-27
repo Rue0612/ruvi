@@ -280,7 +280,7 @@ impl ProjectRoot {
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
-    /// They count for every project, since `..` starts from there too.
+    /// For a project named from there, also with `..`.
     #[must_use]
     pub fn opened_from(mut self, shell_dir: &Path) -> Self {
         if shell_dir.is_absolute() {

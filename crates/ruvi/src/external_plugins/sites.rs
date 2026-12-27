@@ -23,17 +23,24 @@ pub(super) struct Listed {
 
 /// What `spec` gives of the `requested` sites in the project at `root`, and
 /// what to say about the rest.
-fn resolve(
+pub(super) fn resolve(
     spec: &PluginSpec,
     requested: &[Site],
     root: Option<&ProjectRoot>,
 ) -> (BTreeSet<Site>, Option<String>) {
     let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-    let table = spec.sites_table(root, requested);
-    (
-        granted_sites(requested, &resolved.sites),
-        blocked_sites_message(&spec.name, requested, &resolved.sites, &table),
-    )
+    let table = spec.sites_table(root);
+    let blocked = blocked_sites_message(&spec.name, requested, &resolved.sites, &table);
+    // Then writing the site in a table is not what helps.
+    let limited = || {
+        Some(format!(
+            "Plugin {} {}",
+            spec.name,
+            spec.limit_message(root?)?
+        ))
+    };
+    let blocked = blocked.map(|message| limited().unwrap_or(message));
+    (granted_sites(requested, &resolved.sites), blocked)
 }
 
 /// The table of `name`; an empty one, which allows nothing, when `tables` has
@@ -102,11 +109,13 @@ pub(crate) fn same_sites(a: &PluginTables, b: &PluginTables) -> bool {
                 let projects: Vec<_> = spec
                     .projects
                     .iter()
-                    .filter_map(|p| Some((p.path.clone(), p.sites.clone()?)))
+                    .map(|p| (p.path.clone(), p.sites.clone()))
                     .collect();
                 (name.clone(), spec.sites.clone(), projects)
             })
-            .filter(|(_, sites, projects)| !sites.is_empty() || !projects.is_empty())
+            .filter(|(_, sites, projects)| {
+                !sites.is_empty() || projects.iter().any(|(_, sites)| sites.is_some())
+            })
             .collect::<Vec<_>>()
     };
     listed(a) == listed(b)

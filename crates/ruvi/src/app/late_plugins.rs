@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use ruvi_core::project::holds_home;
-use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
 
 use crate::*;
 
@@ -21,6 +21,8 @@ pub(crate) struct PluginLoader {
     /// The project root the plugins resolve paths against; `None` when Ruvi
     /// is open in the home directory, which is never a plugin's project.
     root: Option<PathBuf>,
+    /// Whether `root` was named from the shell's working directory.
+    from_shell_dir: bool,
     /// Wakes the event loop when a plugin has news.
     wake: Arc<dyn Fn() + Send + Sync>,
     /// Tells the event loop that `packages/run` changed packages.
@@ -57,12 +59,31 @@ impl PluginLoader {
         });
         Self {
             root: plugin_root(root, etcetera::home_dir().ok().as_deref()),
+            from_shell_dir: false,
             wake,
             on_packages_changed,
             waiting_home: None,
             term_size: None,
             sandbox: external_plugins::sandbox_launcher,
         }
+    }
+
+    /// Notes that the project was named from the shell's working directory: the
+    /// links the user went through to get there lead to it.
+    pub(crate) const fn named_from_shell_dir(&mut self) {
+        self.from_shell_dir = true;
+    }
+
+    /// The project, with the way the user took there.
+    fn project(&self) -> Option<ProjectRoot> {
+        /// Set by shells: the working directory with the links the user typed.
+        const SHELL_DIR_VAR: &str = "PWD";
+        let project = ProjectRoot::new(self.root.as_deref()?);
+        let shell_dir = std::env::var_os(SHELL_DIR_VAR).filter(|_| self.from_shell_dir);
+        Some(match shell_dir {
+            Some(dir) => project.opened_from(Path::new(&dir)),
+            None => project,
+        })
     }
 
     /// Updates the terminal size remembered for a late-installed home plugin.
@@ -84,7 +105,7 @@ impl PluginLoader {
             Ok(sandbox) => external_plugins::Externals::load(
                 config,
                 paths,
-                self.root.as_deref(),
+                self.project(),
                 sandbox.as_ref(),
                 Arc::clone(&self.wake),
                 Arc::clone(&self.on_packages_changed),
