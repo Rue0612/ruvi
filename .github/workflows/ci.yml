@@ -115,13 +115,15 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The sandbox tests also run plugins inside bubblewrap (decision
-      # 0009) and fail on GitHub Actions when it is missing. Ubuntu 24.04
+      # 0009) and fail on GitHub Actions when it is missing, or older than
+      # what a service's sandboxes need (decision 0068). Ubuntu 24.04
       # forbids unprivileged user namespaces through AppArmor, which
       # bubblewrap needs, so the runner allows them.
       - name: Install bubblewrap
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
+          sudo apt-get install -y -q meson pkg-config libcap-dev
+          sudo ./scripts/install-bubblewrap.sh /usr/local
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
       # One pass covers the whole workspace: with RUVI_VIM_ORACLE=1, the

@@ -18,6 +18,8 @@ pub mod jsonrpc;
 pub mod lsp;
 pub mod plugin;
 pub mod plugin_host;
+#[cfg(target_os = "linux")]
+pub mod service_sandbox;
 pub mod site_filter;
 
 /// Returns the crate version string for `ruvi-protocols`.

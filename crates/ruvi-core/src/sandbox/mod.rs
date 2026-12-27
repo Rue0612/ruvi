@@ -36,6 +36,9 @@
 //! ([`Place`], decision 0065).
 
 mod bwrap;
+#[cfg(target_os = "linux")]
+mod bwrap_trial;
+mod child;
 mod folders;
 mod git;
 mod places;
@@ -56,6 +59,13 @@ pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLaunch
 #[cfg(test)]
 use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
+};
+#[cfg(target_os = "linux")]
+pub use self::bwrap_trial::{BubblewrapProblem, ServiceBubblewrap, follows_links};
+pub use self::child::ChildRules;
+#[cfg(target_os = "linux")]
+pub use self::child::{
+    ChildCommand, ChildSandbox, MAX_PATHS, NotGranted, ServiceGrants, Trampoline, TrampolineError,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};

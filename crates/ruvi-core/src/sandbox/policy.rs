@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use super::child::{CHILD_FLAG, ChildRules};
 use super::places::{Place, Places, ProjectRoot, Refused};
 use super::untrusted::{LastLink, open_plain};
 use super::{
@@ -55,6 +56,8 @@ pub struct SandboxPolicy {
     /// nothing when one is another file, or when a path to read or change
     /// isn't here nor [the system's](Self::is_system).
     pub places: BTreeMap<PathBuf, Place>,
+    /// Set for a sandbox that a plugin's service asked for.
+    pub child: Option<ChildRules>,
 }
 
 /// What the trampoline was asked to run.
@@ -77,6 +80,9 @@ pub enum ArgsError {
     /// A `--place` without a valid file after its path.
     #[error("`{PLACE_FLAG}` needs a path and which file it is")]
     BadPlace,
+    /// An option whose value makes no sense.
+    #[error("`{0}` needs a valid value")]
+    BadValue(String),
     /// An option the trampoline does not know.
     #[error("unknown option `{0}`")]
     Unknown(String),
@@ -151,6 +157,7 @@ impl SandboxPolicy {
             args.push(OsString::from(PLUGIN_FLAG));
             args.push(OsString::from(plugin));
         }
+        args.extend(self.child.iter().flat_map(ChildRules::to_args));
         args.push(OsString::from(PROGRAM_SEPARATOR));
         args
     }
@@ -210,7 +217,18 @@ impl SandboxPolicy {
                 Some(WRITE_FLAG) => &mut policy.write,
                 Some(EXECUTE_FLAG) => &mut policy.execute,
                 Some(LISTEN_LOCAL_FLAG) => &mut policy.listen_local,
-                _ => return Err(ArgsError::Unknown(arg.to_string_lossy().into_owned())),
+                Some(CHILD_FLAG) => {
+                    policy.child = Some(ChildRules::default());
+                    continue;
+                }
+                other => {
+                    if let (Some(child), Some(flag)) = (&mut policy.child, other)
+                        && child.read_arg(flag, || args.next())?
+                    {
+                        continue;
+                    }
+                    return Err(ArgsError::Unknown(arg.to_string_lossy().into_owned()));
+                }
             };
             let path = args
                 .next()
