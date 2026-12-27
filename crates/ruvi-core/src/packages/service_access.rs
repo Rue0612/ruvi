@@ -6,6 +6,7 @@
 //! it can run on a thread that is given up when a project's disk hangs.
 //! [`ServiceAccess::prepare`] makes what the sandbox needs to exist.
 
+use crate::persistence::create_private_dir;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::Write as _;
@@ -444,11 +445,7 @@ fn table_text(spec: &PluginSpec, resolved: ResolvedPluginSpec) -> Result<String,
 /// keeps the file it started with.
 fn write_config(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(path);
-    let mut make = std::fs::DirBuilder::new();
-    make.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
-    make.create(dir)?;
+    create_private_dir(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(text.as_bytes())?;
     file.persist(path)?;

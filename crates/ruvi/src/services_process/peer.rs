@@ -20,7 +20,9 @@ pub(super) fn is_same_user(stream: &UnixStream) -> bool {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Guests {
     /// The windows' plugins: anyone in a sandbox of bubblewrap, which shows
-    /// each plugin only the sockets of its own services.
+    /// each plugin only the sockets of its own services. A plugin outside of it
+    /// can still hand the open folder of a socket to one inside (decision 0071,
+    /// Limits).
     Sandboxed,
     /// The programs of one sandbox.
     Of(Namespace),

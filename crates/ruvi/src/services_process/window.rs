@@ -228,7 +228,7 @@ impl ServicesProcess {
 }
 
 /// Connects to the socket at `path` without waiting for room in its queue.
-fn open_socket(path: &Path) -> Result<UnixStream, Errno> {
+pub(super) fn open_socket(path: &Path) -> Result<UnixStream, Errno> {
     let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
     let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
     connect(&socket, &SocketAddrUnix::new(path)?)?;

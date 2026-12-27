@@ -123,7 +123,7 @@ fn a_start_while_one_ends_waits_and_gets_a_new_one() {
     // The old one still works after it stopped taking windows.
     assert_eq!(busy.say("end"), "ending");
     until("its socket goes", || {
-        !old.exists() || Talk::to(&old).say("wait 0").is_empty()
+        Talk::try_to(&old).is_none_or(|mut late| late.say("wait 0").is_empty())
     });
     let answer = user.ask();
     assert!(answer.contains(STARTED), "{answer}");

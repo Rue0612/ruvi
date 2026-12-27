@@ -21,6 +21,18 @@ use crate::config::{RuviConfig, XdgPaths};
 use crate::service::Services;
 use crate::services_process::is_reached_from;
 
+impl Declared {
+    fn by(manifest: PluginManifestFile) -> Self {
+        let activation = manifest.activation;
+        Self {
+            commands: activation.commands,
+            keys: activation.keys,
+            filetypes: activation.filetypes.into_iter().collect(),
+            startup: activation.startup,
+        }
+    }
+}
+
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
     /// Returns `None` when there is nothing to run. Problems with one plugin
@@ -175,15 +187,8 @@ impl Externals {
                 let plugins = self.by_filetype.entry(filetype.clone()).or_default();
                 plugins.push(spec.name.clone());
             }
-            self.declared.insert(
-                spec.name.clone(),
-                Declared {
-                    commands: manifest.activation.commands.clone(),
-                    keys: manifest.activation.keys.clone(),
-                    filetypes: manifest.activation.filetypes.iter().cloned().collect(),
-                    startup: manifest.activation.startup,
-                },
-            );
+            self.declared
+                .insert(spec.name.clone(), Declared::by(manifest));
             added.push(spec.name.clone());
         }
         if has_service {

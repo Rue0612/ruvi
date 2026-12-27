@@ -44,6 +44,34 @@ fn it_ends_when_the_last_window_closes() {
     assert!(user.wait(process).success());
 }
 
+/// Why: with the umask of Ubuntu and Fedora, `ruvi --sync` made a data
+/// directory that the user's group could write in, and no service started.
+#[test]
+fn it_runs_in_the_directories_that_ruvi_makes_with_any_umask() {
+    let Some(mut user) = User::new() else { return };
+    std::fs::create_dir_all(user.config()).unwrap();
+    // Nothing to download.
+    let config = "[servers]\nensure_installed = []\n[treesitter]\nensure_installed = []\n";
+    std::fs::write(format!("{}/config.toml", user.config()), config).unwrap();
+    let with_umask = |arg: &str| {
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", "umask 002; exec \"$0\" \"$1\"", RUVI, arg])
+            .env_clear()
+            .env("HOME", user.tmp.path())
+            .env("XDG_RUNTIME_DIR", user.runtime());
+        shell
+    };
+    let synced = with_umask("--sync").output().unwrap();
+    assert!(synced.status.success(), "{synced:?}");
+    let data = user.tmp.path().join(".local/share/ruvi");
+    assert_eq!(mode(&data), 0o700);
+    let process = with_umask("--services").spawn().unwrap();
+    user.started.push(process);
+    let (_window, answer) = user.window(&hi());
+    assert!(answer.contains(r#""state":"ready""#), "{answer}");
+}
+
 #[test]
 fn several_started_at_once_leave_one() {
     let Some(mut user) = User::new() else { return };
@@ -284,7 +312,7 @@ fn it_refuses_a_place_others_can_write() {
     let output = user.command().stderr(Stdio::piped()).output().unwrap();
     assert_eq!(output.status.code(), Some(FAILURE));
     let said = String::from_utf8_lossy(&output.stderr);
-    assert!(said.contains("others can write"), "{said}");
+    assert!(said.contains("chmod go-w"), "{said}");
 }
 
 /// Why: `ruvi *` in a hostile project can put file names here.
