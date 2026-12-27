@@ -105,9 +105,3 @@ landlock = "0.4"
 seccompiler = { version = "0.5", default-features = false }
 libc = { version = "0.2", default-features = false }
 proptest = "1.12"
-
-# Line tables keep file and line numbers in panics. Full debug info makes the
-# `ruvi` binary about 340 MiB, over the 256 MiB file limit of the sandbox that
-# runs an agent's commands in ruvi-harness; this is about 130 MiB.
-[profile.dev]
-debug = "line-tables-only"
