@@ -16,6 +16,8 @@ use ruvi_core::sandbox::{
     BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, ServiceBubblewrap, Trampoline, one_start_at_a_time,
 };
 
+use super::handover::{Report, hand_over};
+
 /// Longest answer of bubblewrap about its first process.
 const MAX_INFO_LEN: u64 = 4096;
 /// Its field with the process number.
@@ -110,31 +112,33 @@ impl Running {
         Self::watch(child, info, go)
     }
 
-    /// Starts `sandbox`. It ends when the thread that calls this ends.
+    /// Starts `sandbox`. It ends when the thread that calls this ends. The
+    /// report says whether its program ran, once it ended.
     pub(super) fn start(
         bubblewrap: &ServiceBubblewrap,
         trampoline: &Trampoline,
         sandbox: &ChildSandbox,
         files: Files,
-    ) -> io::Result<Self> {
+    ) -> io::Result<(Self, Report)> {
         let (info, info_inside) = io::pipe()?;
         let (go_inside, go) = io::pipe()?;
         let made = sandbox.command(trampoline, info_inside.as_fd(), go_inside.as_fd())?;
-        let [stdin, stdout, stderr] = files.map(|file| file.map_or_else(Stdio::null, Stdio::from));
+        let [stdin, stdout, stderr] = files;
+        let (outer, report) = hand_over(stdin, stderr)?;
         let mut command = Command::new(bubblewrap.path());
         command
             .args(&made.args)
             .env_clear()
             .current_dir("/")
-            .stdin(stdin)
-            .stdout(stdout)
-            .stderr(stderr);
+            .stdin(outer.stdin)
+            .stdout(stdout.map_or_else(Stdio::null, Stdio::from))
+            .stderr(outer.stderr);
         let mut inherited = vec![info_inside.as_fd(), go_inside.as_fd()];
         inherited.extend(made.files.iter().map(|file| file.as_fd()));
         let child = spawn_with_files(&mut command, &inherited)?;
         // It must end when bubblewrap closes it.
         drop((info_inside, go_inside));
-        Self::watch(child, info, go)
+        Ok((Self::watch(child, info, go)?, report))
     }
 
     /// Finds the processes of bubblewrap, and lets the program start.

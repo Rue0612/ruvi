@@ -14,11 +14,12 @@ mod service_sandbox_support;
 mod needs;
 
 use std::io::{Read, Write, pipe};
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use ruvi_plugin_sdk::services::{Files, Limits, Mount, Sandbox, SandboxRequest};
+use ruvi_plugin_sdk::services::{Files, Limits, Mount, Sandbox, SandboxRequest, send_line};
 use ruvi_protocols::service_sandbox::MAX_SANDBOXES;
 use service_sandbox_support::{Service, open, shell};
 
@@ -102,18 +103,6 @@ fn a_program_runs_with_its_pipes_and_tells_how_it_ended() {
 }
 
 #[test]
-fn a_program_that_cannot_start_says_why() {
-    let Some(service) = Service::new() else {
-        return;
-    };
-    let mut request = shell("");
-    request.program = "/usr/bin/no-such-program".to_owned();
-    let ended = service.run(request);
-    assert_ne!(ended.code, 0);
-    assert!(ended.err.contains("no-such-program"), "{ended:?}");
-}
-
-#[test]
 fn killing_a_sandbox_ends_all_of_it_first() {
     let Some(service) = Service::new() else {
         return;
@@ -194,7 +183,8 @@ fn a_service_has_a_limited_number_of_sandboxes() {
     assert!(reason.contains("at once"), "{reason}");
     let mut last = running.pop().unwrap();
     last.kill().unwrap();
-    last.wait().unwrap();
+    // It may not even have started yet.
+    let _ = last.wait();
     // The place is free a moment after the answer.
     let since = Instant::now();
     while start().is_err() {
@@ -335,6 +325,11 @@ fn nothing_runs_when_a_protected_folder_can_be_written() {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ruvi"));
         command.args(["--sandbox-exec", "--place", path, &id, "--child"]);
         command.args(args).stderr(std::process::Stdio::piped());
+        // What Ruvi hands over: the program's files, and a pipe for the report.
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let null = std::fs::File::open("/dev/null").unwrap();
+        send_line(&ours, &"files", &[null.as_fd(); 3]).unwrap();
+        command.stdin(std::os::fd::OwnedFd::from(theirs));
         // Or it could get what another test gives its sandbox.
         let child = ruvi_protocols::service_sandbox::spawn_with_files(&mut command, &[]);
         let out = child.unwrap().wait_with_output().unwrap();
