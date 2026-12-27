@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::grid::Color;
 use ruvi_core::flow::map::{MapBoxKind, MapPlacement};
 use ruvi_core::flow::{FlowLayout, FlowNodeKind};
 use ruvi_core::layout::Rect;
@@ -15,6 +16,7 @@ fn screen(places: &[(usize, usize)], scroll: (usize, usize)) -> Vec<String> {
     let boxes = places.iter().map(|&(x, y)| MapBox {
         id: format!("{x}-{y}"),
         title: String::new(),
+        note: Vec::new(),
         body: Vec::new(),
         kind: MapBoxKind::Node(FlowNodeKind::Explain),
         x,
@@ -68,4 +70,15 @@ fn a_notice_never_covers_a_card() {
     let rows = screen(&[(40, 5), (120, 5)], (0, 0));
     let row = rows.iter().position(|r| r.contains("1 more ▸")).unwrap();
     assert!(!(5..10).contains(&row), "{rows:?}");
+}
+
+/// A notice goes beside a line between cards, not over it.
+#[test]
+fn a_notice_does_not_cut_a_line() {
+    let mut grid = CellGrid::new(RECT.width, RECT.height);
+    let line = (Color::Reset, Color::Reset, CellModifiers::NONE);
+    let middle = RECT.width / 2;
+    put_text(&mut grid, (0, middle), "───", RECT.width, line);
+    assert!(!is_blank(&grid, RECT, (middle - 4, 0), 4), "too near");
+    assert!(is_blank(&grid, RECT, (middle - 5, 0), 4));
 }

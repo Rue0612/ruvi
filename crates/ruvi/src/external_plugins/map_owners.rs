@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ruvi_core::flow::{
-    FlowLines, FlowNodeKind, FlowNodeState, FlowSession, FlowTarget, HOST_NODE_PREFIX,
-    MAX_NODE_TITLE_CHARS,
+    FlowCardState, FlowLines, FlowNodeKind, FlowNodeState, FlowSession, FlowSpan, FlowStyle,
+    FlowTarget, HOST_NODE_PREFIX, MAX_NODE_TITLE_CHARS,
 };
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 
@@ -188,15 +188,20 @@ pub(super) fn first_hunk(
 /// `flow` owns, one per file.
 pub(super) fn rest_nodes(flow: &FlowSession, review: &ReviewSession) -> Vec<FlowNodeState> {
     let from_plugin = |n: &&FlowNodeState| !n.id.starts_with(HOST_NODE_PREFIX);
-    let is_left = |index: &usize| {
+    let left = |index: usize| {
         let nodes = flow.nodes.iter().filter(from_plugin);
-        owners(nodes, review, *index).iter().any(Vec::is_empty)
+        let owners = owners(nodes, review, index);
+        owners.iter().filter(|nodes| nodes.is_empty()).count()
     };
-    let left = (0..review.files.len()).filter(is_left);
-    left.map(|index| rest_node(review, index)).collect()
+    let files = (0..review.files.len()).map(|index| (index, left(index)));
+    let files = files.filter(|(_, left)| *left > 0);
+    files
+        .map(|(index, left)| rest_node(review, index, left))
+        .collect()
 }
 
-fn rest_node(review: &ReviewSession, index: usize) -> FlowNodeState {
+/// The node for the `left` changes of file `index` that no other explains.
+fn rest_node(review: &ReviewSession, index: usize, left: usize) -> FlowNodeState {
     let path = &review.files[index].path;
     let shown = path.strip_prefix(&review.root).unwrap_or(path);
     let title = shown.display().to_string();
@@ -215,7 +220,14 @@ fn rest_node(review: &ReviewSession, index: usize) -> FlowNodeState {
         actions: Vec::new(),
         group: Some(REST_GROUP.to_owned()),
         tags: Vec::new(),
-        card: None,
+        card: Some(FlowCardState {
+            lines: vec![vec![FlowSpan {
+                text: format!("{left} change{}", if left == 1 { "" } else { "s" }),
+                style: FlowStyle::Muted,
+                ..FlowSpan::default()
+            }]],
+            ..FlowCardState::default()
+        }),
     }
 }
 

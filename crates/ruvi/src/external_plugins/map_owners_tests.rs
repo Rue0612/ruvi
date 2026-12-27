@@ -74,6 +74,8 @@ fn what_no_node_explains_gets_one_of_ruvis_own() {
     let rest = rest_nodes(&alone, &review());
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0].title, "src/lib.rs");
+    let line = &rest[0].card.as_ref().unwrap().lines[0];
+    assert_eq!(line[0].text, "2 changes");
     let mut with_rest = alone;
     assert!(with_rest.set_host_nodes(rest));
     let host = format!("{HOST_NODE_PREFIX}0");

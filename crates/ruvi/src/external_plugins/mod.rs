@@ -117,6 +117,10 @@ fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
 }
 
+fn take_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| invalid(format!("bad params: {err}")))
+}
+
 fn to_value<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }

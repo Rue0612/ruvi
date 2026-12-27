@@ -21,7 +21,6 @@ use ruvi_protocols::plugin::{
     UiInputStatusParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::chat_tab::ChatTabs;
@@ -33,7 +32,7 @@ use super::home_tab::HomeTabs;
 use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
-use super::{open, tabs, to_value};
+use super::{open, tabs, take_params, to_value};
 
 /// Whether [`PluginUi::serve`] answers `method`.
 pub(super) fn handles(method: &str) -> bool {
@@ -116,12 +115,8 @@ pub struct PluginUi {
     dirty: bool,
     /// A message about a review that arrived or a refused card, not yet shown.
     pub(super) announce: Option<String>,
-}
-
-pub(super) fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
-    serde_json::from_value(params).map_err(|err| {
-        ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
-    })
+    /// The last review that arrived, and what was said of it.
+    pub(super) arrived: Option<(u64, String)>,
 }
 
 /// What the user reads when a review stays open instead of being applied.
