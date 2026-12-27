@@ -253,7 +253,9 @@ fn a_tunnel_ends_when_the_site_takes_nothing() {
     let ended = std::iter::repeat_with(|| client.write_all(&bytes))
         .find_map(Result::err)
         .unwrap();
-    assert_eq!(ended.kind(), io::ErrorKind::BrokenPipe);
+    // The second when it closes with bytes that it hasn't read.
+    let gone = [io::ErrorKind::BrokenPipe, io::ErrorKind::ConnectionReset];
+    assert!(gone.contains(&ended.kind()), "{ended}");
 }
 
 #[test]
