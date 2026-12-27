@@ -88,6 +88,7 @@ fn stamp_of(mut file: &fs::File) -> io::Result<DiskStamp> {
 pub(crate) fn mark_written(buffer: &mut Buffer, target: &Path, stamp: DiskStamp) -> io::Result<()> {
     buffer.set_file_identity(Some(file_identity(target)?));
     buffer.set_disk_stamp(stamp);
+    buffer.follow_path();
     buffer.mark_saved();
     Ok(())
 }

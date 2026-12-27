@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use crate::no_links;
+
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
 /// Between the device and the inode in the arguments.
@@ -69,7 +71,7 @@ impl Place {
 
     /// Opens `real` without following any link in it.
     fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
-        match open_without_links(real) {
+        match no_links::find(real) {
             Ok(None) => Err(Refused::Link(real.to_path_buf())),
             Ok(Some((file, meta))) if meta.is_dir() || !folder => Ok(Self {
                 id: Some(file_id(&meta)),
@@ -114,52 +116,6 @@ impl Place {
             _open: None,
         })
     }
-}
-
-/// The open file, where the sandbox needs it, and what it is.
-type Opened = (Option<File>, std::fs::Metadata);
-
-/// Opens an absolute path one name at a time. `None` when a link is in it.
-#[cfg(target_os = "linux")]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    use rustix::fs::{CWD, Mode, OFlags, openat};
-    use rustix::io::Errno;
-
-    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut names = real.components().peekable();
-    if names.next() != Some(Component::RootDir) {
-        return Err(std::io::ErrorKind::InvalidInput.into());
-    }
-    let mut at = openat(CWD, "/", flags | OFlags::DIRECTORY, Mode::empty())?;
-    while let Some(name) = names.next() {
-        let Component::Normal(name) = name else {
-            return Err(std::io::ErrorKind::InvalidInput.into());
-        };
-        // Without `DIRECTORY`, the last name can be a file, or the link itself.
-        let kind = if names.peek().is_some() {
-            OFlags::DIRECTORY
-        } else {
-            OFlags::empty()
-        };
-        at = match openat(&at, name, flags | kind, Mode::empty()) {
-            Ok(next) => next,
-            Err(Errno::NOTDIR | Errno::LOOP) => return Ok(None),
-            Err(err) => return Err(err.into()),
-        };
-    }
-    let file = File::from(at);
-    let meta = file.metadata()?;
-    Ok((!meta.is_symlink()).then_some((Some(file), meta)))
-}
-
-/// Systems without the plugin sandbox: nothing runs with this policy.
-#[cfg(not(target_os = "linux"))]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    let meta = std::fs::symlink_metadata(real)?;
-    if meta.is_symlink() || std::fs::canonicalize(real)? != real {
-        return Ok(None);
-    }
-    Ok(Some((None, meta)))
 }
 
 #[cfg(unix)]
@@ -221,21 +177,21 @@ fn follow(path: &Path) -> Way {
 /// Systems without the plugin sandbox need only the real path.
 #[cfg(not(unix))]
 fn follow(path: &Path) -> Way {
-    let lexical = || {
-        let mut real = PathBuf::new();
-        for name in path.components() {
-            match name {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    real.pop();
-                }
-                name => real.push(name),
+    let mut real = PathBuf::new();
+    for name in path.components() {
+        match name {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                real.pop();
+            }
+            name => {
+                real.push(name);
+                real = real.canonicalize().unwrap_or(real);
             }
         }
-        real
-    };
+    }
     Way {
-        real: path.canonicalize().unwrap_or_else(|_| lexical()),
+        real,
         links: Vec::new(),
     }
 }
@@ -259,6 +215,13 @@ pub(super) fn read_untrusted(path: &Path) -> Option<String> {
     let mut text = String::new();
     file.take(MAX_LEN + 1).read_to_string(&mut text).ok()?;
     (text.len() as u64 <= MAX_LEN).then_some(text)
+}
+
+/// The real path of `path`, without links. What doesn't exist is kept as
+/// written.
+#[must_use]
+pub fn real_path(path: &Path) -> PathBuf {
+    follow(path).real
 }
 
 /// The project's folder, resolved once, when Ruvi opened it. A plugin that is

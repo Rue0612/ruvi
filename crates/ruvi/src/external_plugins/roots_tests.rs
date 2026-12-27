@@ -1,0 +1,187 @@
+//! A plugin reaches the folders Ruvi resolved when it got them, wherever
+//! their names lead later.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::sandbox::ProjectRoot;
+use ruvi_protocols::jsonrpc::ResponseError;
+use ruvi_protocols::plugin::{
+    EditorOpenParams, OpenTarget, PERMISSION_DENIED, ReviewProposeParams, TabOpenParams,
+};
+use serde_json::json;
+use tempfile::{TempDir, tempdir};
+
+use super::*;
+use crate::external_plugins::roots::Root;
+
+const PLUGIN: &str = "demo";
+const TEXT: &str = "text\n";
+
+/// A project, a plugin's data directory with a folder `work`, and a folder
+/// that is in neither, each folder with a file `a.rs`.
+struct Rig {
+    dir: TempDir,
+    ui: PluginUi,
+    editor: EditorState,
+    /// Resolved when the rig starts, as Ruvi does.
+    scope: CallScope,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let dir = tempdir().unwrap();
+        for folder in ["project", "data/work", "other"] {
+            let folder = dir.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("a.rs"), TEXT).unwrap();
+        }
+        let scope = CallScope {
+            project_root: Root::from(&ProjectRoot::new(&dir.path().join("project"))),
+            data_dir: Root::resolve(&dir.path().join("data")),
+            reads_project: true,
+        };
+        Self {
+            dir,
+            scope,
+            ui: PluginUi::default(),
+            editor: EditorState::new(),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn open_tab(&mut self, plugin: &str, root: &Path) {
+        self.try_tab(plugin, root).unwrap();
+    }
+
+    fn try_tab(&mut self, plugin: &str, root: &Path) -> Result<(), ResponseError> {
+        let scope = tabs::TabOpenScope {
+            plugin,
+            project_root: self.scope.project_root.real(),
+            plugin_data_dir: self.scope.data_dir.real(),
+            can_access_worktrees: false,
+        };
+        let params: TabOpenParams = serde_json::from_value(json!({ "root": root })).unwrap();
+        tabs::open(&mut self.editor, &mut self.ui.tabs, scope, &params).map(drop)
+    }
+
+    /// Puts a link to `other` in place of `folder`.
+    fn replace(&self, folder: &str) {
+        fs::rename(self.path(folder), self.path("moved")).unwrap();
+        symlink(self.path("other"), self.path(folder)).unwrap();
+    }
+
+    fn open(&mut self, path: &Path) -> Result<(), ResponseError> {
+        let params = EditorOpenParams {
+            path: path.to_str().unwrap().to_owned(),
+            line: None,
+            col: None,
+            target: OpenTarget::Tab,
+            focus: false,
+        };
+        let roots = self.ui.allowed_roots(PLUGIN, &self.scope);
+        let project = self.scope.project_root.real();
+        open::handle_editor_open(&mut self.editor, &params, Some(project), &roots).map(drop)
+    }
+
+    fn propose(&mut self, change: &serde_json::Value) -> Result<(), ResponseError> {
+        let params: ReviewProposeParams =
+            serde_json::from_value(json!({ "changes": [change] })).unwrap();
+        let roots = self.ui.allowed_roots(PLUGIN, &self.scope);
+        let reviews = &mut self.ui.reviews;
+        reviews
+            .propose(PLUGIN, &params, &mut self.editor, &roots)
+            .map(drop)
+    }
+
+    /// Opening, changing and deleting `path` are all refused.
+    #[track_caller]
+    fn refuses(&mut self, path: &Path) {
+        let edits = json!([{ "start": { "line": 0, "col": 0 },
+            "end": { "line": 0, "col": 0 }, "text": "NEW\n" }]);
+        let answers = [
+            ("open", self.open(path)),
+            (
+                "change",
+                self.propose(&json!({ "path": path, "edits": edits })),
+            ),
+            (
+                "delete",
+                self.propose(&json!({ "path": path, "delete": true })),
+            ),
+        ];
+        let allowed: Vec<_> = answers
+            .iter()
+            .filter(|(_, answer)| answer.as_ref().err().map(|e| e.code) != Some(PERMISSION_DENIED))
+            .collect();
+        assert!(allowed.is_empty(), "{allowed:?}");
+    }
+}
+
+#[test]
+fn a_tab_keeps_the_folder_it_was_opened_on() {
+    let mut rig = Rig::new();
+    let work = rig.path("data/work");
+    rig.open_tab(PLUGIN, &work);
+    rig.open(&work.join("a.rs")).unwrap();
+    rig.replace("data/work");
+    rig.refuses(&work.join("a.rs"));
+}
+
+#[test]
+fn the_project_stays_the_folder_ruvi_opened() {
+    let mut rig = Rig::new();
+    rig.replace("project");
+    let file = rig.path("project/a.rs");
+    rig.refuses(&file);
+}
+
+#[test]
+fn a_new_tab_is_never_on_what_replaced_a_folder() {
+    let mut rig = Rig::new();
+    rig.replace("data");
+    let (data, project) = (rig.path("data"), rig.path("project"));
+    let open = |rig: &mut Rig, root: &Path| rig.try_tab(PLUGIN, root).map_err(|err| err.code);
+    assert_eq!(open(&mut rig, &data), Err(PERMISSION_DENIED));
+    assert_eq!(open(&mut rig, &project), Ok(()));
+}
+
+#[test]
+fn the_tab_of_one_plugin_opens_nothing_to_another() {
+    let mut rig = Rig::new();
+    let other = rig.path("other");
+    rig.scope.data_dir = Root::resolve(&other);
+    rig.open_tab("neighbour", &other);
+    rig.scope.data_dir = Root::resolve(&rig.path("data"));
+    rig.refuses(&other.join("a.rs"));
+}
+
+/// The user's own link to the project keeps working, by both names.
+#[test]
+fn a_project_opened_through_a_link_is_reached_by_both_names() {
+    let mut rig = Rig::new();
+    symlink(rig.path("project"), rig.path("link")).unwrap();
+    rig.scope.project_root = Root::from(&ProjectRoot::new(&rig.path("link")));
+    for file in ["link/a.rs", "project/a.rs"] {
+        let file = rig.path(file);
+        rig.open(&file).unwrap();
+        rig.propose(&json!({ "path": file, "delete": true }))
+            .unwrap();
+    }
+    // Pointed somewhere else, it is no longer the project.
+    fs::remove_file(rig.path("link")).unwrap();
+    symlink(rig.path("other"), rig.path("link")).unwrap();
+    rig.refuses(&rig.path("link/a.rs"));
+}
+
+/// Without a project or a data directory there is no folder, not every one.
+#[test]
+fn no_folder_holds_nothing() {
+    assert!(!Root::default().holds(Path::new("/etc/hosts")));
+    assert!(!Root::default().holds(Path::new("")));
+}

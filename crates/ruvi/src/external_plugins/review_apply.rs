@@ -199,12 +199,12 @@ fn save_one(
         // Unseen, and maybe older than the file it is about to write.
         Some(id) => {
             editor
-                .reload_buffer_from_disk(id)
+                .reload_same_file(id)
                 .map_err(|err| text(err.into()))?;
             id
         }
         None => editor
-            .open_file_hidden(&plan.path)
+            .open_real_file_hidden(&plan.path)
             .map_err(|err| text(err.into()))?,
     };
     let saved = write_and_commit(plan, base, id, editor);

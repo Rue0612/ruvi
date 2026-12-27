@@ -2,8 +2,6 @@
 //! opens in tabs of its own without taking the user there (decision 0047):
 //! they may be typing, and they go to it when they want.
 
-use std::path::PathBuf;
-
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::{FlowSession, FlowTarget};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -16,6 +14,7 @@ use serde_json::Value;
 use super::host_ui::PluginUi;
 use super::map_tab::{self, MapTab};
 use super::review::PluginReviews;
+use super::roots::Root;
 use super::take_params;
 use super::to_value;
 
@@ -30,7 +29,7 @@ impl PluginUi {
         method: &str,
         params: Value,
         editor: &mut EditorState,
-        roots: &[PathBuf],
+        roots: &[Root],
     ) -> Result<Value, ResponseError> {
         match method {
             methods::REVIEW_PROPOSE => {
@@ -53,7 +52,7 @@ impl PluginUi {
         plugin: &str,
         params: &ReviewProposeParams,
         editor: &mut EditorState,
-        roots: &[PathBuf],
+        roots: &[Root],
     ) -> Result<ReviewProposeResult, ResponseError> {
         let reviews = &mut self.reviews;
         let result = editor.in_background(|e| reviews.propose(plugin, params, e, roots))?;
@@ -73,7 +72,7 @@ impl PluginUi {
         plugin: &str,
         params: &ReviewUpdateParams,
         editor: &mut EditorState,
-        roots: &[PathBuf],
+        roots: &[Root],
     ) -> Result<(), ResponseError> {
         let reviews = &mut self.reviews;
         editor.in_background(|e| reviews.update(plugin, params, e, roots))?;

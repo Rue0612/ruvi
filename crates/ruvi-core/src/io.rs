@@ -9,6 +9,7 @@ use thiserror::Error;
 
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
+use crate::no_links;
 
 mod write;
 
@@ -45,6 +46,9 @@ pub enum IoError {
     /// Normal save refused because the buffer is marked read-only.
     #[error("buffer is read-only (use force to override): {}", .0.display())]
     ReadOnly(PathBuf),
+    /// A link leads the path somewhere else than when Ruvi checked it.
+    #[error("path leads to another file now (use force to write there): {}", .0.display())]
+    Moved(PathBuf),
     /// Underlying OS I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
@@ -91,26 +95,61 @@ pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
 pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
     let meta = match fs::metadata(path) {
         Ok(m) => m,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let mut buf = Buffer::new();
-            buf.set_path(Some(path.to_path_buf()));
-            buf.set_file_identity(None);
-            buf.set_disk_stamp(DiskStamp::Absent);
-            buf.set_readonly(false);
-            buf.mark_saved();
-            return Ok(buf);
-        }
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(new_file(path)),
         Err(e) => return Err(IoError::Io(e)),
     };
 
     if meta.is_dir() {
         return Err(IoError::IsDirectory(path.to_path_buf()));
     }
+    read_open(File::open(path)?, &meta, path)
+}
 
-    let identity = identity_from_metadata(&meta);
+/// Loads the file at `real`, a path that Ruvi already resolved, as
+/// [`load_file`] does. What a link leads to is never read.
+///
+/// # Errors
+/// [`IoError::Moved`] when a link is in the path now, and those of
+/// [`load_file`].
+pub fn load_real_file(real: &Path) -> Result<Buffer, IoError> {
+    let file = match no_links::open_file(real) {
+        Ok(Some(file)) => file,
+        Ok(None) => return Err(IoError::Moved(real.to_path_buf())),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let mut buf = new_file(real);
+            buf.set_real_path(real);
+            return Ok(buf);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let meta = file.metadata()?;
+    if meta.is_dir() {
+        return Err(IoError::IsDirectory(real.to_path_buf()));
+    }
+    if !meta.is_file() {
+        return Err(io::Error::new(ErrorKind::InvalidInput, "not a regular file").into());
+    }
+    let mut buf = read_open(file, &meta, real)?;
+    buf.set_real_path(real);
+    Ok(buf)
+}
+
+/// The empty buffer of a file that doesn't exist yet.
+fn new_file(path: &Path) -> Buffer {
+    let mut buf = Buffer::new();
+    buf.set_path(Some(path.to_path_buf()));
+    buf.set_file_identity(None);
+    buf.set_disk_stamp(DiskStamp::Absent);
+    buf.set_readonly(false);
+    buf.mark_saved();
+    buf
+}
+
+/// Reads the open `file`, which `path` names.
+fn read_open(file: File, meta: &fs::Metadata, path: &Path) -> Result<Buffer, IoError> {
+    let identity = identity_from_metadata(meta);
     let pre_flagged_large = meta.len() > MAX_NORMAL_FILE_BYTES;
 
-    let file = File::open(path)?;
     let cap = usize::try_from(meta.len().min(MAX_NORMAL_FILE_BYTES)).unwrap_or(usize::MAX);
     let mut raw = Vec::with_capacity(cap);
     // Cap read to MAX_NORMAL_FILE_BYTES (+1 to detect concurrent growth beyond 10 MiB)
@@ -354,6 +393,9 @@ pub fn save_file(
         }
         if buffer.readonly() {
             return Err(IoError::ReadOnly(target_arg));
+        }
+        if own.is_some() && buffer.same_real_path().is_none() {
+            return Err(IoError::Moved(target_arg));
         }
         if buffer.disk_stamp().would_lose(&resolved_target) {
             return Err(IoError::ChangedOnDisk(target_arg));

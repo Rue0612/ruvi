@@ -25,9 +25,9 @@ const NOT_YOURS: &str = "no open tab of this plugin has that id";
 pub(crate) struct TabOpenScope<'a> {
     /// Name of the calling plugin (stored as `TabContext::owner_plugin`).
     pub(crate) plugin: &'a str,
-    /// Editor's default project root.
+    /// Editor's default project root, without links.
     pub(crate) project_root: &'a Path,
-    /// Calling plugin's private data directory.
+    /// Calling plugin's private data directory, without links.
     pub(crate) plugin_data_dir: &'a Path,
     /// Whether the calling plugin may open verified worktrees of `project_root`.
     pub(crate) can_access_worktrees: bool,
@@ -127,13 +127,13 @@ pub(crate) fn effective_root<'a>(
     tabs.effective_root(active_tab, default_root)
 }
 
-/// Returns every distinct root recorded across open plugin tabs (for
-/// `editor/open` boundary checks). The user's own tabs open no folder.
-#[must_use]
-pub(crate) fn all_tab_roots(tabs: &TabContextMap) -> Vec<PathBuf> {
-    let mut owned = tabs.clone();
-    owned.retain(|_, context| context.owner_plugin.is_some());
-    owned.all_roots()
+/// The roots of the tabs `plugin` opened (for `editor/open` boundary
+/// checks). The user's own tabs open no folder.
+pub(crate) fn tab_roots(tabs: &TabContextMap, plugin: &str) -> impl Iterator<Item = PathBuf> {
+    let own = tabs
+        .iter()
+        .filter(move |(_, tab)| tab.owner_plugin.as_deref() == Some(plugin));
+    own.map(|(_, tab)| tab.root.clone())
 }
 
 /// Gives a file opened from a plugin's tab that tab's root, when the file is

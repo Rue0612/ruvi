@@ -13,6 +13,7 @@ use crate::buffer::Buffer;
 use crate::diff::{DiffHunk, DiffHunkKind};
 use crate::disk_stamp::DiskStamp;
 use crate::git_ignored::is_ignored;
+use crate::no_links;
 
 /// The deletion of a file, as it was when it was proposed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +55,7 @@ impl Deletion {
         if !self.whole {
             return Err(DeletionError::Partial);
         }
-        if path.ancestors().any(Path::is_symlink) {
+        if no_links::has_links(path) {
             return Err(DeletionError::Linked);
         }
         match fs::symlink_metadata(path) {

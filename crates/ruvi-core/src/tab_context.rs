@@ -114,19 +114,6 @@ impl TabContextMap {
         self.entries.get(&tab)?.title.as_deref()
     }
 
-    /// Returns every distinct tab root currently recorded, in deterministic
-    /// `TabId` order.
-    #[must_use]
-    pub fn all_roots(&self) -> Vec<PathBuf> {
-        let mut roots = Vec::new();
-        for ctx in self.entries.values() {
-            if !roots.iter().any(|existing| existing == &ctx.root) {
-                roots.push(ctx.root.clone());
-            }
-        }
-        roots
-    }
-
     /// Removes all contexts owned by `plugin` and returns their [`TabId`]s.
     pub fn remove_by_owner(&mut self, plugin: &str) -> Vec<TabId> {
         let mut removed = Vec::new();
@@ -152,8 +139,17 @@ pub enum TabRootError {
     PermissionDenied(PathBuf),
 }
 
+/// Whether the resolved path `real` is `root` or in it. `root` is resolved
+/// too; an empty one holds nothing.
+#[must_use]
+pub fn is_inside(real: &Path, root: &Path) -> bool {
+    root.is_absolute() && real.starts_with(root)
+}
+
 /// Validates a candidate directory for `tab/open` and returns its canonical path.
 ///
+/// `project_root` and `plugin_data_dir` are real paths, resolved once and
+/// never again here: what they lead to now doesn't count (decision 0070).
 /// Relative paths are resolved against `project_root`. The canonicalized
 /// directory is allowed if and only if it is:
 /// - inside `plugin_data_dir`,
@@ -181,22 +177,15 @@ pub fn validate_tab_root(
         return Err(TabRootError::NotADirectory(candidate.to_path_buf()));
     }
 
-    if let Ok(canon_data) = fs::canonicalize(plugin_data_dir)
-        && canon_candidate.starts_with(&canon_data)
-    {
+    let inside = [plugin_data_dir, project_root]
+        .iter()
+        .any(|root| is_inside(&canon_candidate, root));
+    let worktree = || {
+        can_access_worktrees
+            && resolve_worktree_main_root(&canon_candidate).as_deref() == Some(project_root)
+    };
+    if inside || worktree() {
         return Ok(canon_candidate);
-    }
-
-    if let Ok(canon_project) = fs::canonicalize(project_root) {
-        if canon_candidate.starts_with(&canon_project) {
-            return Ok(canon_candidate);
-        }
-        if can_access_worktrees
-            && resolve_worktree_main_root(&canon_candidate).as_deref()
-                == Some(canon_project.as_path())
-        {
-            return Ok(canon_candidate);
-        }
     }
 
     Err(TabRootError::PermissionDenied(canon_candidate))
@@ -489,7 +478,6 @@ mod tests {
         map.insert(TabId(3), ctx("/wt/a", None, "other"));
         assert_eq!(map.effective_root(TabId(2), default), Path::new("/wt/a"));
         assert_eq!(map.title(TabId(2)), Some("Agent A"));
-        assert_eq!(map.all_roots(), vec![PathBuf::from("/wt/a")]);
         assert_eq!(map.remove_by_owner("agent"), vec![TabId(2)]);
         assert!(!map.contains(TabId(2)) && map.contains(TabId(3)));
     }

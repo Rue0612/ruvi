@@ -354,7 +354,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
 }
 
 #[test]
-fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
+fn tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     let tmp = tempdir().unwrap();
     let project = tmp.path().join("project");
     let dir_a = project.join("a");
@@ -421,8 +421,14 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
 
     let canon_a: PathBuf = fs::canonicalize(&dir_a).unwrap();
     let canon_b: PathBuf = fs::canonicalize(&dir_b).unwrap();
-    // Deduplicated roots in deterministic TabId order.
-    assert_eq!(all_tab_roots(&tabs), vec![canon_a.clone(), canon_b.clone()]);
+    let roots =
+        |tabs: &TabContextMap, plugin: &str| -> Vec<PathBuf> { tab_roots(tabs, plugin).collect() };
+    // A plugin reaches only the tabs it opened.
+    assert_eq!(
+        roots(&tabs, "alpha"),
+        vec![canon_a.clone(), canon_a.clone()]
+    );
+    assert_eq!(roots(&tabs, "beta"), vec![canon_b.clone()]);
 
     // Closing tab t3 in editor and pruning removes only t3 from TabContextMap.
     assert_eq!(editor.active_tab_id(), TabId(t3.0));
@@ -431,7 +437,8 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     assert!(!tabs.contains(TabId(t3.0)));
     assert!(tabs.contains(TabId(t1.0)));
     assert!(tabs.contains(TabId(t2.0)));
-    assert_eq!(all_tab_roots(&tabs), vec![canon_a]);
+    assert_eq!(roots(&tabs, "alpha"), vec![canon_a.clone(), canon_a]);
+    assert_eq!(roots(&tabs, "beta"), [] as [PathBuf; 0]);
 
     // Dropping plugin "alpha" clears its remaining tab contexts without touching unrelated plugins.
     let t4: TabRef = open(
@@ -451,7 +458,8 @@ fn all_tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     assert!(!tabs.contains(TabId(t1.0)));
     assert!(!tabs.contains(TabId(t2.0)));
     assert!(tabs.contains(TabId(t4.0)));
-    assert_eq!(all_tab_roots(&tabs), vec![canon_b]);
+    assert_eq!(roots(&tabs, "alpha"), [] as [PathBuf; 0]);
+    assert_eq!(roots(&tabs, "beta"), vec![canon_b]);
 }
 
 #[test]

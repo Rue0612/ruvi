@@ -3,6 +3,7 @@
 
 use crate::*;
 use ruvi_core::git_signs::GitSignsWorker;
+use ruvi_core::io::IoError;
 
 pub(crate) fn sync_buffer_services(
     editor: &mut EditorState,
@@ -300,13 +301,16 @@ pub(crate) fn process_watcher_events(
                     ) {
                         FileChangeDecision::IgnoreSelfSave => {}
                         FileChangeDecision::Reload => {
-                            if editor.reload_buffer_from_disk(bid).is_ok() {
-                                modal.set_status_message(Some(format!(
-                                    "Reloaded {}",
-                                    changed_path.display()
-                                )));
-                                changed = true;
-                            }
+                            let shown = match editor.reload_same_file(bid) {
+                                Ok(_) => format!("Reloaded {}", changed_path.display()),
+                                Err(IoError::Moved(path)) => format!(
+                                    "WARN: {} leads to another file now (:e! reads it)",
+                                    path.display()
+                                ),
+                                Err(_) => continue,
+                            };
+                            modal.set_status_message(Some(shown));
+                            changed = true;
                         }
                         FileChangeDecision::WarnDirty(msg) => {
                             modal.set_status_message(Some(msg));

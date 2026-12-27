@@ -12,6 +12,7 @@ use ruvi_protocols::plugin::{
 use tempfile::{TempDir, tempdir};
 
 use super::PluginReviews;
+use crate::external_plugins::roots::Root;
 
 fn change(path: Option<&str>, buffer: Option<u64>) -> ReviewFileChange {
     ReviewFileChange {
@@ -52,7 +53,12 @@ fn propose(
         changes,
     };
     let mut reviews = PluginReviews::default();
-    let answer = reviews.propose("agent", &params, editor, &[root.to_path_buf()]);
+    let answer = reviews.propose(
+        "agent",
+        &params,
+        editor,
+        &[Root::at_real(root.to_path_buf())],
+    );
     assert_eq!(reviews.store().active().is_some(), answer.is_ok());
     answer.map(|_| ())
 }

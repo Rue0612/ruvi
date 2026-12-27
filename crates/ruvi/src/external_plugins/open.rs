@@ -21,6 +21,7 @@ use ruvi_protocols::plugin::{
 };
 
 use super::invalid;
+use super::roots::Root;
 
 fn permission_denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
@@ -44,7 +45,7 @@ fn resolve_and_authorize(
     editor: &EditorState,
     raw_path: &str,
     project_root: Option<&Path>,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<(PathBuf, Option<BufferId>), ResponseError> {
     if raw_path.is_empty() {
         return Err(invalid("path must not be empty"));
@@ -73,7 +74,7 @@ fn resolve_and_authorize(
     })?;
 
     let existing = find_open_buffer(editor, &canonical);
-    if existing.is_none() && !is_within_allowed_roots(&canonical, allowed_roots) {
+    if existing.is_none() && !allowed_roots.iter().any(|root| root.holds(&canonical)) {
         return Err(permission_denied(format!(
             "path `{raw_path}` is outside allowed roots"
         )));
@@ -90,15 +91,8 @@ fn resolve_and_authorize(
     Ok((canonical, existing))
 }
 
-/// Whether `canonical` resides within any canonicalized root in `allowed_roots`.
-fn is_within_allowed_roots(canonical: &Path, allowed_roots: &[PathBuf]) -> bool {
-    allowed_roots.iter().any(|root| {
-        std::fs::canonicalize(root).is_ok_and(|canon_root| canonical.starts_with(&canon_root))
-    })
-}
-
 /// Finds an already-open buffer matching `canonical` by OS file identity or
-/// canonicalized path.
+/// canonicalized path, unless that leads to another file since it was opened.
 fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> {
     let target_identity = ruvi_core::io::file_identity(canonical).ok();
     for id in editor.buffer_ids() {
@@ -108,7 +102,8 @@ fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> 
         if target_identity.is_some() && buf.file_identity() == target_identity {
             return Some(id);
         }
-        if let Some(path) = buf.path()
+        if buf.same_real_path().is_some()
+            && let Some(path) = buf.path()
             && std::fs::canonicalize(path).ok().as_deref() == Some(canonical)
         {
             return Some(id);
@@ -185,7 +180,7 @@ pub fn handle_editor_open(
     editor: &mut EditorState,
     params: &EditorOpenParams,
     project_root: Option<&Path>,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<EditorOpenResult, ResponseError> {
     let (canonical, existing) =
         resolve_and_authorize(editor, &params.path, project_root, allowed_roots)?;
@@ -196,23 +191,20 @@ pub fn handle_editor_open(
         OpenTarget::Split if !splits => OpenTarget::Tab,
         target => target,
     };
+    // By the resolved path, whatever it leads to by now.
+    let opened = |editor: &mut EditorState| match existing {
+        Some(id) => Ok(id),
+        None => editor.open_real_file_hidden(&canonical).map_err(io_failed),
+    };
     let buf_id = match target {
         OpenTarget::Current => {
-            let id = match existing {
-                Some(id) => {
-                    editor.go_to_buffer(id);
-                    id
-                }
-                None => editor.open_file(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
+            editor.go_to_buffer(id);
             apply_cursor_position(editor, id, params.line, params.col);
             id
         }
         OpenTarget::Tab => {
-            let id = match existing {
-                Some(id) => id,
-                None => editor.open_file_hidden(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
             let orig_window = editor.active_window_id();
             editor.go_to_tab_of(id);
             apply_cursor_position(editor, id, params.line, params.col);
@@ -222,10 +214,7 @@ pub fn handle_editor_open(
             id
         }
         OpenTarget::Split => {
-            let id = match existing {
-                Some(id) => id,
-                None => editor.open_file_hidden(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
             let orig_window = editor.active_window_id();
             let _ = editor.split_active(SplitAxis::Vertical, editor.splitright());
             editor.switch_buffer(id);

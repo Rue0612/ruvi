@@ -20,6 +20,7 @@ use tempfile::{TempDir, tempdir};
 
 use super::super::PluginReviews;
 use super::{Trash, going_files};
+use crate::external_plugins::roots::Root;
 
 const TEXT: &str = "one\ntwo\n";
 const TRASHED: &str = "trashed";
@@ -76,7 +77,7 @@ impl Rig {
     }
 
     fn propose(&mut self, changes: &Value) -> Result<u64, ResponseError> {
-        let roots = [self.dir.path().to_path_buf()];
+        let roots = [Root::at_real(self.dir.path().to_path_buf())];
         let (params, editor) = (params(changes), &mut self.editor);
         let opened = self.reviews.propose("agent", &params, editor, &roots)?;
         Ok(opened.review.0)
@@ -256,7 +257,7 @@ fn finishing_again_goes_on_after_the_trash_refused() {
         description: None,
         changes,
     };
-    let roots = [rig.dir.path().to_path_buf()];
+    let roots = [Root::at_real(rig.dir.path().to_path_buf())];
     let updated = rig
         .reviews
         .update("agent", &update, &mut rig.editor, &roots);

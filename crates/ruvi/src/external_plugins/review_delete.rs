@@ -13,8 +13,9 @@ use ruvi_protocols::plugin::{PERMISSION_DENIED, ReviewFileChange};
 
 use super::super::host_ui::PluginUi;
 use super::super::invalid;
+use super::super::roots::Root;
 use super::apply::{name, refusal};
-use super::{PluginReviews, check_version, req_failed, resolve_checked_path, resolve_path, stale};
+use super::{PluginReviews, check_version, req_failed, resolve_checked_path, stale};
 use crate::features::file_tree::{OsTrashBackend, TrashBackend as _};
 
 /// Follows the name of a file with changes that are only in a buffer.
@@ -40,7 +41,7 @@ pub(super) fn prepare(
     idx: usize,
     change: &ReviewFileChange,
     editor: &EditorState,
-    roots: &[PathBuf],
+    roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
     let plain = change.edits.is_empty() && change.buffer.is_none();
     let Some(raw) = change.path.as_deref().filter(|_| plain) else {
@@ -65,25 +66,22 @@ pub(super) fn prepare(
         }
         check_version(id, buf, change.version)?;
     }
-    let on_disk = io::load_file(&path).map_err(req_failed)?;
+    let on_disk = io::load_real_file(&path).map_err(req_failed)?;
     Ok(ReviewFile::deletion_of(path, &on_disk))
 }
 
 /// Whether `raw`, which leads to `resolved`, has no link under its root. What
 /// a link leads to is not what the plugin named.
-fn names_directly(raw: &str, resolved: &Path, roots: &[PathBuf]) -> bool {
+fn names_directly(raw: &str, resolved: &Path, roots: &[Root]) -> bool {
     let Some(first) = roots.first() else {
         return false;
     };
-    let named = first.join(raw);
+    let named = first.real().join(raw);
     roots.iter().any(|root| {
-        let real = fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root));
-        let inside = named
-            .strip_prefix(root)
-            .or_else(|_| named.strip_prefix(&real));
-        inside.is_ok_and(|inside| {
+        root.strip(&named).is_some_and(|inside| {
             let mut parts = inside.components();
-            parts.all(|part| matches!(part, Component::Normal(_))) && real.join(inside) == resolved
+            parts.all(|part| matches!(part, Component::Normal(_)))
+                && root.real().join(inside) == resolved
         })
     })
 }

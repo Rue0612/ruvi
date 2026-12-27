@@ -1,7 +1,7 @@
 //! Text buffer wrapping `ropey::Rope` with versioning, undo/redo coalescing, and safety flags.
 
 use std::collections::{BTreeMap, VecDeque, vec_deque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
@@ -16,6 +16,7 @@ use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
+use crate::watcher::normalize_watch_path;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -146,6 +147,8 @@ pub struct Buffer {
     special_marks: BTreeMap<char, ByteIdx>,
     changelist: ChangeList,
     path: Option<PathBuf>,
+    /// Where `path` led when it was set or last read or written.
+    real_path: Option<PathBuf>,
     line_ending: LineEnding,
     encoding_lossy: bool,
     has_bom: bool,
@@ -301,6 +304,7 @@ impl Buffer {
             special_marks: BTreeMap::new(),
             changelist: ChangeList::new(),
             path: None,
+            real_path: None,
             line_ending: LineEnding::Lf,
             encoding_lossy: false,
             has_bom: false,
@@ -471,6 +475,29 @@ impl Buffer {
     /// Sets the bound file path.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         self.path = path;
+        self.follow_path();
+    }
+
+    /// Takes the file that the bound path leads to now as the buffer's.
+    pub(crate) fn follow_path(&mut self) {
+        self.real_path = self.path.as_deref().map(normalize_watch_path);
+    }
+
+    /// Says that the buffer was read from `real`, a path without links, and
+    /// not from what the bound path leads to now.
+    pub(crate) fn set_real_path(&mut self, real: &Path) {
+        #[cfg(windows)]
+        let real = &crate::path_util::strip_windows_verbatim(real);
+        self.real_path = Some(real.to_path_buf());
+    }
+
+    /// The file the buffer was read from or written to, without links, when
+    /// the bound path still leads there. A link put in the way since then is
+    /// another file, which the user did not open.
+    #[must_use]
+    pub fn same_real_path(&self) -> Option<&Path> {
+        let now = self.path.as_deref().map(normalize_watch_path);
+        self.real_path.as_deref().filter(|_| now == self.real_path)
     }
 
     /// Returns the detected or configured [`LineEnding`].
@@ -638,6 +665,7 @@ impl Buffer {
         self.binary_guard = reloaded.binary_guard;
         self.readonly = reloaded.readonly;
         self.file_identity = reloaded.file_identity;
+        self.real_path = reloaded.real_path;
         self.disk_stamp = reloaded.disk_stamp;
         self.undo_stack.clear();
         self.redo_stack.clear();

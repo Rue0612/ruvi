@@ -27,6 +27,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_view::ReviewView;
+use super::roots::Root;
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -62,7 +63,7 @@ impl PluginReviews {
         plugin: &str,
         params: &ReviewProposeParams,
         editor: &mut EditorState,
-        allowed_roots: &[PathBuf],
+        allowed_roots: &[Root],
     ) -> Result<ReviewProposeResult, ResponseError> {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
@@ -84,7 +85,7 @@ impl PluginReviews {
             description: params.description.clone(),
             root: allowed_roots
                 .first()
-                .map(|root| fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root)))
+                .map(|root| root.real().to_path_buf())
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
@@ -238,7 +239,7 @@ fn prepare_review_file(
     idx: usize,
     change: &ReviewFileChange,
     editor: &EditorState,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
     if change.delete {
         return delete::prepare(idx, change, editor, allowed_roots);
@@ -293,7 +294,7 @@ fn prepare_review_file(
         (path, open, before, DiskBase::of(buf))
     } else {
         let resolved = checked.expect("validated path");
-        let on_disk = io::load_file(&resolved).map_err(req_failed)?;
+        let on_disk = io::load_real_file(&resolved).map_err(req_failed)?;
         // The edits of a change by buffer count in that buffer's text.
         let asked = unseen.filter(|_| change.buffer.is_some());
         if asked.is_some_and(|id| editor.buffer(id).map(Buffer::rope) != Some(on_disk.rope())) {
@@ -312,7 +313,7 @@ fn prepare_review_file(
 
 /// The file `:w` writes for buffer `id`, without links, when it is in
 /// `roots` and none of Git's own.
-fn own_file(editor: &EditorState, id: BufferId, roots: &[PathBuf]) -> Option<PathBuf> {
+fn own_file(editor: &EditorState, id: BufferId, roots: &[Root]) -> Option<PathBuf> {
     if editor.is_scratch(id) || editor.is_draft(id) {
         return None;
     }
@@ -344,7 +345,7 @@ fn apply_edits_in_memory(
     Ok(rope.to_string())
 }
 
-fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf, ResponseError> {
+fn resolve_checked_path(raw: &str, allowed_roots: &[Root]) -> Result<PathBuf, ResponseError> {
     if raw.is_empty() || raw.contains('\0') {
         return Err(invalid("path must be non-empty and contain no NUL bytes"));
     }
@@ -355,12 +356,9 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf,
     let resolved = resolve_path(&if p.is_absolute() {
         p.to_path_buf()
     } else {
-        first.join(p)
+        first.real().join(p)
     });
-    let ok = allowed_roots
-        .iter()
-        .any(|r| resolved.starts_with(fs::canonicalize(r).unwrap_or_else(|_| resolve_path(r))));
-    if !ok {
+    if !allowed_roots.iter().any(|root| root.holds(&resolved)) {
         let msg = format!("path `{raw}` is outside the allowed workspace roots");
         return Err(ResponseError::new(PERMISSION_DENIED, msg));
     }
