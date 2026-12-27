@@ -192,6 +192,11 @@ impl PluginReviews {
 }
 
 impl PluginUi {
+    /// The buffers whose file reviews wrote since the last call.
+    pub(crate) fn take_saved(&mut self) -> Vec<BufferId> {
+        self.reviews.take_saved()
+    }
+
     /// The files that reviews moved to the trash since the last call.
     pub(crate) fn take_trashed(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.reviews.trashed)
