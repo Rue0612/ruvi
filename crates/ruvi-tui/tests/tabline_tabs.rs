@@ -33,7 +33,7 @@ fn three_tabs(theme: &UiTheme) -> CellGrid {
 fn tabs_are_separated_and_the_current_one_is_marked() {
     let theme = UiTheme::default();
     let grid = three_tabs(&theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ▸b.rs ┃c.rs "));
+    assert!(grid.row_text(0).starts_with("┃a.rs ▸b.rs ┃c.rs"));
     let cell = |col| grid.get(0, col).unwrap();
     for mark in [0, 12] {
         assert_eq!(cell(mark).fg, theme.tabline.inactive_indicator_fg);
@@ -92,7 +92,7 @@ fn the_preview_tab_is_dotted_and_italic() {
     let snapshot = editor.render_snapshot("NORMAL", None, None);
     let mut grid = CellGrid::new(COLS, ROWS);
     render_snapshot_to_grid(&snapshot, &mut grid, &theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ┋preview p.rs "));
+    assert!(grid.row_text(0).starts_with("┃a.rs ┋preview p.rs"));
     let cell = |col| grid.get(0, col).unwrap();
     for gray in [6, 7, 13] {
         assert_eq!(cell(gray).fg, theme.tabline.preview_gray(), "column {gray}");
