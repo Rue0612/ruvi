@@ -53,13 +53,15 @@ impl World {
         let policy = PluginSandbox {
             source: me.parent().expect("dir"),
             data_dir: &self.data,
-            root: Some(&self.project),
+            root: Some(&ProjectRoot::new(&self.project)),
             granted,
+            own_files: &OwnFiles::default(),
             program: &me,
             path_var: path_var.as_deref(),
             home: None,
         }
-        .policy();
+        .policy()
+        .expect("a policy");
         let line = launcher.command_line(&policy, &me);
         let (executable, args) = line.split_first().expect("a command line");
         Command::new(executable)

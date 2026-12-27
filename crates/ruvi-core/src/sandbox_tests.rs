@@ -3,21 +3,25 @@
 
 use super::*;
 
-fn plugin<'a>(
-    dir: &'a Path,
-    granted: &'a [Capability],
-    program: &'a Path,
-    path_var: Option<&'a OsStr>,
-) -> PluginSandbox<'a> {
+/// The policy of a plugin in `dir`, with folders that don't exist.
+fn policy_of(
+    dir: &Path,
+    granted: &[Capability],
+    program: &Path,
+    path_var: Option<&OsStr>,
+) -> SandboxPolicy {
     PluginSandbox {
         source: dir,
         data_dir: Path::new("/data/plugin"),
-        root: Some(Path::new("/work/project")),
+        root: Some(&ProjectRoot::new(Path::new("/work/project"))),
         granted,
+        own_files: &OwnFiles::default(),
         program,
         path_var,
         home: Some(Path::new("/home/someone")),
     }
+    .policy()
+    .expect("a policy")
 }
 
 fn has(list: &[PathBuf], path: &str) -> bool {
@@ -153,7 +157,7 @@ fn no_grants_policy() {
     let dir = tempfile::tempdir().expect("tempdir");
     let program = dir.path().join("bin");
     std::fs::write(&program, b"\x7fELF").expect("write");
-    let policy = plugin(dir.path(), &[], &program, None).policy();
+    let policy = policy_of(dir.path(), &[], &program, None);
     assert_eq!(policy.site_filter, None);
     assert_eq!(policy.listen_local, [] as [PathBuf; 0]);
     assert!(has(&policy.read, "/usr"));
@@ -174,14 +178,14 @@ fn no_grants_policy() {
 fn project_grants() {
     let program = Path::new("/nonexistent/prog");
     let src = Path::new("/src");
-    let read = plugin(src, &[Capability::ProjectRead], program, None).policy();
+    let read = policy_of(src, &[Capability::ProjectRead], program, None);
     assert!(has(&read.read, "/work/project"));
     assert!(!has(&read.write, "/work/project"));
     assert_eq!(read.protected, [] as [std::path::PathBuf; 0]);
-    let write = plugin(src, &[Capability::ProjectWrite], program, None).policy();
+    let write = policy_of(src, &[Capability::ProjectWrite], program, None);
     assert!(has(&write.write, "/work/project"));
     assert!(has(&write.protected, "/work/project/.git"));
-    let listen = plugin(src, &[Capability::ListenLocal], program, None).policy();
+    let listen = policy_of(src, &[Capability::ListenLocal], program, None);
     assert_eq!(listen.listen_local, vec![PathBuf::from("/data/plugin")]);
     assert!(
         listen
@@ -291,13 +295,12 @@ fn launcher_command_line() {
 #[test]
 fn exec_grant() {
     let path_var = OsString::from("/opt/tools/bin:relative/bin");
-    let policy = plugin(
+    let policy = policy_of(
         Path::new("/src"),
         &[Capability::Exec],
         Path::new("/nonexistent/prog"),
         Some(&path_var),
-    )
-    .policy();
+    );
     assert!(has(&policy.execute, "/usr"));
     assert!(has(&policy.execute, "/opt/tools/bin"));
     assert!(has(&policy.read, "/opt/tools/bin"));
@@ -314,13 +317,12 @@ fn exec_grant() {
 /// `exec` does not open cargo's own settings, which can hold registry tokens.
 #[test]
 fn exec_grant_keeps_cargo_credentials_closed() {
-    let policy = plugin(
+    let policy = policy_of(
         Path::new("/src"),
         &[Capability::Exec],
         Path::new("/nonexistent/prog"),
         None,
-    )
-    .policy();
+    );
     for file in ["credentials.toml", "credentials", "config.toml", "config"] {
         let file = Path::new("/home/someone/.cargo").join(file);
         for list in [&policy.read, &policy.write, &policy.execute] {

@@ -23,7 +23,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{GIT_DIR, SandboxPolicy};
+use super::untrusted::read_untrusted;
+use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
 
 /// Directories of the common git directory that `git-write` makes writable:
 /// the object store, the refs and their logs, the admin directories of
@@ -58,17 +59,16 @@ impl GitDirs {
     /// worktree (a `.git` file) is followed to the main repository only when
     /// both ends agree: the admin directory lies in the common directory's
     /// `worktrees/` and points back to this `.git` file. A `.git` directory
-    /// that itself has a `commondir` file is refused.
+    /// that itself has a `commondir` file is refused. The paths are real ones.
     #[must_use]
-    pub fn find(root: &Path) -> Option<Self> {
+    pub fn find(root: &ProjectRoot) -> Option<Self> {
+        let root = root.real();
         let dot_git = root.join(GIT_DIR);
         let meta = std::fs::symlink_metadata(&dot_git).ok()?;
         let common = if meta.is_dir() {
             dot_git
-        } else if meta.is_file() {
-            linked_common_dir(root, &dot_git)?
         } else {
-            return None;
+            linked_common_dir(root, &dot_git)?
         };
         let is_git_dir = common.join(GIT_HEAD_FILE).is_file()
             && common.join(GIT_OBJECTS_DIR).is_dir()
@@ -90,7 +90,7 @@ impl GitDirs {
 /// # Errors
 ///
 /// When the directory cannot be created.
-pub fn prepare_git_write(root: &Path) -> std::io::Result<()> {
+pub fn prepare_git_write(root: &ProjectRoot) -> std::io::Result<()> {
     match GitDirs::find(root) {
         Some(dirs) => std::fs::create_dir_all(dirs.worktrees()),
         None => Ok(()),
@@ -102,16 +102,21 @@ pub fn prepare_git_write(root: &Path) -> std::io::Result<()> {
 /// own and stay writable.
 pub(super) fn apply_git_write_rules(
     policy: &mut SandboxPolicy,
-    root: &Path,
+    project: &ProjectRoot,
     data_dir: &Path,
     project_write: bool,
 ) {
-    let Some(dirs) = GitDirs::find(root) else {
+    let root = project.path();
+    let Some(mut dirs) = GitDirs::find(project) else {
         if project_write {
             policy.protected.push(root.join(GIT_DIR));
         }
         return;
     };
+    // Inside bubblewrap only the path the plugin knows exists.
+    if let Ok(below) = dirs.common.strip_prefix(project.real()) {
+        dirs.common = root.join(below);
+    }
     if project_write {
         // A linked worktree's `.git` file says where its repository is.
         policy.protected.push(root.join(GIT_DIR));
@@ -129,14 +134,17 @@ pub(super) fn apply_git_write_rules(
 /// The common directory of the linked worktree whose `.git` file is
 /// `dot_git`, when its admin directory and that file point at each other.
 fn linked_common_dir(root: &Path, dot_git: &Path) -> Option<PathBuf> {
-    let content = std::fs::read_to_string(dot_git).ok()?;
+    let content = read_untrusted(dot_git)?;
     let target = content.lines().next()?.strip_prefix(GITDIR_PREFIX)?.trim();
     let admin = std::fs::canonicalize(root.join(target)).ok()?;
     let common =
         std::fs::canonicalize(admin.join(read_pointer(&admin.join(COMMONDIR_FILE))?)).ok()?;
-    let back = std::fs::canonicalize(read_pointer(&admin.join(GITDIR_FILE))?).ok()?;
+    let back = admin.join(read_pointer(&admin.join(GITDIR_FILE))?);
+    // `root` is a real path, so this is about the folder, not about what its
+    // `.git` is right now.
     let agrees = admin.parent() == Some(common.join(GIT_WORKTREES_DIR).as_path())
-        && std::fs::canonicalize(dot_git).ok()? == back;
+        && back.file_name() == dot_git.file_name()
+        && std::fs::canonicalize(back.parent()?).ok()? == root;
     agrees.then_some(common)
 }
 
@@ -162,7 +170,7 @@ fn foreign_worktree_admin_dirs(worktrees: &Path, data_dir: &Path) -> Vec<PathBuf
 
 /// The first line of a git pointer file (`commondir`, `gitdir`), trimmed.
 fn read_pointer(file: &Path) -> Option<PathBuf> {
-    let content = std::fs::read_to_string(file).ok()?;
+    let content = read_untrusted(file)?;
     let line = content.lines().next()?.trim();
     (!line.is_empty()).then(|| PathBuf::from(line))
 }

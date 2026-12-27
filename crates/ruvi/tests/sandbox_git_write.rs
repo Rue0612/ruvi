@@ -23,7 +23,7 @@ use std::process::Command;
 
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    GIT_CONFIG_FILE, GIT_DIR, GIT_HOOKS_DIR, GIT_WORKTREES_DIR, prepare_git_write,
+    GIT_CONFIG_FILE, GIT_DIR, GIT_HOOKS_DIR, GIT_WORKTREES_DIR, ProjectRoot, prepare_git_write,
 };
 use sandbox_support::{
     ALLOWED, GIT_PROBE_SEPARATOR, World, blocked, landlock_abi, launchers, layered, path,
@@ -65,7 +65,7 @@ fn repo_world() -> World {
     let w = World::new();
     host_git(&w.project, &["init", "-q"]);
     host_git(&w.project, &["commit", "-q", "--allow-empty", "-m", "init"]);
-    prepare_git_write(&w.project).expect("prepare git-write");
+    prepare_git_write(&ProjectRoot::new(&w.project)).expect("prepare git-write");
     w
 }
 

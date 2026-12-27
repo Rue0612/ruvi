@@ -12,7 +12,8 @@ use std::process::{Command, Output};
 
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    BUBBLEWRAP_PROGRAM, PluginSandbox, ReportLine, SandboxLauncher, SandboxReport, find_program,
+    BUBBLEWRAP_PROGRAM, OwnFiles, PluginSandbox, ProjectRoot, ReportLine, SandboxLauncher,
+    SandboxReport, find_program,
 };
 
 /// Environment variable that turns this test binary into the sandbox probe.
@@ -258,13 +259,15 @@ impl World {
         let policy = PluginSandbox {
             source: me.parent().expect("dir"),
             data_dir: &self.data,
-            root: Some(&self.project),
+            root: Some(&ProjectRoot::new(&self.project)),
             granted,
+            own_files: &OwnFiles::default(),
             program: &me,
             path_var: path_var.as_deref(),
             home: None,
         }
-        .policy();
+        .policy()
+        .expect("a policy");
         let line = launcher.command_line(&policy, &me);
         let (executable, args) = line.split_first().expect("a command line");
         let mut cmd = Command::new(executable);
