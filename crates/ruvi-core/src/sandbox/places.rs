@@ -196,7 +196,7 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links } = follow(&path);
+        let Way { real, links, .. } = follow(&path);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },
@@ -363,7 +363,7 @@ struct OwnFile {
 impl OwnFile {
     fn new(path: &Path, name: &'static str) -> Self {
         // It can be missing now and made later: then this is where.
-        let Way { real, links } = follow(path);
+        let Way { real, links, .. } = follow(path);
         let mut found = vec![path.to_path_buf(), real];
         found.extend(links);
         let parents = found.iter().filter_map(|path| path.parent());
