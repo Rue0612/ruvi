@@ -91,6 +91,7 @@ fn draw_frame<F: Frontend>(
     {
         let now = std::time::Instant::now();
         externals.plugin_ui().chats.note_shown(editor, now);
+        externals.plugin_ui().note_code_shown(editor, now);
     }
     if let Some(dialog) = editor.dialog_mut()
         && let Some(window) = dialog_window(dialog, grid.width(), grid.height())

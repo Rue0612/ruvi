@@ -480,15 +480,6 @@ pub(super) fn render_pane(
                 grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
-        let right = RightColumn {
-            row: entry.buffer_row,
-            continuation: entry.is_continuation,
-            screen_row: abs_row,
-            col_start,
-            bg: back,
-        };
-        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
-
         if num_cols > 0 && !entry.is_continuation {
             let line_num =
                 compute_display_line_number(entry.buffer_row.0, pane.cursor.0.0, pane.options);
@@ -502,6 +493,14 @@ pub(super) fn render_pane(
                 back,
             );
         }
+        let right = RightColumn {
+            row: entry.buffer_row,
+            continuation: entry.is_continuation,
+            screen_row: abs_row,
+            col_start,
+            bg: back,
+        };
+        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
 
         if !entry.is_continuation
             && col_start < text_start_col

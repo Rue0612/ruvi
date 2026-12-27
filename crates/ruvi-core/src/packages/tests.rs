@@ -3,7 +3,7 @@ use std::process::Command;
 
 use super::{
     Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar, outdated_grammars,
-    update_grammars,
+    store, update_grammars,
 };
 use crate::treesitter::{GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest};
 
@@ -169,6 +169,7 @@ fn installs_a_pinned_grammar_from_git_and_compiles_it() {
         dir.join("lib").read_dir().unwrap().next().is_some(),
         "compiled at install time"
     );
+    assert!(!dir.join("src").exists(), "only a rebuild needs the source");
     // No leftover checkout directories.
     let leftovers: Vec<_> = std::fs::read_dir(packages.path())
         .unwrap()
@@ -182,6 +183,24 @@ fn installs_a_pinned_grammar_from_git_and_compiles_it() {
         registry.detect(Path::new("x.json")).as_deref(),
         Some("json")
     );
+}
+
+#[test]
+fn reinstalling_drops_the_source_the_previous_version_kept() {
+    let (_tmp, repo, rev) = grammar_repo();
+    let packages = tempfile::tempdir().unwrap();
+    let catalog = catalog_of(vec![spec("json", &repo, &rev)]);
+    install_grammar(&catalog, packages.path(), "json").unwrap();
+    // As installed by an earlier Ruvi, which kept `src/`.
+    let old_src = packages.path().join("json/src");
+    std::fs::create_dir(&old_src).unwrap();
+    std::fs::write(old_src.join("parser.c"), "").unwrap();
+
+    install_grammar(&catalog, packages.path(), "json").unwrap();
+
+    let previous = store::prev_path(packages.path(), "json");
+    assert!(previous.join("lib").is_dir());
+    assert!(!previous.join("src").exists());
 }
 
 #[test]

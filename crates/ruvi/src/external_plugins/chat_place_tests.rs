@@ -6,7 +6,7 @@ use ruvi_protocols::plugin::{
 };
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
-use super::super::super::chat_actions::MAP;
+use super::super::super::chat_actions::{MAP, OPEN_MAP};
 use super::super::super::host_ui::PluginUi;
 use super::super::super::map_actions::TOGGLE_OVERVIEW;
 use super::super::super::map_minimap::MinimapOptions;
@@ -232,4 +232,13 @@ fn a_plugin_goes_to_a_block_of_its_chat() {
     assert!(rig.ui.chats.take_outgoing().is_empty(), "nothing is opened");
     let refused = rig.ui.focus_tab(&mut rig.editor, "other", focus);
     assert!(refused.is_err());
+}
+
+#[test]
+fn m_asks_for_the_map_also_from_a_chat_with_no_place() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.ui.chat_command(OPEN_MAP, &mut rig.editor), None);
+    let asked = rig.ui.chats.take_outgoing();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].method, methods::CHAT_MAP);
 }

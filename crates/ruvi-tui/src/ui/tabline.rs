@@ -2,8 +2,7 @@
 //!
 //! Each tab shows `|[window count][+] label [padding icon] `. Every tab keeps
 //! room for its close icon ([`TabClose`]), shown or not, so nothing moves when
-//! the mouse passes over a tab. With two or more tabs an `X` (close the
-//! current tab) sits in the last column.
+//! the mouse passes over a tab.
 //!
 //! The preview tab also types the word `preview` between its mark and label.
 //!
@@ -71,8 +70,6 @@ pub(crate) struct TablineLayout {
     pub spans: Vec<TabSpan>,
     pub before: Option<HiddenTabs>,
     pub after: Option<HiddenTabs>,
-    /// The close `X` is drawn in the last column.
-    pub close: bool,
 }
 
 /// Lays out `tabs` on a row `cols` wide.
@@ -83,27 +80,21 @@ pub(crate) fn layout_tabline(
 ) -> TablineLayout {
     let columns = usize::from(cols);
     if tabs.is_empty() || columns < MIN_COLS {
-        return TablineLayout {
-            close: cols > 0 && tabs.len() >= 2,
-            ..TablineLayout::default()
-        };
+        return TablineLayout::default();
     }
-    let close = tabs.len() >= 2;
-    let room = columns - usize::from(close);
     let widths: Vec<usize> = tabs.iter().map(|tab| tab_width(tab, tab_close)).collect();
-    if widths.iter().sum::<usize>() <= room {
+    if widths.iter().sum::<usize>() <= columns {
         return TablineLayout {
-            spans: place_tabs(tabs, 0, room, tab_close),
-            close,
+            spans: place_tabs(tabs, 0, columns, tab_close),
             ..TablineLayout::default()
         };
     }
 
     let mut hidden_cols = tabs.len().to_string().len() + HIDDEN_PADDING;
-    if room < 2 * hidden_cols + MIN_PAGE_COLS {
+    if columns < 2 * hidden_cols + MIN_PAGE_COLS {
         hidden_cols = 0;
     }
-    let page_cols = room - 2 * hidden_cols;
+    let page_cols = columns - 2 * hidden_cols;
     let page = current_page(tabs, &widths, page_cols);
     let show_counts = hidden_cols > 0;
     let before = (show_counts && page.start > 0).then(|| {
@@ -112,7 +103,7 @@ pub(crate) fn layout_tabline(
     });
     let after = (show_counts && page.end < tabs.len()).then(|| {
         let text = format!(" {}› ", tabs.len() - page.end);
-        let start = room - text.width();
+        let start = columns - text.width();
         hidden_tabs(text, start, tabs[page.end].id)
     });
     let start = before.as_ref().map_or(0, |b| usize::from(b.end));
@@ -120,7 +111,6 @@ pub(crate) fn layout_tabline(
         spans: place_tabs(&tabs[page], start, page_cols, tab_close),
         before,
         after,
-        close,
     }
 }
 
@@ -273,8 +263,7 @@ fn place_tabs(
 ///
 /// Returns the [`TabId`] whose tab occupies `(col, row)` on row `0`, using the
 /// same layout as tabline rendering. On a count of hidden tabs it is the
-/// nearest of them. The close `X` (last column) is not a tab:
-/// see [`tabline_close_hit`].
+/// nearest of them.
 #[must_use]
 pub fn tabline_hit_test(
     tabs: &[TabSnapshot],
@@ -283,7 +272,7 @@ pub fn tabline_hit_test(
     col: u16,
     row: u16,
 ) -> Option<TabId> {
-    if row != 0 || col >= term_cols || tabline_close_hit(tabs, tab_close, term_cols, col, row) {
+    if row != 0 || col >= term_cols {
         return None;
     }
     let layout = layout_tabline(tabs, term_cols, tab_close);
@@ -292,22 +281,6 @@ pub fn tabline_hit_test(
         .map(|h| (h.start..h.end, h.nearest))
         .chain(layout.spans.iter().map(|s| (s.start..s.end, s.id)))
         .find_map(|(cols, id)| cols.contains(&col).then_some(id))
-}
-
-/// Whether `(col, row)` is the tabline's close `X`, drawn in the last column
-/// with two or more tabs (closes the current tab, like Neovim).
-#[must_use]
-pub fn tabline_close_hit(
-    tabs: &[TabSnapshot],
-    tab_close: &TabClose,
-    term_cols: u16,
-    col: u16,
-    row: u16,
-) -> bool {
-    row == 0
-        && term_cols > 0
-        && col == term_cols - 1
-        && layout_tabline(tabs, term_cols, tab_close).close
 }
 
 /// The tab whose close icon is at `(col, row)`. The icon only shows on some

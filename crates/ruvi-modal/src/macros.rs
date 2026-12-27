@@ -3,8 +3,9 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName};
 
-use crate::ModalError;
-use crate::scopes::{KeyPress, KeySequence};
+use crate::grammar::{LiteralArg, is_abort_key};
+use crate::scopes::{KeyCode, KeyPress, KeySequence};
+use crate::{ModalEngine, ModalError};
 
 /// Maximum nested macro call depth (`@{reg}` invoking another macro).
 pub const MAX_MACRO_DEPTH: usize = 64;
@@ -166,6 +167,26 @@ impl MacroRecorder {
     }
 }
 
+impl ModalEngine {
+    /// The command that waits for `key` as its argument. A `q` stops waiting
+    /// when `key` names no register, and `key` does its own work: `q` closes
+    /// many windows, so one `q` too many must not take the `<leader>` of the
+    /// next shortcut and leave its letters to edit the file.
+    pub(crate) fn literal_arg_for(&mut self, key: KeyPress) -> Option<LiteralArg> {
+        let names_register = matches!(key.code, KeyCode::Char(ch) if is_valid_macro_register(ch))
+            && !key.modifiers.ctrl
+            && !key.modifiers.alt;
+        if self.grammar.literal_arg == Some(LiteralArg::RecordMacro)
+            && !names_register
+            && !is_abort_key(key)
+        {
+            self.grammar.clear();
+            self.count = None;
+        }
+        self.grammar.literal_arg
+    }
+}
+
 pub(crate) const fn is_valid_macro_register(ch: char) -> bool {
     ch.is_ascii_alphabetic() || ch.is_ascii_digit()
 }
@@ -173,3 +194,7 @@ pub(crate) const fn is_valid_macro_register(ch: char) -> bool {
 pub(crate) const fn is_valid_macro_play_register(ch: char) -> bool {
     ch.is_ascii_alphabetic() || ch.is_ascii_digit() || matches!(ch, '"' | '@' | '*' | '+')
 }
+
+#[cfg(test)]
+#[path = "macros_tests.rs"]
+mod tests;

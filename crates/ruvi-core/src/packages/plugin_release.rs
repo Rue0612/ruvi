@@ -18,7 +18,7 @@ use super::super::PackageError;
 use super::super::download::{fetch, make_executable, run_to_file, verify_sha256};
 use super::super::lock::LockedPlugin;
 use super::super::plugin_manifest::{
-    CHECKSUMS_ASSET, MANIFEST_NAME, PluginManifestFile, Release, valid_file_name,
+    CHECKSUMS_ASSET, PluginManifestFile, Release, valid_file_name,
 };
 use super::super::servers::current_platform;
 use super::{PluginSpec, Resolved};
@@ -37,40 +37,26 @@ const GITHUB_PREFIXES: &[&str] = &[
 ];
 
 /// Downloads the release executable into the fetched `source` when its
-/// `ruvi-plugin.toml` has a `[release]` table and the entry resolved to a
-/// release (a `rev` pin installs the source only). A plugin without the file is
-/// installed as is (Ruvi reports the missing file when it loads plugins).
+/// manifest `file` has a `[release]` table and the entry resolved to a
+/// release (a `rev` pin installs the source only).
 pub(super) fn fetch_binary(
     spec: &PluginSpec,
+    file: &PluginManifestFile,
     resolved: &Resolved,
     locked: Option<&LockedPlugin>,
     release_base: Option<&str>,
     source: &Path,
     work: &Path,
 ) -> Result<Option<InstalledBinary>, PackageError> {
-    if !source.join(MANIFEST_NAME).exists() {
-        return Ok(None);
-    }
-    let file = PluginManifestFile::load(source, &spec.name)?;
     let Some(release) = &file.release else {
         return Ok(None);
-    };
-    let not_installable = |message: String| PackageError::NotInstallable {
-        name: spec.name.clone(),
-        message,
     };
     if resolved.tag.is_none() {
         // A `rev` pin has no release: it is how a plugin's developer tries an
         // unreleased commit, building it in the installed source themselves.
         return Ok(None);
     }
-    let base = release_base.ok_or_else(|| {
-        not_installable(format!(
-            "the plugin ships prebuilt executables, which Ruvi downloads from {} releases; \
-             `{}` is not a {} repository",
-            RELEASE_HOST, spec.url, RELEASE_HOST
-        ))
-    })?;
+    let base = release_base.ok_or_else(|| not_on_release_host(&spec.name, &spec.url))?;
     let platform = current_platform();
     let locked_sha256 = locked
         .filter(|l| l.url == spec.url && l.rev.eq_ignore_ascii_case(&resolved.rev))
@@ -86,6 +72,18 @@ pub(super) fn fetch_binary(
     }
     .run(source, work)
     .map(Some)
+}
+
+/// The error for a plugin with files to download whose repository has no
+/// releases Ruvi downloads from.
+pub(in crate::packages) fn not_on_release_host(name: &str, url: &str) -> PackageError {
+    PackageError::NotInstallable {
+        name: name.to_owned(),
+        message: format!(
+            "the plugin ships prebuilt executables, which Ruvi downloads from {RELEASE_HOST} \
+             releases; `{url}` is not a {RELEASE_HOST} repository"
+        ),
+    }
 }
 
 /// A release tag and the commit it points at.
@@ -238,7 +236,7 @@ fn checksum_for(listing: &str, asset: &str) -> Option<String> {
 
 /// Whether a directory between `source` and `<source>/<program>` is a
 /// symbolic link, which would let the executable land outside the plugin.
-fn has_symlink_parent(source: &Path, program: &str) -> bool {
+pub(in crate::packages) fn has_symlink_parent(source: &Path, program: &str) -> bool {
     let mut dir = source.to_path_buf();
     let Some(parent) = Path::new(program).parent() else {
         return false;

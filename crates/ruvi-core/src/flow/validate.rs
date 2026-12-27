@@ -7,9 +7,9 @@ use super::card::{FlowLayout, validate_card, validate_line};
 use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowUpdateSpec, MAX_ACTION_LABEL_CHARS,
-    MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS, MAX_FLOW_FILTERS,
-    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
+    FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX,
+    MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
+    MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
     MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
 };
 
@@ -29,26 +29,6 @@ pub(super) fn sanitize_single_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
-fn sanitize_multiline(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push('\n');
-            }
-            '\t' => out.push(' '),
-            '\n' => out.push('\n'),
-            other if other.is_control() => {}
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 pub(super) fn sanitize_checked_single(
     raw: &str,
     field: &'static str,
@@ -61,13 +41,30 @@ pub(super) fn sanitize_checked_single(
     Ok(clean)
 }
 
+/// Whether the lines of a review target, if any, can be looked up.
+fn has_valid_lines(target: &FlowTarget) -> bool {
+    match target {
+        FlowTarget::Review {
+            file,
+            hunk,
+            lines: Some(lines),
+            ..
+        } => file.is_some() && hunk.is_none() && lines.first <= lines.last,
+        _ => true,
+    }
+}
+
 fn validate_node(node: FlowNodeState, layout: FlowLayout) -> Result<FlowNodeState, FlowError> {
     let id = sanitize_single_line(&node.id);
-    if id.is_empty() || id.chars().count() > MAX_NODE_TITLE_CHARS {
+    let reserved = id.starts_with(HOST_NODE_PREFIX);
+    if id.is_empty() || reserved || id.chars().count() > MAX_NODE_TITLE_CHARS {
         return Err(FlowError::InvalidId(id));
     }
+    if !has_valid_lines(&node.target) {
+        return Err(FlowError::InvalidLines(id));
+    }
     let title = sanitize_checked_single(&node.title, "node.title", MAX_NODE_TITLE_CHARS)?;
-    let body = sanitize_multiline(&node.body);
+    let body = crate::chat::sanitize_text(&node.body);
     if body.chars().count() > MAX_NODE_BODY_CHARS {
         return Err(FlowError::TextTooLong {
             field: "node.body",
@@ -288,7 +285,8 @@ pub(super) fn apply_update(
         if let Some(existing) = session.nodes.iter_mut().find(|n| n.id == node.id) {
             *existing = node;
         } else {
-            if session.nodes.len() >= max_nodes {
+            let sent = |n: &&FlowNodeState| !n.id.starts_with(HOST_NODE_PREFIX);
+            if session.nodes.iter().filter(sent).count() >= max_nodes {
                 return Err(FlowError::TooManyNodes(max_nodes));
             }
             session.nodes.push(node);

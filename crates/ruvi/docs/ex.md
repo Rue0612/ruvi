@@ -7,10 +7,10 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 ## Files and quitting
 
 - `:w [file]` / `:w! [file]` — Save, or write a copy to `file` / force (`:help files`)
-- `:q` / `:q!` — Close the window, and the file if nothing else shows it (`:help open-files`); the last window quits (`E37` with unsaved changes). `:q!` drops the changes
+- `:q` / `:q!` — Close the window, and the file if nothing else shows it (`:help open-files`); the last window quits. With unsaved changes `:q` asks first (`:help confirm`); `:q!` drops them
 - `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
 - `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit
-- `:wa` (`:wall`) — Save every changed file that has a name
+- `:wa` (`:wall`) — Save every changed file. One without a name can't be written: the others are, then an error says so (`:wqa` doesn't quit)
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
 - `:e!` — Reload from disk, dropping unsaved changes
@@ -57,13 +57,20 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
 
 ## `:confirm` Interactive Prompt
 
-- `:confirm <cmd>` — Ask about unsaved changes instead of failing (`:confirm q`, `:confirm qa`, `:confirm e`)
-  - `s` **Save** — Save and go on. Not offered for a file without a name
-  - **Close without saving** — Drop the changes. It has no letter: choose it with `j` / `k` and `<CR>`
-  - `c` **Cancel** — Also `<Esc>`
-- `:set confirm` / `:set noconfirm` — Always ask on `:q` and `:qa` when Ruvi would quit, and on `:e` with no file, or don't (the default for now)
+A command that would lose unsaved changes asks first:
+
+- `s` **Save** — Save and go on. With several files, it saves them all. Not offered when one has no name
+- **Close without saving** — Drop the changes. It has no letter: choose it with `j` / `k` and `<CR>`
+- `c` **Cancel** — Also `<Esc>`
+
+Several files are asked about in one question that names them. A save that fails never quits.
+
+- `confirm` in `config.toml`, or `:set confirm` / `:set noconfirm` — Ask when quitting (`:q`, `:qa`, `:wq`, `:x`, `ZZ`) or `:e` with no file would lose changes (on by default), or fail with `E37`
+- `:confirm <cmd>` — Ask for this command even with `noconfirm` (`:confirm qa`)
 
 Closing a file with unsaved changes while others stay open always asks.
+
+When a save that was waiting for the formatter fails while you type a command, `<CR>` shows the error instead of running it.
 
 ## `:set` Options
 

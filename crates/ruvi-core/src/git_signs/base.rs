@@ -45,24 +45,29 @@ pub(super) enum Base {
     Nothing,
 }
 
-/// Runs `git <args>` in `dir` and returns what it printed, or `None` when it
-/// failed or printed more than [`MAX_INDEXED_BYTES`].
-fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+/// A `git` in `dir` that only reads and shows nothing.
+pub fn safe_git(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("-C")
         .arg(dir)
-        .arg("--literal-pathspecs")
         .args(SAFE_CONFIG)
-        .args(args)
         .envs(SAFE_ENV)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::null());
     for name in REPOSITORY_ENV {
         command.env_remove(name);
     }
-    let mut child = command.spawn().ok()?;
+    command
+}
+
+/// Runs `git <args>` in `dir` and returns what it printed, or `None` when it
+/// failed or printed more than [`MAX_INDEXED_BYTES`].
+fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut command = safe_git(dir);
+    let command = command.arg("--literal-pathspecs").args(args);
+    let mut child = command.stdout(Stdio::piped()).spawn().ok()?;
     let mut output = Vec::new();
     let read = child
         .stdout

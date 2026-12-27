@@ -1,6 +1,6 @@
 # 0039. A review never overwrites a file that changed on disk
 
-Accepted, 2026-12-24
+Accepted, 2026-12-24. Open files: 0063.
 
 **Decision:** `review/propose` remembers what each unopened file held. `<leader>hf` checks every file with accepted changes against that first. If one was changed, deleted, created or put behind a link, nothing is applied, the message names it, and the review stays open. Rejecting that file applies the rest.
 - **Unopened:** a buffer no window has shown and with no unsaved change doesn't make a file open. A finished review leaves one, and the next review of that file is saved too.
