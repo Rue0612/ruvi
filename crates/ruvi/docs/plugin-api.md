@@ -285,7 +285,7 @@ It can never gain privileges, read other processes' environment or write core du
 - A plugin gets the project's folder as it was when Ruvi opened it. If the folder is replaced by a link, the plugin doesn't start again until you restart Ruvi. You can open a project through a link of your own, but not through one in a plugin's data directory: there the plugin gets no access to the project.
 - Ruvi opens and writes files for a plugin only in the folders it got: the project, its data directory and the tabs it opened, not those of other plugins. If one is replaced by a link, a call that names a file behind the link gets `PERMISSION_DENIED`, also when the plugin opened the folder before.
 - With `exec`, a folder of your `$PATH` is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
-- If `.git` itself is a link, `project-write` only reads.
+- If `.git` itself is a link, `project-write` only reads. So it does in a project that is in Git's own data, such as a bare repository, or that holds this data, or a part of the way to it, outside `.git` (`gitdir: ./.bare`, or a link), or whose `.git` file Ruvi can't read clearly. A linked worktree may hold its repository in its first level.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)
