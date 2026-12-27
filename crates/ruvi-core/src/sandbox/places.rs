@@ -121,7 +121,7 @@ type Opened = (Option<File>, std::fs::Metadata);
 
 /// Opens an absolute path one name at a time. `None` when a link is in it.
 #[cfg(target_os = "linux")]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
+pub(super) fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
     use rustix::io::Errno;
 
@@ -174,8 +174,8 @@ fn file_id(_meta: &std::fs::Metadata) -> (u64, u64) {
 }
 
 /// Where a path leads, and through which links.
-struct Way {
-    real: PathBuf,
+pub(super) struct Way {
+    pub real: PathBuf,
     /// The real path of each link itself, not of what it points to.
     links: Vec<PathBuf>,
 }
@@ -183,7 +183,7 @@ struct Way {
 /// Follows the links of an absolute path one name at a time. What doesn't
 /// exist is kept as written.
 #[cfg(unix)]
-fn follow(path: &Path) -> Way {
+pub(super) fn follow(path: &Path) -> Way {
     /// As many as Linux follows. The next one stays in the path, and opening
     /// that is refused.
     const MAX_LINKS: usize = 40;
@@ -220,7 +220,7 @@ fn follow(path: &Path) -> Way {
 
 /// Systems without the plugin sandbox need only the real path.
 #[cfg(not(unix))]
-fn follow(path: &Path) -> Way {
+pub(super) fn follow(path: &Path) -> Way {
     let lexical = || {
         let mut real = PathBuf::new();
         for name in path.components() {

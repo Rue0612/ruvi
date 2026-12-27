@@ -11,8 +11,8 @@ use super::places::{Place, Places, ProjectRoot, Refused};
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
     LISTEN_LOCAL_FLAG, LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF,
-    PROGRAM_SEPARATOR, READ_FLAG, REQUIRE_LANDLOCK_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS,
-    SYSTEM_READ_DIRS, WRITE_FLAG, git,
+    PROGRAM_SEPARATOR, READ_FLAG, REQUIRE_LANDLOCK_FLAG, SERVICE_FLAG, SITE_FILTER_FLAG,
+    SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git,
 };
 use crate::plugin_api::Capability;
 
@@ -39,6 +39,9 @@ pub struct SandboxPolicy {
     /// Refuse to run the program when the kernel has no Landlock: nothing
     /// else would confine it.
     pub require_landlock: bool,
+    /// The program is a plugin's service: it never runs without Landlock, and
+    /// no key of `config.toml` changes that (decision 0069).
+    pub service: bool,
     /// Optional plugin name, used to name its `[plugin.<name>]` table in
     /// refusal messages.
     pub plugin: Option<String>,
@@ -140,6 +143,9 @@ impl SandboxPolicy {
         if self.require_landlock {
             args.push(OsString::from(REQUIRE_LANDLOCK_FLAG));
         }
+        if self.service {
+            args.push(OsString::from(SERVICE_FLAG));
+        }
         if let Some(plugin) = &self.plugin {
             args.push(OsString::from(PLUGIN_FLAG));
             args.push(OsString::from(plugin));
@@ -186,6 +192,10 @@ impl SandboxPolicy {
                 }
                 Some(REQUIRE_LANDLOCK_FLAG) => {
                     policy.require_landlock = true;
+                    continue;
+                }
+                Some(SERVICE_FLAG) => {
+                    policy.service = true;
                     continue;
                 }
                 Some(PLUGIN_FLAG) => {
@@ -242,45 +252,75 @@ impl PluginSandbox<'_> {
     /// [`Refused`] when a path the plugin may change goes through a link that
     /// isn't the user's, or holds Ruvi's own files.
     pub fn policy(&self) -> Result<SandboxPolicy, Refused> {
+        Rules {
+            installed: &[self.source],
+            read: None,
+            writable: &[self.data_dir],
+            own: self.data_dir,
+            data_dir: self.data_dir,
+            root: self.root,
+            granted: self.granted,
+            own_files: self.own_files,
+            program: self.program,
+            path_var: self.path_var,
+            home: self.home,
+        }
+        .policy()
+    }
+}
+
+/// What the policy of a plugin and that of its service are both built from.
+pub(super) struct Rules<'a> {
+    /// Folders Ruvi installed for it: read and run.
+    pub installed: &'a [&'a Path],
+    /// A file it reads besides those.
+    pub read: Option<&'a Path>,
+    /// Folders it may change. They are `data_dir` or in it.
+    pub writable: &'a [&'a Path],
+    /// The writable folder where it may listen, and whose worktrees are its
+    /// own.
+    pub own: &'a Path,
+    /// The plugin's data directory.
+    pub data_dir: &'a Path,
+    pub root: Option<&'a ProjectRoot>,
+    pub granted: &'a [Capability],
+    pub own_files: &'a OwnFiles,
+    pub program: &'a Path,
+    pub path_var: Option<&'a OsStr>,
+    pub home: Option<&'a Path>,
+}
+
+impl Rules<'_> {
+    pub fn policy(&self) -> Result<SandboxPolicy, Refused> {
         let has = |cap| self.granted.contains(&cap);
         let mut policy = SandboxPolicy::default();
         policy.read.extend(paths(SYSTEM_READ_DIRS));
         policy.read.extend(paths(DEVICE_READ_PATHS));
         policy.read.push(PathBuf::from(PROC_SELF));
-        policy.read.push(self.source.to_path_buf());
+        policy.read.extend(owned(self.installed));
+        policy.read.extend(self.read.map(Path::to_path_buf));
         policy.write.extend(paths(DEVICE_WRITE_PATHS));
-        policy.write.push(self.data_dir.to_path_buf());
+        policy.write.extend(owned(self.writable));
         if has(Capability::ListenLocal) {
-            policy.listen_local.push(self.data_dir.to_path_buf());
+            policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            apply_project_rules(&mut policy, root, self.data_dir, self.granted);
+            apply_project_rules(&mut policy, root, self.own, self.granted);
         }
-        let mut programs = Vec::new();
         policy.execute.extend(paths(LOADER_DIRS));
-        policy.execute.push(self.source.to_path_buf());
+        policy.execute.extend(owned(self.installed));
         policy.execute.push(self.program.to_path_buf());
         policy
             .execute
             .extend(script_interpreters(self.program, self.path_var));
-        if has(Capability::Exec) {
-            policy.execute.extend(paths(SYSTEM_EXEC_DIRS));
-            let search = self.path_var.map(std::env::split_paths);
-            let dirs = search.into_iter().flatten().filter(|d| d.is_absolute());
-            let toolchains = self
-                .home
-                .into_iter()
-                .flat_map(|home| HOME_TOOLCHAIN_DIRS.iter().map(move |d| home.join(d)));
-            programs.extend(dirs.chain(toolchains));
-        }
-        let places = Places::new(self.root, &[self.data_dir, self.source]);
+        let known: Vec<&Path> = std::iter::once(self.data_dir)
+            .chain(self.installed.iter().copied())
+            .chain(self.read.and_then(Path::parent))
+            .collect();
+        let places = Places::new(self.root, &known);
         find_places(&mut policy, &places, self.data_dir, self.own_files)?;
-        for dir in programs {
-            if let Some(place) = places.programs(&dir, self.home, self.own_files) {
-                policy.places.entry(dir.clone()).or_insert(place);
-                policy.read.push(dir.clone());
-                policy.execute.push(dir);
-            }
+        if has(Capability::Exec) {
+            self.add_programs(&mut policy, &places);
         }
         dedup(&mut policy.read);
         dedup(&mut policy.write);
@@ -288,6 +328,25 @@ impl PluginSandbox<'_> {
         dedup(&mut policy.listen_local);
         dedup(&mut policy.protected);
         Ok(policy)
+    }
+
+    /// The programs of the system, of `$PATH` and of the toolchains, for
+    /// `exec`.
+    fn add_programs(&self, policy: &mut SandboxPolicy, places: &Places) {
+        policy.execute.extend(paths(SYSTEM_EXEC_DIRS));
+        let search = self.path_var.map(std::env::split_paths);
+        let dirs = search.into_iter().flatten().filter(|d| d.is_absolute());
+        let toolchains = self
+            .home
+            .into_iter()
+            .flat_map(|home| HOME_TOOLCHAIN_DIRS.iter().map(move |d| home.join(d)));
+        for dir in dirs.chain(toolchains) {
+            if let Some(place) = places.programs(&dir, self.home, self.own_files) {
+                policy.places.entry(dir.clone()).or_insert(place);
+                policy.read.push(dir.clone());
+                policy.execute.push(dir);
+            }
+        }
     }
 }
 
@@ -356,6 +415,10 @@ pub fn check_grant(
 
 fn paths(list: &[&str]) -> impl Iterator<Item = PathBuf> {
     list.iter().map(PathBuf::from)
+}
+
+fn owned<'a>(list: &'a [&'a Path]) -> impl Iterator<Item = PathBuf> + 'a {
+    list.iter().map(|path| path.to_path_buf())
 }
 
 /// Removes repeated paths, keeping the first of each.
