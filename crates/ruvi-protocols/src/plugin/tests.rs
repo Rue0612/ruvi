@@ -32,6 +32,11 @@ fn only_log_is_open() {
         plugin_method_access(methods::SERVICE_START),
         Some(Access::Service)
     );
+    for help in [methods::HELP_TOPICS, methods::HELP_KEYS] {
+        assert!(PLUGIN_METHODS.contains(&help), "{help}");
+        let only = Access::Needs(&[Capability::HelpRead]);
+        assert_eq!(plugin_method_access(help), Some(only), "{help}");
+    }
     assert_eq!(
         plugin_method_access(methods::EDITOR_EDIT),
         Some(Access::Needs(&[Capability::EditorWrite]))

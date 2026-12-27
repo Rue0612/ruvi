@@ -133,5 +133,11 @@ pub const UI_INPUT_KEY: &str = "ui/input/key";
 pub const PACKAGES_LIST: &str = "packages/list";
 /// Plugin → Ruvi request: install, update, remove or roll back packages.
 pub const PACKAGES_RUN: &str = "packages/run";
+/// Plugin → Ruvi request: every page of `:help`. No params. Result:
+/// [`HelpTopicsResult`](super::HelpTopicsResult).
+pub const HELP_TOPICS: &str = "help/topics";
+/// Plugin → Ruvi request: what the keys do now, and the commands of plugins.
+/// No params. Result: [`HelpKeysResult`](super::HelpKeysResult).
+pub const HELP_KEYS: &str = "help/keys";
 /// Plugin → Ruvi notification: write a line to Ruvi's log.
 pub const LOG: &str = "log";

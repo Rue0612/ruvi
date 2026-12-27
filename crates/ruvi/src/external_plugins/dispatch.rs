@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::home::HOME_VIEW;
 use super::views::PluginViews;
-use super::{Externals, diagnostics_set, editor, host_ui, invalid, to_value};
+use super::{Externals, diagnostics_set, editor, help_read, host_ui, invalid, to_value};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -214,6 +214,10 @@ impl Externals {
             methods::EDITOR_TEXT => take_params(params)
                 .and_then(|p| editor::text(editor, &p))
                 .and_then(to_result),
+            methods::HELP_TOPICS => to_result(help_read::topics()),
+            methods::HELP_KEYS => {
+                to_result(help_read::keys(modal, self.ui.chats.options.approve_key))
+            }
             methods::EDITOR_EDIT => take_params(params)
                 .and_then(|p| editor::edit(editor, &p))
                 .and_then(to_result),

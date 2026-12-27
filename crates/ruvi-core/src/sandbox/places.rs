@@ -9,7 +9,6 @@
 //! once, when Ruvi opens the project ([`ProjectRoot`]).
 
 use std::fs::File;
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -215,6 +214,11 @@ pub(super) fn follow(path: &Path) -> Way {
             _ => {}
         }
     }
+    // The disk can ignore case: this gives the names as they are on it.
+    #[cfg(target_os = "macos")]
+    if let Ok(real) = way.real.canonicalize() {
+        way.real = real;
+    }
     way
 }
 
@@ -238,27 +242,6 @@ pub(super) fn follow(path: &Path) -> Way {
         real: path.canonicalize().unwrap_or_else(|_| lexical()),
         links: Vec::new(),
     }
-}
-
-/// Reads a short text file that a plugin or a repository may have written:
-/// never through a link, and nothing that isn't a file, which could block.
-pub(super) fn read_untrusted(path: &Path) -> Option<String> {
-    /// Longer than any path.
-    const MAX_LEN: u64 = 8 * 1024;
-    #[cfg(unix)]
-    let file = {
-        use rustix::fs::{Mode, OFlags, open};
-        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        File::from(open(path, flags, Mode::empty()).ok()?)
-    };
-    #[cfg(not(unix))]
-    let file = File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = String::new();
-    file.take(MAX_LEN + 1).read_to_string(&mut text).ok()?;
-    (text.len() as u64 <= MAX_LEN).then_some(text)
 }
 
 /// The project's folder, resolved once, when Ruvi opened it. A plugin that is
@@ -297,7 +280,8 @@ impl ProjectRoot {
     pub fn opened_from(mut self, shell_dir: &Path) -> Self {
         if shell_dir.is_absolute() {
             let way = follow(shell_dir);
-            if self.real.starts_with(&way.real) {
+            // The project can also start above the shell's directory.
+            if self.real.starts_with(&way.real) || way.real.starts_with(&self.real) {
                 self.links.extend(way.links);
             }
         }
@@ -332,6 +316,11 @@ impl ProjectRoot {
     pub fn linked_in(&self, folder: &Path) -> bool {
         let folder = follow(folder).real;
         self.links.iter().any(|link| link.starts_with(&folder))
+    }
+
+    /// Whether a link is in the way to it.
+    pub(crate) const fn through_link(&self) -> bool {
+        !self.links.is_empty()
     }
 
     /// Whether a link in `folder` leads to this project outside it: the link,

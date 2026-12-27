@@ -314,6 +314,27 @@ fn a_link_in_the_place_of_the_open_folder_is_not_followed() {
     }
 }
 
+/// An entry whose path goes through a link takes away and never gives.
+#[test]
+fn an_entry_through_a_link_only_takes_from_the_service() {
+    for (entry, starts) in [
+        ("service = { allow = [\"project-read\"] }", false),
+        ("allow = [\"ui\"]", false),
+        (
+            "service = { allow = [\"project-read\", \"git-write\", \"exec\"] }",
+            true,
+        ),
+    ] {
+        let projects = format!("[[projects]]\npath = \"{{base}}/link\"\n{entry}\n");
+        let mut world = World::new(&projects);
+        symlink(world.at("work/repo"), world.at("link")).unwrap();
+        assert_eq!(world.resolve("work/repo").is_ok(), starts, "{entry}");
+        assert!(world.resolve("work/other").is_ok(), "{entry}");
+        world.requested.push(Capability::Exec);
+        assert!(world.resolve("work/repo").is_err(), "{entry}");
+    }
+}
+
 /// The Git data of a linked worktree is in its repository.
 #[test]
 fn a_worktree_of_a_closed_repository_has_no_service() {
