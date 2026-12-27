@@ -1021,28 +1021,7 @@ pub(super) fn render_pane(
         };
         let span = (col_start, col_end);
         let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
-        if snapshot.statusline.style == StatuslineStyle::Modern {
-            render_modern_statusline(
-                pane,
-                &snapshot.mode,
-                &snapshot.statusline,
-                grid,
-                status_row,
-                col_start,
-                col_end,
-                theme,
-            );
-        } else {
-            render_pane_statusline(
-                pane,
-                &snapshot.mode,
-                grid,
-                status_row,
-                col_start,
-                col_end,
-                theme,
-            );
-        }
+        render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);
     }
 
     if pane.active
