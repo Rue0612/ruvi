@@ -90,8 +90,8 @@ fn names_directly(raw: &str, resolved: &Path, roots: &[Root]) -> bool {
 /// The buffers that hold the file at `path`, a path without links.
 fn open_at(editor: &EditorState, path: &Path) -> Vec<BufferId> {
     let is_it = |id: &BufferId| {
-        let own = editor.buffer(*id).and_then(|buf| buf.path());
-        own.is_some_and(|own| own == path || fs::canonicalize(own).is_ok_and(|own| own == path))
+        let own = editor.buffer(*id);
+        own.is_some_and(|buf| buf.holds_file(path) || buf.path().is_some_and(|own| own == path))
     };
     editor.buffer_ids().filter(is_it).collect()
 }

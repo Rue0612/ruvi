@@ -13,7 +13,7 @@ use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
 use crate::io::IoError;
 use crate::layout::ChangeList;
-use crate::sandbox::{Led, lead_plugin, real_path};
+use crate::sandbox::{Led, real_path, real_path_and_link};
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -157,6 +157,8 @@ pub struct Buffer {
     path: Option<PathBuf>,
     /// The file `path` led to when it was set or last read or written.
     real_path: Option<PathBuf>,
+    /// Whether the last name of `path` was a link when it was bound.
+    named_by_link: bool,
     line_ending: LineEnding,
     encoding_lossy: bool,
     has_bom: bool,
@@ -313,6 +315,7 @@ impl Buffer {
             changelist: ChangeList::new(),
             path: None,
             real_path: None,
+            named_by_link: false,
             line_ending: LineEnding::Lf,
             encoding_lossy: false,
             has_bom: false,
@@ -482,11 +485,13 @@ impl Buffer {
 
     /// Sets the bound file path.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
-        let real = path.as_deref().map(real_path);
+        let led = path.as_deref().map(real_path_and_link);
         self.path = path;
         self.real_path = None;
-        if let Some(real) = real {
+        self.named_by_link = false;
+        if let Some((real, link)) = led {
             self.set_real_path(&real);
+            self.named_by_link = link;
         }
     }
 
@@ -502,16 +507,23 @@ impl Buffer {
         self.real_path.as_deref()
     }
 
-    /// [`Self::real_path`], and whether a link on the way there leads to
-    /// nothing. When the bound path leads to another file by now, what is on
-    /// that way isn't told.
+    /// [`Self::real_path`], and whether the bound path was a link that led to
+    /// nothing. This is what Ruvi saw when it opened the file: the path isn't
+    /// followed again, because a plugin can ask as often as it likes and
+    /// choose what its links go through (decision 0070).
     #[must_use]
     pub fn led(&self) -> Option<Led> {
-        let (path, real) = (self.path.as_ref()?, self.real_path.clone()?);
-        let path = std::path::absolute(path).ok()?;
-        let nowhere = lead_plugin(&path, &|_| true)
-            .is_some_and(|led| led.nowhere && shown_path(&led.real) == real);
-        Some(Led { real, nowhere })
+        Some(Led {
+            real: self.real_path.clone()?,
+            nowhere: self.named_by_link && self.disk_stamp == DiskStamp::Absent,
+        })
+    }
+
+    /// Whether the buffer was read from or written to `real`, a path without
+    /// links.
+    #[must_use]
+    pub fn holds_file(&self, real: &Path) -> bool {
+        self.real_path.as_ref() == Some(&shown_path(real))
     }
 
     /// [`Self::real_path`], when the bound path still leads there.

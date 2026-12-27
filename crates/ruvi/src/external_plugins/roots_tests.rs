@@ -305,3 +305,25 @@ fn a_relative_link_of_the_user_to_the_project_works() {
     rig.editor.open_file(&rig.path("home/open.rs")).unwrap();
     rig.open(&rig.path("home/open.rs")).unwrap();
 }
+
+/// Nor through the link of a file that the user has open.
+#[test]
+fn the_link_of_an_open_file_tells_nothing() {
+    let answers = ["other", "nowhere", "users"].map(|name| {
+        let mut rig = Rig::new();
+        symlink("/", rig.path("users")).unwrap();
+        let link = rig.path("project/l.rs");
+        symlink("a.rs", &link).unwrap();
+        let id = rig.editor.open_file(&link).unwrap().0;
+        fs::remove_file(&link).unwrap();
+        symlink(rig.path(name).join("../project/a.rs"), &link).unwrap();
+
+        let change = json!({ "buffer": id, "version": 99, "edits": [] });
+        let review = rig.propose(&change).unwrap_err();
+        let opened = rig.open(&link).map_err(|err| err.code);
+        (review.code, review.message, opened)
+    });
+    assert_eq!(answers[0].0, answers[1].0);
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[0], answers[2]);
+}

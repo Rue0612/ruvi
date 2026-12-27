@@ -3,7 +3,6 @@
 //! ([`super::review_view`]).
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
@@ -386,10 +385,7 @@ fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<Buffe
     editor.buffer_ids().find(|&id| {
         editor.buffer(id).is_some_and(|buf| {
             let same_id = tid.is_some() && buf.file_identity() == tid;
-            same_id
-                || buf.path().is_some_and(|p| {
-                    p == target || fs::canonicalize(p).ok().as_deref() == Some(target)
-                })
+            same_id || buf.holds_file(target) || buf.path().is_some_and(|path| path == target)
         })
     })
 }

@@ -100,11 +100,11 @@ fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
     let mut buffers = editor.buffer_ids().filter_map(|id| editor.buffer(id));
     let named = |own: &PathBuf| std::path::absolute(own).is_ok_and(|own| own == path);
     let buffer = buffers.find(|buf| buf.path().is_some_and(named))?;
-    Some(buffer.same_real_path().ok()??.to_path_buf())
+    buffer.real_path().map(Path::to_path_buf)
 }
 
-/// Finds an already-open buffer matching `canonical` by OS file identity or
-/// canonicalized path, unless that leads to another file since it was opened.
+/// Finds an already-open buffer of the file at `canonical`, a path without
+/// links, by OS file identity or by the path it was opened from.
 fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> {
     let target_identity = ruvi_core::io::file_identity(canonical).ok();
     for id in editor.buffer_ids() {
@@ -114,10 +114,7 @@ fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> 
         if target_identity.is_some() && buf.file_identity() == target_identity {
             return Some(id);
         }
-        if buf.same_real_path().is_ok()
-            && let Some(path) = buf.path()
-            && std::fs::canonicalize(path).ok().as_deref() == Some(canonical)
-        {
+        if buf.holds_file(canonical) {
             return Some(id);
         }
     }
