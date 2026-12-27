@@ -12,9 +12,6 @@ use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-#[path = "file_tree_render.rs"]
-mod render;
-
 use crate::plugin::{LoadOn, PluginContext, PluginSpec};
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::FloatId;
@@ -32,6 +29,8 @@ use ruvi_tui::ui::{
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
+#[path = "file_tree_render.rs"]
+mod render;
 
 const MAX_RENDER_WIDTH: u16 = 64;
 const MIN_RENDER_WIDTH: u16 = 30;
@@ -725,6 +724,7 @@ impl FileTree {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
+                self.clear_status();
                 self.open_menu((mouse.row, mouse.column));
                 Some(FileTreeOutcome::None)
             }

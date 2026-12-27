@@ -110,6 +110,7 @@ impl MapView {
         });
         let view = MapView {
             scroll,
+            scrolled: Some((0, 0)),
             ..MapView::default()
         };
         view.placement(map, (cols, rows))
@@ -137,14 +138,24 @@ impl MapView {
         let Some(from) = map.selected() else {
             return false;
         };
-        let (fx, fy) = center(from);
+        // The boxes of a tree's column start at the same place, whatever their
+        // width.
+        let cards = session.layout == FlowLayout::Around;
+        let place = |b: &MapBox| {
+            if cards {
+                center(b)
+            } else {
+                (b.x, b.middle_row())
+            }
+        };
+        let (fx, fy) = place(from);
         let best = map
             .boxes
             .iter()
             .enumerate()
             .filter(|(_, b)| !b.selected)
             .filter_map(|(index, b)| {
-                let (x, y) = center(b);
+                let (x, y) = place(b);
                 let (dx, dy) = (x.abs_diff(fx), y.abs_diff(fy) * ROW_ASPECT);
                 let (along, off, ahead) = match direction {
                     MapDirection::Left => (dx, dy, x < fx),
@@ -188,20 +199,26 @@ impl MapView {
         else {
             return false;
         };
+        self.go_to(session, &id)
+    }
+
+    /// Selects node `id` wherever it is: the map shows titles when its
+    /// group was collapsed, and leaves another group's own map.
+    pub fn go_to(&mut self, session: &mut FlowSession, id: &str) -> bool {
         let group = session
             .nodes
             .iter()
             .find(|n| n.id == id)
             .and_then(|n| n.group.clone());
         if self.zoom == MapZoom::Groups && group.is_some() {
-            self.zoom = MapZoom::Titles;
+            self.zoom = MapZoom::Part;
         }
         // The lesson goes on past a group's own map: leaving its nodes
         // goes back to the whole map.
         if self.level.is_some() && self.level != group {
             self.level = None;
         }
-        self.select(session, &id)
+        self.select(session, id)
     }
 
     /// Zooms one level closer. Returns whether the zoom changed.
@@ -273,8 +290,8 @@ impl MapView {
         self.keep_visible(&map, view);
     }
 
-    /// Frames the selected node the way it is meant to be shown: grown,
-    /// with its parent and children, centered in the view.
+    /// Frames the selected node the way it is meant to be shown: grown and
+    /// centered in the view.
     pub fn frame(&mut self, session: &FlowSession, sizes: MapSizes, view: (usize, usize)) {
         if self.zoom == MapZoom::Groups
             && self
@@ -317,7 +334,7 @@ impl MapView {
             .find(|n| n.group.as_deref() == Some(label.as_str()))
             .map(|n| n.id.clone());
         self.level = Some(label);
-        self.zoom = MapZoom::Titles;
+        self.zoom = MapZoom::Part;
         self.reframe();
         if let Some(first) = first {
             let _ = self.select(session, &first);

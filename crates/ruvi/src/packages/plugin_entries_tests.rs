@@ -121,7 +121,12 @@ fn listing_does_not_repeat_an_installed_keyed_plugin() {
 
     let out = String::from_utf8(out).unwrap();
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
-    assert_eq!(out.matches("harness").count(), 1, "{out}");
+    // Count its rows: the header names the data folder, whose path may hold
+    // the same word.
+    let rows = out
+        .lines()
+        .filter(|line| line.trim_start().starts_with("harness"));
+    assert_eq!(rows.count(), 1, "{out}");
     assert!(out.contains("installed"), "{out}");
     assert!(!out.contains("not in config.toml"), "{out}");
 }

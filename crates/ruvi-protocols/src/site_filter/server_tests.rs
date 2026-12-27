@@ -1,3 +1,4 @@
+use crate::needs::{self, Need};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
@@ -47,6 +48,9 @@ fn exchange(socket: &Path, bytes: &str) -> String {
 
 #[test]
 fn an_allowed_site_is_tunnelled_both_ways() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     let _filter = start(&socket);
@@ -56,6 +60,9 @@ fn an_allowed_site_is_tunnelled_both_ways() {
 
 #[test]
 fn the_rest_is_answered_with_an_error_and_never_connected() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     let _filter = start(&socket);
@@ -67,6 +74,9 @@ fn the_rest_is_answered_with_an_error_and_never_connected() {
 
 #[test]
 fn a_site_that_cannot_be_reached_is_a_bad_gateway() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     let sites = listed();
@@ -77,6 +87,9 @@ fn a_site_that_cannot_be_reached_is_a_bad_gateway() {
 
 #[test]
 fn dropping_the_filter_removes_its_socket() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     drop(start(&socket));
@@ -95,6 +108,9 @@ fn a_file_in_the_way_is_left_alone() {
 /// Why: saving `config.toml` must apply without a restart.
 #[test]
 fn a_change_of_the_list_applies_to_new_connections() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     let sites = LiveSites::default();
@@ -109,6 +125,9 @@ fn a_change_of_the_list_applies_to_new_connections() {
 /// Why: a tunnel left open would still reach a site the user took away.
 #[test]
 fn removing_a_site_closes_its_open_tunnels() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("filter.sock");
     let sites = listed();

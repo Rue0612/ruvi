@@ -57,6 +57,7 @@ const ENTER: KeyPress = KeyPress {
 /// Docks the text box of `tab`, focused.
 fn open_input(ui: &mut PluginUi, tab: TabId) {
     let params = wire::UiInputOpenParams {
+        images: false,
         tab: TabRef(tab.0),
         prompt: None,
         placeholder: None,

@@ -3,10 +3,11 @@
 //! the review in the active tab.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::review::{HunkDecision, ReviewSession};
+use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
+use super::review::{going_files, unsaved_files};
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -98,11 +99,39 @@ pub(crate) enum ReviewCommand {
         unopened: usize,
     },
     /// Applying the review waits for the user to confirm it, because
-    /// `files` were accepted and can run on their own (decision 0038).
+    /// `files` were accepted and can run on their own (decision 0038), files
+    /// go to the trash, or unsaved changes of the user are saved too.
     ConfirmFinish {
         review: ReviewAt,
         files: Vec<RunningFile>,
+        /// The files that go to the trash (decision 0029).
+        going: Vec<String>,
+        /// The files with unsaved changes of the user (decision 0063).
+        unsaved: Vec<String>,
+        /// How the review was answered, when the question opens by itself
+        /// after the last answer (decision 0061).
+        after_last: Option<Tally>,
     },
+}
+
+/// How many changes of a review were accepted, rejected, and not answered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    pub(crate) accepted: usize,
+    pub(crate) rejected: usize,
+    pub(crate) pending: usize,
+}
+
+impl Tally {
+    /// The answers of `session` so far.
+    pub(super) fn of(session: &ReviewSession) -> Self {
+        let counts = session.files.iter().map(ReviewFile::hunk_counts);
+        counts.fold(Self::default(), |sum, (accepted, rejected, pending)| Self {
+            accepted: sum.accepted + accepted,
+            rejected: sum.rejected + rejected,
+            pending: sum.pending + pending,
+        })
+    }
 }
 
 const fn at(session: &ReviewSession) -> ReviewAt {
@@ -121,13 +150,16 @@ impl PluginUi {
         args: &str,
         editor: &mut EditorState,
     ) -> ReviewCommand {
+        if let Some(review) = self.review_of_map(editor) {
+            return self.map_review_command((id, args), review, editor);
+        }
         let Some(review) = self.reviews.in_tab(editor.active_tab_id()) else {
             return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
         };
         match id {
-            FINISH => return self.ask_or_finish(review, editor),
+            FINISH => return self.ask_or_finish(review, editor, false),
             QUIT => {
-                self.cancel_review(editor);
+                self.cancel_review(review, editor);
                 return ReviewCommand::Done(None);
             }
             TOGGLE_VIEW => {
@@ -165,21 +197,35 @@ impl PluginUi {
     }
 
     /// Applies review `review`, or asks first when an accepted file can run
-    /// on its own.
-    fn ask_or_finish(&mut self, review: u64, editor: &mut EditorState) -> ReviewCommand {
+    /// on its own or goes to the trash, and always `after_last`, when no key asked to finish.
+    pub(super) fn ask_or_finish(
+        &mut self,
+        review: u64,
+        editor: &mut EditorState,
+        after_last: bool,
+    ) -> ReviewCommand {
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
         if let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
-        let asked = self
-            .reviews
-            .store
-            .get_mut(review)
-            .map(|session| (at(session), running_files(session)));
+        let asked = self.reviews.store.get_mut(review).map(|s| {
+            let tally = after_last.then(|| Tally::of(s));
+            let unsaved = unsaved_files(s, editor);
+            (at(s), running_files(s), going_files(s), unsaved, tally)
+        });
         match asked {
-            Some((review, files)) if !files.is_empty() => {
-                ReviewCommand::ConfirmFinish { review, files }
+            Some((review, files, going, unsaved, after_last))
+                if !(files.is_empty() && going.is_empty() && unsaved.is_empty())
+                    || after_last.is_some() =>
+            {
+                ReviewCommand::ConfirmFinish {
+                    review,
+                    files,
+                    going,
+                    unsaved,
+                    after_last,
+                }
             }
             _ => ReviewCommand::Done(self.finish_review(review, editor)),
         }

@@ -18,7 +18,7 @@ const ANSWERS: [ConfirmChoice; 3] = [
 
 /// The first answer is the one `<CR>` picks, or cancelling when nothing can be
 /// saved.
-fn dialog(text: String, can_save: bool) -> DialogSnapshot {
+fn dialog(text: Vec<String>, can_save: bool) -> DialogSnapshot {
     let mut choices = vec![
         // No letter: a `d` typed too early must not lose the changes.
         DialogChoice::new("Close without saving", None),
@@ -29,28 +29,42 @@ fn dialog(text: String, can_save: bool) -> DialogSnapshot {
     }
     let cancel = choices.len() - 1;
     let first = if can_save { 0 } else { cancel };
-    DialogSnapshot::new(TITLE, vec![text], choices, cancel).select(first)
+    DialogSnapshot::new(TITLE, text, choices, cancel).select(first)
 }
 
-/// The files the answer is about: the one that closes, or all the unsaved ones.
-fn unsaved(editor: &EditorState, closing: Option<BufferId>) -> Vec<&Buffer> {
-    let ids = editor.buffer_ids();
-    ids.filter(|&id| closing.is_none_or(|closing| closing == id))
-        .filter_map(|id| editor.buffer(id))
-        .filter(|buf| buf.is_dirty())
-        .collect()
-}
-
-fn text(files: &[&Buffer]) -> String {
-    if files.len() > 1 {
-        return format!("{} files have unsaved changes.", files.len());
-    }
-    let Some(path) = files.first().and_then(|buf| buf.path()) else {
-        return "This file has no name. To keep it, cancel and use :w {file}.".to_owned();
+/// The file as the question names it, short when it is under the folder.
+fn name(buf: &Buffer) -> String {
+    let Some(path) = buf.path() else {
+        return "[No Name]".to_owned();
     };
     let cwd = std::env::current_dir().ok();
     let shown = cwd.and_then(|cwd| path.strip_prefix(cwd).ok());
-    format!("{} has unsaved changes.", shown.unwrap_or(path).display())
+    shown.unwrap_or(path).display().to_string()
+}
+
+/// The paragraphs of the question. Several files are all named, so the answer
+/// is not given blind.
+fn text(files: &[&Buffer]) -> Vec<String> {
+    let nameless = files.iter().any(|buf| buf.path().is_none());
+    if let [file] = files {
+        return vec![if nameless {
+            "This file has no name. To keep it, cancel and use :w {file}.".to_owned()
+        } else {
+            format!("{} has unsaved changes.", name(file))
+        }];
+    }
+    let mut text = vec![format!("{} files have unsaved changes:", files.len())];
+    text.push(
+        files
+            .iter()
+            .map(|buf| name(buf))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    if nameless {
+        text.push("To keep one with no name, cancel and use :w {file}.".to_owned());
+    }
+    text
 }
 
 /// Opens the question the last command or click stopped at, if there is one.
@@ -63,10 +77,11 @@ pub(crate) fn ask(
     if editor.confirm_prompt().is_none() {
         return;
     }
-    let Some(closing) = modal.save_question().map(|question| question.closing) else {
+    if modal.save_question().is_none() {
         return;
-    };
-    let files = unsaved(editor, closing);
+    }
+    let ids = modal.save_question_files(editor);
+    let files: Vec<&Buffer> = ids.iter().filter_map(|&id| editor.buffer(id)).collect();
     let can_save = files.iter().all(|buf| buf.path().is_some());
     let question = dialog(text(&files), can_save);
     if services
@@ -90,4 +105,29 @@ pub(crate) fn answer(resolution: DialogResolution, can_save: bool) -> Action {
     };
     let choice = choice.unwrap_or(ConfirmChoice::Cancel);
     Action::RunEx(ExCommand::AnswerConfirm(choice))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn several_files_are_named_and_the_nameless_one_has_a_way_out() {
+        let mut editor = EditorState::new();
+        editor.open_text("a", Some("/nowhere/main.rs".into()));
+        editor.open_text("b", None);
+        let ids = editor.buffer_ids();
+        let files: Vec<&Buffer> = ids
+            .filter_map(|id| editor.buffer(id))
+            .filter(|buf| buf.len_bytes() > 0)
+            .collect();
+        assert_eq!(
+            text(&files),
+            [
+                "2 files have unsaved changes:",
+                "/nowhere/main.rs, [No Name]",
+                "To keep one with no name, cancel and use :w {file}.",
+            ]
+        );
+    }
 }

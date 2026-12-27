@@ -40,6 +40,8 @@ pub(crate) const PENDING: &str = "chat.pending";
 pub(crate) const NEXT_PENDING: &str = "chat.next_pending";
 /// Shows the chat's card on its plugin's map.
 pub(crate) const MAP: &str = "chat.map";
+/// Goes to the map of the chat's plugin.
+pub(crate) const OPEN_MAP: &str = "chat.open_map";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -70,6 +72,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("p", PENDING, "What waits for you"),
     key("<C-n>", NEXT_PENDING, "Next thing that waits for you"),
     key("-", MAP, "Show the chat on the map"),
+    key("m", OPEN_MAP, "Go to the map; m there comes back"),
     key("j", NEXT_MESSAGE, "Next message"),
     key("<Down>", NEXT_MESSAGE, "Next message"),
     key("k", PREV_MESSAGE, "Previous message"),
@@ -128,12 +131,13 @@ impl PluginUi {
             }
             MARK_MESSAGE => self.chats.toggle_mark(editor),
             CLEAR_MARKS => self.chats.clear_marks(editor),
-            OPEN_MESSAGE => self.chats.open_selected(editor),
+            OPEN_MESSAGE => return self.chats.open_selected(editor),
             NEXT_PENDING => return self.next_pending(editor),
             MAP => {
                 let shown = self.chats.show_on_map(editor);
                 return (!shown).then(|| NOT_ON_MAP.to_owned());
             }
+            OPEN_MAP => self.chats.ask_for_map(editor),
             _ => {}
         }
         let step = match id {
@@ -234,6 +238,11 @@ impl PluginUi {
         taken
     }
 
+    /// Why the last paste into a text box failed, once.
+    pub(crate) fn take_image_notice(&mut self) -> Option<String> {
+        self.docked.notice.take()
+    }
+
     /// A left click in a chat tab: in the text box it goes there, on a
     /// message it selects it, and on a review also opens it. Returns whether
     /// the click was in the chat or its box.
@@ -248,7 +257,8 @@ impl PluginUi {
         } else if rect_has(chat_area(editor), at) {
             self.docked.set_focus(tab, false);
             if !self.chats.click_answer(editor, at, Instant::now()) {
-                self.chats.click(editor, at.1);
+                let problem = self.chats.click(editor, at.1);
+                self.docked.notice = problem;
             }
             true
         } else {

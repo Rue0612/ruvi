@@ -95,6 +95,10 @@ pub const TAB_OPEN: &str = "tab/open";
 pub const TAB_FOCUS: &str = "tab/focus";
 /// Plugin → Ruvi request: ask the user to open a web page in their browser.
 pub const BROWSER_OPEN: &str = "browser/open";
+/// Plugin → Ruvi request: start the service of the plugin's `[service]`, if
+/// it isn't running. No params. Result:
+/// [`ServiceStartResult`](super::ServiceStartResult).
+pub const SERVICE_START: &str = "service/start";
 /// Plugin → Ruvi request: add blocks at the end of a tab's chat.
 pub const CHAT_APPEND: &str = "chat/append";
 /// Plugin → Ruvi request: add text at the end of a chat block.
@@ -129,5 +133,11 @@ pub const UI_INPUT_KEY: &str = "ui/input/key";
 pub const PACKAGES_LIST: &str = "packages/list";
 /// Plugin → Ruvi request: install, update, remove or roll back packages.
 pub const PACKAGES_RUN: &str = "packages/run";
+/// Plugin → Ruvi request: every page of `:help`. No params. Result:
+/// [`HelpTopicsResult`](super::HelpTopicsResult).
+pub const HELP_TOPICS: &str = "help/topics";
+/// Plugin → Ruvi request: what the keys do now, and the commands of plugins.
+/// No params. Result: [`HelpKeysResult`](super::HelpKeysResult).
+pub const HELP_KEYS: &str = "help/keys";
 /// Plugin → Ruvi notification: write a line to Ruvi's log.
 pub const LOG: &str = "log";

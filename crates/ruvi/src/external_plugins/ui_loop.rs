@@ -18,6 +18,7 @@ use super::host_ui::{CallScope, PluginUi};
 fn scope_for<'a>(
     project_root: Option<&'a Path>,
     data_dirs: &'a BTreeMap<String, PathBuf>,
+    project_readers: &BTreeSet<String>,
     plugin: &str,
 ) -> CallScope<'a> {
     let data_dir = data_dirs.get(plugin).map(PathBuf::as_path);
@@ -25,6 +26,7 @@ fn scope_for<'a>(
     CallScope {
         project_root: either(project_root, data_dir),
         data_dir: either(data_dir, project_root),
+        reads_project: project_readers.contains(plugin),
     }
 }
 
@@ -38,7 +40,12 @@ pub struct UiFlush {
 impl Externals {
     /// Serves one of the calls [`super::host_ui::handles`] accepts.
     pub(super) fn serve_plugin_ui(&mut self, call: HostCall, editor: &mut EditorState) {
-        let scope = scope_for(self.project_root.as_deref(), &self.data_dirs, &call.plugin);
+        let scope = scope_for(
+            self.project_root.as_deref(),
+            &self.data_dirs,
+            &self.project_readers,
+            &call.plugin,
+        );
         self.ui.serve(call, editor, scope);
     }
 
@@ -93,8 +100,13 @@ impl Externals {
             return false;
         }
         if let (Some(jump), Some(owner)) = (flow.jump, owner) {
-            let scope = scope_for(self.project_root.as_deref(), &self.data_dirs, &owner);
-            self.ui.jump(editor, Some(jump), scope);
+            let scope = scope_for(
+                self.project_root.as_deref(),
+                &self.data_dirs,
+                &self.project_readers,
+                &owner,
+            );
+            self.ui.jump(editor, &owner, Some(jump), scope);
         }
         true
     }
@@ -173,10 +185,13 @@ mod tests {
     #[test]
     fn a_plugin_without_a_project_reaches_only_its_data() {
         let data_dirs = BTreeMap::from([("demo".to_owned(), PathBuf::from("/data/demo"))]);
-        let scope = scope_for(None, &data_dirs, "demo");
+        let scope = scope_for(None, &data_dirs, &BTreeSet::new(), "demo");
         assert_eq!(scope.project_root, Path::new("/data/demo"));
         assert_eq!(scope.data_dir, Path::new("/data/demo"));
-        let scope = scope_for(Some(Path::new("/work")), &data_dirs, "demo");
+        assert!(!scope.reads_project);
+        let readers = BTreeSet::from(["demo".to_owned()]);
+        let scope = scope_for(Some(Path::new("/work")), &data_dirs, &readers, "demo");
         assert_eq!(scope.project_root, Path::new("/work"));
+        assert!(scope.reads_project);
     }
 }
