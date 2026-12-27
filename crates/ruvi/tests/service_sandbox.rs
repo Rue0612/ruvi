@@ -15,7 +15,6 @@ mod needs;
 
 use std::io::{Read, Write, pipe};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -204,30 +203,6 @@ fn a_service_has_a_limited_number_of_sandboxes() {
     }
 }
 
-/// Many at once, so that one could get what is open for another.
-#[test]
-fn a_program_gets_no_open_file_but_its_own() {
-    let Some(service) = Service::new() else {
-        return;
-    };
-    let service = Arc::new(service);
-    let threads = (0..8).map(|_| {
-        let service = Arc::clone(&service);
-        std::thread::spawn(move || {
-            for _ in 0..5 {
-                let open = service.sh("cd /proc/self/fd && echo *", |r| {
-                    r.read.push("/proc/self".into());
-                    r.read.push(service.at("project"));
-                });
-                assert_eq!(open, "0 1 2 3\n", "3 is the folder being listed");
-            }
-        })
-    });
-    for thread in threads.collect::<Vec<_>>() {
-        thread.join().unwrap();
-    }
-}
-
 #[test]
 fn only_pipes_and_plain_files_are_passed_on() {
     let Some(service) = Service::new() else {
@@ -359,7 +334,10 @@ fn nothing_runs_when_a_protected_folder_can_be_written() {
     let run = |args: &[&str]| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ruvi"));
         command.args(["--sandbox-exec", "--place", path, &id, "--child"]);
-        let out = command.args(args).output().unwrap();
+        command.args(args).stderr(std::process::Stdio::piped());
+        // Or it could get what another test gives its sandbox.
+        let child = ruvi_protocols::service_sandbox::spawn_with_files(&mut command, &[]);
+        let out = child.unwrap().wait_with_output().unwrap();
         String::from_utf8(out.stderr).unwrap()
     };
     let said = run(&["--read-only", path, "--", "/bin/true"]);

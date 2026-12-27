@@ -93,6 +93,9 @@ pub enum ServiceRefused {
     /// A plugin's link chose the project.
     #[error("a link in a plugin's folder leads to {}", .0.display())]
     PluginLink(PathBuf),
+    /// Ruvi doesn't know the way to the project.
+    #[error("too many links lead to {}. Open it from its real folder", .0.display())]
+    LongWay(PathBuf),
     /// A folder it would use is not what it seems.
     #[error(transparent)]
     Folder(#[from] Refused),
@@ -387,6 +390,9 @@ fn check_project(
     git: Option<&GitDirs>,
     home: &Path,
 ) -> Result<(), ServiceRefused> {
+    if !request.opened.way_is_known() {
+        return Err(ServiceRefused::LongWay(project.path().to_path_buf()));
+    }
     // The plugin can put a link there, whatever it leads to.
     let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
     if request.opened.chosen_by_plugin() || request.opened.linked_in(plugin_data) {

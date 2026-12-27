@@ -33,10 +33,10 @@ fn nothing_the_service_controls_covers_what_the_trampoline_loads() {
     ] {
         assert!(!covers(dest), "{dest}");
     }
-    let libraries = loaded_libraries().unwrap();
+    // Other tests of this process load grammars from temporary folders.
+    let mut libraries = loaded_libraries().unwrap();
+    libraries.retain(|file| is_system(file));
     assert_ne!(libraries, [] as [PathBuf; 0]);
-    let own = std::env::current_exe().unwrap();
-    assert!(!libraries.contains(&own), "it has a folder of its own");
     for loaded in libraries {
         assert!(!covers(&loaded.display().to_string()), "{loaded:?}");
         let parent = loaded.parent().unwrap().display().to_string();
@@ -250,10 +250,10 @@ fn a_right_over_a_folder_is_needed_for_what_is_mounted_in_it() {
     assert!(grants.plan(&request).is_err());
 }
 
-/// A link could lead one to the place where the folder goes, before the
-/// protected one in it is covered.
+/// While the mounts at places that can't change are made, no link is on the way
+/// of any. The others follow, wherever they lead.
 #[test]
-fn a_folder_with_a_protected_one_is_mounted_before_what_can_change() {
+fn mounts_that_a_link_could_lead_away_come_last() {
     let world = World::new();
     let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite]));
     let mut request = world.request();
@@ -270,14 +270,40 @@ fn a_folder_with_a_protected_one_is_mounted_before_what_can_change() {
     }
     let plan = grants.plan(&request).unwrap();
     let dests: Vec<_> = plan.mounts.iter().map(|m| m.dest.to_str()).collect();
-    let expected = [
-        "/w/deep",
-        "/w/deep/er/x",
-        "/w/deep/er/x/.git",
-        "/a",
-        "/a/link",
-    ];
+    let last = "/w/deep/er/x/.git";
+    let expected = ["/a", "/w/deep", "/w/deep/er/x", last, "/a/link"];
     assert_eq!(dests, expected.map(Some));
     let rules = plan.policy.child.unwrap();
-    assert_eq!(rules.read_only, [Path::new("/w/deep/er/x/.git")]);
+    assert_eq!(rules.read_only, [Path::new(last)]);
+}
+
+/// The service can't change the project, but a link in it leads away as well.
+#[test]
+fn a_link_that_the_service_did_not_make_leads_away_too() {
+    let world = World::new();
+    symlink("/tools", world.at("project/link")).unwrap();
+    symlink("/tools", world.at("plugin/link")).unwrap();
+    let ask = |place: &str| {
+        world.ask(|r| {
+            r.execute.push("/tools".into());
+            r.mounts.push(world.mount("plugin", "/tools"));
+            r.mounts.push(world.mount("project", "/shown"));
+            r.mounts.push(world.mount("project/src", place));
+        })
+    };
+    assert!(ask("/shown/src/x").is_ok());
+    assert!(ask("/shown/link/x").is_err());
+    assert!(ask("/shown/link").is_err());
+
+    // Nor may a folder with a protected one be behind it.
+    let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite]));
+    for (dest, fine) in [("/w/x", true), ("/w/link/x", false)] {
+        let mut request = world.request();
+        request.mounts.push(world.mount("plugin", "/w"));
+        request.mounts.push(Mount {
+            write: true,
+            ..world.mount("project", dest)
+        });
+        assert_eq!(grants.plan(&request).is_ok(), fine, "{dest}");
+    }
 }

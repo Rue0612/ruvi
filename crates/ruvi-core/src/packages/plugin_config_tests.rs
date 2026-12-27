@@ -161,3 +161,35 @@ fn an_entry_counts_by_its_written_path_too() {
     let own = ProjectRoot::new(&wide.join("app"));
     assert_eq!(spec.resolved_for_project(&own).allow, [Ui]);
 }
+
+/// Why: the system follows links that Ruvi doesn't, so the project could be
+/// any other.
+#[test]
+fn a_way_that_is_too_long_gives_nothing() {
+    use Capability::Ui;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let project = base.join("project");
+    fs::create_dir(&project).unwrap();
+    let far = format!("/{}{}", "../".repeat(300), project.to_str().unwrap());
+    symlink(far, base.join("far")).unwrap();
+    symlink("far/../project", base.join("back")).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui],
+        env: vec!["TOKEN".to_owned()],
+        sites: vec!["api.example.com".parse().unwrap()],
+        ..PluginSpec::default()
+    };
+    let shell = |link| ProjectRoot::new(&project).opened_from(&base.join(link), false);
+    for link in ["far", "back"] {
+        for root in [ProjectRoot::new(&base.join(link)), shell(link)] {
+            let resolved = spec.resolved_for_project(&root);
+            assert_eq!(resolved, ResolvedPluginSpec::default(), "{link}");
+            assert!(spec.sites_limited(&root, &spec.sites));
+            assert!(spec.limit_message(&root).unwrap().contains("too many"));
+        }
+    }
+    let own = spec.resolved_for_project(&ProjectRoot::new(&project));
+    assert_eq!(own.env, ["TOKEN"]);
+}

@@ -23,8 +23,9 @@ pub use crate::path_util::strip_windows_verbatim_str;
 
 pub use history::{Keep, Stored, prune_undo_files};
 pub use recovery::{
-    RecoveryLiveness, RecoveryRecord, current_hostname, new_recovery_path, read_recovery_record,
-    recovery_copies_of, remove_recovery_copy, unix_now_secs, write_recovery_record,
+    RecoveryLiveness, RecoveryRecord, RopeText, current_hostname, new_recovery_path,
+    read_recovery_record, recovery_copies_of, remove_recovery_copy, unix_now_secs,
+    write_recovery_record,
 };
 pub use state::{
     MAX_CMD_HISTORY, MAX_CURSOR_POSITIONS, MAX_MRU_FILES, MAX_SEARCH_HISTORY, PersistedCursorPos,
@@ -216,27 +217,34 @@ pub(crate) fn encode_framed<T: serde::Serialize>(
     extra_header: &[u8],
     payload: &T,
 ) -> Result<Vec<u8>, PersistenceError> {
-    let raw =
-        postcard::to_allocvec(payload).map_err(|e| PersistenceError::Serialize(e.to_string()))?;
-    if raw.len() > max_uncompressed_bytes {
+    // Sized first, so the buffer is allocated once instead of growing by copies.
+    let serialize_error = |e: postcard::Error| PersistenceError::Serialize(e.to_string());
+    let size = postcard::experimental::serialized_size(payload).map_err(serialize_error)?;
+    if size > max_uncompressed_bytes {
         return Err(PersistenceError::PayloadTooLarge {
-            size: raw.len(),
+            size,
             limit: max_uncompressed_bytes,
         });
     }
+    let raw = postcard::to_extend(payload, Vec::with_capacity(size)).map_err(serialize_error)?;
     let uncompressed_len =
         u32::try_from(raw.len()).map_err(|_| PersistenceError::PayloadTooLarge {
             size: raw.len(),
             limit: max_uncompressed_bytes,
         })?;
 
-    let compressed = lz4_flex::block::compress(&raw);
-    let mut out = Vec::with_capacity(8 + 4 + extra_header.len() + 4 + compressed.len());
+    let header = 8 + 4 + extra_header.len() + 4;
+    let bound = header + lz4_flex::block::get_maximum_output_size(raw.len());
+    let mut out = Vec::with_capacity(bound);
     out.extend_from_slice(magic);
     out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(extra_header);
     out.extend_from_slice(&uncompressed_len.to_le_bytes());
-    out.extend_from_slice(&compressed);
+    // Compressed in place, so there is no second copy of the compressed bytes.
+    out.resize(bound, 0);
+    let written = lz4_flex::block::compress_into(&raw, &mut out[header..])
+        .map_err(|e| PersistenceError::Compression(e.to_string()))?;
+    out.truncate(header + written);
     Ok(out)
 }
 

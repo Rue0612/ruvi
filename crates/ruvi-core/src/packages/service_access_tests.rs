@@ -324,6 +324,19 @@ fn a_link_in_a_plugins_folder_leads_to_no_project() {
     }
 }
 
+/// Why: a plugin's link can be among those that Ruvi didn't follow.
+#[test]
+fn a_way_that_is_too_long_leads_to_no_project() {
+    let world = World::new("");
+    symlink("loop", world.at("loop")).unwrap();
+    let far = ProjectRoot::new(&world.at("work/repo")).opened_from(&world.at("loop"), true);
+    let refused = world.with("work/repo", |request| {
+        let opened = &far;
+        ServiceAccess::resolve(&ServiceRequest { opened, ..*request }).unwrap_err()
+    });
+    assert!(refused.to_string().contains("too many links"), "{refused}");
+}
+
 /// The project was opened once. A link put in its place later chooses nothing.
 #[test]
 fn a_link_in_the_place_of_the_open_folder_is_not_followed() {

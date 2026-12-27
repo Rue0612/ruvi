@@ -139,7 +139,7 @@ impl User {
         let request = serde_json::json!({
             "method": "service/start",
             "params": {
-                "plugin": PLUGIN, "opened": project, "real": project, "links": [], "byPlugin": false, "env": env,
+                "plugin": PLUGIN, "opened": project, "real": project, "links": [], "byPlugin": false, "wayIsKnown": true, "env": env,
             },
         });
         let stream = self.send(&request.to_string());
@@ -280,8 +280,18 @@ pub fn run_probe() {
                 let mut window = BufReader::new(UnixStream::from(window));
                 let mut said = String::new();
                 while window.read_line(&mut said).is_ok_and(|len| len > 0) {
-                    let answer = obey(said.trim_end(), &taker);
+                    let ends = said.trim_end() == "end";
+                    let answer = if ends {
+                        "ending".to_owned()
+                    } else {
+                        obey(said.trim_end())
+                    };
                     let _ = writeln!(window.get_mut(), "{}", answer.replace('\n', " "));
+                    // Stops taking windows, as a service whose work ended does.
+                    // Once Ruvi says goodbye too, no answer would arrive.
+                    if ends {
+                        taker.shutdown(Shutdown::Write).unwrap();
+                    }
                     said.clear();
                 }
             });
@@ -302,7 +312,7 @@ fn ask_ruvi(request: &ServiceRequest) -> Lines {
 }
 
 /// Does what a window says, and tells how it went.
-fn obey(said: &str, taker: &UnixStream) -> String {
+fn obey(said: &str) -> String {
     let (what, arg) = said.split_once(' ').unwrap_or((said, ""));
     let result = match what {
         "read" => std::fs::read_to_string(arg),
@@ -354,10 +364,6 @@ fn obey(said: &str, taker: &UnixStream) -> String {
                 "crowded".to_owned()
             })
         }
-        // Stops taking windows, as a service whose work ended does.
-        "end" => taker
-            .shutdown(Shutdown::Write)
-            .map(|()| "ending".to_owned()),
         "crash" => std::process::exit(9),
         "wait" => {
             std::thread::sleep(Duration::from_millis(arg.parse().unwrap()));

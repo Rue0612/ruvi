@@ -331,8 +331,8 @@ One connection is one sandbox. The first line is the request, and the answers ar
 A sandbox never has more than its service:
 
 - One path that the service can't use that way itself refuses the whole request. Links count as what they lead to.
-- A mount inside a folder of `execute` needs a `source` that the service may run too, and a writable one inside a folder of `sockets` one where it may create sockets. Inside a folder that the service can change, this holds for every mount, whenever the request has such a list. `/dev/null` and empty folders are always fine.
-- What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused at a place the service could move.
+- A mount inside a folder of `execute` needs a `source` that the service may run too, and a writable one inside a folder of `sockets` one where it may create sockets. Behind a link, or inside a folder that the service can change, this holds for every mount, whenever the request has such a list. `/dev/null` and empty folders are always fine.
+- What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused behind a link, or inside a folder that the service can change.
 - The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A read-only mount can cover something in them, but not what Ruvi's own program loads, nor through a link or inside another such mount.
 - Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` comes when they are all gone.
 - 64 sandboxes at once, with 256 paths each.
