@@ -7,7 +7,8 @@ use std::path::Path;
 
 use super::places::Refused;
 #[cfg(target_os = "linux")]
-use super::places::{follow, open_without_links};
+use super::places::open_without_links;
+use super::way::follow;
 
 /// Makes `folders`, each in the one before it and the first in `base`, for
 /// the user alone. One can be there already, but a link never is followed.

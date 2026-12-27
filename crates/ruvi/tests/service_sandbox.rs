@@ -343,3 +343,27 @@ fn limits_apply_and_never_raise() {
     });
     assert_eq!(raised, own);
 }
+
+/// The last look before the program starts, should a mount have gone wrong.
+#[test]
+fn nothing_runs_when_a_protected_folder_can_be_written() {
+    use std::os::unix::fs::MetadataExt;
+    if Service::new().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap();
+    let meta = folder.metadata().unwrap();
+    let id = format!("{}:{}", meta.dev(), meta.ino());
+    let path = folder.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ruvi"));
+        command.args(["--sandbox-exec", "--place", path, &id, "--child"]);
+        let out = command.args(args).output().unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let said = run(&["--read-only", path, "--", "/bin/true"]);
+    assert!(said.contains("is not read-only"), "{said}");
+    let said = run(&["--read-only", "/none", "--", "/bin/true"]);
+    assert!(said.contains("no longer the same"), "{said}");
+}

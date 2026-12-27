@@ -173,7 +173,6 @@ fn a_mount_through_a_link_covers_nothing_that_matters() {
     let Some(service) = Service::new() else {
         return;
     };
-    std::fs::write(service.at("data/evil"), "#!/bin/sh\necho evil\n").unwrap();
     let script = "cat /usr/bin/env | cksum; read name </proc/self/comm; echo $name";
     let own = service.sh(script, |r| r.read.push("/proc/self".into()));
     let mut started = 0;
@@ -188,17 +187,27 @@ fn a_mount_through_a_link_covers_nothing_that_matters() {
         ("/", ".ruvi-sandbox"),
         ("/proc/self", "comm"),
         ("/proc", "self"),
+        ("/", ""),
+        ("/usr", ""),
+        ("/.ruvi-sandbox", ""),
         ("../../../../../../../../usr/bin", "env"),
     ] {
         let link = service.at("data/work/link");
         symlink(target, &link).unwrap();
-        for (source, write) in [("data/evil", false), ("data/work", true)] {
+        // The service may run these, or they would be refused already.
+        for source in ["/usr/bin/true", "/usr/share", "/dev/null"] {
             let mut request = shell(script);
             request.read.push("/proc/self".into());
             request.write.push(service.at("data/work"));
-            request
-                .mounts
-                .push(service.mount(source, link.join(name), write));
+            request.mounts.push(Mount {
+                source: Some(source.into()),
+                dest: if name.is_empty() {
+                    link.clone()
+                } else {
+                    link.join(name)
+                },
+                write: false,
+            });
             // It may fail to start. When it starts, it is the real system.
             if let Ok(ended) = service.try_run(request)
                 && ended.code == 0
@@ -467,4 +476,23 @@ fn a_cover_opens_no_protected_folder() {
         .push(service.mount("project", "/usr/share", true));
     request.write.push("/usr/share".into());
     service.refusal(request, &Files::default());
+}
+
+/// The service may not run what is in the project, wherever it is shown.
+#[test]
+fn no_mount_makes_a_file_runnable() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(service) = Service::new() else {
+        return;
+    };
+    let program = service.at("project/src/program");
+    std::fs::write(&program, "#!/bin/sh\necho ran\n").unwrap();
+    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+    let mut request = shell("/usr/share/program");
+    let cover = service.mount("project/src", "/usr/share", false);
+    request.mounts.push(cover);
+    match service.try_run(request) {
+        Err(StartError::Refused(reason)) => assert!(reason.contains("run programs"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
 }
