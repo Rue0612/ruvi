@@ -257,18 +257,16 @@ impl Plan<'_> {
                 writable.push((mount.dest, found));
             }
         }
-        let mut holders = Vec::new();
         let mut kept = Vec::new();
         for (dest, found) in writable {
             let protected = self.grants.protected_in(&found.real, dest)?;
             if protected.is_empty() {
                 continue;
             }
-            // Moved in between, the read-only mount would miss it.
-            if self.can_move(dest) {
+            // Led away in between, the read-only mount would miss it.
+            if self.is_loose(dest) {
                 return Err(NotGranted::HoldsProtected(dest.to_path_buf()));
             }
-            holders.push(dest);
             for (name, place) in protected {
                 let path = dest.join(name);
                 if shown.contains_key(&path) {
@@ -281,18 +279,13 @@ impl Plan<'_> {
                 shown.insert(path, Show::Place { place, write });
             }
         }
-        // Folders with something protected go first, with what is around them:
-        // no link of the service's is there yet to lead another mount to
-        // them before the protected part is read-only.
-        let first = |mount: &ChildMount| {
-            let dest = &mount.dest;
-            let mut holders = holders.iter();
-            holders.any(|holder| holder.starts_with(dest) || dest.parent() == Some(holder))
-        };
         let shown = shown.into_iter();
         let shown = shown.map(|(dest, show)| ChildMount { dest, show });
         let mut mounts: Vec<ChildMount> = shown.collect();
-        mounts.sort_by_key(|mount| (!first(mount), depth(&mount.dest)));
+        // The loose ones go last. Until then no link is on the way of any
+        // mount, so each is where its name says, and what is protected is
+        // already covered when one of the loose ones ends up there.
+        mounts.sort_by_cached_key(|mount| (self.is_loose(&mount.dest), depth(&mount.dest)));
         for list in [&mut hidden, &mut covers] {
             list.sort_by_key(|mount| depth(&mount.dest));
         }
@@ -317,7 +310,7 @@ impl Plan<'_> {
 
     /// A rule on a folder holds for everything mounted in it. So what is
     /// mounted where programs may run, or sockets be created, needs that right
-    /// too. One whose place the service can change may end up anywhere.
+    /// too. A loose one may end up in any of them.
     fn check_rights_below(&self) -> Result<(), NotGranted> {
         let policy = &self.policy;
         for (dest, found, write) in self.sources() {
@@ -325,7 +318,7 @@ impl Plan<'_> {
             if found.real.starts_with("/dev") {
                 continue;
             }
-            let anywhere = self.can_move(dest);
+            let anywhere = self.is_loose(dest);
             for (rules, right) in [
                 (&policy.execute, Right::Run),
                 (&policy.listen_local, Right::Listen),
@@ -343,12 +336,12 @@ impl Plan<'_> {
         Ok(())
     }
 
-    /// Whether the service could move the mount point `dest`, because it is
-    /// inside another mount with a folder that the service may change.
-    fn can_move(&self, dest: &Path) -> bool {
+    /// Whether the mount point `dest` may end up somewhere else, because of
+    /// what is in another mount around it.
+    fn is_loose(&self, dest: &Path) -> bool {
         self.sources().any(|(outer, found, _)| {
             let below = dest.strip_prefix(outer);
-            below.is_ok_and(|below| self.grants.can_move(&found.real, below))
+            below.is_ok_and(|below| self.grants.leads_away(&found.real, below))
         })
     }
 }
