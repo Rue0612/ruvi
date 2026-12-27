@@ -278,7 +278,7 @@ impl ProjectRoot {
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
-    /// They count for every project, since `..` starts from there too.
+    /// For a project named from there, also with `..`.
     #[must_use]
     pub fn opened_from(mut self, shell_dir: &Path) -> Self {
         if shell_dir.is_absolute() {
@@ -421,8 +421,6 @@ struct OwnFile {
     found: Vec<PathBuf>,
     /// Its real path, when nothing in it may change either.
     folder: Option<PathBuf>,
-    /// The real folder inside it that may.
-    except: Option<PathBuf>,
 }
 
 impl OwnFile {
@@ -438,7 +436,6 @@ impl OwnFile {
             name,
             found,
             folder: None,
-            except: None,
         }
     }
 }
@@ -450,7 +447,8 @@ impl OwnFiles {
         self.files.push(OwnFile::new(path, name));
     }
 
-    /// Protects `path` and everything in it.
+    /// Protects `path` and everything in it, except what
+    /// [`Self::add_changeable`] adds.
     pub fn add_folder(&mut self, path: &Path, name: &'static str) {
         self.files.push(OwnFile {
             folder: Some(follow(path).real),
@@ -458,17 +456,8 @@ impl OwnFiles {
         });
     }
 
-    /// Protects `path` and everything in it but the folder `except`.
-    pub fn add_folder_except(&mut self, path: &Path, name: &'static str, except: &Path) {
-        self.files.push(OwnFile {
-            folder: Some(follow(path).real),
-            except: Some(follow(except).real),
-            ..OwnFile::new(path, name)
-        });
-    }
-
-    /// Links in `folder` can be a plugin's work, so none may choose what
-    /// another path means.
+    /// Plugins may change `folder`. Links in it can be their work, so none may
+    /// choose what another path means.
     pub fn add_changeable(&mut self, folder: &Path) {
         self.changeable.push(follow(folder).real);
     }
@@ -478,10 +467,10 @@ impl OwnFiles {
     /// # Errors
     /// [`Refused::Own`] when it reaches one of these files.
     pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
+        let allowed = self.changeable.iter().any(|dir| real.starts_with(dir));
         let reached = self.files.iter().find(|own| {
             let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
             let inside = |folder: &PathBuf| real.starts_with(folder);
-            let allowed = own.except.as_ref().is_some_and(inside);
             own.found.iter().any(held) || (!allowed && own.folder.as_ref().is_some_and(inside))
         });
         reached.map_or(Ok(()), |own| {
