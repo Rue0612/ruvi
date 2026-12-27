@@ -645,13 +645,9 @@ fn event_loop(
                             } else if asked {
                                 // The dialog blocks the editor: it takes every key.
                                 if let Some(input) = answer {
+                                    let fe = Some(frontend as &mut dyn Frontend);
                                     needs_redraw |= app::dialog::feed(
-                                        input,
-                                        editor,
-                                        modal,
-                                        config,
-                                        services,
-                                        Some(frontend),
+                                        input, editor, modal, config, services, fe,
                                     );
                                 }
                             } else if let Some(redraw) =
