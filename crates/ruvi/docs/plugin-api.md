@@ -8,6 +8,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 
 - `ui` — Open windows, show messages, add commands and keys
 - `editor-read` — Read buffers, cursor, mode and editor events
+- `help-read` — Read `:help`, what the keys do now and the commands of plugins (`:help plugin-help`)
 - `editor-write` — Change buffers, always undoable
 - `packages-read` — List packages
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
@@ -20,7 +21,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `listen-local` — Listen on a Unix socket in its data directory
 - `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first nine on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -290,6 +291,8 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity": "error"\|"warning"\|"info"\|"hint", "source"?, "code"?, "message" }] }`. Without `buffer`, every open buffer |
 | `editor/diagnostics/set` | `ui` + `editor-read` | `{ "buffer", "version"?, "diagnostics": [{ "line", "col"?, "endLine"?, "endCol"?, "severity", "code"?, "message" }] }` → `null`. What you mark as wrong in the buffer (`:help plugin-diagnostics`) |
+| `help/topics` | `help-read` | → `{ "topics": [{ "name", "title", "aliases", "text" }] }`. Every page of `:help` (`:help plugin-help`) |
+| `help/keys` | `help-read` | → `{ "leader", "localLeader", "keys": [{ "context", "keys", "desc" }], "off": [...], "commands": [{ "name", "desc", "args" }] }`. What the keys do now (`:help plugin-help`) |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
 | `editor/stream/open` | `editor-write` * | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
@@ -459,6 +462,15 @@ A flow is a graph of cards, for a tour or a review:
 - **Positions:** the end of a line is the column before its break. A range ending at column 0 of the next line includes the break.
 - **Editing:** all edits refer to `version` and must not overlap. They apply together, as one undo step, or not at all. 100000 per call at most.
 - **Events:** `editor/subscribe` replaces the whole list. State events come at most once per screen update and carry no text: `TextChanged` (`buffer`, `version`), `CursorMoved` (`buffer`, `cursor`), `ModeChanged` (`mode`) and `SelectionChanged` (`buffer`, `selection` as `{ "mode", "start", "end" }`, absent when cleared).
+
+### Reading the documentation (`plugin-help`)
+
+A plugin can answer questions about Ruvi, such as "how do I open a terminal?". It needs `help-read`, which gives nothing else.
+
+- `help/topics` — The pages of this version, in Markdown. They don't change while Ruvi runs, so ask once. They name the default keys
+- `help/keys` — `keys` has the keys in effect, with the user's `[keymaps]` and those of plugins. `context` is the name `[keymaps]` uses. `off` has the defaults that no longer do what the pages say, and the built-in Vim keys the user turned off, with an empty `desc`. `commands` has what plugins added
+
+No text from `config.toml` is sent, because it can hold paths and secrets. A key bound to `:e ~/notes.md` says only `:e`, and one with a description of the user's says what Ruvi calls its action.
 
 ### Marking lines (`plugin-diagnostics`)
 
