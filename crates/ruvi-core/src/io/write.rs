@@ -40,7 +40,8 @@ pub(crate) fn write_temp(
 
     let existing_perms = fs::metadata(target).ok().map(|m| m.permissions());
 
-    let temp = new_temp_file(parent_dir)?;
+    // Without the name of the temporary file, which tells the user nothing.
+    let temp = new_temp_file(parent_dir).map_err(|err| io::Error::from(err.kind()))?;
     if let Some(perms) = existing_perms {
         temp.as_file().set_permissions(perms)?;
     }
@@ -88,7 +89,6 @@ fn stamp_of(mut file: &fs::File) -> io::Result<DiskStamp> {
 pub(crate) fn mark_written(buffer: &mut Buffer, target: &Path, stamp: DiskStamp) -> io::Result<()> {
     buffer.set_file_identity(Some(file_identity(target)?));
     buffer.set_disk_stamp(stamp);
-    buffer.follow_path();
     buffer.mark_saved();
     Ok(())
 }

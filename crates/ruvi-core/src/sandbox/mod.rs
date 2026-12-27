@@ -40,6 +40,7 @@ mod git;
 mod places;
 mod policy;
 mod report;
+mod untrusted;
 
 #[cfg(test)]
 use std::ffi::{OsStr, OsString};
@@ -64,6 +65,7 @@ pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
+pub(crate) use self::untrusted::{LastLink, open_plain};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";

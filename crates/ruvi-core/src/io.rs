@@ -9,7 +9,8 @@ use thiserror::Error;
 
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
-use crate::no_links;
+use crate::no_links::{self, Folder};
+use crate::sandbox::real_path;
 
 mod write;
 
@@ -46,9 +47,10 @@ pub enum IoError {
     /// Normal save refused because the buffer is marked read-only.
     #[error("buffer is read-only (use force to override): {}", .0.display())]
     ReadOnly(PathBuf),
-    /// A link leads the path somewhere else than when Ruvi checked it.
-    #[error("path leads to another file now (use force to write there): {}", .0.display())]
-    Moved(PathBuf),
+    /// A link leads the path to another file than when Ruvi opened or checked
+    /// it: the path, and the other file.
+    #[error("{} now leads to {} (:e! reads that file, :w! writes it)", .0.display(), .1.display())]
+    Moved(PathBuf, PathBuf),
     /// Underlying OS I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
@@ -93,6 +95,14 @@ pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
 /// Loads a file from `path` with pre-read metadata, `[New]` file, BOM, CRLF,
 /// lossy UTF-8, NUL/binary, and 10 MiB / 10 KiB safety guards.
 pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
+    // Before reading: what a link put there later leads to was never opened.
+    let real = real_path(path);
+    let mut buf = load_path(path)?;
+    buf.set_real_path(&real);
+    Ok(buf)
+}
+
+fn load_path(path: &Path) -> Result<Buffer, IoError> {
     let meta = match fs::metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(new_file(path)),
@@ -114,7 +124,7 @@ pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
 pub fn load_real_file(real: &Path) -> Result<Buffer, IoError> {
     let file = match no_links::open_file(real) {
         Ok(Some(file)) => file,
-        Ok(None) => return Err(IoError::Moved(real.to_path_buf())),
+        Ok(None) => return Err(behind_link(real)),
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let mut buf = new_file(real);
             buf.set_real_path(real);
@@ -132,6 +142,15 @@ pub fn load_real_file(real: &Path) -> Result<Buffer, IoError> {
     let mut buf = read_open(file, &meta, real)?;
     buf.set_real_path(real);
     Ok(buf)
+}
+
+/// Why the folder of `path` can't be opened without following a link.
+fn behind_link(path: &Path) -> IoError {
+    if no_links::has_links(path) {
+        IoError::Moved(path.to_path_buf(), real_path(path))
+    } else {
+        io::Error::from(ErrorKind::NotADirectory).into()
+    }
 }
 
 /// The empty buffer of a file that doesn't exist yet.
@@ -376,14 +395,34 @@ pub fn save_file(
         .or_else(|| own.clone())
         .ok_or(IoError::NoFileName)?;
 
-    let resolved_target = resolve_symlink_target(&target_arg)?;
-
     if buffer.truncated() && is_own_file {
         return Err(IoError::TruncatedBuffer(target_arg));
     }
 
+    let same = if own.is_some() && is_own_file && !force {
+        buffer
+            .same_real_path()
+            .map(|real| real.map(Path::to_path_buf))
+    } else {
+        Ok(None)
+    };
+    let real = match &same {
+        Ok(Some(real)) => real.clone(),
+        _ => real_path(&target_arg),
+    };
+    let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
+        return Err(IoError::IsDirectory(target_arg));
+    };
+    // From here on by the open folder, whatever its path leads to by now.
+    let folder = Folder::open(folder)?.ok_or_else(|| behind_link(&real))?;
+    let target = folder.join(name);
+    // Links were followed, so this one came later or leads to itself.
+    if target.is_symlink() {
+        return Err(behind_link(&real));
+    }
+
     // A directory is left to fail on its own when the save replaces it.
-    if !force && !is_own_file && resolved_target.exists() && !resolved_target.is_dir() {
+    if !force && !is_own_file && target.exists() && !target.is_dir() {
         return Err(IoError::Exists(target_arg));
     }
 
@@ -394,20 +433,18 @@ pub fn save_file(
         if buffer.readonly() {
             return Err(IoError::ReadOnly(target_arg));
         }
-        if own.is_some() && buffer.same_real_path().is_none() {
-            return Err(IoError::Moved(target_arg));
-        }
-        if buffer.disk_stamp().would_lose(&resolved_target) {
+        same?;
+        if buffer.disk_stamp().would_lose(&target) {
             return Err(IoError::ChangedOnDisk(target_arg));
         }
     }
 
-    let (temp, stamp) = write_temp(buffer, &resolved_target)?;
-    temp.persist(&resolved_target)?;
+    let (temp, stamp) = write_temp(buffer, &target)?;
+    temp.persist(&target)?;
     if own.is_some() && !is_own_file {
         return Ok(target_arg);
     }
-    mark_written(buffer, &resolved_target, stamp)?;
+    mark_written(buffer, &target, stamp)?;
     if own.is_none() {
         buffer.set_path(Some(target_arg.clone()));
         // Text cut short on load (from a pipe) is whole in its new file.
@@ -418,6 +455,7 @@ pub fn save_file(
             }
         }
     }
+    buffer.set_real_path(&real);
     Ok(target_arg)
 }
 

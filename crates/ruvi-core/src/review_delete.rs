@@ -55,6 +55,8 @@ impl Deletion {
         if !self.whole {
             return Err(DeletionError::Partial);
         }
+        // Git can take a while, so the file itself is looked at after it.
+        let ignored = is_ignored(path);
         if no_links::has_links(path) {
             return Err(DeletionError::Linked);
         }
@@ -66,7 +68,7 @@ impl Deletion {
         if self.held == DiskStamp::Unknown || DiskStamp::read(path) != self.held {
             return Err(DeletionError::Changed);
         }
-        match is_ignored(path) {
+        match ignored {
             Some(false) => Ok(()),
             Some(true) => Err(DeletionError::Ignored),
             None => Err(DeletionError::UnknownToGit),

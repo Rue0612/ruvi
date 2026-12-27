@@ -185,3 +185,13 @@ fn no_folder_holds_nothing() {
     assert!(!Root::default().holds(Path::new("/etc/hosts")));
     assert!(!Root::default().holds(Path::new("")));
 }
+
+/// A plugin can't find out which files exist outside its folders.
+#[test]
+fn a_missing_file_outside_is_refused_like_any_other() {
+    let mut rig = Rig::new();
+    let (there, missing) = (rig.path("other/a.rs"), rig.path("other/none.rs"));
+    let answer = |err: ResponseError| (err.code, err.message.replace("none.rs", "a.rs"));
+    let there = rig.open(&there).map_err(answer).unwrap_err();
+    assert_eq!(rig.open(&missing).map_err(answer).unwrap_err(), there);
+}

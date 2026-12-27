@@ -11,12 +11,13 @@ use crate::coords::{
 };
 use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::io::IoError;
 use crate::layout::ChangeList;
+use crate::sandbox::real_path;
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
-use crate::watcher::normalize_watch_path;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -136,6 +137,13 @@ struct UndoEntry {
     state_after: u64,
 }
 
+/// `real` in the form the user and the watcher have it.
+fn shown_path(real: &Path) -> PathBuf {
+    #[cfg(windows)]
+    let real = &crate::path_util::strip_windows_verbatim(real);
+    real.to_path_buf()
+}
+
 /// A text buffer backed by [`ropey::Rope`], carrying versioning, extmarks,
 /// undo/redo history, and file/safety metadata.
 #[derive(Clone, Debug)]
@@ -147,7 +155,7 @@ pub struct Buffer {
     special_marks: BTreeMap<char, ByteIdx>,
     changelist: ChangeList,
     path: Option<PathBuf>,
-    /// Where `path` led when it was set or last read or written.
+    /// The file `path` led to when it was set or last read or written.
     real_path: Option<PathBuf>,
     line_ending: LineEnding,
     encoding_lossy: bool,
@@ -474,30 +482,41 @@ impl Buffer {
 
     /// Sets the bound file path.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
+        let real = path.as_deref().map(real_path);
         self.path = path;
-        self.follow_path();
+        self.real_path = None;
+        if let Some(real) = real {
+            self.set_real_path(&real);
+        }
     }
 
-    /// Takes the file that the bound path leads to now as the buffer's.
-    pub(crate) fn follow_path(&mut self) {
-        self.real_path = self.path.as_deref().map(normalize_watch_path);
-    }
-
-    /// Says that the buffer was read from `real`, a path without links, and
-    /// not from what the bound path leads to now.
+    /// Says that the buffer was read from or written to `real`, a path
+    /// without links, and not to what the bound path leads to by now.
     pub(crate) fn set_real_path(&mut self, real: &Path) {
-        #[cfg(windows)]
-        let real = &crate::path_util::strip_windows_verbatim(real);
-        self.real_path = Some(real.to_path_buf());
+        self.real_path = Some(shown_path(real));
     }
 
-    /// The file the buffer was read from or written to, without links, when
-    /// the bound path still leads there. A link put in the way since then is
-    /// another file, which the user did not open.
+    /// The file the buffer was read from or written to, without links.
     #[must_use]
-    pub fn same_real_path(&self) -> Option<&Path> {
-        let now = self.path.as_deref().map(normalize_watch_path);
-        self.real_path.as_deref().filter(|_| now == self.real_path)
+    pub fn real_path(&self) -> Option<&Path> {
+        self.real_path.as_deref()
+    }
+
+    /// [`Self::real_path`], when the bound path still leads there.
+    ///
+    /// # Errors
+    /// [`IoError::Moved`] when a link leads it to another file, which the
+    /// user did not open.
+    pub fn same_real_path(&self) -> Result<Option<&Path>, IoError> {
+        let (Some(path), Some(real)) = (&self.path, &self.real_path) else {
+            return Ok(None);
+        };
+        let now = shown_path(&real_path(path));
+        if now == *real {
+            Ok(Some(real))
+        } else {
+            Err(IoError::Moved(path.clone(), now))
+        }
     }
 
     /// Returns the detected or configured [`LineEnding`].

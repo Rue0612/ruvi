@@ -106,12 +106,9 @@ impl EditorState {
         let Some(buf) = self.buffers.get(&id) else {
             return Ok(false);
         };
-        let Some(path) = buf.path() else {
+        let Some(real) = buf.same_real_path()? else {
             return Ok(false);
         };
-        let real = buf
-            .same_real_path()
-            .ok_or_else(|| IoError::Moved(path.clone()))?;
         let reloaded = io::load_real_file(real)?;
         self.take_reloaded(id, reloaded);
         Ok(true)

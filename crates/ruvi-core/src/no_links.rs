@@ -7,9 +7,9 @@
 
 use std::fs::File;
 use std::io;
-use std::path::Path;
 #[cfg(target_os = "linux")]
-use std::path::{Component, PathBuf};
+use std::path::Component;
+use std::path::{Path, PathBuf};
 
 /// The open file, where the system can open a path like this, and what it is.
 pub(crate) type Opened = (Option<File>, std::fs::Metadata);
@@ -18,7 +18,7 @@ pub(crate) type Opened = (Option<File>, std::fs::Metadata);
 /// is in it.
 #[cfg(target_os = "linux")]
 pub(crate) fn find(real: &Path) -> io::Result<Option<Opened>> {
-    let Some(file) = walk(real, false)? else {
+    let Some(file) = walk(real, Last::Any)? else {
         return Ok(None);
     };
     let meta = file.metadata()?;
@@ -32,11 +32,21 @@ pub(crate) fn find(real: &Path) -> io::Result<Option<Opened>> {
     Ok((!has_links(real)).then_some((None, meta)))
 }
 
+/// What the last name of a path has to be.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    Any,
+    Folder,
+    /// A folder, and so is each name before it that is missing.
+    Made,
+}
+
 /// Opens each name of `real` in the folder before it, without opening what
 /// the last one is for reading. The last one can be the link itself. With
-/// `make`, a missing name becomes a folder.
+/// [`Last::Made`], a missing name becomes a folder.
 #[cfg(target_os = "linux")]
-fn walk(real: &Path, make: bool) -> io::Result<Option<File>> {
+fn walk(real: &Path, last: Last) -> io::Result<Option<File>> {
     use rustix::fs::{CWD, Mode, OFlags, mkdirat, openat};
     use rustix::io::Errno;
 
@@ -51,13 +61,13 @@ fn walk(real: &Path, make: bool) -> io::Result<Option<File>> {
             return Err(io::ErrorKind::InvalidInput.into());
         };
         // Without `DIRECTORY`, the last name can be a file, or the link itself.
-        let kind = if names.peek().is_some() || make {
+        let kind = if names.peek().is_some() || last != Last::Any {
             OFlags::DIRECTORY
         } else {
             OFlags::empty()
         };
         let mut next = openat(&at, name, flags | kind, Mode::empty());
-        if make && matches!(next, Err(Errno::NOENT)) {
+        if last == Last::Made && matches!(next, Err(Errno::NOENT)) {
             match mkdirat(&at, name, Mode::RWXU | Mode::RWXG | Mode::RWXO) {
                 Ok(()) | Err(Errno::EXIST) => {}
                 Err(err) => return Err(err.into()),
@@ -78,16 +88,35 @@ fn walk(real: &Path, make: bool) -> io::Result<Option<File>> {
 pub(crate) struct Folder {
     #[cfg(target_os = "linux")]
     open: File,
-    #[cfg(not(target_os = "linux"))]
-    path: std::path::PathBuf,
+    path: PathBuf,
 }
 
 impl Folder {
+    /// Opens the folder at `real`. `None` when a link or a file is in the way.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn open(real: &Path) -> io::Result<Option<Self>> {
+        Ok(walk(real, Last::Folder)?.map(|open| Self {
+            open,
+            path: real.to_path_buf(),
+        }))
+    }
+
+    /// Systems without the plugin sandbox: no plugin is confined there.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn open(real: &Path) -> io::Result<Option<Self>> {
+        Ok((!has_links(real)).then(|| Self {
+            path: real.to_path_buf(),
+        }))
+    }
+
     /// Opens the folder at `real`, making what is missing. `None` when a link
     /// or a file is in the way.
     #[cfg(target_os = "linux")]
     pub(crate) fn make(real: &Path) -> io::Result<Option<Self>> {
-        Ok(walk(real, true)?.map(|open| Self { open }))
+        Ok(walk(real, Last::Made)?.map(|open| Self {
+            open,
+            path: real.to_path_buf(),
+        }))
     }
 
     /// Systems without the plugin sandbox: no plugin is confined there.
@@ -107,15 +136,14 @@ impl Folder {
     pub(crate) fn join(&self, name: &std::ffi::OsStr) -> PathBuf {
         use std::os::fd::AsRawFd;
         // The system leads this name to the open folder, not to its path.
-        let mut path = PathBuf::from("/proc/self/fd");
-        path.push(self.open.as_raw_fd().to_string());
-        path.push(name);
-        path
+        let open = Path::new("/proc/self/fd").join(self.open.as_raw_fd().to_string());
+        // Only a system without `/proc` lacks it. The user can still save.
+        if open.exists() { &open } else { &self.path }.join(name)
     }
 
     /// A path to `name` in this folder.
     #[cfg(not(target_os = "linux"))]
-    pub(crate) fn join(&self, name: &std::ffi::OsStr) -> std::path::PathBuf {
+    pub(crate) fn join(&self, name: &std::ffi::OsStr) -> PathBuf {
         self.path.join(name)
     }
 }
@@ -130,7 +158,7 @@ pub(crate) fn open_file(real: &Path) -> io::Result<Option<File>> {
     let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(io::ErrorKind::IsADirectory.into());
     };
-    let Some(folder) = walk(folder, false)? else {
+    let Some(folder) = walk(folder, Last::Folder)? else {
         return Ok(None);
     };
     let flags =

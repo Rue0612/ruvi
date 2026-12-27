@@ -15,6 +15,7 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::plugin_api::Capability;
+use ruvi_core::sandbox::real_path;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
@@ -65,7 +66,11 @@ fn resolve_and_authorize(
         base.join(raw)
     };
 
+    let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
+    let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
     let canonical = std::fs::canonicalize(&candidate).map_err(|err| match err.kind() {
+        // Whether something is there is not for the plugin to know.
+        _ if !allowed(&real_path(&candidate)) => outside(),
         std::io::ErrorKind::NotFound => invalid(format!("file does not exist: {raw_path}")),
         std::io::ErrorKind::PermissionDenied => {
             permission_denied(format!("cannot access path: {raw_path}"))
@@ -74,10 +79,8 @@ fn resolve_and_authorize(
     })?;
 
     let existing = find_open_buffer(editor, &canonical);
-    if existing.is_none() && !allowed_roots.iter().any(|root| root.holds(&canonical)) {
-        return Err(permission_denied(format!(
-            "path `{raw_path}` is outside allowed roots"
-        )));
+    if existing.is_none() && !allowed(&canonical) {
+        return Err(outside());
     }
 
     let meta = std::fs::metadata(&canonical).map_err(io_failed)?;
@@ -102,7 +105,7 @@ fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> 
         if target_identity.is_some() && buf.file_identity() == target_identity {
             return Some(id);
         }
-        if buf.same_real_path().is_some()
+        if buf.same_real_path().is_ok()
             && let Some(path) = buf.path()
             && std::fs::canonicalize(path).ok().as_deref() == Some(canonical)
         {

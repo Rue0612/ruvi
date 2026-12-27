@@ -282,8 +282,8 @@ pub(crate) fn process_watcher_events(
                     .filter(|&bid| {
                         editor
                             .buffer(bid)
-                            .and_then(|b| b.path())
-                            .is_some_and(|p| normalize_watch_path(p) == changed_path)
+                            .and_then(|b| b.real_path())
+                            .is_some_and(|p| p == changed_path)
                     })
                     .collect();
 
@@ -303,10 +303,7 @@ pub(crate) fn process_watcher_events(
                         FileChangeDecision::Reload => {
                             let shown = match editor.reload_same_file(bid) {
                                 Ok(_) => format!("Reloaded {}", changed_path.display()),
-                                Err(IoError::Moved(path)) => format!(
-                                    "WARN: {} leads to another file now (:e! reads it)",
-                                    path.display()
-                                ),
+                                Err(err @ IoError::Moved(..)) => format!("WARN: {err}"),
                                 Err(_) => continue,
                             };
                             modal.set_status_message(Some(shown));
@@ -323,8 +320,8 @@ pub(crate) fn process_watcher_events(
                 let has_open = editor.buffer_ids().any(|bid| {
                     editor
                         .buffer(bid)
-                        .and_then(|b| b.path())
-                        .is_some_and(|p| normalize_watch_path(p) == removed_path)
+                        .and_then(|b| b.real_path())
+                        .is_some_and(|p| p == removed_path)
                 });
                 if has_open {
                     modal.set_status_message(Some(format!(
