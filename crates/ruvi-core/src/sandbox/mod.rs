@@ -68,7 +68,7 @@ pub use self::child::ChildRules;
 #[cfg(target_os = "linux")]
 pub use self::child::{
     BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, ChildSandbox, MAX_PATHS, NotGranted,
-    ServiceGrants, Trampoline, TrampolineError,
+    ServiceGrants, Trampoline, TrampolineError, starter_lives,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::own_files::OwnFiles;

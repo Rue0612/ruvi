@@ -209,15 +209,15 @@ fn the_question_says_what_starts_and_the_safe_answer_comes_first() {
         "sandbox",
         "after Ruvi",
         "/project",
-        "read the project's files",
-        "run the programs installed on this computer",
+        "read its files, and",
+        "run the programs of this computer",
         "CARGO_MANIFEST_DIR",
         "no internet",
     ] {
         assert!(text.contains(part), "no {part}: {text}");
     }
     // It says only what the service can do.
-    for part in ["change the project", "commits"] {
+    for part in ["change its files", "commits"] {
         assert!(!text.contains(part), "{part}: {text}");
     }
     assert_eq!((dialog.selected, dialog.cancel), (0, 0));

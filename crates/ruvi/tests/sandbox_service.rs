@@ -27,7 +27,7 @@ use ruvi_core::packages::service_access::{ServiceAccess, ServiceRequest};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
     GIT_CONFIG_FILE, OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy,
-    SandboxReport,
+    SandboxReport, Trampoline,
 };
 use sandbox_support::{
     ALLOWED, GIT_PROBE_SEPARATOR, OTHER_ERROR, PROBE_ENV, PROBE_TEST, blocked, landlock_abi,
@@ -67,6 +67,8 @@ struct Service {
     home: PathBuf,
     access: ServiceAccess,
     policy: SandboxPolicy,
+    /// Without it a service doesn't start.
+    lives: Option<Trampoline>,
 }
 
 impl Service {
@@ -126,6 +128,7 @@ impl Service {
             home,
             access,
             policy,
+            lives: Some(Trampoline::open(Path::new(env!("CARGO_BIN_EXE_ruvi"))).unwrap()),
         }
     }
 
@@ -373,5 +376,39 @@ fn it_does_not_run_with_a_file_that_somebody_left_open() {
             .unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success() && said.contains("file 7"), "{said}");
+    }
+}
+
+/// Why: bubblewrap ends with Ruvi only some moments after its start. When Ruvi
+/// is killed before, the service would run with nobody to end it.
+#[test]
+fn it_does_not_run_once_ruvi_is_gone() {
+    if !can_run() {
+        return;
+    }
+    // Other tests hold the lock of the file that they share.
+    let own = tempfile::tempdir().unwrap();
+    let ruvi = own.path().join("ruvi");
+    std::fs::copy(env!("CARGO_BIN_EXE_ruvi"), &ruvi).unwrap();
+    let mut service = Service::new();
+    service.lives = Some(Trampoline::open(&ruvi).unwrap());
+    for launcher in launchers() {
+        let launcher = SandboxLauncher {
+            trampoline: ruvi.clone(),
+            ..launcher
+        };
+        assert_eq!(service.verdict(&launcher, "noop:"), ALLOWED);
+    }
+    service.lives = None;
+    let me = std::env::current_exe().unwrap();
+    for launcher in launchers() {
+        let launcher = SandboxLauncher {
+            trampoline: ruvi.clone(),
+            ..launcher
+        };
+        let line = launcher.command_line(&service.policy, &me);
+        let out = Command::new(&line[0]).args(&line[1..]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("is gone"), "{said}");
     }
 }

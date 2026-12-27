@@ -4,7 +4,7 @@
 //! through the queue of the plugins' questions.
 
 use std::collections::BTreeMap;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
@@ -212,26 +212,27 @@ fn question_params(question: &Question) -> UiConfirmParams {
         label: label.to_owned(),
         shortcut: None,
     };
-    let mut rights = String::new();
-    for capability in &question.granted {
-        // Writing to a string can't fail.
-        let _ = writeln!(rights, "- {}", right(*capability));
-    }
-    if !question.env.is_empty() {
-        let names = question.env.join(", ");
-        let _ = writeln!(rights, "- read these variables of yours: {names}");
-    }
+    let mut rights: Vec<_> = question.granted.iter().map(|cap| right(*cap)).collect();
+    let last = rights.pop();
+    let rights = match last {
+        Some(last) if rights.is_empty() => format!(" In the project it can {last}."),
+        Some(last) => format!(" In the project it can {}, and {last}.", rights.join(", ")),
+        None => String::new(),
+    };
+    let env = if question.env.is_empty() {
+        String::new()
+    } else {
+        format!(" It gets your {}.", question.env.join(", "))
+    };
     UiConfirmParams {
         title: TITLE.to_owned(),
         message: format!(
             "{program} comes with this plugin. It runs in a sandbox, for the project {project}\n\
-             There it can:\n\
-             - keep files in a folder of its own\n\
-             {rights}\
-             It can't open your other files, and it has no internet.\n\
+             It keeps files in a folder of its own.{rights}{env}\n\
+             It can't open your other files, and it has no internet. \
              It goes on after Ruvi closes, until its work ends.\n\
              Repository: {url}\n\
-             Ruvi asks this once for this repository. What it can do in each project is in config.toml.",
+             Ruvi asks once for this repository. config.toml says what it can do in each project.",
             program = question.program,
             project = question.project.display(),
             url = question.url
@@ -247,11 +248,11 @@ fn question_params(question: &Question) -> UiConfirmParams {
 /// What `capability` lets a service do, in the user's words.
 fn right(capability: Capability) -> &'static str {
     match capability {
-        Capability::ProjectRead => "read the project's files",
-        Capability::ProjectWrite => "change the project's files",
-        Capability::GitWrite => "add commits and branches to the project's Git repository",
-        Capability::Exec => "run the programs installed on this computer",
-        Capability::ListenLocal => "take connections from its own programs",
+        Capability::ProjectRead => "read its files",
+        Capability::ProjectWrite => "change its files",
+        Capability::GitWrite => "change its commits and branches",
+        Capability::Exec => "run the programs of this computer",
+        Capability::ListenLocal => "talk to the programs it runs",
         // A manifest that asks for another is refused.
         other => other.name(),
     }

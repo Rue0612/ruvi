@@ -1,10 +1,9 @@
 //! The bubblewrap command line of a service's sandbox.
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,11 +22,6 @@ use super::{ChildSandbox, TRAMPOLINE, TRAMPOLINE_DIR};
 /// that it is still the same one.
 const BWRAP_BIND_FD: &str = "--bind-fd";
 pub(in crate::sandbox) const BWRAP_RO_BIND_FD: &str = "--ro-bind-fd";
-/// bubblewrap: a file with what it reads from an open one.
-const BWRAP_RO_BIND_DATA: &str = "--ro-bind-data";
-/// bubblewrap: rights of the file that the next option makes.
-const BWRAP_PERMS: &str = "--perms";
-const PROGRAM_PERMS: &str = "0555";
 /// bubblewrap: an empty folder, and no more changes to a mount.
 const BWRAP_TMPFS: &str = "--tmpfs";
 const BWRAP_REMOUNT_RO: &str = "--remount-ro";
@@ -38,13 +32,39 @@ const BWRAP_CHDIR: &str = "--chdir";
 pub const BWRAP_INFO_FD: &str = "--info-fd";
 /// bubblewrap: once everything is mounted, waits for something to read there.
 pub const BWRAP_BLOCK_FD: &str = "--block-fd";
+/// The file of the program that runs.
+const OWN_PROGRAM: &str = "/proc/self/exe";
 /// Holds a system folder, and must not come from the service either.
 const NIX_DIR: &str = "/nix";
 
-/// This program, run inside every sandbox to apply Landlock, the limits and
-/// the system call filter. Kept open, because an update replaces the file.
+/// This program, run inside every sandbox of services to apply Landlock, the
+/// limits and the system call filter. Kept open, because an update replaces
+/// the file.
+///
+/// It is also the sign that Ruvi lives. bubblewrap ends with the process that
+/// started it only some moments after its start, and one that lost Ruvi before
+/// would go on for ever. So this holds a lock on the file, which the system
+/// takes back when Ruvi ends however that happens, and the program in the
+/// sandbox starts nothing without it ([`starter_lives`]).
 #[derive(Debug)]
-pub struct Trampoline(File);
+pub struct Trampoline {
+    program: File,
+    /// Opened apart: bubblewrap inherits the other, and would hold it too.
+    _lives: File,
+}
+
+/// Whether a [`Trampoline`] of the program that runs here is still open. For
+/// the program itself, once it is in its sandbox.
+///
+/// # Errors
+/// When the system can't tell.
+pub fn starter_lives() -> io::Result<bool> {
+    match File::open(OWN_PROGRAM)?.try_lock() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
 
 /// Why there is no trampoline.
 #[derive(Debug, Error)]
@@ -70,7 +90,12 @@ impl Trampoline {
                 return Err(TrampolineError::Loads(file));
             }
         }
-        Ok(Self(File::open(program)?))
+        let lives = File::open(program)?;
+        lives.lock_shared()?;
+        Ok(Self {
+            program: File::open(program)?,
+            _lives: lives,
+        })
     }
 }
 
@@ -144,21 +169,13 @@ impl ChildCommand {
     /// service deletes that file.
     fn mount_trampoline(&mut self, trampoline: &Trampoline) -> io::Result<()> {
         self.push([&BWRAP_TMPFS, &TRAMPOLINE_DIR]);
-        if trampoline.0.metadata()?.nlink() > 0 {
-            self.bind(
-                Arc::new(trampoline.0.try_clone()?),
-                Path::new(TRAMPOLINE),
-                false,
-            );
-        } else {
-            // Replaced by an update: a deleted file can't be mounted, only
-            // copied. Opened again, so that it is read from the start.
-            let path = format!("/proc/self/fd/{}", trampoline.0.as_raw_fd());
-            let file = Arc::new(File::open(path)?);
-            self.push([&BWRAP_PERMS, &PROGRAM_PERMS, &BWRAP_RO_BIND_DATA]);
-            self.push([&file.as_raw_fd().to_string(), &TRAMPOLINE]);
-            self.files.push(file);
-        }
+        // One that was deleted can't be mounted, and has to fail: a copy of it
+        // would not have the lock.
+        self.bind(
+            Arc::new(trampoline.program.try_clone()?),
+            Path::new(TRAMPOLINE),
+            false,
+        );
         self.push([&BWRAP_REMOUNT_RO, &TRAMPOLINE_DIR]);
         Ok(())
     }

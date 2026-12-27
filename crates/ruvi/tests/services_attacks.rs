@@ -297,19 +297,31 @@ fn a_service_and_its_sandboxes_end_with_the_process() {
         return;
     };
     let process = user.run_service();
+    // The arguments of the program itself: a bubblewrap whose other half was
+    // killed before it made the sandbox waits for ever, and runs nothing.
     let mark = format!("ruvi-crash-{}", std::process::id());
     start_stubborn(&user, &mark);
     let service = user.data().join("plugins").display().to_string();
     assert!(processes_with(&service) > 0);
     user.started[process].kill().unwrap();
     until("the service is gone", || processes_with(&service) == 0);
-    until("its sandboxes are gone", || processes_with(&mark) == 0);
+    until("its sandboxes are gone", || !shell_runs(&mark));
 
     // The next one works in spite of what is left.
     user.start();
     let answer = user.ask();
     assert!(answer.contains(STARTED), "{answer}");
     assert_eq!(user.talk().say("wait 1"), "waited");
+}
+
+/// Whether the shell of [`start_stubborn`] is there.
+fn shell_runs(mark: &str) -> bool {
+    let entries = std::fs::read_dir("/proc").unwrap().flatten();
+    let mut args = entries.filter_map(|entry| std::fs::read(entry.path().join("cmdline")).ok());
+    args.any(|args| {
+        let args = String::from_utf8_lossy(&args);
+        args.starts_with("/bin/sh\0") && args.contains(mark)
+    })
 }
 
 /// Starts a sandbox that never ends by itself, with `mark` in its arguments.
