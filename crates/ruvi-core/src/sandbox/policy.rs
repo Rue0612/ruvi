@@ -262,6 +262,7 @@ impl PluginSandbox<'_> {
             data_dir: self.data_dir,
             root: self.root,
             git: self.root.and_then(GitDirs::find),
+            reads_git: false,
             granted: self.granted,
             own_files: self.own_files,
             program: self.program,
@@ -288,6 +289,9 @@ pub(super) struct Rules<'a> {
     pub root: Option<&'a ProjectRoot>,
     /// The repository of `root`.
     pub git: Option<GitDirs>,
+    /// Whether `project-read` reads `git` too when it is outside `root`, as a
+    /// linked worktree's is. Only for one that was checked like the project.
+    pub reads_git: bool,
     pub granted: &'a [Capability],
     pub own_files: &'a OwnFiles,
     pub program: &'a Path,
@@ -311,6 +315,10 @@ impl Rules<'_> {
         }
         if let Some(root) = self.root {
             git::apply_project_rules(&mut policy, root, self.git.clone(), self.own, self.granted);
+        }
+        if self.reads_git && has(Capability::ProjectRead) {
+            let common = self.git.iter().map(|git| git.common.clone());
+            policy.read.extend(common);
         }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.extend(owned(self.installed));

@@ -156,7 +156,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 | `shared/` in the plugin's data directory, for all its services | read and write | |
 | The rest of the plugin's data, with the folders of other projects | nothing | |
 | `config.toml` | only the plugin's table, as it counts in this project | |
-| The project, its Git data, other programs | nothing | as for a plugin (`:help plugin-sandbox`) |
+| The project, its Git data, other programs | nothing | as for a plugin (`:help plugin-sandbox`). In a linked worktree, `project-read` also reads the main repository's `.git` |
 | Your home and everything else | nothing | |
 
 - It needs bubblewrap and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`.
