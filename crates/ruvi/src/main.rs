@@ -16,6 +16,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+pub mod images;
 pub mod keymaps;
 pub mod lsp;
 pub mod packages;
