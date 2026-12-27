@@ -30,8 +30,10 @@ impl EditorState {
     /// diagnostics, the text and the window sizes, keeping each cursor on
     /// screen. Call before drawing: plugins mark lines at any time.
     pub fn sync_diagnostic_lines(&mut self) {
-        for win in self.windows.values_mut() {
-            if let Some(buf) = self.buffers.get(&win.buffer_id)
+        let window_ids = self.tab_pages[&self.active_tab].root.window_ids();
+        for wid in window_ids {
+            if let Some(win) = self.windows.get_mut(&wid)
+                && let Some(buf) = self.buffers.get(&win.buffer_id)
                 && refresh(win, buf, &self.diagnostics)
             {
                 ensure_cursor_visible_in_window(win, buf);
@@ -43,13 +45,27 @@ impl EditorState {
 /// Computes again what `win` draws under its lines. Returns whether that
 /// changed.
 fn refresh(win: &mut WindowState, buf: &Buffer, store: &DiagnosticStore) -> bool {
-    let found = if store.has_plugin_sets(win.buffer_id) {
-        store.for_buffer(win.buffer_id, buf)
-    } else if win.diagnostic_lines.is_empty() {
+    let key = (
+        win.buffer_id,
+        buf.version(),
+        store.plugin_generation(),
+        win.viewport.0,
+        win.options.tabstop,
+    );
+    if win.diagnostic_lines_cache == Some(key) {
         return false;
-    } else {
-        Vec::new()
-    };
+    }
+    win.diagnostic_lines_cache = Some(key);
+
+    if !store.has_plugin_sets(win.buffer_id) {
+        if win.diagnostic_lines.is_empty() {
+            return false;
+        }
+        win.diagnostic_lines = Arc::default();
+        return true;
+    }
+
+    let found = store.plugin_diagnostics_for_buffer(win.buffer_id, buf);
     let size = (
         usize::from(win.viewport.0),
         usize::from(win.options.tabstop),
@@ -71,9 +87,9 @@ fn lines_under(
 ) -> BTreeMap<BufferRow, Vec<VirtualLine>> {
     let rope = buf.rope();
     let mut out: BTreeMap<BufferRow, Vec<VirtualLine>> = BTreeMap::new();
+    let lead = LEAD.width();
     for diagnostic in found.iter().filter(|d| d.from_plugin()) {
         let row = rope.byte_to_line(diagnostic.range.start.min(rope.len_bytes()));
-        let lead = LEAD.width();
         let mut indent = indent_of(rope.line(row).chars(), tabstop.max(1));
         if indent + lead + MIN_TEXT > width {
             indent = 0;
@@ -83,17 +99,22 @@ fn lines_under(
             indent: u16::try_from(indent).unwrap_or(0),
             severity: diagnostic.severity,
         };
-        let wrapped = diagnostic
-            .message
-            .lines()
-            .flat_map(|line| wrap(line.trim_end(), text_width))
-            .take(MAX_LINES)
+        let mut wrapped = Vec::new();
+        for line in diagnostic.message.lines() {
+            let remaining = MAX_LINES - wrapped.len();
+            if remaining == 0 {
+                break;
+            }
+            wrap_into(line.trim_end(), text_width, remaining, &mut wrapped);
+        }
+        let lines = wrapped
+            .into_iter()
             .enumerate()
             .map(|(at, text)| VirtualLine {
                 text: format!("{}{text}", if at == 0 { LEAD } else { MORE }),
                 kind,
             });
-        out.entry(BufferRow(row + 1)).or_default().extend(wrapped);
+        out.entry(BufferRow(row + 1)).or_default().extend(lines);
     }
     out
 }
@@ -107,11 +128,15 @@ fn indent_of(line: impl Iterator<Item = char>, tabstop: usize) -> usize {
         })
 }
 
-/// `text` on lines of `width` columns, broken after a space where there is
-/// one. Invisible characters show as their codes.
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut out = Vec::new();
+/// Appends up to `max_lines` wrapped lines of `text` into `out`, breaking
+/// after a space where there is one. Invisible characters show as their codes.
+fn wrap_into(text: &str, width: usize, max_lines: usize, out: &mut Vec<String>) {
+    if max_lines == 0 {
+        return;
+    }
+    let limit = out.len().saturating_add(max_lines);
     let mut line = String::new();
+    let mut line_width = 0usize;
     for word in text.split_inclusive(' ') {
         let shown: String = word
             .graphemes(true)
@@ -123,19 +148,39 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
                 }
             })
             .collect();
-        if !line.is_empty() && line.width() + shown.trim_end().width() > width {
+        if !line.is_empty() && line_width + shown.trim_end().width() > width {
             out.push(line.trim_end().to_owned());
+            if out.len() >= limit {
+                return;
+            }
             line.clear();
+            line_width = 0;
         }
         for grapheme in shown.graphemes(true) {
-            if line.width() + grapheme.width() > width && grapheme != " " {
+            let g_width = grapheme.width();
+            if line_width + g_width > width && grapheme != " " {
                 out.push(line.trim_end().to_owned());
+                if out.len() >= limit {
+                    return;
+                }
                 line.clear();
+                line_width = 0;
             }
             line.push_str(grapheme);
+            line_width += g_width;
         }
     }
-    out.push(line.trim_end().to_owned());
+    if out.len() < limit {
+        out.push(line.trim_end().to_owned());
+    }
+}
+
+/// `text` on lines of `width` columns, broken after a space where there is
+/// one. Invisible characters show as their codes.
+#[cfg(test)]
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    wrap_into(text, width, usize::MAX, &mut out);
     out
 }
 

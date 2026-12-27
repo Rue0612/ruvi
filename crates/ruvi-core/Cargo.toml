@@ -57,3 +57,7 @@ harness = false
 [[bench]]
 name = "diagnostics_snapshot"
 harness = false
+
+[[bench]]
+name = "diagnostic_lines"
+harness = false
