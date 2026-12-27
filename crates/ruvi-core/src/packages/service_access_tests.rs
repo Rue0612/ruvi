@@ -231,7 +231,7 @@ fn some_folders_are_no_project_for_a_service() {
     }
     // Folders of sockets. The home folder of the tests is in `/tmp`.
     world.with("work/repo", |request| {
-        for shared in ["/tmp", "/run", "/var"] {
+        for shared in ["/tmp", "/run", "/var", "/run/user/1000/app"] {
             let opened = ProjectRoot::new(Path::new(shared));
             let request = ServiceRequest {
                 opened: &opened,

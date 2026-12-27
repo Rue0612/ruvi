@@ -344,6 +344,12 @@ impl Rules<'_> {
             let common = self.git.iter().map(|git| git.common.clone());
             policy.read.extend(common);
         }
+        if let (Some(git), Some(root)) = (&self.git, self.root)
+            && has(Capability::ProjectWrite)
+            && git.common.starts_with(root.real())
+        {
+            policy.protected.push(git.common.clone());
+        }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.extend(owned(self.installed));
         policy.execute.push(self.program.to_path_buf());

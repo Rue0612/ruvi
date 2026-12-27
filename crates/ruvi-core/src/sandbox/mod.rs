@@ -72,6 +72,7 @@ pub use self::child::{
     BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, ChildSandbox, MAX_PATHS, NotGranted,
     ServiceGrants, Trampoline, TrampolineError, starter_lives,
 };
+pub(crate) use self::git::is_git_data;
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};

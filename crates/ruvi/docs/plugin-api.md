@@ -153,7 +153,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 | `shared/` in the plugin's data directory, for all its services | read and write | |
 | The rest of the plugin's data, with the folders of other projects | nothing | |
 | `config.toml` | only the plugin's table, as it counts in this project | |
-| The project, its Git data, other programs | nothing | as for a plugin (`:help plugin-sandbox`). In a linked worktree, `project-read` also reads the main repository's `.git` |
+| The project, its Git data, other programs | nothing | `project-read`, `project-write` and `exec` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
 | Your home and everything else | nothing | |
 
 - It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
@@ -164,9 +164,11 @@ There is one service for each plugin and project, and each runs in its own sandb
 - Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles, or a linked worktree of one. `/tmp` and other folders where programs keep their sockets have none either. A worktree that a service made in its own folder can be opened.
 - With `project-write`, it doesn't start in a project where a plugin would only read, such as Ruvi's own repository with the `ruvi` you are running.
 - `shared/` isn't a wall between services: one can run or trust what another left there.
-- It can connect to a Unix socket that is inside the project.
+- It can connect to a Unix socket that is inside the project or, in a linked worktree, in the main repository's `.git`.
+- With `project-write`, it can change repositories nested in the project, their hooks too, and create a `.git` in a folder that has none. Look before you run Git there.
+- A bare repository, or a folder inside a `.git`, has no service.
 - Closing a linked worktree with an entry of `projects` doesn't close its commits, which are in the repository.
-- It never changes the project's `.git`, which `project-read` lets it read. For commits of its own, it can keep a repository in its folder.
+- It never changes the project's own `.git`, which `project-read` lets it read. For commits of its own, it can keep a repository in its folder.
 
 #### Starting it
 
