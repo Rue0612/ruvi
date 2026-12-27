@@ -4,12 +4,27 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use ec4rs::PropertiesSource as _;
 use ec4rs::property as ec_prop;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, LineEnding};
 use crate::editor::WindowOptions;
 use crate::path_util::{lexical_normalize, resolve_against_cwd};
+use crate::sandbox::read_small;
+
+const EDITORCONFIG_FILE: &str = ".editorconfig";
+/// Longer than any such file.
+const MAX_EDITORCONFIG_BYTES: u64 = 1024 * 1024;
+/// The most ways to match a path that the sections of its files may have. Real
+/// projects have some hundreds.
+const MAX_SECTION_WAYS: u32 = 20_000;
+/// Matching a longer path counts for more.
+const ORDINARY_PATH_BYTES: usize = 256;
+/// The most `{` that one section may have.
+const MAX_SECTION_GROUPS: u32 = 16;
+/// The most a `.git` file may have. It holds one path.
+const MAX_GIT_FILE_BYTES: u64 = 8 * 1024;
 
 /// Errors returned by project and `.editorconfig` resolution helpers.
 #[derive(Debug, Error)]
@@ -87,7 +102,7 @@ pub fn detect_project_root(start: &Path) -> PathBuf {
         return root;
     }
 
-    if let Some(root) = find_nearest_ancestor(&base, |dir| dir.join(".editorconfig").is_file()) {
+    if let Some(root) = find_nearest_ancestor(&base, |dir| dir.join(EDITORCONFIG_FILE).is_file()) {
         return root;
     }
 
@@ -148,7 +163,8 @@ pub fn find_git_dir(root: &Path) -> Option<PathBuf> {
         return None;
     }
 
-    let content = fs::read_to_string(&dot_git).ok()?;
+    let content = read_small(&dot_git, MAX_GIT_FILE_BYTES).ok()?;
+    let content = std::str::from_utf8(&content).ok()?;
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -172,6 +188,83 @@ pub fn find_git_dir(root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// What is left of `ways` after matching a path of `len` bytes with every
+/// section of an `.editorconfig`, or `None` when that takes too long.
+fn ways_left(text: &[u8], len: usize, ways: u32) -> Option<u32> {
+    // `**` goes through the path byte by byte, and keeps more at each step.
+    let longer = u32::try_from(len / ORDINARY_PATH_BYTES).ok()?;
+    let steps = longer.checked_pow(2)?.checked_add(1)?;
+    text.split(|&byte| byte == b'\n')
+        .map(<[u8]>::trim_ascii_start)
+        .filter(|line| line.starts_with(b"["))
+        .try_fold(ways, |left, section| {
+            left.checked_sub(ways_to_match(section)?.checked_mul(steps)?)
+        })
+}
+
+/// About the most ways in which `ec4rs` can try to match `section`, or `None`
+/// for far too many. It tries the names in one `{}` together with those of
+/// every other, calls itself for a `{}` inside another, and each `*` can
+/// double the work.
+fn ways_to_match(section: &[u8]) -> Option<u32> {
+    let count = |text: &[u8], wanted: u8| text.split(|&byte| byte == wanted).count() - 1;
+    let groups = u32::try_from(count(section, b'{')).ok()?;
+    if groups > MAX_SECTION_GROUPS {
+        return None;
+    }
+    let commas = u32::try_from(count(section, b',')).ok()?;
+    // The most that so many groups and commas can make.
+    let names = (commas.div_ceil(groups.max(1)) + 1).checked_pow(groups)?;
+    // One way takes one name of each group, so of the parts between commas it
+    // goes through those around the groups and one in each.
+    let mut stars: Vec<usize> = section
+        .split(|&byte| byte == b',')
+        .map(|part| count(part, b'*'))
+        .collect();
+    stars.sort_unstable_by(|a, b| b.cmp(a));
+    let taken = usize::try_from(2 * groups + 1).ok()?;
+    let stars = stars.iter().take(taken).sum::<usize>();
+    names.checked_mul(2_u32.checked_pow(u32::try_from(stars).ok()?)?)
+}
+
+/// What the `.editorconfig` files around `file`, a full path, say about it.
+/// One that can't be read whole, or would take too long, counts as none.
+fn editorconfig_properties(file: &Path) -> Result<ec4rs::Properties, ec4rs::Error> {
+    let mut found = Vec::new();
+    let mut ways = MAX_SECTION_WAYS;
+    for dir in file.ancestors().skip(1) {
+        let path = dir.join(EDITORCONFIG_FILE);
+        let Ok(text) = read_small(&path, MAX_EDITORCONFIG_BYTES) else {
+            continue;
+        };
+        let len = file.as_os_str().len();
+        let Some(left) = ways_left(&text, len, ways) else {
+            continue;
+        };
+        ways = left;
+        let Ok(parser) = ec4rs::ConfigParser::new(io::Cursor::new(text)) else {
+            continue;
+        };
+        let is_root = parser.is_root;
+        found.push((dir, path, parser));
+        if is_root {
+            break;
+        }
+    }
+    let mut props = ec4rs::Properties::new();
+    // The nearest one counts last.
+    for (dir, path, mut parser) in found.into_iter().rev() {
+        let inside = file.strip_prefix(dir).unwrap_or(file);
+        parser
+            .apply_to(&mut props, inside)
+            .map_err(|err| match err {
+                ec4rs::Error::Parse(err) => ec4rs::Error::InFile(path, parser.line_no(), err),
+                other => other,
+            })?;
+    }
+    Ok(props)
+}
+
 /// Resolves `.editorconfig` properties applicable to `file_path` via `ec4rs`.
 pub fn resolve_editorconfig(file_path: &Path) -> Result<EditorConfigOptions, ProjectError> {
     let abs_path = if file_path.is_relative() {
@@ -180,7 +273,7 @@ pub fn resolve_editorconfig(file_path: &Path) -> Result<EditorConfigOptions, Pro
         lexical_normalize(file_path)
     };
 
-    let props = ec4rs::properties_of(&abs_path)?;
+    let props = editorconfig_properties(&abs_path)?;
 
     let indent_style = props
         .get_raw::<ec_prop::IndentStyle>()

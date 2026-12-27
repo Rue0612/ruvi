@@ -9,7 +9,7 @@
 use std::ffi::OsStr;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -17,6 +17,7 @@ use thiserror::Error;
 use super::service_access::ServiceRequest;
 use crate::no_links;
 use crate::sandbox::{GIT_DIR, GitDirs, ProjectRoot, find_program, find_system_program};
+use crate::timed::run_until;
 
 const GIT: &str = "git";
 /// The setting with the path of the file.
@@ -35,8 +36,6 @@ const MAX_BYTES: u64 = 1024 * 1024;
 /// How long Git may take for both answers. It reads the project's config too,
 /// which can name a file that never ends.
 pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(4);
-/// Between two looks at whether Git has ended.
-const PAUSE: Duration = Duration::from_millis(2);
 /// The config for all users.
 pub(super) const SYSTEM_CONFIG: &str = "/etc/gitconfig";
 
@@ -230,7 +229,7 @@ impl Asked<'_> {
             .current_dir(self.project)
             .args(args);
         let project = self.project.display();
-        match run(command, self.deadline) {
+        match run_until(command, MAX_BYTES, self.deadline) {
             Ok((status, said)) if status.success() => Ok(Some(said)),
             Ok((status, _)) if status.code() == Some(NOTHING) => Ok(None),
             // Its own words can be the project's, so they aren't shown.
@@ -240,48 +239,6 @@ impl Asked<'_> {
             ))),
             Err(err) => Err(IgnoreRefused::Git(format!("{err}, in {project}"))),
         }
-    }
-}
-
-/// How `command` ended and what it wrote. It is killed at `deadline`.
-fn run(mut command: Command, deadline: Instant) -> std::io::Result<(ExitStatus, Vec<u8>)> {
-    let (told, stdout) = std::io::pipe()?;
-    command
-        .stdin(Stdio::null())
-        .stdout(stdout)
-        .stderr(Stdio::null());
-    let mut child = {
-        // Whoever starts another program in this moment has files open for it.
-        #[cfg(target_os = "linux")]
-        let _turn = crate::sandbox::one_start_at_a_time();
-        command.spawn()?
-    };
-    // It has the other end of the pipe.
-    drop(command);
-    // One that writes more than this ends, because nobody reads it.
-    let said = std::thread::spawn(move || {
-        let mut said = Vec::new();
-        told.take(MAX_BYTES).read_to_end(&mut said).map(|_| said)
-    });
-    let ended = wait_until(&mut child, deadline);
-    if !matches!(ended, Ok(Some(_))) {
-        child.kill()?;
-        child.wait()?;
-    }
-    let status = ended?.ok_or_else(|| std::io::Error::other("it didn't answer"))?;
-    let said = said.join();
-    let said = said.map_err(|_| std::io::Error::other("its answer can't be read"))??;
-    Ok((status, said))
-}
-
-/// How `child` ended, or `None` when it still runs at `deadline`.
-fn wait_until(child: &mut Child, deadline: Instant) -> std::io::Result<Option<ExitStatus>> {
-    loop {
-        let ended = child.try_wait()?;
-        if ended.is_some() || Instant::now() >= deadline {
-            return Ok(ended);
-        }
-        std::thread::sleep(PAUSE);
     }
 }
 

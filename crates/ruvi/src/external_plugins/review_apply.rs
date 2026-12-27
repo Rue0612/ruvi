@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
@@ -41,6 +42,7 @@ pub(super) fn plan_apply(
 ) -> Result<Vec<FileApplyPlan>, ResponseError> {
     let mut plans = Vec::with_capacity(session.files.len());
     let mut changed = Vec::new();
+    let deadline = Instant::now() + delete::LIMIT;
     for (index, file) in session.files.iter().enumerate() {
         let (accepted_hunks, rej, pend) = file.hunk_counts();
         let mut plan = FileApplyPlan {
@@ -53,7 +55,7 @@ pub(super) fn plan_apply(
             reasons: rejection_reasons(file),
         };
         if file.deletes() {
-            let why = delete::blocked(session, index, editor);
+            let why = delete::blocked(session, index, editor, deadline);
             changed.extend(why.map(|why| format!("{} {why}", name(session, &file.path))));
         } else if accepted_hunks > 0
             && let Err(why) = plan_file(&mut plan, session, file, editor)?

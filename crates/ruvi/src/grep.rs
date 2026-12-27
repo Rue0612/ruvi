@@ -6,8 +6,7 @@
 //! over [`MAX_FILE_BYTES`], files that look binary and files that are not UTF-8
 //! are skipped, and the result list stops at [`MAX_HITS`].
 
-use std::fs;
-use std::io::Read;
+use ruvi_core::sandbox::read_small;
 
 use crate::file_index::FileIndex;
 
@@ -162,16 +161,8 @@ pub struct GrepResults {
 }
 
 fn read_text(path: &std::path::Path) -> Option<String> {
-    let mut file = fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_FILE_BYTES || bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+    let bytes = read_small(path, MAX_FILE_BYTES).ok()?;
+    if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
         return None;
     }
     String::from_utf8(bytes).ok()
@@ -253,6 +244,8 @@ pub fn search_cancellable(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn project() -> (tempfile::TempDir, FileIndex) {

@@ -22,6 +22,8 @@ pub mod git_internals;
 pub mod git_signs;
 pub mod guess_indent;
 pub mod highlight;
+#[cfg(all(test, target_os = "linux"))]
+mod hostile_files_tests;
 pub mod indent_guides;
 pub mod io;
 pub mod layout;
@@ -47,6 +49,7 @@ pub mod statusline;
 pub mod syntax_map;
 pub mod tab_context;
 pub mod text_input;
+pub mod timed;
 pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;

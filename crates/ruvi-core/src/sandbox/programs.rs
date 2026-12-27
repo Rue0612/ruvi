@@ -69,7 +69,8 @@ pub fn script_interpreters(program: &Path, path_var: Option<&OsStr>) -> Vec<Path
 /// The text after `#!` on the first line of `program`, if it has one.
 fn shebang(program: &Path) -> Option<String> {
     let mut head = Vec::with_capacity(MAX_SHEBANG_LEN);
-    open_plain(program, LastLink::Follow)?
+    open_plain(program, LastLink::Follow)
+        .ok()?
         .take(MAX_SHEBANG_LEN as u64)
         .read_to_end(&mut head)
         .ok()?;

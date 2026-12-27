@@ -16,6 +16,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
@@ -241,6 +242,7 @@ fn main() {
             1
         }
     };
+    ruvi_core::timed::end_all();
 
     if code != 0 {
         std::process::exit(code);
