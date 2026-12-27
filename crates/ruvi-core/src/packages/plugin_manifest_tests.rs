@@ -87,6 +87,16 @@ fn sites_are_listed_beside_the_capabilities() {
     assert!(err(&GOOD.replace("\"ui\"", "\"network\"")).contains("network"));
 }
 
+#[test]
+fn a_manifest_with_a_removed_capability_says_so() {
+    let message = err(&GOOD.replace("\"ui\"", "\"git-write\""));
+    assert!(
+        message.contains("`git-write` no longer exists"),
+        "{message}"
+    );
+    assert!(message.contains("newer version"), "{message}");
+}
+
 /// The downloaded executable goes where `run.command` points, so a
 /// release needs a path there, and asset names can never be paths.
 #[test]

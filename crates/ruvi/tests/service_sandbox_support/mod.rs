@@ -24,7 +24,6 @@ use crate::needs::{self, Need};
 pub const GRANTED: &[Capability] = &[
     Capability::Exec,
     Capability::ProjectRead,
-    Capability::GitWrite,
     Capability::ListenLocal,
 ];
 

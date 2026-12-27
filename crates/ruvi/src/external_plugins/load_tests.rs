@@ -151,11 +151,7 @@ fn a_project_with_the_socket_of_the_services_is_kept_from_plugins() {
     std::fs::create_dir_all(&state).unwrap();
     let paths = XdgPaths::from_dirs("/no-config".into(), "/no-data".into(), state.clone());
     let left = |root: &Path| {
-        let asked = [
-            Capability::ProjectRead,
-            Capability::GitWrite,
-            Capability::Ui,
-        ];
+        let asked = [Capability::ProjectRead, Capability::Ui];
         let mut grants = Grants::resolve(&asked, &asked);
         let lost = keep_from_services(&mut grants, &paths, Some(&ProjectRoot::new(root))).is_some();
         assert_eq!(lost, grants.granted.len() == 1, "{grants:?}");
@@ -251,7 +247,7 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
     std::os::unix::fs::symlink(&project, own.join("away")).unwrap();
     std::os::unix::fs::symlink("real", own.join("near")).unwrap();
     std::os::unix::fs::symlink(&project, tmp.path().join("mine")).unwrap();
-    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    let asked = [Capability::ProjectRead, Capability::ProjectWrite];
     let left = |root: &Path| {
         let mut grants = Grants::resolve(&asked, &asked);
         let told = keep(&mut grants, &paths, root);
@@ -274,17 +270,16 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
     assert_eq!(left(&moved.join("away")), (0, 1));
 }
 
-/// A repository whose Git folders are links is one a plugin may not change.
+/// A link can't be kept from changing, so the project is only read.
 #[cfg(unix)]
 #[test]
-fn a_repository_made_of_links_is_not_opened_for_writing() {
+fn a_project_whose_git_folder_is_a_link_is_read_only() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = XdgPaths::from_dirs("/no-c".into(), "/no-d".into(), "/no-s".into());
     let root = tmp.path().join("project");
     let git = root.join(".git");
-    std::fs::create_dir_all(git.join("objects")).unwrap();
-    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    std::fs::create_dir_all(&git).unwrap();
+    let asked = [Capability::ProjectWrite];
     let left = || {
         let mut grants = Grants::resolve(&asked, &asked);
         let told = keep(&mut grants, &paths, &root).join("; ");
@@ -292,16 +287,10 @@ fn a_repository_made_of_links_is_not_opened_for_writing() {
     };
     assert_eq!(left(), (asked.to_vec(), String::new()));
 
-    std::os::unix::fs::symlink(tmp.path(), git.join("refs")).unwrap();
-    let (granted, told) = left();
-    assert_eq!(granted, [Capability::ProjectWrite]);
-    assert!(told.starts_with("starts without git-write: "), "{told}");
-
     std::fs::rename(&git, tmp.path().join("git")).unwrap();
     std::os::unix::fs::symlink(tmp.path().join("git"), &git).unwrap();
     let (granted, told) = left();
-    assert!(!granted.contains(&Capability::ProjectWrite));
-    assert!(granted.contains(&Capability::ProjectRead));
+    assert_eq!(granted, [Capability::ProjectRead]);
     assert!(told.contains("can only read this project: "), "{told}");
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, Refused, ReportLine, SandboxPolicy,
-    SandboxReport, find_program, prepare_git_write,
+    SandboxReport, find_program,
 };
 use serde_json::Value;
 use thiserror::Error;
@@ -150,15 +150,6 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         }
     })?;
     let refused = |refused: Refused| StartError::Sandbox(refused.to_string());
-    if let Some(root) = &launch.root
-        && launch.granted.contains(&Capability::GitWrite)
-    {
-        root.check().map_err(refused)?;
-        if let Err(err) = prepare_git_write(root) {
-            // The plugin still starts; only `git worktree add` will fail.
-            tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
-        }
-    }
     let mut policy = PluginSandbox {
         source: &launch.cwd,
         data_dir: &launch.data_dir,

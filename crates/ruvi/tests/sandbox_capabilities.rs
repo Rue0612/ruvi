@@ -1,6 +1,6 @@
 //! End-to-end Linux tests for `listen-local` sandbox enforcement
-//! (`ruvi --sandbox-exec` + `bwrap`). The `git-write` ones are in
-//! `sandbox_git_write.rs`.
+//! (`ruvi --sandbox-exec` + `bwrap`). The ones of Git data are in
+//! `sandbox_git.rs`.
 #![cfg(target_os = "linux")]
 
 #[expect(
