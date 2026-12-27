@@ -6,7 +6,7 @@ use super::super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
 use super::super::plugins::{self, PluginSpec};
 use super::super::programs::{self, Newest};
 use super::super::sidecars::{self, SidecarSpec};
-use super::{Kind, Manager, Outcome, Report, installed_outcome};
+use super::{Kind, Manager, Outcome, ProgramRefresh, Report, installed_outcome};
 
 impl Manager<'_> {
     /// Installs a plugin, then the sidecars its config lists, if the plugin
@@ -16,6 +16,7 @@ impl Manager<'_> {
         spec: &PluginSpec,
         lock: &Lockfile,
         newest: bool,
+        refresh: ProgramRefresh,
         report: &mut Report,
         on_progress: &mut dyn FnMut(Kind, &str),
     ) {
@@ -44,7 +45,7 @@ impl Manager<'_> {
             match found {
                 Ok(sidecar) => {
                     self.install_sidecar(&sidecar, lock, newest, report, on_progress);
-                    self.install_program(&sidecar, report, on_progress);
+                    self.install_program(&sidecar, refresh, report, on_progress);
                 }
                 Err(e) => report.push(Kind::Plugin, &spec.name, Outcome::Failed(e)),
             }
@@ -103,6 +104,7 @@ impl Manager<'_> {
     fn install_program(
         &self,
         spec: &SidecarSpec,
+        refresh: ProgramRefresh,
         report: &mut Report,
         on_progress: &mut dyn FnMut(Kind, &str),
     ) {
@@ -117,9 +119,21 @@ impl Manager<'_> {
             Err(e) => return report.push(Kind::Plugin, &spec.label(), Outcome::Failed(e)),
         };
         let label = format!("{}/{}", spec.label(), decl.executable);
-        on_progress(Kind::Plugin, &label);
         let root = programs::programs_root(&self.dirs.plugins);
-        let from = programs::read_installed(&root, &spec.plugin, &spec.name).map(|m| m.version);
+        let installed = programs::read_installed(&root, &spec.plugin, &spec.name);
+        let current = installed.as_ref().is_some_and(|m| {
+            refresh == ProgramRefresh::IfMissing
+                && m.url == decl.url
+                && m.executable == decl.executable
+                && programs::executable_path(&root, &spec.plugin, &spec.name, &decl.executable)
+                    .is_file()
+        });
+        if let (Some(m), true) = (&installed, current) {
+            report.push(Kind::Plugin, &label, Outcome::UpToDate(m.version.clone()));
+            return;
+        }
+        on_progress(Kind::Plugin, &label);
+        let from = installed.map(|m| m.version);
         let outcome = match programs::install_newest(&root, spec, &decl, &source) {
             Ok(Newest::Installed(m)) => installed_outcome(from, m.version),
             Ok(Newest::Kept(version)) => Outcome::UpToDate(version),
