@@ -154,7 +154,7 @@ impl ServiceGrants {
     }
 
     /// Whether the service has `right` over the real path `real`.
-    fn allows(&self, real: &Path, right: Right) -> bool {
+    pub(super) fn allows(&self, real: &Path, right: Right) -> bool {
         let near = |path: &&PathBuf| real.starts_with(path) || path.starts_with(real);
         if self.never.iter().any(|path| near(&path)) {
             return false;

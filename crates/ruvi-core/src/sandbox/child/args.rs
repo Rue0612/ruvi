@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use ruvi_plugin_sdk::services::Limits;
 
@@ -14,6 +15,8 @@ pub(in crate::sandbox) const CHILD_FLAG: &str = "--child";
 const LOOPBACK_FLAG: &str = "--loopback";
 /// Trampoline option: a variable of the program, `NAME=value`.
 const ENV_FLAG: &str = "--env";
+/// Trampoline option: a path that must be there and be read-only.
+const READ_ONLY_FLAG: &str = "--read-only";
 /// Trampoline options for [`Limits`].
 const CPU_FLAG: &str = "--limit-cpu";
 const FILE_FLAG: &str = "--limit-file";
@@ -32,6 +35,9 @@ pub struct ChildRules {
     /// Variables for the program. They go through the arguments because the
     /// trampoline itself must not see them: `LD_PRELOAD` would run in it.
     pub env: BTreeMap<String, String>,
+    /// Paths that bubblewrap mounted read-only inside a writable one. The
+    /// trampoline runs nothing when one isn't.
+    pub read_only: Vec<PathBuf>,
 }
 
 impl ChildRules {
@@ -54,6 +60,9 @@ impl ChildRules {
         for (name, value) in &self.env {
             args.extend([ENV_FLAG.into(), format!("{name}={value}").into()]);
         }
+        for path in &self.read_only {
+            args.extend([READ_ONLY_FLAG.into(), path.as_os_str().to_owned()]);
+        }
         args
     }
 
@@ -66,6 +75,11 @@ impl ChildRules {
     ) -> Result<bool, ArgsError> {
         if flag == LOOPBACK_FLAG {
             self.loopback = true;
+            return Ok(true);
+        }
+        if flag == READ_ONLY_FLAG {
+            let path = next().ok_or_else(|| ArgsError::MissingPath(flag.to_owned()))?;
+            self.read_only.push(path.into());
             return Ok(true);
         }
         if ![
@@ -115,6 +129,7 @@ mod tests {
             },
             loopback: true,
             env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+            read_only: vec!["/a b/.git".into()],
         };
         for child in [Some(rules), Some(ChildRules::default()), None] {
             let policy = SandboxPolicy {
@@ -135,6 +150,7 @@ mod tests {
             vec!["--child", "--limit-cpu", "x", "--", "p"],
             vec!["--child", "--limit-cpu"],
             vec!["--child", "--env", "NAME", "--", "p"],
+            vec!["--child", "--read-only"],
         ] {
             let args = args.into_iter().map(OsString::from);
             assert!(SandboxPolicy::parse_args(args).is_err());

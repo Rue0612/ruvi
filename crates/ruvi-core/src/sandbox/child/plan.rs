@@ -81,6 +81,7 @@ impl ServiceGrants {
                     limits: request.limits,
                     loopback: request.loopback,
                     env: request.env.clone(),
+                    read_only: Vec::new(),
                 }),
                 ..SandboxPolicy::default()
             },
@@ -89,6 +90,7 @@ impl ServiceGrants {
         plan.policy.execute = plan.paths(&request.execute, Right::Run)?;
         plan.policy.write = plan.paths(&request.write, Right::Write)?;
         plan.policy.listen_local = plan.paths(&request.sockets, Right::Listen)?;
+        plan.check_rights_below()?;
         let (mounts, system_covers) = plan.mounts()?;
         Ok(ChildSandbox {
             mounts,
@@ -222,7 +224,7 @@ impl Plan<'_> {
 
     /// Everything to mount: what the service asked for, and what covers the
     /// system's folders.
-    fn mounts(&self) -> Result<(Vec<ChildMount>, Vec<ChildMount>), NotGranted> {
+    fn mounts(&mut self) -> Result<(Vec<ChildMount>, Vec<ChildMount>), NotGranted> {
         let mut shown = BTreeMap::new();
         let mut writable = Vec::new();
         for (path, (found, write)) in &self.own {
@@ -255,38 +257,96 @@ impl Plan<'_> {
                 writable.push((mount.dest, found));
             }
         }
+        let mut holders = Vec::new();
+        let mut kept = Vec::new();
         for (dest, found) in writable {
             let protected = self.grants.protected_in(&found.real, dest)?;
+            if protected.is_empty() {
+                continue;
+            }
             // Moved in between, the read-only mount would miss it.
-            if !protected.is_empty() && self.can_move(dest) {
+            if self.can_move(dest) {
                 return Err(NotGranted::HoldsProtected(dest.to_path_buf()));
             }
+            holders.push(dest);
             for (name, place) in protected {
-                let place = Show::Place {
-                    place,
-                    write: false,
-                };
-                shown.entry(dest.join(name)).or_insert(place);
+                let path = dest.join(name);
+                if shown.contains_key(&path) {
+                    continue;
+                }
+                if !hidden.iter().any(|mount| path.starts_with(&mount.dest)) {
+                    kept.push((path.clone(), place.clone()));
+                }
+                let write = false;
+                shown.insert(path, Show::Place { place, write });
             }
         }
-        let shown = shown
-            .into_iter()
-            .map(|(dest, show)| ChildMount { dest, show });
+        // Folders with something protected go first, with what is around them:
+        // no link of the service's is there yet to lead another mount to
+        // them before the protected part is read-only.
+        let first = |mount: &ChildMount| {
+            let dest = &mount.dest;
+            let mut holders = holders.iter();
+            holders.any(|holder| holder.starts_with(dest) || dest.parent() == Some(holder))
+        };
+        let shown = shown.into_iter();
+        let shown = shown.map(|(dest, show)| ChildMount { dest, show });
         let mut mounts: Vec<ChildMount> = shown.collect();
-        for list in [&mut mounts, &mut hidden, &mut covers] {
+        mounts.sort_by_key(|mount| (!first(mount), depth(&mount.dest)));
+        for list in [&mut hidden, &mut covers] {
             list.sort_by_key(|mount| depth(&mount.dest));
         }
         mounts.append(&mut hidden);
+        // The trampoline looks at the result once more.
+        for (path, place) in kept {
+            self.policy.places.insert(path.clone(), place);
+            if let Some(child) = &mut self.policy.child {
+                child.read_only.push(path);
+            }
+        }
         Ok((mounts, covers))
+    }
+
+    /// Everything that is mounted, and where.
+    fn sources(&self) -> impl Iterator<Item = (&Path, &Found, bool)> {
+        let own = self.own.iter();
+        let own = own.map(|(path, (found, write))| (path.as_path(), found, *write));
+        let asked = self.asked.iter();
+        own.chain(asked.filter_map(|m| Some((m.dest, m.source.as_ref()?, m.write))))
+    }
+
+    /// A rule on a folder holds for everything mounted in it. So what is
+    /// mounted where programs may run, or sockets be created, needs that right
+    /// too. One whose place the service can change may end up anywhere.
+    fn check_rights_below(&self) -> Result<(), NotGranted> {
+        let policy = &self.policy;
+        for (dest, found, write) in self.sources() {
+            // Nothing in a device can run.
+            if found.real.starts_with("/dev") {
+                continue;
+            }
+            let anywhere = self.can_move(dest);
+            for (rules, right) in [
+                (&policy.execute, Right::Run),
+                (&policy.listen_local, Right::Listen),
+            ] {
+                if right == Right::Listen && !write {
+                    continue;
+                }
+                let reached = rules.iter().any(|rule| anywhere || dest.starts_with(rule));
+                if reached && !self.grants.allows(&found.real, right) {
+                    let path = dest.to_path_buf();
+                    return Err(NotGranted::Path { right, path });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether the service could move the mount point `dest`, because it is
     /// inside another mount with a folder that the service may change.
     fn can_move(&self, dest: &Path) -> bool {
-        let own = self.own.iter().map(|(path, (found, _))| (&**path, found));
-        let asked = self.asked.iter();
-        let asked = asked.filter_map(|mount| Some((mount.dest, mount.source.as_ref()?)));
-        own.chain(asked).any(|(outer, found)| {
+        self.sources().any(|(outer, found, _)| {
             let below = dest.strip_prefix(outer);
             below.is_ok_and(|below| self.grants.can_move(&found.real, below))
         })

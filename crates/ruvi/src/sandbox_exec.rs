@@ -146,6 +146,9 @@ mod backend {
                 Err(_) => {}
             }
         }
+        for path in policy.child.iter().flat_map(|child| &child.read_only) {
+            check_read_only(policy, path)?;
+        }
         let status = created.restrict_self().map_err(|e| e.to_string())?;
         if !status.no_new_privs {
             return Err("cannot set no_new_privs".to_owned());
@@ -215,6 +218,18 @@ mod backend {
             None => !opens || SandboxPolicy::is_system(path),
         };
         if same { Ok(()) } else { Err(changed(path)) }
+    }
+
+    /// Checks that `path` is the protected file or folder, mounted read-only.
+    fn check_read_only(policy: &SandboxPolicy, path: &Path) -> Result<(), String> {
+        let file = file_of(&PathFd::new(path).map_err(|_| changed(path))?)?;
+        check_place(policy, path, &file, true)?;
+        let mount = rustix::fs::fstatvfs(&file).map_err(|e| e.to_string())?;
+        if mount.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
+            Ok(())
+        } else {
+            Err(format!("{} is not read-only", path.display()))
+        }
     }
 
     fn changed(path: &Path) -> String {

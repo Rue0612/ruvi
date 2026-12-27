@@ -201,3 +201,81 @@ fn a_folder_with_a_protected_one_is_not_mounted_where_it_can_be_moved() {
     request.write = vec![world.at("project"), world.at("project/.git/worktrees")];
     assert!(grants.plan(&request).is_ok());
 }
+
+/// A rule on a folder holds for everything mounted in it.
+#[test]
+fn a_right_over_a_folder_is_needed_for_what_is_mounted_in_it() {
+    let world = World::new();
+    let plan = |list: List, folder: &str, mounts: &[(&str, &str, bool)]| {
+        world.ask(|r| {
+            list(r).push(folder.into());
+            for (source, dest, write) in mounts {
+                r.mounts.push(Mount {
+                    write: *write,
+                    ..world.mount(source, dest)
+                });
+            }
+        })
+    };
+    let tools = ("plugin", "/tools", false);
+    let run: List = |r| &mut r.execute;
+    assert!(plan(run, "/tools", &[tools, ("plugin", "/tools/x", false)]).is_ok());
+    assert!(plan(run, "/tools", &[tools, ("project", "/shown", false)]).is_ok());
+    assert!(plan(run, "/tools", &[tools, ("project", "/tools/x", false)]).is_err());
+    assert!(plan(run, "/usr", &[("plugin/prog", "/usr/bin/env", false)]).is_ok());
+    assert!(plan(run, "/usr", &[("data/file", "/usr/bin/env", false)]).is_err());
+    // A link in `data/work` may lead into `/tools`.
+    let work = ("data/work", "/work", false);
+    let behind = ("project", "/work/link/x", false);
+    assert!(plan(run, "/tools", &[tools, work, behind]).is_err());
+
+    let sockets: List = |r| &mut r.sockets;
+    let data = ("data/work", "/data", true);
+    let objects = ("project/.git/objects", "/data/x", true);
+    assert!(plan(sockets, "/data", &[data, ("data/empty", "/data/x", true)]).is_ok());
+    assert!(plan(sockets, "/data", &[data, ("project", "/data/x", false)]).is_ok());
+    assert!(plan(sockets, "/data", &[data, objects]).is_err());
+
+    // Also for what is shown where it is.
+    let inside = world.at("plugin/inside");
+    std::fs::create_dir(&inside).unwrap();
+    let mut policy = world.policy(&[]);
+    policy.read.push(world.at("project"));
+    let grants = world.grants_of(&policy);
+    let mut request = world.request();
+    request.execute.push(world.at("plugin"));
+    request.mounts.push(world.mount("project", "plugin/inside"));
+    assert!(grants.plan(&request).is_err());
+}
+
+/// A link could lead one to the place where the folder goes, before the
+/// protected one in it is covered.
+#[test]
+fn a_folder_with_a_protected_one_is_mounted_before_what_can_change() {
+    let world = World::new();
+    let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite]));
+    let mut request = world.request();
+    for (source, dest, write) in [
+        ("data/work", "/a", false),
+        ("data", "/a/link", false),
+        ("plugin", "/w/deep", false),
+        ("project", "/w/deep/er/x", true),
+    ] {
+        request.mounts.push(Mount {
+            write,
+            ..world.mount(source, dest)
+        });
+    }
+    let plan = grants.plan(&request).unwrap();
+    let dests: Vec<_> = plan.mounts.iter().map(|m| m.dest.to_str()).collect();
+    let expected = [
+        "/w/deep",
+        "/w/deep/er/x",
+        "/w/deep/er/x/.git",
+        "/a",
+        "/a/link",
+    ];
+    assert_eq!(dests, expected.map(Some));
+    let rules = plan.policy.child.unwrap();
+    assert_eq!(rules.read_only, [Path::new("/w/deep/er/x/.git")]);
+}
