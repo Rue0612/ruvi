@@ -73,6 +73,13 @@ struct Service {
 
 impl Service {
     fn new() -> Self {
+        // Ruvi is open in a folder inside the repository.
+        Self::open("code/mine/sub", &REQUESTED)
+    }
+
+    /// The service of the project around `folder`, which asks for `requested`.
+    /// `code/linked` is a linked worktree of `code/mine`.
+    fn open(folder: &str, requested: &[Capability]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().canonicalize().unwrap();
         for file in [
@@ -100,6 +107,7 @@ impl Service {
             &["init", "-q"][..],
             &["add", "main.rs"],
             &["commit", "-q", "-m", "init"],
+            &["worktree", "add", "-q", "../linked"],
         ] {
             host_git(&project, args);
         }
@@ -109,10 +117,9 @@ impl Service {
         let path_var = std::env::var_os("PATH");
         let request = ServiceRequest {
             spec: &spec,
-            // Ruvi is open in a folder inside the repository.
-            opened: &ProjectRoot::new(&project.join("sub")),
+            opened: &ProjectRoot::new(&home.join(folder)),
             program: &me,
-            requested: &REQUESTED,
+            requested,
             sites: &[],
             plugins_dir: &home.join("ruvi/plugins"),
             data_dir: &home.join("ruvi/plugin-data/demo"),
@@ -265,6 +272,31 @@ fn it_changes_only_its_two_folders_and_the_git_data() {
                 folders.shared().join("limits"),
                 folders.tmp().join("scratch"),
                 service.home.join("code/mine/.git/refs/heads/agent"),
+            ],
+        );
+    }
+}
+
+/// A linked worktree's commits are in its repository, which stays as it is.
+#[test]
+fn in_a_linked_worktree_it_reads_the_repository_and_changes_nothing() {
+    if !can_run() {
+        return;
+    }
+    let service = Service::open("code/linked", &[Capability::ProjectRead]);
+    let at = |name: &str| service.home.join(name);
+    for launcher in &launchers() {
+        let read = ["code/linked/main.rs", "code/mine/.git/HEAD"];
+        service.assert_allowed(launcher, "read", &read.map(at));
+        service.assert_blocked(launcher, "read", &["code/mine/main.rs"]);
+        service.assert_blocked(
+            launcher,
+            "write",
+            &[
+                "code/linked/main.rs",
+                "code/mine/.git/config",
+                "code/mine/.git/objects/planted",
+                "code/mine/.git/worktrees/linked/commondir",
             ],
         );
     }

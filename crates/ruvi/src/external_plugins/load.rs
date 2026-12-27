@@ -30,7 +30,7 @@ impl Externals {
     pub fn load(
         config: &RuviConfig,
         paths: &XdgPaths,
-        root: Option<&Path>,
+        root: Option<ProjectRoot>,
         sandbox: Option<&SandboxLauncher>,
         wake: Arc<dyn Fn() + Send + Sync>,
         on_packages_changed: OnChanged,
@@ -41,7 +41,7 @@ impl Externals {
             Arc::clone(&wake),
             on_packages_changed,
         );
-        let project = root.map(|root| opened_project(root, paths));
+        let project = root.map(|root| root.checked_against(&data_folders(paths)));
         let services = ServiceBridge::new(
             Services::new(paths.clone()),
             project.clone(),
@@ -250,18 +250,6 @@ fn keep_from_services(
     Some("can't use this project: it holds the socket of `ruvi --services`")
 }
 
-/// The project at `root`, with the way the user's shell took there.
-fn opened_project(root: &Path, paths: &XdgPaths) -> ProjectRoot {
-    /// Set by shells: the working directory with the links the user typed.
-    const SHELL_DIR_VAR: &str = "PWD";
-    let project = ProjectRoot::new(root);
-    let project = match std::env::var_os(SHELL_DIR_VAR) {
-        Some(dir) => project.opened_from(Path::new(&dir)),
-        None => project,
-    };
-    project.checked_against(&data_folders(paths))
-}
-
 /// The data directories of all plugins, also of those no longer listed. The
 /// user can keep one behind a link of their own.
 fn data_folders(paths: &XdgPaths) -> Vec<PathBuf> {
@@ -341,7 +329,7 @@ pub(crate) fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>)
     // line here. The user can keep one of them behind a link.
     let plugin_data = paths.plugin_data_root();
     for (dir, name) in [(&paths.data_dir, KEPT), (&paths.state_dir, LOGS)] {
-        own.add_folder_except(dir, name, &plugin_data);
+        own.add_folder(dir, name);
         for folder in folders_in(dir).filter(|folder| *folder != plugin_data) {
             own.add_folder(&folder, name);
         }

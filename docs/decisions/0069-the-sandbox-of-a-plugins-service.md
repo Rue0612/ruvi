@@ -16,7 +16,7 @@ Accepted, 2026-12-27. Uses 0009, 0034 and 0065.
 
 **Why:** a service goes on when nobody looks at it and can hold the work of AI agents, so a stolen release or a bug in it must not reach the user's keys, files or other projects. A section shows who gets each permission.
 
-**Limits:** services of one plugin can affect each other through `shared/`. `git-write` can move the project's branches. Git worktrees that the user adds while a service runs are not protected from it. `git-write` gives nothing outside a repository or in a submodule. Dotfiles with `config.toml` in them have no service. A service can connect to a Unix socket inside its project. `env` and `sites` are the plugin's, for both.
+**Limits:** in a linked worktree, `project-read` reads all of the main repository's `.git`, with the commits of every branch. services of one plugin can affect each other through `shared/`. `git-write` can move the project's branches. Git worktrees that the user adds while a service runs are not protected from it. `git-write` gives nothing outside a repository or in a submodule. Dotfiles with `config.toml` in them have no service. A service can connect to a Unix socket inside its project. `env` and `sites` are the plugin's, for both.
 
 **Rejected:**
 - The words in the plugin's `allow`: they would say that the plugin's window can run programs.

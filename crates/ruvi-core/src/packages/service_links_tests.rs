@@ -39,6 +39,28 @@ fn a_worktree_of_a_closed_repository_has_no_service() {
     }
 }
 
+/// Reading the project is reading its commits, which are in the repository.
+#[test]
+fn reading_a_worktree_reads_its_repository_and_changes_nothing() {
+    let mut world = World::new("");
+    let own = "data/plugin-data/demo/projects/k/work";
+    let common = world.at("work/repo/.git");
+    for requested in [vec![Capability::ProjectRead], Vec::new()] {
+        world.requested = requested;
+        let reads = !world.requested.is_empty();
+        for folder in ["work/linked", own] {
+            link(&world, folder, "work/repo/.git");
+            world.with(folder, |request| {
+                let access = ServiceAccess::resolve(request).unwrap();
+                let policy = access.prepare(request).unwrap();
+                assert_eq!(policy.read.contains(&common), reads, "{folder}");
+                assert!(!policy.read.contains(&world.at("work/repo")));
+                assert!(!policy.write.iter().any(|dir| dir.starts_with(&common)));
+            });
+        }
+    }
+}
+
 /// What is no project is no repository of a project either.
 #[test]
 fn the_repository_of_a_worktree_is_checked_like_a_project() {
