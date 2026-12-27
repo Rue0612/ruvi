@@ -21,6 +21,17 @@ pub enum ReviewLayout {
     Inline,
 }
 
+/// One of the two texts of a reviewed file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewSide {
+    /// The proposed text.
+    #[default]
+    New,
+    /// The text before the change.
+    Old,
+}
+
 /// Proposed edits for one file or open buffer inside `review/propose`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

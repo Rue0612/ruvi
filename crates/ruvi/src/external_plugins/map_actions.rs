@@ -262,7 +262,7 @@ impl PluginUi {
             PAN_DOWN => {
                 let _ = editor.scroll_active_vertical(rows);
             }
-            FRAME => self.maps.frame_code(&self.reviews, editor),
+            FRAME => self.maps.frame_code(&self.flows, &self.reviews, editor),
             ZOOM_OUT => {
                 let _ = self.maps.hide_code(editor);
             }
@@ -290,6 +290,9 @@ impl PluginUi {
         }
         let selected = map.selected()?.id.clone();
         if self.maps.show_code(&self.flows, &self.reviews, editor) {
+            return None;
+        }
+        if self.start_review(&selected, editor) {
             return None;
         }
         let (_, session, _) = layout_here(&mut self.maps, &mut self.flows, editor)?;

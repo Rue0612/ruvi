@@ -61,7 +61,7 @@ fn open_review(ui: &mut PluginUi, editor: &mut EditorState, review: u64) {
 
 /// A flow in map mode opens its map tab right after the review's tab,
 /// named after the flow, without leaving the tab the user is in; opening
-/// the review shows it, once.
+/// the review shows it each time (decision 0061).
 #[test]
 fn a_map_flow_opens_its_tab_after_the_review() {
     let (mut ui, mut editor, review) = with_review();
@@ -78,8 +78,9 @@ fn a_map_flow_opens_its_tab_after_the_review() {
     let at = |tab| order.iter().position(|&t| t == tab).unwrap();
     assert_eq!(at(map_tab), at(review_tab) + 1);
     assert!(ui.in_map_tab(&editor));
+    let _ = editor.switch_tab(here);
     open_review(&mut ui, &mut editor, review);
-    assert_eq!(editor.active_tab_id(), review_tab);
+    assert_eq!(editor.active_tab_id(), map_tab);
 }
 
 // Why: a walkthrough arrives by itself, so neither its first node, nor the
