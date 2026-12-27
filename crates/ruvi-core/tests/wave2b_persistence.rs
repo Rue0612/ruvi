@@ -8,10 +8,12 @@ use ropey::Rope;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferPoint, BufferRow, ByteIdx, CharIdx};
 use ruvi_core::extmarks::{Gravity, NamespaceId};
+#[cfg(target_os = "linux")]
+use ruvi_core::persistence::recovery::check_record_liveness;
 use ruvi_core::persistence::recovery::{
     MAX_RECOVERY_UNCOMPRESSED_BYTES, RECOVERY_MAGIC, RecoveryLiveness, RecoveryRecord,
-    check_record_liveness, current_hostname, new_recovery_path, read_recovery_record,
-    recovery_copies_of, remove_recovery_copy, write_recovery_record,
+    current_hostname, new_recovery_path, read_recovery_record, recovery_copies_of,
+    remove_recovery_copy, write_recovery_record,
 };
 use ruvi_core::persistence::state::{
     MAX_CMD_HISTORY, MAX_CURSOR_POSITIONS, MAX_MRU_FILES, MAX_SEARCH_HISTORY,
