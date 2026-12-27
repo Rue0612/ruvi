@@ -27,7 +27,10 @@ fn write_quit_after(
     type_ex_command(&mut modal, &mut editor, "wq");
     let origin = editor.active_window().id;
     let submit = Action::SubmitCommand;
-    assert!(try_defer(submit, &mut editor, &mut modal, &config, &mut services).is_none());
+    assert_eq!(
+        try_defer(submit, &mut editor, &mut modal, &config, &mut services),
+        Deferral::Parked
+    );
     move_focus(&mut editor);
 
     let deadline = Instant::now() + Duration::from_secs(5);

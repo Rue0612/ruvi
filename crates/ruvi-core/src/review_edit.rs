@@ -64,6 +64,19 @@ impl ReviewFile {
         self.hunks = hunks;
     }
 
+    /// Decides hunk `hunk`, with the reason of a rejection.
+    pub fn decide(&mut self, hunk: usize, decision: HunkDecision, reason: Option<String>) {
+        let Some(h) = self.hunks.get_mut(hunk) else {
+            return;
+        };
+        h.decision = decision;
+        let range = (h.diff.old_start, h.diff.old_count);
+        match reason {
+            Some(reason) => self.reasons.insert(range, reason),
+            None => self.reasons.remove(&range),
+        };
+    }
+
     /// The text before the change, as it was proposed.
     #[must_use]
     pub fn before_text(&self) -> String {
@@ -95,6 +108,22 @@ impl ReviewFile {
                 count == 0 && row == start
             })
         })
+    }
+
+    /// The hunks that touch rows `first..=last` (0-based) of `side`
+    /// (decision 0028). One with no line on that side counts as the row it
+    /// sits before.
+    #[must_use]
+    pub fn hunks_on(&self, side: DiffSide, first: usize, last: usize) -> Vec<usize> {
+        let touches = |h: &ReviewHunk| {
+            let (start, count) = match side {
+                DiffSide::Base => (h.diff.old_start, h.diff.old_count),
+                DiffSide::Proposed => (h.diff.new_start, h.diff.new_count),
+            };
+            start <= last && first < start + count.max(1)
+        };
+        let hunks = self.hunks.iter().enumerate();
+        hunks.filter(|(_, h)| touches(h)).map(|(i, _)| i).collect()
     }
 
     /// The first row (0-based) of hunk `hunk` on `side`.

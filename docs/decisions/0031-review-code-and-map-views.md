@@ -1,6 +1,6 @@
 # 0031. Review code and map views, editable review, harness keys
 
-Accepted, 2026-12-20. Map changed 2026-12-22 and 2026-12-23.
+Accepted, 2026-12-20. Map changed 2026-12-22 and 2026-12-23. Answering on the map: 0061.
 
 ## Data
 
@@ -67,7 +67,7 @@ One flow keeps comments and map in step. The explanation sits next to its code, 
 
 - Comments as a new protocol object: a second model to keep in step.
 - Full-screen switch between code and comment: loses the code while reading.
-- One-letter review keys: they block editing.
+- One-letter review keys: they block editing. On the map the code is read-only until `m`, so `y` and `n` are safe there (0061).
 - `?` or non-English mnemonics: keys are English sentences.
 - The map as a popup, a radial layout, or code always beside the map.
 - A second key back to the map: `-` is a motion inside code.

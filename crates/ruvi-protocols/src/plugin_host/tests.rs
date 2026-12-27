@@ -3,6 +3,7 @@
 //! The script speaks the `Content-Length` framing with `printf`, `read` and
 //! `head -c`, so the tests start a real process without a test binary.
 
+use crate::needs::{self, Need};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -455,6 +456,9 @@ fn fake_trampoline(dir: &std::path::Path, first_line: &str) -> std::path::PathBu
 
 #[test]
 fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     // The plugin is started through the trampoline, and a kernel without
     // Landlock is reported to the user once, not on every restart.
     let dir = tempfile::tempdir().expect("tempdir");
@@ -541,6 +545,9 @@ fn a_sandboxed_start_ignores_the_unsandboxed_warning() {
 
 #[test]
 fn a_sandbox_error_stops_the_plugin_from_starting() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     // When the trampoline cannot apply the rules, the plugin does not run
     // unsandboxed: the start fails with the trampoline's reason.
     let dir = tempfile::tempdir().expect("tempdir");

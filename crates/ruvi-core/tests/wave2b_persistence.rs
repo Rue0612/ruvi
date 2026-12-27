@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 //! Integration and contract tests for Wave 2B `T2.3` (`ruvi_core::persistence`).
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -392,6 +396,9 @@ fn recovery_detects_stale_exited_process_pid_on_unix() {
 #[cfg(target_os = "linux")]
 #[test]
 fn recovery_copy_is_stale_when_its_process_number_is_another_program() {
+    if !needs::available(&[Need::OtherProcesses]) {
+        return;
+    }
     let mut other = std::process::Command::new("sleep")
         .arg("30")
         .spawn()

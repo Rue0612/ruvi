@@ -26,6 +26,9 @@ use ruvi_tui::ui::sanitize_text;
 use super::docked_keys::plugin_keys;
 use super::host_ui::Notice;
 use super::{invalid, to_value};
+use crate::images::attach::Attachments;
+use crate::images::config::ImagesConfig;
+use crate::images::paste::Pasted;
 
 /// One docked input.
 #[derive(Debug)]
@@ -41,6 +44,8 @@ pub(crate) struct DockedInput {
     pub(crate) keys: Vec<(KeyPress, ViewKey)>,
     /// Shown in the statusline, after the tab's name.
     pub(crate) status: Vec<Span>,
+    /// The images the box carries, when its plugin takes them.
+    pub(crate) images: Option<Attachments>,
     /// Drawn inside the tab's home, so it takes no rows below the window.
     floating: bool,
 }
@@ -53,6 +58,7 @@ impl DockedInput {
             placeholder: &self.placeholder,
             input: &self.text,
             focused: self.focused,
+            notes: self.images.as_ref().map_or(&[], Attachments::notes),
         }
     }
 }
@@ -71,6 +77,10 @@ pub struct Docked {
     transcripts: BTreeMap<TabId, Transcript>,
     next: u64,
     pub(super) outgoing: Vec<Notice>,
+    pub(crate) image_options: ImagesConfig,
+    pub(crate) pasted: Pasted,
+    /// Why the last paste failed, for the message line.
+    pub(crate) notice: Option<String>,
 }
 
 fn denied(message: impl Into<String>) -> ResponseError {
@@ -174,6 +184,7 @@ impl Docked {
             focused: true,
             keys,
             status: Vec::new(),
+            images: params.images.then(Attachments::default),
             floating: false,
         };
         self.inputs.insert(tab, input);
@@ -235,6 +246,7 @@ impl Docked {
         if input.text.text().is_empty() {
             input.text.insert(&p.text);
         }
+        self.refresh_images();
         Ok(())
     }
 
@@ -287,6 +299,10 @@ impl Docked {
     pub(crate) fn submit(&mut self, tab: TabId, marked: &mut Vec<u64>) {
         if let Some(input) = self.inputs.get_mut(&tab) {
             let text = input.text.submit();
+            let images = input
+                .images
+                .as_mut()
+                .map_or_else(Vec::new, Attachments::take);
             self.outgoing.push(Notice {
                 plugin: input.plugin.clone(),
                 method: methods::UI_INPUT_SUBMIT,
@@ -294,6 +310,7 @@ impl Docked {
                     input: input.id,
                     text,
                     marked: std::mem::take(marked),
+                    images,
                 }),
             });
         }
