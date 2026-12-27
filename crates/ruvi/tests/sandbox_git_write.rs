@@ -133,8 +133,8 @@ fn git_write_keeps_code_git_runs_read_only() {
     }
 }
 
-/// The Git data holds files and folders only: a plugin can't make a link there
-/// or move one in. Its data directory can have links.
+/// A plugin can't make a link or a pipe in the Git data, or move a link in,
+/// alone or in a folder. Its data directory can have links.
 #[test]
 fn git_write_makes_no_links_in_the_git_data() {
     if !needs::available(&[Need::NestedSandbox]) {
@@ -156,6 +156,17 @@ fn git_write_makes_no_links_in_the_git_data() {
             let moved = format!("rename:{}{GIT_PROBE_SEPARATOR}{}", path(&own), path(&link));
             assert_ne!(w.verdict(&l, &granted, &moved), ALLOWED, "{l:?}: {dir}");
             assert!(link.symlink_metadata().is_err());
+            let folder = w.data.join(format!("with-link-{}", dir.replace('/', "-")));
+            std::fs::create_dir(&folder).expect("mkdir");
+            std::os::unix::fs::symlink("target", folder.join("link")).expect("symlink");
+            let moved = format!(
+                "rename:{}{GIT_PROBE_SEPARATOR}{}",
+                path(&folder),
+                path(&link)
+            );
+            assert_ne!(w.verdict(&l, &granted, &moved), ALLOWED, "{l:?}: {dir}");
+            let pipe = w.probe_path(&l, &granted, "mkfifo", &git.join(dir).join("pipe"));
+            assert!(blocked(pipe), "{l:?}: {dir}: {pipe}");
         }
     }
 }

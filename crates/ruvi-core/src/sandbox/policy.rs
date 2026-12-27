@@ -30,7 +30,8 @@ pub struct SandboxPolicy {
     pub read: Vec<PathBuf>,
     /// Paths the program may read and change (without creating Unix sockets).
     pub write: Vec<PathBuf>,
-    /// Those of `write` where the program can't make symbolic links.
+    /// Those of `write` where the program can't make symbolic links or pipes,
+    /// or move anything in or out. Only Landlock enforces it.
     pub no_links: Vec<PathBuf>,
     /// Paths whose programs may be run.
     pub execute: Vec<PathBuf>,

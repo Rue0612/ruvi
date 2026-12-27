@@ -211,7 +211,7 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | Temporary files | `$TMPDIR` in its data directory; `/tmp` is closed | |
 | The project | nothing | `project-read`, `project-write` |
 | The project's `.git` | nothing | `project-read`; read-only even with `project-write` (bubblewrap) |
-| Git data (`objects`, `refs`, `reftable`) | nothing | `git-write`, without making symbolic links; the rest of `.git` stays read-only, with its logs and the records of your worktrees |
+| Git data (`objects`, `refs`, `reftable`) | nothing | `git-write`, without making symbolic links or moving files in; the rest of `.git` stays read-only, with its logs and the records of your worktrees |
 | Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
 | Your home and everything else | nothing | |
@@ -227,7 +227,7 @@ It can never gain privileges, read other processes' environment or write core du
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
 - Without Landlock in the kernel, a plugin has only bubblewrap's isolation, and Ruvi warns. With neither, it doesn't start (see below). The `lsm=landlock,...` boot option turns it on.
 - `project-write` is close to running code as you: a plugin can change `build.rs`, scripts and nested repositories, which run later outside the sandbox. Without bubblewrap, it can also plant Git hooks.
-- `git-write` is for commits and branches. It can't plant hooks or change the config, but it can create and move branches, and break the repository: review before you merge. It can't delete a branch. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
+- `git-write` is for commits and branches. It can't plant hooks or change the config, but it can create and move branches, break the repository and change what a commit shows. Allow it only for a plugin you trust with your repository. It can't delete a branch. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - With `git-write`, a plugin runs Git through a git directory of its own in its data directory, never with the project's `.git`. It has links to the project's `objects`, `refs`, `packed-refs`, `config`, `info` and `shallow`, a file `HEAD` with `ref: refs/heads/none`, and the folders `worktrees` and `logs`. Then `git --git-dir=<dataDir>/<that directory> worktree add <dataDir>/<name> <branch>` works, and so do commits there, `lock`, `unlock` and `remove`. Give every such command `-c gc.auto=0 -c maintenance.auto=false`, and never run `gc`, `prune` or `repack` there: Git doesn't see your worktrees from it, and could delete their commits. This is for repositories that keep branches in files, Git's default, not in `reftable`.
 - `git worktree list` in your project doesn't show a plugin's worktrees, and Git doesn't stop you from checking out a branch that one of them uses. `git gc` in your project can delete a plugin's commits that no branch or tag has. If you open a plugin's worktree as a project, `git-write` gives nothing there.
 - A shell script that calls other programs needs `exec`.

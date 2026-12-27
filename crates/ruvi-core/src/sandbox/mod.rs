@@ -77,7 +77,8 @@ pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
 pub const READ_FLAG: &str = "--read";
 /// Trampoline option: a path the program may read and change.
 pub const WRITE_FLAG: &str = "--write";
-/// Trampoline option: a path to change where no symbolic link can be made.
+/// Trampoline option: a path to change where no symbolic link or pipe can be
+/// made, and nothing moved in or out.
 pub const NO_LINKS_FLAG: &str = "--no-links";
 /// Trampoline option: a path and which file it must be ([`Place`]).
 pub const PLACE_FLAG: &str = "--place";

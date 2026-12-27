@@ -32,7 +32,7 @@ use crate::plugin_api::Capability;
 
 /// Directories of the common git directory that `git-write` makes writable:
 /// the object store, the refs and, for repositories that use it, the reftable
-/// store. No link can be made in them ([`SandboxPolicy::no_links`]): Git would
+/// store. No link can get in them ([`SandboxPolicy::no_links`]): Git would
 /// follow it.
 pub const GIT_WRITABLE_DIRS: &[&str] = &["objects", "refs", "reftable"];
 /// The directory of the common git directory that holds one record for each

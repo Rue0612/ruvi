@@ -68,6 +68,10 @@ pub fn run_probe() {
             let (from, to) = arg.split_once(GIT_PROBE_SEPARATOR).expect("from|to");
             std::fs::rename(from, to)
         }
+        "mkfifo" => match Command::new("mkfifo").arg(arg).status() {
+            Ok(status) if !status.success() => Err(ErrorKind::PermissionDenied.into()),
+            other => other.map(drop),
+        },
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
         "connect_tcp" => std::net::TcpStream::connect(arg).map(drop),
