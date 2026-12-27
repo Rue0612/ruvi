@@ -31,6 +31,7 @@ mod docked_keys;
 pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
+mod help_read;
 pub(crate) mod home;
 mod home_actions;
 mod home_draw;
@@ -42,9 +43,13 @@ mod load;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_marks;
 mod map_menu;
 mod map_minimap;
+mod map_owners;
 mod map_pointer;
+mod map_read;
+mod map_review;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -87,7 +92,7 @@ pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
-    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
 pub(crate) use self::right_click::{MenuRun, Offer};
@@ -100,16 +105,21 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
+    map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
 
 fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn take_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| invalid(format!("bad params: {err}")))
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {
@@ -163,6 +173,8 @@ pub struct Externals {
     site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
+    /// The plugins with `project-read`.
+    project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
     /// Last editor area `(cols, rows)` known for `home/show`.

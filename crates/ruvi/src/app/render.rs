@@ -63,6 +63,8 @@ fn draw_frame<F: Frontend>(
         modal.cmdline_snapshot(),
         modal.status_message(),
     );
+    snapshot.macro_recording = modal.recording_register();
+    snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay
         .and_then(|services| services.externals.as_ref())
         .map_or(0, |ext| ext.plugin_ui().chats.pending_count());
@@ -89,6 +91,7 @@ fn draw_frame<F: Frontend>(
     {
         let now = std::time::Instant::now();
         externals.plugin_ui().chats.note_shown(editor, now);
+        externals.plugin_ui().note_code_shown(editor, now);
     }
     if let Some(dialog) = editor.dialog_mut()
         && let Some(window) = dialog_window(dialog, grid.width(), grid.height())

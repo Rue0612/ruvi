@@ -190,13 +190,8 @@ pub(crate) fn externals_tick(
         redraw |= externals.flush_views(views);
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
-    if let Some(message) = services
-        .externals
-        .as_mut()
-        .and_then(|ext| ext.plugin_ui_mut().take_announcement())
-    {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    if let Some(externals) = services.externals.as_mut() {
+        redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
     // Every message enters `:messages`; the newest stays on the command line.
     for message in std::mem::take(&mut update.messages) {

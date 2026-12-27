@@ -332,3 +332,33 @@ fn saving_the_sites_applies_them_without_a_restart() {
     assert!(reached.is_empty(), "a removed table allows nothing");
     assert!(message.unwrap().contains("restart to apply: plugin"));
 }
+
+fn quit_asks(modal: &mut ModalEngine, editor: &mut EditorState) -> bool {
+    let quit = Action::RunEx(ruvi_modal::ExCommand::Quit);
+    let _ = modal.execute_action(quit, editor);
+    let asked = modal.save_question().is_some();
+    if asked {
+        let cancel = ruvi_modal::ExCommand::AnswerConfirm(ruvi_modal::ConfirmChoice::Cancel);
+        let _ = modal.execute_action(Action::RunEx(cancel), editor);
+    }
+    asked
+}
+
+#[test]
+fn the_confirm_option_applies_at_startup_and_on_reload() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 5\n");
+    apply_live(&cfg, &mut editor, &mut modal);
+    let _ = modal.execute_action(
+        Action::EnterInsert(ruvi_modal::InsertPos::Before),
+        &mut editor,
+    );
+    let _ = modal.execute_action(Action::InsertChar('x'), &mut editor);
+    let _ = modal.execute_action(Action::ExitInsert, &mut editor);
+    assert!(quit_asks(&mut modal, &mut editor), "on by default");
+
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(&config_file, "config_version = 5\nconfirm = false\n").unwrap();
+    reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(!quit_asks(&mut modal, &mut editor), "turned off");
+}

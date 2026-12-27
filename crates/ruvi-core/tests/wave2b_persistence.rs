@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 //! Integration and contract tests for Wave 2B `T2.3` (`ruvi_core::persistence`).
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,10 +12,12 @@ use ropey::Rope;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferPoint, BufferRow, ByteIdx, CharIdx};
 use ruvi_core::extmarks::{Gravity, NamespaceId};
+#[cfg(target_os = "linux")]
+use ruvi_core::persistence::recovery::check_record_liveness;
 use ruvi_core::persistence::recovery::{
     MAX_RECOVERY_UNCOMPRESSED_BYTES, RECOVERY_MAGIC, RecoveryLiveness, RecoveryRecord,
-    check_record_liveness, current_hostname, new_recovery_path, read_recovery_record,
-    recovery_copies_of, remove_recovery_copy, write_recovery_record,
+    current_hostname, new_recovery_path, read_recovery_record, recovery_copies_of,
+    remove_recovery_copy, write_recovery_record,
 };
 use ruvi_core::persistence::state::{
     MAX_CMD_HISTORY, MAX_CURSOR_POSITIONS, MAX_MRU_FILES, MAX_SEARCH_HISTORY,
@@ -390,6 +396,9 @@ fn recovery_detects_stale_exited_process_pid_on_unix() {
 #[cfg(target_os = "linux")]
 #[test]
 fn recovery_copy_is_stale_when_its_process_number_is_another_program() {
+    if !needs::available(&[Need::OtherProcesses]) {
+        return;
+    }
     let mut other = std::process::Command::new("sleep")
         .arg("30")
         .spawn()

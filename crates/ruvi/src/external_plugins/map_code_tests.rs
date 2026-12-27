@@ -119,7 +119,7 @@ fn moving_off_the_code_node_or_zooming_out_shows_the_map() {
     let _ = ui.map_command(ENTER, &mut editor);
     let _ = ui.map_command(PREV_NODE, &mut editor);
     assert!(ui.maps.code_in(tab).is_none());
-    assert_eq!(editor.tab_dock_rows(tab), 0);
+    assert_eq!(editor.tab_dock_rows(tab), 1, "the map has its bar too");
     assert_eq!(showing(&editor), "");
     assert_eq!(editor.active_key_layer(), None);
 

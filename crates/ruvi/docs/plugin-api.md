@@ -8,18 +8,20 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 
 - `ui` — Open windows, show messages, add commands and keys
 - `editor-read` — Read buffers, cursor, mode and editor events
+- `help-read` — Read `:help`, what the keys do now and the commands of plugins (`:help plugin-help`)
 - `editor-write` — Change buffers, always undoable
 - `packages-read` — List packages
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
-- `review` — Propose edits for the user to accept or reject
+- `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
+- `service` — Run a program of its own outside the sandbox, which goes on after Ruvi closes (`:help plugin-service`)
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
 - `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first seven on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first nine on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -107,6 +109,27 @@ platforms = { x86_64-linux = "linux-x64" }  # the maker's names
 ```
 
 `manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
+
+### A service (`plugin-service`)
+
+A plugin whose work must go on after Ruvi closes can bring one program of its own. It runs outside the sandbox, as you. The plugin asks for the `service` capability and declares it:
+
+```toml
+[service]
+command = ["my-daemon"]          # the first word is one of `files`
+stop    = ["my-daemon", "stop"]  # ends it; exits with 0 also when it wasn't running
+socket  = "daemon.sock"          # in the plugin's data directory; Ruvi connects to see if it runs
+
+[service.files.my-daemon]
+x86_64-linux = "my-daemon-x86_64-linux"
+```
+
+- `service/start` runs `command`, and nothing the plugin chooses. No program here can be a path: only a name in `files`.
+- Ruvi downloads the files with the plugin, from the same release and with the same SHA-256 check and lock. One that is missing for the platform or wrong fails the install, and the old version stays.
+- They go to `~/.local/share/ruvi/plugin-services/<plugin>/<version>-<commit>/`, which no plugin can write to. The commit is there because a tag can move. A version may be running, so its files are never replaced. Old versions are deleted later, except the previous one, kept for a rollback.
+- `ruvi --sync` puts back a file that is gone. Removing the plugin deletes them all, and a rollback after that downloads them again.
+- With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there.
+- One service per plugin, with 16 files at most. Links are refused.
 
 ## Running plugins
 
@@ -244,7 +267,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
-- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most)
+- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash
 - `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it). Without `buffer` the file is closed
 
 All but the first two are notifications. A plugin that isn't running misses them.
@@ -264,6 +287,8 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity": "error"\|"warning"\|"info"\|"hint", "source"?, "code"?, "message" }] }`. Without `buffer`, every open buffer |
 | `editor/diagnostics/set` | `ui` + `editor-read` | `{ "buffer", "version"?, "diagnostics": [{ "line", "col"?, "endLine"?, "endCol"?, "severity", "code"?, "message" }] }` → `null`. What you mark as wrong in the buffer (`:help plugin-diagnostics`) |
+| `help/topics` | `help-read` | → `{ "topics": [{ "name", "title", "aliases", "text" }] }`. Every page of `:help` (`:help plugin-help`) |
+| `help/keys` | `help-read` | → `{ "leader", "localLeader", "keys": [{ "context", "keys", "desc" }], "off": [...], "commands": [{ "name", "desc", "args" }] }`. What the keys do now (`:help plugin-help`) |
 | `editor/edit` | `editor-write` | `{ "buffer", "version", "edits": [{ "start", "end", "text" }] }` → `{ "version" }` |
 | `editor/stream/open` | `editor-write` * | `{ "buffer", "at": { "line", "col" } }` → `{ "stream" }` |
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
@@ -278,6 +303,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
+| `service/start` | `service` | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the version that runs isn't the installed one |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
@@ -289,8 +315,8 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
-| `review/propose` | `review` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review" }` |
-| `review/update` | `review` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
+| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }] }` → `{ "review" }` |
+| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
 | `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
@@ -393,7 +419,8 @@ A flow is a graph of cards, for a tour or a review:
 ```
 
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
-- **`target`:** `buffer` (`path`, `line`, `endLine`), `review` (`review`, `file`, `hunk`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card.
+- **`target`:** `buffer` (`path`, `line`, `endLine`; opens the file with the permissions and limits of `editor/open`, so without `project-read` the card shows, nothing opens and Ruvi tells the user), `review` (`review`, `file`, `hunk` or `line` and `endLine`, `side`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card. Lines are 0-based and inclusive, of the proposal, or of the old text with `side: "old"`; Ruvi finds the changes they touch.
+- **`id`:** can't start with `ruvi:`. Those are the nodes Ruvi adds to a review's map for the changes that no node of the plugin is about (`:help map-review`).
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
 - **Moving around a map** is Ruvi's, the same for every plugin, with no code of its own: dragging an empty space with the mouse, keeping the box selected by the keys in the middle up to the map's edges, and gliding there (`:help map-tab`).
 - **`active`:** the first card shown; the first node by default. On an open map of cards, `active` in `ui/flow/update` and `node` in `ui/flow/focus` select that card and go to the map it is on, once no menu or text box is open. Leave them out to keep the card the user is on.
@@ -402,6 +429,7 @@ A flow is a graph of cards, for a tour or a review:
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
 - **`layout`, optional:** `tree` (the default) or `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`). An `around` flow is always a map, and only in its own tab, which `ui/flow/focus` goes to.
 - **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded`, `dashed`, `square` or `folder`: a tab with the label, then a line in the card's color to its width, over a body tinted with that color and no line around it. A folder with no `style` has the theme's group color (`map_group_fg`). `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. In `lines`, `progress: { done, total }` draws a bar before the text, in the room the line has left, and `right: true` moves that text and what follows to the right end. A `warn` card needs the user: opening its hub starts there.
+- **`card` on a node, for `tree`:** only the first of its `lines` is used, as the second line of the box: a few words on what the node is, such as `+ new fn` in `ok`.
 - **Links in an `around` map:** an edge with a `style` is a thick line in that color. One more edge between two nodes of the same hub links their cards on that hub's own map, with its `label` under the line, such as a conflict. A node belongs to the first edge that reaches it, so list the hubs' edges first. A `muted` card is fainter, for something that has not started.
 - **Actions of a card:** `<CR>` runs the first one, and `a` lists them all, those with the same `section` under it as a heading. A `key` must be a letter or digit that `[keymaps.map]` doesn't use.
 - **Several maps in one `around` flow:** send them all at once, then only what changes. In a `card`:
@@ -421,7 +449,7 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Reviews
 
-`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
+`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`, or is read-only. Finishing writes every file with accepted changes, also the ones the user has open. If one has unsaved changes of the user, Ruvi asks first and saves them too. Only a buffer without a file, or with one outside those folders, is left for the user to save. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. A change with `"delete": true` deletes a file: it has no `edits` or `buffer`, its path can't go through a link, and the file can't have unsaved changes. The user reads its old text and answers it like any change, and it goes to the trash only when they finish. A rename is a new file and a deletion. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
 
 ### Editor access
 
@@ -430,6 +458,15 @@ A flow is a graph of cards, for a tour or a review:
 - **Positions:** the end of a line is the column before its break. A range ending at column 0 of the next line includes the break.
 - **Editing:** all edits refer to `version` and must not overlap. They apply together, as one undo step, or not at all. 100000 per call at most.
 - **Events:** `editor/subscribe` replaces the whole list. State events come at most once per screen update and carry no text: `TextChanged` (`buffer`, `version`), `CursorMoved` (`buffer`, `cursor`), `ModeChanged` (`mode`) and `SelectionChanged` (`buffer`, `selection` as `{ "mode", "start", "end" }`, absent when cleared).
+
+### Reading the documentation (`plugin-help`)
+
+A plugin can answer questions about Ruvi, such as "how do I open a terminal?". It needs `help-read`, which gives nothing else.
+
+- `help/topics` — The pages of this version, in Markdown. They don't change while Ruvi runs, so ask once. They name the default keys
+- `help/keys` — `keys` has the keys in effect, with the user's `[keymaps]` and those of plugins. `context` is the name `[keymaps]` uses. `off` has the defaults that no longer do what the pages say, and the built-in Vim keys the user turned off, with an empty `desc`. `commands` has what plugins added
+
+No text from `config.toml` is sent, because it can hold paths and secrets. A key bound to `:e ~/notes.md` says only `:e`, and one with a description of the user's says what Ruvi calls its action.
 
 ### Marking lines (`plugin-diagnostics`)
 

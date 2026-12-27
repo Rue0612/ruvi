@@ -15,7 +15,7 @@ use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_tui::tui::FrameSerializer;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, UiTheme, gutter_width, is_unsafe_control, render_snapshot_to_grid,
-    tabline_close_hit, tabline_hit_test,
+    tabline_hit_test,
 };
 
 const MALICIOUS_PAYLOAD: &str = concat!(
@@ -208,18 +208,15 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let mut grid = CellGrid::new(50, 8);
     render_snapshot_to_grid(&snap_multi, &mut grid, &theme);
 
-    // Neovim's built-in tabline: ` [count][+] label ` per tab, `X` (close) in the last column.
+    // Neovim's built-in tabline: ` [count][+] label ` per tab, nothing after them.
     let tabline = grid.row_text(0);
-    assert_eq!(
-        tabline,
-        "┃alpha.rs ▸+ 日本語.rs ┃gamma.rs                 X"
-    );
+    assert_eq!(tabline, "┃alpha.rs ┃+ 日本語.rs ┃gamma.rs");
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.
     assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);
     assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline.fg);
     assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline.fill_bg);
-    assert_eq!(grid.get(0, 49).unwrap().fg, theme.tabline.fg);
+    assert_eq!(grid.get(0, 49).unwrap().bg, theme.tabline.fill_bg);
 
     // Tab 1: " alpha.rs " -> cols 0..10
     // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
@@ -257,9 +254,6 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
             "col {c}"
         );
     }
-    assert!(tabline_close_hit(&snap_multi.tabs, tc, 50, 49, 0));
-    assert!(!tabline_close_hit(&snap_multi.tabs, tc, 50, 48, 0));
-    assert!(!tabline_close_hit(&snap_single.tabs, tc, 50, 49, 0));
     assert_eq!(tabline_hit_test(&snap_multi.tabs, tc, 50, 12, 1), None);
 }
 

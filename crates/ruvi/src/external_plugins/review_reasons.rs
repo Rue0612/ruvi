@@ -18,10 +18,10 @@ const REJECT_HUNK_EX: &str = "reviewrejecthunk";
 /// Ex command that rejects the file on screen with a reason.
 const REJECT_FILE_EX: &str = "reviewrejectfile";
 /// What the command line starts with for each, ready for the reason.
-const REJECT_HUNK_PREFILL: &str = "reviewrejecthunk ";
+pub(super) const REJECT_HUNK_PREFILL: &str = "reviewrejecthunk ";
 const REJECT_FILE_PREFILL: &str = "reviewrejectfile ";
 /// Told when the reason is empty.
-const NEEDS_REASON: &str = "A rejection needs a reason: type it after the command";
+pub(super) const NEEDS_REASON: &str = "A rejection needs a reason: type it after the command";
 /// Told when the file on screen has nothing to reject.
 const NO_CHANGES: &str = "This file has no change to reject";
 

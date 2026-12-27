@@ -117,7 +117,7 @@ impl SidecarManifestFile {
                 file.sidecar.executable
             )));
         }
-        check_assets(&file.release).map_err(bad)?;
+        check_assets(&file.release, "release.assets").map_err(bad)?;
         Ok(file)
     }
 }
