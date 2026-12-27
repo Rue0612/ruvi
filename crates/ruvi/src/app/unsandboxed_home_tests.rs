@@ -102,7 +102,8 @@ fn declining_or_cancelling_keeps_home_empty_and_skips_opt_in() {
         &mut editor,
         &mut modal,
         &mut config,
-        &mut services
+        &mut services,
+        None,
     ));
     assert!(!services.dialog.is_open());
     assert_eq!(config.home, "");
@@ -147,7 +148,8 @@ fn approving_persists_opt_in_and_awaits_home_screen() {
         &mut editor,
         &mut modal,
         &mut config,
-        &mut services
+        &mut services,
+        None,
     ));
     assert!(!services.dialog.is_open());
     assert_eq!(config.home, "ruvi-home");

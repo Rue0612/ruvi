@@ -3,12 +3,14 @@
 
 use std::path::Path;
 
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{ClipboardError, EditorState};
+use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BrowserOpenParams, BrowserOpenResult, ConfirmChoice, UiConfirmParams, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
+use ruvi_tui::ui::Frontend;
 use serde_json::Value;
 
 use super::chat_tab::is_in_chat;
@@ -31,6 +33,7 @@ const START_DIR: &str = "/";
 const TITLE: &str = "Open this page in your browser?";
 const OPEN: &str = "open";
 const CANCEL: &str = "cancel";
+const COPY: &str = "copy";
 
 impl PluginUi {
     /// Puts the question of `call` to the user, who answers it later. Gives
@@ -54,12 +57,20 @@ impl PluginUi {
         None
     }
 
-    /// Gives a plugin the user's answer to its question.
-    pub(crate) fn answer(&self, reply: ConfirmReply<HostCall>) {
+    /// Gives a plugin the user's answer to its question and returns any
+    /// user-facing status message (such as a browser launch warning or copy
+    /// confirmation).
+    pub(crate) fn answer(
+        &self,
+        reply: ConfirmReply<HostCall>,
+        editor: &mut EditorState,
+        frontend: Option<&mut dyn Frontend>,
+    ) -> Option<String> {
         if reply.request_id.method == methods::BROWSER_OPEN {
-            answer(reply, &self.browser);
+            answer(reply, &self.browser, editor, frontend)
         } else {
             reply.respond();
+            None
         }
     }
 }
@@ -76,7 +87,11 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
     Ok(UiConfirmParams {
         title: TITLE.to_owned(),
         message: format!("Site: {host}\n{url}"),
-        choices: vec![choice(OPEN, "Open"), choice(CANCEL, "Don't open")],
+        choices: vec![
+            choice(OPEN, "Open"),
+            choice(CANCEL, "Don't open"),
+            choice(COPY, "Copy URL"),
+        ],
         cancel_id: Some(CANCEL.to_owned()),
         default_id: None,
         approve_id: Some(OPEN.to_owned()),
@@ -113,29 +128,98 @@ fn host_of(url: &str) -> Result<&str, String> {
 }
 
 /// Answers a `browser/open` whose question the user answered, opening the
-/// page with `command` when they said yes.
-fn answer(reply: ConfirmReply<HostCall>, command: &[String]) {
+/// page with `command` when they said yes or copying the address when they
+/// chose Copy URL.
+fn answer(
+    reply: ConfirmReply<HostCall>,
+    command: &[String],
+    editor: &mut EditorState,
+    frontend: Option<&mut dyn Frontend>,
+) -> Option<String> {
     let call = reply.request_id;
-    let opened = reply.result.choice.as_deref() == Some(OPEN);
-    let result = if opened {
-        open(&call.params, command)
-    } else {
-        Ok(())
-    };
-    call.respond(result.map(|()| to_value(&BrowserOpenResult { opened })));
+    let (response, status) = resolve_answer(
+        reply.result.choice.as_deref(),
+        &call.params,
+        command,
+        editor,
+        frontend,
+    );
+    call.respond(response);
+    status
 }
 
-fn open(params: &Value, command: &[String]) -> Result<(), ResponseError> {
+fn resolve_answer(
+    choice: Option<&str>,
+    params: &Value,
+    command: &[String],
+    editor: &mut EditorState,
+    frontend: Option<&mut dyn Frontend>,
+) -> (Result<Value, ResponseError>, Option<String>) {
+    match choice {
+        Some(OPEN) => open(params, command),
+        Some(COPY) => match validated_url(params) {
+            Ok(url) => {
+                let status = copy_url(&url, editor, frontend);
+                (
+                    Ok(to_value(&BrowserOpenResult { opened: false })),
+                    Some(status),
+                )
+            }
+            Err(rpc_err) => (Err(rpc_err), None),
+        },
+        _ => (Ok(to_value(&BrowserOpenResult { opened: false })), None),
+    }
+}
+
+fn validated_url(params: &Value) -> Result<String, ResponseError> {
     let url = take_params::<BrowserOpenParams>(params.clone())?.url;
-    spawn_detached(command, (URL_PLACEHOLDER, &url), Path::new(START_DIR)).map_err(|err| {
-        let program = command.first().map_or("browser", String::as_str);
-        ResponseError::new(
-            error_codes::REQUEST_FAILED,
-            format!("could not start `{program}`: {err}"),
-        )
-    })
+    host_of(&url).map_err(invalid)?;
+    Ok(url)
+}
+
+fn copy_url(url: &str, editor: &mut EditorState, frontend: Option<&mut dyn Frontend>) -> String {
+    match editor.clipboard_mut().set_text(url) {
+        Ok(()) => return "Copied URL to clipboard".to_owned(),
+        Err(ClipboardError::Unavailable(_) | ClipboardError::Failed(_)) => {}
+    }
+    if let Some(fe) = frontend
+        && fe.write_osc52(url).is_ok()
+    {
+        return "Copied URL to clipboard (OSC 52)".to_owned();
+    }
+    editor.yank_to_register(
+        None,
+        RegisterEntry {
+            text: url.to_owned(),
+            kind: RegisterKind::Charwise,
+            block_width: None,
+        },
+    );
+    "WARN Clipboard copy failed; URL saved to unnamed register. Set `browser` in config.toml"
+        .to_owned()
+}
+
+fn open(params: &Value, command: &[String]) -> (Result<Value, ResponseError>, Option<String>) {
+    let url = match validated_url(params) {
+        Ok(url) => url,
+        Err(err) => return (Err(err), None),
+    };
+    match spawn_detached(command, (URL_PLACEHOLDER, &url), Path::new(START_DIR)) {
+        Ok(()) => (Ok(to_value(&BrowserOpenResult { opened: true })), None),
+        Err(err) => {
+            let program = command.first().map_or("browser", String::as_str);
+            let rpc_err = ResponseError::new(
+                error_codes::REQUEST_FAILED,
+                format!("could not start `{program}`: {err}"),
+            );
+            let status = format!(
+                "WARN {program}: could not open browser ({err}); set `browser` in config.toml"
+            );
+            (Err(rpc_err), Some(status))
+        }
+    }
 }
 
 #[cfg(test)]
 #[path = "browser_tests.rs"]
-mod tests;
+pub(super) mod tests;

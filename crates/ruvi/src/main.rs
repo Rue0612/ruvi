@@ -643,8 +643,14 @@ fn event_loop(
                             } else if asked {
                                 // The dialog blocks the editor: it takes every key.
                                 if let Some(input) = answer {
-                                    needs_redraw |=
-                                        app::dialog::feed(input, editor, modal, config, services);
+                                    needs_redraw |= app::dialog::feed(
+                                        input,
+                                        editor,
+                                        modal,
+                                        config,
+                                        services,
+                                        Some(frontend),
+                                    );
                                 }
                             } else if let Some(redraw) =
                                 app::plugin_ui::key(kp, editor, modal, services)
@@ -691,14 +697,10 @@ fn event_loop(
                     InputEvent::Mouse(mouse) => {
                         if !config.mouse {
                             // `mouse` disabled: ignore all mouse input.
-                        } else if let Some(dialog) = editor.dialog() {
-                            // The dialog blocks the editor: it takes every click.
-                            let (cols, rows) = (grid.width(), grid.height());
-                            let input = app::dialog::input_for_mouse(dialog, mouse, cols, rows);
-                            if let Some(input) = services.questions.click(input) {
-                                needs_redraw |=
-                                    app::dialog::feed(input, editor, modal, config, services);
-                            }
+                        } else if editor.dialog().is_some() {
+                            needs_redraw |= app::mouse::dialog_mouse(
+                                mouse, editor, modal, config, grid, frontend, services,
+                            );
                         } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
                             needs_redraw = true;
                         } else if services.plugins.has_focus() {

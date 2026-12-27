@@ -259,4 +259,9 @@ pub trait Frontend {
 
     /// Re-arms raw/alternate terminal modes after resuming (`SIGCONT`) and invalidates the grid.
     fn resume_rearm(&mut self) -> Result<(), UiError>;
+
+    /// Writes `text` to the terminal clipboard via OSC 52, if supported by this frontend.
+    fn write_osc52(&mut self, _text: &str) -> Result<(), UiError> {
+        Err(UiError::Other("OSC 52 clipboard unsupported".to_owned()))
+    }
 }

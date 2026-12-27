@@ -402,6 +402,7 @@ pub(crate) fn feed(
     modal: &mut ModalEngine,
     config: &mut RuviConfig,
     services: &mut RuntimeServices,
+    frontend: Option<&mut dyn Frontend>,
 ) -> bool {
     if services.dialog.is_host_question() {
         return match services.dialog.feed_input(input, editor) {
@@ -470,8 +471,10 @@ pub(crate) fn feed(
         &mut services.dialog,
         confirms,
     );
-    if let Some((ext, reply)) = services.externals.as_mut().zip(reply) {
-        ext.plugin_ui().answer(reply);
+    if let Some((ext, reply)) = services.externals.as_mut().zip(reply)
+        && let Some(message) = ext.plugin_ui().answer(reply, editor, frontend)
+    {
+        modal.set_status_message(Some(message));
     }
     redraw
 }
