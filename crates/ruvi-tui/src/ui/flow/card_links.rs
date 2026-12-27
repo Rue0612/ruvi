@@ -334,6 +334,14 @@ pub(super) const fn link_color(style: FlowStyle, theme: &UiTheme) -> Color {
     }
 }
 
+const fn link_label_color(style: FlowStyle, theme: &UiTheme) -> Color {
+    match style {
+        FlowStyle::Default => theme.fg,
+        FlowStyle::Muted => theme.indent_scope_fg,
+        style => style_color(style, theme),
+    }
+}
+
 /// The background under map cell `at`, which a link keeps.
 fn background(grid: &CellGrid, canvas: Canvas, (x, y): (usize, usize), theme: &UiTheme) -> Color {
     let cell = canvas.cell(x, y).and_then(|(row, col)| grid.get(row, col));
@@ -404,7 +412,11 @@ pub(super) fn draw_labels(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, 
         let x = usize::midpoint(start, end)
             .saturating_sub(wide / 2)
             .min(last);
-        let style = (link_color(link.style, theme), theme.bg, CellModifiers::NONE);
+        let style = (
+            link_label_color(link.style, theme),
+            theme.bg,
+            CellModifiers::NONE,
+        );
         // Under a line that runs where the label would go.
         let free = |y: usize| {
             (x..x + wide).all(|x| {

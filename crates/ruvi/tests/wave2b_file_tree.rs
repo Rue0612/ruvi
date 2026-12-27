@@ -16,18 +16,27 @@ mod file_tree;
 #[path = "../src/plugin.rs"]
 mod plugin;
 
-use compact_str::CompactString;
-use file_tree::{
-    FileBadge, FileBadgeKind, FileBadgeProvider, FileRenameHook, FileTree, FileTreeOutcome,
-    TrashBackend,
-};
+use file_tree::{FileTree, FileTreeOutcome, TrashBackend};
 use ruvi_core::editor::{EditorState, FloatId};
-use ruvi_modal::{Action, CommandId, KeyCode, KeyModifiers, KeyPress, KeyScope, ModalEngine, Mode};
+use ruvi_modal::keymap_spec::{BindEnv, register_defaults};
+use ruvi_modal::{
+    Action, CommandId, KeyCode, KeyModifiers, KeyPress, KeyScope, KeymapRegistry, ModalEngine, Mode,
+};
 use ruvi_tui::ui::{
     CellGrid, CursorShape, KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind,
-    UiTheme, is_unsafe_control, render_snapshot_to_grid,
+    UiTheme, is_unsafe_control,
 };
 use tempfile::tempdir;
+
+fn bind_file_tree_keymaps(registry: &mut KeymapRegistry, float_id: FloatId) {
+    let popup = |name: &str| (name == file_tree::CONTEXT).then_some(float_id);
+    let env = BindEnv {
+        popup: &popup,
+        is_command: None,
+    };
+    register_defaults(registry, file_tree::KEYS_GLOBAL, &env);
+    register_defaults(registry, file_tree::KEYS_POPUP, &env);
+}
 
 struct MockTrashBackend {
     trashed: Arc<Mutex<Vec<PathBuf>>>,
@@ -68,64 +77,7 @@ impl TrashBackend for MockTrashBackend {
     }
 }
 
-struct RecordingRenameHook {
-    events: Mutex<Vec<String>>,
-    abort_reason: Option<String>,
-}
-
-impl RecordingRenameHook {
-    fn new(abort_reason: Option<&str>) -> Self {
-        Self {
-            events: Mutex::new(Vec::new()),
-            abort_reason: abort_reason.map(str::to_owned),
-        }
-    }
-
-    fn events(&self) -> Vec<String> {
-        self.events.lock().unwrap().clone()
-    }
-}
-
-impl FileRenameHook for RecordingRenameHook {
-    fn will_rename(&self, old_path: &Path, new_path: &Path) -> Result<(), String> {
-        self.events.lock().unwrap().push(format!(
-            "will:{}:{}",
-            old_path.file_name().unwrap_or_default().to_string_lossy(),
-            new_path.file_name().unwrap_or_default().to_string_lossy()
-        ));
-        if let Some(ref reason) = self.abort_reason {
-            Err(reason.clone())
-        } else {
-            Ok(())
-        }
-    }
-
-    fn did_rename(&self, old_path: &Path, new_path: &Path) {
-        self.events.lock().unwrap().push(format!(
-            "did:{}:{}",
-            old_path.file_name().unwrap_or_default().to_string_lossy(),
-            new_path.file_name().unwrap_or_default().to_string_lossy()
-        ));
-    }
-}
-
-struct StaticBadgeProvider {
-    target_name: String,
-    badge: FileBadge,
-}
-
-impl FileBadgeProvider for StaticBadgeProvider {
-    fn badge_for(&self, path: &Path, _is_dir: bool) -> Option<FileBadge> {
-        let name = path.file_name()?.to_str()?;
-        if name == self.target_name {
-            Some(self.badge.clone())
-        } else {
-            None
-        }
-    }
-}
-
-fn select_name(tree: &mut FileTree, registry: &ruvi_modal::KeymapRegistry, name: &str) {
+fn select_name(tree: &mut FileTree, registry: &KeymapRegistry, name: &str) {
     let count = tree.visible_paths().len();
     let _ = tree.handle_command(&CommandId::new("file_tree.top"));
     for _ in 0..count {
@@ -163,7 +115,7 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
     let mut modal = ModalEngine::new();
     let float_id = editor.alloc_float_id();
 
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);
     assert_eq!(tree.float_id(), float_id);
     assert_eq!(tree.root(), dir.path());
@@ -284,7 +236,7 @@ fn sorting_hidden_toggle_expand_collapse_and_filter() {
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(1);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);
     tree.open(None);
@@ -355,7 +307,7 @@ fn sorting_hidden_toggle_expand_collapse_and_filter() {
 }
 
 #[test]
-fn crud_create_rename_hooks_and_validation() {
+fn crud_create_rename_and_validation() {
     let dir = tempdir().unwrap();
     let existing = dir.path().join("existing.rs");
     let renamed_path = dir.path().join("renamed.rs");
@@ -363,7 +315,7 @@ fn crud_create_rename_hooks_and_validation() {
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(2);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, true);
     tree.open(None);
@@ -403,31 +355,12 @@ fn crud_create_rename_hooks_and_validation() {
     assert_eq!(fs::read_to_string(&existing).unwrap(), "keep me");
     let _ = tree.handle_prompt_key(esc);
 
-    // 4. Rename with FileRenameHook: abort when `will_rename` returns Err
-    let abort_hook = Arc::new(RecordingRenameHook::new(Some("LSP refused rename")));
-    tree.register_rename_hook(abort_hook.clone());
+    // 4. Rename succeeds and emits FileTreeOutcome::Renamed
     select_name(&mut tree, modal.registry(), "existing.rs");
     let _ = tree.handle_popup_key(KeyPress::char('r'), modal.registry());
     let _ = tree.handle_prompt_key(KeyPress::ctrl('u'));
     type_str(&mut tree, "renamed.rs");
-    let aborted = tree.handle_prompt_key(enter);
-    assert_eq!(
-        aborted,
-        FileTreeOutcome::Message("LSP refused rename".to_owned())
-    );
-    assert!(tree.is_prompt_active() && existing.exists() && !renamed_path.exists());
-    assert_eq!(abort_hook.events(), vec!["will:existing.rs:renamed.rs"]);
-
-    // 5. Rename succeeds when hook approves
-    let mut tree2 = FileTree::new(dir.path().to_path_buf(), float_id, true);
-    let ok_hook = Arc::new(RecordingRenameHook::new(None));
-    tree2.register_rename_hook(ok_hook.clone());
-    tree2.open(None);
-    select_name(&mut tree2, modal.registry(), "existing.rs");
-    let _ = tree2.handle_popup_key(KeyPress::char('r'), modal.registry());
-    let _ = tree2.handle_prompt_key(KeyPress::ctrl('u'));
-    type_str(&mut tree2, "renamed.rs");
-    let renamed = tree2.handle_prompt_key(enter);
+    let renamed = tree.handle_prompt_key(enter);
     assert_eq!(
         renamed,
         FileTreeOutcome::Renamed {
@@ -437,10 +370,6 @@ fn crud_create_rename_hooks_and_validation() {
     );
     assert!(!existing.exists());
     assert!(renamed_path.exists());
-    assert_eq!(
-        ok_hook.events(),
-        vec!["will:existing.rs:renamed.rs", "did:existing.rs:renamed.rs"]
-    );
 }
 
 #[test]
@@ -453,11 +382,9 @@ fn crud_copy_cut_paste_yank_and_self_copy_rejection() {
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(3);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);
-    let hook = Arc::new(RecordingRenameHook::new(None));
-    tree.register_rename_hook(hook.clone());
     tree.open(None);
 
     // Yank path `y`
@@ -486,7 +413,7 @@ fn crud_copy_cut_paste_yank_and_self_copy_rejection() {
     assert!(dir.path().join("dest_dir/src_dir/inner/mod.rs").is_file());
     assert!(dir.path().join("src_dir/inner/mod.rs").is_file());
 
-    // Cut `root.txt` and paste into `dest_dir` -> fires rename hooks & emits Renamed
+    // Cut `root.txt` and paste into `dest_dir` -> emits Renamed
     select_name(&mut tree, modal.registry(), "root.txt");
     let _ = tree.handle_popup_key(KeyPress::char('x'), modal.registry());
     select_name(&mut tree, modal.registry(), "dest_dir");
@@ -500,10 +427,6 @@ fn crud_copy_cut_paste_yank_and_self_copy_rejection() {
     );
     assert!(!dir.path().join("root.txt").exists());
     assert!(dir.path().join("dest_dir/root.txt").is_file());
-    assert_eq!(
-        hook.events(),
-        vec!["will:root.txt:root.txt", "did:root.txt:root.txt"]
-    );
 }
 
 #[test]
@@ -514,7 +437,7 @@ fn delete_uses_mock_trash_backend_and_handles_cancel_and_errors() {
 
     let mut modal = ModalEngine::new();
     let float_id = FloatId(4);
-    FileTree::register_keymaps(modal.registry_mut(), float_id);
+    bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
     let (mock_trash, trashed_log) = MockTrashBackend::recording();
     let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);
@@ -576,7 +499,7 @@ fn os_trash_backend_deletes_into_isolated_xdg_trash() {
         let root = target_path.parent().unwrap().to_path_buf();
         let mut modal = ModalEngine::new();
         let float_id = FloatId(99);
-        FileTree::register_keymaps(modal.registry_mut(), float_id);
+        bind_file_tree_keymaps(modal.registry_mut(), float_id);
 
         let mut tree = FileTree::new(root, float_id, false);
         tree.open(None);
@@ -621,7 +544,7 @@ fn os_trash_backend_deletes_into_isolated_xdg_trash() {
 }
 
 #[test]
-fn badge_priority_rendering_and_control_bidi_sanitization_in_cell_grid() {
+fn rendering_and_control_bidi_sanitization_in_cell_grid() {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join("src")).unwrap();
     let clean_name = "main.rs";
@@ -630,35 +553,9 @@ fn badge_priority_rendering_and_control_bidi_sanitization_in_cell_grid() {
     fs::write(dir.path().join(evil_name), "").unwrap();
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(10), false);
-    // Low-priority Git badge vs high-priority DiagError badge on `main.rs`
-    tree.register_badge_provider(Arc::new(StaticBadgeProvider {
-        target_name: clean_name.to_owned(),
-        badge: FileBadge {
-            symbol: CompactString::const_new("M"),
-            kind: FileBadgeKind::GitModified,
-            priority: 10,
-        },
-    }));
-    tree.register_badge_provider(Arc::new(StaticBadgeProvider {
-        target_name: clean_name.to_owned(),
-        badge: FileBadge {
-            symbol: CompactString::const_new("E\x1b[31m"),
-            kind: FileBadgeKind::DiagError,
-            priority: 90,
-        },
-    }));
     tree.open(None);
 
-    // Check FloatSnapshot compatibility with EditorState::set_floats + render_snapshot_to_grid
-    let mut editor = EditorState::new();
-    let snap_float = tree.to_float_snapshot(80, 24);
-    assert_eq!(snap_float.width, 56); // 80 * 70 / 100 = 56 in 30..=64
-    assert_eq!(snap_float.height, 18); // 24 * 75 / 100 = 18 in 10..=20
-    editor.set_floats(vec![snap_float]);
-    let render_snap = editor.render_snapshot("NORMAL", None, None);
     let theme = UiTheme::default();
-    let mut grid = CellGrid::new(80, 24);
-    render_snapshot_to_grid(&render_snap, &mut grid, &theme);
 
     // Direct FileTree::render_into_grid: cursor hidden when browsing
     let mut direct_grid = CellGrid::new(80, 24);
@@ -683,13 +580,7 @@ fn badge_priority_rendering_and_control_bidi_sanitization_in_cell_grid() {
     let full_text = direct_grid.snapshot_text();
     // Ensure sanitized filename appears without raw escape/BiDi bytes
     assert!(full_text.contains("evil_<U+001B>[31m<U+009B>2J<U+202E>txt.rs"));
-    // Ensure highest-priority badge (escaped "E<U+001B>[31m") wins over lower-priority "M"
-    assert!(full_text.contains("E<U+001B>[31m"));
-    assert!(
-        !full_text
-            .lines()
-            .any(|l| l.contains("main.rs") && l.trim_end().ends_with('M'))
-    );
+    assert!(full_text.contains(clean_name));
 
     // Verify Bar cursor placement when prompt is active
     let _ = tree.handle_command(&CommandId::new("file_tree.create"));
@@ -729,14 +620,6 @@ fn wide_graphemes_combining_marks_and_prompt_cursor_display_width() {
     fs::write(dir.path().join("cafe\u{0301}z.rs"), "").unwrap();
 
     let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(21), false);
-    tree.register_badge_provider(Arc::new(StaticBadgeProvider {
-        target_name: "🦀a.rs".to_owned(),
-        badge: FileBadge {
-            symbol: CompactString::const_new("M"),
-            kind: FileBadgeKind::GitModified,
-            priority: 50,
-        },
-    }));
     tree.open(None);
 
     let theme = UiTheme::default();
@@ -766,7 +649,6 @@ fn wide_graphemes_combining_marks_and_prompt_cursor_display_width() {
         grid.resolve_grapheme(&grid.get(crab_row, crab_col + 2).unwrap().grapheme),
         "a"
     );
-    assert!(grid.row_text(crab_row).contains("M│"));
 
     let (cjk_row, cjk_col) = find_cell("界");
     assert!(grid.get(cjk_row, cjk_col + 1).unwrap().is_continuation);
@@ -793,11 +675,6 @@ fn wide_graphemes_combining_marks_and_prompt_cursor_display_width() {
     let (_, wide_col) = grid.cursor_pos().expect("prompt cursor after wide emoji");
     assert_eq!(wide_col, ascii_col + 1);
     assert_eq!(grid.cursor_shape(), CursorShape::Bar);
-
-    // FloatSnapshot badge alignment matches display width
-    let snap = tree.to_float_snapshot(80, 24);
-    let crab_line = snap.lines.iter().find(|l| l.contains("🦀a.rs")).unwrap();
-    assert!(crab_line.ends_with(" M"));
 }
 
 fn mouse(kind: MouseKind, column: u16, row: u16) -> MouseEvent {

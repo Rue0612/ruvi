@@ -24,6 +24,8 @@ pub enum Capability {
     Ui,
     /// Read buffers, the cursor and the mode, and receive editor events.
     EditorRead,
+    /// Read `:help`, the keys in effect and the commands of plugins.
+    HelpRead,
     /// Change buffer text. Each call is one undoable change.
     EditorWrite,
     /// List grammars, language servers and plugins with their status.
@@ -53,9 +55,10 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Ui,
         Self::EditorRead,
+        Self::HelpRead,
         Self::EditorWrite,
         Self::PackagesRead,
         Self::PackagesWrite,
@@ -75,6 +78,7 @@ impl Capability {
         match self {
             Self::Ui => "ui",
             Self::EditorRead => "editor-read",
+            Self::HelpRead => "help-read",
             Self::EditorWrite => "editor-write",
             Self::PackagesRead => "packages-read",
             Self::PackagesWrite => "packages-write",
@@ -96,6 +100,7 @@ impl Capability {
         match self {
             Self::Ui => "open windows and panels, show messages, add commands and keys",
             Self::EditorRead => "read your buffers, cursor and mode, and see editor events",
+            Self::HelpRead => "read :help, what your keys do and the commands of plugins",
             Self::EditorWrite => "change the text of your buffers (each change can be undone)",
             Self::PackagesRead => "list grammars, language servers and plugins",
             Self::PackagesWrite => "install, update, remove and roll back packages",

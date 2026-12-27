@@ -45,7 +45,9 @@ pub struct ReviewFile {
     pub path: PathBuf,
     pub buffer: Option<BufferId>,
     pub base_version: Option<u64>,
-    /// What the file held on disk, when no buffer had it open.
+    /// What the file held on disk when it was proposed. `None` when the end
+    /// of the review doesn't write it: the text has no file, or one outside
+    /// the folders the plugin may reach.
     pub disk: Option<DiskBase>,
     pub before_lines: Vec<String>,
     pub after_lines: Vec<String>,
