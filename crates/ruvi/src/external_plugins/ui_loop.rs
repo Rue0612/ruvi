@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::sandbox::ProjectRoot;
 use ruvi_modal::KeyPress;
 use ruvi_protocols::plugin::methods;
 use ruvi_protocols::plugin_host::{HostCall, PluginState};
@@ -41,7 +42,7 @@ impl Externals {
     /// Serves one of the calls [`super::host_ui::handles`] accepts.
     pub(super) fn serve_plugin_ui(&mut self, call: HostCall, editor: &mut EditorState) {
         let scope = scope_for(
-            self.project_root.as_deref(),
+            self.project.as_ref().map(ProjectRoot::path),
             &self.data_dirs,
             &self.project_readers,
             &call.plugin,
@@ -101,7 +102,7 @@ impl Externals {
         }
         if let (Some(jump), Some(owner)) = (flow.jump, owner) {
             let scope = scope_for(
-                self.project_root.as_deref(),
+                self.project.as_ref().map(ProjectRoot::path),
                 &self.data_dirs,
                 &self.project_readers,
                 &owner,

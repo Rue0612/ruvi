@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
-use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
 use ruvi_core::site::{Site, blocked_sites_message};
 
 #[cfg(unix)]
-use super::keep_config_read_only;
+use super::{keep_in_project, own_files};
 use crate::config::{RuviConfig, XdgPaths};
 use crate::external_plugins::Externals;
 #[cfg(unix)]
@@ -97,9 +97,16 @@ fn the_message_names_the_table_that_decides_the_sites() {
     );
 }
 
+/// What the plugin `demo` loses in the project at `root`.
+#[cfg(unix)]
+fn keep(grants: &mut Grants, paths: &XdgPaths, root: &Path) -> Vec<String> {
+    let own = own_files(paths, ["demo".to_owned()].into_iter());
+    let data = paths.plugin_data_dir("demo");
+    keep_in_project(grants, Some(&ProjectRoot::new(root)), paths, &data, &own)
+}
+
 /// Why: a plugin that writes `config.toml` would allow itself anything, now
 /// that saving the file applies its `sites`.
-#[cfg(unix)]
 #[cfg(unix)]
 #[test]
 fn a_project_that_holds_the_config_is_read_only_for_plugins() {
@@ -115,7 +122,9 @@ fn a_project_that_holds_the_config_is_read_only_for_plugins() {
     let writes = |config: &Path, root: &Path| {
         let asked = [Capability::ProjectWrite];
         let mut grants = Grants::resolve(&asked, &asked);
-        let taken = keep_config_read_only(&mut grants, config, Some(root));
+        let folder = config.parent().unwrap().to_path_buf();
+        let paths = XdgPaths::from_dirs(folder, "/no-data".into(), "/no-state".into());
+        let taken = !keep(&mut grants, &paths, root).is_empty();
         assert_eq!(taken, !grants.granted.contains(&Capability::ProjectWrite));
         assert_eq!(taken, grants.granted.contains(&Capability::ProjectRead));
         !taken
@@ -126,4 +135,116 @@ fn a_project_that_holds_the_config_is_read_only_for_plugins() {
     // A link inside the project that points outside can be replaced too.
     assert!(!writes(&linked.join("config.toml"), tmp.path()));
     assert!(writes(&linked.join("config.toml"), &elsewhere));
+}
+
+/// Why: a plugin that writes the programs of a service, or the list of those
+/// the user allowed, would run anything outside its sandbox.
+#[cfg(unix)]
+#[test]
+fn what_ruvi_installed_is_read_only_for_plugins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("share/ruvi");
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        data.clone(),
+        tmp.path().join("state/ruvi"),
+    );
+    let writes = |root: &Path| {
+        let asked = [Capability::ProjectWrite];
+        let mut grants = Grants::resolve(&asked, &asked);
+        let _ = keep(&mut grants, &paths, root);
+        grants.granted.contains(&Capability::ProjectWrite)
+    };
+    for inside in [
+        "plugin-services/demo/1.0.0",
+        "plugins/demo/source/target",
+        "plugin-data/demo/worktrees/fix",
+        "servers/rust-analyzer",
+        "grammars/rust",
+    ] {
+        std::fs::create_dir_all(data.join(inside)).unwrap();
+    }
+    std::fs::create_dir_all(tmp.path().join("state/ruvi")).unwrap();
+    std::os::unix::fs::symlink(data.join("plugin-services"), tmp.path().join("link")).unwrap();
+
+    assert!(!writes(&tmp.path().join("share")));
+    assert!(!writes(&data));
+    assert!(!writes(&data.join("plugin-services")));
+    assert!(!writes(&data.join("plugin-services/demo/1.0.0")));
+    assert!(!writes(&data.join("plugins/demo/source")));
+    assert!(!writes(&tmp.path().join("link/demo")));
+    assert!(!writes(&data.join("servers/rust-analyzer")));
+    assert!(!writes(&data.join("grammars")));
+    assert!(!writes(&data.join("plugin-data")));
+    assert!(writes(&data.join("plugin-data/demo/worktrees/fix")));
+    // The logs are there: a link in their place would point Ruvi elsewhere.
+    assert!(!writes(&tmp.path().join("state")));
+    assert!(!writes(&tmp.path().join("state/ruvi")));
+
+    // The data folder can be a link, and hold no service yet.
+    std::fs::remove_dir_all(data.join("plugin-services")).unwrap();
+    let kept = tmp.path().join("dotfiles");
+    std::fs::rename(tmp.path().join("share"), &kept).unwrap();
+    std::os::unix::fs::symlink(&kept, tmp.path().join("share")).unwrap();
+    assert!(!writes(&kept));
+    assert!(!writes(&kept.join("ruvi")));
+    std::fs::remove_dir_all(kept.join("ruvi/plugins")).unwrap();
+    assert!(!writes(&kept));
+}
+
+/// Why: the user picks the project, never a plugin.
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_plugins_folder_opens_no_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let paths = XdgPaths::from_dirs("/no-config".into(), data.clone(), "/no-state".into());
+    let project = tmp.path().join("project");
+    let own = data.join("plugin-data/demo");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(own.join("real")).unwrap();
+    std::os::unix::fs::symlink(&project, own.join("away")).unwrap();
+    std::os::unix::fs::symlink("real", own.join("near")).unwrap();
+    std::os::unix::fs::symlink(&project, tmp.path().join("mine")).unwrap();
+    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    let left = |root: &Path| {
+        let mut grants = Grants::resolve(&asked, &asked);
+        let told = keep(&mut grants, &paths, root);
+        (grants.granted.len(), told.len())
+    };
+    assert_eq!(left(&own.join("away")), (0, 1));
+    for fine in [own.join("near"), tmp.path().join("mine"), project] {
+        assert_eq!(left(&fine), (2, 0), "{}", fine.display());
+    }
+}
+
+/// A repository whose Git folders are links is one a plugin may not change.
+#[cfg(unix)]
+#[test]
+fn a_repository_made_of_links_is_not_opened_for_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs("/no-c".into(), "/no-d".into(), "/no-s".into());
+    let root = tmp.path().join("project");
+    let git = root.join(".git");
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    let left = || {
+        let mut grants = Grants::resolve(&asked, &asked);
+        let told = keep(&mut grants, &paths, &root).join("; ");
+        (grants.granted.into_iter().collect::<Vec<_>>(), told)
+    };
+    assert_eq!(left(), (asked.to_vec(), String::new()));
+
+    std::os::unix::fs::symlink(tmp.path(), git.join("refs")).unwrap();
+    let (granted, told) = left();
+    assert_eq!(granted, [Capability::ProjectWrite]);
+    assert!(told.starts_with("starts without git-write: "), "{told}");
+
+    std::fs::rename(&git, tmp.path().join("git")).unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("git"), &git).unwrap();
+    let (granted, told) = left();
+    assert!(!granted.contains(&Capability::ProjectWrite));
+    assert!(granted.contains(&Capability::ProjectRead));
+    assert!(told.contains("can only read this project: "), "{told}");
 }

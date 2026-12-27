@@ -140,9 +140,8 @@ pub(crate) fn plugins_installed(
     if let Some(ext) = services.externals.as_mut() {
         match (services.late_plugins.sandbox)() {
             Ok(sandbox) => {
-                let root = services.late_plugins.root.as_deref();
                 let (added, skipped) =
-                    ext.add_installed(config, &paths, root, sandbox.as_ref(), Some(names));
+                    ext.add_installed(config, &paths, sandbox.as_ref(), Some(names));
                 warnings = skipped;
                 warnings.extend(ext.bind_plugins(modal, &added));
                 ext.start_added(&added);

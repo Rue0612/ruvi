@@ -67,6 +67,8 @@ fn fail(reason: &str) -> i32 {
 #[cfg(target_os = "linux")]
 mod backend {
     use std::ffi::OsString;
+    use std::fs::File;
+    use std::os::fd::AsFd;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
 
@@ -74,7 +76,7 @@ mod backend {
         ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, PathFd,
         Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
-    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+    use ruvi_core::sandbox::{DEVICE_WRITE_PATHS, SandboxPolicy, SandboxReport};
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -124,7 +126,12 @@ mod backend {
             (&policy.listen_local, make_sock),
         ] {
             for path in paths {
-                created = allow(created, path, access)?;
+                created = allow(created, policy, path, access)?;
+            }
+        }
+        for path in policy.places.keys() {
+            if let Ok(fd) = PathFd::new(path) {
+                check_place(policy, path, &file_of(&fd)?, false)?;
             }
         }
         let status = created.restrict_self().map_err(|e| e.to_string())?;
@@ -143,18 +150,23 @@ mod backend {
 
     /// Adds one allow rule. A path that cannot be opened (missing, no
     /// permission) is skipped: leaving out an allow rule only takes access
-    /// away.
+    /// away. One that isn't the file the policy was made for ends the start.
     fn allow(
         created: RulesetCreated,
+        policy: &SandboxPolicy,
         path: &Path,
         access: BitFlags<AccessFs>,
     ) -> Result<RulesetCreated, String> {
         let Ok(fd) = PathFd::new(path) else {
             return Ok(created);
         };
+        let file = file_of(&fd)?;
+        let changes = access.contains(AccessFs::WriteFile) || access.contains(AccessFs::MakeSock);
+        check_place(policy, path, &file, changes)?;
         // Directory-only rights on a file would make the kernel refuse the
         // rule, so a file gets only the rights files have.
-        let access = if path.is_dir() {
+        let is_dir = file.metadata().is_ok_and(|meta| meta.is_dir());
+        let access = if is_dir {
             access
         } else {
             access & AccessFs::from_file(TARGET_ABI)
@@ -165,6 +177,36 @@ mod backend {
         created
             .add_rule(PathBeneath::new(fd, access))
             .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The same open file, for what the standard library knows about it.
+    fn file_of(fd: &PathFd) -> Result<File, String> {
+        let copy = fd.as_fd().try_clone_to_owned();
+        copy.map(File::from).map_err(|e| e.to_string())
+    }
+
+    /// Checks that the open `file` at `path` is the one Ruvi made the policy
+    /// for. Inside bubblewrap this also checks what it mounted there. A path
+    /// the program may change (`changes`) must be known.
+    fn check_place(
+        policy: &SandboxPolicy,
+        path: &Path,
+        file: &File,
+        changes: bool,
+    ) -> Result<(), String> {
+        let is_device = DEVICE_WRITE_PATHS.iter().any(|d| path == Path::new(d));
+        let same = match policy.places.get(path) {
+            Some(place) => place.is(file).map_err(|e| e.to_string())?,
+            None => !changes || is_device,
+        };
+        if same {
+            Ok(())
+        } else {
+            Err(format!(
+                "{} is no longer the same folder or file",
+                path.display()
+            ))
+        }
     }
 
     fn no_core_dumps() -> Result<(), String> {
