@@ -32,4 +32,5 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 - `./scripts/check.sh --fast`: formatting, file sizes and Clippy (including `ruvi-plugin-sdk --all-features`). `.githooks/pre-commit` runs the same; its header says how to install a copy.
 - `./scripts/check.sh`: everything CI runs on Linux, including the `tokio` feature of `ruvi-plugin-sdk`.
 - `cargo test -p ruvi-plugin-sdk --all-features --locked`: run all `ruvi-plugin-sdk` unit tests (default and `tokio`) directly.
+- macOS CI (`.github/workflows/macos.yml`) enforces strict Clippy (`-D warnings`) on macOS. Locally on macOS, run `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings`.
 - A test that needs what a sandbox may refuse (a terminal, another sandbox, a socket) asks `needs::available` first (`crates/test-support/needs.rs`). It then skips with a reason there, and fails in CI.
