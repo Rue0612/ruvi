@@ -27,6 +27,10 @@ fn only_log_is_open() {
         Some(Access::Needs(&[Capability::PackagesWrite]))
     );
     assert_eq!(
+        plugin_method_access(methods::SERVICE_START),
+        Some(Access::Needs(&[Capability::Service]))
+    );
+    assert_eq!(
         plugin_method_access(methods::EDITOR_EDIT),
         Some(Access::Needs(&[Capability::EditorWrite]))
     );
