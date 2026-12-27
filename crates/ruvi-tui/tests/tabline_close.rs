@@ -54,11 +54,11 @@ fn hover_shows_the_icon_without_moving_tabs() {
     let (still_row, _) = row(&still, &theme);
     let (hover_row, grid) = row(&hover, &theme);
     assert!(
-        still_row.starts_with("┃a.rs    ▸b.rs    ┃c.rs"),
+        still_row.starts_with("┃a.rs    ┃b.rs    ┃c.rs"),
         "{still_row:?}"
     );
     assert!(
-        hover_row.starts_with("┃a.rs  x ▸b.rs    ┃c.rs"),
+        hover_row.starts_with("┃a.rs  x ┃b.rs    ┃c.rs"),
         "{hover_row:?}"
     );
     let icon = grid.get(0, 7).unwrap();
@@ -76,12 +76,12 @@ fn current_and_all_modes_pick_their_tabs() {
     assert!(
         row(&current, &theme)
             .0
-            .starts_with("┃a.rs    ▸b.rs  x ┃c.rs")
+            .starts_with("┃a.rs    ┃b.rs  x ┃c.rs")
     );
     assert!(
         row(&all, &theme)
             .0
-            .starts_with("┃a.rs  x ▸b.rs  x ┃c.rs  x")
+            .starts_with("┃a.rs  x ┃b.rs  x ┃c.rs  x")
     );
 }
 
@@ -91,7 +91,7 @@ fn never_keeps_no_room() {
     assert!(
         row(&editor, &UiTheme::default())
             .0
-            .starts_with("┃a.rs ▸b.rs ┃c.rs")
+            .starts_with("┃a.rs ┃b.rs ┃c.rs")
     );
 }
 

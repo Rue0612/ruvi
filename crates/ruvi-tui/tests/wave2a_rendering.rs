@@ -210,10 +210,7 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
 
     // Neovim's built-in tabline: ` [count][+] label ` per tab, nothing after them.
     let tabline = grid.row_text(0);
-    assert_eq!(
-        tabline,
-        "┃alpha.rs ▸+ 日本語.rs ┃gamma.rs"
-    );
+    assert_eq!(tabline, "┃alpha.rs ┃+ 日本語.rs ┃gamma.rs");
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.
     assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);

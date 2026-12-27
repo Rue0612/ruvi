@@ -26,15 +26,20 @@ fn three_tabs(theme: &UiTheme) -> CellGrid {
     grid
 }
 
-/// Tabs `┃a.rs `, `▸b.rs ` and `┃c.rs ` take columns 0..6, 6..12 and 12..18:
+/// Tabs `┃a.rs `, `┃b.rs ` and `┃c.rs ` take columns 0..6, 6..12 and 12..18:
 /// every tab starts with its 1-cell mark on its own background, gray on the
 /// tabs that are not current, and the current tab is bold and `MARKED`.
 #[test]
 fn tabs_are_separated_and_the_current_one_is_marked() {
     let theme = UiTheme::default();
     let grid = three_tabs(&theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ▸b.rs ┃c.rs"));
+    assert!(grid.row_text(0).starts_with("┃a.rs ┃b.rs ┃c.rs"));
     let cell = |col| grid.get(0, col).unwrap();
+    // The approved mark: the same line on every tab, told apart by its color.
+    for mark in [0, 6, 12] {
+        let glyph = grid.resolve_grapheme(&cell(mark).grapheme);
+        assert_eq!(glyph, "┃", "mark at {mark}");
+    }
     for mark in [0, 12] {
         assert_eq!(cell(mark).fg, theme.tabline.inactive_indicator_fg);
         assert_eq!(cell(mark).bg, theme.tabline.bg, "mark at {mark}");
@@ -68,7 +73,7 @@ fn active_tab_is_reversed_only_under_no_color() {
     assert!(!nc_out.contains("\x1b[38;"), "{nc_out:?}");
     assert!(!nc_out.contains("\x1b[48;"), "{nc_out:?}");
     let pos_a = nc_out.find("┃a.rs").expect("inactive tab a");
-    let pos_b = nc_out.find("▸").expect("active tab mark");
+    let pos_b = nc_out.match_indices("┃").nth(1).expect("active tab mark").0;
     let pos_c = nc_out.find("┃c.rs").expect("inactive tab c");
     assert!(!nc_out[..pos_a].contains("\x1b[7m"), "{nc_out:?}");
     assert!(nc_out[pos_a..pos_b].contains("\x1b[7m"), "{nc_out:?}");
