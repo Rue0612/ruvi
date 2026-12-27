@@ -238,3 +238,36 @@ fn narrow_chat_area_does_not_panic() {
         let _ = draw(&log, ChatView::default(), width, 6);
     }
 }
+
+#[test]
+fn warning_block_emits_panel_bar_bold_bang_and_distinct_no_color_structure() {
+    use crate::tui::FrameSerializer;
+
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "normal agent text")
+        .unwrap();
+    log.append(2, ChatBlockKind::Warning, "disk almost full")
+        .unwrap();
+    log.append(3, ChatBlockKind::Notice, "info notice").unwrap();
+    // Select block 0 so block 1 (Warning) is unselected and uses chat_panel_bg.
+    let (grid, theme) = draw(&log, ChatView::default(), 32, 10);
+    // Row 0: Agent; Row 1: Gap; Row 2: Warning Pad; Row 3: Warning Text; Row 4: Warning Pad.
+    assert_eq!(grid.row_text(3).trim_end(), "▎ ! disk almost full");
+    let bar = grid.get(3, 0).unwrap();
+    assert_eq!(grid.resolve_grapheme(&bar.grapheme), PANEL_BAR);
+    assert_eq!(bar.fg, theme.plugin_fg(PluginRole::Warn));
+    assert_eq!(bar.bg, theme.chat_panel_bg());
+    let bang = grid.get(3, LEAD_COLS).unwrap();
+    assert_eq!(grid.resolve_grapheme(&bang.grapheme), WARN_MARK);
+    assert!(bang.modifiers.contains(CellModifiers::BOLD));
+    assert_eq!(bang.fg, theme.plugin_fg(PluginRole::Warn));
+
+    // Under NO_COLOR, Warning still renders panel bar and bold `!`, distinct from Agent/Notice.
+    let mut no_color = FrameSerializer::with_no_color(true);
+    let nc = String::from_utf8_lossy(no_color.serialize(&grid)).into_owned();
+    assert!(!nc.contains("\x1b[38;"));
+    assert!(!nc.contains("\x1b[48;"));
+    assert!(nc.contains(PANEL_BAR));
+    assert!(nc.contains("\x1b[1m!"));
+    assert!(nc.contains("disk almost full"));
+}

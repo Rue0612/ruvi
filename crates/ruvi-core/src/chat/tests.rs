@@ -162,6 +162,25 @@ fn wrapping_counts_the_codes_of_invisible_characters() {
 }
 
 #[test]
+fn warning_is_a_panel_that_reserves_mark_cols() {
+    assert!(ChatBlockKind::Warning.is_panel());
+    assert_eq!(
+        layout_cols::text_col(ChatBlockKind::Warning),
+        layout_cols::LEAD_COLS + layout_cols::MARK_COLS
+    );
+    let chat = log(&[(ChatBlockKind::Warning, "watch out")]);
+    let layout = ChatLayout::new(chat.blocks(), 20);
+    // Panel pad above, text row, panel pad below.
+    assert_eq!(layout.rows.len(), 3);
+    assert_eq!(layout.rows[0].kind, ChatRowKind::Pad);
+    assert!(matches!(
+        layout.rows[1].kind,
+        ChatRowKind::Text { first: true, .. }
+    ));
+    assert_eq!(layout.rows[2].kind, ChatRowKind::Pad);
+}
+
+#[test]
 fn append_batch_is_atomic_and_returns_exact_deltas() {
     let mut chat = log(&[(ChatBlockKind::User, "one"), (ChatBlockKind::Agent, "two")]);
     let v0 = chat.version();
@@ -305,6 +324,7 @@ mod prop_tests {
             Just(ChatBlockKind::Question),
             Just(ChatBlockKind::Permission),
             Just(ChatBlockKind::Notice),
+            Just(ChatBlockKind::Warning),
         ]
     }
 

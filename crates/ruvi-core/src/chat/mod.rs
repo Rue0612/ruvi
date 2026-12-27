@@ -70,7 +70,7 @@ pub enum ChatBlockKind {
     Permission,
     /// A note from the plugin.
     Notice,
-    /// A note the user should not miss, in the theme's warning color.
+    /// A note the user should not miss, drawn as a warning panel with a `!` mark.
     Warning,
 }
 
@@ -80,7 +80,12 @@ impl ChatBlockKind {
     pub const fn is_panel(self) -> bool {
         matches!(
             self,
-            Self::User | Self::Review | Self::ReviewEnded | Self::Question | Self::Permission
+            Self::User
+                | Self::Review
+                | Self::ReviewEnded
+                | Self::Question
+                | Self::Permission
+                | Self::Warning
         )
     }
 }

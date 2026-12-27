@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// plain text.
 pub const LEAD_COLS: u16 = 2;
 /// Extra cells before the text of a block with a mark on its first row
-/// (a tool, the end of a turn): the mark and a space.
+/// (a tool, the end of a turn, a warning): the mark and a space.
 pub const MARK_COLS: u16 = 2;
 /// Rows between two blocks.
 pub const GAP_ROWS: usize = 1;
@@ -61,7 +61,9 @@ pub struct ChatLayout {
 #[must_use]
 pub const fn text_col(kind: ChatBlockKind) -> u16 {
     match kind {
-        ChatBlockKind::Tool | ChatBlockKind::TurnMeta => LEAD_COLS + MARK_COLS,
+        ChatBlockKind::Tool | ChatBlockKind::TurnMeta | ChatBlockKind::Warning => {
+            LEAD_COLS + MARK_COLS
+        }
         _ => LEAD_COLS,
     }
 }

@@ -19,8 +19,8 @@ use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{self as wire, PERMISSION_DENIED};
-use ruvi_tui::ui::chat::{ChatFrame, render_chat};
-use ruvi_tui::ui::{CellGrid, UiTheme};
+use ruvi_tui::ui::chat::{ChatFrame, chat_cursor, render_chat};
+use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
 use super::chat_mirror::ChatMirror;
 use super::host_ui::Notice;
@@ -424,7 +424,7 @@ impl ChatTabs {
         render_chat(grid, area, &frame, &theme);
         self.render_place(chat, editor, grid, &theme);
         if !input_focused {
-            grid.set_cursor(None, grid.cursor_shape());
+            grid.set_cursor(chat_cursor(area, &frame), CursorShape::Block);
         }
     }
 }

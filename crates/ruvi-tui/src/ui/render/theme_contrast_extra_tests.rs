@@ -74,3 +74,17 @@ fn context_menu_meets_wcag_aa_contrast() {
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
     }
 }
+
+#[test]
+fn muted_text_meets_wcag_aa_contrast_in_catppuccin_mocha() {
+    const BASE: Color = Color::Rgb(30, 30, 46);
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    let muted = theme.plugin_fg(PluginRole::Muted);
+    let pairs = [
+        ("Muted on chat_selected_bg", muted, theme.chat_selected_bg()),
+        ("Muted on chat_panel_bg", muted, theme.chat_panel_bg()),
+        ("Muted on Base", muted, BASE),
+        ("Muted on float_bg", muted, theme.float_bg),
+    ];
+    assert_min_contrast("catppuccin-mocha muted text", &pairs, WCAG_AA_TEXT);
+}

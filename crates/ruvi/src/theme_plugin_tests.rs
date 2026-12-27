@@ -37,7 +37,7 @@ fn mocha_keeps_its_plugin_colors_when_derived() {
     let expected = [
         (PluginRole::Accent, Color::Rgb(203, 166, 247)),
         (PluginRole::Key, Color::Rgb(250, 179, 135)),
-        (PluginRole::Muted, Color::Rgb(127, 132, 156)),
+        (PluginRole::Muted, Color::Rgb(147, 153, 178)),
         (PluginRole::Ok, Color::Rgb(166, 227, 161)),
         (PluginRole::Warn, Color::Rgb(249, 226, 175)),
         (PluginRole::Error, Color::Rgb(243, 139, 168)),

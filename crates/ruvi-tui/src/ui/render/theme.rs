@@ -367,7 +367,7 @@ impl UiTheme {
             cursorline_bg: Color::Rgb(49, 50, 68),       // Surface0 #313244
             gutter_fg: Color::Rgb(108, 112, 134),        // Overlay0 #6C7086
             gutter_active_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
-            sign_fg: Color::Rgb(127, 132, 156),          // Overlay1 #7F849C
+            sign_fg: Color::Rgb(147, 153, 178),          // Overlay2 #9399B2
             mark_sign_fg: Color::Rgb(148, 226, 213),     // Teal #94E2D5 (DiagnosticHint)
             diagnostic_error_fg: Color::Rgb(243, 139, 168),
             diagnostic_warn_fg: Color::Rgb(249, 226, 175),
