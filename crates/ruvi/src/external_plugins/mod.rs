@@ -31,6 +31,7 @@ mod docked_keys;
 pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
+mod help_read;
 pub(crate) mod home;
 mod home_actions;
 mod home_draw;
