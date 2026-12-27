@@ -9,7 +9,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use ropey::Rope;
+use serde::{Deserialize, Serialize, Serializer};
 
 use super::{
     PersistenceError, decode_standard_framed, encode_framed, path_hash_hex, write_secure_atomic,
@@ -26,7 +27,7 @@ pub const MAX_RECOVERY_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Persisted crash-recovery record for an open buffer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecoveryRecord {
+pub struct RecoveryRecord<T = String> {
     /// Original target file path (or logical identifier).
     pub target_path: PathBuf,
     /// Process ID that wrote the snapshot.
@@ -39,8 +40,9 @@ pub struct RecoveryRecord {
     pub base_sha256: [u8; 32],
     /// Whether the buffer had unsaved edits when the snapshot was written.
     pub modified: bool,
-    /// Full UTF-8 buffer contents at snapshot time.
-    pub content: String,
+    /// Full UTF-8 buffer contents at snapshot time. A copy is written from
+    /// [`RopeText`] and read back as a `String`.
+    pub content: T,
     /// Cursor position in buffer `char` coordinates.
     pub cursor_char: usize,
 }
@@ -160,10 +162,21 @@ fn since_epoch() -> Duration {
         .unwrap_or_default()
 }
 
+/// The text of a [`Rope`], saved as a `String` is but without first copying it
+/// into one.
+#[derive(Clone, Debug)]
+pub struct RopeText(pub Rope);
+
+impl Serialize for RopeText {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
 /// Atomically writes `record` to `copy_path` (`0o600` on Unix).
-pub fn write_recovery_record(
+pub fn write_recovery_record<T: Serialize>(
     copy_path: &Path,
-    record: &RecoveryRecord,
+    record: &RecoveryRecord<T>,
 ) -> Result<(), PersistenceError> {
     let encoded = encode_framed(
         &RECOVERY_MAGIC,
