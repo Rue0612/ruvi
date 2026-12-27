@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, Refused, ReportLine, SandboxPolicy,
@@ -33,7 +34,7 @@ pub const DATA_DIR_MODE: u32 = 0o700;
 
 /// Creates `path` if missing and tightens its mode to [`DATA_DIR_MODE`] on Unix.
 fn ensure_data_dir(path: &Path) -> Result<(), StartError> {
-    std::fs::create_dir_all(path).map_err(|source| StartError::DataDir {
+    create_private_dir(path).map_err(|source| StartError::DataDir {
         path: path.to_path_buf(),
         source,
     })?;
@@ -171,7 +172,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         policy.show(folder).map_err(refused)?;
     }
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
-    std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
+    create_private_dir(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),
         source,
     })?;

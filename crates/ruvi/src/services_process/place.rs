@@ -124,7 +124,10 @@ fn check_private(dir: &Path) -> Result<(), String> {
     } else if meta.uid() != geteuid().as_raw() {
         Err("it belongs to another user".to_owned())
     } else if meta.mode() & WRITABLE_BY_OTHERS != 0 {
-        Err("others can write in it".to_owned())
+        Err(format!(
+            "others can write in it. If nobody else should, run: chmod go-w '{}'",
+            dir.display()
+        ))
     } else {
         Ok(())
     }

@@ -227,6 +227,11 @@ impl Talk {
     /// Ruvi takes only plugins in bubblewrap, so one connects there and hands
     /// the connection over ([`connect_as_plugin`]).
     pub fn to(socket: &Path) -> Self {
+        Self::try_to(socket).expect("the plugin connects")
+    }
+
+    /// `None` when nobody listens at `socket`.
+    pub fn try_to(socket: &Path) -> Option<Self> {
         let (ours, its) = UnixStream::pair().unwrap();
         let plugin = Command::new(BUBBLEWRAP_PROGRAM)
             .args(["--unshare-all", "--die-with-parent", "--bind", "/", "/"])
@@ -237,17 +242,20 @@ impl Talk {
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        let mut held = Lines::new(ours);
+        let mut held = Lines::new(ours.try_clone().unwrap());
         let end = Instant::now() + WAIT_LIMIT;
-        let line = held.next(Wait::Until(end)).unwrap();
-        let mut line = line.expect("the plugin connects");
-        let stream = UnixStream::from(line.descriptors.remove(0));
-        stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
-        Self {
-            stream: BufReader::new(stream),
+        let told = held.next(Wait::Until(end)).unwrap();
+        let connected = told.map(|mut line| UnixStream::from(line.descriptors.remove(0)));
+        // It is ended also when it could not connect.
+        let mut talk = Self {
+            stream: BufReader::new(ours),
             plugin,
             _held: held,
-        }
+        };
+        let stream = connected?;
+        stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
+        talk.stream = BufReader::new(stream);
+        Some(talk)
     }
 
     /// What the service says about `what`: see [`obey`].

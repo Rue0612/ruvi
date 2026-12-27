@@ -6,7 +6,7 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -993,14 +993,7 @@ impl RuviConfig {
 
 /// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
 pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(dir)
+    ruvi_core::persistence::create_private_dir(dir)
 }
 
 /// Writes `bytes` to `path`, creating parent dirs (`0o700`) and file mode (`0o600`).
