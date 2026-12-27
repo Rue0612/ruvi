@@ -4,6 +4,25 @@ use std::time::Instant;
 
 use crate::*;
 
+/// Routes a mouse event to the active dialog, returning whether the screen changed.
+pub(crate) fn dialog_mouse(
+    mouse: MouseEvent,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &mut RuviConfig,
+    grid: &CellGrid,
+    frontend: &mut dyn Frontend,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(dialog) = editor.dialog() else {
+        return false;
+    };
+    let input = app::dialog::input_for_mouse(dialog, mouse, grid.width(), grid.height());
+    services.questions.click(input).is_some_and(|input| {
+        app::dialog::feed(input, editor, modal, config, services, Some(frontend))
+    })
+}
+
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn handle_mouse_event(
     mouse: MouseEvent,

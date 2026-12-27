@@ -646,6 +646,11 @@ impl Frontend for CrosstermFrontend {
         self.invalidate_all();
         Ok(())
     }
+
+    fn write_osc52(&mut self, text: &str) -> Result<(), UiError> {
+        crate::tui::osc52::write_osc52(&mut self.tty, text)?;
+        Ok(())
+    }
 }
 
 /// Polls `crossterm::event` up to `timeout` and returns the next mapped [`InputEvent`], if any.

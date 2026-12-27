@@ -153,7 +153,14 @@ mod tests {
             let key = KeyPress::new(code, ModalKeyModifiers::default());
             let input = app::dialog::input_for_key(key).unwrap();
             let mut config = RuviConfig::default();
-            app::dialog::feed(input, &mut editor, &mut modal, &mut config, &mut services);
+            app::dialog::feed(
+                input,
+                &mut editor,
+                &mut modal,
+                &mut config,
+                &mut services,
+                None,
+            );
             assert_eq!(
                 services.dialog.answered.take(),
                 Some(Action::RunEx(ExCommand::AnswerOverwrite(expected))),
