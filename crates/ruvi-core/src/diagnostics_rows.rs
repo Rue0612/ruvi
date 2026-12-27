@@ -15,8 +15,11 @@ pub(super) fn accumulate_diagnostic_row(
     if start_row < line_count && rows.contains(&start_row) {
         let row = out.entry(start_row).or_default();
         row.sign = Some(row.sign.map_or(d.severity, |s| s.min(d.severity)));
-        let first = d.message.lines().next().unwrap_or("").trim();
-        row.virtual_text.push((d.severity, first.to_owned()));
+        // A plugin's message is drawn under the line, whole.
+        if !d.from_plugin() {
+            let first = d.message.lines().next().unwrap_or("").trim();
+            row.virtual_text.push((d.severity, first.to_owned()));
+        }
     }
     if !d.severity.underlined() {
         return;

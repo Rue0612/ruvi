@@ -70,6 +70,10 @@ pub enum ChatBlockKind {
     Permission,
     /// A note from the plugin.
     Notice,
+    /// A note the user should not miss, in the theme's warning color.
+    Warning,
+    /// A card of an image file.
+    Image,
 }
 
 impl ChatBlockKind {
@@ -78,7 +82,12 @@ impl ChatBlockKind {
     pub const fn is_panel(self) -> bool {
         matches!(
             self,
-            Self::User | Self::Review | Self::ReviewEnded | Self::Question | Self::Permission
+            Self::User
+                | Self::Review
+                | Self::ReviewEnded
+                | Self::Question
+                | Self::Permission
+                | Self::Image
         )
     }
 }

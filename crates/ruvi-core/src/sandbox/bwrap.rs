@@ -14,8 +14,6 @@ pub const BUBBLEWRAP_ERROR_PREFIX: &str = "bwrap: ";
 
 /// bubblewrap: new user, IPC, PID, network, UTS and cgroup namespaces.
 pub(super) const BWRAP_UNSHARE_ALL: &str = "--unshare-all";
-/// bubblewrap: keep the host network (the `network` grant).
-pub(super) const BWRAP_SHARE_NET: &str = "--share-net";
 /// bubblewrap: insist on a new user namespace, which
 /// [`BWRAP_DISABLE_USERNS`] needs.
 const BWRAP_UNSHARE_USER: &str = "--unshare-user";
@@ -112,19 +110,17 @@ enum Bind {
 impl SandboxPolicy {
     /// The bubblewrap options that build this policy's world, ending with
     /// `--` (the trampoline command follows). Only the policy's paths
-    /// exist inside: read and execute paths read-only (unless a bound path
-    /// already holds them), write and `listen-local` paths read-write, and
-    /// protected paths read-only on top, except the write paths inside
-    /// them. Parents are mounted before what they contain, so a deeper bind
-    /// always wins. `/dev` and `/proc` are bubblewrap's own.
+    /// exist inside: read and execute paths and the site filter's socket
+    /// read-only (unless a bound path already holds them), write and
+    /// `listen-local` paths read-write, and protected paths read-only on top,
+    /// except the write paths inside them. Parents are mounted before what
+    /// they contain, so a deeper bind always wins. `/dev` and `/proc` are
+    /// bubblewrap's own.
     #[must_use]
     pub fn bubblewrap_args(&self, trampoline: &Path) -> Vec<OsString> {
         let mut args: Vec<OsString> = [BWRAP_UNSHARE_ALL, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION]
             .map(OsString::from)
             .to_vec();
-        if self.network {
-            args.push(OsString::from(BWRAP_SHARE_NET));
-        }
         for (flag, dir) in [(BWRAP_DEV, DEV_DIR), (BWRAP_PROC, PROC_DIR)] {
             args.extend([flag, dir].map(OsString::from));
         }
@@ -144,6 +140,7 @@ impl SandboxPolicy {
             .iter()
             .chain(&self.execute)
             .chain(std::iter::once(&trampoline))
+            .chain(&self.site_filter)
             .filter(|p| !own_mount(p))
             .collect();
         let covered = |path: &Path| {

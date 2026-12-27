@@ -1,0 +1,150 @@
+use crate::needs::{self, Need};
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use ruvi_core::site::Site;
+
+use super::{LiveSites, SiteFilter};
+
+const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
+const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
+
+fn listed() -> LiveSites {
+    LiveSites::new(["api.example.com".parse::<Site>().unwrap()].into(), None)
+}
+
+/// A filter allowing `api.example.com`, which "is" a local echo server.
+fn start(socket: &Path) -> SiteFilter {
+    start_with(socket, listed())
+}
+
+fn start_with(socket: &Path, sites: LiveSites) -> SiteFilter {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in server.incoming() {
+            let stream = stream.unwrap();
+            thread::spawn(move || io::copy(&mut &stream, &mut &stream));
+        }
+    });
+    let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
+    SiteFilter::with_dialer(socket, sites, dial).unwrap()
+}
+
+/// Sends `bytes`, closes the sending side and returns all that comes back.
+fn exchange(socket: &Path, bytes: &str) -> String {
+    let mut stream = UnixStream::connect(socket).unwrap();
+    stream.write_all(bytes.as_bytes()).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+#[test]
+fn an_allowed_site_is_tunnelled_both_ways() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let _filter = start(&socket);
+    let reply = exchange(&socket, &format!("{ASK}hello"));
+    assert_eq!(reply, format!("{CONNECTED}hello"));
+}
+
+#[test]
+fn the_rest_is_answered_with_an_error_and_never_connected() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let _filter = start(&socket);
+    let denied = exchange(&socket, "CONNECT evil.com:443 HTTP/1.1\r\n\r\n");
+    assert!(denied.starts_with("HTTP/1.1 403 "), "{denied}");
+    let plain = exchange(&socket, "GET http://api.example.com/ HTTP/1.1\r\n\r\n");
+    assert!(plain.starts_with("HTTP/1.1 400 "), "{plain}");
+}
+
+#[test]
+fn a_site_that_cannot_be_reached_is_a_bad_gateway() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let sites = listed();
+    let dial = Arc::new(|_: &Site| Err(io::Error::from(io::ErrorKind::NotFound)));
+    let _filter = SiteFilter::with_dialer(&socket, sites, dial).unwrap();
+    assert!(exchange(&socket, ASK).starts_with("HTTP/1.1 502 "));
+}
+
+#[test]
+fn dropping_the_filter_removes_its_socket() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    drop(start(&socket));
+    assert!(!socket.exists());
+}
+
+#[test]
+fn a_file_in_the_way_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    std::fs::write(&socket, "keep").unwrap();
+    assert!(SiteFilter::start(&socket, LiveSites::default()).is_err());
+    assert_eq!(std::fs::read_to_string(&socket).unwrap(), "keep");
+}
+
+/// Why: saving `config.toml` must apply without a restart.
+#[test]
+fn a_change_of_the_list_applies_to_new_connections() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let sites = LiveSites::default();
+    let _filter = start_with(&socket, sites.clone());
+    assert!(exchange(&socket, ASK).starts_with("HTTP/1.1 403 "));
+    sites.set(listed().allowed(), None);
+    assert_eq!(exchange(&socket, ASK), CONNECTED);
+    sites.set([].into(), None);
+    assert!(exchange(&socket, ASK).starts_with("HTTP/1.1 403 "));
+}
+
+/// Why: a tunnel left open would still reach a site the user took away.
+#[test]
+fn removing_a_site_closes_its_open_tunnels() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let sites = listed();
+    let _filter = start_with(&socket, sites.clone());
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream.write_all(ASK.as_bytes()).unwrap();
+    let mut reply = vec![0; CONNECTED.len()];
+    stream.read_exact(&mut reply).unwrap();
+    // A save that keeps the site leaves the tunnel alone.
+    sites.set(listed().allowed(), None);
+    stream.write_all(b"still").unwrap();
+    let mut echoed = [0; 5];
+    stream.read_exact(&mut echoed).unwrap();
+    assert_eq!(&echoed, b"still");
+    sites.set([].into(), None);
+    assert_eq!(stream.read(&mut echoed).unwrap(), 0);
+}

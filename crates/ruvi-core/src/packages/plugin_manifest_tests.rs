@@ -77,6 +77,16 @@ fn rejects_unknown_capabilities_events_and_fields() {
     assert!(err(&GOOD.replace("[run]", "[run]\nshell = true")).contains("unknown field"));
 }
 
+#[test]
+fn sites_are_listed_beside_the_capabilities() {
+    let with = |sites: &str| GOOD.replace("[permissions]", &format!("[permissions]\n{sites}"));
+    let manifest = PluginManifestFile::parse(&with("sites = [\"api.example.com\"]"), "store");
+    let sites = manifest.unwrap().permissions.sites;
+    assert_eq!(sites, ["api.example.com".parse().unwrap()]);
+    assert!(err(&with("sites = [\"*.example.com\"]")).contains("`*.example.com`"));
+    assert!(err(&GOOD.replace("\"ui\"", "\"network\"")).contains("network"));
+}
+
 /// The downloaded executable goes where `run.command` points, so a
 /// release needs a path there, and asset names can never be paths.
 #[test]

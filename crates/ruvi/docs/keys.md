@@ -5,6 +5,9 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 ## Normal mode
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
+- `<leader>sw` — Find the word under the cursor (`:help picker`)
+- `<leader>sh` / `<leader>sk` / `<leader>sc` — Find help / keys / commands (`:help picker`)
+- `<leader>sr` — Find files in Ruvi's config folder (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
@@ -105,6 +108,8 @@ After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<lea
 
 A review opens in its own tab, behind the current one (a message says it waits): the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
+When the review comes with a map, opening it shows the map, and you can answer from there with `y` and `n` (`:help map-review`). The keys below are for the review's own tab.
+
 - `]c` / `[c` — Next / previous change, then the next file
 - `<leader>hah` — Accept the change
 - `<leader>hrh` — Reject it; asks for a reason, which goes to the agent with your next message (a blank one rejects nothing)
@@ -137,6 +142,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `p` | List what waits for you (also `<leader>hp`, in any tab) |
 | `<C-n>` | Go to the next thing that waits for you, in the order of the list |
 | `-` | Show the chat's card on the map, when it has one |
+| `m` | Go to the map of the chat's plugin; `m` there comes back |
 | `/`, `?`, `n`, `N`, `*`, `#` | Search the chat as a file, with the same options and history; the message with the match is selected |
 | `<C-e>`, `<C-y>` | Scroll one line down, up |
 | `<C-d>`, `<C-u>` | Scroll half the chat down, up |
@@ -147,7 +153,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
-- An answer's number or letter picks it, unless `[keymaps.chat]` uses that key.
+- An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
 - A click on an answer picks it.
 
@@ -155,22 +161,25 @@ You can answer once the whole question was on the screen for `question_delay` (`
 
 ## Map tab (`map-tab`)
 
-A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. These keys are in `[keymaps.map]`:
+A plugin's walkthrough has its own tab: a tree drawn left to right, with a box per group. How its view moves (the mouse drag, the selection kept in the middle, the glide) is the same on every plugin's map, the cards below included. These keys are in `[keymaps.map]`:
 
 - `h` `j` `k` `l`, arrows — Nearest node on that side
 - `]n` / `[n` — Next / previous node in the recommended order
 - `zh` `zj` `zk` `zl`, `Shift` + arrows — Move the view
-- `zi` / `zo` — Zoom in (nodes grow to fit their text) / out (groups collapse into a count)
-- `gg` — The whole map
+- `zi` / `zo` — Zoom in / out: two lines per box, then titles only, then groups only
+- `gg` — The whole map, titles only when they fit
 - `zz` — Frame the node and its neighbors
-- `<CR>` — Open the node: a group's own map, or the node's code
+- `<CR>` — Open the node: a group's own map, or the node's code. On the first box of a review's map, start with the first change that waits for you
+- `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
 
-Click a box or filter to select it. Closing the tab ends the walkthrough.
+Each box has its title and a line that says what changed, in the theme's color for that kind of change; a group counts what it holds. The selected box grows to show its explanation. When some boxes don't fit the screen, the map shows the part around the selected one, and each side says how many it hides (`▾ 4 more`).
+
+Click a box or filter to select it. Drag an empty space to move the view with the mouse, also past the edges of the map; zooming or opening another map frames it again. On a map bigger than the screen, moving by the keys keeps the selected box in the middle, and the view stops at the map's edges. A move that isn't a drag glides there, and on a map of cards a card that moves to another place glides to it, with the lines drawn once it arrives (`map_smooth_scroll`, `:help options`). Closing the tab ends the walkthrough.
 
 ### A map of cards (`map-cards`)
 
@@ -182,13 +191,27 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
+- `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
 - `q` — Close the map
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
 
+### Reviewing on the map (`map-review`)
+
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+
+- `<CR>` on the first box — Start: shows the code of the first change that waits
+- `y` — Accept what this node is about, and go to the next node that waits
+- `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
+- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+
+`y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
+
+Changes that the plugin's map doesn't explain are in the group `Not on the map`, which Ruvi makes itself. When two nodes are about the same change, it is accepted after a yes on both.
+
 ### Code in the map tab (`map-code`)
 
-`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above the first one. The bar below says whether you are browsing or editing.
+`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above its own lines. The bar below says whether you are browsing or editing.
 
 - **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
 - **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text.
@@ -199,6 +222,7 @@ A card can have keys of its own. The last line shows every key that works on the
 Over that code, the bottom-right corner shows a small map with the current node selected and its place in the order (`2/5`). It takes up to a third of the window each way.
 
 - `<leader>hto` switches between this level and the whole map. So does `o` while browsing; while editing, `o` opens a line.
+- It goes while it would cover code.
 - `default_minimap` picks the first one. `max_minimaps = 2` shows both inside a group, and `0` shows none.
 
 The chat of an agent on a plugin's map shows the same minimap, with the same key and options. It goes while it would cover text, so nothing you read or allow is hidden.

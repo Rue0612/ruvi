@@ -55,6 +55,13 @@ impl PluginUi {
         None
     }
 
+    /// Closes the open menu of the map in the active tab, if any.
+    pub(super) fn close_card_menu(&mut self, editor: &EditorState) {
+        if let Some(open) = self.maps.menu_here(editor) {
+            *open = None;
+        }
+    }
+
     /// Feeds `key` to the open menu of the active tab. It takes every key.
     /// Returns whether a menu was open.
     pub(crate) fn menu_key(&mut self, key: KeyPress, editor: &EditorState) -> bool {

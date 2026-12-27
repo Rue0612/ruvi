@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::review::{ReviewId, ReviewLayout};
+use super::review::{ReviewId, ReviewLayout, ReviewSide};
 use super::ui::ViewId;
 
 /// Identifier of an open `ui/flow` overlay.
@@ -243,6 +243,15 @@ pub enum FlowTarget {
         /// Optional 0-based hunk index.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hunk: Option<usize>,
+        /// 0-based first line of `file` the node is about. Not with `hunk`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<usize>,
+        /// 0-based inclusive last line; `line` when left out.
+        #[serde(default, rename = "endLine", skip_serializing_if = "Option::is_none")]
+        end_line: Option<usize>,
+        /// The text `line` and `endLine` count in: the new one when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        side: Option<ReviewSide>,
         /// Optional layout switch (`side_by_side` or `inline`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layout: Option<ReviewLayout>,

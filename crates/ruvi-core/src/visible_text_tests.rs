@@ -108,3 +108,16 @@ proptest! {
         }
     }
 }
+
+/// Nothing is lost when a line is cut, and no row is wider than asked, with
+/// wide characters, tabs and invisible ones too.
+#[test]
+fn a_cut_line_keeps_all_its_text() {
+    assert_eq!(cut_text("", 4, 4), [""]);
+    assert_eq!(cut_text("abcdef", 4, 4), ["abcd", "ef"]);
+    assert_eq!(cut_text("\tab", 4, 4), ["\t", "ab"]);
+    assert_eq!(cut_text("日本語", 5, 4), ["日本", "語"]);
+    let hidden = "ab\u{200b}cd";
+    assert_eq!(cut_text(hidden, 3, 4).concat(), hidden);
+    assert!(cut_text(hidden, 3, 4).len() > 2);
+}

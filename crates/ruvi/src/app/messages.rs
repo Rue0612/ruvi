@@ -115,6 +115,49 @@ fn more_key(key: KeyPress) -> PromptKey {
     })
 }
 
+/// Resolved startup configuration, theme, trust store, and any load notices.
+pub(crate) struct StartupEnv {
+    pub(crate) xdg_paths: Option<XdgPaths>,
+    pub(crate) config: RuviConfig,
+    pub(crate) ui_theme: UiTheme,
+    pub(crate) trusted_roots: TrustedRoots,
+    pub(crate) config_problems: Vec<String>,
+    pub(crate) theme_warning: Option<String>,
+}
+
+/// Resolves XDG paths, tracing, config, theme, and trusted roots at startup.
+pub(crate) fn load_startup_env() -> StartupEnv {
+    if let Ok(paths) = XdgPaths::resolve() {
+        let _ = init_tracing(&paths);
+        let (config, config_problems) = RuviConfig::load_reporting_all(&paths);
+        let (ui_theme, theme_warning) = load_theme_or_default(
+            &config.theme,
+            &paths.themes_dir(),
+            config.transparent_background,
+        );
+        let trusted_roots = TrustedRoots::load_or_default(&paths);
+        StartupEnv {
+            xdg_paths: Some(paths),
+            config,
+            ui_theme,
+            trusted_roots,
+            config_problems,
+            theme_warning,
+        }
+    } else {
+        let config = RuviConfig::default();
+        let ui_theme = builtin_theme_or_default(&config.theme, config.transparent_background);
+        StartupEnv {
+            xdg_paths: None,
+            config,
+            ui_theme,
+            trusted_roots: TrustedRoots::default(),
+            config_problems: Vec::new(),
+            theme_warning: None,
+        }
+    }
+}
+
 /// Records startup errors and warnings individually with explicit severity so
 /// every notice enters `:messages` and the highest-severity notice stays visible.
 pub(crate) fn record_startup_notices(

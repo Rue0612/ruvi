@@ -108,7 +108,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
 ];
 
 /// What `m` does in the map tab.
-const TOGGLE_DESC: &str = "Switch between the map and the code";
+const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat";
 
 /// The keys that switch between the map and the code: `<leader>htm` in
 /// every tab, and `m` in the map tab, also while its code is edited (there
@@ -146,6 +146,8 @@ pub(crate) fn is_map_command(id: &str) -> bool {
 
 /// Told when a map key runs outside a map tab.
 const NO_MAP: &str = "No map in this tab";
+/// Told when a map of cards has no chat to go back to.
+const NO_OPEN_CHAT: &str = "No chat open yet";
 
 impl PluginUi {
     /// Runs map command `id` on the map in the active tab. Returns the
@@ -224,7 +226,7 @@ impl PluginUi {
             _ => return None,
         }
         let map = view.layout_cached(session, map_sizes);
-        view.keep_visible(&map, view_size);
+        view.center_selected(&map, view_size);
         let moved = matches!(
             id,
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT | NEXT_NODE | PREV_NODE
@@ -233,6 +235,19 @@ impl PluginUi {
             self.maps
                 .follow_selection(&self.flows, &self.reviews, editor);
         }
+        None
+    }
+
+    /// Goes from a map of cards to the chat of its plugin used last.
+    fn back_to_chat(&mut self, editor: &mut EditorState) -> Option<String> {
+        let flow = self.maps.flow_in(editor.active_tab_id())?;
+        let session = self.flows.sessions().iter().find(|s| s.id == flow)?;
+        let Some(tab) = self.chats.last_of(&session.plugin, editor) else {
+            return Some(NO_OPEN_CHAT.to_owned());
+        };
+        let _ = editor.switch_tab(tab);
+        // The chat takes the keys, not its text box.
+        self.docked.set_focus(tab, false);
         None
     }
 
@@ -247,7 +262,7 @@ impl PluginUi {
             PAN_DOWN => {
                 let _ = editor.scroll_active_vertical(rows);
             }
-            FRAME => self.maps.frame_code(&self.reviews, editor),
+            FRAME => self.maps.frame_code(&self.flows, &self.reviews, editor),
             ZOOM_OUT => {
                 let _ = self.maps.hide_code(editor);
             }
@@ -275,6 +290,9 @@ impl PluginUi {
         }
         let selected = map.selected()?.id.clone();
         if self.maps.show_code(&self.flows, &self.reviews, editor) {
+            return None;
+        }
+        if self.start_review(&selected, editor) {
             return None;
         }
         let (_, session, _) = layout_here(&mut self.maps, &mut self.flows, editor)?;
@@ -327,7 +345,7 @@ impl PluginUi {
         }
         let here = editor.active_tab_id();
         if self.maps.shows_cards(here, &self.flows) {
-            return None;
+            return self.back_to_chat(editor);
         }
         if let Some(flow) = self.maps.flow_in(here) {
             let review = self

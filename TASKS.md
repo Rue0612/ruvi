@@ -11,11 +11,11 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T4.1`: LSP client
 - `T7.1`: external plugin API v1
 - `T7.2`: plugin supervisor and Linux sandbox
-- `T7.3`: package manager with prebuilt plugin releases, and `:Packages`
+- `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 
 ## Partly done
 
-- `T3.3` Pickers. Done: files, text search and recent files and open tabs. Missing: word, help, keymaps, commands, diagnostics, Git status and themes with live preview.
+- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, help, keymaps and commands. Missing: diagnostics, Git status and themes with live preview.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog. Missing: symbols, inlay hints, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 

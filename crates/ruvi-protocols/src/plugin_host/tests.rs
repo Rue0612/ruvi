@@ -3,6 +3,7 @@
 //! The script speaks the `Content-Length` framing with `printf`, `read` and
 //! `head -c`, so the tests start a real process without a test binary.
 
+use crate::needs::{self, Need};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -56,6 +57,8 @@ while true; do
   esac
 done
 "#;
+
+mod notices;
 
 fn fast_options() -> HostOptions {
     HostOptions {
@@ -365,7 +368,7 @@ fn repeated_crashes_quarantine_the_plugin_until_reset() {
     assert!(wait_for(&mut host, &mut last, |e| matches!(
         e,
         HostEvent::CommandFinished { result: Err(m), .. }
-            if m.contains("turned off") && m.contains(":PluginRestart a")
+            if m.contains("turned off") && m.contains(":pluginrestart a")
     )));
 
     host.reset("a");
@@ -405,34 +408,6 @@ fn a_plugin_that_never_answers_initialize_times_out() {
         e,
         HostEvent::CommandFinished { result: Err(m), .. } if m.contains("initialize")
     )));
-    host.shutdown();
-}
-
-#[test]
-fn missing_permissions_are_reported_once() {
-    let (mut host, _) = host();
-    let mut d = def("a", "echo", &[]);
-    d.missing = vec![Capability::Ui, Capability::Exec];
-    host.register(d);
-    host.run_command("a", cmd("One"));
-    let mut seen = Vec::new();
-    assert!(wait_for(&mut host, &mut seen, finished("a")));
-    host.run_command("a", cmd("Two"));
-    assert!(wait_for(&mut host, &mut seen, |e| matches!(
-        e,
-        HostEvent::CommandFinished { command, .. } if command == "Two"
-    )));
-    let notices: Vec<&String> = seen
-        .iter()
-        .filter_map(|e| match e {
-            HostEvent::Notice { message, .. } => Some(message),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].contains("\"ui\", \"exec\""));
-    assert!(notices[0].contains("[plugin.a]"), "{}", notices[0]);
-    assert!(!notices[0].contains("[plugin.<name>]"), "{}", notices[0]);
     host.shutdown();
 }
 
@@ -481,6 +456,9 @@ fn fake_trampoline(dir: &std::path::Path, first_line: &str) -> std::path::PathBu
 
 #[test]
 fn a_sandboxed_plugin_runs_and_a_missing_sandbox_is_told_once() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     // The plugin is started through the trampoline, and a kernel without
     // Landlock is reported to the user once, not on every restart.
     let dir = tempfile::tempdir().expect("tempdir");
@@ -567,6 +545,9 @@ fn a_sandboxed_start_ignores_the_unsandboxed_warning() {
 
 #[test]
 fn a_sandbox_error_stops_the_plugin_from_starting() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     // When the trampoline cannot apply the rules, the plugin does not run
     // unsandboxed: the start fails with the trampoline's reason.
     let dir = tempfile::tempdir().expect("tempdir");

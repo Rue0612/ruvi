@@ -233,6 +233,18 @@ impl LspSync {
         true
     }
 
+    /// Whether the refactor request `id` is still waiting for a server reply.
+    #[must_use]
+    pub fn is_refactor_pending(&self, id: u64) -> bool {
+        self.pending_refactor.as_ref().is_some_and(|p| p.id == id)
+    }
+
+    /// Cancels the pending refactor request `id` if it is still in flight so
+    /// any late server reply is ignored. Returns `true` when it was cancelled.
+    pub fn cancel_refactor(&mut self, id: u64) -> bool {
+        self.pending_refactor.take_if(|p| p.id == id).is_some()
+    }
+
     /// Whether the code action list is on the screen.
     #[must_use]
     pub const fn menu_open(&self) -> bool {

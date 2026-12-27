@@ -4,9 +4,9 @@ use crate::*;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
-/// Filetype of the `:LspInfo` view; reopening `:LspInfo` reuses its window.
+/// Filetype of the `:lspinfo` view; reopening `:lspinfo` reuses its window.
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
-/// Filetype of the `:Plugins` view; reopening `:Plugins` reuses its window.
+/// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
 pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
 
 /// Shows `text` in a reusable read-only `filetype` split window and syncs the

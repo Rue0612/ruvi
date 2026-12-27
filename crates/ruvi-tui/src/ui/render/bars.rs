@@ -91,17 +91,6 @@ pub(super) fn render_tabline(
             CellModifiers::NONE,
         );
     }
-    if layout.close {
-        grid.set_cell_with_char(
-            0,
-            width - 1,
-            'X',
-            theme.tabline.fg,
-            theme.tabline.bg,
-            None,
-            CellModifiers::NONE,
-        );
-    }
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]

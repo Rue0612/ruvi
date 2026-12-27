@@ -3,7 +3,7 @@
 //! the review in the active tab.
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::review::{HunkDecision, ReviewSession};
+use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
@@ -24,10 +24,10 @@ pub(crate) const QUIT: &str = "review.quit";
 /// Moves to the next view: side by side, inline, recommended.
 pub(crate) const TOGGLE_VIEW: &str = "review.toggle_view";
 /// Rejects the hunk under the cursor with the reason that follows
-/// (`:ReviewRejectHunk {reason}`).
+/// (`:reviewrejecthunk {reason}`).
 pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
 /// Rejects the file on screen with the reason that follows
-/// (`:ReviewRejectFile {reason}`).
+/// (`:reviewrejectfile {reason}`).
 pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
@@ -87,7 +87,7 @@ pub(crate) enum ReviewCommand {
     /// Done; show the message when there is one.
     Done(Option<String>),
     /// A rejection waits for its reason: open the command line with
-    /// `prefill` (`ReviewRejectHunk `) for the user to type it.
+    /// `prefill` (`reviewrejecthunk `) for the user to type it.
     AskReason { prefill: &'static str },
     /// Accepting the whole file waits for the user to confirm it, because
     /// `unopened` of its hunks were never under the cursor.
@@ -102,7 +102,30 @@ pub(crate) enum ReviewCommand {
     ConfirmFinish {
         review: ReviewAt,
         files: Vec<RunningFile>,
+        /// How the review was answered, when the question opens by itself
+        /// after the last answer (decision 0061).
+        after_last: Option<Tally>,
     },
+}
+
+/// How many changes of a review were accepted, rejected, and not answered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    pub(crate) accepted: usize,
+    pub(crate) rejected: usize,
+    pub(crate) pending: usize,
+}
+
+impl Tally {
+    /// The answers of `session` so far.
+    pub(super) fn of(session: &ReviewSession) -> Self {
+        let counts = session.files.iter().map(ReviewFile::hunk_counts);
+        counts.fold(Self::default(), |sum, (accepted, rejected, pending)| Self {
+            accepted: sum.accepted + accepted,
+            rejected: sum.rejected + rejected,
+            pending: sum.pending + pending,
+        })
+    }
 }
 
 const fn at(session: &ReviewSession) -> ReviewAt {
@@ -121,13 +144,16 @@ impl PluginUi {
         args: &str,
         editor: &mut EditorState,
     ) -> ReviewCommand {
+        if let Some(review) = self.review_of_map(editor) {
+            return self.map_review_command((id, args), review, editor);
+        }
         let Some(review) = self.reviews.in_tab(editor.active_tab_id()) else {
             return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
         };
         match id {
-            FINISH => return self.ask_or_finish(review, editor),
+            FINISH => return self.ask_or_finish(review, editor, false),
             QUIT => {
-                self.cancel_review(editor);
+                self.cancel_review(review, editor);
                 return ReviewCommand::Done(None);
             }
             TOGGLE_VIEW => {
@@ -165,8 +191,13 @@ impl PluginUi {
     }
 
     /// Applies review `review`, or asks first when an accepted file can run
-    /// on its own.
-    fn ask_or_finish(&mut self, review: u64, editor: &mut EditorState) -> ReviewCommand {
+    /// on its own, and always `after_last`, when no key asked to finish.
+    pub(super) fn ask_or_finish(
+        &mut self,
+        review: u64,
+        editor: &mut EditorState,
+        after_last: bool,
+    ) -> ReviewCommand {
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
         if let Some(why) = self.reviews.blocked(review, editor) {
@@ -176,10 +207,14 @@ impl PluginUi {
             .reviews
             .store
             .get_mut(review)
-            .map(|session| (at(session), running_files(session)));
+            .map(|s| (at(s), running_files(s), after_last.then(|| Tally::of(s))));
         match asked {
-            Some((review, files)) if !files.is_empty() => {
-                ReviewCommand::ConfirmFinish { review, files }
+            Some((review, files, after_last)) if !files.is_empty() || after_last.is_some() => {
+                ReviewCommand::ConfirmFinish {
+                    review,
+                    files,
+                    after_last,
+                }
             }
             _ => ReviewCommand::Done(self.finish_review(review, editor)),
         }

@@ -1,7 +1,7 @@
 //! Shared `Content-Length` byte framing.
 //!
-//! LSP over stdio, DAP over TCP (`codelldb --port`) and Ruvi's JSON-RPC
-//! control socket all frame each message the same way:
+//! LSP and DAP over stdio and Ruvi's JSON-RPC control socket all frame each
+//! message the same way:
 //!
 //! ```text
 //! Content-Length: 52\r\n
@@ -11,7 +11,7 @@
 //!
 //! [`FrameReader`] and [`FrameWriter`] move whole frames over any
 //! `AsyncRead` / `AsyncWrite` half. They know nothing about JSON: the body is
-//! returned as raw bytes and decoded by [`crate::jsonrpc`] (or the DAP schema).
+//! returned as raw bytes and decoded by [`crate::jsonrpc`] (or [`crate::dap`]).
 //!
 //! The reader is strict about what it needs and lenient about the rest:
 //! `Content-Length` is required, header names are case-insensitive, unknown

@@ -1,5 +1,5 @@
-//! Parsing and dispatch tests for lifecycle Ex commands (`:Trust`, `:LspInfo`,
-//! `:LspRestart`, `:Plugins`, `:PluginRestart`).
+//! Parsing and dispatch tests for lifecycle Ex commands (`:trust`, `:lspinfo`,
+//! `:lsprestart`, `:plugins`, `:pluginrestart`).
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::{
@@ -10,29 +10,29 @@ use ruvi_modal::{
 
 #[test]
 fn lifecycle_ex_commands_parse_optional_and_no_arg_forms() {
-    assert_eq!(parse_ex_command(":Trust").unwrap(), ExCommand::Trust(None));
+    assert_eq!(parse_ex_command(":trust").unwrap(), ExCommand::Trust(None));
     assert_eq!(
-        parse_ex_command(":Trust /tmp/proj").unwrap(),
+        parse_ex_command(":trust /tmp/proj").unwrap(),
         ExCommand::Trust(Some("/tmp/proj".to_owned()))
     );
-    assert_eq!(parse_ex_command(":LspInfo").unwrap(), ExCommand::LspInfo);
-    assert!(parse_ex_command(":LspInfo extra").is_err());
+    assert_eq!(parse_ex_command(":lspinfo").unwrap(), ExCommand::LspInfo);
+    assert!(parse_ex_command(":lspinfo extra").is_err());
     assert_eq!(
-        parse_ex_command(":LspRestart").unwrap(),
+        parse_ex_command(":lsprestart").unwrap(),
         ExCommand::LspRestart(None)
     );
     assert_eq!(
-        parse_ex_command(":LspRestart rust_analyzer").unwrap(),
+        parse_ex_command(":lsprestart rust_analyzer").unwrap(),
         ExCommand::LspRestart(Some("rust_analyzer".to_owned()))
     );
-    assert_eq!(parse_ex_command(":Plugins").unwrap(), ExCommand::Plugins);
-    assert!(parse_ex_command(":Plugins extra").is_err());
+    assert_eq!(parse_ex_command(":plugins").unwrap(), ExCommand::Plugins);
+    assert!(parse_ex_command(":plugins extra").is_err());
     assert_eq!(
-        parse_ex_command(":PluginRestart").unwrap(),
+        parse_ex_command(":pluginrestart").unwrap(),
         ExCommand::PluginRestart(None)
     );
     assert_eq!(
-        parse_ex_command(":PluginRestart ruvi-harness").unwrap(),
+        parse_ex_command(":pluginrestart ruvi-harness").unwrap(),
         ExCommand::PluginRestart(Some("ruvi-harness".to_owned()))
     );
     assert!(matches!(

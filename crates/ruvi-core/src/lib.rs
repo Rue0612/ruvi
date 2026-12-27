@@ -39,6 +39,7 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+pub mod site;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
 pub mod syntax_map;
@@ -51,3 +52,7 @@ pub mod tx;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+
+#[cfg(test)]
+#[path = "../../test-support/needs.rs"]
+mod needs;

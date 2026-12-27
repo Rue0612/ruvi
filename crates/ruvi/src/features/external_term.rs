@@ -17,6 +17,8 @@ use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 pub const PLUGIN_NAME: &str = "external_term";
 /// Command that opens the terminal.
 pub const OPEN_COMMAND: &str = "external_term.open";
+/// Replaced by the folder in the command.
+const DIR_PLACEHOLDER: &str = "{dir}";
 
 /// Lifecycle spec: loaded on the first `external_term.*` command.
 #[must_use]
@@ -53,10 +55,14 @@ fn target_dir(editor: &EditorState) -> PathBuf {
     }
 }
 
-/// Starts `command` (with `{dir}` filled in) detached from Ruvi's terminal.
-fn spawn_detached(command: &[String], dir: &Path) -> std::io::Result<()> {
-    let dir_text = dir.to_string_lossy();
-    let mut parts = command.iter().map(|a| a.replace("{dir}", &dir_text));
+/// Starts `command` in `dir`, detached from Ruvi's terminal. `filled` is a
+/// placeholder of the command and its text.
+pub(crate) fn spawn_detached(
+    command: &[String],
+    filled: (&str, &str),
+    dir: &Path,
+) -> std::io::Result<()> {
+    let mut parts = command.iter().map(|a| a.replace(filled.0, filled.1));
     let Some(program) = parts.next() else {
         return Err(std::io::Error::other("empty command"));
     };
@@ -90,7 +96,8 @@ impl Plugin for ExternalTerm {
             return false;
         }
         let dir = target_dir(cx.editor);
-        if spawn_detached(&self.command, &dir).is_err() {
+        let filled = (DIR_PLACEHOLDER, &*dir.to_string_lossy());
+        if spawn_detached(&self.command, filled, &dir).is_err() {
             let name = self.command.first().map_or("terminal", String::as_str);
             cx.request(HostRequest::Message(format!(
                 "WARN {name}: could not open the terminal"
@@ -115,7 +122,12 @@ mod tests {
             "sh".to_owned(),
             "--working-directory={dir}".to_owned(),
         ];
-        spawn_detached(&command, tmp.path()).unwrap();
+        spawn_detached(
+            &command,
+            (DIR_PLACEHOLDER, &tmp.path().to_string_lossy()),
+            tmp.path(),
+        )
+        .unwrap();
         for _ in 0..200 {
             if out.exists() && std::fs::metadata(&out).unwrap().len() > 0 {
                 break;
@@ -132,9 +144,10 @@ mod tests {
 
     #[test]
     fn missing_program_and_empty_command_fail() {
+        const NOTHING: (&str, &str) = (DIR_PLACEHOLDER, "");
         let dir = Path::new(".");
-        assert!(spawn_detached(&["ruvi-no-such-terminal".into()], dir).is_err());
-        assert!(spawn_detached(&[], dir).is_err());
+        assert!(spawn_detached(&["ruvi-no-such-terminal".into()], NOTHING, dir).is_err());
+        assert!(spawn_detached(&[], NOTHING, dir).is_err());
     }
 
     #[test]

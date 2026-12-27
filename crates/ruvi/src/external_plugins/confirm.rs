@@ -105,6 +105,11 @@ impl ValidatedConfirm {
     }
 
     /// The answer highlighted first.
+    /// Shows the approve key on the yes of the question.
+    pub(super) fn bind_approve(&mut self, key: char) {
+        self.snapshot.bind_approve(key);
+    }
+
     pub(super) const fn first_choice(&self) -> usize {
         self.snapshot.selected
     }
@@ -352,8 +357,19 @@ impl ConfirmQueue<HostCall> {
     /// Parses, validates, and enqueues a `ui/confirm` [`HostCall`].
     /// Invalid params or queue overflow are answered immediately.
     pub fn enqueue_host_call(&mut self, call: HostCall) -> bool {
-        let ready = serde_json::from_value::<UiConfirmParams>(call.params.clone())
-            .map_err(|err| invalid(format!("bad ui/confirm params: {err}")))
+        let question = serde_json::from_value::<UiConfirmParams>(call.params.clone())
+            .map_err(|err| invalid(format!("bad ui/confirm params: {err}")));
+        self.enqueue_question(call, question)
+    }
+
+    /// Validates and enqueues the `question` that `call` puts to the user.
+    /// A bad one is answered immediately, and so is one too many.
+    pub fn enqueue_question(
+        &mut self,
+        call: HostCall,
+        question: Result<UiConfirmParams, ResponseError>,
+    ) -> bool {
+        let ready = question
             .and_then(|params| validate_confirm(&call.plugin, &params))
             .and_then(|v| {
                 if self.count_for_plugin(&v.plugin) >= MAX_PENDING_PER_PLUGIN {

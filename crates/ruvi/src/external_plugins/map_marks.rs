@@ -1,0 +1,210 @@
+//! What a map tab draws on a node's code (decision 0031): the inline diff,
+//! with each row of deleted text known by its hunk, and the node's note
+//! above its own lines (decision 0061).
+
+use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
+use ruvi_core::editor::{BufferId, EditorState, VirtualLine, VirtualLineKind, WindowId};
+use ruvi_core::flow::map::{text_width, wrap_text};
+use ruvi_core::flow::{FlowNodeState, FlowSession, FlowTarget};
+use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
+use ruvi_core::visible_text::cut_text;
+
+use super::map_code::MapCode;
+use super::map_owners::{HunkKey, first_hunk};
+use super::map_read::Piece;
+use super::review_view::inline_lines;
+
+/// Cells a note takes beside its text: its left line, and one space of
+/// padding on each side.
+const NOTE_FRAME_CELLS: usize = 3;
+
+/// A node whose code shows.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    pub(super) node: &'a FlowNodeState,
+    pub(super) file: &'a ReviewFile,
+    /// The row of the proposal where its changes start.
+    pub(super) row: usize,
+}
+
+impl<'a> Shown<'a> {
+    /// Node `id` of `flow`, about file `index` of `review`.
+    pub(super) fn new(
+        flow: &'a FlowSession,
+        review: &'a ReviewSession,
+        index: usize,
+        id: &str,
+    ) -> Option<Self> {
+        let node = flow.nodes.iter().find(|n| n.id == id)?;
+        let file = review.files.get(index)?;
+        let start = |hunk: usize| file.hunks.get(hunk).map(|h| h.diff.new_start);
+        let line = match node.target {
+            FlowTarget::Review { lines, .. } => lines,
+            _ => None,
+        };
+        let line = line.filter(|l| l.side == DiffSide::Proposed);
+        let first = first_hunk(flow, review, index, node).and_then(start);
+        let row = first.max(line.map(|l| l.first));
+        let row = row.or_else(|| start(0)).unwrap_or(0);
+        Some(Self { node, file, row })
+    }
+}
+
+/// The note above the first row of a node's changes: its title and its explanation at
+/// the first column of that row, wrapped at `textwidth`, or narrower when
+/// the window's `cols` text columns leave less room.
+fn note_lines(
+    Shown { node, file, row }: Shown<'_>,
+    (textwidth, cols): (usize, usize),
+    tabstop: usize,
+) -> Vec<VirtualLine> {
+    // Above a pure deletion the code to line up with is the deleted one.
+    let deleted = file.hunks.iter().map(|h| h.diff);
+    let deleted = deleted
+        .filter(|d| d.new_start == row && d.new_count == 0)
+        .find_map(|d| file.before_lines.get(d.old_start));
+    let indent = deleted
+        .or_else(|| file.after_lines.get(row))
+        .map_or(0, |line| indent_cells(line, tabstop));
+    let room = textwidth.min(cols.saturating_sub(indent));
+    let text_cells = room.saturating_sub(NOTE_FRAME_CELLS).max(1);
+    let body = wrap_text(&node.body, text_cells);
+    let widest = body
+        .iter()
+        .map(|l| text_width(l))
+        .chain([text_width(&node.title)])
+        .max()
+        .unwrap_or(0)
+        .min(text_cells);
+    let width = u16::try_from(widest + NOTE_FRAME_CELLS).unwrap_or(u16::MAX);
+    let indent = u16::try_from(indent).unwrap_or(0);
+    std::iter::once((node.title.clone(), true))
+        .chain(body.into_iter().map(|l| (l, false)))
+        .map(|(text, title)| VirtualLine {
+            text,
+            kind: VirtualLineKind::Note {
+                indent,
+                width,
+                title,
+                kind: node.kind,
+            },
+        })
+        .collect()
+}
+
+/// Display columns of the blanks `line` starts with.
+fn indent_cells(line: &str, tabstop: usize) -> usize {
+    let tabstop = tabstop.max(1);
+    line.chars()
+        .take_while(|c| c.is_whitespace())
+        .fold(0, |col, c| {
+            if c == '\t' {
+                col + tabstop - col % tabstop
+            } else {
+                col + 1
+            }
+        })
+}
+
+impl MapCode {
+    /// The rows of deleted text drawn above buffer row `row`, note included
+    /// (`None`), from the top.
+    pub(super) fn above(&self, row: BufferRow) -> &[Option<(usize, Piece)>] {
+        self.above.get(&row).map_or(&[], Vec::as_slice)
+    }
+
+    /// The hunk that added row `row` of the proposal, and which of its lines
+    /// that is.
+    pub(super) fn new_line(&self, row: usize) -> Option<(usize, usize)> {
+        let mut added = self.added.iter().enumerate();
+        added.find_map(|(hunk, rows)| rows.contains(&row).then(|| (hunk, row - rows.start)))
+    }
+
+    /// Marks the code in window `win` (the active one) showing buffer
+    /// `buffer`: the inline diff of the file and the note of `node` above its
+    /// own first line.
+    pub(super) fn draw_marks(
+        &mut self,
+        editor: &mut EditorState,
+        (win, buffer): (WindowId, BufferId),
+        shown: Shown<'_>,
+    ) {
+        let file = shown.file;
+        let window = editor.active_window();
+        self.cols = window.viewport().0;
+        let cols = usize::from(self.cols).max(1);
+        let textwidth = usize::from(window.options.textwidth);
+        let tabstop = usize::from(window.options.tabstop);
+        let mut lines = inline_lines(file);
+        lines.buffer = buffer;
+        lines.before.clear();
+        self.above.clear();
+        self.deleted.clear();
+        let hunks = file.hunks.iter().map(|h| h.diff);
+        self.added = hunks
+            .map(|d| d.new_start..d.new_start + d.new_count)
+            .collect();
+        self.keys = (0..file.hunks.len())
+            .map(|hunk| HunkKey::of(self.file, file, hunk))
+            .collect();
+        let first = BufferRow(shown.row);
+        if self.passed.is_none() {
+            let note = note_lines(shown, (textwidth, cols), tabstop);
+            self.above.insert(first, vec![None; note.len()]);
+            lines.before.insert(first, note);
+        }
+        for (hunk, h) in file.hunks.iter().enumerate() {
+            let d = h.diff;
+            let old = file.before_lines.iter().skip(d.old_start).take(d.old_count);
+            let rows = old.enumerate().flat_map(|(line, text)| {
+                let parts = cut_text(text, cols, tabstop).into_iter().enumerate();
+                parts.map(move |(part, text)| {
+                    let new = false;
+                    (Piece { new, line, part }, text)
+                })
+            });
+            let rows: Vec<_> = rows.collect();
+            self.deleted.extend(rows.iter().map(|(p, _)| (hunk, *p)));
+            let passed = self.passed.filter(|(h, _)| *h == hunk);
+            let passed = passed.map_or(0, |(_, rows)| rows);
+            for (piece, text) in rows.into_iter().skip(passed) {
+                let row = BufferRow(d.new_start);
+                self.above.entry(row).or_default().push(Some((hunk, piece)));
+                let kind = VirtualLineKind::Deleted;
+                let line = VirtualLine { text, kind };
+                lines.before.entry(row).or_default().push(line);
+            }
+        }
+        let _ = editor.set_window_virtual_lines(win, Some(lines));
+    }
+
+    /// Brings row `piece` of hunk `hunk` to the top of the active window,
+    /// which shows this code. Deleted rows above it that were read are left
+    /// out: they may fill more than a window, and no cursor can be on them.
+    pub(super) fn scroll_to(
+        &mut self,
+        editor: &mut EditorState,
+        shown: Shown<'_>,
+        (hunk, piece): (usize, Piece),
+    ) {
+        let old = self.deleted.iter().filter(|(h, _)| *h == hunk);
+        let passed = if piece.new && piece.line > 0 {
+            0
+        } else {
+            old.take_while(|(_, p)| *p != piece).count()
+        };
+        self.passed = (passed > 0).then_some((hunk, passed));
+        let (win, buffer) = (editor.active_window().id, editor.active_buffer_id());
+        self.draw_marks(editor, (win, buffer), shown);
+        let row = shown.file.hunks[hunk].diff.new_start + if piece.new { piece.line } else { 0 };
+        let part = if piece.new { piece.part } else { 0 };
+        let map = editor.active_window().display_map();
+        let top = VisualRow(map.visual_rows_for_buffer_row(BufferRow(row)).start + part);
+        let start = map.visual_row(top).map_or(0, |e| e.byte_range.start);
+        let rope = editor.active_buffer().rope();
+        let line = row.min(rope.len_lines().saturating_sub(1));
+        let at = rope.byte_to_char(rope.line_to_byte(line) + start);
+        editor.set_cursor(CharIdx(at));
+        let _ = editor.set_active_top_visual_row(top);
+    }
+}

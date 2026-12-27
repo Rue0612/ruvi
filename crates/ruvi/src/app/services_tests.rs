@@ -21,12 +21,13 @@ impl RuntimeServices {
             ec_applied: BTreeSet::new(),
             last_used: crate::app::recent::LastUsed::default(),
             lsp: None,
+            pending_save: None,
             progress: lsp::progress::ProgressOverlay::new(
                 Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
                 Instant::now(),
             ),
             tree_float: None,
-            dialog: app::dialog::DialogState::new(),
+            dialog: app::dialog::DialogState::default(),
             questions: app::questions::Questions::new(
                 RuviConfig::default().question_delay(),
                 Instant::now(),

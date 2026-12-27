@@ -4,7 +4,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 ## General
 
-- `config_version` — Integer, `4`. Format of the file; Ruvi manages it (`:help config`)
+- `config_version` — Integer, `5`. Format of the file; Ruvi manages it (`:help config`)
 - `leader` — String, `" "`. The key `<leader>` stands for; anything that isn't one key means Space
 - `localleader` — String, `" "`. The same for `<localleader>`
 - `[keymaps]` — Tables. Change, add or disable any key (`:help config`, Keymaps)
@@ -15,7 +15,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
 - `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
-- `confirm` — Bool, `true`. No effect yet: `:q` and `:qa` fail when quitting would lose changes, and so does `:e` with no file. `:set confirm` makes them ask. Closing one file always asks
+- `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
@@ -23,7 +23,9 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
+- `[images]` — `paste_key`, `paste`, `open` and `max_bytes`, for images sent to a chat (`:help images`)
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. `[]` turns the key off
+- `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page a plugin asks for, once you say yes; `{url}` is its address
 
 ## Windows & Display
 
@@ -38,7 +40,10 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `scrolloff` — Integer, `10`. Lines kept visible around the cursor, also in the file picker and tree
 - `textwidth` — Integer, `80`. Widest paragraph in the map tab (`:help map-tab`) and in the note over its code (`:help map-code`)
 - `default_minimap` — String, `"current_level"`. Minimap shown first over code in the map tab, and over the chat of an agent on a map: `"current_level"` or `"whole_map"` (`:help map-minimap`)
+- `map_line_detour` — Integer, `30`. On a map of cards, a line between two cards whose way round is longer than half as long again as the straight one, and this many columns more, shows only while the cursor is on one of them. A larger number shows more lines, with longer ways
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
+- `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
+- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -78,13 +83,13 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
-- `servers.ensure_installed` — Array of strings, `["rust_analyzer"]`. Servers installed when missing, unless already in `$PATH`
+- `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
 - `statusline.style` — String, `"modern"`. Or `"classic"`: mode, file name, `row:col`
 - `cmdline_completion.enabled` — Bool, `true`. Completion popup for `:` (`:help cmdline-completion`)
 - `cmdline_completion.max_items` — Integer, `200`. Most candidates listed
 - `cmdline_completion.visible_rows` — Integer, `10`. Rows shown at once
 - `cmdline_completion.min_chars` — Integer, `0`. Characters typed before it opens
-- `format.on_save` — Bool, `true`. Format before `:w`, `:wq` and `:x` (`:help lsp`)
+- `format.on_save` — Bool, `true`. Format before `:w`, `:wq` and `:x` (`:help lsp`). When the save fails, a `:q!` typed before the error showed does not run
 - `format.timeout_ms` — Integer, `500`. Longest wait; a slow server means the file is saved as it is
 - `format.skip_filetypes` — Array of strings, `["c", "cpp"]`. Not formatted on save; `<leader>f` still works
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)

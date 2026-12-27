@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use super::home::HOME_VIEW;
 use super::views::PluginViews;
-use super::{Externals, editor, host_ui, invalid, to_value};
+use super::{Externals, diagnostics_set, editor, host_ui, invalid, to_value};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -215,6 +215,9 @@ impl Externals {
             methods::EDITOR_DIAGNOSTICS => take_params(params)
                 .and_then(|p| editor::handle_editor_diagnostics(editor, p))
                 .and_then(to_result),
+            methods::EDITOR_DIAGNOSTICS_SET => take_params(params)
+                .and_then(|p| diagnostics_set::set(editor, &call.plugin, p))
+                .map(|()| Value::Null),
             methods::EDITOR_TEXT => take_params(params)
                 .and_then(|p| editor::text(editor, &p))
                 .and_then(to_result),

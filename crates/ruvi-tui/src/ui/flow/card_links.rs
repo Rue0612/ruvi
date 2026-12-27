@@ -105,6 +105,8 @@ pub(super) struct Pipes<'a> {
     pub(super) boxes: &'a [MapBox],
     /// The columns and rows of the map.
     pub(super) size: (usize, usize),
+    /// [`MapLayout::line_detour`].
+    pub(super) detour: usize,
     /// Where a link meets a card.
     pub(super) joints: Joints,
 }
@@ -117,6 +119,7 @@ impl<'a> Pipes<'a> {
             gaps: self.gaps.clone(),
             boxes: self.boxes,
             size: self.size,
+            detour: self.detour,
             joints: self.joints.clone(),
         }
     }
@@ -127,6 +130,7 @@ impl<'a> Pipes<'a> {
             gaps: Gaps::new(map),
             boxes: &map.boxes,
             size: (map.width, map.height),
+            detour: map.line_detour,
             joints: Joints::default(),
         }
     }

@@ -403,7 +403,7 @@ fn user_commands_dispatch_custom_with_their_arguments() {
         "a built-in command cannot be shadowed"
     );
 
-    press_seq(&mut engine, &mut editor, ":Store  install foo ");
+    press_seq(&mut engine, &mut editor, ":store  install foo ");
     let out = engine
         .execute_action(Action::SubmitCommand, &mut editor)
         .unwrap();
@@ -411,7 +411,7 @@ fn user_commands_dispatch_custom_with_their_arguments() {
     assert_eq!(engine.take_custom_args(), "install foo");
     assert_eq!(engine.take_custom_args(), "", "taken once");
 
-    press_seq(&mut engine, &mut editor, ":Store");
+    press_seq(&mut engine, &mut editor, ":store");
     engine
         .execute_action(Action::SubmitCommand, &mut editor)
         .unwrap();

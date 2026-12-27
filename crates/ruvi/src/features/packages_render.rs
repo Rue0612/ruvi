@@ -1,4 +1,4 @@
-//! Rendering and width-aware column layout for the `:Packages` screen.
+//! Rendering and width-aware column layout for the `:packages` screen.
 
 #[path = "packages_columns.rs"]
 mod columns;

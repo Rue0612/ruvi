@@ -78,7 +78,7 @@ fn each_root_is_asked_once_and_only_trust_trusts() {
     assert!(dialog.body[0].contains("taplo"), "{:?}", dialog.body);
     assert!(dialog.body[0].contains("/work"), "{:?}", dialog.body);
     assert_eq!(dialog.choices[TRUST_CHOICE].label, "Trust");
-    assert_eq!(dialog.choices[TRUST_CHOICE].shortcut, Some('y'));
+    assert!(dialog.choices[TRUST_CHOICE].approve);
     assert_eq!(dialog.choices[NOT_NOW_CHOICE].shortcut, Some('n'));
     assert_eq!(dialog.cancel, NOT_NOW_CHOICE, "Esc means not now");
 
@@ -196,10 +196,10 @@ fn declined_trust_can_be_trusted_later_in_session_and_persists() {
     sync.prompts.push("rust_analyzer".into(), project.clone());
     assert!(sync.take_prompt().is_some());
     let declined = sync.answer_trust(NOT_NOW_CHOICE).unwrap();
-    assert!(declined.contains(":Trust"), "{declined}");
+    assert!(declined.contains(":trust"), "{declined}");
     assert!(!sync.gate.is_trusted(&project));
 
-    // Running `:Trust` persists the root and forgets tracked docs under it so the next sync re-opens.
+    // Running `:trust` persists the root and forgets tracked docs under it so the next sync re-opens.
     let msg = sync.trust_path(&ed, None);
     assert!(msg.contains("Trusted"), "{msg}");
     assert!(sync.gate.is_trusted(&project));

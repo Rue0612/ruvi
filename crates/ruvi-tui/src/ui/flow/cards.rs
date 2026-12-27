@@ -12,6 +12,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
+use crate::ui::selection::SELECTION_MARKER;
 
 use super::card_folder::{draw_tab, folder_tint};
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
@@ -70,7 +71,13 @@ pub struct CardsFrame<'a> {
     pub summary: &'a [FlowSpan],
     /// Keys and what they do.
     pub keys: &'a [(String, String)],
+    /// Cards on their way to their places, with how many columns and rows
+    /// from them they show. No line is drawn until they arrive.
+    pub gliding: &'a [GlidingCard],
 }
+
+/// A card's id, and how many columns and rows from its place it shows.
+pub type GlidingCard = (String, (isize, isize));
 
 fn text_color(style: FlowStyle, theme: &UiTheme) -> Color {
     match style {
@@ -95,14 +102,31 @@ pub fn render_cards(
         placement,
     };
     draw_shapes(map, canvas, grid, theme);
-    let joints = draw_links(map, canvas, grid, theme);
-    draw_labels(map, canvas, grid, theme);
+    let joints = frame.gliding.is_empty().then(|| {
+        let joints = draw_links(map, canvas, grid, theme);
+        draw_labels(map, canvas, grid, theme);
+        joints
+    });
     for b in &map.boxes {
-        draw_card(b, canvas, grid, theme);
+        draw_card(b, on_the_way(&b.id, frame.gliding, canvas), grid, theme);
     }
-    joints.draw(canvas, grid);
+    if let Some(joints) = joints {
+        joints.draw(canvas, grid);
+    }
     draw_more(map, canvas, grid, theme);
     draw_keys(frame.keys, area, grid, theme);
+}
+
+/// `canvas` as card `id` sees it while it glides.
+fn on_the_way(id: &str, gliding: &[GlidingCard], canvas: Canvas) -> Canvas {
+    let Some((_, way)) = gliding.iter().find(|(card, _)| card == id) else {
+        return canvas;
+    };
+    let (x, y) = canvas.placement.origin();
+    Canvas {
+        placement: MapPlacement::at((x - way.0, y - way.1)),
+        ..canvas
+    }
 }
 
 /// The id of the card at screen `(col, row)`.
@@ -312,18 +336,26 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let end = pen.end;
     if border.is_some() {
         draw_on_border(&mut pen, b, card, line.0, theme);
+        if b.selected {
+            pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
+        }
     } else {
         let label = if folder { "" } else { &card.label };
-        draw_beside_title(&mut pen, card, label, theme);
+        draw_beside_title(&mut pen, card, label, b.selected, theme);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
+    let title_weight = if b.selected {
+        CellModifiers::BOLD
+    } else {
+        CellModifiers::NONE
+    };
     let title = title_rows(&b.title, card, end - left, pen.end.saturating_sub(pen.at.0));
     for (row, text) in (b.y + top..).zip(&title) {
-        pen.write(text, title_fg, CellModifiers::BOLD);
+        pen.write(text, title_fg, title_weight);
         pen.at = (left, row + 1);
         pen.end = end;
     }
@@ -378,7 +410,13 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 
 /// The status of a card with no border at the right end of its first row,
 /// and its kind before the title. Leaves the pen where the title goes.
-fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme: &UiTheme) {
+fn draw_beside_title(
+    pen: &mut Pen<'_>,
+    card: &FlowCardState,
+    label: &str,
+    selected: bool,
+    theme: &UiTheme,
+) {
     let (left, row) = pen.at;
     if let Some(status) = &card.status {
         let start = pen.end.saturating_sub(status.text.as_str().width());
@@ -388,9 +426,11 @@ fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
     }
+    if selected {
+        pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
+    }
     if !label.is_empty() {
-        let muted = theme.plugin_fg(PluginRole::Muted);
-        pen.write(&format!("{label} "), muted, CellModifiers::NONE);
+        pen.write(&format!("{label} "), theme.fg, CellModifiers::NONE);
     }
 }
 

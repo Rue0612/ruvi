@@ -1,5 +1,5 @@
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 4
+config_version = 5
 
 home = "ruvi-home"
 

@@ -61,6 +61,7 @@ fn layer1_defaults_match_rue_nvim_config() {
         cfg.external_terminal,
         ["alacritty", "--working-directory={dir}"]
     );
+    assert_eq!(cfg.browser, [super::BROWSER_OPENER, "{url}"]);
     assert_eq!(cfg.showtabline, 1);
     assert_eq!(cfg.statusline.style, StatuslineStyleName::Modern);
 
@@ -91,7 +92,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
-config_version = 4
+config_version = 5
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
@@ -367,7 +368,7 @@ fn unknown_top_level_and_nested_keys_warn_without_resetting_siblings() {
     fs::write(
         &path,
         r#"
-config_version = 4
+config_version = 5
 scrolloff = 7
 scroll_off = 5
 
@@ -411,7 +412,7 @@ fn plugin_config_and_keymaps_tables_do_not_trigger_unknown_key_warnings() {
     fs::write(
         &path,
         r#"
-config_version = 4
+config_version = 5
 
 [plugin.demo]
 url = "https://github.com/example/demo"
@@ -441,7 +442,7 @@ fn invalid_semantic_options_warn_and_apply_safe_fallbacks() {
     fs::write(
         &path,
         r#"
-config_version = 4
+config_version = 5
 leader = "ab"
 localleader = ""
 signcolumn = "maybe"

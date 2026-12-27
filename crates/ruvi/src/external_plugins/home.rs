@@ -233,7 +233,7 @@ pub fn show_params<'a>(
         desc: desc.to_owned(),
     });
     let added = plugin_commands.map(|c| HomeCommand {
-        name: c.name.clone(),
+        name: c.name.to_ascii_lowercase(),
         desc: c.desc.clone(),
     });
     HomeShowParams {

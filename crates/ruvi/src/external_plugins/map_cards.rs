@@ -8,7 +8,8 @@ use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
 use ruvi_tui::ui::flow::{
-    CardsFrame, hit_test_cards, keys_fit, render_card_menu, render_card_typing, render_cards,
+    CardsFrame, GlidingCard, hit_test_cards, keys_fit, render_card_menu, render_card_typing,
+    render_cards,
 };
 use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
@@ -19,6 +20,7 @@ use super::map_actions::{
     ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP, ZOOM_IN,
 };
 use super::map_menu::menu_keys;
+use super::map_review;
 use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
 use super::map_typing::{OverCard, typing_keys};
 
@@ -49,6 +51,8 @@ pub(crate) struct CardKeys {
     zoom_in: String,
     up: String,
     back: String,
+    /// The keys that answer a review's node, and what they do.
+    pub(super) answers: Vec<(String, &'static str)>,
 }
 
 #[cfg(test)]
@@ -73,6 +77,7 @@ impl CardKeys {
             zoom_in: keys(&[ZOOM_IN]),
             up: keys(&[UP]),
             back: keys(&[BACK]),
+            answers: map_review::answer_keys(registry),
         }
     }
 
@@ -122,7 +127,7 @@ impl CardKeys {
 /// Draws the cards of `session` over the map tab.
 pub(super) fn render(
     (session, map, over): (&FlowSession, &MapLayout, Option<&OverCard>),
-    placement: MapPlacement,
+    (placement, gliding): (MapPlacement, &[GlidingCard]),
     keys: &CardKeys,
     editor: &EditorState,
     grid: &mut CellGrid,
@@ -133,6 +138,7 @@ pub(super) fn render(
     let frame = CardsFrame {
         title: &session.title,
         summary: &session.summary,
+        gliding,
         keys: &match over {
             Some(OverCard::Menu(_)) => menu_keys(),
             Some(OverCard::Typing(_)) => typing_keys(),
@@ -171,7 +177,9 @@ pub(super) fn is_bound(registry: &KeymapRegistry, filetype: &str, key: KeyPress)
         filetype: filetype.into(),
     };
     let entries = registry.entries_for_scope(&scope);
-    let mut keys = entries.iter().filter_map(|e| e.sequence.0.first());
+    // On a map of cards, the keys that answer a review are free.
+    let used = entries.iter().filter(|e| !map_review::is_answer(&e.action));
+    let mut keys = used.filter_map(|e| e.sequence.0.first());
     keys.any(|first| first.normalized() == key)
 }
 
@@ -273,7 +281,7 @@ impl PluginUi {
     pub(crate) fn sync_card_keys(&mut self, editor: &EditorState, registry: &KeymapRegistry) {
         self.maps.drop_old_boxes(&self.flows);
         let tab = editor.active_tab_id();
-        if !self.maps.shows_cards(tab, &self.flows) {
+        if self.maps.flow_in(tab).is_none() {
             self.maps.card_keys_sync = None;
             return;
         }

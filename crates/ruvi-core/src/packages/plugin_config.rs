@@ -14,6 +14,7 @@ use super::PluginSpec;
 use crate::packages::PackageError;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::site::Site;
 
 /// Per-project override inside a `[plugin.<name>]` table (`[[plugin.<name>.projects]]`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -24,6 +25,9 @@ pub struct PluginProjectOverride {
     /// Replaces the plugin's global `allow` list when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<Capability>>,
+    /// Replaces the plugin's global `sites` list when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sites: Option<Vec<Site>>,
     /// Replaces the plugin's global `env` list when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<String>>,
@@ -38,6 +42,8 @@ pub struct PluginProjectOverride {
 pub struct ResolvedPluginSpec {
     /// Effective capabilities allowed by the user.
     pub allow: Vec<Capability>,
+    /// Effective sites allowed by the user.
+    pub sites: Vec<Site>,
     /// Effective environment variable names forwarded to the plugin.
     pub env: Vec<String>,
     /// Effective configuration table (global `config` shallow-merged with the
@@ -84,41 +90,29 @@ impl PluginSpec {
     pub fn resolved_global(&self) -> ResolvedPluginSpec {
         ResolvedPluginSpec {
             allow: self.allow.clone(),
+            sites: self.sites.clone(),
             env: self.env.clone(),
             config: self.config.clone(),
         }
     }
 
-    /// Resolves `allow`, `env` and `config` for `project_root`.
+    /// Resolves `allow`, `sites`, `env` and `config` for `project_root`.
     ///
     /// Matches the `projects` override with the longest normalized/canonical
     /// path prefix of `project_root`. If an override matches:
     /// - `allow` replaces the global `allow` when `Some`;
+    /// - `sites` replaces the global `sites` when `Some`;
     /// - `env` replaces the global `env` when `Some`;
     /// - `config` keys are shallow-merged on top of the global `config` table.
     #[must_use]
     pub fn resolved_for_project(&self, project_root: &Path) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
-        if self.projects.is_empty() {
-            return resolved;
-        }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = normalize_path(project_root);
-        let best = self
-            .projects
-            .iter()
-            .filter_map(|ov| {
-                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
-                root.starts_with(&prefix).then_some((
-                    prefix.components().count(),
-                    prefix.as_os_str().len(),
-                    ov,
-                ))
-            })
-            .max_by_key(|&(comps, len, _)| (comps, len));
-        if let Some((_, _, ov)) = best {
+        if let Some(ov) = self.project_override(project_root) {
             if let Some(allow) = &ov.allow {
                 resolved.allow.clone_from(allow);
+            }
+            if let Some(sites) = &ov.sites {
+                resolved.sites.clone_from(sites);
             }
             if let Some(env) = &ov.env {
                 resolved.env.clone_from(env);
@@ -128,6 +122,39 @@ impl PluginSpec {
             }
         }
         resolved
+    }
+
+    /// The table of `config.toml` whose `sites` count in `project_root`.
+    #[must_use]
+    pub fn sites_table(&self, project_root: Option<&Path>) -> String {
+        let name = &self.name;
+        match project_root.and_then(|root| self.project_override(root)) {
+            Some(ov) if ov.sites.is_some() => {
+                format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
+            }
+            _ => format!("[plugin.{name}]"),
+        }
+    }
+
+    /// The `projects` entry with the longest path prefix of `project_root`.
+    fn project_override(&self, project_root: &Path) -> Option<&PluginProjectOverride> {
+        if self.projects.is_empty() {
+            return None;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let root = normalize_path(project_root);
+        self.projects
+            .iter()
+            .filter_map(|ov| {
+                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
+                root.starts_with(&prefix).then_some((
+                    prefix.components().count(),
+                    prefix.as_os_str().len(),
+                    ov,
+                ))
+            })
+            .max_by_key(|&(comps, len, _)| (comps, len))
+            .map(|(_, _, ov)| ov)
     }
 }
 

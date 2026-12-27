@@ -21,18 +21,18 @@ use ruvi_protocols::plugin::{
     UiInputStatusParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::chat_tab::{ChatTabs, is_in_chat};
+use super::chat_tab::ChatTabs;
 use super::confirm::ConfirmQueue;
 use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
+use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
-use super::{open, tabs, to_value};
+use super::{open, tabs, take_params, to_value};
 
 /// Whether [`PluginUi::serve`] answers `method`.
 pub(super) fn handles(method: &str) -> bool {
@@ -48,6 +48,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::REVIEW_FOCUS
             | methods::TAB_OPEN
             | methods::TAB_FOCUS
+            | methods::BROWSER_OPEN
             | methods::EDITOR_OPEN
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
@@ -71,6 +72,8 @@ pub(super) struct CallScope<'a> {
     pub(super) project_root: &'a Path,
     /// The calling plugin's private data directory.
     pub(super) data_dir: &'a Path,
+    /// Whether the plugin has `project-read`, which opening a file needs.
+    pub(super) reads_project: bool,
 }
 
 /// A notification for one plugin.
@@ -86,6 +89,8 @@ pub(crate) struct Notice {
 pub struct PluginUi {
     /// Queued and active `ui/confirm` questions.
     pub(crate) confirms: ConfirmQueue<HostCall>,
+    /// The command that opens a web page (`browser` in `config.toml`).
+    pub(super) browser: Vec<String>,
     /// Open `ui/flow` overlays.
     pub(crate) flows: PluginFlows,
     /// Open `review/propose` sessions.
@@ -108,14 +113,10 @@ pub struct PluginUi {
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
     dirty: bool,
-    /// The message about a review that arrived, not yet shown.
+    /// A message about a review that arrived or a refused card, not yet shown.
     pub(super) announce: Option<String>,
-}
-
-pub(super) fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
-    serde_json::from_value(params).map_err(|err| {
-        ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
-    })
+    /// The last review that arrived, and what was said of it.
+    pub(super) arrived: Option<(u64, String)>,
 }
 
 /// What the user reads when a review stays open instead of being applied.
@@ -136,35 +137,29 @@ impl PluginUi {
     }
 
     /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
-    /// is answered later, when the user picks a choice.
+    /// and `browser/open` are answered later, when the user picks a choice.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
-        let mut call = call;
         self.dirty = true;
-        if call.method == methods::UI_CONFIRM {
-            if is_in_chat(&call.params) {
-                self.chats.ask(editor, call);
-                return;
-            }
-            self.confirms.enqueue_host_call(call);
+        let Some(mut call) = self.ask_user(editor, call) else {
             return;
-        }
+        };
         let params = std::mem::take(&mut call.params);
         let plugin = call.plugin.clone();
         let result = match call.method.as_str() {
             methods::UI_FLOW_OPEN => take_params::<UiFlowOpenParams>(params)
                 .and_then(|p| self.flows.handle_open(&plugin, p))
                 .map(|(result, jump)| {
-                    self.jump(editor, jump, scope);
+                    self.jump(editor, &plugin, jump, scope);
                     to_value(&result)
                 }),
             methods::UI_FLOW_UPDATE => take_params::<UiFlowUpdateParams>(params)
                 .and_then(|p| self.flows.handle_update(&plugin, p))
-                .map(|jump| self.jump(editor, jump, scope)),
+                .map(|jump| self.jump(editor, &plugin, jump, scope)),
             methods::UI_FLOW_FOCUS => take_params::<UiFlowFocusParams>(params)
                 .and_then(|p| Ok((p.flow.0, self.flows.handle_focus(&plugin, &p)?)))
                 .map(|(flow, jump)| {
                     self.maps.show_cards(flow, &self.flows, editor);
-                    self.jump(editor, jump, scope)
+                    self.jump(editor, &plugin, jump, scope)
                 }),
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
@@ -238,16 +233,21 @@ impl PluginUi {
         call.respond(result);
     }
 
-    /// Moves the editor to where a flow node points. Buffer targets go
-    /// through the same path checks as `editor/open`; review targets focus
-    /// that review. Returns `null` for the call that caused it.
+    /// Moves the editor to where a flow node of `plugin` points. Buffer
+    /// targets need the permissions and pass the path checks of
+    /// `editor/open` (decision 0013); review targets focus that review.
+    /// Returns `null` for the call that caused it.
     pub(super) fn jump(
         &mut self,
         editor: &mut EditorState,
+        plugin: &str,
         jump: Option<FlowJumpTarget>,
         scope: CallScope<'_>,
     ) -> Value {
         match jump {
+            Some(FlowJumpTarget::Buffer { .. }) if !scope.reads_project => {
+                self.announce = Some(open::card_refused(plugin));
+            }
             Some(FlowJumpTarget::Buffer { path, line, .. }) => {
                 let params = EditorOpenParams {
                     path: path.to_string_lossy().into_owned(),
@@ -268,15 +268,14 @@ impl PluginUi {
                 review,
                 file,
                 hunk,
+                lines,
                 layout,
             }) => {
-                let owner = self
-                    .reviews
-                    .store()
-                    .sessions()
-                    .iter()
-                    .find(|s| s.id == review.0)
-                    .map(|s| s.plugin.clone());
+                let hunk =
+                    hunk.or_else(|| self.reviews.hunk_on(review.0, file.as_deref()?, lines?));
+                let mut sessions = self.reviews.store().sessions().iter();
+                let owner = sessions.find(|s| s.id == review.0);
+                let owner = owner.map(|s| s.plugin.clone());
                 if let Some(plugin) = owner {
                     let params = ReviewFocusParams {
                         review,
@@ -323,24 +322,25 @@ impl PluginUi {
         active(&self.flows) != before
     }
 
-    /// Finishes the review in the active tab: applies the accepted hunks
-    /// and queues `review/resolved`. Returns the message to show when it
-    /// cannot apply.
+    /// Finishes review `id`: applies the accepted hunks and queues
+    /// `review/resolved`. Returns the message to show when it cannot apply.
     pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
+        let back = self.back_from_map(id, editor);
         match self.reviews.finish(id, editor) {
             Ok(resolved) => {
                 self.resolved.push(resolved);
+                leave_ended_map(back, editor);
                 None
             }
             Err(err) => Some(not_applied(&err)),
         }
     }
 
-    /// Cancels the review in the active tab: nothing is applied.
-    pub(crate) fn cancel_review(&mut self, editor: &mut EditorState) {
-        if let Some(id) = self.reviews.in_tab(editor.active_tab_id()) {
-            self.resolved.extend(self.reviews.cancel(id, editor));
-        }
+    /// Cancels review `id`: nothing is applied.
+    pub(crate) fn cancel_review(&mut self, id: u64, editor: &mut EditorState) {
+        let back = self.back_from_map(id, editor);
+        self.resolved.extend(self.reviews.cancel(id, editor));
+        leave_ended_map(back, editor);
     }
 
     /// Copies the user's edits and cursor into the open reviews, makes the
@@ -403,6 +403,7 @@ impl PluginUi {
             .into_iter()
             .filter(|owner| !running.contains(owner))
             .collect();
+        let unmarked = editor.retain_plugin_diagnostics(running);
         for plugin in &gone {
             self.confirms.drop_plugin(plugin).cancel_all();
             self.flows.drop_plugin(plugin);
@@ -417,7 +418,7 @@ impl PluginUi {
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);
-        !gone.is_empty() || self.tabs.len() != tabs_before || docked
+        !gone.is_empty() || self.tabs.len() != tabs_before || docked || unmarked
     }
 
     /// Opens and closes the map tabs with their flows (decision 0031).

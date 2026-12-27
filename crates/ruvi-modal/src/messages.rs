@@ -19,6 +19,8 @@ pub const MESSAGE_HISTORY_LEN: usize = 500;
 #[derive(Debug, Default)]
 pub(crate) struct MessageLine {
     current: Option<StatusMessage>,
+    /// The current message was set while the command line covered it.
+    unread: bool,
     history: VecDeque<StatusMessage>,
     /// Number of unseen messages recorded since the last clear or `:messages` view.
     unseen: usize,
@@ -166,6 +168,17 @@ impl ModalEngine {
     /// Marks all pending unseen messages as seen (called when opening `:messages`).
     pub fn mark_messages_seen(&mut self) {
         self.status_message.mark_seen();
+    }
+
+    /// Notes that the message could not be read, because a command line
+    /// covers it, or that it now can.
+    pub const fn set_message_unread(&mut self, unread: bool) {
+        self.status_message.unread = unread;
+    }
+
+    /// Whether the message was still unread, and counts it as read.
+    pub const fn take_unread_message(&mut self) -> bool {
+        std::mem::replace(&mut self.status_message.unread, false)
     }
 
     /// Returns the shown message texts, oldest first, newest last (`:messages`).

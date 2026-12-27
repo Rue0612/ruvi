@@ -1,6 +1,6 @@
 # 0028. Review targets by line
 
-Accepted, 2026-12-18. Not built yet.
+Accepted, 2026-12-18. Built for flows on 2026-12-27; `review/focus` still takes only a file and a hunk.
 
 **Decision:** a flow's `review` target and `review/focus` get optional `line`, `endLine` (0-based, inclusive) and `side` (`"new"` by default, or `"old"`).
 - Ruvi picks the first hunk of `file` that overlaps those lines on that side. A hunk with no lines on that side counts as the line where it sits.

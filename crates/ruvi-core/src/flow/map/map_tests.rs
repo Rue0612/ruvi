@@ -4,11 +4,15 @@
 
 use super::super::{FlowNodeState, FlowOpenSpec, FlowStore, FlowTarget, FlowViewMode};
 use super::*;
-use crate::flow::{FlowEdgeState, FlowNodeKind, FlowSession};
+use crate::flow::{FlowCardState, FlowEdgeState, FlowNodeKind, FlowSession, FlowSpan};
+
+#[path = "box_tests.rs"]
+mod boxes;
 
 const SIZES: MapSizes = MapSizes {
     textwidth: 40,
     view: (100, 30),
+    line_detour: 30,
 };
 /// A view large enough for every map here.
 const BIG_VIEW: (usize, usize) = (200, 60);
@@ -121,8 +125,8 @@ fn zooming_out_collapses_each_group() {
     assert!(core.selected);
 }
 
-/// Framing the selected node grows it and its neighbors until their
-/// explanation fits, wrapped at `textwidth`.
+/// Framing the selected node grows it, and only it, until its explanation
+/// fits, wrapped at `textwidth`.
 #[test]
 fn framing_grows_the_selected_node() {
     let mut session = walkthrough();
@@ -135,10 +139,8 @@ fn framing_grows_the_selected_node() {
     assert_eq!(grown.body, vec!["Stops at the limit.".to_owned()]);
     assert_eq!(grown.height, 2);
     assert!(grown.width <= SIZES.textwidth);
-    assert!(
-        map.find("max_words").unwrap().body.is_empty(),
-        "not a neighbor"
-    );
+    let others = map.boxes.iter().filter(|b| !b.selected);
+    assert!(others.map(|b| b.body.len()).all(|lines| lines == 0));
 }
 
 /// `l` moves away from the root and `h` back; `j` moves down the column.
@@ -168,7 +170,7 @@ fn the_lesson_order_follows_the_flow() {
     assert!(view.select_in_lesson(&mut session, true));
     assert_eq!(view.selected.as_deref(), Some("max_words"));
     assert_eq!(session.active_node, "max_words");
-    assert_eq!(view.zoom, MapZoom::Titles);
+    assert_eq!(view.zoom, MapZoom::Part);
     assert!(view.select_in_lesson(&mut session, false));
     assert_eq!(view.selected.as_deref(), Some("summary"));
     assert!(!view.select_in_lesson(&mut session, false));

@@ -11,6 +11,7 @@
 //! A code node's code shows in the same window, in place of the map
 //! ([`super::map_code`]), with a bar under it.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use compact_str::CompactString;
@@ -19,7 +20,7 @@ use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
 use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
-use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas, render_map_tab};
+use ruvi_tui::ui::flow::{cards_canvas, map_canvas, render_map_tab};
 use ruvi_tui::ui::review::{MapCodeBar, render_map_code_bar};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
@@ -28,6 +29,10 @@ use super::flow::PluginFlows;
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
+use super::map_owners::Answered;
+use super::map_pointer::Motion;
+use super::map_read::Reading;
+use super::map_review;
 use super::map_typing::OverCard;
 use super::review::PluginReviews;
 
@@ -40,19 +45,23 @@ pub(super) struct MapTab {
     pub(super) flow: u64,
     pub(super) tab: TabId,
     /// The tab's one window.
-    win: WindowId,
+    pub(super) win: WindowId,
     buffer: BufferId,
-    view: MapView,
+    pub(super) view: MapView,
     /// The code shown in place of the map, if any.
-    code: Option<MapCode>,
+    pub(super) code: Option<MapCode>,
+    /// The nodes of a review's map that were told yes, and to what.
+    pub(super) answered: Answered,
+    /// What of the shown code was on the screen.
+    pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
     pub(super) over: Option<OverCard>,
     /// The mode the flow had when last synced.
     mode: FlowViewMode,
     /// The tab the user was in when it opened.
     pub(super) came_from: TabId,
-    /// The review whose map this is, until the user is taken to it.
-    pub(super) waiting: Option<u64>,
+    /// The review whose map this is, when opening the review shows the map.
+    pub(super) opens: Option<u64>,
 }
 
 /// The map tabs of the open flows.
@@ -65,6 +74,8 @@ pub(crate) struct MapTabs {
     pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
+    /// The glide and the drag of the map on screen.
+    pub(super) motion: Motion,
     /// Active card-map tab and keymap registry revision last synced into `card_keys`.
     pub(super) card_keys_sync: Option<(TabId, u64)>,
 }
@@ -90,6 +101,7 @@ impl MapTabs {
             changed = true;
         }
         self.tabs.retain(|t| open.contains(&t.tab));
+        changed |= map_review::sync_nodes(flows, reviews);
         let live: Vec<u64> = flows.sessions().iter().map(|s| s.id).collect();
         for closed in self.tabs.iter().filter(|t| !live.contains(&t.flow)) {
             close_tab(editor, closed);
@@ -157,7 +169,7 @@ impl MapTabs {
         if let Some(old) = tab.code.replace(code) {
             map_code::drop_copy(editor, &old);
         }
-        let _ = editor.set_tab_dock_rows(tab.tab, CODE_BAR_ROWS);
+        tab.read.get_mut().whole = None;
         true
     }
 
@@ -172,7 +184,6 @@ impl MapTabs {
             return false;
         };
         map_code::hide(editor, tab.win, tab.buffer, &code);
-        let _ = editor.set_tab_dock_rows(tab.tab, 0);
         true
     }
 
@@ -189,13 +200,19 @@ impl MapTabs {
         }
     }
 
-    /// `zz` while code shows in the active tab: frames its first change.
-    pub(crate) fn frame_code(&self, reviews: &PluginReviews, editor: &mut EditorState) {
+    /// `zz` while code shows in the active tab: frames its node's lines.
+    pub(crate) fn frame_code(
+        &mut self,
+        flows: &PluginFlows,
+        reviews: &PluginReviews,
+        editor: &mut EditorState,
+    ) {
         let here = editor.active_tab_id();
-        if let Some(tab) = self.tabs.iter().find(|t| t.tab == here)
-            && let Some(code) = &tab.code
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.tab == here)
+            && let Some(code) = &mut tab.code
+            && let Some(session) = flows.sessions().iter().find(|s| s.id == tab.flow)
         {
-            map_code::frame(editor, tab.win, code, reviews);
+            map_code::frame(editor, tab.win, session, code, reviews);
         }
     }
 
@@ -275,64 +292,26 @@ impl MapTabs {
             return;
         };
         if let Some(code) = &tab.code {
-            render_code_bar(code, session, reviews, editor, grid, theme);
+            let keys = &self.card_keys.answers;
+            render_code_bar(code, (session, keys), reviews, editor, grid, theme);
             let shown = (self.minimap, self.options.max);
             render_minimaps((&tab.view, session), shown, editor, grid, theme);
             return;
         }
         let map = tab.view.layout_cached(session, sizes(editor));
         let placement = tab.view.placement(&map, canvas_size(area, session));
+        let placement = self.motion.shown(placement);
         let theme = theme.for_plugin(&session.plugin);
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let cards = (session, &*map, tab.over.as_ref());
+            let placement = (placement, self.motion.gliding());
             map_cards::render(cards, placement, &self.card_keys, editor, grid, &theme);
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
+            let keys = &self.card_keys;
+            map_review::render_map_bar((session, &map), keys, reviews, editor, grid, &theme);
         }
-    }
-
-    /// A click at screen `(col, row)` in the map tab of the active tab:
-    /// selects the box or the filter under it. Returns whether the click
-    /// was taken by the map, which it is not while code shows.
-    pub(crate) fn click(
-        &mut self,
-        flows: &mut PluginFlows,
-        editor: &EditorState,
-        at: (u16, u16),
-    ) -> bool {
-        let area = map_area(editor);
-        let tab = editor.active_tab_id();
-        if self.code_in(tab).is_some() {
-            return false;
-        }
-        let Some((flow, view)) = self.view_mut(tab) else {
-            return false;
-        };
-        let Some(session) = flows.session_mut(flow) else {
-            return true;
-        };
-        let map = view.layout_cached(session, sizes(editor));
-        let placement = view.placement(&map, canvas_size(area, session));
-        if is_cards(session) {
-            if let Some(id) = map_cards::card_at(&map, placement, editor, at) {
-                let _ = view.select(session, &id);
-            }
-            return true;
-        }
-        let snapshot = session.snapshot();
-        match hit_test_map_tab(&snapshot, &map, placement, area, at) {
-            Some(FlowMapHit::Node(id)) => {
-                let id = id.to_owned();
-                let _ = view.select(session, &id);
-            }
-            Some(FlowMapHit::Filter(filter)) => {
-                let filter = filter.map(str::to_owned);
-                let _ = session.set_filter(filter.as_deref());
-            }
-            None => {}
-        }
-        true
     }
 }
 
@@ -341,6 +320,7 @@ pub(crate) fn sizes(editor: &EditorState) -> MapSizes {
     MapSizes {
         textwidth: usize::from(editor.active_window().options.textwidth),
         view: cells(cards_canvas(map_area(editor))),
+        line_detour: usize::from(editor.active_window().options.map_line_detour),
     }
 }
 
@@ -383,28 +363,33 @@ pub(crate) fn layout_here<'a>(
     Some((view, session, map))
 }
 
+/// The rows under the windows, for the bar of a review's map.
+pub(super) fn bar_area(editor: &EditorState) -> Rect {
+    let content = editor.last_layout_area();
+    Rect {
+        row: content.row + content.height,
+        height: editor.tab_dock_rows(editor.active_tab_id()),
+        ..content
+    }
+}
+
 /// Draws the bar under the code shown in place of the map.
 fn render_code_bar(
     code: &MapCode,
-    session: &FlowSession,
+    (session, keys): (&FlowSession, &[(String, &str)]),
     reviews: &PluginReviews,
     editor: &EditorState,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let content = editor.last_layout_area();
-    let area = Rect {
-        row: content.row + content.height,
-        height: editor.tab_dock_rows(editor.active_tab_id()),
-        ..content
-    };
     let (path, node) = map_code::bar_text(code, session, reviews);
     let bar = MapCodeBar {
         node: &node,
-        path: &path,
-        editing: code.editing,
+        file: Some((&path, code.editing)),
+        counts: map_code::tally(code.review, reviews),
+        keys,
     };
-    render_map_code_bar(bar, area, grid, theme);
+    render_map_code_bar(bar, bar_area(editor), grid, theme);
 }
 
 pub(super) fn open_tab(
@@ -436,6 +421,9 @@ pub(super) fn open_tab(
         format!("{TAB_LABEL_PREFIX}{name}")
     };
     let _ = editor.set_tab_label(tab, Some(label));
+    if review.is_some() && !is_cards(session) {
+        let _ = editor.set_tab_dock_rows(tab, CODE_BAR_ROWS);
+    }
     let mode = if session.mode == FlowViewMode::Map {
         FlowViewMode::Map
     } else {
@@ -449,10 +437,12 @@ pub(super) fn open_tab(
         buffer,
         view: MapView::opening(session),
         code: None,
+        answered: Answered::new(),
+        read: RefCell::default(),
         over: None,
         mode,
         came_from,
-        waiting: review.filter(|_| mode == FlowViewMode::Map),
+        opens: review.filter(|_| mode == FlowViewMode::Map),
     }
 }
 

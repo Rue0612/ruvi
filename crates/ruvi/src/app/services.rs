@@ -164,6 +164,7 @@ pub(crate) fn externals_tick(
     let Some(externals) = services.externals.as_mut() else {
         return redraw;
     };
+    redraw |= externals.glide_maps(editor, Instant::now());
     let mut update = externals.poll(editor, modal);
     externals.watch(editor, modal);
     // `:` completion of plugin command arguments (`:help plugin-completion`).
@@ -189,13 +190,8 @@ pub(crate) fn externals_tick(
         redraw |= externals.flush_views(views);
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
-    if let Some(message) = services
-        .externals
-        .as_mut()
-        .and_then(|ext| ext.plugin_ui_mut().take_announcement())
-    {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    if let Some(externals) = services.externals.as_mut() {
+        redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
     // Every message enters `:messages`; higher-severity unseen messages stay visible.
     for message in std::mem::take(&mut update.messages) {
@@ -413,7 +409,7 @@ pub(crate) fn init_post_frame1_services(
     let mut services = RuntimeServices {
         recovery: app::recovery::Recovery::new(recovery_dir, event_tx.clone()),
         tree_float: config.file_tree.then_some(tree_float_id),
-        dialog: app::dialog::DialogState::new(),
+        dialog: app::dialog::DialogState::new(config.approve_key()),
         questions: app::questions::Questions::new(config.question_delay(), Instant::now()),
         xdg_paths,
         persistence,
@@ -430,6 +426,7 @@ pub(crate) fn init_post_frame1_services(
         ec_applied: BTreeSet::new(),
         last_used: app::recent::LastUsed::default(),
         lsp: None,
+        pending_save: None,
         progress: lsp::progress::ProgressOverlay::new(
             Duration::from_millis(config.lsp_progress.linger_ms),
             Instant::now(),

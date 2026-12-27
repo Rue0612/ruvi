@@ -74,7 +74,7 @@ pub use completion::{
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, EX_COMMAND_NAMES,
     LineAddr, LineRange, SubstituteFlags, SubstituteOutcome, SubstitutePreview,
-    SubstitutePreviewLine, SubstituteSpec, compute_substitute_preview,
+    SubstitutePreviewLine, SubstituteSpec, canonical_ex_name, compute_substitute_preview,
     compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
@@ -95,7 +95,7 @@ pub use search::{
     find_next, project_matches_to_highlights, strip_case_flags, whole_word_pattern,
     word_under_cursor,
 };
-pub use user_commands::{UserCommand, UserCommands};
+pub use user_commands::{UserCommand, UserCommands, find_user_command};
 
 use grammar::{
     BlockInsertSession, GrammarState, LastVisualState, RepeatableEdit, VisualRepeatOp, VisualState,
@@ -113,18 +113,18 @@ use motions::{
     scroll_align_cursor, scroll_full_page, scroll_half_page, scroll_lines, set_cursor_row_char_col,
 };
 
-/// Start of the custom command id `:LspRename {name}` produces; the new name
+/// Start of the custom command id `:lsprename {name}` produces; the new name
 /// follows it.
 pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";
-/// Custom command id `:Trust [path]` produces (`"lsp.trust"` or `"lsp.trust <path>"`).
+/// Custom command id `:trust [path]` produces (`"lsp.trust"` or `"lsp.trust <path>"`).
 pub const LSP_TRUST_COMMAND: &str = "lsp.trust";
-/// Custom command id `:LspInfo` produces.
+/// Custom command id `:lspinfo` produces.
 pub const LSP_INFO_COMMAND: &str = "lsp.info";
-/// Custom command id `:LspRestart [server]` produces (`"lsp.restart"` or `"lsp.restart <server>"`).
+/// Custom command id `:lsprestart [server]` produces (`"lsp.restart"` or `"lsp.restart <server>"`).
 pub const LSP_RESTART_COMMAND: &str = "lsp.restart";
-/// Custom command id `:Plugins` produces.
+/// Custom command id `:plugins` produces.
 pub const PLUGINS_INFO_COMMAND: &str = "plugins.info";
-/// Custom command id `:PluginRestart [name]` produces (`"plugins.restart"` or `"plugins.restart <name>"`).
+/// Custom command id `:pluginrestart [name]` produces (`"plugins.restart"` or `"plugins.restart <name>"`).
 pub const PLUGIN_RESTART_COMMAND: &str = "plugins.restart";
 
 /// `mini.surround`'s default `n_lines`.

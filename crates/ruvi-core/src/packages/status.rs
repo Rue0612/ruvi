@@ -1,5 +1,5 @@
 //! A read-only snapshot of every known package and where it stands, for the
-//! `:Packages` screen.
+//! `:packages` screen.
 //!
 //! Unlike [`super::manager::Manager`] this never takes the package lock, so
 //! it can be read while another job (or another Ruvi) is changing packages.
@@ -48,7 +48,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// Where the package stands, in the words `:Packages` and the plugin
+    /// Where the package stands, in the words `:packages` and the plugin
     /// API use (`installed`, `update available`, `not installed`,
     /// `found in PATH`, `no build for this platform`, `not in config`,
     /// `not in catalog`).

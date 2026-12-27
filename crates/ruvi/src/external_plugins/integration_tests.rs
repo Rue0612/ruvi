@@ -131,7 +131,7 @@ keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
     externals.shutdown();
 }
 
-/// A plugin whose `:Edit <buffer> <version>` inserts `hi` at the start of
+/// A plugin whose `:InsertHi <buffer> <version>` inserts `hi` at the start of
 /// the buffer through `editor/edit`, then reports the answer it got as a
 /// command error so the test can read it on the command line.
 const EDIT_FIXTURE: &str = r#"
@@ -208,7 +208,7 @@ done
 "#;
 
 /// Installs `EDIT_FIXTURE` as plugin `edit`, requesting `editor-write`
-/// and allowed `allow`, then runs `:Edit` on a fresh buffer. Returns the
+/// and allowed `allow`, then runs `:InsertHi` on a fresh buffer. Returns the
 /// buffer text afterwards and the message the plugin reported.
 fn run_edit_plugin(
     fixture: &str,
@@ -241,7 +241,7 @@ protocol = 1
 command = ["sh", "run.sh"]
 
 [activation]
-commands = [{ name = "Edit", desc = "Insert hi" }]
+commands = [{ name = "InsertHi", desc = "Insert hi" }]
 
 [permissions]
 request = ["editor-write"]
@@ -273,7 +273,7 @@ request = ["editor-write"]
     let mut editor = ruvi_core::editor::EditorState::new();
     let buffer = editor.open_text("world\n", None);
     let version = editor.buffer(buffer).unwrap().version().0;
-    let id = command_id("edit", "Edit");
+    let id = command_id("edit", "InsertHi");
     assert!(externals.run_command(&id, format!("{} {version}", buffer.0)));
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

@@ -1,4 +1,4 @@
-//! `:PluginRestart` on real plugin processes.
+//! `:pluginrestart` on real plugin processes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

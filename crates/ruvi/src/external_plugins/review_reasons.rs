@@ -1,6 +1,6 @@
 //! A rejection carries its reason (decision 0031): `<leader>hrh` and
-//! `<leader>hrf` open the command line on `:ReviewRejectHunk ` or
-//! `:ReviewRejectFile `, and the hunk or file is rejected only once the
+//! `<leader>hrf` open the command line on `:reviewrejecthunk ` or
+//! `:reviewrejectfile `, and the hunk or file is rejected only once the
 //! user typed a reason. The reason stays with the hunk and reaches the
 //! plugin in `review/resolved`; it never starts an agent turn.
 
@@ -14,18 +14,18 @@ use super::review_actions::{
 };
 
 /// Ex command that rejects the hunk under the cursor with a reason.
-const REJECT_HUNK_EX: &str = "ReviewRejectHunk";
+const REJECT_HUNK_EX: &str = "reviewrejecthunk";
 /// Ex command that rejects the file on screen with a reason.
-const REJECT_FILE_EX: &str = "ReviewRejectFile";
+const REJECT_FILE_EX: &str = "reviewrejectfile";
 /// What the command line starts with for each, ready for the reason.
-const REJECT_HUNK_PREFILL: &str = "ReviewRejectHunk ";
-const REJECT_FILE_PREFILL: &str = "ReviewRejectFile ";
+pub(super) const REJECT_HUNK_PREFILL: &str = "reviewrejecthunk ";
+const REJECT_FILE_PREFILL: &str = "reviewrejectfile ";
 /// Told when the reason is empty.
-const NEEDS_REASON: &str = "A rejection needs a reason: type it after the command";
+pub(super) const NEEDS_REASON: &str = "A rejection needs a reason: type it after the command";
 /// Told when the file on screen has nothing to reject.
 const NO_CHANGES: &str = "This file has no change to reject";
 
-/// Adds `:ReviewRejectHunk {reason}` and `:ReviewRejectFile {reason}`.
+/// Adds `:reviewrejecthunk {reason}` and `:reviewrejectfile {reason}`.
 /// Called before the plugins add theirs, so no plugin can take the names.
 pub(crate) fn register_review_commands(modal: &mut ModalEngine) {
     let commands = [
@@ -72,7 +72,7 @@ impl PluginUi {
         }
     }
 
-    /// `:ReviewRejectHunk` / `:ReviewRejectFile`: rejects the hunk under the
+    /// `:reviewrejecthunk` / `:reviewrejectfile`: rejects the hunk under the
     /// cursor (or the file on screen) because of `typed`. Returns the
     /// message to show when nothing was rejected.
     pub(super) fn reject_because(

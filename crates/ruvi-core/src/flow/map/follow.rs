@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapStep, MapView, around, placed};
+use super::{MapSizes, MapStep, MapView, MapZoom, around, placed};
 
 /// The cards to open, one after the other, to get from the outer map to map
 /// `name`. Empty when no cards lead there.
@@ -38,18 +38,24 @@ fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
 
 impl MapView {
     /// The view a map of `session` opens with. A map of cards starts on the
-    /// flow's active node, and leaves it only for [`Self::follow`].
+    /// flow's active node, and leaves it only for [`Self::follow`]; a tree
+    /// says what each node is about.
     #[must_use]
     pub fn opening(session: &FlowSession) -> Self {
         let cards = session.layout == FlowLayout::Around;
         Self {
             selected: cards.then(|| session.active_node.clone()),
+            zoom: if cards {
+                MapZoom::default()
+            } else {
+                MapZoom::Part
+            },
             ..Self::default()
         }
     }
 
     /// Goes to the card the plugin asked for, if any, on the map it is on.
-    /// The view moves only when it has to. Returns whether there was one.
+    /// The card comes to the middle of the view. Returns whether there was one.
     pub fn follow(
         &mut self,
         session: &mut FlowSession,
@@ -76,12 +82,11 @@ impl MapView {
                 .as_deref()
                 .map_or_else(Vec::new, |name| way_to(session, name));
             self.level = level;
-            self.scroll = (0, 0);
-            self.scrolled = None;
+            self.reframe();
         }
         let _ = self.select(session, &id);
         let map = self.layout_cached(session, sizes);
-        self.keep_visible(&map, view);
+        self.center_selected(&map, view);
         true
     }
 }

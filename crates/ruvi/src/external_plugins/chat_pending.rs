@@ -67,6 +67,8 @@ const fn kind_name(kind: ChatBlockKind) -> &'static str {
         ChatBlockKind::Question => "question",
         ChatBlockKind::Permission => "permission",
         ChatBlockKind::Notice => "notice",
+        ChatBlockKind::Warning => "warning",
+        ChatBlockKind::Image => "image",
     }
 }
 

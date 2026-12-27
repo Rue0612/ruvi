@@ -1,7 +1,7 @@
 //! A code node's code in the map tab (decision 0031, 2026-12-22 amendment):
 //! the node's whole file full screen, its changed lines marked as in the
 //! review's inline view, and the node's explanation in a note drawn like a
-//! map box above the first change, its left line on the first column of
+//! map box above the node's own lines, its left line on the first column of
 //! that code.
 //!
 //! While the user browses, the window shows a read-only copy of the
@@ -10,23 +10,25 @@
 //! swaps the copy for the proposal itself (the review's draft buffer) to
 //! edit it with Vim keys, and back.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+
 use compact_str::CompactString;
 use ruvi_core::coords::{BufferRow, CharIdx};
-use ruvi_core::editor::{BufferId, EditorState, VirtualLine, VirtualLineKind, WindowId};
-use ruvi_core::flow::map::{text_width, wrap_text};
-use ruvi_core::flow::{FlowNodeState, FlowSession, FlowTarget};
-use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
+use ruvi_core::editor::{BufferId, EditorState, WindowId};
+use ruvi_core::flow::{FlowNodeState, FlowSession};
+use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
 
+use super::map_marks::Shown;
+use super::map_owners::{HunkKey, file_of};
+use super::map_read::Piece;
 use super::review::PluginReviews;
-use super::review_view::inline_lines;
+use super::review_actions::Tally;
 
-/// Cells a note takes beside its text: its left line, and one space of
-/// padding on each side.
-const NOTE_FRAME_CELLS: usize = 3;
-/// Rows the bar under the code takes (file, node, browsing or editing).
+/// Rows the bar under a review's map and its code takes.
 pub(crate) const CODE_BAR_ROWS: u16 = 1;
 
 /// The code a map tab shows for one node.
@@ -34,35 +36,33 @@ pub(crate) const CODE_BAR_ROWS: u16 = 1;
 pub(crate) struct MapCode {
     /// The node whose code shows.
     pub(crate) node: String,
-    review: u64,
-    file: usize,
+    pub(super) review: u64,
+    pub(super) file: usize,
     /// The read-only copy of the proposal shown while browsing.
     copy: BufferId,
     /// The proposal's version the copy and the marks were made from.
     drawn: BufferVersion,
     /// The window's text columns the note was wrapped for.
-    cols: u16,
+    pub(super) cols: u16,
     /// Whether the window shows the proposal itself, to edit it.
     pub(crate) editing: bool,
+    /// The hunks of the file, as drawn.
+    pub(super) keys: Vec<HunkKey>,
+    /// The rows of the proposal each hunk added.
+    pub(super) added: Vec<Range<usize>>,
+    /// Every row of deleted text, with its hunk.
+    pub(super) deleted: Vec<(usize, Piece)>,
+    /// What is drawn above each row of the proposal.
+    pub(super) above: BTreeMap<BufferRow, Vec<Option<(usize, Piece)>>>,
+    /// The hunk whose first rows of deleted text were read and are left out,
+    /// and how many.
+    pub(super) passed: Option<(usize, usize)>,
 }
 
 /// Where a node's code is: its review and the file's index there.
 fn code_target(node: &FlowNodeState, reviews: &PluginReviews) -> Option<(u64, usize)> {
-    let FlowTarget::Review {
-        review,
-        file: Some(path),
-        ..
-    } = &node.target
-    else {
-        return None;
-    };
-    let session = reviews
-        .store()
-        .sessions()
-        .iter()
-        .find(|s| s.id == *review)?;
-    let file = session.files.iter().position(|f| &f.path == path)?;
-    Some((*review, file))
+    let mut sessions = reviews.store().sessions().iter();
+    sessions.find_map(|s| Some((s.id, file_of(node, s)?)))
 }
 
 fn review_file(
@@ -74,90 +74,14 @@ fn review_file(
     Some((session, session.files.get(file)?))
 }
 
-/// The note above the first change of `file`: `node`'s title and its
-/// explanation at the first column of that change, wrapped at `textwidth`,
-/// or narrower when the window's `cols` text columns leave less room.
-fn note_lines(
-    node: &FlowNodeState,
-    file: &ReviewFile,
-    (textwidth, cols): (usize, usize),
-    tabstop: usize,
-) -> Vec<VirtualLine> {
-    let indent = file
-        .hunks
-        .first()
-        .and_then(|h| {
-            let d = h.diff;
-            file.after_lines
-                .get(d.new_start)
-                .filter(|_| d.new_count > 0)
-                .or_else(|| file.before_lines.get(d.old_start))
-        })
-        .map_or(0, |line| indent_cells(line, tabstop));
-    let room = textwidth.min(cols.saturating_sub(indent));
-    let text_cells = room.saturating_sub(NOTE_FRAME_CELLS).max(1);
-    let body = wrap_text(&node.body, text_cells);
-    let widest = body
-        .iter()
-        .map(|l| text_width(l))
-        .chain([text_width(&node.title)])
-        .max()
-        .unwrap_or(0)
-        .min(text_cells);
-    let width = u16::try_from(widest + NOTE_FRAME_CELLS).unwrap_or(u16::MAX);
-    let indent = u16::try_from(indent).unwrap_or(0);
-    std::iter::once((node.title.clone(), true))
-        .chain(body.into_iter().map(|l| (l, false)))
-        .map(|(text, title)| VirtualLine {
-            text,
-            kind: VirtualLineKind::Note {
-                indent,
-                width,
-                title,
-                kind: node.kind,
-            },
-        })
-        .collect()
-}
-
-/// Display columns of the blanks `line` starts with.
-fn indent_cells(line: &str, tabstop: usize) -> usize {
-    let tabstop = tabstop.max(1);
-    line.chars()
-        .take_while(|c| c.is_whitespace())
-        .fold(0, |col, c| {
-            if c == '\t' {
-                col + tabstop - col % tabstop
-            } else {
-                col + 1
-            }
-        })
-}
-
-/// Marks the code in window `win` (the active one) showing buffer
-/// `buffer`: the inline diff of the file and the note of `node` above its
-/// first change. Returns the window's text columns the note fits in.
-fn draw_marks(
-    editor: &mut EditorState,
-    win: WindowId,
-    buffer: BufferId,
-    node: &FlowNodeState,
-    file: &ReviewFile,
-) -> u16 {
-    let window = editor.active_window();
-    let cols = window.viewport().0;
-    let textwidth = usize::from(window.options.textwidth);
-    let tabstop = usize::from(window.options.tabstop);
-    let mut lines = inline_lines(file);
-    if let Some(hunk) = file.hunks.first() {
-        let row = BufferRow(hunk.diff.new_start);
-        let mut before = note_lines(node, file, (textwidth, usize::from(cols)), tabstop);
-        before.extend(lines.before.remove(&row).unwrap_or_default());
-        lines.before.insert(row, before);
-    }
-    lines.buffer = buffer;
-    let _ = editor.set_window_virtual_lines(win, Some(lines));
-    cols
+/// The node whose code `code` is, as it is now.
+fn shown<'a>(
+    code: &MapCode,
+    session: &'a FlowSession,
+    reviews: &'a PluginReviews,
+) -> Option<Shown<'a>> {
+    let (review, _) = review_file(reviews, code.review, code.file)?;
+    Shown::new(session, review, code.file, &code.node)
 }
 
 /// Opens a read-only copy of the proposal of `file` in the active window.
@@ -187,31 +111,39 @@ fn put_cursor_on_row(editor: &mut EditorState, row: usize) {
     editor.set_cursor(CharIdx(rope.line_to_char(line)));
 }
 
-/// Puts the cursor on the first change of `file` and that change, with
-/// the note above it, at the top of the active window.
-fn frame_first_change(editor: &mut EditorState, file: &ReviewFile) {
-    let first = file.hunk_row(DiffSide::Proposed, 0).unwrap_or(0);
+/// Rows of code kept in sight above a node's note, such as the start of the
+/// function that changed.
+const CONTEXT_ROWS: usize = 3;
+
+/// Puts the cursor on row `first`, where a node's changes start, near the
+/// top of the active window: above it are its note and a little of the code
+/// that comes before.
+fn frame_own_lines(editor: &mut EditorState, first: usize) {
     put_cursor_on_row(editor, first);
     let rope = editor.active_buffer().rope();
     let top = editor
         .active_window()
         .display_map()
-        .buffer_to_visual(BufferRow(first), 0, rope)
+        .buffer_to_visual(BufferRow(first.saturating_sub(CONTEXT_ROWS)), 0, rope)
         .row;
     let _ = editor.set_active_top_visual_row(top);
 }
 
-/// `zz` while the code of `code` shows: frames its first change again.
+/// `zz` while the code of `code` shows: frames its node's lines again.
 pub(crate) fn frame(
     editor: &mut EditorState,
     win: WindowId,
-    code: &MapCode,
+    session: &FlowSession,
+    code: &mut MapCode,
     reviews: &PluginReviews,
 ) {
-    if let Some((_, file)) = review_file(reviews, code.review, code.file)
+    if let Some(shown) = shown(code, session, reviews)
         && editor.focus_window(win)
     {
-        frame_first_change(editor, file);
+        code.passed = None;
+        let buffer = editor.active_buffer_id();
+        code.draw_marks(editor, (win, buffer), shown);
+        frame_own_lines(editor, shown.row);
     }
 }
 
@@ -228,23 +160,32 @@ pub(crate) fn show(
     let node = session.nodes.iter().find(|n| n.id == node_id)?;
     let (review, file) = code_target(node, reviews)?;
     let draft = reviews.draft_of(review, file)?;
-    let (_, review_file) = review_file(reviews, review, file)?;
+    let (reviewed, _) = review_file(reviews, review, file)?;
+    let shown = Shown::new(session, reviewed, file, node_id)?;
     if !editor.focus_window(win) {
         return None;
     }
-    let (copy, drawn) = open_copy(editor, draft, review_file);
+    let (copy, drawn) = open_copy(editor, draft, shown.file);
     let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
-    let cols = draw_marks(editor, win, copy, node, review_file);
-    frame_first_change(editor, review_file);
-    Some(MapCode {
+    // A line cut at the window's edge would hide part of a change.
+    editor.window_options_mut().wrap = true;
+    let mut code = MapCode {
         node: node_id.to_owned(),
         review,
         file,
         copy,
         drawn,
-        cols,
+        cols: 0,
         editing: false,
-    })
+        keys: Vec::new(),
+        added: Vec::new(),
+        deleted: Vec::new(),
+        above: BTreeMap::new(),
+        passed: None,
+    };
+    code.draw_marks(editor, (win, copy), shown);
+    frame_own_lines(editor, shown.row);
+    Some(code)
 }
 
 /// Puts the map back in window `win` (showing `map_buffer`) and drops the
@@ -275,10 +216,7 @@ pub(crate) fn toggle_editing(
     let Some(draft) = reviews.draft_of(code.review, code.file) else {
         return;
     };
-    let (Some(node), Some((_, file))) = (
-        session.nodes.iter().find(|n| n.id == code.node),
-        review_file(reviews, code.review, code.file),
-    ) else {
+    let Some(shown) = shown(code, session, reviews) else {
         return;
     };
     if !editor.focus_window(win) {
@@ -287,14 +225,14 @@ pub(crate) fn toggle_editing(
     let row = editor.cursor_row_byte_col().0.0;
     if code.editing {
         let old = code.copy;
-        (code.copy, code.drawn) = open_copy(editor, draft, file);
+        (code.copy, code.drawn) = open_copy(editor, draft, shown.file);
         let _ = editor.delete_buffer(old, true);
         let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
-        code.cols = draw_marks(editor, win, code.copy, node, file);
+        code.draw_marks(editor, (win, code.copy), shown);
     } else {
         let _ = editor.switch_buffer(draft);
         let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_EDIT_FILETYPE)));
-        code.cols = draw_marks(editor, win, draft, node, file);
+        code.draw_marks(editor, (win, draft), shown);
     }
     code.editing = !code.editing;
     put_cursor_on_row(editor, row);
@@ -313,9 +251,8 @@ pub(crate) fn refresh(
     let Some(draft) = reviews.draft_of(code.review, code.file) else {
         return false;
     };
-    let (Some(node), Some((_, file)), Some(version)) = (
-        session.nodes.iter().find(|n| n.id == code.node),
-        review_file(reviews, code.review, code.file),
+    let (Some(shown), Some(version)) = (
+        shown(code, session, reviews),
         editor.buffer(draft).map(ruvi_core::buffer::Buffer::version),
     ) else {
         return false;
@@ -329,18 +266,25 @@ pub(crate) fn refresh(
     if edited && !code.editing {
         let row = editor.cursor_row_byte_col().0.0;
         let old = code.copy;
-        (code.copy, code.drawn) = open_copy(editor, draft, file);
+        (code.copy, code.drawn) = open_copy(editor, draft, shown.file);
         let _ = editor.delete_buffer(old, true);
         put_cursor_on_row(editor, row);
     }
     let changed = edited || cols != code.cols;
     if changed {
-        let shown = if code.editing { draft } else { code.copy };
-        code.cols = draw_marks(editor, win, shown, node, file);
+        let buffer = if code.editing { draft } else { code.copy };
+        code.draw_marks(editor, (win, buffer), shown);
         code.drawn = version;
     }
     let _ = editor.focus_window(back);
     changed
+}
+
+/// The answers so far to review `id`.
+pub(super) fn tally(id: u64, reviews: &PluginReviews) -> (usize, usize, usize) {
+    let review = reviews.store().sessions().iter().find(|s| s.id == id);
+    let tally = review.map_or_else(Tally::default, Tally::of);
+    (tally.accepted, tally.rejected, tally.pending)
 }
 
 /// What the bar under the code says: the file and the node.
@@ -350,7 +294,8 @@ pub(crate) fn bar_text(
     reviews: &PluginReviews,
 ) -> (String, String) {
     let path = review_file(reviews, code.review, code.file)
-        .map(|(_, f)| f.path.display().to_string())
+        .map(|(s, f)| f.path.strip_prefix(&s.root).unwrap_or(&f.path))
+        .map(|path| path.display().to_string())
         .unwrap_or_default();
     let title = session
         .nodes
