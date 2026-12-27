@@ -46,9 +46,6 @@ fn row(tabs: &[TabSnapshot], cols: u16) -> String {
         }
         put(s.start, &format!("|{lead}{} ", s.label));
     }
-    if layout.close {
-        put(cols - 1, "X");
-    }
     out.into_iter().collect()
 }
 
@@ -60,12 +57,12 @@ fn files(count: u64, active: u64) -> Vec<TabSnapshot> {
 }
 
 #[test]
-fn labels_counts_and_close_button_like_neovim() {
+fn labels_and_counts_like_neovim() {
     let tabs = [
         tab(1, "core/main.rs", false, false, 1),
         tab(2, "notes.txt", true, true, 2),
     ];
-    assert_eq!(row(&tabs, 40), "|core/main.rs |2+ notes.txt            X");
+    assert_eq!(row(&tabs, 40), "|core/main.rs |2+ notes.txt             ");
     let spans = layout_tabline(&tabs, 40, &no_close()).spans;
     assert_eq!((spans[0].start, spans[0].end), (0, 14));
     assert_eq!((spans[1].start, spans[1].end), (14, 28));
@@ -78,17 +75,17 @@ fn only_a_tab_too_long_for_the_row_loses_its_start() {
         tab(1, long, true, false, 1),
         tab(2, "x.rs", false, false, 1),
     ];
-    assert_eq!(row(&tabs, 40), "|a/b/c/very_long_file_name.rs |x.rs    X");
-    assert_eq!(row(&tabs, 30), "|y_long_file_name.rs      1› X");
+    assert_eq!(row(&tabs, 40), "|a/b/c/very_long_file_name.rs |x.rs     ");
+    assert_eq!(row(&tabs, 30), "|ry_long_file_name.rs      1› ");
 }
 
-/// The page has 31 - 1 - 2 * 4 = 22 columns, and a tab takes 7, or 9 with
+/// The page has 31 - 2 * 4 = 23 columns, and a tab takes 7, or 9 with
 /// the `+` it may get, so a page holds two tabs.
 #[test]
 fn the_current_tab_always_shows_with_the_hidden_tabs_counted() {
-    assert_eq!(row(&files(6, 0), 31), "|f0.rs |f1.rs              4› X");
-    assert_eq!(row(&files(6, 3), 31), " ‹2 |f2.rs |f3.rs          2› X");
-    assert_eq!(row(&files(6, 5), 31), " ‹4 |f4.rs |f5.rs             X");
+    assert_eq!(row(&files(6, 0), 31), "|f0.rs |f1.rs               4› ");
+    assert_eq!(row(&files(6, 3), 31), " ‹2 |f2.rs |f3.rs           2› ");
+    assert_eq!(row(&files(6, 5), 31), " ‹4 |f4.rs |f5.rs              ");
     for active in 0..6 {
         let spans = layout_tabline(&files(6, active), 31, &no_close()).spans;
         assert!(spans.iter().any(|s| s.active), "tab {active}");
@@ -126,7 +123,7 @@ fn a_click_on_a_count_goes_to_the_nearest_hidden_tab() {
     assert_eq!(hit(4), Some(TabId(2)));
     assert_eq!(hit(27), Some(TabId(4)));
     assert_eq!(hit(22), None);
-    assert_eq!(hit(30), None);
+    assert_eq!(hit(30), Some(TabId(4)));
 }
 
 /// No width panics, draws past the row or loses the current tab.
@@ -157,11 +154,11 @@ fn preview(letters: &'static str) -> [TabSnapshot; 2] {
 
 #[test]
 fn the_preview_word_grows_the_tab_before_its_label() {
-    assert_eq!(row(&preview(""), 30), "|a.rs |b.rs                  X");
-    assert_eq!(row(&preview("pre"), 30), "|a.rs |pre b.rs              X");
+    assert_eq!(row(&preview(""), 30), "|a.rs |b.rs                   ");
+    assert_eq!(row(&preview("pre"), 30), "|a.rs |pre b.rs               ");
     assert_eq!(
         row(&preview("preview"), 30),
-        "|a.rs |preview b.rs          X"
+        "|a.rs |preview b.rs           "
     );
 }
 

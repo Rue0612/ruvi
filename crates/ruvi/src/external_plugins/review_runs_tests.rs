@@ -105,3 +105,28 @@ fn a_build_script_with_another_name_runs_at_the_build() {
     ];
     assert_eq!(paths(&review(dir.path(), &files)), ["gen/make.rs"]);
 }
+
+/// A file that goes runs no more, and what only its manifest made run is
+/// ordinary code.
+#[test]
+fn a_deleted_file_runs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join(MANIFEST_NAME), MACRO).unwrap();
+    fs::write(root.join("build.rs"), "fn main() {}").unwrap();
+    let mut session = review(root, &[("src/lib.rs", "new", true)]);
+    for name in [MANIFEST_NAME, "build.rs"] {
+        assert_eq!(paths(&session), ["src/lib.rs"], "{name}");
+        let path = root.join(name);
+        let on_disk = ruvi_core::io::load_file(&path).unwrap();
+        let mut gone = ReviewFile::deletion_of(path, &on_disk);
+        gone.hunks[0].decision = HunkDecision::Accepted;
+        session.files.insert(0, gone);
+        if name == MANIFEST_NAME {
+            assert_eq!(paths(&session), [""; 0]);
+            session.files.remove(0);
+        }
+    }
+    assert_eq!(paths(&session), ["src/lib.rs"]);
+}

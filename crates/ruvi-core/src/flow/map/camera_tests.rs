@@ -10,6 +10,7 @@ fn small_map() -> MapLayout {
         boxes: vec![MapBox {
             id: "a".to_owned(),
             title: String::new(),
+            note: Vec::new(),
             body: Vec::new(),
             kind: MapBoxKind::Node(FlowNodeKind::default()),
             x: 0,

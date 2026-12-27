@@ -1,0 +1,49 @@
+//! Nodes of Ruvi's own in a plugin's flow.
+
+use super::super::*;
+
+fn node(id: &str) -> FlowNodeState {
+    FlowNodeState {
+        id: id.to_owned(),
+        title: id.to_owned(),
+        body: String::new(),
+        kind: FlowNodeKind::Explain,
+        target: FlowTarget::None,
+        actions: Vec::new(),
+        group: None,
+        tags: Vec::new(),
+        card: None,
+    }
+}
+
+fn store(nodes: Vec<FlowNodeState>) -> Result<FlowStore, FlowError> {
+    let mut store = FlowStore::new();
+    let spec = FlowOpenSpec {
+        nodes,
+        ..FlowOpenSpec::default()
+    };
+    store.open("agent", spec).map(|_| store)
+}
+
+/// They come after the plugin's, are replaced as a whole, and leave the
+/// selection on a node that exists.
+#[test]
+fn host_nodes_follow_the_plugins_and_are_replaced() {
+    let mut store = store(vec![node("a")]).unwrap();
+    let session = store.active_mut().unwrap();
+    let ids = |s: &FlowSession| s.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+    assert!(session.set_host_nodes(vec![node("ruvi:0"), node("ruvi:1")]));
+    assert!(!session.set_host_nodes(vec![node("ruvi:0"), node("ruvi:1")]));
+    assert_eq!(ids(session), ["a", "ruvi:0", "ruvi:1"]);
+    assert!(session.select_node("ruvi:1"));
+    assert!(session.set_host_nodes(vec![node("ruvi:0")]));
+    assert_eq!(ids(session), ["a", "ruvi:0"]);
+    assert_eq!(session.active_node, "a");
+}
+
+/// A plugin can't pass its own node off as one of Ruvi's.
+#[test]
+fn a_plugin_cannot_use_a_reserved_id() {
+    assert!(store(vec![node("ruvi:0")]).is_err());
+    assert!(store(vec![node("a"), node("ruvi:x")]).is_err());
+}

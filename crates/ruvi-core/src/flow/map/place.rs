@@ -10,7 +10,8 @@ use super::wrap::{width, wrap};
 use super::{
     GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom,
 };
-use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle};
+use crate::flow::card::FlowSpan;
+use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget};
 
 /// Cells a box takes beside its title: the left line, the cell of the
 /// selection marker, and one space of padding on each side of the text.
@@ -21,13 +22,16 @@ const COUNT_SEPARATOR: &str = " · ";
 const COLUMN_GAP: usize = 6;
 /// Empty rows between two neighbors in one column while only titles show.
 const TITLE_ROW_GAP: usize = 0;
-/// Empty rows between two neighbors in one column once boxes grew.
-const GROWN_ROW_GAP: usize = 1;
+/// Empty rows between two neighbors in one column once boxes say more.
+const CARD_ROW_GAP: usize = 1;
 /// Empty columns between two columns of a minimap: room for a link's bend
 /// and arrow.
 const MINI_COLUMN_GAP: usize = 4;
 /// The widest a title gets in a minimap, in cells; longer ones are cut.
 const MINI_TITLE_CELLS: usize = 12;
+/// The narrowest a growing box wraps its explanation, in cells: below it,
+/// the map is wider than the view instead.
+const MIN_GROWN_CELLS: usize = 32;
 /// What ends a title a minimap cuts.
 const CUT_MARK: char = '…';
 
@@ -60,19 +64,23 @@ pub(super) fn layout(
         return MapLayout::default();
     }
     let selected = selected_item(session, view, &tree);
-    let grown = grown_items(&tree, view.zoom, selected);
+    let with_notes = view.zoom == MapZoom::Part;
     let mut boxes: Vec<MapBox> = (0..tree.items.len())
-        .map(|item| make_box(session, &tree, item, grown.contains(&item), sizes))
+        .map(|item| make_box(session, &tree, item, with_notes, sizes))
         .collect();
     if density == Density::Mini {
         boxes.iter_mut().for_each(cut_title);
     }
+    if let (true, Item::Node(node)) = (with_notes, &tree.items[selected]) {
+        let cells = grown_cells(&tree.depth, &boxes, selected, sizes);
+        grow(&mut boxes[selected], &session.nodes[*node].body, cells);
+    }
     boxes[selected].selected = true;
     let heights: Vec<usize> = boxes.iter().map(|b| b.height).collect();
-    let gap = if grown.is_empty() {
-        TITLE_ROW_GAP
+    let gap = if with_notes {
+        CARD_ROW_GAP
     } else {
-        GROWN_ROW_GAP
+        TITLE_ROW_GAP
     };
     let rows = tidy_rows(
         TidyTree {
@@ -144,33 +152,48 @@ fn selected_item(session: &FlowSession, view: &MapView, tree: &Tree) -> usize {
         .unwrap_or(0)
 }
 
-/// The items that grow at `zoom`: in [`MapZoom::Part`], the selected one,
-/// its parent and its children.
-fn grown_items(tree: &Tree, zoom: MapZoom, selected: usize) -> BTreeSet<usize> {
-    if zoom != MapZoom::Part {
-        return BTreeSet::new();
-    }
-    let mut grown: BTreeSet<usize> = tree.children[selected].iter().copied().collect();
-    grown.insert(selected);
-    grown.extend(tree.parent[selected]);
-    grown
+/// How wide the explanation of box `selected` wraps: what the other columns
+/// leave of the view, up to `textwidth`.
+fn grown_cells(depths: &[usize], boxes: &[MapBox], selected: usize, sizes: MapSizes) -> usize {
+    let column = depths[selected];
+    let widths = column_widths(depths, boxes);
+    let others: usize = widths
+        .iter()
+        .enumerate()
+        .filter(|(depth, _)| *depth != column)
+        .map(|(_, width)| width + COLUMN_GAP)
+        .sum();
+    let most = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
+    let left = sizes.view.0.saturating_sub(others + BOX_FRAME_CELLS);
+    left.max(MIN_GROWN_CELLS).min(most)
 }
 
+/// Grows `b` to hold `text`, wrapped at `cells`.
+fn grow(b: &mut MapBox, text: &str, cells: usize) {
+    let lines = wrap(text, cells);
+    let widest = lines.iter().map(|l| width(l)).max().unwrap_or(0);
+    if !lines.is_empty() && !b.note.is_empty() {
+        b.body.push(String::new());
+    }
+    b.body.extend(lines);
+    b.height += b.body.len();
+    b.width = b.width.max(widest + BOX_FRAME_CELLS);
+}
+
+/// The box of `item`, with its second line when `with_note`.
 fn make_box(
     session: &FlowSession,
     tree: &Tree,
     item: usize,
-    grown: bool,
+    with_note: bool,
     sizes: MapSizes,
 ) -> MapBox {
-    let (title, kind, text) = match &tree.items[item] {
+    let (title, kind, note) = match &tree.items[item] {
         Item::Node(i) => {
             let node = &session.nodes[*i];
-            (
-                node.title.clone(),
-                MapBoxKind::Node(node.kind),
-                node.body.as_str(),
-            )
+            let line = node.card.as_ref().and_then(|card| card.lines.first());
+            let note = line.cloned().unwrap_or_default();
+            (node.title.clone(), MapBoxKind::Node(node.kind), note)
         }
         Item::Group {
             label,
@@ -179,12 +202,13 @@ fn make_box(
         } => {
             let hidden = if *collapsed { members.len() } else { 0 };
             let (title, tone) = group_title(session, label, members);
-            (title, MapBoxKind::Group { hidden, tone }, "")
+            let note = group_note(session, label, members);
+            (title, MapBoxKind::Group { hidden, tone }, note)
         }
     };
-    let text_cells = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
-    let body = if grown {
-        wrap(text, text_cells)
+    let note = if with_note {
+        let most = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
+        cut_note(note, most)
     } else {
         Vec::new()
     };
@@ -194,25 +218,71 @@ fn make_box(
         }
         _ => width(&title),
     };
-    let widest = body
-        .iter()
-        .map(|l| width(l))
-        .chain([title_cells])
-        .max()
-        .unwrap_or(0);
+    let note_cells: usize = note.iter().map(|span| width(&span.text)).sum();
     MapBox {
         id: item_id(session, &tree.items[item]),
         title,
-        height: 1 + body.len(),
-        body,
+        height: 1 + usize::from(!note.is_empty()),
+        note,
+        body: Vec::new(),
         kind,
         x: 0,
         y: 0,
-        width: widest + BOX_FRAME_CELLS,
+        width: title_cells.max(note_cells) + BOX_FRAME_CELLS,
         selected: false,
         dimmed: false,
         card: None,
     }
+}
+
+/// What a group says under its title: how much it holds, unless its title
+/// counts that already.
+fn group_note(session: &FlowSession, label: &str, members: &[usize]) -> Vec<FlowSpan> {
+    if session.groups.iter().any(|g| g.label == label) {
+        return Vec::new();
+    }
+    let of_review = |i: &usize| matches!(session.nodes[*i].target, FlowTarget::Review { .. });
+    let what = if members.iter().all(of_review) {
+        "change"
+    } else {
+        "item"
+    };
+    let count = members.len();
+    let s = if count == 1 { "" } else { "s" };
+    vec![FlowSpan {
+        text: format!("{count} {what}{s}"),
+        style: FlowStyle::Muted,
+        ..FlowSpan::default()
+    }]
+}
+
+/// Cuts a second line to `most` cells.
+fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
+    let mut left = most;
+    let mut kept = Vec::new();
+    for mut span in note {
+        if width(&span.text) > left {
+            span.text = cut(&span.text, left);
+            kept.push(span);
+            break;
+        }
+        left -= width(&span.text);
+        kept.push(span);
+    }
+    kept
+}
+
+/// `text` cut to `most` cells, with a mark at its end.
+fn cut(text: &str, most: usize) -> String {
+    let mut cut = String::new();
+    for ch in text.chars() {
+        if width(&cut) + width(&ch.to_string()) >= most {
+            break;
+        }
+        cut.push(ch);
+    }
+    cut.push(CUT_MARK);
+    cut
 }
 
 /// A group box's title and color, both from its nodes: with a count label
@@ -246,14 +316,7 @@ fn cut_title(b: &mut MapBox) {
     if width(&b.title) <= MINI_TITLE_CELLS {
         return;
     }
-    let mut cut = String::new();
-    for ch in b.title.chars() {
-        if width(&cut) + width(&ch.to_string()) >= MINI_TITLE_CELLS {
-            break;
-        }
-        cut.push(ch);
-    }
-    cut.push(CUT_MARK);
+    let cut = cut(&b.title, MINI_TITLE_CELLS);
     b.width = width(&cut) + BOX_FRAME_CELLS;
     b.title = cut;
 }
@@ -265,15 +328,20 @@ pub fn hidden_label(hidden: usize) -> String {
     format!(" +{hidden}")
 }
 
-/// The left column of each depth: each column is as wide as its widest
-/// box.
-fn column_lefts(depths: &[usize], boxes: &[MapBox], gap: usize) -> Vec<usize> {
+/// The width of each depth's column: that of its widest box.
+fn column_widths(depths: &[usize], boxes: &[MapBox]) -> Vec<usize> {
     let columns = depths.iter().copied().max().map_or(0, |d| d + 1);
     let mut widths = vec![0; columns];
     for (item, b) in boxes.iter().enumerate() {
         widths[depths[item]] = widths[depths[item]].max(b.width);
     }
-    let mut lefts = Vec::with_capacity(columns);
+    widths
+}
+
+/// The left column of each depth.
+fn column_lefts(depths: &[usize], boxes: &[MapBox], gap: usize) -> Vec<usize> {
+    let widths = column_widths(depths, boxes);
+    let mut lefts = Vec::with_capacity(widths.len());
     let mut x = 0;
     for w in widths {
         lefts.push(x);

@@ -21,9 +21,15 @@ impl ReviewFile {
     /// - Their decision and reason on each hunk that still does the same. Any
     ///   other hunk waits for them again.
     ///
+    /// An answer to a deletion is no answer to other text, or the other way
+    /// round.
+    ///
     /// Returns the base lines of each hunk that still does the same, in
     /// `old` and here.
     pub fn take_over(&mut self, old: &Self) -> Vec<(BaseLines, BaseLines)> {
+        if self.deletes() != old.deletes() {
+            return Vec::new();
+        }
         let edited = old.after_text();
         if edited != old.proposed {
             self.set_after_text(&with_edits(&old.proposed, &edited, &self.proposed));

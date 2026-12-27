@@ -21,10 +21,10 @@ use super::invalid;
 use ruvi_modal::{ModalEngine, Mode, VisualKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferInfo, BufferRef, CommandRunParams, DEFAULT_MAX_MESSAGE_LEN, DiagnosticSeverity,
-    EditorDiagnosticsParams, EditorDiagnosticsResult, EditorEditParams, EditorEditResult,
-    EditorEventParams, EditorStateResult, EditorTextParams, EditorTextResult, LineRange,
-    PluginDiagnostic, PluginSelection, Position, STALE_VERSION, TextEdit,
+    BufferInfo, BufferRef, DEFAULT_MAX_MESSAGE_LEN, DiagnosticSeverity, EditorDiagnosticsParams,
+    EditorDiagnosticsResult, EditorEditParams, EditorEditResult, EditorEventParams,
+    EditorStateResult, EditorTextParams, EditorTextResult, PluginDiagnostic, PluginSelection,
+    Position, STALE_VERSION, TextEdit,
 };
 
 /// Room kept free in a message for the JSON around a text result.
@@ -392,52 +392,6 @@ pub fn handle_editor_diagnostics(
     };
     let diagnostics = located.into_iter().map(to_plugin_diagnostic).collect();
     Ok(EditorDiagnosticsResult { diagnostics })
-}
-
-/// Builds `command/run` parameters with an optional 0-based inclusive line
-/// range, normalizing reversed bounds so `start <= end`.
-#[must_use]
-pub fn command_run_params(
-    name: impl Into<String>,
-    args: impl Into<String>,
-    range: Option<LineRange>,
-) -> CommandRunParams {
-    let range = range.map(|r| LineRange {
-        start: r.start.min(r.end),
-        end: r.start.max(r.end),
-    });
-    CommandRunParams {
-        name: name.into(),
-        args: args.into(),
-        range,
-    }
-}
-
-/// 0-based inclusive line range of the active Visual selection, if any.
-#[must_use]
-pub fn visual_line_range(editor: &EditorState, modal: &ModalEngine) -> Option<LineRange> {
-    let sel = modal.visual_selection_snapshot(editor)?;
-    let active = editor.active_buffer_id();
-    let a = position_of(editor, active, sel.anchor).line;
-    let b = position_of(editor, active, sel.cursor).line;
-    Some(LineRange {
-        start: a.min(b),
-        end: a.max(b),
-    })
-}
-
-/// Resolves a `ruvi-modal` Ex [`ruvi_modal::LineRange`] (e.g. `:'<,'>`, `:1,5`,
-/// `:%`) against the active buffer into a 0-based inclusive plugin [`LineRange`].
-#[must_use]
-pub fn resolve_ex_range(
-    editor: &EditorState,
-    range: Option<ruvi_modal::LineRange>,
-) -> Option<LineRange> {
-    let range = range?;
-    let (cursor_row, _) = editor.cursor_row_byte_col();
-    let (start, end) =
-        ruvi_modal::resolve_line_range(editor.active_buffer(), Some(range), cursor_row.0).ok()?;
-    Some(LineRange { start, end })
 }
 
 #[cfg(test)]

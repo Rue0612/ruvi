@@ -152,7 +152,7 @@ fn format_on_save_is_non_blocking_and_completes_on_refactor_notice() {
     );
     let elapsed = start.elapsed();
 
-    assert!(remaining.is_none(), "write should be deferred");
+    assert_eq!(remaining, Deferral::Parked, "write should be deferred");
     assert!(
         elapsed < Duration::from_millis(50),
         "starting format-on-save blocked for {elapsed:?}"
@@ -223,7 +223,7 @@ fn format_on_save_timeout_cancels_refactor_and_writes_as_is() {
         &config,
         &mut services,
     );
-    assert!(remaining.is_none());
+    assert_eq!(remaining, Deferral::Parked);
     assert!(start.elapsed() < Duration::from_millis(30));
 
     let refactor_id = services.pending_save.as_ref().unwrap().refactor_id;
@@ -288,15 +288,15 @@ fn format_on_save_wq_propagates_exit_code_after_completion() {
 
     lsp_tick(&mut editor, &mut modal, &config, &mut services);
     type_ex_command(&mut modal, &mut editor, "wq");
-    assert!(
+    assert_eq!(
         try_defer(
             Action::SubmitCommand,
             &mut editor,
             &mut modal,
             &config,
             &mut services,
-        )
-        .is_none()
+        ),
+        Deferral::Parked
     );
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -337,15 +337,15 @@ fn user_edit_while_formatting_preserves_latest_text() {
     services.lsp = Some(lsp);
 
     lsp_tick(&mut editor, &mut modal, &config, &mut services);
-    assert!(
+    assert_eq!(
         try_defer(
             Action::Write(None),
             &mut editor,
             &mut modal,
             &config,
             &mut services,
-        )
-        .is_none()
+        ),
+        Deferral::Parked
     );
 
     // Edit buffer before the formatter responds.
@@ -417,15 +417,15 @@ fn conflicting_action_flushes_pending_save_to_original_buffer() {
     services.lsp = Some(lsp);
 
     lsp_tick(&mut editor, &mut modal, &config, &mut services);
-    assert!(
+    assert_eq!(
         try_defer(
             Action::Write(None),
             &mut editor,
             &mut modal,
             &config,
             &mut services,
-        )
-        .is_none()
+        ),
+        Deferral::Parked
     );
 
     assert!(conflicts(&Action::NextTab(1)));
@@ -445,7 +445,7 @@ fn conflicting_action_flushes_pending_save_to_original_buffer() {
         &mut services,
     )
     .unwrap();
-    assert_eq!(code, None);
+    assert_eq!(code, Step::Next);
     assert!(services.pending_save.is_none());
     assert_eq!(
         std::fs::read_to_string(&path_a).unwrap(),

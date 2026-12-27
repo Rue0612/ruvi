@@ -69,6 +69,7 @@ fn input_params(tab: TabRef, keys: &[&str]) -> UiInputOpenParams {
         desc: String::new(),
     };
     UiInputOpenParams {
+        images: false,
         tab,
         prompt: None,
         placeholder: None,
@@ -265,6 +266,7 @@ fn a_box_refuses_keys_it_uses_itself() {
     r.ui.docked.inputs.clear();
     for key in ["<CR>", "<Esc>", "<C-w>", "x", "<C-x><C-y>"] {
         let params = UiInputOpenParams {
+            images: false,
             keys: input_params(r.tab, &[key]).keys,
             ..params.clone()
         };

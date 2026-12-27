@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
-    FlowActionEvent, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
+    FlowActionEvent, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -47,6 +47,8 @@ pub enum FlowJumpTarget {
         file: Option<PathBuf>,
         /// Optional 0-based hunk index.
         hunk: Option<usize>,
+        /// The lines of `file` it is about, instead of a hunk.
+        lines: Option<FlowLines>,
         /// Optional diff layout switch (`side_by_side` / `inline`).
         layout: Option<ReviewLayout>,
     },

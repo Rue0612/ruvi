@@ -36,6 +36,7 @@ mod nohlsearch;
 mod operators;
 mod overwrite;
 pub use overwrite::OverwriteAnswer;
+mod pending_cmd;
 mod repeat;
 pub mod scopes;
 pub mod search;

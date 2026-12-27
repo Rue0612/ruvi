@@ -37,6 +37,9 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
   RUST_BACKTRACE: short
+  # Tests skip themselves where the machine refuses what they need (see
+  # crates/test-support/needs.rs). CI must run every one of them.
+  RUVI_REQUIRE_ALL_TESTS: "1"
   # The oracle compares against real Neovim behavior, so the version is pinned
   # and bumped on purpose. Baselines follow 0.13 (undo returns the cursor to
   # where the command started); ruvi keeps Vim's fixed-size Visual dot-repeat,
