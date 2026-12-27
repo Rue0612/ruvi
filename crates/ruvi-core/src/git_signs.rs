@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
+pub(crate) use base::safe_git;
 mod style;
 mod worker;
 

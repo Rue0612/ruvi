@@ -21,6 +21,7 @@ use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::keymap_spec::{MAP_EDIT_FILETYPE, MAP_FILETYPE};
+use ruvi_tui::ui::review::DELETED_SUFFIX;
 
 use super::map_marks::Shown;
 use super::map_owners::{HunkKey, file_of};
@@ -84,7 +85,8 @@ fn shown<'a>(
     Shown::new(session, review, code.file, &code.node)
 }
 
-/// Opens a read-only copy of the proposal of `file` in the active window.
+/// Opens a read-only copy of the proposal of `file`, or of the text that
+/// goes with a deleted file, in the active window.
 fn open_copy(
     editor: &mut EditorState,
     draft: BufferId,
@@ -94,6 +96,11 @@ fn open_copy(
         .buffer(draft)
         .map(|b| (b.rope().to_string(), b.version()))
         .unwrap_or_default();
+    let text = if file.deletes() {
+        file.before_text()
+    } else {
+        text
+    };
     let copy = editor.open_text(&text, None);
     let _ = editor.set_scratch(copy);
     let name = CompactString::from(file.path.display().to_string());
@@ -294,8 +301,11 @@ pub(crate) fn bar_text(
     reviews: &PluginReviews,
 ) -> (String, String) {
     let path = review_file(reviews, code.review, code.file)
-        .map(|(s, f)| f.path.strip_prefix(&s.root).unwrap_or(&f.path))
-        .map(|path| path.display().to_string())
+        .map(|(s, f)| {
+            let path = f.path.strip_prefix(&s.root).unwrap_or(&f.path);
+            let suffix = if f.deletes() { DELETED_SUFFIX } else { "" };
+            format!("{}{suffix}", path.display())
+        })
         .unwrap_or_default();
     let title = session
         .nodes
