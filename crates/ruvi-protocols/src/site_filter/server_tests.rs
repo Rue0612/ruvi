@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ruvi_core::site::Site;
 
-use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, SiteFilter};
+use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, Place, SiteFilter};
 
 const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
 const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
@@ -200,6 +200,21 @@ fn a_connection_too_many_is_told_so_and_works_once_one_ends() {
     assert!(again.take(100).any(|reply| reply == CONNECTED));
 }
 
+/// A tunnel through a filter in `dir`, and both its ends.
+fn tunnel_to_a_site(dir: &Path) -> (SiteFilter, UnixStream, TcpStream) {
+    let socket = dir.join("filter.sock");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
+    let filter = SiteFilter::with_dialer(&socket, listed(), dial).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.write_all(ASK.as_bytes()).unwrap();
+    let (site, _) = server.accept().unwrap();
+    let mut reply = [0; CONNECTED.len()];
+    client.read_exact(&mut reply).unwrap();
+    (filter, client, site)
+}
+
 /// Why: agents share the places of one filter, and one that left must not
 /// keep its place because a site doesn't hang up.
 #[test]
@@ -208,16 +223,7 @@ fn a_tunnel_ends_when_the_client_left_and_the_site_stays() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("filter.sock");
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = server.local_addr().unwrap();
-    let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
-    let _filter = SiteFilter::with_dialer(&socket, listed(), dial).unwrap();
-    let mut client = UnixStream::connect(&socket).unwrap();
-    client.write_all(ASK.as_bytes()).unwrap();
-    let (mut site, _) = server.accept().unwrap();
-    let mut reply = [0; CONNECTED.len()];
-    client.read_exact(&mut reply).unwrap();
+    let (_filter, mut client, mut site) = tunnel_to_a_site(dir.path());
 
     // While the client is there, silence ends nothing.
     thread::sleep(LAST_WORDS * 3);
@@ -230,4 +236,35 @@ fn a_tunnel_ends_when_the_client_left_and_the_site_stays() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     assert_eq!(client.read(&mut late).unwrap(), 0);
+}
+
+#[test]
+fn a_tunnel_ends_when_the_site_takes_nothing() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_filter, mut client, _site) = tunnel_to_a_site(dir.path());
+    client
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    // Until every buffer on the way is full, and then the tunnel is gone.
+    let bytes = vec![0; 64 * 1024];
+    let ended = std::iter::repeat_with(|| client.write_all(&bytes))
+        .find_map(Result::err)
+        .unwrap();
+    assert_eq!(ended.kind(), io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn a_thread_that_panics_gives_its_place_back() {
+    let open = Arc::default();
+    let place = Place::take(&open);
+    assert_eq!(place.taken, 1);
+    let ended = thread::spawn(move || {
+        let _place = place;
+        panic!("a tunnel without a thread");
+    });
+    assert!(ended.join().is_err());
+    assert_eq!(Place::take(&open).taken, 1);
 }
