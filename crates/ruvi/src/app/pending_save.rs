@@ -14,7 +14,7 @@ use ruvi_core::tx::BufferVersion;
 use ruvi_modal::{Action, ExCommand};
 
 use crate::app::actions::{execute_single_action, flush_plugin_events};
-use crate::lsp::format::{FORMAT_TIMEOUT_MESSAGE, formats_on_save};
+use crate::lsp::format::{FORMAT_TIMEOUT_MESSAGE, PendingFormat, formats_on_save};
 use crate::*;
 
 /// An active-buffer write parked while LSP formatting runs in the background.
@@ -99,34 +99,78 @@ pub(crate) const fn conflicts(action: &Action) -> bool {
     )
 }
 
+/// Said when the file of a save that waited is gone, so nothing was written.
+const CLOSED_MESSAGE: &str = "Not written: the file was closed before it was formatted";
+
+/// What the event loop does after one action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// Run the next action.
+    Next,
+    /// Drop the actions that came after this one.
+    Stop,
+    /// Leave Ruvi with this exit code.
+    Exit(i32),
+}
+
+/// Whether a write waits for formatting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use = "an action to run now is lost unless it is run"]
+pub(crate) enum Deferral {
+    /// It is parked in `services.pending_save`, which runs it later.
+    Parked,
+    /// Nothing holds this action: the caller has to run it.
+    RunNow(Action),
+}
+
+/// Runs one action of the user: writes a parked save it conflicts with first,
+/// and parks the action itself when it is a write that waits for formatting.
+/// When the parked save fails the action does not run, so a `:q!` typed before
+/// the error was on screen can't lose the text.
+pub(crate) fn run_action(
+    action: Action,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    mut frontend: Option<&mut CrosstermFrontend>,
+    services: &mut RuntimeServices,
+) -> Result<Step, UiError> {
+    if services.pending_save.is_some() && conflicts(&action) {
+        let front = frontend.as_deref_mut();
+        let step = flush(editor, modal, config, grid, front, services)?;
+        if step == Step::Stop && action == Action::SubmitCommand {
+            // Shows the error, which the command line covers.
+            let _ = modal.execute_action(Action::CancelCommand, editor);
+        }
+        if step != Step::Next {
+            return Ok(step);
+        }
+    }
+    let action = match try_defer(action, editor, modal, config, services) {
+        Deferral::Parked => return Ok(Step::Next),
+        Deferral::RunNow(action) => action,
+    };
+    let code = execute_single_action(action, editor, modal, config, grid, frontend, services)?;
+    Ok(code.map_or(Step::Next, Step::Exit))
+}
+
 /// Starts async format-on-save and parks the write action in
 /// `services.pending_save` when `action` writes the active buffer and a
-/// language server formats it. Returns `None` if deferred, or `Some(action)`
-/// to execute immediately.
+/// language server formats it. Anything else is handed back to run now.
 pub(crate) fn try_defer(
     action: Action,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &RuviConfig,
     services: &mut RuntimeServices,
-) -> Option<Action> {
+) -> Deferral {
     if !writes_active_buffer(&action, modal) {
-        return Some(action);
+        return Deferral::RunNow(action);
     }
-    let filetype = {
-        let buf = editor.active_buffer();
-        let path = buf.path()?;
-        buf.filetype()
-            .map(str::to_owned)
-            .or_else(|| ruvi_core::statusline::guess_filetype(path))
+    let Some(pending) = start_format(editor, config, services) else {
+        return Deferral::RunNow(action);
     };
-    if !formats_on_save(&config.format, filetype.as_deref()) {
-        return Some(action);
-    }
-    let pending = services
-        .lsp
-        .as_mut()?
-        .start_format_before_write(editor, &config.format)?;
 
     let deferred_action = match action {
         Action::SubmitCommand => {
@@ -134,7 +178,7 @@ pub(crate) fn try_defer(
                 if let Some(lsp) = services.lsp.as_mut() {
                     lsp.cancel_refactor(pending.id);
                 }
-                return Some(Action::SubmitCommand);
+                return Deferral::RunNow(Action::SubmitCommand);
             };
             Action::RunEx(cmd)
         }
@@ -149,10 +193,31 @@ pub(crate) fn try_defer(
         deadline: pending.deadline,
         action: deferred_action,
     });
-    None
+    Deferral::Parked
+}
+
+/// Asks a language server to format the active buffer. `None` when none will:
+/// the file has no name, its type is not formatted, or no server has it.
+fn start_format(
+    editor: &EditorState,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) -> Option<PendingFormat> {
+    let buf = editor.active_buffer();
+    let path = buf.path()?;
+    let filetype = buf
+        .filetype()
+        .map(str::to_owned)
+        .or_else(|| ruvi_core::statusline::guess_filetype(path));
+    if !formats_on_save(&config.format, filetype.as_deref()) {
+        return None;
+    }
+    let lsp = services.lsp.as_mut()?;
+    lsp.start_format_before_write(editor, &config.format)
 }
 
 /// Flushes any pending save immediately before a conflicting action runs.
+/// [`Step::Stop`] says it was not written, or that it opened a question.
 pub(crate) fn flush(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -160,9 +225,9 @@ pub(crate) fn flush(
     grid: &mut CellGrid,
     frontend: Option<&mut CrosstermFrontend>,
     services: &mut RuntimeServices,
-) -> Result<Option<i32>, UiError> {
+) -> Result<Step, UiError> {
     let Some(pending) = services.pending_save.take() else {
-        return Ok(None);
+        return Ok(Step::Next);
     };
     if let Some(lsp) = services.lsp.as_mut() {
         lsp.cancel_refactor(pending.refactor_id);
@@ -171,6 +236,20 @@ pub(crate) fn flush(
         }
     }
     complete(pending, editor, modal, config, grid, frontend, services)
+}
+
+/// Writes a save that still waits when the event loop ends without a quit, as
+/// when the terminal is gone.
+pub(crate) fn finish(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) {
+    if let Err(err) = flush(editor, modal, config, grid, None, services) {
+        tracing::error!(error = %err, "the waiting save failed");
+    }
 }
 
 /// Checks whether an in-flight format-on-save has finished or timed out, and
@@ -215,11 +294,12 @@ pub(crate) fn tick(
     }
 
     *needs_redraw = true;
-    let exit_code = complete(pending, editor, modal, config, grid, frontend, services)?;
-    if exit_code.is_none() {
-        flush_plugin_events(editor, modal, config, grid, services);
+    let step = complete(pending, editor, modal, config, grid, frontend, services)?;
+    if let Step::Exit(code) = step {
+        return Ok(Some(code));
     }
-    Ok(exit_code)
+    flush_plugin_events(editor, modal, config, grid, services);
+    Ok(None)
 }
 
 /// Runs [`crate::app::services::lsp_tick`], completes any ready or timed-out
@@ -259,9 +339,10 @@ fn complete(
     grid: &mut CellGrid,
     frontend: Option<&mut CrosstermFrontend>,
     services: &mut RuntimeServices,
-) -> Result<Option<i32>, UiError> {
+) -> Result<Step, UiError> {
     if editor.buffer(pending.buffer_id).is_none() {
-        return Ok(None);
+        modal.set_status_message(Some(CLOSED_MESSAGE.to_owned()));
+        return Ok(Step::Stop);
     }
     // Focus can move while the server formats (a mouse click, a tab a plugin
     // opens), so the write runs where it was asked for. Without that window it
@@ -285,11 +366,26 @@ fn complete(
         current_version = ?editor.active_buffer().version(),
         "completing deferred format-on-save write"
     );
-    let result = execute_single_action(action, editor, modal, config, grid, frontend, services);
-    if matches!(result, Ok(None)) && editor.focus_window(previous_window) {
+    let buffer = pending.buffer_id;
+    if let Some(code) =
+        execute_single_action(action, editor, modal, config, grid, frontend, services)?
+    {
+        return Ok(Step::Exit(code));
+    }
+    // An answer runs the command again on the active file, so focus stays.
+    let asked = modal.overwrite_question().is_some() || modal.save_question().is_some();
+    if asked && services.dialog.is_open() {
+        return Ok(Step::Stop);
+    }
+    // `:w other` leaves the buffer modified, so its message is what tells.
+    let saved = editor.buffer(buffer).is_none_or(|buf| !buf.is_dirty())
+        || modal
+            .status_message()
+            .is_some_and(|message| message.ends_with("written"));
+    if editor.focus_window(previous_window) {
         editor.go_to_buffer(previous_buffer);
     }
-    result
+    Ok(if saved { Step::Next } else { Step::Stop })
 }
 
 /// The same write, leaving every window open.
@@ -309,6 +405,10 @@ fn without_quit(action: Action) -> Action {
 #[cfg(test)]
 #[path = "pending_save_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pending_save_disk_tests.rs"]
+mod disk_tests;
 
 #[cfg(test)]
 #[path = "pending_save_window_tests.rs"]

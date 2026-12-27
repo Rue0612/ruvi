@@ -88,7 +88,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `cmdline_completion.max_items` — Integer, `200`. Most candidates listed
 - `cmdline_completion.visible_rows` — Integer, `10`. Rows shown at once
 - `cmdline_completion.min_chars` — Integer, `0`. Characters typed before it opens
-- `format.on_save` — Bool, `true`. Format before `:w`, `:wq` and `:x` (`:help lsp`)
+- `format.on_save` — Bool, `true`. Format before `:w`, `:wq` and `:x` (`:help lsp`). When the save fails, a `:q!` typed before the error showed does not run
 - `format.timeout_ms` — Integer, `500`. Longest wait; a slow server means the file is saved as it is
 - `format.skip_filetypes` — Array of strings, `["c", "cpp"]`. Not formatted on save; `<leader>f` still works
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)
