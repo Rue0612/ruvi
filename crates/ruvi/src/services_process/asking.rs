@@ -13,9 +13,10 @@ use super::place::Place;
 use super::request::{Reply, Request, StartParams, receive, send};
 use super::window::{POLL_EVERY, ServicesProcess, Try};
 
-/// The most a request takes: an old service can still be ending, and the
-/// process has its own limits.
-const REPLY_LIMIT: Duration = Duration::from_secs(120);
+/// The most a request takes. Longer than all the limits of the process
+/// together: 105 s for an old service that ends, and 10 s each to find the new
+/// one, prepare it and wait until it is ready.
+const REPLY_LIMIT: Duration = Duration::from_secs(150);
 /// Said when it went away before it answered.
 const GONE: &str = "it ended before it answered";
 

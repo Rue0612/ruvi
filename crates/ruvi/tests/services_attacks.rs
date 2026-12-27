@@ -22,15 +22,17 @@ mod sandbox_support;
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
+use std::io::{Read as _, Write as _};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use needs::Need;
 use ruvi_core::sandbox::{OwnFiles, PluginSandbox, ProjectRoot, SandboxLauncher};
 use sandbox_support::{ALLOWED, PROBE_ENV, PROBE_TEST, blocked, layered};
-use services_support::service::{Talk, processes_with, run_probe};
-use services_support::{RUVI, User, hi, read_line, until};
+use services_support::service::{Talk, processes_with, run_probe, sandbox};
+use services_support::{RUVI, User, WAIT_LIMIT, hi, read_line, until};
 
 /// The service, or the plugin, inside its sandbox.
 #[test]
@@ -40,6 +42,7 @@ fn probe() {
 }
 
 const STARTED: &str = r#""state":"started""#;
+const RUNS: &str = r#""state":"running""#;
 
 fn assert_fails(talk: &mut Talk, what: &str, path: &Path) {
     let answer = talk.say(&format!("{what} {}", path.display()));
@@ -157,6 +160,32 @@ fn a_plugin_connects_to_its_service_and_changes_nothing_there() {
         let code = verdict(kind, &target);
         assert!(blocked(code), "{kind} {}: {code}", target.display());
     }
+}
+
+/// Why: Landlock doesn't stop a connection, so a plugin of a window without
+/// bubblewrap reaches the sockets of every service that runs. Like it, this
+/// test is in no sandbox of bubblewrap.
+#[test]
+fn a_program_outside_the_sandboxes_is_not_heard() {
+    let Some(mut user) = User::with_service("works") else {
+        return;
+    };
+    user.run_service();
+    let mut stream = UnixStream::connect(user.client()).unwrap();
+    stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
+    // Ruvi can hang up before.
+    let _ = writeln!(stream, "wait 0");
+    let mut heard = Vec::new();
+    let _ = stream.read_to_end(&mut heard);
+    assert!(heard.is_empty(), "{heard:?}");
+
+    let inside = user.sockets("ruvi.sock").remove(0);
+    let said = sandbox(&inside, "echo ran");
+    assert!(
+        !said.as_ref().is_ok_and(|said| said.contains("ran")),
+        "{said:?}"
+    );
+    assert_eq!(user.talk().say("wait 1"), "waited");
 }
 
 /// Runs one probe as a plugin that sees `folder`.
@@ -349,6 +378,7 @@ fn the_next_service_finds_no_sandbox_of_the_last() {
     let mut answer = String::new();
     until("another service", || {
         answer = user.ask();
+        assert!(!answer.contains(RUNS), "it is gone: {answer}");
         answer.contains(STARTED)
     });
     assert_eq!(processes_with(&mark), 0);

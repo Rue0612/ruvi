@@ -1,13 +1,12 @@
 //! Work on a project's disk, which can be one of the network and hang.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
 use std::time::Duration;
 
 /// How long the disk may take.
 const LIMIT: Duration = Duration::from_secs(10);
-/// The most threads that wait for a disk, those given up included.
-const MAX_WAITING: usize = 16;
+/// The most threads that were given up and still wait for a disk.
+const MAX_STUCK: usize = 16;
 const HANGS: &str = "the disk of the project or of your home folder doesn't answer";
 
 /// Does `work` on a thread that is given up when it takes too long.
@@ -24,29 +23,30 @@ fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    static WAITING: AtomicUsize = AtomicUsize::new(0);
-    struct Waits;
-    impl Drop for Waits {
-        fn drop(&mut self) {
-            WAITING.fetch_sub(1, Ordering::Relaxed);
+    /// Those that were given up. One that ends takes its mark with it.
+    static STUCK: Mutex<Vec<Weak<()>>> = Mutex::new(Vec::new());
+
+    let stuck = || STUCK.lock().unwrap_or_else(PoisonError::into_inner);
+    {
+        let mut stuck = stuck();
+        stuck.retain(|mark| mark.strong_count() > 0);
+        if stuck.len() >= MAX_STUCK {
+            return Err(HANGS.to_owned());
         }
     }
-
-    let before = WAITING.fetch_add(1, Ordering::Relaxed);
-    let waits = Waits;
-    if before >= MAX_WAITING {
-        return Err(HANGS.to_owned());
-    }
     let (done, result) = mpsc::channel();
+    let runs = Arc::new(());
+    let mark = Arc::downgrade(&runs);
     let thread = std::thread::Builder::new().name("ruvi-service-disk".to_owned());
     let started = thread.spawn(move || {
-        let _waits = waits;
         let _ = done.send(work());
+        drop(runs);
     });
     started.map_err(|err| err.to_string())?;
-    result
-        .recv_timeout(limit)
-        .unwrap_or_else(|_| Err(HANGS.to_owned()))
+    result.recv_timeout(limit).unwrap_or_else(|_| {
+        stuck().push(mark);
+        Err(HANGS.to_owned())
+    })
 }
 
 #[cfg(test)]
@@ -65,5 +65,25 @@ mod tests {
             with_disk(|| Err::<(), _>("no".to_owned())),
             Err("no".to_owned())
         );
+    }
+
+    /// Why: Ruvi can open many projects at once, and none of them hangs.
+    #[test]
+    fn work_that_goes_on_takes_nobodys_place() {
+        let all = Arc::new(std::sync::Barrier::new(MAX_STUCK + 1));
+        let at_once: Vec<_> = (0..=MAX_STUCK)
+            .map(|_| {
+                let all = Arc::clone(&all);
+                std::thread::spawn(|| {
+                    with_disk(move || {
+                        all.wait();
+                        Ok(())
+                    })
+                })
+            })
+            .collect();
+        for one in at_once {
+            assert_eq!(one.join().unwrap(), Ok(()));
+        }
     }
 }

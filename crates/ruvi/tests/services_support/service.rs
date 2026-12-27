@@ -5,14 +5,16 @@
 use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _, pipe};
 use std::net::Shutdown;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, ServiceBubblewrap, find_system_program};
 use ruvi_plugin_sdk::services::{
-    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceRequest, Wait, send_line,
+    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceEvent, ServiceRequest, Wait,
+    send_line,
 };
 
 use super::{User, WAIT_LIMIT, hi, read_line};
@@ -24,6 +26,8 @@ pub const URL: &str = "https://example.com/demo";
 const GRANTED: &str = r#""project-read", "exec", "listen-local""#;
 /// Before what the service does ([`run_probe`]), among its arguments.
 const PROBE_MARK: &str = "does=";
+/// Before the socket that a plugin connects to ([`connect_as_plugin`]).
+const PLUGIN_MARK: &str = "connects=";
 
 const MANIFEST: &str = r#"
 [plugin]
@@ -212,27 +216,72 @@ fn bytes(text: &str) -> Vec<u8> {
 }
 
 /// A connection to the service: one line each way, as often as one likes.
-pub struct Talk(BufReader<UnixStream>);
+pub struct Talk {
+    stream: BufReader<UnixStream>,
+    plugin: Child,
+    /// The plugin ends when it closes.
+    _held: Lines,
+}
 
 impl Talk {
+    /// Ruvi takes only plugins in bubblewrap, so one connects there and hands
+    /// the connection over ([`connect_as_plugin`]).
     pub fn to(socket: &Path) -> Self {
-        let stream = UnixStream::connect(socket).unwrap();
+        let (ours, its) = UnixStream::pair().unwrap();
+        let plugin = Command::new(BUBBLEWRAP_PROGRAM)
+            .args(["--unshare-all", "--die-with-parent", "--bind", "/", "/"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["probe", "--exact", "--nocapture"])
+            .arg(format!("{PLUGIN_MARK}{}", socket.display()))
+            .stdin(OwnedFd::from(its))
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut held = Lines::new(ours);
+        let end = Instant::now() + WAIT_LIMIT;
+        let line = held.next(Wait::Until(end)).unwrap();
+        let mut line = line.expect("the plugin connects");
+        let stream = UnixStream::from(line.descriptors.remove(0));
         stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
-        Self(BufReader::new(stream))
+        Self {
+            stream: BufReader::new(stream),
+            plugin,
+            _held: held,
+        }
     }
 
     /// What the service says about `what`: see [`obey`].
     pub fn say(&mut self, what: &str) -> String {
-        writeln!(self.0.get_mut(), "{what}").unwrap();
+        // The answer shows it when nobody hears this.
+        let _ = writeln!(self.stream.get_mut(), "{what}");
         self.read()
     }
 
     /// The next answer. Empty when the service closed the connection.
     pub fn read(&mut self) -> String {
         let mut line = String::new();
-        let _ = self.0.read_line(&mut line);
+        let _ = self.stream.read_line(&mut line);
         line.trim_end().to_owned()
     }
+}
+
+impl Drop for Talk {
+    fn drop(&mut self) {
+        let _ = self.plugin.kill();
+        let _ = self.plugin.wait();
+    }
+}
+
+/// Connects to `socket`, gives the connection to the test at stdin, and stays
+/// until the test ends it: Ruvi looks at who connected.
+fn connect_as_plugin(socket: &str) -> ! {
+    let test = std::io::stdin().as_fd().try_clone_to_owned().unwrap();
+    let test = UnixStream::from(test);
+    let stream = UnixStream::connect(socket).unwrap();
+    send_line(&test, &ServiceEvent::Connection, &[stream.as_fd()]).unwrap();
+    drop(stream);
+    let _ = (&test).read(&mut [0]);
+    std::process::exit(0);
 }
 
 /// How many processes of this machine have `mark` in their arguments.
@@ -253,6 +302,11 @@ pub fn processes_with(mark: &str) -> usize {
 /// - `leaves`: as `works`, with a process that outlives it by a bit.
 pub fn run_probe() {
     let mut args = std::env::args();
+    if let Some(socket) =
+        std::env::args().find_map(|arg| arg.strip_prefix(PLUGIN_MARK).map(str::to_owned))
+    {
+        connect_as_plugin(&socket);
+    }
     let Some(does) = args.find_map(|arg| arg.strip_prefix(PROBE_MARK).map(str::to_owned)) else {
         return;
     };
@@ -323,7 +377,7 @@ fn obey(said: &str) -> String {
                     String::from_utf8_lossy(&out.stdout)
                 )
             }),
-        "sandbox" => sandbox(arg),
+        "sandbox" => sandbox(Path::new(&std::env::var_os(SERVICES_ENV).unwrap()), arg),
         // Asks for the windows once more. Ruvi must hang up.
         "take" => {
             let mut again = ask_ruvi(&ServiceRequest::TakeConnections);
@@ -352,9 +406,9 @@ fn obey(said: &str) -> String {
     result.unwrap_or_else(|err| format!("failed: {err}"))
 }
 
-/// Runs the shell command `script` in a smaller sandbox.
-fn sandbox(script: &str) -> std::io::Result<String> {
-    let ruvi = std::env::var_os(SERVICES_ENV).expect("a way to Ruvi");
+/// Runs the shell command `script` in a smaller sandbox, which Ruvi makes when
+/// asked at the socket `ruvi`.
+pub fn sandbox(ruvi: &Path, script: &str) -> std::io::Result<String> {
     let system: Vec<PathBuf> = ["/usr", "/bin", "/lib", "/lib64"].map(PathBuf::from).into();
     let request = SandboxRequest {
         program: "/bin/sh".to_owned(),
@@ -372,7 +426,7 @@ fn sandbox(script: &str) -> std::io::Result<String> {
         stderr: Some(stdout.into()),
         ..Files::default()
     };
-    let started = Sandbox::start(Path::new(&ruvi), request, &files);
+    let started = Sandbox::start(ruvi, request, &files);
     drop(files);
     let mut sandbox = match started {
         Ok(sandbox) => sandbox,

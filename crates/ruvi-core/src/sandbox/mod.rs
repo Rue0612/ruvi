@@ -66,12 +66,14 @@ use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
 #[cfg(target_os = "linux")]
-pub use self::bwrap_trial::{BubblewrapProblem, ServiceBubblewrap, follows_links};
+pub use self::bwrap_trial::{
+    BubblewrapProblem, ServiceBubblewrap, follows_links, one_start_at_a_time,
+};
 pub use self::child::ChildRules;
 #[cfg(target_os = "linux")]
 pub use self::child::{
     BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, ChildSandbox, MAX_PATHS, NotGranted,
-    ServiceGrants, Trampoline, TrampolineError, starter_lives,
+    ServiceGrants, Trampoline, TrampolineError, sign_of_life, starter_lives,
 };
 pub use self::git::GitDirs;
 pub(crate) use self::git::is_git_data;

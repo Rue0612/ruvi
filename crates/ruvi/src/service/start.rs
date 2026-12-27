@@ -8,6 +8,9 @@ use ruvi_protocols::plugin::ServiceStartResult;
 use super::{Services, with_disk};
 use crate::services_process::SERVICES_FLAG;
 
+/// Ends the reason why none starts, when an earlier one is at work.
+const STILL_RUNS: &str = ". The one that already runs keeps what it had until its work ends";
+
 impl Services {
     /// Makes sure that the service of `plugin` runs for the folder `opened`.
     ///
@@ -25,7 +28,14 @@ impl Services {
         let (services, name, folder) = (self.clone(), plugin.to_owned(), opened.clone());
         let found = with_disk(move || {
             let path_var = std::env::var_os("PATH");
-            services.find(&name, &folder, path_var.as_deref())
+            services
+                .find(&name, &folder, path_var.as_deref())
+                .map_err(|refused| {
+                    let socket = services.process.client_socket(&name, &folder);
+                    let runs = socket.is_some_and(|socket| socket.exists());
+                    let old = if runs { STILL_RUNS } else { "" };
+                    format!("{refused}{old}")
+                })
         })?;
         let process = |err: String| format!("ruvi {SERVICES_FLAG}: {err}");
         self.process.start().map_err(process)?;

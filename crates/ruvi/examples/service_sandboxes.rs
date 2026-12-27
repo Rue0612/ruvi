@@ -32,7 +32,7 @@ mod linux {
 
     use ruvi_core::sandbox::{
         BUBBLEWRAP_PROGRAM, SandboxPolicy, ServiceBubblewrap, ServiceGrants, Trampoline,
-        find_program,
+        find_program, sign_of_life,
     };
     use ruvi_plugin_sdk::services::{Lines, ServiceRequest, Wait};
     use ruvi_protocols::service_sandbox::SandboxBroker;
@@ -47,9 +47,12 @@ mod linux {
         let path_var = std::env::var_os("PATH");
         let bubblewrap = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var.as_deref())
             .ok_or("bubblewrap isn't installed")?;
+        let program = Path::new(&asked.program);
+        // Until the end: the sandboxes start nothing without it.
+        let _lives = sign_of_life(program)?;
         let broker = SandboxBroker::new(
             ServiceBubblewrap::check(&bubblewrap)?,
-            Trampoline::open(Path::new(&asked.program))?,
+            Trampoline::open(program)?,
             ServiceGrants::new(&asked.policy, &[folder.to_path_buf()])?,
         )?;
         let listener = UnixListener::bind(&socket)?;

@@ -13,9 +13,9 @@ use rustix::io::{Errno, ioctl_fionbio};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
 use ruvi_core::plugin_env::plugin_env;
 
+use super::peer::is_same_user;
 use super::place::{Place, RUNTIME_DIR_VAR, runtime_dir};
 use super::program::THIS_PROGRAM;
-use super::server::is_same_user;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, SERVICES_FLAG, Speaker, State};
 use crate::config::XdgPaths;
 use crate::service::explain;

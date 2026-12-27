@@ -184,14 +184,14 @@ The plugin calls `service/start` each time it needs the service. The call has no
 - One service serves every window of its project.
 - It must stay in the foreground and take the connections of its windows (`:help service-protocol`) within 10 seconds. Otherwise Ruvi ends it.
 - It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`, as they count in this project. It starts in `/`, with no terminal.
-- Its errors go to `~/.local/state/ruvi/<plugin>-<key>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it.
-- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Until then `updatePending` is `true`.
+- Its errors go to `~/.local/state/ruvi/<plugin>-<key>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it. The log has no size limit, so write little there.
+- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Until then `updatePending` is `true`. When what you took away keeps a new one from starting, `service/start` fails and says that the old one still runs. It ends with its work, or when you remove the plugin.
 - It should end by itself when no Ruvi uses it and its work is done. The next call starts it again. A call that comes while it ends waits, and then starts the next one.
 - Removing the plugin asks its services to end, in every project, and waits 90 seconds. What is left then is killed. The plugin's data stays.
 
 #### How it talks to Ruvi and to its windows (`service-protocol`)
 
-The plugin connects to the Unix socket in `serviceSocket`, a field of `initialize`. It isn't there without a service that can run. The socket exists while the service takes connections. What they say to each other is up to them: Ruvi doesn't read it.
+The plugin connects to the Unix socket in `serviceSocket`, a field of `initialize`. It isn't there without a service that can run. Ruvi takes only connections from a plugin's sandbox in bubblewrap, and hangs up on any other program. The socket exists while the service takes connections. What they say to each other is up to them: Ruvi doesn't read it.
 
 The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERVICES`. Each connection to it starts with one line of JSON that says what it is for. The Rust SDK (`ruvi_plugin_sdk::services`, feature `services`) has the types and the calls.
 

@@ -5,15 +5,15 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Mutex, PoisonError};
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::{Errno, FdFlags, fcntl_setfd};
-use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, pidfd_send_signal};
 use ruvi_core::sandbox::{
-    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, ServiceBubblewrap, Trampoline,
+    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, ServiceBubblewrap, Trampoline, one_start_at_a_time,
 };
 
 /// Longest answer of bubblewrap about its first process.
@@ -34,19 +34,43 @@ pub struct Running {
     outside: OwnedFd,
     /// The first process inside: when it ends, the kernel ends all others
     /// first. `None` when bubblewrap failed before there was one.
-    first: Option<OwnedFd>,
+    first: Option<First>,
+}
+
+/// Where a program's processes are numbered (its PID namespace).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Namespace {
+    device: u64,
+    inode: u64,
+}
+
+/// The namespace of the process `pid`.
+///
+/// # Errors
+/// When it is gone, or belongs to somebody else.
+pub fn namespace_of(pid: u32) -> io::Result<Namespace> {
+    let meta = std::fs::metadata(format!("/proc/{pid}/ns/pid"))?;
+    Ok(Namespace {
+        device: meta.dev(),
+        inode: meta.ino(),
+    })
+}
+
+#[derive(Debug)]
+struct First {
+    process: OwnedFd,
+    namespace: Namespace,
 }
 
 /// Starts `command`, which inherits `files` beside its standard ones. While
 /// that happens, anything else this process started would inherit them too. So
 /// in a process that has a [`super::SandboxBroker`], every program must be
-/// started here.
+/// started here, or under [`one_start_at_a_time`].
 ///
 /// # Errors
 /// When it can't be started.
 pub fn spawn_with_files(command: &mut Command, files: &[BorrowedFd<'_>]) -> io::Result<Child> {
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = one_start_at_a_time();
     let mark = |flags| files.iter().try_for_each(|file| fcntl_setfd(file, flags));
     let child = mark(FdFlags::empty()).map_err(io::Error::from);
     let child = child.and_then(|()| command.spawn());
@@ -114,15 +138,25 @@ impl Running {
     }
 
     /// Finds the processes of bubblewrap, and lets the program start.
-    fn watch(mut child: Child, info: io::PipeReader, go: io::PipeWriter) -> io::Result<Self> {
+    fn watch(child: Child, info: io::PipeReader, go: io::PipeWriter) -> io::Result<Self> {
         // Nothing runs inside yet, so these can't be about another process
         // that got the same number.
-        let opened = pidfd(child.id()).and_then(|outside| Ok((outside, first_process(info)?)));
+        let told = first_process(info);
+        let opened = pidfd(child.id()).and_then(|outside| {
+            let first = match &told {
+                Ok(Some(pid)) => Some(First {
+                    process: pidfd(*pid)?,
+                    namespace: namespace_of(*pid)?,
+                }),
+                Ok(None) => None,
+                Err(error) => return Err(io::Error::new(error.kind(), error.to_string())),
+            };
+            Ok((outside, first))
+        });
         let (outside, first) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                child.kill()?;
-                child.wait()?;
+                give_up(child, &told, go);
                 return Err(error);
             }
         };
@@ -132,6 +166,12 @@ impl Running {
             outside,
             first,
         })
+    }
+
+    /// Where its programs run. `None` when there never was one.
+    #[must_use]
+    pub fn namespace(&self) -> Option<Namespace> {
+        self.first.as_ref().map(|first| first.namespace)
     }
 
     /// Waits until the program ends, or one of `ends` has something to read or
@@ -155,21 +195,46 @@ impl Running {
     /// # Errors
     /// When the system can't end or watch them.
     pub fn finish(mut self, kill: bool) -> io::Result<ExitStatus> {
-        if kill {
-            match &self.first {
-                Some(first) => match pidfd_send_signal(first, Signal::KILL) {
-                    Ok(()) | Err(Errno::SRCH) => {}
-                    Err(error) => return Err(error.into()),
-                },
-                None => self.child.kill()?,
-            }
+        // bubblewrap can have ended without the program inside: somebody killed
+        // it before it tied the two. So the inside always gets the signal.
+        let inside = self.first.as_ref().map(|first| kill_inside(&first.process));
+        if kill && self.first.is_none() {
+            self.child.kill()?;
         }
+        inside.transpose()?;
         let status = self.child.wait()?;
         if let Some(first) = &self.first {
-            wait_for(&mut [PollFd::new(first, PollFlags::IN)])?;
+            wait_for(&mut [PollFd::new(&first.process, PollFlags::IN)])?;
         }
         Ok(status)
     }
+}
+
+fn kill_inside(process: &OwnedFd) -> io::Result<()> {
+    match pidfd_send_signal(process, Signal::KILL) {
+        Ok(()) | Err(Errno::SRCH) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Ends a sandbox that can't be watched. What is inside starts once `go`
+/// closes, also without bubblewrap around it, so it ends first.
+fn give_up(mut child: Child, inside: &io::Result<Option<u32>>, go: io::PipeWriter) {
+    let known = match inside {
+        Ok(Some(pid)) => {
+            let pid = i32::try_from(*pid).ok().and_then(Pid::from_raw);
+            // It waits for `go`, so the number is still its own.
+            pid.is_some_and(|pid| kill_process(pid, Signal::KILL).is_ok())
+        }
+        Ok(None) => true,
+        Err(_) => false,
+    };
+    if !known {
+        // It waits for ever and does nothing.
+        std::mem::forget(go);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// `status` as a shell tells it.
@@ -189,7 +254,7 @@ fn wait_for(watched: &mut [PollFd<'_>]) -> io::Result<()> {
 }
 
 /// The first process inside, as bubblewrap tells it.
-fn first_process(info: io::PipeReader) -> io::Result<Option<OwnedFd>> {
+fn first_process(info: io::PipeReader) -> io::Result<Option<u32>> {
     let mut text = String::new();
     File::from(OwnedFd::from(info))
         .take(MAX_INFO_LEN)
@@ -200,11 +265,82 @@ fn first_process(info: io::PipeReader) -> io::Result<Option<OwnedFd>> {
     let info: serde_json::Value = serde_json::from_str(&text)?;
     let pid = info[INFO_CHILD_PID].as_u64();
     let pid = pid.and_then(|pid| u32::try_from(pid).ok());
-    pidfd(pid.ok_or(io::ErrorKind::InvalidData)?).map(Some)
+    Ok(Some(pid.ok_or(io::ErrorKind::InvalidData)?))
 }
 
 fn pidfd(pid: u32) -> io::Result<OwnedFd> {
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
     let pid = pid.ok_or(io::ErrorKind::InvalidData)?;
     Ok(pidfd_open(pid, PidfdFlags::empty())?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// A program that waits for its input to close, as the one in a sandbox
+    /// does, and then makes `file`.
+    fn waiting(file: &Path) -> (Child, io::PipeWriter) {
+        let (gate, go) = io::pipe().unwrap();
+        let child = Command::new("/bin/sh")
+            .args(["-c", "read x; : > \"$0\""])
+            .arg(file)
+            .stdin(gate)
+            .spawn()
+            .unwrap();
+        (child, go)
+    }
+
+    fn sleeping() -> Child {
+        Command::new("/bin/sleep").arg("30").spawn().unwrap()
+    }
+
+    /// Why: what waits inside starts when the gate closes, and bubblewrap may
+    /// not have tied it to itself yet.
+    #[test]
+    fn what_cannot_be_watched_never_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("made");
+
+        // bubblewrap didn't say which process is inside.
+        let (mut inside, go) = waiting(&file);
+        let (info, mut says) = io::pipe().unwrap();
+        says.write_all(b"nothing").unwrap();
+        drop(says);
+        assert!(Running::watch(sleeping(), info, go).is_err());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(inside.try_wait().unwrap().is_none() && !file.exists());
+        inside.kill().unwrap();
+        inside.wait().unwrap();
+
+        // It did, and the rest failed.
+        let (mut inside, go) = waiting(&file);
+        give_up(sleeping(), &Ok(Some(inside.id())), go);
+        assert_eq!(inside.wait().unwrap().signal(), Some(9));
+        assert!(!file.exists());
+    }
+
+    /// Why: somebody can kill bubblewrap alone, and Ruvi would wait for ever.
+    #[test]
+    fn what_is_inside_ends_when_bubblewrap_is_gone() {
+        let (outer, mut inner) = (sleeping(), sleeping());
+        let first = First {
+            process: pidfd(inner.id()).unwrap(),
+            namespace: namespace_of(inner.id()).unwrap(),
+        };
+        let mut running = Running {
+            outside: pidfd(outer.id()).unwrap(),
+            child: outer,
+            first: Some(first),
+        };
+        running.child.kill().unwrap();
+        let start = Instant::now();
+        running.finish(false).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert_eq!(inner.wait().unwrap().signal(), Some(9));
+    }
 }
