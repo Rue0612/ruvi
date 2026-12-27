@@ -1,6 +1,7 @@
 //! Tests of the user's Git ignore rules that a service gets.
 
 use super::*;
+use crate::packages::service_ignore::{ANSWER_LIMIT, SYSTEM_CONFIG, without_git};
 
 const DEFAULT: &str = "home/.config/git/ignore";
 const SETTINGS: &str = "home/.gitconfig";
@@ -130,9 +131,77 @@ fn rules_that_cannot_be_read_stop_the_start() {
     assert!(refused.contains("cannot ask Git"), "{refused}");
 }
 
+/// Why: Git reads the project's config too, before Ruvi leaves its values
+/// out. One that includes a file which never ends held the start, and the
+/// starts after it, for ever.
+#[test]
+fn a_project_that_holds_git_does_not_hold_the_start() {
+    let world = World::new("");
+    // It is Git's own answer, which nobody else writes.
+    let endless = "[include]\n\tpath = /proc/self/fd/1\n";
+    world.write("work/repo/.git/config", endless);
+    let (done, refused) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // The test may be over.
+        let _ = done.send(world.rules().unwrap_err());
+    });
+    let refused = refused.recv_timeout(ANSWER_LIMIT * 2);
+    let refused = refused.expect("it is held");
+    assert!(refused.contains("didn't answer"), "{refused}");
+}
+
+/// Why: Git goes on without a repository that it refuses, and then without
+/// the parts of the user's config for that folder. It only warns.
+#[test]
+fn a_repository_that_git_refuses_does_not_hide_rules() {
+    let world = World::new("");
+    let repo = world.at("work/repo");
+    let part = format!(
+        "[includeIf \"gitdir:{}/\"]\n\tpath = work\n",
+        repo.display()
+    );
+    world.write(SETTINGS, &part);
+    world.write("home/work", "[core]\n\texcludesFile = ~/work-ignore\n");
+    world.write("home/work-ignore", ".env\n");
+    assert_eq!(world.rules().unwrap(), ".env\n");
+    let unknown = "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tnobodyKnows = 1\n";
+    world.write("work/repo/.git/config", unknown);
+    let refused = world.rules().unwrap_err();
+    assert!(refused.contains("cannot ask Git"), "{refused}");
+
+    // One around it, which Git would find then, isn't its repository.
+    world.write("work/repo/.git/config", "");
+    make_repository(&world.at("work/.git"));
+    std::fs::remove_dir_all(world.at("work/repo/.git/refs")).unwrap();
+    let refused = world.rules().unwrap_err();
+    assert!(refused.contains("another repository"), "{refused}");
+}
+
+/// Why: a Git that Ruvi doesn't find, such as one only in the user's folders,
+/// is no reason to think that the user ignores nothing.
+#[test]
+fn without_git_a_config_of_the_user_stops_the_start() {
+    let world = World::new("");
+    let start = || without_git(&world.at("home"), &world.at("home/.config"));
+    if !Path::new(SYSTEM_CONFIG).exists() {
+        start().unwrap();
+    }
+    for config in [SETTINGS, "home/.config/git/config"] {
+        world.write(config, "");
+        let refused = start().unwrap_err().to_string();
+        assert!(refused.contains("no Git that belongs to root"), "{refused}");
+        std::fs::remove_file(world.at(config)).unwrap();
+    }
+}
+
 #[test]
 fn only_a_service_that_reads_the_project_gets_them() {
+    // To write is to read too.
     let mut world = World::new("");
+    world.requested = vec![Capability::ProjectWrite];
+    let service = world.spec.service.as_mut().unwrap();
+    service.allow.push(Capability::ProjectWrite);
+    assert!(world.resolve("work/repo").unwrap().ignore_file.is_some());
     world.requested = vec![Capability::ListenLocal];
     let access = world.resolve("work/repo").unwrap();
     assert_eq!(access.ignore_file, None);

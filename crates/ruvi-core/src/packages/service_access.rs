@@ -224,7 +224,8 @@ impl ServiceAccess {
         access.check_folders(spec, opened)?;
         let config_file = service_dir(request.plugins_dir, &spec.name)
             .join(format!("{}.toml", access.folders.key()));
-        let reads = access.granted.contains(&Capability::ProjectRead);
+        let reading = [Capability::ProjectRead, Capability::ProjectWrite];
+        let reads = access.granted.iter().any(|c| reading.contains(c));
         Ok(Self {
             ignore_file: reads.then(|| config_file.with_extension(IGNORE_EXTENSION)),
             config_file,
@@ -286,7 +287,8 @@ impl ServiceAccess {
         write_for_service(&self.config_file, self.config.as_bytes())?;
         if let Some(file) = &self.ignore_file {
             let home = request.home.ok_or(ServiceRefused::NoHome)?;
-            write_for_service(file, &users_rules(request, &self.project, home)?)?;
+            let rules = users_rules(request, &self.project, self.git.as_ref(), home)?;
+            write_for_service(file, &rules)?;
         }
         self.project.check()?;
         let installed = [

@@ -150,7 +150,7 @@ impl PluginSandbox<'_> {
 pub(super) struct Rules<'a> {
     /// Folders Ruvi installed for it: read and run.
     pub installed: &'a [&'a Path],
-    /// A file it reads besides those.
+    /// Files it reads besides those.
     pub read: &'a [&'a Path],
     /// Folders it may change. They are `data_dir` or in it.
     pub writable: &'a [&'a Path],
