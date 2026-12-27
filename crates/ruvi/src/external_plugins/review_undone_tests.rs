@@ -45,6 +45,7 @@ impl Fixture {
                 path: None,
                 buffer: Some(BufferRef(id.0)),
                 version: None,
+                delete: false,
                 edits: vec![edit],
             }],
         };
@@ -61,6 +62,18 @@ impl Fixture {
         };
         assert_eq!(fx.text(), AFTER);
         assert_eq!(fx.told(), NOTHING);
+        fx
+    }
+
+    /// The accepted code is only in the buffer: undone, saved, redone.
+    fn unsaved() -> Self {
+        let mut fx = Self::new();
+        fx.undo();
+        assert_eq!(fx.told(), [true]);
+        fx.save();
+        assert_eq!(fx.told(), NOTHING);
+        fx.redo();
+        assert_eq!(fx.told(), [false]);
         fx
     }
 
@@ -127,7 +140,7 @@ fn undo_and_redo_are_told_once_each() {
 
 #[test]
 fn closing_an_unsaved_file_is_told() {
-    let mut fx = Fixture::new();
+    let mut fx = Fixture::unsaved();
     fx.close();
     assert_eq!(fx.told(), [true]);
     assert_eq!(fx.reviews.accepted_owners().count(), 0);
@@ -136,8 +149,6 @@ fn closing_an_unsaved_file_is_told() {
 #[test]
 fn closing_a_saved_file_is_not() {
     let mut fx = Fixture::new();
-    fx.save();
-    assert_eq!(fx.told(), NOTHING);
     fx.close();
     assert_eq!(fx.told(), NOTHING);
     assert_eq!(fx.reviews.accepted_owners().count(), 0);
@@ -147,8 +158,6 @@ fn closing_a_saved_file_is_not() {
 #[test]
 fn closing_goes_back_to_what_is_on_disk() {
     let mut fx = Fixture::new();
-    fx.save();
-    assert_eq!(fx.told(), NOTHING);
     fx.undo();
     assert_eq!(fx.told(), [true]);
     fx.type_text();
@@ -159,14 +168,12 @@ fn closing_goes_back_to_what_is_on_disk() {
 
 #[test]
 fn reading_the_file_again_drops_unsaved_code() {
-    let mut fx = Fixture::new();
+    let mut fx = Fixture::unsaved();
     fx.editor.reload_buffer_from_disk(fx.id).unwrap();
     assert_eq!(fx.text(), BEFORE);
     assert_eq!(fx.told(), [true]);
 
     let mut fx = Fixture::new();
-    fx.save();
-    assert_eq!(fx.told(), NOTHING);
     fx.editor.reload_buffer_from_disk(fx.id).unwrap();
     assert_eq!(fx.told(), NOTHING, "the disk has it");
 }

@@ -18,7 +18,7 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 ## Updating
 
-Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:Packages`.
+Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
 ## External plugins
 
@@ -34,10 +34,11 @@ allow   = ["ui"]
 - `version` — As in `Cargo.toml`: `"1.2"` is any `1.x` from `1.2.0`, `"=1.2.3"` is exact, `">=1, <2"` works. It matches release tags (`v1.2.3` or `1.2.3`). Pre-releases need to be named
 - `rev` — A full 40-character commit, instead of `version`. Installs only the source, for the plugin's developer
 - `allow` — Permissions you grant; none by default (`:help capabilities`)
+- `sites` — Sites it may reach on the internet, such as `["api.example.com"]`; none by default (`:help plugin-sites`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `env` and `config`. The longest matching path wins
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins
 
 How they install:
 
@@ -57,7 +58,13 @@ url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
 ```
 
-## The `:Packages` screen
+### Services
+
+A plugin may bring one program that goes on after Ruvi closes, such as the daemon that runs AI agents. It runs outside the sandbox, as you, only if you put `service` in the plugin's `allow`.
+
+Ruvi installs its files with the plugin, checked and locked the same way. `ruvi --sync` puts back one that is gone, and removing the plugin deletes them. More in `:help plugin-service`.
+
+## The `:packages` screen
 
 It lists every grammar, server and plugin, with one of these states:
 
@@ -86,7 +93,7 @@ New plugin releases are only checked when you press `u` or `U`. A package in `en
 
 ## Commands
 
-- `:Packages` — Open the screen
+- `:packages` — Open the screen
 - `ruvi --sync` — Install what `config.toml` and `packages.lock` ask for
 
 The others are in `:help cli`.
@@ -94,8 +101,10 @@ The others are in `:help cli`.
 ## Files
 
 - `~/.config/ruvi/packages.lock` — Locked versions
-- `~/.local/share/ruvi/grammars/<lang>/` — Grammars
+- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. The C source is removed once it compiles; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars
-- `.prev/<name>/` — The previous version, inside each of these folders
+- `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/` — The programs that sidecars run
+- `~/.local/share/ruvi/plugin-services/<plugin>/<version>/` — The files of a plugin's service
+- `.prev/<name>/` — The previous version, inside each of these folders, except `plugin-services`

@@ -10,13 +10,16 @@ use std::sync::Mutex;
 
 use ruvi_modal::{
     CmdlineCompleter, CompletionContext, CompletionItem, CompletionQuery, CompletionResult,
-    UserCommands,
+    UserCommands, canonical_ex_name, find_user_command,
 };
 
 use crate::file_index::Ranker;
 use crate::help;
 
+mod listed;
 mod plugin_args;
+
+pub(crate) use listed::listed_commands;
 
 /// What a command takes after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +32,7 @@ enum Args {
 }
 
 /// One Ex command: canonical name, shorter aliases, description, arguments.
-struct Command {
+pub(crate) struct Command {
     name: &'static str,
     aliases: &'static [&'static str],
     desc: &'static str,
@@ -174,18 +177,18 @@ const COMMANDS: &[Command] = &[
         Args::Command,
     ),
     cmd("help", &["h"], "Open the help", Args::HelpTag),
-    cmd("LspRename", &[], "Rename symbol under cursor", Args::None),
-    cmd("LspInfo", &[], "Show language server status", Args::None),
-    cmd("LspRestart", &[], "Restart language servers", Args::None),
-    cmd("Trust", &[], "Trust workspace for LSP", Args::File),
-    cmd("Plugins", &[], "Show external plugin status", Args::None),
+    cmd("lsprename", &[], "Rename symbol under cursor", Args::None),
+    cmd("lspinfo", &[], "Show language server status", Args::None),
+    cmd("lsprestart", &[], "Restart language servers", Args::None),
+    cmd("trust", &[], "Trust workspace for LSP", Args::File),
+    cmd("plugins", &[], "Show external plugin status", Args::None),
     cmd(
-        "PluginRestart",
+        "pluginrestart",
         &[],
         "Restart an external plugin",
         Args::None,
     ),
-    cmd("Packages", &[], "Manage packages", Args::None),
+    cmd("packages", &[], "Manage packages", Args::None),
     cmd("set", &["se"], "Set an option", Args::Option),
 ];
 
@@ -319,10 +322,12 @@ impl ExCompleter {
                 c.aliases.iter().map(|a| (*a).to_owned()).collect(),
             )
         });
-        let added = user
-            .iter()
-            .map(|(name, c)| (name.clone(), String::new(), c.desc.clone(), Vec::new()));
-        let items = self.rank(word, builtin.chain(added), max_items);
+        let added = user.iter().map(|(name, c)| {
+            let shown = name.to_ascii_lowercase();
+            (shown, String::new(), c.desc.clone(), Vec::new())
+        });
+        // Names are lower case, and the ranker matches a capital exactly.
+        let items = self.rank(&canonical_ex_name(word), builtin.chain(added), max_items);
         (!items.is_empty()).then_some(CompletionResult { start, items })
     }
 
@@ -415,7 +420,8 @@ fn expand_dir(dir_part: &str) -> PathBuf {
 }
 
 /// Looks a typed command name up, by name or alias.
-fn find_command(name: &str) -> Option<&'static Command> {
+pub(crate) fn find_command(name: &str) -> Option<&'static Command> {
+    let name = &*canonical_ex_name(name);
     COMMANDS
         .iter()
         .find(|c| c.name == name || c.aliases.contains(&name))
@@ -463,7 +469,7 @@ impl ExCompleter {
         let arg = after.trim_start();
         let arg_start = base + lead + split + (after.len() - arg.len());
         let Some(command) = find_command(name) else {
-            let command = user.get(name)?;
+            let (name, command) = find_user_command(user, name)?;
             return self.plugin_args(name, command, arg, arg_start, max_items);
         };
         match command.args {

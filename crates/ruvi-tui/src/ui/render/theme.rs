@@ -176,9 +176,9 @@ impl MapTheme {
         Self {
             node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
             selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
-            selected_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
+            selected_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
             group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
-            link_fg: Color::Rgb(88, 91, 112),       // Surface2 #585B70
+            link_fg: Color::Rgb(108, 112, 134),     // Overlay0 #6C7086
         }
     }
 }
@@ -274,13 +274,13 @@ pub struct UiTheme {
     pub yank_fg: Color,
     /// Just-yanked text background (`IncSearch`).
     pub yank_bg: Color,
-    /// `:Packages`: a package that is installed and current (Green).
+    /// `:packages`: a package that is installed and current (Green).
     pub packages_ok_fg: Color,
-    /// `:Packages`: a package with an update available (Yellow).
+    /// `:packages`: a package with an update available (Yellow).
     pub packages_outdated_fg: Color,
-    /// `:Packages`: a failed install or update, and error messages (Red).
+    /// `:packages`: a failed install or update, and error messages (Red).
     pub packages_failed_fg: Color,
-    /// `:Packages`: the running job in the header (Blue).
+    /// `:packages`: the running job in the header (Blue).
     pub packages_busy_fg: Color,
     /// Plugin UI colors the theme sets; unset roles are derived
     /// ([`UiTheme::plugin_fg`], decision 0033).

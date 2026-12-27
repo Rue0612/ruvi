@@ -2,6 +2,10 @@
 #![cfg(unix)]
 //! Unsaved changes survive a killed Ruvi (decision 0043), on a real terminal.
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::fs;
 use std::process::Command;
 
@@ -60,6 +64,9 @@ print("copies left:", len(glob.glob(copies)))
 
 #[test]
 fn a_killed_ruvi_offers_the_unsaved_changes_back() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
     let dir = tempdir().unwrap();
     let config = dir.path().join("config/ruvi");
     fs::create_dir_all(&config).unwrap();

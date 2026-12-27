@@ -58,7 +58,7 @@ pub(crate) fn dialog(os: Unsandboxed) -> DialogSnapshot {
             "Your choice is saved in config.toml (allow_unsandboxed = true).".to_owned(),
         ],
         vec![
-            DialogChoice::new("Enable ruvi-home (unsandboxed)", Some('y')),
+            DialogChoice::approve("Enable ruvi-home (unsandboxed)"),
             DialogChoice::new("Keep plugins off", Some('n')),
         ],
         KEEP_OFF_CHOICE,

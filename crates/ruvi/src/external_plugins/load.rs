@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
-use ruvi_core::plugin_api::Grants;
-use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed};
+use ruvi_core::plugin_api::{Capability, Grants};
+use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed, refuse_sites};
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
@@ -48,6 +48,9 @@ impl Externals {
             packages,
             project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
+            project_readers: BTreeSet::new(),
+            sites: BTreeMap::new(),
+            site_tables: None,
             ui: PluginUi::default(),
             home_viewport: None,
         };
@@ -93,6 +96,13 @@ impl Externals {
                     continue;
                 }
             };
+            // First, because `allow_unsandboxed` doesn't change it.
+            if !manifest.permissions.sites.is_empty()
+                && let Some(refused) = refuse_sites(sandbox, Unsandboxed::current())
+            {
+                warnings.push(format!("Plugin {} {refused}", spec.name));
+                continue;
+            }
             // No sandbox on this system: not started without the opt-in,
             // with a warning otherwise (decision 0006).
             let unsandboxed = sandbox.is_none().then(Unsandboxed::current).flatten();
@@ -107,11 +117,21 @@ impl Externals {
                 };
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-            let grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
+            let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
+            if keep_config_read_only(&mut grants, &paths.config_file(), root) {
+                warnings.push(format!(
+                    "Plugin {} can only read this project: it holds config.toml, which no plugin may change",
+                    spec.name
+                ));
+            }
+            let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             self.data_dirs
                 .insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
+            if grants.granted.contains(&Capability::ProjectRead) {
+                self.project_readers.insert(spec.name.clone());
+            }
             self.host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),
@@ -120,6 +140,7 @@ impl Externals {
                     data_dir: paths.plugin_data_dir(&spec.name),
                     root: root.map(Path::to_path_buf),
                     granted: grants.granted.iter().copied().collect(),
+                    sites,
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -179,3 +200,36 @@ impl Externals {
         true
     }
 }
+
+/// Turns `project-write` into `project-read` when the project at `root` holds
+/// `config`: a plugin that could write it would give itself permissions and
+/// sites. Returns whether it did.
+fn keep_config_read_only(grants: &mut Grants, config: &Path, root: Option<&Path>) -> bool {
+    if !grants.granted.contains(&Capability::ProjectWrite) || !holds(root, config) {
+        return false;
+    }
+    grants.granted.remove(&Capability::ProjectWrite);
+    grants.granted.insert(Capability::ProjectRead);
+    true
+}
+
+/// Whether `file`, its folder or what either links to is inside `root`.
+fn holds(root: Option<&Path>, file: &Path) -> bool {
+    let Some(root) = root else { return false };
+    let real = |path: &Path| path.canonicalize().ok();
+    let folder = file.parent();
+    let places = [
+        Some(file.to_path_buf()),
+        real(file),
+        folder.map(Path::to_path_buf),
+        folder.and_then(real),
+    ];
+    let real_root = real(root);
+    places.iter().flatten().any(|place| {
+        place.starts_with(root) || real_root.as_ref().is_some_and(|r| place.starts_with(r))
+    })
+}
+
+#[cfg(test)]
+#[path = "load_tests.rs"]
+mod tests;

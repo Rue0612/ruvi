@@ -13,6 +13,10 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::path::Path;
 use std::process::Command;
 
@@ -51,8 +55,7 @@ fn can_run() -> bool {
     ready
 }
 
-/// The lines `script` prints as a plugin that may run programs and use the
-/// network.
+/// The lines `script` prints as a plugin that may run programs.
 fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
     let world = World::new();
     let path_var = std::env::var_os("PATH");
@@ -63,7 +66,7 @@ fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
         source: &world.data,
         data_dir: &world.data,
         root: None,
-        granted: &[Capability::Exec, Capability::Network],
+        granted: &[Capability::Exec],
         program: &python,
         path_var: path_var.as_deref(),
         home: None,
@@ -105,6 +108,9 @@ fn expect_all(script: &str, error: &str, count: usize) {
 
 #[test]
 fn rarely_used_kernel_features_look_absent() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -133,6 +139,9 @@ fn rarely_used_kernel_features_look_absent() {
 
 #[test]
 fn namespaces_and_mounts_are_refused() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -158,6 +167,9 @@ fn namespaces_and_mounts_are_refused() {
 
 #[test]
 fn only_common_socket_families_exist() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -181,6 +193,9 @@ fn only_common_socket_families_exist() {
 
 #[test]
 fn kernel_tls_cannot_be_turned_on() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -196,6 +211,9 @@ fn kernel_tls_cannot_be_turned_on() {
 /// What ordinary programs need still works.
 #[test]
 fn ordinary_programs_still_work() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }

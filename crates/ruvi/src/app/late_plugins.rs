@@ -153,6 +153,9 @@ pub(crate) fn plugins_installed(
         let (loaded, skipped) = services.late_plugins.load(config, &paths);
         warnings = skipped;
         if let Some(mut ext) = loaded {
+            if let Some(tables) = &services.config_reload.latest_sites {
+                ext.set_sites(tables);
+            }
             warnings.extend(ext.bind(modal));
             ext.start_startup_plugins(None, services.late_plugins.term_size);
             services

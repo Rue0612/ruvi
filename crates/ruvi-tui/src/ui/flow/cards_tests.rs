@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::grid::Cell;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
     FlowCardState, FlowEdgeState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace,
@@ -102,15 +103,20 @@ impl Drawn {
         rows.join("\n")
     }
 
-    /// The color of the first cell of `text`.
-    fn color(&self, text: &str) -> Color {
+    /// The first cell of `text`.
+    fn cell(&self, text: &str) -> &Cell {
         let (row, line) = (0..self.grid.height())
             .map(|r| (r, self.grid.row_text(r)))
             .find(|(_, line)| line.contains(text))
             .unwrap_or_else(|| panic!("no {text:?} in\n{}", self.text()));
         let before = &line[..line.find(text).unwrap()];
         let col = u16::try_from(before.width()).unwrap();
-        self.grid.get(row, col).unwrap().fg
+        self.grid.get(row, col).unwrap()
+    }
+
+    /// The color of the first cell of `text`.
+    fn color(&self, text: &str) -> Color {
+        self.cell(text).fg
     }
 
     /// The background of the first cell of `text`.
@@ -132,11 +138,13 @@ fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]
     let sizes = MapSizes {
         textwidth: 80,
         view: size,
+        line_detour: 30,
     };
     let map = view.layout(session, sizes);
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
+        gliding: &[],
         title: &session.title,
         summary: &session.summary,
         keys,
@@ -452,6 +460,9 @@ fn a_folder_with_the_cursor_has_the_selected_background() {
     let drawn = draw(&store, &MapView::default(), AREA, &[]);
     assert_eq!(drawn.bg("Interface"), UiTheme::default().map.selected_bg);
 }
+
+#[path = "cards_a11y_tests.rs"]
+mod a11y;
 
 #[path = "cards_links_tests.rs"]
 mod links;

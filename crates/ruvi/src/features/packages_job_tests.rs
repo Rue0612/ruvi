@@ -1,4 +1,4 @@
-//! What `:Packages` jobs report while they run and after they end.
+//! What `:packages` jobs report while they run and after they end.
 
 use super::tests::Rig;
 use super::*;

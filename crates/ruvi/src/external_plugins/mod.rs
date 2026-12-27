@@ -16,18 +16,22 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
+mod browser;
 mod chat_actions;
+mod chat_images;
 mod chat_mirror;
 mod chat_tab;
 mod commit;
 mod complete;
 pub(crate) mod confirm;
+pub mod diagnostics_set;
 mod dispatch;
 mod docked;
 mod docked_keys;
 pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
+mod help_read;
 pub(crate) mod home;
 mod home_actions;
 mod home_draw;
@@ -39,8 +43,13 @@ mod load;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_marks;
 mod map_menu;
 mod map_minimap;
+mod map_owners;
+mod map_pointer;
+mod map_read;
+mod map_review;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -51,6 +60,7 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
 mod ui_loop;
@@ -82,7 +92,7 @@ pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
-    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
 pub(crate) use self::right_click::{MenuRun, Offer};
@@ -95,16 +105,21 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
+    map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
 
 fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn take_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| invalid(format!("bad params: {err}")))
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {
@@ -152,8 +167,14 @@ pub struct Externals {
     packages: PackageBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
     project_root: Option<PathBuf>,
+    /// The site list of each plugin that asks for sites.
+    sites: BTreeMap<String, sites::Listed>,
+    /// The tables of the last save, once one changed `sites`.
+    site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
+    /// The plugins with `project-read`.
+    project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
     /// Last editor area `(cols, rows)` known for `home/show`.
@@ -185,6 +206,10 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
+        self.ui.maps.set_motion_options(config);
+        self.ui.browser.clone_from(&config.browser);
+        self.ui.docked.image_options.clone_from(&config.images);
+        self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 
@@ -383,7 +408,7 @@ impl Externals {
         self.declared.is_empty()
     }
 
-    /// Status of every registered external plugin (for `:Plugins`). Never blocks.
+    /// Status of every registered external plugin (for `:plugins`). Never blocks.
     #[must_use]
     pub fn status(&self) -> BTreeMap<String, PluginStatus> {
         self.host.status()

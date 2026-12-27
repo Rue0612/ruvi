@@ -99,6 +99,7 @@ fn locked(url: &str, rev: &str, sha: &str) -> LockedPlugin {
         version: Some("1.0.0".into()),
         rev: rev.into(),
         binaries: [(current_platform(), sha.to_owned())].into(),
+        ..LockedPlugin::default()
     }
 }
 

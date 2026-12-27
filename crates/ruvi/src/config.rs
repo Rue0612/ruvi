@@ -205,14 +205,14 @@ impl Default for TreesitterConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer"]`).
+    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
     pub ensure_installed: Vec<String>,
 }
 
 impl Default for ServersConfig {
     fn default() -> Self {
         Self {
-            ensure_installed: vec!["rust_analyzer".to_owned()],
+            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
         }
     }
 }
@@ -443,6 +443,12 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// The system's own opener of web pages.
+const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
 /// Default `plugin_host.view_float_width` (percent of the screen).
 const DEFAULT_VIEW_FLOAT_WIDTH: u8 = 60;
 /// Default `plugin_host.view_float_height` (percent of the screen).
@@ -664,6 +670,10 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
+    /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
+    pub browser: Vec<String>,
+    /// Images passed to a chat (`:help images`).
+    pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -690,10 +700,17 @@ pub struct RuviConfig {
     pub scrolloff: u16,
     /// The widest a paragraph gets, in cells (`80`).
     pub textwidth: u16,
+    /// The columns a line of a map of cards may go round, beyond half as long
+    /// again as the straight way, before it is left out (`30`).
+    pub map_line_detour: u16,
     /// The minimap full-screen code in the map tab starts with (`"current_level"`).
     pub default_minimap: DefaultMinimap,
     /// How many minimaps show at once over full-screen code (`1`; `0` none).
     pub max_minimaps: u8,
+    /// The map glides when it moves, instead of jumping (`true`).
+    pub map_smooth_scroll: bool,
+    /// How long that glide takes, in milliseconds (`150`).
+    pub map_smooth_scroll_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -785,6 +802,8 @@ impl Default for RuviConfig {
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
             ],
+            browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
+            images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
@@ -804,8 +823,11 @@ impl Default for RuviConfig {
             cursorline: true,
             scrolloff: 10,
             textwidth: 80,
+            map_line_detour: 30,
             default_minimap: DefaultMinimap::CurrentLevel,
             max_minimaps: 1,
+            map_smooth_scroll: true,
+            map_smooth_scroll_duration: 150,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -902,6 +924,7 @@ impl RuviConfig {
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
             textwidth: self.textwidth,
+            map_line_detour: self.map_line_detour,
         }
     }
 
@@ -1069,6 +1092,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
     out
 }
 
+mod approve;
+pub use approve::{
+    APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
+};
 mod git_signs;
 pub mod history;
 pub mod report;

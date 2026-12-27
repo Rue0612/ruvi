@@ -12,6 +12,20 @@ use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
 
+/// The time until the next frame of an animation: the preview tab's word or
+/// the map's glide.
+pub(crate) fn animation_wait(
+    editor: &EditorState,
+    services: &RuntimeServices,
+    now: Instant,
+) -> Option<std::time::Duration> {
+    let glide = services.externals.as_ref().and_then(Externals::glide_wait);
+    [editor.animation_wait(now), glide]
+        .into_iter()
+        .flatten()
+        .min()
+}
+
 /// Feeds a key to the review, home or flow on screen.
 /// Returns `Some(redraw)` when one of them took it.
 pub(crate) fn key(
@@ -28,6 +42,9 @@ pub(crate) fn key(
         editor,
         modal,
     ) {
+        if let Some(problem) = externals.plugin_ui_mut().take_image_notice() {
+            modal.set_status_message(Some(problem));
+        }
         if let Some(message) = super::pending::open_if_asked(editor, services) {
             modal.set_status_message(Some(message));
         }
@@ -58,6 +75,8 @@ pub(crate) fn tab_key(
     let normal = is_idle(modal);
     ui.input_key(kp, editor, normal)
         || (normal
+            // `"+y` or `3y` started a copy, so its `y` approves nothing.
+            && !modal.waits_for_key()
             && ui
                 .chats
                 .answer_key(kp, editor, modal.registry(), std::time::Instant::now()))
@@ -126,6 +145,8 @@ pub(crate) fn mouse(
             externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }
+        MouseKind::Drag(MouseButton::Left) if externals.plugin_ui_drag(editor, at) => true,
+        MouseKind::Up(MouseButton::Left) if externals.plugin_ui_release() => true,
         MouseKind::Drag(_) | MouseKind::Up(_) => externals.plugin_ui().over_chat(editor, at),
         _ => false,
     }
@@ -282,6 +303,21 @@ pub(crate) fn render_docked(
         let theme = theme.for_plugin(&input.plugin);
         docked_status::render(&input.status, statusline, end, grid, &theme);
     }
+}
+
+/// Says that a review arrived, and takes that message back once the user is
+/// looking at the review. Returns whether the message changed.
+pub(crate) fn announce(ui: &mut PluginUi, editor: &EditorState, modal: &mut ModalEngine) -> bool {
+    let arrived = ui.take_announcement();
+    let changed = arrived.is_some();
+    if changed {
+        modal.set_status_message(arrived);
+    }
+    let seen = ui.is_seen(modal.status_message(), editor);
+    if seen {
+        modal.set_status_message(None);
+    }
+    changed || seen
 }
 
 #[cfg(test)]

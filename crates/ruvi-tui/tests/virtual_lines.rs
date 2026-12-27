@@ -388,3 +388,29 @@ fn diagnostic_underlines_and_float_are_distinguishable_under_no_color() {
     assert!(float_output.contains("2. W: also warn"));
     assert_no_color_sgr(float_output);
 }
+
+/// A plugin's message shows under its line (decision 0054), not after it.
+#[test]
+fn a_plugin_message_is_drawn_under_its_line() {
+    let mut editor = EditorState::new();
+    let buffer = editor.open_text("one\n  two\nsix\n", None);
+    editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    let diagnostic = Diagnostic {
+        range: 6..9,
+        severity: DiagnosticSeverity::Error,
+        message: "wrong".to_owned(),
+        source: None,
+        code: None,
+        server: "plugin:demo".to_owned(),
+    };
+    assert!(editor.publish_diagnostics(buffer, "plugin:demo", BufferVersion(0), vec![diagnostic]));
+    // As the frame after a plugin marks a line, with the sizes unchanged.
+    editor.sync_diagnostic_lines();
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
+    let rows: Vec<String> = (0..4).map(|r| grid.row_text(r)).collect();
+    assert!(rows[1].ends_with("two"), "{rows:?}");
+    assert!(rows[2].ends_with("  ╰─ wrong"), "{rows:?}");
+    assert!(rows[3].ends_with("six"), "{rows:?}");
+}

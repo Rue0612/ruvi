@@ -316,7 +316,8 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     assert_eq!(ui.reviews.store.sessions().len(), 1);
     assert!(ui.take_notices().is_empty());
     // An answer that comes after the review is gone applies nothing.
-    ui.cancel_review(&mut editor);
+    let here = ui.reviews.in_tab(editor.active_tab_id()).unwrap();
+    ui.cancel_review(here, &mut editor);
     assert!(ui.finish_review(id, &mut editor).is_some());
 }
 
@@ -344,4 +345,38 @@ fn finishing_keeps_a_file_opened_beside_the_review() {
     assert!(kept.is_dirty());
     assert_eq!(kept.rope().to_string(), "my notes");
     assert_eq!(editor.tabs()[&tab].len(), 1);
+}
+
+/// A file that goes shows its old text beside nothing, in every view, with
+/// the cursor there, and neither side can be edited.
+#[test]
+fn a_deleted_file_shows_its_old_text_and_cannot_be_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.rs");
+    for text in [BEFORE, ""] {
+        std::fs::write(&path, text).unwrap();
+        let on_disk = ruvi_core::io::load_file(&path).unwrap();
+        let mut review = session(&[("a.rs", BEFORE, AFTER)]);
+        review.files[0] = ReviewFile::deletion_of(path.clone(), &on_disk);
+        review.layout = ReviewLayout::Inline;
+        let mut editor = EditorState::new();
+        let mut ui = PluginUi::default();
+        let id = ui.reviews.store.insert(review);
+        ui.reviews.open_view(&mut editor, id);
+        for _ in 0..3 {
+            let _ = ui.sync_reviews(&mut editor);
+            let tab = editor.active_tab_id();
+            let bar = ui.reviews.snapshot_in_tab(tab).unwrap();
+            assert_eq!(bar.layout, ReviewLayout::SideBySide);
+            assert!(bar.files[0].deletes);
+            assert_eq!(bar.active_decision, Some(HunkDecision::Pending));
+            assert_eq!(editor.tabs()[&tab].len(), 2);
+            assert_eq!(editor.active_buffer().rope().to_string(), text);
+            assert!(type_at_start(&mut editor, "x").is_err());
+            assert!(ui.reviews.toggle_view(&mut editor));
+        }
+        let draft = ui.reviews.draft_of(id, 0).unwrap();
+        let _ = editor.switch_buffer(draft);
+        assert!(type_at_start(&mut editor, "x").is_err());
+    }
 }

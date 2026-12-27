@@ -1,7 +1,7 @@
 //! Where a chat is on its plugin's map (decision 0052): one line over the
 //! chat with the way to it, and the key that shows its card.
 
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::FlowSession;
 use ruvi_core::flow::map::MapView;
 use ruvi_core::layout::Rect;
@@ -40,7 +40,7 @@ impl ChatTab {
         }
     }
 
-    /// Asks the plugin to show the chat's card on the map.
+    /// Asks the plugin to show its map, on the chat's card when it has one.
     pub(super) fn map_notice(&self) -> Notice {
         let params = ChatMapParams {
             tab: TabRef(self.tab.0),
@@ -100,6 +100,25 @@ impl ChatTabs {
         let has_card = notice.is_some();
         self.outgoing.extend(notice);
         has_card
+    }
+
+    /// Asks the plugin for its map, from a chat with a card there or not.
+    pub(crate) fn ask_for_map(&mut self, editor: &EditorState) {
+        let notice = self.active_mut(editor).map(|chat| chat.map_notice());
+        self.outgoing.extend(notice);
+    }
+
+    /// The chat of `plugin` the user was in last.
+    pub(crate) fn last_of(&self, plugin: &str, editor: &EditorState) -> Option<TabId> {
+        let mut recent = editor.recent_windows().iter();
+        recent.find_map(|window| {
+            let mut chats = self.tabs.iter().filter(|chat| chat.plugin == plugin);
+            let in_tab = |chat: &&ChatTab| {
+                let windows = editor.tabs().get(&chat.tab);
+                windows.is_some_and(|windows| windows.contains(window))
+            };
+            chats.find(in_tab).map(|chat| chat.tab)
+        })
     }
 
     /// The map of the minimap over the chat of the active tab.

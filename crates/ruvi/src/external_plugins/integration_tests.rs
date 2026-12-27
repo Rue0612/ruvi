@@ -131,7 +131,7 @@ keys = [{ mode = "n", lhs = "<leader>jd", command = "Demo", desc = "Demo" }]
     externals.shutdown();
 }
 
-/// A plugin whose `:Edit <buffer> <version>` inserts `hi` at the start of
+/// A plugin whose `:InsertHi <buffer> <version>` inserts `hi` at the start of
 /// the buffer through `editor/edit`, then reports the answer it got as a
 /// command error so the test can read it on the command line.
 const EDIT_FIXTURE: &str = r#"
@@ -207,8 +207,8 @@ while true; do
 done
 "#;
 
-/// Installs `EDIT_FIXTURE` as plugin `edit`, requesting `editor-write`
-/// and allowed `allow`, then runs `:Edit` on a fresh buffer. Returns the
+/// Installs `EDIT_FIXTURE` as plugin `edit`, requesting `editor-write` and `help-read`
+/// and allowed `allow`, then runs `:InsertHi` on a fresh buffer. Returns the
 /// buffer text afterwards and the message the plugin reported.
 fn run_edit_plugin(
     fixture: &str,
@@ -241,10 +241,10 @@ protocol = 1
 command = ["sh", "run.sh"]
 
 [activation]
-commands = [{ name = "Edit", desc = "Insert hi" }]
+commands = [{ name = "InsertHi", desc = "Insert hi" }]
 
 [permissions]
-request = ["editor-write"]
+request = ["editor-write", "help-read"]
 "#,
     )
     .unwrap();
@@ -273,7 +273,7 @@ request = ["editor-write"]
     let mut editor = ruvi_core::editor::EditorState::new();
     let buffer = editor.open_text("world\n", None);
     let version = editor.buffer(buffer).unwrap().version().0;
-    let id = command_id("edit", "Edit");
+    let id = command_id("edit", "InsertHi");
     assert!(externals.run_command(&id, format!("{} {version}", buffer.0)));
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -314,4 +314,36 @@ fn a_plugin_without_editor_write_cannot_edit() {
     let (text, message) = run_edit_plugin(EDIT_FIXTURE, Vec::new());
     assert_eq!(text, "world\n");
     assert!(message.contains("-32010"), "{message}");
+}
+
+/// Runs `method`, which takes no parameters, from a plugin allowed `allow`.
+fn call_from_plugin(method: &str, allow: Vec<ruvi_core::plugin_api::Capability>) -> String {
+    let edit = EDIT_FIXTURE.lines().find(|l| l.contains("editor/edit"));
+    let call = format!(
+        "      send \"{{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":7,\\\"method\\\":\\\"{method}\\\"}}\""
+    );
+    // The start is enough, without what would need escaping in the report.
+    let fixture = EDIT_FIXTURE
+        .replace(edit.unwrap(), &call)
+        .replace("tr -d '\"'", "tr -d '\"\\\\' | head -c 200");
+    run_edit_plugin(&fixture, allow).1
+}
+
+// Why: Ruvi's documentation has a permission of its own, which no other one
+// gives, and which gives nothing else (decision 0064).
+#[test]
+fn a_plugin_reads_the_documentation_only_with_help_read() {
+    use ruvi_core::plugin_api::Capability;
+    for (method, part) in [
+        ("help/keys", "leader:<Space>"),
+        ("help/topics", "name:index"),
+    ] {
+        let answer = call_from_plugin(method, vec![Capability::HelpRead]);
+        assert!(answer.contains(part), "{answer}");
+        let others = vec![Capability::EditorRead, Capability::EditorWrite];
+        let refused = call_from_plugin(method, others);
+        assert!(refused.contains("-32010"), "{refused}");
+    }
+    let refused = call_from_plugin("editor/state", vec![Capability::HelpRead]);
+    assert!(refused.contains("-32010"), "{refused}");
 }

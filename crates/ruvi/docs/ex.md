@@ -2,23 +2,25 @@
 
 `:` opens the command line, `<CR>` runs it, `<Esc>` or `<C-c>` cancels.
 
+A command's name works in any case: `:packages` and `:Packages` are the same, and so are a plugin's. What follows the name keeps its case. The one exception is Vim's `:tabN` (previous tab), which is not `:tabn` (next tab).
+
 ## Files and quitting
 
 - `:w [file]` / `:w! [file]` — Save, or write a copy to `file` / force (`:help files`)
-- `:q` / `:q!` — Close the window, and the file if nothing else shows it (`:help open-files`); the last window quits (`E37` with unsaved changes). `:q!` drops the changes
+- `:q` / `:q!` — Close the window, and the file if nothing else shows it (`:help open-files`); the last window quits. With unsaved changes `:q` asks first (`:help confirm`); `:q!` drops them
 - `:wq` / `:wq!` / `:x` / `:x!` — Save and quit
 - `:qa` / `:qa!` / `:wqa` — Quit all / discard all / save all and quit
-- `:wa` (`:wall`) — Save every changed file that has a name
+- `:wa` (`:wall`) — Save every changed file. One without a name can't be written: the others are, then an error says so (`:wqa` doesn't quit)
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
 - `:e!` — Reload from disk, dropping unsaved changes
-- `:LspRename {name}` — Rename the symbol under the cursor (`:help lsp`)
-- `:LspInfo` — Show the language servers: running, starting, failed, untrusted and off-limits
-- `:LspRestart [server]` — Stop and start the language servers (or one), also one that failed to start
-- `:Trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
-- `:Plugins` — Show external plugin states, crash counts, and last errors
-- `:PluginRestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
-- `:ReviewRejectHunk {reason}` / `:ReviewRejectFile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
+- `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
+- `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
+- `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
+- `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
+- `:plugins` — Show external plugin states, crash counts, and last errors
+- `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
+- `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 
 ## Open Files
 
@@ -55,13 +57,20 @@ Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` an
 
 ## `:confirm` Interactive Prompt
 
-- `:confirm <cmd>` — Ask about unsaved changes instead of failing (`:confirm q`, `:confirm qa`, `:confirm e`)
-  - `s` **Save** — Save and go on. Not offered for a file without a name
-  - **Close without saving** — Drop the changes. It has no letter: choose it with `j` / `k` and `<CR>`
-  - `c` **Cancel** — Also `<Esc>`
-- `:set confirm` / `:set noconfirm` — Always ask on `:q` and `:qa` when Ruvi would quit, and on `:e` with no file, or don't (the default for now)
+A command that would lose unsaved changes asks first:
+
+- `s` **Save** — Save and go on. With several files, it saves them all. Not offered when one has no name
+- **Close without saving** — Drop the changes. It has no letter: choose it with `j` / `k` and `<CR>`
+- `c` **Cancel** — Also `<Esc>`
+
+Several files are asked about in one question that names them. A save that fails never quits.
+
+- `confirm` in `config.toml`, or `:set confirm` / `:set noconfirm` — Ask when quitting (`:q`, `:qa`, `:wq`, `:x`, `ZZ`) or `:e` with no file would lose changes (on by default), or fail with `E37`
+- `:confirm <cmd>` — Ask for this command even with `noconfirm` (`:confirm qa`)
 
 Closing a file with unsaved changes while others stay open always asks.
+
+When a save that was waiting for the formatter fails while you type a command, `<CR>` shows the error instead of running it.
 
 ## `:set` Options
 
@@ -85,5 +94,5 @@ Closing a file with unsaved changes while others stay open always asks.
 - `:lne` (`:lnext`), `:lp` (`:lprev`, `:lprevious`), `:lfir` (`:lfirst`), `:lla` (`:llast`), `:ll`, `:lop` (`:lopen`), `:lcl` (`:lclose`)
 - `:diffthis`, `:diffoff`, `:diffs` (`:diffsplit`), `:windo diffthis`
 - `:h` (`:help`) — Open a topic, option, key or command
-- `:Packages` — Package screen (`:help packages`)
+- `:packages` — Package screen (`:help packages`)
 - `:se` (`:set`) — `:set wrap?` is not supported

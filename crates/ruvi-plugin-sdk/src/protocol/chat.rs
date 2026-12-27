@@ -29,6 +29,11 @@ pub enum ChatBlockKind {
     Permission,
     /// A note from the plugin.
     Notice,
+    /// A note the user should not miss, in the theme's warning color.
+    Warning,
+    /// An image: `text` is its absolute path. Ruvi draws a card with what
+    /// the file is, and opens it in the user's viewer.
+    Image,
 }
 
 /// One block a plugin adds.

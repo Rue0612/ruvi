@@ -10,6 +10,7 @@
 mod afar;
 mod around;
 mod build;
+mod camera;
 mod follow;
 mod nav;
 mod place;
@@ -21,11 +22,12 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
-pub use self::nav::{MapDirection, MapPlacement, PAN_ROWS};
+pub use self::camera::MapPlacement;
+pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
-use super::card::{FlowCardState, FlowLayout};
+use super::card::{FlowCardState, FlowLayout, FlowSpan};
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -42,8 +44,8 @@ pub enum MapZoom {
     /// The whole map, titles only, with the links drawn.
     #[default]
     Titles,
-    /// The selected node and its neighbors grow until their explanation
-    /// fits inside them.
+    /// Each box also says what its change is, on a second line, and the
+    /// selected one grows until its explanation fits inside it.
     Part,
 }
 
@@ -104,8 +106,11 @@ pub struct MapBox {
     pub id: String,
     /// The title on the first line.
     pub title: String,
-    /// The explanation lines under the title, wrapped (empty unless the
-    /// box grew).
+    /// The second line: what changed, or how much a group holds. Empty when
+    /// there is nothing to say, or only titles show.
+    pub note: Vec<FlowSpan>,
+    /// The explanation lines under those, wrapped (empty unless the box
+    /// grew). An empty first line parts them from [`Self::note`].
     pub body: Vec<String>,
     /// What the box stands for.
     pub kind: MapBoxKind,
@@ -206,6 +211,9 @@ pub struct MapLayout {
     pub shape: FlowLayout,
     /// Precomputed hub-entry state for [`FlowLayout::Around`] maps.
     pub can_enter_hub: bool,
+    /// The columns a link between two cards may go round, beyond half as
+    /// long again as the straight way, before it is left out.
+    pub line_detour: usize,
 }
 
 impl MapLayout {
@@ -235,11 +243,15 @@ impl MapLayout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MapSizes {
     /// The widest a paragraph gets (`textwidth`): a growing box wraps its
-    /// explanation at this width.
+    /// explanation at this width, or sooner to leave the other columns in the
+    /// view.
     pub textwidth: usize,
     /// Columns and rows of the view: the cards of an
-    /// [`FlowLayout::Around`] map take their size from it.
+    /// [`FlowLayout::Around`] map take their size from it, and a growing box
+    /// its width.
     pub view: (usize, usize),
+    /// `map_line_detour`: see [`MapLayout::line_detour`].
+    pub line_detour: usize,
 }
 
 /// A map the user went through to the one on screen.
@@ -314,6 +326,9 @@ pub struct MapView {
     /// that come later don't move what is on screen. `None` until the user
     /// moved the view: a map with a middle is centered then.
     pub scrolled: Option<(usize, usize)>,
+    /// The map cell at the view's top left after the user dragged the map,
+    /// which may be off the map. It holds until the view is framed again.
+    pub dragged: Option<(isize, isize)>,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -326,6 +341,7 @@ impl PartialEq for MapView {
             && self.level == other.level
             && self.came == other.came
             && self.scrolled == other.scrolled
+            && self.dragged == other.dragged
     }
 }
 

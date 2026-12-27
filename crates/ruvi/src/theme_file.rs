@@ -174,13 +174,13 @@ pub struct ThemeFile {
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).
     pub yank_bg: Option<String>,
-    /// `:Packages`: an installed, current package.
+    /// `:packages`: an installed, current package.
     pub packages_ok_fg: Option<String>,
-    /// `:Packages`: a package with an update available.
+    /// `:packages`: a package with an update available.
     pub packages_outdated_fg: Option<String>,
-    /// `:Packages`: a failed job and error messages.
+    /// `:packages`: a failed job and error messages.
     pub packages_failed_fg: Option<String>,
-    /// `:Packages`: the running job.
+    /// `:packages`: the running job.
     pub packages_busy_fg: Option<String>,
     /// Plugin views: highlighted text in plugin views.
     pub plugin_accent_fg: Option<String>,

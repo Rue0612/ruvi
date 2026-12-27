@@ -29,7 +29,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-core/src/packages/mod.rs", 666),
     ("ruvi-core/src/packages/servers.rs", 653),
     ("ruvi-core/src/packages/status.rs", 541),
-    ("ruvi-core/src/treesitter/language.rs", 503),
     ("ruvi-core/src/treesitter/tests.rs", 742),
     ("ruvi-core/tests/wave2a_contracts.rs", 607),
     ("ruvi-core/tests/wave2b_persistence.rs", 585),
@@ -49,7 +48,7 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi-modal/src/lua_pattern.rs", 513),
     ("ruvi-modal/src/motions.rs", 2940),
     ("ruvi-modal/src/operators.rs", 741),
-    ("ruvi-modal/src/scopes.rs", 973),
+    ("ruvi-modal/src/scopes.rs", 953),
     ("ruvi-modal/src/search.rs", 867),
     ("ruvi-modal/src/tests.rs", 949),
     ("ruvi-modal/tests/challenger_regressions.rs", 927),
@@ -70,10 +69,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi/src/main.rs", 885),
     ("ruvi/src/tests.rs", 672),
     ("ruvi/src/theme.rs", 537),
-    ("ruvi/tests/challenger_regressions.rs", 606),
-    ("ruvi/tests/sandbox_exec.rs", 532),
-    ("ruvi/tests/wave2a_e2e.rs", 511),
-    ("ruvi/tests/wave2b_e2e.rs", 575),
     ("ruvi/tests/wave2b_file_tree.rs", 930),
 ];
 

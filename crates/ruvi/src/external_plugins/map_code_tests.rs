@@ -93,7 +93,7 @@ fn enter_shows_the_code_with_its_note() {
         .iter()
         .filter_map(|l| match l.kind {
             VirtualLineKind::Note { indent, title, .. } => Some((l.text.as_str(), indent, title)),
-            VirtualLineKind::Deleted => None,
+            VirtualLineKind::Deleted | VirtualLineKind::Diagnostic { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -119,7 +119,7 @@ fn moving_off_the_code_node_or_zooming_out_shows_the_map() {
     let _ = ui.map_command(ENTER, &mut editor);
     let _ = ui.map_command(PREV_NODE, &mut editor);
     assert!(ui.maps.code_in(tab).is_none());
-    assert_eq!(editor.tab_dock_rows(tab), 0);
+    assert_eq!(editor.tab_dock_rows(tab), 1, "the map has its bar too");
     assert_eq!(showing(&editor), "");
     assert_eq!(editor.active_key_layer(), None);
 
@@ -204,7 +204,7 @@ fn the_note_fits_a_narrow_window() {
         .iter()
         .filter_map(|l| match l.kind {
             VirtualLineKind::Note { indent, width, .. } => Some(indent + width),
-            VirtualLineKind::Deleted => None,
+            VirtualLineKind::Deleted | VirtualLineKind::Diagnostic { .. } => None,
         })
         .collect();
     assert!(notes.len() > 2, "the explanation wraps: {notes:?}");
