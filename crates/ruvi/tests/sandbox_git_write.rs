@@ -157,7 +157,7 @@ fn git_write_with_project_write_keeps_code_read_only_under_bubblewrap() {
     }
 }
 
-/// No record of a worktree can be changed, made or removed, with Landlock
+/// No record of a worktree can be changed or made, with Landlock
 /// alone and inside bubblewrap: neither one from before the plugin started nor
 /// one that says it is the plugin's.
 #[test]
