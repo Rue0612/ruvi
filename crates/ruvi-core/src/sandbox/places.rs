@@ -50,7 +50,11 @@ pub struct Place {
     /// Device and inode, or `None` when nothing was there.
     id: Option<(u64, u64)>,
     /// Kept open, so that the system gives the inode to no other file.
-    _open: Option<Arc<File>>,
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only a service's sandboxes read it")
+    )]
+    open: Option<Arc<File>>,
 }
 
 impl PartialEq for Place {
@@ -64,16 +68,16 @@ impl Eq for Place {}
 impl Place {
     const NOTHING: Self = Self {
         id: None,
-        _open: None,
+        open: None,
     };
 
     /// Opens `real` without following any link in it.
-    fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
+    pub(super) fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
         match open_without_links(real) {
             Ok(None) => Err(Refused::Link(real.to_path_buf())),
             Ok(Some((file, meta))) if meta.is_dir() || !folder => Ok(Self {
                 id: Some(file_id(&meta)),
-                _open: file.map(Arc::new),
+                open: file.map(Arc::new),
             }),
             Ok(Some(_)) => Err(Refused::Link(real.to_path_buf())),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::NOTHING),
@@ -82,6 +86,20 @@ impl Place {
                 source,
             }),
         }
+    }
+
+    /// Opens `real` without following any link in it. `None` when nothing is
+    /// there.
+    #[cfg(target_os = "linux")]
+    pub(super) fn find(real: &Path) -> Result<Option<Self>, Refused> {
+        let place = Self::open(real, false)?;
+        Ok(place.id.is_some().then_some(place))
+    }
+
+    /// The file itself, kept open since the check.
+    #[cfg(target_os = "linux")]
+    pub(super) fn file(&self) -> Option<&Arc<File>> {
+        self.open.as_ref()
     }
 
     /// Whether the open `file` is the one that was there.
@@ -111,7 +129,7 @@ impl Place {
         let (device, inode) = arg.split_once(ID_SEPARATOR)?;
         Some(Self {
             id: Some((device.parse().ok()?, inode.parse().ok()?)),
-            _open: None,
+            open: None,
         })
     }
 }
@@ -377,7 +395,7 @@ impl Places {
         let place = Place::open(&self.real(path), false)?;
         Ok(Place {
             id: place.id,
-            _open: None,
+            open: None,
         })
     }
 

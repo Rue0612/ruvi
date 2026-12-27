@@ -9,13 +9,18 @@ rust-version.workspace = true
 [features]
 default = []
 tokio = ["dep:tokio"]
+services = ["dep:rustix"]
 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1.53", default-features = false, features = ["io-util", "sync"], optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["net"], optional = true }
+
 [dev-dependencies]
+tempfile = { workspace = true }
 tokio = { version = "1.53", default-features = false, features = ["io-util", "macros", "rt", "sync"] }
 
 [lints]
