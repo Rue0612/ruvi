@@ -13,7 +13,7 @@ use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
 use crate::io::IoError;
 use crate::layout::ChangeList;
-use crate::sandbox::real_path;
+use crate::sandbox::{Led, lead_plugin, real_path};
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -500,6 +500,18 @@ impl Buffer {
     #[must_use]
     pub fn real_path(&self) -> Option<&Path> {
         self.real_path.as_deref()
+    }
+
+    /// [`Self::real_path`], and whether a link on the way there leads to
+    /// nothing. When the bound path leads to another file by now, what is on
+    /// that way isn't told.
+    #[must_use]
+    pub fn led(&self) -> Option<Led> {
+        let (path, real) = (self.path.as_ref()?, self.real_path.clone()?);
+        let path = std::path::absolute(path).ok()?;
+        let nowhere = lead_plugin(&path, &|_| true)
+            .is_some_and(|led| led.nowhere && shown_path(&led.real) == real);
+        Some(Led { real, nowhere })
     }
 
     /// [`Self::real_path`], when the bound path still leads there.

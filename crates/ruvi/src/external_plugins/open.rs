@@ -98,7 +98,8 @@ fn resolve_and_authorize(
 /// The file of the buffer that the user opened by this very `path`.
 fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
     let mut buffers = editor.buffer_ids().filter_map(|id| editor.buffer(id));
-    let buffer = buffers.find(|buf| buf.path().is_some_and(|own| own == path))?;
+    let named = |own: &PathBuf| std::path::absolute(own).is_ok_and(|own| own == path);
+    let buffer = buffers.find(|buf| buf.path().is_some_and(named))?;
     Some(buffer.same_real_path().ok()??.to_path_buf())
 }
 

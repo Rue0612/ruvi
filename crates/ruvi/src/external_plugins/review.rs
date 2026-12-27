@@ -16,7 +16,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
-use ruvi_core::sandbox::{Led, lead_plugin};
+use ruvi_core::sandbox::Led;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -271,17 +271,10 @@ fn prepare_review_file(
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
     // The buffer is what changes, whatever path came with it.
-    if let Some((path, real)) = open_id.and_then(|id| {
+    if let Some((path, led)) = open_id.and_then(|id| {
         let buf = editor.buffer(id)?;
-        buf.path().zip(buf.real_path())
+        buf.path().zip(buf.led())
     }) {
-        // What the path leads to by now only counts if it is still that file.
-        let led = lead_plugin(path, &|_| true).filter(|led| led.real == real);
-        let real = real.to_path_buf();
-        let led = led.unwrap_or(Led {
-            real,
-            nowhere: false,
-        });
         refuse_git(&path.display().to_string(), &led)?;
     }
     if let Some(bid) = open_id {

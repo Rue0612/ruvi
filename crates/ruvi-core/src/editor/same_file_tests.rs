@@ -209,3 +209,24 @@ fn an_open_file_without_a_name_is_read() {
 
     assert_eq!(buffer.rope().to_string(), "piped\n");
 }
+
+/// What a buffer tells about its links: only while they lead to its file.
+#[test]
+fn a_buffer_knows_that_its_link_leads_nowhere() {
+    let (dir, _) = world();
+    let link = dir.path().join("new.txt");
+    symlink("missing.txt", &link).unwrap();
+    // As the user can type it, from the folder the tests run in.
+    let here = std::env::current_dir().unwrap();
+    let up: PathBuf = here.components().skip(1).map(|_| "..").collect();
+    let typed = up.join(link.strip_prefix("/").unwrap());
+
+    for path in [&link, &typed] {
+        let buffer = crate::io::load_file(path).unwrap();
+        assert!(buffer.led().unwrap().nowhere, "{}", path.display());
+    }
+    let buffer = crate::io::load_file(&link).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink("another.txt", &link).unwrap();
+    assert!(!buffer.led().unwrap().nowhere);
+}
