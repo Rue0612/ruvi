@@ -31,10 +31,10 @@ fn it_reaches_the_plugins_sites_and_those_of_the_sidecars() {
     let access = world("").resolve("work/repo").unwrap();
     assert_eq!(names(&access.sites), all);
 
-    // A table without a `url` is the plugin's own, not a program from outside.
+    // Also of one that the user installed, which has no `url`.
     let local = "local = { sites = [\"local.example.com\"] }\n";
     let access = world(local).resolve("work/repo").unwrap();
-    assert_eq!(names(&access.sites), all);
+    assert!(names(&access.sites).contains(&"local.example.com"));
 
     let one = entry("work/repo", &sidecar("one", "[\"else.example.com\"]"));
     let world = world(&one);

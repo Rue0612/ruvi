@@ -3,7 +3,7 @@
 Accepted, 2026-12-27. Extends 0057 to services. Completes 0068, 0069 and 0071.
 
 **Decision:**
-- **Which sites:** the plugin's `sites` that its manifest names too, and the `sites` in the table of each of its sidecars. The second ones are for the service alone, as the user wrote them. Without any, the service has no network.
+- **Which sites:** the plugin's `sites` that its manifest names too, and the `sites` in the table of each of its sidecars, also of one the user installed (a table without `url`). The second ones are for the service alone, as the user wrote them. Without any, the service has no network.
 - **The same filter as a plugin's,** one for each running service, in `ruvi --services`. Only that service's sandbox sees its socket, and the smaller sandboxes that it asks for never do.
 - **It never gets a site it didn't start with.** `ruvi --services` looks at `config.toml` every second while a service has sites, reads it again when it changed and every 10 seconds, and closes what is gone, with its open tunnels. No window has to be open. A new site counts from the next start, like everything else that a service gets. One that was taken away and is back counts at once.
 - **When it can't tell, it closes or asks again.** While a disk doesn't answer which sites are left, there are none. A `config.toml` that is wrong or can't be read changes nothing, as in a window, and is read again every second.

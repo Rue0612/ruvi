@@ -197,8 +197,8 @@ pub fn sidecar_specs(
 }
 
 /// The sites that `tables`, a value of `decl.config`, list for the sidecars of
-/// `plugin`, all together. As in [`sidecar_specs`], a table without a `url` is
-/// no sidecar.
+/// `plugin`, all together. A table without a `url` counts too: it is for a
+/// program that the user installed, which the service runs like the others.
 ///
 /// # Errors
 /// [`PackageError::Plugin`] when a `sites` is not a list of site names.
@@ -209,8 +209,7 @@ pub(super) fn sidecar_sites(
     let mut found = BTreeSet::new();
     let tables = tables.and_then(toml::Value::as_table);
     for (name, value) in tables.into_iter().flatten() {
-        let table = value.as_table().filter(|t| t.contains_key(URL_KEY));
-        let Some(sites) = table.and_then(|table| table.get(SITES_KEY)) else {
+        let Some(sites) = value.as_table().and_then(|table| table.get(SITES_KEY)) else {
             continue;
         };
         let sites: Vec<Site> =
