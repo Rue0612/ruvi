@@ -316,12 +316,29 @@ impl ProjectRoot {
         &self.path
     }
 
+    /// The project at `real`, a folder around this one or this one. No link is
+    /// followed: one that is there now wasn't when the project was opened.
+    #[must_use]
+    pub(super) fn around(&self, real: &Path) -> Self {
+        Self {
+            path: real.to_path_buf(),
+            real: real.to_path_buf(),
+            links: self.links.clone(),
+        }
+    }
+
+    /// Whether a link in `folder` was on the way to this project.
+    #[must_use]
+    pub fn linked_in(&self, folder: &Path) -> bool {
+        let folder = follow(folder).real;
+        self.links.iter().any(|link| link.starts_with(&folder))
+    }
+
     /// Whether a link in `folder` leads to this project outside it: the link,
     /// not the user, chose the project.
     #[must_use]
     pub fn leaves(&self, folder: &Path) -> bool {
-        let folder = follow(folder).real;
-        !self.real.starts_with(&folder) && self.links.iter().any(|l| l.starts_with(&folder))
+        !self.real.starts_with(follow(folder).real) && self.linked_in(folder)
     }
 
     /// Checks that the folder is still the same one.

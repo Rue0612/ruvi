@@ -37,6 +37,7 @@ impl World {
             "data/plugin-data/demo",
             "data/plugin-services/demo/1.0.0",
             "work/repo/sub",
+            "work/repo/src",
             "work/other",
         ] {
             std::fs::create_dir_all(base.join(name)).unwrap();
@@ -69,6 +70,7 @@ impl World {
             sites: &["api.example.com", "blocked.example.com"].map(|s| s.parse().unwrap()),
             plugins_dir: &self.at("data/plugins"),
             data_dir: &self.at("data/plugin-data/demo"),
+            private: &[&self.at("config/ruvi/config.toml"), &self.at("state")],
             own_files: &own_files,
             path_var: None,
             home: Some(&self.at("home")),
@@ -179,8 +181,8 @@ fn a_service_is_given_only_what_a_service_can_have() {
     assert!(refused.contains("`review`"), "{refused}");
 }
 
-/// The service works on the whole repository, with what the repository's
-/// folder is given. A window in a folder that is given less can't start it.
+/// The service works on the whole repository, so a folder inside that is given
+/// less would be opened by it, whichever folder the window has.
 #[test]
 fn a_folder_that_is_given_less_than_its_repository_starts_none() {
     for (limit, word) in [
@@ -191,10 +193,11 @@ fn a_folder_that_is_given_less_than_its_repository_starts_none() {
     ] {
         let table = format!("[[projects]]\npath = \"{{base}}/work/repo/sub\"\n{limit}\n");
         let world = World::new(&table);
-        assert!(world.resolve("work/repo").is_ok(), "{limit}");
-        let refused = world.refusal("work/repo/sub");
-        for part in [word, "/work/repo/sub", "/work/repo "] {
-            assert!(refused.contains(part), "{limit}: no {part} in: {refused}");
+        for opened in ["work/repo", "work/repo/sub", "work/repo/src"] {
+            let refused = world.refusal(opened);
+            for part in [word, "/work/repo/sub,", "/work/repo "] {
+                assert!(refused.contains(part), "{limit}: no {part} in: {refused}");
+            }
         }
     }
 }
@@ -212,13 +215,121 @@ fn some_folders_are_no_project_for_a_service() {
         let refused = world.refusal(opened);
         assert!(refused.contains(why), "{opened}: {refused}");
     }
-    symlink(
-        world.at("work/other"),
-        world.at("data/plugin-data/demo/link"),
-    )
-    .unwrap();
-    let refused = world.refusal("data/plugin-data/demo/link");
-    assert!(refused.contains("a link in a plugin's folder"), "{refused}");
+    // Without a home folder it could hold it unseen.
+    world.with("work/repo", |request| {
+        let request = ServiceRequest {
+            home: None,
+            ..*request
+        };
+        let refused = ServiceAccess::resolve(&request).unwrap_err();
+        assert!(matches!(refused, ServiceRefused::NoHome), "{refused}");
+    });
+}
+
+fn make_repository(git: &Path) {
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+}
+
+#[test]
+fn what_ruvi_keeps_from_services_is_in_no_project() {
+    let world = World::new("");
+    // Dotfiles with Ruvi's `config.toml`, and a folder inside them.
+    make_repository(&world.at("config/.git"));
+    for opened in [
+        "config",
+        "config/editor",
+        "config/ruvi",
+        "state",
+        "state/logs",
+        "data/plugins/another/source",
+        "data/plugin-services",
+        "data/plugin-services/another",
+        "data/plugin-sidecars/demo",
+        "data/servers/some-server",
+        "data/plugin-data/another/projects/k/work",
+        "data/plugin-data/demo/window",
+        "data/plugin-data/demo/projects",
+        "data/plugin-data/demo/projects/k",
+    ] {
+        std::fs::create_dir_all(world.at(opened)).unwrap();
+        let refused = world.refusal(opened);
+        assert!(
+            refused.contains("Ruvi's own folders"),
+            "{opened}: {refused}"
+        );
+    }
+}
+
+/// A worktree that a service made can be opened, and nothing around it.
+#[test]
+fn a_worktree_of_the_plugin_is_a_project_and_its_parents_are_not() {
+    let world = World::new("");
+    let work = "data/plugin-data/demo/projects/k/work";
+    std::fs::create_dir_all(world.at(work)).unwrap();
+    let access = world.resolve(work).unwrap();
+    assert_eq!(access.project.path(), world.at(work));
+
+    // The plugin makes a repository of the folder with all its projects.
+    make_repository(&world.at("data/plugin-data/demo/projects/.git"));
+    let refused = world.refusal(work);
+    assert!(refused.contains("Ruvi's own folders"), "{refused}");
+}
+
+#[test]
+fn a_link_in_a_plugins_folder_leads_to_no_project() {
+    let world = World::new("");
+    let own = "data/plugin-data/demo/projects/k/work";
+    for (at, target) in ["work/other", "data/plugin-data/another/x", own]
+        .into_iter()
+        .enumerate()
+    {
+        std::fs::create_dir_all(world.at(target)).unwrap();
+        let link = format!("data/plugin-data/demo/link{at}");
+        symlink(world.at(target), world.at(&link)).unwrap();
+        let refused = world.refusal(&link);
+        assert!(refused.contains("a link in a plugin's folder"), "{refused}");
+    }
+}
+
+/// The project was opened once. A link put in its place later chooses nothing.
+#[test]
+fn a_link_in_the_place_of_the_open_folder_is_not_followed() {
+    let world = World::new("");
+    let made = "data/plugin-data/demo/projects/k/work";
+    std::fs::create_dir_all(world.at(made)).unwrap();
+    for (opened, target) in [(made, "home"), ("work/repo/sub", "work/other")] {
+        world.with(opened, |request| {
+            let before = ServiceAccess::resolve(request).unwrap();
+            std::fs::remove_dir(world.at(opened)).unwrap();
+            symlink(world.at(target), world.at(opened)).unwrap();
+            let refused = ServiceAccess::resolve(request).unwrap_err();
+            assert!(refused.to_string().contains("is a link"), "{refused}");
+            // One resolved just before reaches only what it was resolved for.
+            match before.prepare(request) {
+                Ok(policy) => assert!(!policy.read.contains(&world.at(target))),
+                Err(refused) => assert!(refused.to_string().contains("is a link"), "{refused}"),
+            }
+        });
+    }
+}
+
+/// The Git data of a linked worktree is in its repository.
+#[test]
+fn a_worktree_of_a_closed_repository_has_no_service() {
+    let closed = World::new("[[projects]]\npath = \"{base}/work/repo\"\nallow = []\n");
+    let open = World::new("");
+    for world in [&closed, &open] {
+        let admin = world.at("work/repo/.git/worktrees/other");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+        let file = world.at("work/other/.git");
+        std::fs::write(admin.join("gitdir"), format!("{}\n", file.display())).unwrap();
+        std::fs::write(&file, format!("gitdir: {}\n", admin.display())).unwrap();
+    }
+    assert!(open.resolve("work/other").is_ok());
+    let refused = closed.refusal("work/other");
+    assert!(refused.contains("/work/repo/.git"), "{refused}");
 }
 
 /// The file holds what counts in this project and nothing of the others.

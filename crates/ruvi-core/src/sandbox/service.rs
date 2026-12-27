@@ -20,9 +20,10 @@ use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
 use super::folders::make_folders;
+use super::git::GitDirs;
 use super::places::{OwnFiles, ProjectRoot, Refused};
 use super::policy::Rules;
-use super::{PRIVATE_TMP_DIR, SandboxPolicy};
+use super::{GIT_DIR, PRIVATE_TMP_DIR, SandboxPolicy};
 use crate::plugin_api::Capability;
 use crate::project::{holds_home, repository_root};
 
@@ -55,11 +56,10 @@ pub struct ServiceFolders {
 }
 
 impl ServiceFolders {
-    /// The folders of the service for the project at `project`, a folder that
-    /// [`service_project`] gave. Two paths to one folder give the same ones.
+    /// The folders of the service for `project`, which [`service_project`]
+    /// gave. Two paths to one folder give the same ones.
     #[must_use]
-    pub fn new(data_dir: &Path, project: &Path) -> Self {
-        let project = ProjectRoot::new(project);
+    pub fn new(data_dir: &Path, project: &ProjectRoot) -> Self {
         let hash = Sha256::digest(project.real().as_os_str().as_encoded_bytes());
         let mut key = String::new();
         for byte in hash.iter().take(KEY_BYTES) {
@@ -77,7 +77,7 @@ impl ServiceFolders {
     /// The folders of the service for the folder `opened` in Ruvi. It makes
     /// nothing, so a window can ask where the service's socket will be.
     #[must_use]
-    pub fn of(data_dir: &Path, opened: &Path, home: Option<&Path>) -> Self {
+    pub fn of(data_dir: &Path, opened: &ProjectRoot, home: &Path) -> Self {
         Self::new(data_dir, &service_project(opened, home))
     }
 
@@ -119,6 +119,15 @@ impl ServiceFolders {
         Ok(path)
     }
 
+    /// Whether `real` is something in the folder of one project, and not that
+    /// folder itself or one around it.
+    #[must_use]
+    pub fn in_one_project(data_dir: &Path, real: &Path) -> bool {
+        let projects = ProjectRoot::new(data_dir).real().join(PROJECTS_DIR);
+        real.strip_prefix(projects)
+            .is_ok_and(|below| below.components().count() > 1)
+    }
+
     /// Makes the folders that aren't there yet. The plugin can write around
     /// them, so no link is followed.
     ///
@@ -133,13 +142,32 @@ impl ServiceFolders {
 
 /// The project that a service works on when `opened` is open in Ruvi: the Git
 /// repository around it, so that all the windows in one repository share a
-/// service. Never the home folder or one above it: then it is `opened`.
+/// service. It is `opened` itself when that repository is or holds the home
+/// folder, belongs to another user or isn't a real one: a stray `.git` must
+/// not open the folder around it. No link is followed.
 #[must_use]
-pub fn service_project(opened: &Path, home: Option<&Path>) -> PathBuf {
-    let opened = ProjectRoot::new(opened).real().to_path_buf();
-    repository_root(&opened)
-        .filter(|root| !home.is_some_and(|home| holds_home(root, home)))
-        .unwrap_or(opened)
+pub fn service_project(opened: &ProjectRoot, home: &Path) -> ProjectRoot {
+    let folder = opened.real();
+    repository_root(folder)
+        .filter(|root| !holds_home(root, home) && is_users_own(&root.join(GIT_DIR)))
+        .map(|root| opened.around(&root))
+        .filter(|root| GitDirs::find(root).is_some())
+        .unwrap_or_else(|| opened.around(folder))
+}
+
+/// Whether `path` belongs to the user who runs Ruvi. In a folder that all can
+/// write to, such as `/tmp`, another user could put a repository.
+#[cfg(unix)]
+fn is_users_own(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let user = rustix::process::geteuid().as_raw();
+    path.symlink_metadata().is_ok_and(|meta| meta.uid() == user)
+}
+
+/// Systems without the plugin sandbox, where no service runs.
+#[cfg(not(unix))]
+fn is_users_own(_path: &Path) -> bool {
+    true
 }
 
 /// Everything the policy of a service is built from.
@@ -198,7 +226,8 @@ impl ServiceSandbox<'_> {
         policy.service = true;
         if self.granted.contains(&Capability::Exec) {
             // Its copies of the project are there, and they are built and
-            // tested. `shared` holds no programs.
+            // tested. Leaving `shared` out stops accidents, not a service
+            // that wants to run what is there: it can copy it.
             policy.execute.push(self.folders.own().to_path_buf());
         }
         Ok(policy)

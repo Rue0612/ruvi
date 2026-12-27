@@ -116,7 +116,7 @@ A plugin whose work must go on after Ruvi closes can bring one program of its ow
 [service]
 command = ["my-daemon"]          # the first word is one of `files`
 stop    = ["my-daemon", "stop"]  # ends it; exits with 0 also when it wasn't running
-socket  = "daemon.sock"          # in the plugin's data directory; Ruvi connects to see if it runs
+socket  = "daemon.sock"          # the file name of its socket
 request = ["project-read", "exec"]  # what it needs
 
 [service.files.my-daemon]
@@ -146,7 +146,7 @@ allow = ["project-read", "exec"]
 
 #### Its sandbox (`service-sandbox`)
 
-There is one service for each plugin and project, and each runs in its own sandbox. The project is the Git repository around the folder you opened. If you gave a folder inside it less than the repository, the service doesn't start from there.
+There is one service for each plugin and project, and each runs in its own sandbox. The project is the Git repository around the folder you opened, or that folder when there is none or the repository belongs to another user. The settings that count are the repository's. The service reaches all of it, so it doesn't start when an entry of `projects` gives less to a folder inside, or to the repository that a linked worktree belongs to.
 
 | What | By default | With a grant |
 | --- | --- | --- |
@@ -161,7 +161,9 @@ There is one service for each plugin and project, and each runs in its own sandb
 - It needs bubblewrap and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`.
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
-- Your home folder, a folder above it, and one that holds Ruvi's folders have no service.
+- Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles. A worktree that a service made in its own folder can be opened.
+- `shared/` isn't a wall between services: one can run or trust what another left there.
+- `git-write` gives nothing in a folder that isn't a Git repository, or in a submodule. The service starts without it.
 
 ## Running plugins
 

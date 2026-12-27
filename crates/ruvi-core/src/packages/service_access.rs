@@ -21,7 +21,7 @@ use super::sidecars::sidecars_root;
 use crate::plugin_api::{Capability, Grants};
 use crate::project::holds_home;
 use crate::sandbox::{
-    OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
+    GitDirs, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
     prepare_git_write, service_project,
 };
 use crate::site::{Site, granted_sites};
@@ -59,25 +59,29 @@ pub enum ServiceRefused {
         /// The line to write, and where.
         line: String,
     },
-    /// The open folder is given less than its repository.
+    /// A folder it would reach is given less than its project.
     #[error(
-        "its service works on all of {} with `{word}`, which config.toml doesn't give it in {}. \
-         Allow it there too, or open the repository's own folder",
-        .project.display(), .opened.display()
+        "its service for {} also reaches {}, where config.toml doesn't give it `{word}`. \
+         Allow it there too",
+        .project.display(), .folder.display()
     )]
-    OpenedGivesLess {
-        /// The repository.
+    FolderGivesLess {
+        /// The project.
         project: PathBuf,
-        /// The folder that is open.
-        opened: PathBuf,
+        /// The open folder, one inside the project or its Git data.
+        folder: PathBuf,
         /// The section, capability, site or variable.
         word: String,
     },
     /// The folder is or holds the home folder.
     #[error("{} is or holds your home folder, which is never a project", .0.display())]
     Home(PathBuf),
-    /// The folder holds, or is, a folder that keeps plugins apart.
-    #[error("{} holds or is one of Ruvi's own folders", .0.display())]
+    /// Without a home folder nobody can tell whether a project holds it.
+    #[error("$HOME isn't set, and without it Ruvi can't keep a service out of your home folder")]
+    NoHome,
+    /// The folder holds files that Ruvi keeps from services, or is in a folder
+    /// of them.
+    #[error("{} holds or is in Ruvi's own folders or files", .0.display())]
     OwnFolder(PathBuf),
     /// A plugin's link chose the project.
     #[error("a link in a plugin's folder leads to {}", .0.display())]
@@ -118,6 +122,9 @@ pub struct ServiceRequest<'a> {
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
     pub data_dir: &'a Path,
+    /// Ruvi's own files and folders that it may not even read, besides those
+    /// next to `plugins_dir`: `config.toml` and the logs.
+    pub private: &'a [&'a Path],
     /// Ruvi's own files, which it may not change.
     pub own_files: &'a OwnFiles,
     /// `$PATH`, for `exec` and for `#!/usr/bin/env` scripts.
@@ -154,13 +161,17 @@ impl ServiceAccess {
     pub fn resolve(request: &ServiceRequest) -> Result<Self, ServiceRefused> {
         let ServiceRequest { spec, opened, .. } = *request;
         spec.validate()?;
-        let project = ProjectRoot::new(&service_project(opened.real(), request.home));
-        check_project(request, &project)?;
+        let home = request.home.ok_or(ServiceRefused::NoHome)?;
+        // From here on `opened` is only its real path, so that a link put in
+        // its place since then chooses nothing.
+        opened.check()?;
+        let project = service_project(opened, home);
+        check_project(request, &project, home)?;
 
         let resolved = spec.resolved_for_project(&project);
         let granted = grant(request, &project, &resolved)?;
         let access = Self {
-            folders: ServiceFolders::new(request.data_dir, project.path()),
+            folders: ServiceFolders::new(request.data_dir, &project),
             granted,
             sites: granted_sites(request.sites, &resolved.sites),
             env: resolved.env.clone(),
@@ -168,7 +179,7 @@ impl ServiceAccess {
             config: table_text(spec, resolved)?,
             project,
         };
-        access.check_opened(&spec.resolved_for_project(opened), opened)?;
+        access.check_folders(spec, opened)?;
         let file = format!("{}.toml", access.folders.key());
         Ok(Self {
             config_file: service_dir(request.plugins_dir, &spec.name).join(file),
@@ -176,34 +187,42 @@ impl ServiceAccess {
         })
     }
 
-    /// Checks that the folder in the window is given all that the service has.
-    /// Otherwise that window would reach, through the service, what the user
-    /// kept from it.
-    fn check_opened(
-        &self,
-        given: &ResolvedPluginSpec,
-        opened: &ProjectRoot,
-    ) -> Result<(), ServiceRefused> {
-        let word = match &given.service {
-            None => Some(SERVICE_KEY.to_owned()),
-            Some(service) => {
-                let mut granted = self.granted.iter();
-                let missing = granted.find(|cap| !service.allow.contains(cap));
-                missing.map(ToString::to_string)
+    /// Checks that every folder it reaches is given all that it has: the one
+    /// in the window, those inside the project with an entry of their own, and
+    /// the repository of a linked worktree. Otherwise it would open what the
+    /// user closed.
+    fn check_folders(&self, spec: &PluginSpec, opened: &ProjectRoot) -> Result<(), ServiceRefused> {
+        let git = GitDirs::find(&self.project).map(|dirs| ProjectRoot::new(&dirs.common));
+        let folders = std::iter::once(opened.clone()).chain(git);
+        let given = folders.map(|folder| {
+            let given = spec.resolved_for_project(&folder);
+            (folder, given)
+        });
+        for (folder, given) in given.chain(spec.resolved_inside(&self.project)) {
+            if let Some(word) = self.not_in(&given) {
+                return Err(ServiceRefused::FolderGivesLess {
+                    project: self.project.path().to_path_buf(),
+                    folder: folder.path().to_path_buf(),
+                    word,
+                });
             }
+        }
+        Ok(())
+    }
+
+    /// The first section, capability, site or variable it has and `given`
+    /// doesn't.
+    fn not_in(&self, given: &ResolvedPluginSpec) -> Option<String> {
+        let Some(service) = &given.service else {
+            return Some(SERVICE_KEY.to_owned());
         };
+        let capability = self.granted.iter().find(|c| !service.allow.contains(c));
         let site = || self.sites.iter().find(|site| !given.sites.contains(site));
         let var = || self.env.iter().find(|name| !given.env.contains(name));
-        let word = word
+        capability
+            .map(ToString::to_string)
             .or_else(|| site().map(ToString::to_string))
-            .or_else(|| var().cloned());
-        word.map_or(Ok(()), |word| {
-            Err(ServiceRefused::OpenedGivesLess {
-                project: self.project.path().to_path_buf(),
-                opened: opened.path().to_path_buf(),
-                word,
-            })
-        })
+            .or_else(|| var().cloned())
     }
 
     /// Makes the service's folders, its file with the plugin's table and, for
@@ -289,24 +308,33 @@ fn grant(
 }
 
 /// Refuses the folders where the grants on a project would open more than a
-/// project: the home folder, and those that keep plugins and services apart.
-fn check_project(request: &ServiceRequest, project: &ProjectRoot) -> Result<(), ServiceRefused> {
+/// project: the home folder, and what Ruvi keeps from plugins and services.
+fn check_project(
+    request: &ServiceRequest,
+    project: &ProjectRoot,
+    home: &Path,
+) -> Result<(), ServiceRefused> {
     let path = || project.path().to_path_buf();
-    if request
-        .home
-        .is_some_and(|home| holds_home(project.real(), home))
-    {
+    if holds_home(project.real(), home) {
         return Err(ServiceRefused::Home(path()));
     }
-    let data_dir = ProjectRoot::new(request.data_dir);
-    let holds_data = data_dir.real().starts_with(project.real());
-    let plugins = ProjectRoot::new(request.plugins_dir);
-    if holds_data || plugins.real().starts_with(project.real()) {
-        return Err(ServiceRefused::OwnFolder(path()));
-    }
+    // The plugin can put a link there, whatever it leads to.
     let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
-    if request.opened.leaves(plugin_data) {
+    if request.opened.linked_in(plugin_data) {
         return Err(ServiceRefused::PluginLink(path()));
+    }
+    let in_or_holds = |own: &Path| {
+        let own = ProjectRoot::new(own);
+        own.real().starts_with(project.real()) || project.real().starts_with(own.real())
+    };
+    // Ruvi's data directory, with all plugins and their data.
+    let data = request.plugins_dir.parent().unwrap_or(request.plugins_dir);
+    let mut own = [data, plugin_data]
+        .into_iter()
+        .chain(request.private.iter().copied());
+    // The one thing to open there is what a service made, such as a worktree.
+    if !ServiceFolders::in_one_project(request.data_dir, project.real()) && own.any(in_or_holds) {
+        return Err(ServiceRefused::OwnFolder(path()));
     }
     Ok(())
 }

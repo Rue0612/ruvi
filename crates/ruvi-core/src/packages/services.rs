@@ -1,5 +1,5 @@
-//! A plugin's service: a program of its own that runs outside the sandbox
-//! and goes on after Ruvi closes (`:help plugin-service`).
+//! A plugin's service: a program of its own that goes on after Ruvi closes, in
+//! a sandbox of its own (`:help plugin-service`).
 //!
 //! `ruvi-plugin.toml` declares at most one, with its files ([`ServiceDecl`]).
 //! They are downloaded with the plugin, from the same release and with the
@@ -52,8 +52,7 @@ pub struct ServiceDecl {
     pub command: Vec<String>,
     /// Program and arguments that end it. The program is one of `files`.
     pub stop: Vec<String>,
-    /// File name of its Unix socket, in the plugin's data directory. Ruvi
-    /// connects to it to see whether the service runs.
+    /// File name of its Unix socket.
     pub socket: String,
     /// What it needs, among [`SERVICE_CAPABILITIES`]. Without all of them in
     /// the user's `[plugin.<name>.service]` section it doesn't start.
@@ -146,7 +145,7 @@ pub struct Service {
     pub command: ServiceCommand,
     /// Ends it.
     pub stop: ServiceCommand,
-    /// File name of its socket, in the plugin's data directory.
+    /// File name of its socket.
     pub socket: String,
     /// What it needs ([`ServiceDecl::request`]).
     pub request: Vec<Capability>,

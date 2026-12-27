@@ -34,7 +34,10 @@ impl World {
     }
 
     fn folders(&self) -> ServiceFolders {
-        ServiceFolders::new(&self.at("plugin-data/demo"), &self.at("project"))
+        ServiceFolders::new(
+            &self.at("plugin-data/demo"),
+            &ProjectRoot::new(&self.at("project")),
+        )
     }
 
     fn policy_with(
@@ -96,7 +99,7 @@ fn each_project_has_its_own_folder_whatever_link_leads_to_it() {
     std::fs::create_dir(world.at("other")).unwrap();
     symlink(world.at("project"), world.at("link")).unwrap();
     let own = |name: &str| {
-        let folders = ServiceFolders::new(&data, &world.at(name));
+        let folders = ServiceFolders::new(&data, &ProjectRoot::new(&world.at(name)));
         folders.own().to_path_buf()
     };
     assert_eq!(own("project"), own("link"));
@@ -297,18 +300,38 @@ fn the_project_of_a_service_is_the_repository_around_the_open_folder() {
     std::fs::create_dir_all(&inside).unwrap();
     std::fs::create_dir_all(home.join("notes")).unwrap();
     symlink(&inside, home.join("link")).unwrap();
-    let of = |path: &Path| service_project(path, Some(&home));
+    let of = |path: &Path| {
+        let project = service_project(&ProjectRoot::new(path), &home);
+        project.real().to_path_buf()
+    };
     assert_eq!(of(&inside), project);
     assert_eq!(of(&home.join("link")), project);
     assert_eq!(of(&world.at("plugin-data")), world.at("plugin-data"));
 
-    let folders = ServiceFolders::of(&world.at("plugin-data/demo"), &inside, Some(&home));
+    let folders = ServiceFolders::of(
+        &world.at("plugin-data/demo"),
+        &ProjectRoot::new(&inside),
+        &home,
+    );
     assert_eq!(folders, world.folders());
     assert!(!folders.own().exists(), "asking must not make anything");
 
     // Dotfiles kept in a repository at the home folder.
-    std::fs::create_dir(home.join(".git")).unwrap();
+    let make_repository = |git: PathBuf| {
+        std::fs::create_dir_all(git.join("objects")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    };
+    make_repository(home.join(".git"));
     assert_eq!(of(&home.join("notes")), home.join("notes"));
+
+    // A `.git` that is no repository doesn't open the folder around it.
+    let stray = world.at("stray/sub");
+    std::fs::create_dir_all(&stray).unwrap();
+    std::fs::write(world.at("stray/.git"), "").unwrap();
+    assert_eq!(of(&stray), stray);
+    std::fs::remove_file(world.at("stray/.git")).unwrap();
+    make_repository(world.at("stray/.git"));
+    assert_eq!(of(&stray), world.at("stray"));
 }
 
 #[test]

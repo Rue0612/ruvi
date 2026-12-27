@@ -164,6 +164,24 @@ impl PluginSpec {
         resolved
     }
 
+    /// What the entries of `projects` for folders inside `project_root` give.
+    pub(in crate::packages) fn resolved_inside(
+        &self,
+        project_root: &ProjectRoot,
+    ) -> impl Iterator<Item = (ProjectRoot, ResolvedPluginSpec)> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let folders = self
+            .projects
+            .iter()
+            .map(move |ov| normalize_path(&expand_tilde(&ov.path, home.as_deref())))
+            .filter(|folder| folder.starts_with(project_root.real()));
+        folders.map(|folder| {
+            let folder = ProjectRoot::new(&folder);
+            let given = self.resolved_for_project(&folder);
+            (folder, given)
+        })
+    }
+
     /// The table of `config.toml` whose `sites` count in `project_root`.
     #[must_use]
     pub fn sites_table(&self, project_root: Option<&ProjectRoot>) -> String {
