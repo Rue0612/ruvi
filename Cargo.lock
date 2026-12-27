@@ -1701,8 +1701,10 @@ dependencies = [
 name = "ruvi-plugin-sdk"
 version = "0.3.0"
 dependencies = [
+ "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
