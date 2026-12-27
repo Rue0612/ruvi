@@ -3,7 +3,7 @@
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use super::*;
-use crate::sandbox::{GIT_WRITABLE_DIRS, SandboxLauncher, SandboxReport};
+use crate::sandbox::{SandboxLauncher, SandboxReport};
 
 struct World {
     _dir: tempfile::TempDir,
@@ -126,7 +126,7 @@ fn a_service_runs_only_what_was_installed_for_it() {
 }
 
 #[test]
-fn the_project_and_its_git_data_need_their_grants() {
+fn the_project_needs_its_grants_and_git_stays_read_only() {
     let world = World::new();
     let project = world.at("project");
     let git = project.join(".git");
@@ -137,34 +137,9 @@ fn the_project_and_its_git_data_need_their_grants() {
     assert!(read.read.contains(&project));
     assert!(!read.write.iter().any(|p| p.starts_with(&project)));
 
-    let write = world.policy(&[Capability::ProjectRead, Capability::GitWrite]);
-    let ours: Vec<_> = write
-        .write
-        .iter()
-        .filter(|p| p.starts_with(&project))
-        .collect();
-    let data: Vec<_> = GIT_WRITABLE_DIRS.iter().map(|dir| git.join(dir)).collect();
-    assert_eq!(ours, data.iter().collect::<Vec<_>>());
+    let write = world.policy(&[Capability::ProjectRead, Capability::ProjectWrite]);
+    assert!(write.write.contains(&project));
     assert!(write.protected.contains(&git));
-}
-
-/// Only the worktrees this service made are its own: those of the same
-/// plugin's service for another project stay read-only.
-#[test]
-fn the_worktrees_of_another_service_stay_read_only() {
-    let world = World::new();
-    let admins = world.at("project/.git/worktrees");
-    let own = world.folders().own().join("worktrees/mine");
-    let other = world.at("plugin-data/demo/projects/other/theirs");
-    for (name, checkout) in [("mine", &own), ("theirs", &other)] {
-        std::fs::create_dir_all(checkout).unwrap();
-        std::fs::create_dir_all(admins.join(name)).unwrap();
-        let back = format!("{}/.git\n", checkout.display());
-        std::fs::write(admins.join(name).join("gitdir"), back).unwrap();
-    }
-    let policy = world.policy(&[Capability::GitWrite]);
-    assert!(policy.protected.contains(&admins.join("theirs")));
-    assert!(!policy.protected.contains(&admins.join("mine")));
 }
 
 /// The plugin can write in its data directory, so what it puts there must

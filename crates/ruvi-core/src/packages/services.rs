@@ -34,10 +34,9 @@ pub(super) use install::{install, restore};
 pub const SERVICES_DIR: &str = "plugin-services";
 /// What a service can ask for and be allowed. The other capabilities are calls
 /// to Ruvi, which only the plugin makes.
-pub const SERVICE_CAPABILITIES: [Capability; 5] = [
+pub const SERVICE_CAPABILITIES: [Capability; 4] = [
     Capability::ProjectRead,
     Capability::ProjectWrite,
-    Capability::GitWrite,
     Capability::Exec,
     Capability::ListenLocal,
 ];
