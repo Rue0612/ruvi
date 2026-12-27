@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ruvi_core::site::Site;
 
-use super::{LiveSites, SiteFilter};
+use super::{LiveSites, MAX_CONNECTIONS, SiteFilter};
 
 const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
 const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
@@ -171,4 +171,31 @@ fn removing_a_site_closes_its_open_tunnels() {
     assert_eq!(&echoed, b"still");
     sites.set([].into(), None);
     assert_eq!(stream.read(&mut echoed).unwrap(), 0);
+}
+
+#[test]
+fn a_connection_too_many_is_told_so_and_works_once_one_ends() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let _filter = start(&socket);
+    let open = || {
+        let mut stream = UnixStream::connect(&socket).unwrap();
+        stream.write_all(ASK.as_bytes()).unwrap();
+        let mut reply = [0; CONNECTED.len()];
+        stream.read_exact(&mut reply).unwrap();
+        stream
+    };
+    let mut crowd: Vec<_> = (0..MAX_CONNECTIONS).map(|_| open()).collect();
+    let refused = exchange(&socket, ASK);
+    assert!(refused.starts_with("HTTP/1.1 503 "), "{refused}");
+
+    crowd.pop();
+    let again = std::iter::repeat_with(|| {
+        thread::sleep(Duration::from_millis(20));
+        exchange(&socket, ASK)
+    });
+    assert!(again.take(100).any(|reply| reply == CONNECTED));
 }
