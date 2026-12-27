@@ -54,7 +54,14 @@ pub(crate) fn impatient_window(home: &Path) -> ServicesProcess {
 
 /// Makes the user's process look as if it ran, but it never listens.
 pub(crate) fn lock(home: &Path) -> std::fs::File {
-    place(home).lock().unwrap().expect("no process runs")
+    // A program that another test starts has the file of an earlier lock open
+    // for a moment.
+    let mut lock = None;
+    until("no process runs", || {
+        lock = place(home).lock().unwrap();
+        lock.is_some()
+    });
+    lock.unwrap()
 }
 
 /// A process that says the same to every request, and keeps what it was asked.
