@@ -158,7 +158,7 @@ impl ModalEngine {
         }
 
         // Literal-argument substates strictly bypass `KeymapRegistry` (SPEC §3.2).
-        if let Some(lit) = self.grammar.literal_arg {
+        if let Some(lit) = self.literal_arg_for(key) {
             return resolve_literal_arg(
                 lit,
                 key,
