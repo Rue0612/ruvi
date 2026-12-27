@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io;
 use ruvi_core::review::{ReviewFile, ReviewSession};
+use ruvi_core::sandbox::metadata_without_links;
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{PERMISSION_DENIED, ReviewFileChange};
 
@@ -54,7 +55,7 @@ pub(super) fn prepare(
         let msg = format!("`{raw}` goes through a link or `..`: a review can't delete it");
         return Err(ResponseError::new(PERMISSION_DENIED, msg));
     }
-    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    if !metadata_without_links(&path).is_ok_and(|meta| meta.is_file()) {
         return Err(invalid(format!("change {idx}: `{raw}` is not a file")));
     }
     for id in open_at(editor, &path) {

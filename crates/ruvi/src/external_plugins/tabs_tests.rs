@@ -207,14 +207,13 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
     assert_eq!(err.code, PERMISSION_DENIED);
     assert_eq!(editor.tab_count(), count_before);
 
-    // Non-existent path and regular file fail with INVALID_PARAMS.
+    // A missing folder and a regular file in the project fail with INVALID_PARAMS.
     let err_missing = open(
         &mut editor,
         &mut tabs,
         scope,
         &TabOpenParams {
-            root: tmp
-                .path()
+            root: project
                 .join("does-not-exist")
                 .to_string_lossy()
                 .into_owned(),

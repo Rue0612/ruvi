@@ -31,15 +31,20 @@ fn is_process_link(path: &Path) -> bool {
 
 /// Whether a path from [`real_path`] goes through what a process has open, so
 /// that only the system can follow it.
-#[must_use]
-pub fn through_process(real: &Path) -> bool {
+pub(crate) fn through_process(real: &Path) -> bool {
     real.ancestors().any(is_process_link)
 }
 
-/// Follows the links of an absolute path one name at a time. What doesn't
-/// exist is kept as written.
-#[cfg(unix)]
+/// Follows the links of an absolute path. What doesn't exist is kept as
+/// written.
 pub(super) fn follow(path: &Path) -> Way {
+    follow_from(path, &|_| true)
+}
+
+/// [`follow`], one name at a time. It stops at a `..` in a folder that isn't
+/// `inside`.
+#[cfg(unix)]
+fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     /// As many as Linux follows.
     const MAX_LINKS: usize = 40;
     /// More names than a usual path has. Links can make endless ones.
@@ -59,6 +64,10 @@ pub(super) fn follow(path: &Path) -> Way {
     while let Some(name) = left.pop() {
         match name.components().next() {
             Some(Component::ParentDir) => {
+                if !inside(&way.real) {
+                    way.ends = false;
+                    return way;
+                }
                 way.real.pop();
             }
             Some(Component::Normal(_)) => {
@@ -95,12 +104,14 @@ pub(super) fn follow(path: &Path) -> Way {
 
 /// Systems without the plugin sandbox need only the real path.
 #[cfg(not(unix))]
-pub(super) fn follow(path: &Path) -> Way {
+fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     let mut real = PathBuf::new();
+    let mut ends = true;
     for name in path.components() {
         match name {
             Component::CurDir => {}
             Component::ParentDir => {
+                ends &= inside(&real);
                 real.pop();
             }
             Component::Normal(name) => {
@@ -114,7 +125,7 @@ pub(super) fn follow(path: &Path) -> Way {
     Way {
         real,
         links: Vec::new(),
-        ends: true,
+        ends,
         process: None,
         last: path.is_symlink(),
     }
@@ -135,6 +146,28 @@ pub(crate) fn real_path_and_link(path: &Path) -> (PathBuf, bool) {
     let way = follow(&path);
     let real = way.process.unwrap_or_else(|| on_disk(way.real));
     (real, way.last)
+}
+
+/// The real path of an absolute `path` that a plugin gave, which it may reach
+/// where `inside` says so. `None` when its links don't end, when it goes
+/// through what a process has open, and when a `..` is in a folder that isn't
+/// `inside`: where that leads tells what the folder really is.
+#[must_use]
+pub fn real_path_for_plugin(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let way = follow_from(path, inside);
+    (way.ends && way.process.is_none()).then(|| on_disk(way.real))
+}
+
+/// What is at `real`, a path without links. Nothing is found behind a link.
+///
+/// # Errors
+/// As [`std::fs::symlink_metadata`].
+pub fn metadata_without_links(real: &Path) -> std::io::Result<std::fs::Metadata> {
+    let found = crate::no_links::find(real)?;
+    found.map_or_else(
+        || Err(std::io::ErrorKind::NotFound.into()),
+        |(_, meta)| Ok(meta),
+    )
 }
 
 /// `real` with its names as the disk has them: macOS finds a file by its name

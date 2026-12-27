@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::editor::TabId;
+use crate::sandbox::{metadata_without_links, real_path_for_plugin};
 
 /// Maximum number of bytes read from a `.git` file or worktree `gitdir` pointer.
 const MAX_GITFILE_BYTES: u64 = 4096;
@@ -134,7 +135,8 @@ pub enum TabRootError {
     /// The candidate path is empty, does not exist, or is not a directory.
     #[error("tab root does not exist or is not a directory: {0}")]
     NotADirectory(PathBuf),
-    /// The candidate directory is outside the plugin's allowed root boundaries.
+    /// The candidate directory is outside the plugin's allowed root boundaries,
+    /// whether it exists or not.
     #[error("tab root is outside allowed boundaries: {0}")]
     PermissionDenied(PathBuf),
 }
@@ -146,11 +148,11 @@ pub fn is_inside(real: &Path, root: &Path) -> bool {
     root.is_absolute() && real.starts_with(root)
 }
 
-/// Validates a candidate directory for `tab/open` and returns its canonical path.
+/// Validates a candidate directory for `tab/open` and returns its real path.
 ///
 /// `project_root` and `plugin_data_dir` are real paths, resolved once and
 /// never again here: what they lead to now doesn't count (decision 0070).
-/// Relative paths are resolved against `project_root`. The canonicalized
+/// Relative paths are resolved against `project_root`. The real
 /// directory is allowed if and only if it is:
 /// - inside `plugin_data_dir`,
 /// - inside `project_root`, or
@@ -171,24 +173,21 @@ pub fn validate_tab_root(
     } else {
         candidate.to_path_buf()
     };
-    let canon_candidate = fs::canonicalize(&resolved)
-        .map_err(|_| TabRootError::NotADirectory(candidate.to_path_buf()))?;
-    if !canon_candidate.is_dir() {
+    let inside = |real: &Path| {
+        let roots = [plugin_data_dir, project_root];
+        roots.iter().any(|root| is_inside(real, root))
+    };
+    let worktree = |real: &Path| {
+        can_access_worktrees && resolve_worktree_main_root(real).as_deref() == Some(project_root)
+    };
+    // The answer names only what the plugin gave, not where that leads.
+    let real = real_path_for_plugin(&resolved, &inside)
+        .filter(|real| inside(real) || worktree(real))
+        .ok_or_else(|| TabRootError::PermissionDenied(candidate.to_path_buf()))?;
+    if !metadata_without_links(&real).is_ok_and(|meta| meta.is_dir()) {
         return Err(TabRootError::NotADirectory(candidate.to_path_buf()));
     }
-
-    let inside = [plugin_data_dir, project_root]
-        .iter()
-        .any(|root| is_inside(&canon_candidate, root));
-    let worktree = || {
-        can_access_worktrees
-            && resolve_worktree_main_root(&canon_candidate).as_deref() == Some(project_root)
-    };
-    if inside || worktree() {
-        return Ok(canon_candidate);
-    }
-
-    Err(TabRootError::PermissionDenied(canon_candidate))
+    Ok(real)
 }
 
 /// Resolves the canonical main repository root for a verified git worktree `dir`.
@@ -450,6 +449,7 @@ mod tests {
             (&other_wt, true),
             (&outside, true),
             (&sibling, true),
+            (&tmp.path().join("missing"), true),
         ] {
             assert!(matches!(
                 ok(cand, allow_wt),
@@ -459,7 +459,7 @@ mod tests {
 
         let file = p.join("file.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
-        for bad in [Path::new(""), &tmp.path().join("missing"), &file] {
+        for bad in [Path::new(""), &p.join("missing"), &file] {
             assert!(matches!(ok(bad, true), Err(TabRootError::NotADirectory(_))));
         }
     }

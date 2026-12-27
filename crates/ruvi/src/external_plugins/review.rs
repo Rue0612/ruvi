@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
@@ -16,6 +16,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
+use ruvi_core::sandbox::real_path;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -27,7 +28,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_view::ReviewView;
-use super::roots::Root;
+use super::roots::{Root, from_real, lead};
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -271,7 +272,7 @@ fn prepare_review_file(
     };
     // The buffer is what changes, whatever path came with it.
     if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
-        refuse_git(&path.display().to_string(), &resolve_path(path))?;
+        refuse_git(&path.display().to_string(), path, &real_path(path))?;
     }
     if let Some(bid) = open_id {
         check_version(bid, editor.buffer(bid).expect("validated"), change.version)?;
@@ -353,52 +354,31 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[Root]) -> Result<PathBuf, Re
         .first()
         .ok_or_else(|| ResponseError::new(PERMISSION_DENIED, "no allowed workspace root"))?;
     let p = Path::new(raw);
-    let resolved = resolve_path(&if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        first.real().join(p)
-    });
-    if !allowed_roots.iter().any(|root| root.holds(&resolved)) {
-        let msg = format!("path `{raw}` is outside the allowed workspace roots");
-        return Err(ResponseError::new(PERMISSION_DENIED, msg));
-    }
-    refuse_git(raw, &resolved)?;
+    let named = from_real(&first.real().join(p), allowed_roots);
+    let resolved = lead(&named, allowed_roots)
+        .filter(|real| allowed_roots.iter().any(|root| root.holds(real)))
+        .ok_or_else(|| {
+            let msg = format!("path `{raw}` is outside the allowed workspace roots");
+            ResponseError::new(PERMISSION_DENIED, msg)
+        })?;
+    refuse_git(raw, &named, &resolved)?;
     Ok(resolved)
 }
 
 /// Refuses Git's own files, whose settings and hooks name programs that Git
-/// runs (decision 0040). `resolved` is `name` with its links followed: one
-/// still in it leads nowhere, so what it would create is unknown.
-fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
-    let why = if is_git_internal(resolved) {
-        "belongs to Git"
-    } else if resolved.ancestors().any(Path::is_symlink) {
+/// runs (decision 0040). `resolved` is `path` with its links followed. A link
+/// that leads nowhere would create a file elsewhere.
+fn refuse_git(name: &str, path: &Path, resolved: &Path) -> Result<(), ResponseError> {
+    let nowhere = |path: &Path| path.is_symlink() && !path.exists();
+    let why = if path.ancestors().any(nowhere) {
         "is behind a link that leads nowhere"
+    } else if is_git_internal(resolved) {
+        "belongs to Git"
     } else {
         return Ok(());
     };
     let msg = format!("`{name}` {why}: a review can't change it");
     Err(ResponseError::new(PERMISSION_DENIED, msg))
-}
-
-fn resolve_path(path: &Path) -> PathBuf {
-    let mut cur = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(_) | Component::RootDir => cur.push(comp.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                cur.pop();
-            }
-            Component::Normal(seg) => {
-                cur.push(seg);
-                if let Ok(canon) = fs::canonicalize(&cur) {
-                    cur = canon;
-                }
-            }
-        }
-    }
-    cur
 }
 
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {

@@ -15,14 +15,14 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::plugin_api::Capability;
-use ruvi_core::sandbox::{real_path, through_process};
+use ruvi_core::sandbox::metadata_without_links;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
 };
 
 use super::invalid;
-use super::roots::Root;
+use super::roots::{Root, lead};
 
 fn permission_denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
@@ -68,27 +68,20 @@ fn resolve_and_authorize(
 
     let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
     let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
-    let real = real_path(&candidate);
-    if through_process(&real) {
+    // Whether something is there is not for the plugin to know.
+    let real = lead(&candidate, allowed_roots).ok_or_else(outside)?;
+    let existing = find_open_buffer(editor, &real);
+    if existing.is_none() && !allowed(&real) {
         return Err(outside());
     }
-    // By the real path: the one given can go through folders outside. Whether
-    // something is there is not for the plugin to know.
-    let canonical = std::fs::canonicalize(&real).map_err(|err| match err.kind() {
-        _ if !allowed(&real) => outside(),
+
+    let meta = metadata_without_links(&real).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => invalid(format!("file does not exist: {raw_path}")),
         std::io::ErrorKind::PermissionDenied => {
             permission_denied(format!("cannot access path: {raw_path}"))
         }
         _ => invalid(format!("invalid path `{raw_path}`: {err}")),
     })?;
-
-    let existing = find_open_buffer(editor, &canonical);
-    if existing.is_none() && !allowed(&canonical) {
-        return Err(outside());
-    }
-
-    let meta = std::fs::metadata(&canonical).map_err(io_failed)?;
     if meta.is_dir() {
         return Err(invalid(format!("cannot open a directory: {raw_path}")));
     }
@@ -96,7 +89,7 @@ fn resolve_and_authorize(
         return Err(invalid(format!("path is not a regular file: {raw_path}")));
     }
 
-    Ok((canonical, existing))
+    Ok((real, existing))
 }
 
 /// Finds an already-open buffer matching `canonical` by OS file identity or

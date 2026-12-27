@@ -34,11 +34,17 @@ pub(crate) fn find(real: &Path) -> io::Result<Option<Opened>> {
 
 /// Opens for reading what [`find`] found at `real`, whatever is there by now.
 #[cfg(target_os = "linux")]
-pub(crate) fn reopen(found: Option<File>, _real: &Path) -> io::Result<File> {
+pub(crate) fn reopen(found: Option<File>, real: &Path) -> io::Result<File> {
     use std::os::fd::AsRawFd;
 
     let found = found.ok_or(io::ErrorKind::NotFound)?;
-    File::open(format!("/proc/self/fd/{}", found.as_raw_fd()))
+    let open = format!("/proc/self/fd/{}", found.as_raw_fd());
+    // Only a system without `/proc` lacks it, as in `Folder::join`.
+    File::open(if Path::new(&open).exists() {
+        Path::new(&open)
+    } else {
+        real
+    })
 }
 
 /// Systems without the plugin sandbox: no plugin is confined there.

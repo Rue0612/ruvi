@@ -203,7 +203,9 @@ fn a_way_through_a_folder_outside_says_nothing_about_it() {
     fs::write(rig.path("project/here.rs"), "").unwrap();
     let there = rig.path("other/../project/here.rs");
     let missing = rig.path("nowhere/../project/here.rs");
-    assert_eq!(rig.open(&there), rig.open(&missing));
+    let answer = |err: ResponseError| (err.code, err.message.replace("nowhere", "other"));
+    let there = rig.open(&there).map_err(answer).unwrap_err();
+    assert_eq!(rig.open(&missing).map_err(answer).unwrap_err(), there);
 }
 
 #[cfg(target_os = "linux")]
@@ -222,4 +224,66 @@ fn a_way_through_a_process_is_refused_whether_it_exists_or_not() {
         let answer = rig.open(Path::new(&way)).unwrap_err();
         assert_eq!(answer.code, PERMISSION_DENIED);
     }
+}
+
+/// Neither whether something is outside, nor where a link outside leads, by
+/// any way of asking.
+#[test]
+fn no_request_tells_what_is_outside() {
+    let long = format!("{}other", "x/../".repeat(200));
+    for (link, there, missing) in [
+        ("project/l", "other", "nowhere"),
+        ("project/l", "other/a.rs", "other/none.rs"),
+        (
+            "project/l",
+            "other/../project/a.rs",
+            "nowhere/../project/a.rs",
+        ),
+    ] {
+        let mut answers = Vec::new();
+        for target in [there, missing] {
+            let mut rig = Rig::new();
+            symlink(rig.path("other"), rig.path("users")).unwrap();
+            symlink(rig.path(target), rig.path(link)).unwrap();
+            let base = rig.dir.path().display().to_string();
+            for path in [
+                rig.path(link),
+                rig.path(target),
+                rig.path(link).join("a.rs"),
+            ] {
+                let delete = rig.propose(&json!({ "path": path, "delete": true }));
+                let change = rig.propose(&json!({ "path": path, "edits": [] }));
+                let told = [rig.open(&path), rig.try_tab(PLUGIN, &path), delete, change];
+                for answer in told {
+                    let answer = answer.unwrap_err();
+                    assert_eq!(answer.code, PERMISSION_DENIED, "{path:?}: {answer:?}");
+                    let text = answer.message.replace(&base, "").replace(target, "TARGET");
+                    answers.push(text);
+                }
+            }
+        }
+        let (first, second) = answers.split_at(answers.len() / 2);
+        assert_eq!(first, second);
+    }
+    // More names or links than Ruvi follows.
+    for target in [
+        long.replace("other", "../other"),
+        long.replace("other", "../nowhere"),
+    ] {
+        let mut rig = Rig::new();
+        fs::create_dir(rig.path("project/x")).unwrap();
+        symlink(&target, rig.path("project/l")).unwrap();
+        rig.refuses(&rig.path("project/l"));
+        let tab = rig.try_tab(PLUGIN, &rig.path("project/l")).unwrap_err();
+        assert_eq!(tab.code, PERMISSION_DENIED);
+    }
+}
+
+#[test]
+fn a_way_up_inside_the_project_works() {
+    let mut rig = Rig::new();
+    fs::create_dir(rig.path("project/src")).unwrap();
+    rig.open(&rig.path("project/src/../a.rs")).unwrap();
+    symlink("../a.rs", rig.path("project/src/up.rs")).unwrap();
+    rig.open(&rig.path("project/src/up.rs")).unwrap();
 }
