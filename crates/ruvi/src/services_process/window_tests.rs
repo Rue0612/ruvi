@@ -40,6 +40,53 @@ pub(crate) fn window(home: &Path) -> ServicesProcess {
     }
 }
 
+pub(crate) fn paths(home: &Path) -> XdgPaths {
+    user(home).0
+}
+
+/// A window that soon gives up.
+pub(crate) fn impatient_window(home: &Path) -> ServicesProcess {
+    ServicesProcess {
+        limit: START_EVERY,
+        ..window(home)
+    }
+}
+
+/// Makes the user's process look as if it ran, but it never listens.
+pub(crate) fn lock(home: &Path) -> std::fs::File {
+    place(home).lock().unwrap().expect("no process runs")
+}
+
+/// A process that says the same to every request, and keeps what it was asked.
+pub(crate) fn stand_in(home: &Path, reply: &'static str) -> std::sync::mpsc::Receiver<String> {
+    let place = place(home);
+    std::fs::write(&place.key, "k").unwrap();
+    let listener = UnixListener::bind(&place.socket).unwrap();
+    let (tell, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let tell = tell.clone();
+            std::thread::spawn(move || {
+                let mut stream = BufReader::new(stream.unwrap());
+                let mut line = String::new();
+                stream.read_line(&mut line).unwrap();
+                let [major, minor, patch] = Speaker::this().version;
+                let ready = format!(
+                    "{{\"protocol\":1,\"version\":[{major},{minor},{patch}],\"state\":\"ready\"}}"
+                );
+                writeln!(stream.get_mut(), "{ready}").unwrap();
+                line.clear();
+                // A window that only stays says no more.
+                if stream.read_line(&mut line).is_ok_and(|len| len > 0) {
+                    let _ = tell.send(line);
+                    let _ = writeln!(stream.get_mut(), "{reply}");
+                }
+            });
+        }
+    });
+    asked
+}
+
 /// A window whose process can't start.
 pub(crate) fn broken_window(home: &Path) -> ServicesProcess {
     let script = "echo cannot do it >&2; exit 125";

@@ -251,3 +251,7 @@ impl Drop for Hold {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "table_tests.rs"]
+pub(super) mod tests;

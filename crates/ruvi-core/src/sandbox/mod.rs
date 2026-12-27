@@ -41,6 +41,7 @@ mod bwrap_trial;
 mod child;
 mod folders;
 mod git;
+mod own_files;
 mod places;
 mod policy;
 mod report;
@@ -70,7 +71,8 @@ pub use self::child::{
     ServiceGrants, Trampoline, TrampolineError,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
-pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};
+pub use self::own_files::OwnFiles;
+pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{
     ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, check_grant, find_program,
     script_interpreters,

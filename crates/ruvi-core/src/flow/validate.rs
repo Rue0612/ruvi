@@ -29,26 +29,6 @@ pub(super) fn sanitize_single_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
-fn sanitize_multiline(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push('\n');
-            }
-            '\t' => out.push(' '),
-            '\n' => out.push('\n'),
-            other if other.is_control() => {}
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 pub(super) fn sanitize_checked_single(
     raw: &str,
     field: &'static str,
@@ -84,7 +64,7 @@ fn validate_node(node: FlowNodeState, layout: FlowLayout) -> Result<FlowNodeStat
         return Err(FlowError::InvalidLines(id));
     }
     let title = sanitize_checked_single(&node.title, "node.title", MAX_NODE_TITLE_CHARS)?;
-    let body = sanitize_multiline(&node.body);
+    let body = crate::chat::sanitize_text(&node.body);
     if body.chars().count() > MAX_NODE_BODY_CHARS {
         return Err(FlowError::TextTooLong {
             field: "node.body",

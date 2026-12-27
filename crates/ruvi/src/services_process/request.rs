@@ -49,6 +49,8 @@ pub(super) struct StartParams {
     /// The links that led the user there. They are told and not looked up
     /// again: a plugin that made one can have changed it since.
     pub links: Vec<Bytes>,
+    /// Whether one of them was a plugin's.
+    pub by_plugin: bool,
     /// The variables that plugins get, and those the plugin's table names.
     pub env: Vec<(Bytes, Bytes)>,
 }
@@ -66,6 +68,7 @@ impl StartParams {
             opened: bytes(opened.path()),
             real: bytes(opened.real()),
             links: opened.links().iter().map(|link| bytes(link)).collect(),
+            by_plugin: opened.chosen_by_plugin(),
             env: env.map(|(k, v)| (k.into_vec(), v.into_vec())).collect(),
         }
     }
@@ -84,7 +87,12 @@ impl StartParams {
         };
         let links = self.links.iter().map(path).collect::<Result<_, _>>()?;
         let (opened, real) = (path(&self.opened)?, path(&self.real)?);
-        Ok(ProjectRoot::opened_elsewhere(opened, real, links))
+        Ok(ProjectRoot::opened_elsewhere(
+            opened,
+            real,
+            links,
+            self.by_plugin,
+        ))
     }
 
     pub(super) fn env(&self) -> Vec<(OsString, OsString)> {

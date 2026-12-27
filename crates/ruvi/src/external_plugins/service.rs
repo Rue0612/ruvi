@@ -257,6 +257,6 @@ fn right(capability: Capability) -> &'static str {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "linux"))]
 #[path = "service_tests.rs"]
 mod tests;

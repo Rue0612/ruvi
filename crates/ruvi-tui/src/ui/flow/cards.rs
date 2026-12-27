@@ -28,8 +28,10 @@ pub(super) const EDGE: u16 = 1;
 pub(super) const KEY_GAP: usize = 3;
 /// The bar on the left of a card with no border.
 const BAR: &str = "▎";
-/// One cell of a progress bar.
-const PROGRESS: &str = "━";
+/// One filled cell of a progress bar.
+const PROGRESS_FILLED: &str = "━";
+/// One unfilled cell of a progress bar.
+const PROGRESS_EMPTY: &str = "─";
 /// Between the steps of the trail to a hub's own map.
 const TRAIL_SEPARATOR: &str = " › ";
 /// Empty columns between a title and the status at its right end.
@@ -374,9 +376,9 @@ fn draw_line(pen: &mut Pen<'_>, spans: &[FlowSpan], theme: &UiTheme) {
         if let Some(progress) = span.progress {
             let filled = progress.filled(free);
             let done = style_color(FlowStyle::Ok, theme);
-            pen.write(&PROGRESS.repeat(filled), done, CellModifiers::NONE);
-            let left = PROGRESS.repeat(free - filled);
-            pen.write(&left, theme.map.link_fg, CellModifiers::NONE);
+            pen.write(&PROGRESS_FILLED.repeat(filled), done, CellModifiers::BOLD);
+            let left = PROGRESS_EMPTY.repeat(free - filled);
+            pen.write(&left, theme.indent_scope_fg, CellModifiers::NONE);
         } else if span.right {
             pen.at.0 += free;
         }

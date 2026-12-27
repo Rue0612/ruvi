@@ -10,7 +10,7 @@ use ruvi_core::site::{Site, blocked_sites_message};
 #[cfg(target_os = "linux")]
 use super::keep_from_services;
 #[cfg(unix)]
-use super::{keep_in_project, own_files};
+use super::{data_folders, keep_in_project, own_files};
 use crate::config::{RuviConfig, XdgPaths};
 use crate::external_plugins::Externals;
 #[cfg(unix)]
@@ -82,13 +82,13 @@ fn the_message_names_the_table_that_decides_the_sites() {
         ..PluginSpec::default()
     };
     let said = |root: Option<&str>| {
-        let requested: Site = "api.example.com".parse().unwrap();
+        let requested: [Site; 1] = ["api.example.com".parse().unwrap()];
         let root = root.map(|root| ProjectRoot::new(Path::new(root)));
         let root = root.as_ref();
         let resolved =
             root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-        let table = spec.sites_table(root);
-        blocked_sites_message("demo", &[requested], &resolved.sites, &table).unwrap()
+        let table = spec.sites_table(root, &requested);
+        blocked_sites_message("demo", &requested, &resolved.sites, &table).unwrap()
     };
 
     assert!(said(None).contains("under [plugin.demo] in"));
@@ -105,7 +105,8 @@ fn the_message_names_the_table_that_decides_the_sites() {
 fn keep(grants: &mut Grants, paths: &XdgPaths, root: &Path) -> Vec<String> {
     let own = own_files(paths, ["demo".to_owned()].into_iter());
     let data = paths.plugin_data_dir("demo");
-    keep_in_project(grants, Some(&ProjectRoot::new(root)), paths, &data, &own)
+    let root = ProjectRoot::new(root).checked_against(&data_folders(paths));
+    keep_in_project(grants, Some(&root), &data, &own)
 }
 
 /// Why: a plugin that writes `config.toml` would allow itself anything, now
@@ -191,6 +192,9 @@ fn what_ruvi_installed_is_read_only_for_plugins() {
         "plugin-data/demo/worktrees/fix",
         "servers/rust-analyzer",
         "grammars/rust",
+        "plugin-sidecars/demo/agent/bin",
+        "plugin-programs/demo/tool/bin",
+        "added-later/demo",
     ] {
         std::fs::create_dir_all(data.join(inside)).unwrap();
     }
@@ -205,11 +209,22 @@ fn what_ruvi_installed_is_read_only_for_plugins() {
     assert!(!writes(&tmp.path().join("link/demo")));
     assert!(!writes(&data.join("servers/rust-analyzer")));
     assert!(!writes(&data.join("grammars")));
+    // Nothing has to be listed to be protected.
+    for folder in ["plugin-sidecars", "plugin-programs", "added-later"] {
+        assert!(!writes(&data.join(folder)), "{folder}");
+        assert!(!writes(&data.join(folder).join("demo")), "{folder}");
+    }
     assert!(!writes(&data.join("plugin-data")));
     assert!(writes(&data.join("plugin-data/demo/worktrees/fix")));
     // The logs are there: a link in their place would point Ruvi elsewhere.
     assert!(!writes(&tmp.path().join("state")));
     assert!(!writes(&tmp.path().join("state/ruvi")));
+
+    // The user can keep one of these folders elsewhere.
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::rename(data.join("plugin-programs"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, data.join("plugin-programs")).unwrap();
+    assert!(!writes(&elsewhere.join("demo")));
 
     // The data folder can be a link, and hold no service yet.
     std::fs::remove_dir_all(data.join("plugin-services")).unwrap();
@@ -250,6 +265,13 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
     for fine in [own.join("near"), tmp.path().join("mine"), project] {
         assert_eq!(left(&fine), (2, 0), "{}", fine.display());
     }
+
+    // The user can keep a plugin's folder elsewhere.
+    let moved = tmp.path().join("moved");
+    std::fs::rename(&own, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &own).unwrap();
+    assert_eq!(left(&own.join("real")), (2, 0));
+    assert_eq!(left(&moved.join("away")), (0, 1));
 }
 
 /// A repository whose Git folders are links is one a plugin may not change.

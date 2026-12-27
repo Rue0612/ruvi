@@ -53,6 +53,7 @@ impl World {
             config_file: &self.at("plugin-services/demo/key.toml"),
             folders: &folders,
             root: &ProjectRoot::new(&self.at("project")),
+            git: GitDirs::find(&ProjectRoot::new(&self.at("project"))).as_ref(),
             granted,
             own_files: &OwnFiles::default(),
             path_var,
@@ -302,7 +303,7 @@ fn the_project_of_a_service_is_the_repository_around_the_open_folder() {
     symlink(&inside, home.join("link")).unwrap();
     let of = |path: &Path| {
         let project = service_project(&ProjectRoot::new(path), &home);
-        project.real().to_path_buf()
+        project.0.real().to_path_buf()
     };
     assert_eq!(of(&inside), project);
     assert_eq!(of(&home.join("link")), project);

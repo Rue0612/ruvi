@@ -5,6 +5,8 @@ use std::io::{BufRead as _, BufReader};
 use std::path::Path;
 
 use super::super::Version;
+use super::super::table::Claim;
+use super::super::table::tests::access;
 use super::*;
 use crate::service::tests::needs::{Need, available};
 
@@ -16,12 +18,18 @@ fn server(dir: &Path, limits: Limits) -> Option<Server> {
     let listener = available(&[Need::UnixSocket]).then(|| UnixListener::bind(dir.join("s")))?;
     let listener = listener.unwrap();
     listener.set_nonblocking(true).unwrap();
-    Some(Server::new(
-        listener,
-        "k".to_owned(),
-        "/config".into(),
-        limits,
-    ))
+    let (mut paths, _) = user(dir);
+    paths.config_dir = "/config".into();
+    let (table, woken) = Table::new().unwrap();
+    let answers = Arc::new(Answers {
+        paths,
+        sockets: dir.join("services"),
+        program: "/proc/self/exe".into(),
+        table,
+        limits: limits.work,
+    });
+    let key = "k".to_owned();
+    Some(Server::new(listener, key, answers, woken, limits))
 }
 
 fn says(dir: &Path, protocol: u32, version: Version) -> UnixStream {
@@ -51,12 +59,16 @@ fn it_stays_while_a_service_works() {
     let limits = Limits {
         hello: SHORT,
         first_window: LONG,
+        ..Limits::default()
     };
     let Some(mut server) = server(tmp.path(), limits) else {
         return;
     };
-    let service = ("demo".to_owned(), PathBuf::from("/project"));
-    server.at_work.insert(service.clone());
+    let (key, access) = (("demo".to_owned(), "project".to_owned()), access());
+    let table = Arc::clone(&server.answers.table);
+    let Claim::Free(slot, _ends) = table.claim(&key, "1", &access).unwrap() else {
+        panic!("nobody has it");
+    };
     let window = says(tmp.path(), 1, Speaker::this().version);
     assert!(!two_steps(&mut server));
     assert_eq!(answer(&window), State::Ready);
@@ -75,8 +87,9 @@ fn it_stays_while_a_service_works() {
     drop(newer);
     assert!(server.step().unwrap().is_none());
     assert!(!server.is_done());
-    server.at_work.remove(&service);
-    assert!(server.is_done());
+    drop(slot);
+    // It wakes the process, which has nothing else to wait for.
+    while server.step().unwrap().is_none() {}
 }
 
 #[test]
@@ -85,6 +98,7 @@ fn it_ends_when_no_window_ever_comes() {
     let limits = Limits {
         hello: LONG,
         first_window: SHORT,
+        ..Limits::default()
     };
     let Some(server) = server(tmp.path(), limits) else {
         return;
@@ -102,6 +116,7 @@ fn it_hangs_up_on_who_says_nothing() {
     let limits = Limits {
         hello: SHORT,
         first_window: LONG,
+        ..Limits::default()
     };
     let Some(mut server) = server(tmp.path(), limits) else {
         return;
@@ -124,6 +139,7 @@ fn silent_connections_make_room_for_a_window() {
     let limits = Limits {
         hello: LONG,
         first_window: LONG,
+        ..Limits::default()
     };
     let Some(mut server) = server(tmp.path(), limits) else {
         return;

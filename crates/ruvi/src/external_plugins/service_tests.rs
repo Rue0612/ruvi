@@ -3,21 +3,19 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use ruvi_core::overlays::DialogInput;
-use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
-use ruvi_core::plugin_api::Capability;
 use ruvi_modal::ModalEngine;
-use ruvi_protocols::plugin::PERMISSION_DENIED;
 
 use super::super::plugin_ui_tests::FIXTURE;
 use super::super::*;
 use crate::RuntimeServices;
 use crate::app::dialog::{draw_for_test, feed};
+use crate::service::Services;
+use crate::service::tests::SERVICE_TABLES;
 use crate::service::tests::needs::{Need, available};
-use crate::service::tests::{SERVICE_TABLES, probe_services, write_program};
-#[cfg(target_os = "linux")]
 use crate::services_process::tests as process;
 
 const REV: &str = "0123456789012345678901234567890123456789";
@@ -40,12 +38,13 @@ command = ["bin/run.sh"]
 commands = [{ name = "Go", desc = "Start the service" }]
 
 [permissions]
-request = ["ui", "service"]
+request = ["ui"]
 "#;
 
 struct Rig {
     tmp: tempfile::TempDir,
-    data: PathBuf,
+    /// What the process that manages services was asked.
+    asked: Receiver<String>,
     editor: EditorState,
     modal: ModalEngine,
     services: RuntimeServices,
@@ -53,25 +52,28 @@ struct Rig {
 }
 
 impl Rig {
-    /// A plugin that asked for its service, which does `what`, with the
-    /// user's `allow`.
-    fn new(what: &str, allow: &[Capability]) -> Self {
-        let mut rig = Self::installed(what, allow, FIXTURE);
+    /// A plugin that asked for its service. The process that manages services
+    /// answers `reply`.
+    fn new(reply: &'static str) -> Self {
+        let mut rig = Self::installed(ALLOWED, FIXTURE);
+        rig.asked = process::stand_in(rig.tmp.path(), reply);
         rig.go();
         rig
     }
 
-    /// The plugin `script`, not started.
-    fn installed(what: &str, allow: &[Capability], script: &str) -> Self {
+    /// The plugin `script`, not started, and no process either. `service` is
+    /// its table in `config.toml`.
+    fn installed(service: &str, script: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path().canonicalize().unwrap();
-        let paths = XdgPaths::from_dirs(base.join("config"), base.join("data"), base.join("state"));
-        let data = paths.plugin_data_dir("demo");
+        let paths = process::paths(&base);
         let root = base.join("project");
         std::fs::create_dir_all(&root).unwrap();
         let package = paths.plugins_dir().join("demo");
         let source = package.join("source");
-        write_program(&source.join("bin"), what, &data);
+        for dir in [&source.join("bin"), &base.join("config"), &base.join("run")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
         let write = |path: PathBuf, text: &str| std::fs::write(path, text).unwrap();
         write(
             package.join("installed.toml"),
@@ -86,35 +88,29 @@ impl Rig {
             &format!("{MANIFEST}{SERVICE_TABLES}"),
         );
         write(source.join("req.json"), REQUEST);
-        let config = RuviConfig::default().with_plugins(vec![PluginSpec {
-            name: "demo".to_owned(),
-            url: "https://example.com/demo".to_owned(),
-            rev: Some(REV.to_owned()),
-            allow: allow.to_vec(),
-            projects: vec![PluginProjectOverride {
-                path: root.display().to_string(),
-                env: Some(vec!["CARGO_MANIFEST_DIR".to_owned()]),
-                ..PluginProjectOverride::default()
-            }],
-            ..PluginSpec::default()
-        }]);
+        write(source.join("bin/demod"), "");
+        write(
+            paths.config_file(),
+            &format!(
+                "[plugin.demo]\nurl = \"https://example.com/demo\"\nrev = \"{REV}\"\n\
+                 allow = [\"ui\"]\nenv = [\"CARGO_MANIFEST_DIR\"]\n{service}"
+            ),
+        );
+        let (config, _) = RuviConfig::load_for_reload_warnings(&paths).unwrap();
         let (wake, changed) = (Arc::new(|| {}), Arc::new(|_| {}));
         let (loaded, warnings) = Externals::load(&config, &paths, Some(&root), None, wake, changed);
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
-        externals.services.services = probe_services(paths);
-        #[cfg(target_os = "linux")]
-        {
-            std::fs::create_dir(base.join("run")).unwrap();
-            externals.services.process = process::window(&base);
-        }
+        externals.services.services = Services::with_process(paths, process::window(&base));
+        // The tests of the real sandbox are elsewhere.
+        externals.services.is_confined = true;
         let mut modal = ModalEngine::new();
         assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
         let mut services = RuntimeServices::bare(crate::PluginHost::new());
         services.externals = Some(externals);
         Self {
             tmp,
-            data,
+            asked: std::sync::mpsc::channel().1,
             editor: EditorState::new(),
             modal,
             services,
@@ -171,14 +167,14 @@ impl Rig {
         self.messages.iter().find(|m| is_answer(m)).unwrap().clone()
     }
 
+    /// Whether the process was asked for anything.
     fn ran(&self) -> bool {
-        self.data.join("runs").exists()
+        self.asked.try_recv().is_ok()
     }
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = std::fs::write(self.data.join("quit"), "");
         self.externals().shutdown();
     }
 }
@@ -196,28 +192,39 @@ macro_rules! need_plugin_and_sockets {
     };
 }
 
-const SERVICE: &[Capability] = &[Capability::Ui];
+const ALLOWED: &str = "[plugin.demo.service]\nallow = [\"project-read\", \"exec\"]\n";
+const STARTED: &str = r#"{"runs":{"state":"started","updatePending":false}}"#;
 
 #[test]
 fn the_question_says_what_starts_and_the_safe_answer_comes_first() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::new("listens", SERVICE);
+    let mut rig = Rig::new(STARTED);
     rig.question();
     let dialog = rig.editor.dialog().unwrap().clone();
     assert!(dialog.title.starts_with("Plugin demo: "), "{dialog:?}");
     let text = dialog.body.join("\n");
-    for part in ["demod", "https://example.com/demo", "sandbox", "after Ruvi"] {
+    for part in [
+        "demod",
+        "https://example.com/demo",
+        "sandbox",
+        "after Ruvi",
+        "/project",
+        "read the project's files",
+        "run the programs installed on this computer",
+        "CARGO_MANIFEST_DIR",
+        "no internet",
+    ] {
         assert!(text.contains(part), "no {part}: {text}");
+    }
+    // It says only what the service can do.
+    for part in ["change the project", "commits"] {
+        assert!(!text.contains(part), "{part}: {text}");
     }
     assert_eq!((dialog.selected, dialog.cancel), (0, 0));
     assert_eq!(dialog.choices[0].label, "Don't start");
     // It is a yes for good, so no key says it (decision 0058).
-    assert!(
-        dialog
-            .choices
-            .iter()
-            .all(|c| c.shortcut.is_none() && !c.approve)
-    );
+    let by_key = |c: &ruvi_core::overlays::DialogChoice| c.shortcut.is_some() || c.approve;
+    assert!(!dialog.choices.iter().any(by_key));
 
     for stray in ['y', 'Y', 's', '1', '2'] {
         rig.press(DialogInput::Shortcut(stray));
@@ -237,94 +244,107 @@ fn the_question_says_what_starts_and_the_safe_answer_comes_first() {
 }
 
 #[test]
-fn a_yes_starts_what_the_manifest_names_and_is_kept() {
+fn a_yes_asks_the_process_for_this_plugin_and_project_and_is_kept() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::new("listens", SERVICE);
+    let mut rig = Rig::new(STARTED);
     rig.question();
     rig.press(DialogInput::Next);
     rig.press(DialogInput::Confirm);
     let answer = rig.answer();
     assert!(answer.contains("state:started"), "{answer}");
     assert!(answer.contains("updatePending:false"), "{answer}");
-    let runs = std::fs::read_to_string(rig.data.join("runs")).unwrap();
-    assert!(runs.starts_with("serve "), "{runs}");
-    // The variable is only in the table of this project.
-    let env = std::fs::read_to_string(rig.data.join("env")).unwrap();
-    assert!(!env.contains("CARGO_MANIFEST_DIR"), "{env}");
+    let asked = rig.asked.try_recv().unwrap();
+    let asked: serde_json::Value = serde_json::from_str(&asked).unwrap();
+    assert_eq!(asked["method"], "service/start");
+    let params = &asked["params"];
+    assert_eq!(params["plugin"], "demo");
+    let project = rig.tmp.path().canonicalize().unwrap().join("project");
+    let bytes = serde_json::json!(project.to_str().unwrap().as_bytes());
+    assert_eq!((&params["opened"], &params["real"]), (&bytes, &bytes));
+    // The short environment, and what the plugin's table names.
+    let env = params["env"].as_array().unwrap();
+    let names = |name: &str| {
+        env.iter()
+            .any(|var| var[0] == serde_json::json!(name.as_bytes()))
+    };
+    assert!(names("PATH") && names("CARGO_MANIFEST_DIR"), "{env:?}");
+    assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
+    assert!(!names("CARGO_PKG_NAME"), "{env:?}");
 
     rig.go();
-    let answer = rig.answer();
-    assert!(answer.contains("state:running"), "{answer}");
+    assert!(rig.answer().contains("state:started"));
+    assert!(rig.ran(), "without another question");
 }
 
 /// Why: the process that manages services runs for the user who has one, and
 /// for nobody else (decision 0067).
-#[cfg(target_os = "linux")]
 #[test]
-fn only_a_service_starts_the_process_that_manages_them() {
+fn only_a_yes_starts_the_process_that_manages_services() {
     need_plugin_and_sockets!();
-    let mut without = Rig::new("listens", &[Capability::Ui]);
-    without.until(|rig| rig.messages.iter().any(|m| m.contains("answer")));
-    assert!(!process::runs(without.tmp.path()));
-
-    let mut rig = Rig::installed("listens", SERVICE, FIXTURE);
-    assert!(!process::runs(rig.tmp.path()));
+    let mut rig = Rig::installed(ALLOWED, FIXTURE);
+    let home = rig.tmp.path().to_path_buf();
     rig.go();
     rig.question();
-    assert!(process::runs(rig.tmp.path()));
+    assert!(!process::runs(&home));
 
     // It is a condition for the service, not a side effect.
-    rig.externals().services.process = process::broken_window(rig.tmp.path());
+    let paths = process::paths(&home);
+    let broken = process::broken_window(&home);
+    rig.externals().services.services = Services::with_process(paths, broken);
     rig.press(DialogInput::Next);
     rig.press(DialogInput::Confirm);
     let answer = rig.answer();
-    assert!(
-        answer.contains("ruvi --services: it could not start"),
-        "{answer}"
-    );
-    assert!(!rig.ran());
+    let why = "ruvi --services: it could not start";
+    assert!(answer.contains(why), "{answer}");
 }
 
 /// Why: the process must stay while a window with such a plugin is open, also
 /// when another window started it.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_window_with_such_a_plugin_joins_the_process_that_runs() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::installed("listens", SERVICE, FIXTURE);
+    let mut rig = Rig::installed(ALLOWED, FIXTURE);
     let home = rig.tmp.path().to_path_buf();
+    let mine = rig.externals().services.services.process().clone();
     rig.externals().services.join();
-    assert!(!process::is_connected(&rig.externals().services.process));
+    assert!(!process::is_connected(&mine));
     let other = process::window(&home);
     other.start().unwrap();
     rig.externals().services.join();
-    let mine = rig.externals().services.process.clone();
     rig.until(|_| process::is_connected(&mine));
     drop(other);
     std::thread::sleep(POLL_EVERY * 10);
     assert!(process::runs(&home));
 }
 
+/// Why: without bubblewrap a plugin reaches the socket of any service, and
+/// Ruvi can't take that back while it runs.
 #[test]
-fn without_the_permission_nothing_starts_and_the_user_reads_which_one() {
+fn a_window_without_bubblewrap_starts_no_service() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::new("listens", &[Capability::Ui]);
-    rig.until(|rig| rig.messages.iter().any(|m| m.contains("answer")));
-    let messages = rig.messages.join("\n");
-    assert!(
-        messages.contains("(add \"service\" to allow = [...] in its [plugin.demo] table)"),
-        "{messages}"
-    );
-    let code = format!("code:{PERMISSION_DENIED}");
-    assert!(messages.contains(&code), "{messages}");
+    let mut rig = Rig::installed(ALLOWED, FIXTURE);
+    rig.externals().services.is_confined = false;
+    rig.go();
+    let answer = rig.answer();
+    assert!(answer.contains("bubblewrap"), "{answer}");
     assert_eq!(rig.externals().plugin_ui().confirms.pending_len(), 0);
-    assert!(!rig.ran());
+}
+
+#[test]
+fn without_its_section_nothing_starts_and_the_user_reads_what_to_write() {
+    need_plugin_and_sockets!();
+    let mut rig = Rig::installed("", FIXTURE);
+    rig.go();
+    rig.until(|rig| rig.messages.iter().any(|m| m.contains("did not start:")));
+    let messages = rig.messages.join("\n");
+    assert!(messages.contains("[plugin.demo.service]"), "{messages}");
+    assert_eq!(rig.externals().plugin_ui().confirms.pending_len(), 0);
 }
 
 #[test]
 fn the_user_reads_why_a_start_failed() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::new("dies", SERVICE);
+    let mut rig = Rig::new(r#"{"refused":"demod ended right away (log: /x/demo-service.log)"}"#);
     rig.question();
     rig.press(DialogInput::Next);
     rig.press(DialogInput::Confirm);
@@ -348,7 +368,7 @@ fn asking_twice_puts_one_question() {
     let once = r#"send "$(cat req.json)""#;
     let twice = r#"send "$(cat req.json)"; sleep 0.5; send "$(cat req.json)""#;
     let script = FIXTURE.replace(once, twice);
-    let mut rig = Rig::installed("listens", SERVICE, &script);
+    let mut rig = Rig::installed(ALLOWED, &script);
     rig.go();
     rig.question();
     let answer = rig.answer();
@@ -361,7 +381,7 @@ fn asking_twice_puts_one_question() {
 #[test]
 fn the_question_ends_with_its_plugin() {
     need_plugin_and_sockets!();
-    let mut rig = Rig::new("listens", SERVICE);
+    let mut rig = Rig::new(STARTED);
     rig.question();
     rig.externals().restart_plugin(Some("demo"));
     rig.go();

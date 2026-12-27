@@ -21,10 +21,12 @@
 //! worktrees just like the main one). Only bubblewrap can carve them out of
 //! the writable `worktrees/`; [`super::SandboxReport::warning`] says so.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::untrusted::read_untrusted;
 use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
+use crate::plugin_api::Capability;
 
 /// Directories of the common git directory that `git-write` makes writable:
 /// the object store, the refs and their logs, the admin directories of
@@ -81,6 +83,23 @@ impl GitDirs {
     pub fn worktrees(&self) -> PathBuf {
         self.common.join(GIT_WORKTREES_DIR)
     }
+
+    /// The folder of the repository: the one with the `.git` directory, or the
+    /// common directory itself when it has another name.
+    #[must_use]
+    pub fn repository(&self) -> &Path {
+        let named = self.common.file_name() == Some(OsStr::new(GIT_DIR));
+        let parent = self.common.parent().filter(|_| named);
+        parent.unwrap_or(&self.common)
+    }
+
+    /// Creates `worktrees/` for a `git-write` program, which can't.
+    ///
+    /// # Errors
+    /// When it can't be created.
+    pub fn prepare_write(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(self.worktrees())
+    }
 }
 
 /// Creates the common git directory's `worktrees/` for a `git-write`
@@ -92,22 +111,45 @@ impl GitDirs {
 /// When the directory cannot be created.
 pub fn prepare_git_write(root: &ProjectRoot) -> std::io::Result<()> {
     match GitDirs::find(root) {
-        Some(dirs) => std::fs::create_dir_all(dirs.worktrees()),
+        Some(dirs) => dirs.prepare_write(),
         None => Ok(()),
     }
 }
 
-/// Applies `git-write` for the project at `root`. `data_dir` is the
-/// plugin's data directory: worktrees checked out there are the plugin's
-/// own and stay writable.
-pub(super) fn apply_git_write_rules(
+/// Applies `project-read`, `project-write` and `git-write` rules for `root`.
+pub(super) fn apply_project_rules(
     policy: &mut SandboxPolicy,
     project: &ProjectRoot,
+    git: Option<GitDirs>,
+    data_dir: &Path,
+    granted: &[Capability],
+) {
+    let root = project.path();
+    let project_write = granted.contains(&Capability::ProjectWrite);
+    if project_write {
+        policy.write.push(root.to_path_buf());
+    } else if granted.contains(&Capability::ProjectRead) {
+        policy.read.push(root.to_path_buf());
+    }
+    if granted.contains(&Capability::GitWrite) {
+        apply_git_write_rules(policy, project, git, data_dir, project_write);
+    } else if project_write {
+        policy.protected.push(root.join(GIT_DIR));
+    }
+}
+
+/// Applies `git-write` for `project`, whose repository is `git`. `data_dir` is the
+/// plugin's data directory: worktrees checked out there are the plugin's
+/// own and stay writable.
+fn apply_git_write_rules(
+    policy: &mut SandboxPolicy,
+    project: &ProjectRoot,
+    git: Option<GitDirs>,
     data_dir: &Path,
     project_write: bool,
 ) {
     let root = project.path();
-    let Some(mut dirs) = GitDirs::find(project) else {
+    let Some(mut dirs) = git else {
         if project_write {
             policy.protected.push(root.join(GIT_DIR));
         }

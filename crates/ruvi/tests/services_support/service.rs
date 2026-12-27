@@ -136,7 +136,7 @@ impl User {
         let request = serde_json::json!({
             "method": "service/start",
             "params": {
-                "plugin": PLUGIN, "opened": project, "real": project, "links": [], "env": env,
+                "plugin": PLUGIN, "opened": project, "real": project, "links": [], "byPlugin": false, "env": env,
             },
         });
         let stream = self.send(&request.to_string());
