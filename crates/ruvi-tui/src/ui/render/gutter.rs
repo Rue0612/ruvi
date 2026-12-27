@@ -75,8 +75,9 @@ pub(super) fn gutter_bg(
 }
 
 /// Draws a screen row of a line's right column. `widths` are those of
-/// the sign column, the line number and the fold column. Without a fold
-/// column the Git sign takes the second cell of the sign column.
+/// the sign column, the line number and the fold column. When a fold
+/// marker and a Git sign share a row, both are shown if `fold_cols >= 2`;
+/// otherwise the Git sign falls back to the first blank gutter cell.
 pub(super) fn draw_right_column(
     grid: &mut CellGrid,
     pane: &PaneView<'_>,
@@ -92,11 +93,12 @@ pub(super) fn draw_right_column(
         }
         return;
     }
-    let git = cell(pane, at.row);
-    let git = git.and_then(|c| Some((c.glyph?, git_fg(c.sign, theme))));
+    let git = cell(pane, at.row).and_then(|c| Some((c.glyph?, git_fg(c.sign, theme))));
     if fold_cols == 0 {
-        if let Some((ch, fg)) = git.filter(|_| sign_cols > 1) {
-            put(grid, at, at.col_start + 1, ch, fg);
+        if let Some((ch, fg)) = git
+            && let Some(col) = fallback_git_col(grid, at, sign_cols, num_cols)
+        {
+            put(grid, at, col, ch, fg);
         }
         return;
     }
@@ -105,15 +107,48 @@ pub(super) fn draw_right_column(
         .fold_markers
         .and_then(|m| m.get(&at.row))
         .map(|&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
-    let (first, fg) = match (marker, git) {
-        (Some(marker), _) => (marker, theme.foldcolumn_fg),
-        (None, Some(git)) => git,
-        (None, None) => (' ', theme.foldcolumn_fg),
-    };
-    put(grid, at, start, first, fg);
-    for col in (start + 1)..(start + fold_cols) {
+    for col in start..(start + fold_cols) {
         put(grid, at, col, ' ', theme.foldcolumn_fg);
     }
+    match (marker, git) {
+        (Some(marker), Some((ch, fg))) => {
+            put(grid, at, start, marker, theme.foldcolumn_fg);
+            if fold_cols >= 2 {
+                put(grid, at, start + 1, ch, fg);
+            } else if let Some(col) = fallback_git_col(grid, at, sign_cols, num_cols) {
+                put(grid, at, col, ch, fg);
+            }
+        }
+        (Some(marker), None) => {
+            put(grid, at, start, marker, theme.foldcolumn_fg);
+        }
+        (None, Some((ch, fg))) => {
+            put(grid, at, start, ch, fg);
+        }
+        (None, None) => {}
+    }
+}
+
+fn fallback_git_col(
+    grid: &CellGrid,
+    at: &RightColumn,
+    sign_cols: u16,
+    num_cols: u16,
+) -> Option<u16> {
+    let candidates = [
+        (sign_cols > 1).then(|| at.col_start + 1),
+        (sign_cols > 0).then_some(at.col_start),
+        (num_cols > 0).then(|| at.col_start + sign_cols + num_cols - 1),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|&col| is_blank(grid, at.screen_row, col))
+}
+
+fn is_blank(grid: &CellGrid, row: u16, col: u16) -> bool {
+    grid.get(row, col)
+        .is_some_and(|cell| grid.resolve_grapheme(&cell.grapheme) == " ")
 }
 
 fn put(grid: &mut CellGrid, at: &RightColumn, col: u16, ch: char, fg: Color) {

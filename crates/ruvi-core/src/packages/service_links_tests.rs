@@ -1,4 +1,5 @@
-//! Tests of a service in a linked worktree, whose Git data is elsewhere.
+//! Tests of links around a service's project: of the file system, and of a
+//! linked worktree to its repository.
 
 use super::*;
 
@@ -104,4 +105,31 @@ fn a_closed_folder_that_became_a_link_is_still_closed() {
     symlink(world.at("work/other"), world.at("work/repo/sub")).unwrap();
     let refused = world.refusal("work/repo");
     assert!(refused.contains("/work/repo/sub"), "{refused}");
+}
+
+/// An entry whose path goes through a link takes away and never gives.
+#[test]
+fn an_entry_through_a_link_only_takes_from_the_service() {
+    for (entry, starts) in [
+        ("service = { allow = [\"project-read\"] }", false),
+        ("allow = [\"ui\"]", false),
+        (
+            "service = { allow = [\"project-read\", \"git-write\", \"exec\"] }",
+            true,
+        ),
+    ] {
+        let projects = format!("[[projects]]\npath = \"{{base}}/link\"\n{entry}\n");
+        let mut world = World::new(&projects);
+        symlink(world.at("work/repo"), world.at("link")).unwrap();
+        match world.resolve("work/repo") {
+            Ok(_) => assert!(starts, "{entry}"),
+            Err(refused) => {
+                assert!(!starts, "{refused}");
+                assert!(refused.to_string().contains("/link\""), "{refused}");
+            }
+        }
+        assert!(world.resolve("work/other").is_ok(), "{entry}");
+        world.requested.push(Capability::Exec);
+        assert!(world.resolve("work/repo").is_err(), "{entry}");
+    }
 }

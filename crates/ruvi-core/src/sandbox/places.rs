@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::own_files::OwnFiles;
+
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
 /// Between the device and the inode in the arguments.
@@ -176,7 +178,7 @@ fn file_id(_meta: &std::fs::Metadata) -> (u64, u64) {
 pub(super) struct Way {
     pub real: PathBuf,
     /// The real path of each link itself, not of what it points to.
-    links: Vec<PathBuf>,
+    pub links: Vec<PathBuf>,
 }
 
 /// Follows the links of an absolute path one name at a time. What doesn't
@@ -252,6 +254,7 @@ pub struct ProjectRoot {
     real: PathBuf,
     /// The links that led to it.
     links: Vec<PathBuf>,
+    by_plugin: bool,
 }
 
 impl ProjectRoot {
@@ -271,21 +274,37 @@ impl ProjectRoot {
             path: if goes_up { real.clone() } else { path },
             real,
             links,
+            by_plugin: false,
         }
     }
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
+    /// They count for every project, since `..` starts from there too.
     #[must_use]
     pub fn opened_from(mut self, shell_dir: &Path) -> Self {
         if shell_dir.is_absolute() {
-            let way = follow(shell_dir);
-            // The project can also start above the shell's directory.
-            if self.real.starts_with(&way.real) || way.real.starts_with(&self.real) {
-                self.links.extend(way.links);
-            }
+            self.links.extend(follow(shell_dir).links);
         }
         self
+    }
+
+    /// Notes whether a link in one of `folders`, each the data of a plugin,
+    /// leads to this project outside it.
+    #[must_use]
+    pub fn checked_against(mut self, folders: &[PathBuf]) -> Self {
+        self.by_plugin = folders.iter().any(|folder| {
+            let folder = follow(folder).real;
+            !self.real.starts_with(&folder) && self.links.iter().any(|l| l.starts_with(&folder))
+        });
+        self
+    }
+
+    /// Whether a plugin's link, not the user, chose the project
+    /// ([`Self::checked_against`]).
+    #[must_use]
+    pub const fn chosen_by_plugin(&self) -> bool {
+        self.by_plugin
     }
 
     /// The project's real folder, without links.
@@ -308,6 +327,7 @@ impl ProjectRoot {
             path: real.to_path_buf(),
             real: real.to_path_buf(),
             links: self.links.clone(),
+            by_plugin: self.by_plugin,
         }
     }
 
@@ -318,16 +338,9 @@ impl ProjectRoot {
         self.links.iter().any(|link| link.starts_with(&folder))
     }
 
-    /// Whether a link is in the way to it.
-    pub(crate) const fn through_link(&self) -> bool {
-        !self.links.is_empty()
-    }
-
-    /// Whether a link in `folder` leads to this project outside it: the link,
-    /// not the user, chose the project.
-    #[must_use]
-    pub fn leaves(&self, folder: &Path) -> bool {
-        !self.real.starts_with(follow(folder).real) && self.linked_in(folder)
+    /// The links on the way to it, each by its own real path.
+    pub(crate) fn links(&self) -> &[PathBuf] {
+        &self.links
     }
 
     /// Checks that the folder is still the same one.
@@ -408,78 +421,6 @@ impl Places {
             return None;
         }
         Place::open(&way.real, true).ok()
-    }
-}
-
-/// Ruvi's own files that no plugin may change: they decide what plugins may
-/// do, or run outside the sandbox. Their links are resolved once, here.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OwnFiles {
-    files: Vec<OwnFile>,
-    /// Real folders that some plugin may change.
-    changeable: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct OwnFile {
-    /// What the user calls it.
-    name: &'static str,
-    /// It, its folder, what both lead to and every link on the way. Changing a
-    /// folder that holds one of these can replace it.
-    found: Vec<PathBuf>,
-    /// Its real path, when nothing in it may change either.
-    folder: Option<PathBuf>,
-}
-
-impl OwnFiles {
-    /// Protects `path` from plugins that may change a folder that holds it.
-    /// `name` is what the user calls it.
-    pub fn add_file(&mut self, path: &Path, name: &'static str) {
-        self.add(path, name, false);
-    }
-
-    /// Protects `path` and everything in it.
-    pub fn add_folder(&mut self, path: &Path, name: &'static str) {
-        self.add(path, name, true);
-    }
-
-    /// Links in `folder` can be a plugin's work, so none may choose what
-    /// another path means.
-    pub fn add_changeable(&mut self, folder: &Path) {
-        self.changeable.push(follow(folder).real);
-    }
-
-    fn add(&mut self, path: &Path, name: &'static str, folder: bool) {
-        // It can be missing now and made later: then this is where.
-        let Way { real, links } = follow(path);
-        let mut found = vec![path.to_path_buf(), real.clone()];
-        found.extend(links);
-        let parents = found.iter().filter_map(|path| path.parent());
-        let parents: Vec<_> = parents.map(Path::to_path_buf).collect();
-        found.extend(parents);
-        self.files.push(OwnFile {
-            name,
-            found,
-            folder: folder.then_some(real),
-        });
-    }
-
-    /// Checks that a plugin may change `place`, whose real path is `real`.
-    ///
-    /// # Errors
-    /// [`Refused::Own`] when it reaches one of these files.
-    pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
-        let reached = self.files.iter().find(|own| {
-            let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
-            let inside = |folder: &PathBuf| real.starts_with(folder);
-            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
-        });
-        reached.map_or(Ok(()), |own| {
-            Err(Refused::Own {
-                place: place.to_path_buf(),
-                name: own.name,
-            })
-        })
     }
 }
 
