@@ -11,9 +11,9 @@ use crate::coords::{
 };
 use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
-use crate::io::IoError;
+use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
-use crate::sandbox::{Led, real_path, real_path_and_link};
+use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -526,6 +526,18 @@ impl Buffer {
         self.real_path.as_ref() == Some(&shown_path(real))
     }
 
+    /// [`Self::holds_file`], also under another name of the same file, as the
+    /// system tells it. Only Unix does.
+    #[must_use]
+    pub fn is_same_file(&self, real: &Path) -> bool {
+        let identity = || {
+            let meta = metadata_without_links(real).ok()?;
+            Some(identity_from_metadata(&meta))
+        };
+        self.holds_file(real)
+            || (cfg!(unix) && self.file_identity.is_some() && self.file_identity == identity())
+    }
+
     /// [`Self::real_path`], when the bound path still leads there.
     ///
     /// # Errors
@@ -709,7 +721,7 @@ impl Buffer {
         self.readonly = reloaded.readonly;
         self.file_identity = reloaded.file_identity;
         self.real_path = reloaded.real_path;
-        self.named_by_link |= reloaded.named_by_link;
+        self.named_by_link = reloaded.named_by_link;
         self.disk_stamp = reloaded.disk_stamp;
         self.undo_stack.clear();
         self.redo_stack.clear();

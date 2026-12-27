@@ -9,6 +9,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::disk_base::{DiskBase, DiskBaseError};
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::tx::{ChangeSet, Edit, TxOrigin};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -190,6 +191,10 @@ fn save_one(
 ) -> Result<BufferId, String> {
     let text = |err: DiskBaseError| err.to_string();
     base.check(&plan.path).map_err(text)?;
+    // Checked when it was proposed, but its folder can be another one now.
+    if is_git_internal(&plan.path) {
+        return Err("belongs to Git: a review can't change it".to_owned());
+    }
     let open: Vec<BufferId> = editor.buffer_ids().collect();
     let id = match plan
         .buffer

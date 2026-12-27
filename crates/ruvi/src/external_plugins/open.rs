@@ -103,24 +103,10 @@ fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
     buffer.real_path().map(Path::to_path_buf)
 }
 
-/// Finds an already-open buffer of the file at `canonical`, a path without
-/// links, by OS file identity or by the path it was opened from.
-fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> {
-    let target_identity = metadata_without_links(canonical)
-        .ok()
-        .map(|meta| ruvi_core::io::identity_from_metadata(&meta));
-    for id in editor.buffer_ids() {
-        let Some(buf) = editor.buffer(id) else {
-            continue;
-        };
-        if target_identity.is_some() && buf.file_identity() == target_identity {
-            return Some(id);
-        }
-        if buf.holds_file(canonical) {
-            return Some(id);
-        }
-    }
-    None
+/// Finds an already-open buffer of the file at `real`, a path without links.
+fn find_open_buffer(editor: &EditorState, real: &Path) -> Option<BufferId> {
+    let is_it = |id: &BufferId| editor.buffer(*id).is_some_and(|buf| buf.is_same_file(real));
+    editor.buffer_ids().find(is_it)
 }
 
 /// Character length of `line_idx` excluding its trailing line break.

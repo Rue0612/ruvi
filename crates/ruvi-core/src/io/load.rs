@@ -74,13 +74,19 @@ fn load_checked(real: &Path, path: &Path) -> Result<Buffer, IoError> {
         }
         Ok(None) => return Err(behind_link(real)),
         Err(e) if e.kind() == ErrorKind::NotFound => new_file(path),
-        Err(e) if e.kind() == ErrorKind::IsADirectory || real.is_dir() => {
+        Err(e) if e.kind() == ErrorKind::IsADirectory || is_folder(real) => {
             return Err(IoError::IsDirectory(path.to_path_buf()));
         }
         Err(e) => return Err(e.into()),
     };
     buf.set_real_path(real);
     Ok(buf)
+}
+
+/// Whether a folder is at `real`: Windows only says that it can't be opened.
+fn is_folder(real: &Path) -> bool {
+    let found = no_links::find(real);
+    matches!(found, Ok(Some((_, meta))) if meta.is_dir())
 }
 
 /// Why `path` can't be opened without following a link.
