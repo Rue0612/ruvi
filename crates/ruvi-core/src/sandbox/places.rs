@@ -139,7 +139,7 @@ pub struct ProjectRoot {
     /// The links that led to it.
     links: Vec<PathBuf>,
     by_plugin: bool,
-    /// Whether all of the way to it is known ([`Way::ends`]).
+    /// Whether all of the way to it is known ([`super::way::Way::ends`]).
     known: bool,
 }
 
